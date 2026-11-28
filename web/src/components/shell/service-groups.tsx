@@ -160,25 +160,19 @@ function GroupDialog({
   return (
     // Escape during a drag cancels the drag only.
     <Dialog open onOpenChange={(next) => (next || dragging ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        // The popup stops the arrow keys; dnd-kit reads them on the document during a drag.
+        onKeyDown={(event) => {
+          if (dragging) event.preventBaseUIHandler()
+        }}
+      >
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle>{t("group.edit")}</DialogTitle>
           <DialogDescription>{t("group.hint")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
-          {/* The dialog stops the arrow keys and Escape before the document, where dnd-kit
-              listens. */}
-          <div
-            className="flex flex-col gap-4"
-            onKeyDown={(event) => {
-              if (!dragging || !(event.key.startsWith("Arrow") || event.key === "Escape")) return
-              event.preventDefault()
-              event.stopPropagation()
-              document.dispatchEvent(
-                new KeyboardEvent("keydown", { key: event.key, code: event.code }),
-              )
-            }}
-          >
+          <div className="flex flex-col gap-4">
             <DndContext
               sensors={sensors}
               collisionDetection={collision}
