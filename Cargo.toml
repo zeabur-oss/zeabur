@@ -128,7 +128,7 @@ zeabur-builder-api = { git = "https://github.com/zeabur-oss/builder", tag = "v0.
 # Zeabur Identity's custom resources, at the release in xtask/pins/zeabur-identity (zeabur-api's
 # `identity_api_matches_the_pin` test checks that they agree).
 zeabur-identity-api = { git = "https://github.com/zeabur-oss/identity", tag = "v0.3.5", default-features = false }
-kube = { version = "5.2", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs", "ws", "jsonpatch"] }
+kube = { version = "5.2", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs", "ws", "jsonpatch", "runtime"] }
 # RFC 6902 patches: the one kube-core already depends on (feature `jsonpatch`).
 json-patch = { version = "5", default-features = false }
 proptest = { version = "1", default-features = false, features = ["std"] }
