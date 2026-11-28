@@ -1204,11 +1204,8 @@ export const zhCN: Messages = {
   "settings.unsupported": "不支持",
   "settings.installCommand": "安装",
   "settings.removeCommand": "移除",
-  "installer.how": "安装方式",
   "installer.installTitle": (names) => `安装 ${names}`,
   "installer.removeTitle": (name) => `移除 ${name}`,
-  "installer.export":
-    "打印 manifests 后用 kubectl 应用，或提交到 GitOps 仓库。加上 --format helm 会改为打印 Helm 命令。",
   "components.gitops": "用 Flux 或 Argo CD",
   "components.gitopsHow":
     "集群用 Flux 或 Argo CD 管理的话，改用下面的命令输出组件的 manifest，再提交到集群读取的仓库。",
@@ -3135,7 +3132,6 @@ export const zhCN: Messages = {
     `移除备份 ${name} 的记录，下一次备份就能开始。已存在备份存储空间的文件不会被删掉。`,
   "db.backup.storeIdle": (store) => `${store} 已经存在，但这个数据库还没有把备份发送到那里。`,
   "db.backup.pluginMissing": "备份 PostgreSQL 需要 CloudNativePG 的 Barman Cloud 插件。",
-  "db.backup.pluginWhy": "CloudNativePG 组件附带备份要用的 Barman Cloud 插件。",
   "db.backup.walNote": "PostgreSQL 也会持续把预写日志（WAL）归档到那里。",
   "db.backup.keepsEverything": "所有备份都会保留。要删除旧备份，在存储桶设置生命周期规则。",
   "db.backup.fixedFolder": (folder) => `MOCO 会写到存储桶里的 ${folder}。`,

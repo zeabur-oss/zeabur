@@ -1299,11 +1299,8 @@ export const en = {
   "settings.unsupported": "Not supported",
   "settings.installCommand": "Install",
   "settings.removeCommand": "Remove",
-  "installer.how": "How to install",
   "installer.installTitle": (names: string) => `Install ${names}`,
   "installer.removeTitle": (name: string) => `Remove ${name}`,
-  "installer.export":
-    "Print the manifests, then apply them with kubectl or commit them to your GitOps repository. Add --format helm for Helm commands.",
   "components.gitops": "Flux or Argo CD",
   "components.gitopsHow":
     "Managing the cluster with Flux or Argo CD? Print the component's manifests instead, and commit them to the repository the cluster reads.",
@@ -3439,8 +3436,6 @@ export const en = {
     `${store} exists, but this database does not send its backups there yet.`,
   "db.backup.pluginMissing":
     "Backing up PostgreSQL needs the Barman Cloud plugin for CloudNativePG.",
-  "db.backup.pluginWhy":
-    "The CloudNativePG component comes with the Barman Cloud plugin that backups need.",
   "db.backup.walNote": "PostgreSQL also archives its write-ahead log there continuously.",
   "db.backup.keepsEverything":
     "Every backup is kept. Set a lifecycle rule on the bucket to delete old ones.",
