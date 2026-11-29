@@ -10,6 +10,7 @@ import { InstallAlert } from "@/components/lazy-installer-sheet"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
 import { useI18n, useT, type Translate } from "@/i18n"
+import { templateUrl } from "@/lib/docs"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   deployProblems,
@@ -313,6 +314,7 @@ function DomainField({
 
 function About({ template }: { template: AppTemplate }) {
   const t = useT()
+  const { locale } = useI18n()
   const { names, joined, text } = licenseNames(template.license)
   const licenses =
     joined === "mixed" ? text : joined === "or" ? names.join(" / ") : t("common.list", names)
@@ -321,17 +323,25 @@ function About({ template }: { template: AppTemplate }) {
       <span className="type-meta text-muted-foreground" translate="no">
         {licenses}
       </span>
-      <a
-        href={template.homepage}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-      >
-        {t("settings.homepage")}
-        <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
-        <span className="sr-only">{t("settings.opensInNewTab")}</span>
-      </a>
+      <OutLink href={templateUrl(locale, template.id)}>{t("add.templateGuide")}</OutLink>
+      <OutLink href={template.homepage}>{t("settings.homepage")}</OutLink>
     </div>
+  )
+}
+
+function OutLink({ href, children }: { href: string; children: string }) {
+  const t = useT()
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+    >
+      {children}
+      <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
+      <span className="sr-only">{t("settings.opensInNewTab")}</span>
+    </a>
   )
 }
 

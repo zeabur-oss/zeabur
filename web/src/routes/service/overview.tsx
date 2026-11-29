@@ -2,11 +2,13 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
+import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
 import GitBranchIcon from "~icons/ph/git-branch"
 import GlobeIcon from "~icons/ph/globe"
+import SquaresFourIcon from "~icons/ph/squares-four"
 import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
 import { useLogsReadable } from "@/api/logs-access"
@@ -48,6 +50,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { templateUrl } from "@/lib/docs"
 import { formatAgo, formatTime } from "@/lib/format"
 import { podObjectLink, serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
@@ -516,6 +519,23 @@ function Summary({
               <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>
                 <span className="cursor-help truncate">{service.provenance.tool}</span>
               </Tooltip>
+            </SummaryCardFact>
+          ) : null}
+          {service.template ? (
+            <SummaryCardFact label={t("overview.template")}>
+              <SquaresFourIcon aria-hidden="true" />
+              <a
+                href={templateUrl(locale, service.template)}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex min-w-0 items-center gap-1 hover:underline"
+              >
+                <span className="truncate" translate="no">
+                  {service.template}
+                </span>
+                <ArrowSquareOutIcon className="size-3 shrink-0" aria-hidden="true" />
+                <span className="sr-only">{t("settings.opensInNewTab")}</span>
+              </a>
             </SummaryCardFact>
           ) : null}
         </SummaryCardFacts>

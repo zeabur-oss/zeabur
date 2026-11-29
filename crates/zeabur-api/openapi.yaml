@@ -21084,6 +21084,13 @@ components:
             - $ref: "#/components/schemas/TaskSchedule"
               description: A CronJob's schedule; absent for other kinds.
             - type: "null"
+          template:
+            type:
+            - string
+            - "null"
+            description: |-
+              The Zeabur Catalog template it was added from, by id, from its
+              `templates.zeabur.com/template` label.
       description: A workload as lists show it.
     WorkloadsRead:
       type: string

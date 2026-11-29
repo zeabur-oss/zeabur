@@ -9436,6 +9436,12 @@ export type WorkloadSummary = Classification & {
   provenance: Provenance
   replicas?: Replicas | null
   schedule?: TaskSchedule | null
+  /**
+   * The Zeabur Catalog template it was added from, by id, from its
+   * `templates.zeabur.com/template` label.
+   * @nullable
+   */
+  template?: string | null
 }
 
 /**
