@@ -298,7 +298,15 @@ impl Catalog {
             kept.cache_read = true;
             if let Some((cluster, namespace)) = &self.cache {
                 match read_cache(cluster.as_ref(), namespace).await {
-                    Ok(Some(snapshot)) => kept.keep(snapshot),
+                    Ok(Some(mut snapshot)) => {
+                        // A cache written while templates were offered offers none now.
+                        if !self.templates {
+                            snapshot.index.templates.clear();
+                            snapshot.templates.clear();
+                            snapshot.template_problems.clear();
+                        }
+                        kept.keep(snapshot);
+                    }
                     Ok(None) => {}
                     Err(e) => tracing::warn!(error = %e, "the cached Zeabur Catalog is not used"),
                 }
@@ -700,6 +708,32 @@ mod tests {
             .await;
         assert_eq!(now.snapshot.unwrap().fetched_at, second(0));
         assert!(now.error.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_cache_with_templates_offers_none_after_a_restart_with_templates_off() {
+        let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(
+            zeabur_kube::memory::State::default(),
+        ));
+        let cached = |fetch: Result<Arc<dyn Fetch>, String>, templates| {
+            Catalog::new(
+                "https://catalog.test/v1/".to_owned(),
+                fetch,
+                Some((Arc::clone(&cluster), "zeabur".to_owned())),
+                templates,
+            )
+        };
+        let before = cached(Ok(Arc::new(Fixture::default())), true)
+            .current(Instant::now(), second(0))
+            .await;
+        assert!(before.templates.template("ghost").is_ok());
+
+        let now = cached(Err("offline".to_owned()), false)
+            .current(Instant::now(), second(1))
+            .await;
+        assert!(now.components.iter().any(|c| c.id == "traefik"));
+        assert!(now.templates.template("ghost").is_err());
+        assert!(!now.snapshot.unwrap().templates.contains_key("ghost"));
     }
 
     #[tokio::test]
