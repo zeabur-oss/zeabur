@@ -72,6 +72,8 @@ pub enum Right {
     ChangeApiTokens,
     /// Change nodes.
     ChangeNodes,
+    /// Remove nodes.
+    DeleteNodes,
     /// Change cluster backups.
     ChangeBackups,
     /// Restore a cluster backup.
@@ -97,7 +99,7 @@ pub enum Right {
 }
 
 impl Right {
-    const ALL: [Self; 34] = [
+    const ALL: [Self; 35] = [
         Self::Deploy,
         Self::ChangeServices,
         Self::DeleteServices,
@@ -122,6 +124,7 @@ impl Right {
         Self::ChangeMembers,
         Self::ChangeApiTokens,
         Self::ChangeNodes,
+        Self::DeleteNodes,
         Self::ChangeBackups,
         Self::RestoreBackups,
         Self::ChangeDomainSuffixes,
@@ -162,6 +165,7 @@ impl Right {
             Self::ChangeMembers => (Admin, "create rolebindings.rbac.authorization.k8s.io"),
             Self::ChangeApiTokens => (Admin, "create serviceaccounts -n zeabur-api-tokens"),
             Self::ChangeNodes => (Admin, "patch nodes"),
+            Self::DeleteNodes => (Admin, "delete nodes"),
             Self::ChangeBackups => (Admin, "create schedules.velero.io"),
             Self::RestoreBackups => (Admin, "create restores.velero.io"),
             Self::ChangeDomainSuffixes => (Admin, "patch configmaps/zeabur-settings"),

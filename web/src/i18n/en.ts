@@ -359,8 +359,8 @@ export const en = {
   "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
   "node.cordoned.fix": (n: number, node: string) =>
     n === 1
-      ? `To move what is left, run kubectl drain ${node} in the cluster's kubectl terminal. When the work is done, resume scheduling from its menu.`
-      : "To move what is left, run kubectl drain on each node in the cluster's kubectl terminal. When the work is done, resume scheduling from each node's menu.",
+      ? `To move what is left, select Move replicas off in ${node}'s menu. When the work is done, resume scheduling from the same menu.`
+      : "To move what is left, select Move replicas off in each node's menu. When the work is done, resume scheduling from the same menu.",
   "node.reservedMemory": (n: number, node: string, share: string) =>
     n === 1 ? `${node}: memory ${share} reserved` : `${n} nodes have almost all memory reserved`,
   "node.reservedMemory.why": "New replicas that ask for memory may wait for room.",
@@ -512,6 +512,31 @@ export const en = {
   "maint.lead.cordon": (node: string) =>
     `New replicas will not be placed on ${node}. The ones running there keep running.`,
   "maint.lead.uncordon": (node: string) => `New replicas can be placed on ${node} again.`,
+  "maint.drain": "Move replicas off",
+  "maint.remove": "Remove node",
+  "maint.title.drain": (node: string) => `Move replicas off ${node}`,
+  "maint.title.remove": (node: string) => `Remove ${node}`,
+  "maint.lead.drain": (node: string) =>
+    `This runs kubectl drain in the kubectl terminal. To check the command first, fill it in and press Enter yourself. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
+  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every node",
+  "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
+  "maint.drain.force": "Also delete pods that no controller manages; they are not created again",
+  "maint.drain.timeout": "Stop waiting after (optional)",
+  "maint.drain.open": "Fill in kubectl terminal",
+  "maint.drain.run": "Run in kubectl terminal",
+  "maint.lead.remove": (node: string) =>
+    `${node} is deleted from the cluster. Replicas still on it start again on other nodes. A K3s or RKE2 server also leaves etcd.`,
+  "maint.remove.after":
+    "Before you reinstall that machine, run sudo zeatend uninstall on it. For a node that Zeatend did not add, use the distribution's uninstall script.",
+  "maint.warn.onlyNode": "This is the cluster's only node.",
+  "maint.warn.lastControlPlane":
+    "This is the last control-plane node. Without it, the cluster stops.",
+  "maint.warn.fewControlPlanes": (n: number) =>
+    `${n === 1 ? "1 control-plane node is" : `${n} control-plane nodes are`} left after this. With fewer than three, one more failure stops the control plane.`,
+  "maint.warn.podsLeft": (n: number) =>
+    `${n === 1 ? "1 replica still runs" : `${n} replicas still run`} here. Move them off first.`,
+  "maint.warn.localVolumes": (n: number) =>
+    `${n === 1 ? "1 replica uses a volume" : `${n} replicas use volumes`} stored only on this machine. They cannot start on another node, and the data stays here.`,
 
   // Projects
   "projects.title": "Projects",

@@ -930,7 +930,9 @@ paths:
     post:
       tags:
       - cluster
-      summary: "Carries out a plan by its token: patches `spec.unschedulable`."
+      summary: |-
+        Carries out a plan by its token: patches `spec.unschedulable`, or deletes the Node it was
+        made for.
       operationId: applyNodeMaintenance
       parameters:
       - name: node
@@ -7530,6 +7532,7 @@ components:
         per action. A binding in one namespace, even of `cluster-admin`, allows none of them.
       required:
       - changeNodes
+      - deleteNodes
       - changeBackups
       properties:
         changeBackups:
@@ -7540,6 +7543,9 @@ components:
         changeNodes:
           $ref: "#/components/schemas/Permission"
           description: "Change nodes (labels, taints, cordon): `patch` on nodes."
+        deleteNodes:
+          $ref: "#/components/schemas/Permission"
+          description: "Remove nodes: `delete` on nodes."
     ClusterToolsApplied:
       type: object
       description: What an apply did.
@@ -12118,10 +12124,14 @@ components:
       description: The node after an apply.
       required:
       - cordoned
+      - removed
       properties:
         cordoned:
           type: boolean
           description: Whether the node is cordoned.
+        removed:
+          type: boolean
+          description: Whether the Node was deleted.
     MaintenanceApply:
       type: object
       description: The token of a plan.
@@ -12159,6 +12169,7 @@ components:
       - node
       - action
       - cordoned
+      - warnings
       properties:
         action:
           $ref: "#/components/schemas/NodeAction"
@@ -12176,6 +12187,11 @@ components:
         token:
           type: string
           description: Send this to `apply` to carry out exactly this plan.
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemovalWarning"
+          description: For `remove`, why removing it may hurt; empty for the other actions.
     MaintenanceRequest:
       type: object
       description: The action to plan.
@@ -13105,6 +13121,7 @@ components:
       enum:
       - cordon
       - uncordon
+      - remove
     NodeCondition:
       type: object
       description: |-
@@ -17122,6 +17139,76 @@ components:
         target:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
+    RemovalWarning:
+      oneOf:
+      - type: object
+        description: It is the cluster's only node.
+        required:
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - onlyNode
+      - type: object
+        description: It is the last control-plane node.
+        required:
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - lastControlPlane
+      - type: object
+        description: |-
+          Fewer than three control-plane nodes are left, so one more failure stops the control
+          plane.
+        required:
+        - left
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - fewControlPlanes
+          left:
+            type: integer
+            format: int64
+            description: The control-plane nodes left.
+            minimum: 0
+      - type: object
+        description: Pods that `kubectl drain` would move are still on it.
+        required:
+        - pods
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - podsLeft
+          pods:
+            type: integer
+            format: int64
+            description: How many.
+            minimum: 0
+      - type: object
+        description: Pods on it use a volume that only this node has.
+        required:
+        - pods
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - localVolumes
+          pods:
+            type: integer
+            format: int64
+            description: How many.
+            minimum: 0
+      description: >-
+        Why removing a node may hurt. The plan shows each one; apply removes the node
+        anyway.
     Replicas:
       type: object
       description: Ready and desired replicas (per node for a DaemonSet, completions for a Job).
@@ -17365,6 +17452,7 @@ components:
       - changeMembers
       - changeApiTokens
       - changeNodes
+      - deleteNodes
       - changeBackups
       - restoreBackups
       - changeDomainSuffixes

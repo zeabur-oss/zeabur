@@ -105,6 +105,8 @@ pub struct Cluster {
 pub struct ClusterRights {
     /// Change nodes (labels, taints, cordon): `patch` on nodes.
     pub change_nodes: Permission,
+    /// Remove nodes: `delete` on nodes.
+    pub delete_nodes: Permission,
     /// Set up Velero backups: `create` on `schedules.velero.io` in every namespace. The backups
     /// page asks again in Velero's own namespace.
     pub change_backups: Permission,
@@ -121,13 +123,16 @@ impl ClusterRights {
             namespace: None,
         };
         let nodes = review("patch", "", "nodes");
+        let delete_nodes = review("delete", "", "nodes");
         let schedules = review("create", "velero.io", "schedules");
-        let (nodes, schedules) = futures_util::join!(
+        let (nodes, delete_nodes, schedules) = futures_util::join!(
             cluster.review_access(&nodes),
+            cluster.review_access(&delete_nodes),
             cluster.review_access(&schedules)
         );
         Self {
             change_nodes: nodes.into(),
+            delete_nodes: delete_nodes.into(),
             change_backups: schedules.into(),
         }
     }

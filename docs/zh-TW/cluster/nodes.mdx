@@ -1,9 +1,9 @@
 ---
 title: 新增與維護節點
-description: 加入新節點，停止排程，用 kubectl 移走副本與移除節點，並在需要時安全地開啟節點終端機。
+description: 加入新節點，停止排程，用 kubectl drain 移走副本，移除節點，並在需要時安全地開啟節點終端機。
 ---
 
-到**叢集** → **概覽**的**節點**查看每台主機的狀況。要多一台主機執行服務，見[加入節點](#加入節點)。主機要停機維護時，在該節點的操作選單選**停止排程**，需要移走副本時再用 kubectl 的 `drain`。
+到**叢集** → **概覽**的**節點**查看每台主機的狀況。要多一台主機執行服務，見[加入節點](#加入節點)。主機要停機維護時，在該節點的操作選單選**停止排程**，需要移走副本時再選**移走副本**。
 
 ![叢集概覽的節點清單](../images/shots/cluster-nodes.avif)
 
@@ -53,15 +53,16 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 
 對照清單中的 PVC，確認哪些使用這台節點的 `local-path` 磁碟區。這些磁碟區的資料只存在這台節點上，不會跟著副本移到其他節點。
 
-確認後，執行：
+確認後，在節點選單選**移走副本**，選好選項後點**在 kubectl 終端機執行**。想先看過指令，就改點**填入 kubectl 終端機**，確認後在終端機按 Enter。用預設選項時，指令是：
 
 ```sh
-kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'
 ```
 
 `drain` 會停止這台節點的排程，並驅逐副本，讓控制器在其他節點重新建立。DaemonSet 管理的副本會留在原處。執行時請注意：
 
 - `drain` 會遵守 PodDisruptionBudget；預算不允許驅逐時，`drain` 會一直重試。
+- `--pod-selector='!zeabur.com/tools'` 會略過 Zeabur 的終端機 Pod。kubectl 終端機剛好在這台節點上時，`drain` 不會把自己所在的終端機趕走。
 - 遇到不屬於任何控制器的副本，`drain` 會停下來。這類副本刪掉後不會自動啟動，確認可以刪除後，才在指令末尾加上 `--force`。
 - `--delete-emptydir-data` 會清空遭驅逐副本的 `emptyDir` 暫存資料。
 - 使用這台節點 `local-path` 磁碟區的副本也會一併驅逐。重新建立的副本無法在其他節點使用這些磁碟區，原節點回來之前都會維持 `Pending`。資料不會因為 `drain` 遺失；對這些副本來說，結果跟直接停機一樣，都得等這台節點恢復。
@@ -86,15 +87,16 @@ kubectl uncordon <node>
 
 **不要移除叢集唯一的節點，也不要移除最後一台控制節點。**
 
-先到 Zeabur 開源版**叢集**頁標題旁點**開啟 kubectl 終端機**，確認控制節點數量：
+先照[要先移走副本再維護](#要先移走副本再維護)移走副本。`local-path` 磁碟區的資料只在這台 VM 上，節點移除後，使用這些磁碟區的副本沒有地方可以啟動。
 
-```sh
-kubectl get nodes -l node-role.kubernetes.io/control-plane
-```
+接著在節點選單選**移除節點**。套用前，計畫會在這些情況提醒你：
 
-如果只剩一台控制節點，不要刪除。移除後如果剩不到三台 server 節點，控制平面再少一台就無法運作。
+- 這是叢集唯一的節點，或最後一台控制節點。
+- 移除後剩不到三台控制節點，控制平面再少一台就無法運作。
+- 節點上還有副本。
+- 有副本使用只在這個節點上的磁碟區。
 
-`local-path` 磁碟區的資料只在這台 VM 上。節點移除後，使用這些磁碟區的副本沒有地方可以啟動。依照「讓節點停機維護」的步驟檢查副本與磁碟區，再執行 `drain`，完成後才刪除節點：
+移除 K3s 或 RKE2 的伺服器節點時，它也會一起離開 etcd。用自己的 kubectl 時，步驟是：
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data

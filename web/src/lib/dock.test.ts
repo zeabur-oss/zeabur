@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 
 import {
+  clearInput,
   closeTab,
   dock,
   isDockShortcut,
@@ -71,6 +72,26 @@ describe("the dock", () => {
     expect(state.tabs[1]).toMatchObject({ kind: "kubectl", asked: 2 })
     expect(state.tabs[1]).not.toHaveProperty("project", expect.anything())
     expect(state.active).toBe("kubectl@cluster")
+  })
+
+  test("a command replaces the line being typed, and runs only when asked", () => {
+    openClusterKubectl({ command: "kubectl drain vps-3" })
+    expect(dock.get().tabs[0]).toMatchObject({ asked: 1, input: "\u0015kubectl drain vps-3" })
+    openClusterKubectl({ command: "kubectl drain vps-3 --force", run: true })
+    expect(dock.get().tabs[0]).toMatchObject({
+      asked: 2,
+      input: "\u0015kubectl drain vps-3 --force\r",
+    })
+    openClusterKubectl()
+    expect(dock.get().tabs[0]).toMatchObject({ asked: 3, input: undefined })
+  })
+
+  test("a command is typed once: after the terminal has it, a new session gets nothing", () => {
+    openClusterKubectl({ command: "kubectl drain vps-3", run: true })
+    clearInput("kubectl@cluster")
+    expect(dock.get().tabs[0]).toMatchObject({ input: undefined })
+    openClusterKubectl({ command: "kubectl drain vps-3", run: true })
+    expect(dock.get().tabs[0]).toMatchObject({ input: "\u0015kubectl drain vps-3\r" })
   })
 
   test("closing shows the tab beside it and leaves the dock open after the last", () => {

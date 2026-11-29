@@ -1,9 +1,9 @@
 ---
 title: 添加与维护节点
-description: 添加新节点，停止调度，用 kubectl 迁移副本和移除节点，并在需要时安全地打开节点终端。
+description: 添加新节点，停止调度，用 kubectl drain 迁移副本，移除节点，并在需要时安全地打开节点终端。
 ---
 
-在**集群** → **概览**的**节点**中查看各台主机的状态。要增加一台主机运行服务，见[添加节点](#添加节点)。主机需要停机维护时，在该节点的操作菜单中选择**停止调度**，需要迁移副本时再用 kubectl 的 `drain`。
+在**集群** → **概览**的**节点**中查看各台主机的状态。要增加一台主机运行服务，见[添加节点](#添加节点)。主机需要停机维护时，在该节点的操作菜单中选择**停止调度**，需要迁移副本时再选择**迁移副本**。
 
 ![集群概览中的节点列表](../images/shots/cluster-nodes.avif)
 
@@ -53,15 +53,16 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 
 对照列表中的 PVC，确认哪些使用该节点的 `local-path` 卷。这些卷的数据只保存在该节点上，不会随副本迁移到其他节点。
 
-确认后，运行：
+确认后，在节点菜单中选择**迁移副本**，选好选项后点击**在 kubectl 终端中运行**。想先检查命令，就改为点击**填入 kubectl 终端**，确认后在终端中按 Enter。使用默认选项时，命令是：
 
 ```sh
-kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'
 ```
 
 `drain` 会停止该节点的调度，并驱逐副本，让控制器在其他节点重新创建副本。DaemonSet 管理的副本会留在原处。运行时注意：
 
 - `drain` 会遵守 PodDisruptionBudget；预算不允许驱逐时，`drain` 会一直重试。
+- `--pod-selector='!zeabur.com/tools'` 会跳过 Zeabur 的终端 Pod。kubectl 终端恰好在该节点上时，`drain` 不会驱逐自己所在的终端。
 - 遇到不属于任何控制器的副本，`drain` 会停止。这类副本删除后不会自动启动，确认可以删除后，再在命令末尾加上 `--force`。
 - `--delete-emptydir-data` 会清空所驱逐副本的 `emptyDir` 临时数据。
 - 使用该节点 `local-path` 卷的副本也会遭到驱逐。重新创建的副本无法在其他节点使用这些卷，原节点恢复运行之前会一直处于 `Pending` 状态。`drain` 不会导致数据丢失；对这些副本来说，结果与直接停机相同，都需要等待该节点恢复运行。
@@ -86,15 +87,16 @@ kubectl uncordon <node>
 
 **不要移除集群中唯一的节点，也不要移除最后一台控制节点。**
 
-先在 Zeabur 开源版**集群**页面标题旁点击**打开 kubectl 终端**，确认控制节点数量：
+先按照[先迁移副本再维护](#先迁移副本再维护)迁移副本。`local-path` 卷的数据只保存在该 VM 上，移除节点后，使用这些卷的副本将无处启动。
 
-```sh
-kubectl get nodes -l node-role.kubernetes.io/control-plane
-```
+接着在节点菜单中选择**移除节点**。应用前，计划会在以下情况提醒你：
 
-如果只剩一台控制节点，不要删除。如果移除后剩余的 server 节点不足三台，控制平面再少一台就无法运行。
+- 这是集群中唯一的节点，或最后一台控制节点。
+- 移除后剩余的控制节点不足三台，控制平面再少一台就无法运行。
+- 节点上还有副本。
+- 有副本使用只在该节点上的卷。
 
-`local-path` 卷的数据只保存在该 VM 上。移除节点后，使用这些卷的副本将无处启动。按照“节点停机维护”的步骤检查副本与卷，再运行 `drain`，完成后才删除节点：
+移除 K3s 或 RKE2 的服务器节点时，它也会一起退出 etcd。使用自己的 kubectl 时，步骤是：
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data

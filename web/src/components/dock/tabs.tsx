@@ -11,7 +11,7 @@ import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { useI18n, useT } from "@/i18n"
-import { openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
+import { clearInput, openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { serverContainer, shellCommand, shellPod } from "@/model/databases"
 import type { Pod } from "@/model/service"
@@ -344,6 +344,8 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
         shown={shown}
         focus={focus}
         grant={project !== undefined}
+        input={tab.input}
+        onTyped={() => clearInput(tab.id)}
         onReconnect={() => setAttempt(attempt + 1)}
       />
     )
