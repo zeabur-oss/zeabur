@@ -950,7 +950,7 @@ mod tests {
              "spec": {"user": "ada", "securityKey": {"credentialId": "abc"}}},
         ]));
         let decoded = decode::<Credential>(objects, "zeabur-identity", IdentityKind::Credential);
-        let names: Vec<_> = decoded.objects.iter().map(|c| c.name()).collect();
+        let names: Vec<_> = decoded.objects.iter().map(Named::name).collect();
         assert_eq!(names, ["c-1"]);
         let [undecoded] = decoded.undecoded.as_slice() else {
             panic!("one undecoded object, got {:?}", decoded.undecoded);
