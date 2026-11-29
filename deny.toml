@@ -60,5 +60,9 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# zeabur-catalog-format and zeabur-builder-api, from the release tags of Zeabur Catalog and Zeabur Builder.
-allow-git = ["https://github.com/zeabur-oss/catalog", "https://github.com/zeabur-oss/builder"]
+# zeabur-catalog-format, zeabur-builder-api and zeabur-identity-api, from the release tags of Zeabur Catalog, Zeabur Builder and Zeabur Identity.
+allow-git = [
+  "https://github.com/zeabur-oss/catalog",
+  "https://github.com/zeabur-oss/builder",
+  "https://github.com/zeabur-oss/identity",
+]

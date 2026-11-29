@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::core::v1::ServiceAccount;
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -30,7 +31,7 @@ use zeabur_plan::api_token;
 
 use super::USER_PREFIX;
 use super::access::{self, Binding, Holder, ProjectGrant, RBAC_GROUP, Step};
-use super::directory::{AccountType, IdentityKind, Object, UserSpec, request, setup_links};
+use super::directory::{IdentityKind, Named, request, setup_links};
 use super::handlers::{directory, issuer_of, you};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
@@ -370,7 +371,7 @@ impl Computed {
         &mut self,
         namespace: &str,
         user: &Value,
-        typed: &Object<UserSpec>,
+        typed: &User,
         admin: bool,
     ) {
         let Some(operations) = admin_patch(typed, admin) else {
@@ -484,7 +485,7 @@ async fn registry_of(
     }))
 }
 
-fn typed_user(user: &Value) -> Result<Object<UserSpec>, ApiError> {
+fn typed_user(user: &Value) -> Result<User, ApiError> {
     serde_json::from_value(user.clone()).map_err(|e| {
         ApiError::from(Problem::new(
             Kind::Internal,
@@ -493,7 +494,7 @@ fn typed_user(user: &Value) -> Result<Object<UserSpec>, ApiError> {
     })
 }
 
-fn is_admin(user: &Object<UserSpec>) -> bool {
+fn is_admin(user: &User) -> bool {
     user.spec.account_type == AccountType::Admin
 }
 

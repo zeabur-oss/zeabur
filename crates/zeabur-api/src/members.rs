@@ -59,22 +59,18 @@ pub use plan::{
 pub use tokens::{ApiTokenView, IssuedTokenView};
 pub use writes::{SetupLinkRequest, SetupLinkView};
 
-/// Zeabur Identity's API group.
-pub const GROUP: &str = "identity.zeabur.com";
+use zeabur_identity_api::credential::CredentialKind;
+use zeabur_identity_api::user::AccountType;
+pub use zeabur_identity_api::{
+    EXPIRES_AT_ANNOTATION, EXPIRY_BUCKET_LABEL, GROUP, IDENTITY_PREFIX as USER_PREFIX, USER_LABEL,
+};
+
 /// Its version.
 pub const VERSION: &str = "v1alpha1";
 /// `apiVersion` of its objects.
 pub const API_VERSION: &str = "identity.zeabur.com/v1alpha1";
 /// The namespace Zeabur Identity installs into by default.
 pub const DEFAULT_NAMESPACE: &str = "zeabur-identity";
-/// Label naming the `User` an invitation, credential or grant belongs to.
-pub const USER_LABEL: &str = "identity.zeabur.com/user";
-/// Annotation holding an invitation's expiry, Unix seconds.
-pub const EXPIRES_AT_ANNOTATION: &str = "identity.zeabur.com/expires-at";
-/// Label selecting expiring objects for Zeabur Identity's garbage collector: the expiry hour.
-pub const EXPIRY_BUCKET_LABEL: &str = "identity.zeabur.com/expiry-bucket";
-/// How Kubernetes sees a Zeabur Identity user: `zeabur:<username>`.
-pub const USER_PREFIX: &str = "zeabur:";
 /// The group Zeabur Identity's admins are in, bound to `cluster-admin`.
 pub const ADMINS_GROUP: &str = "zeabur:admins";
 /// The Identity Deployment, read for its issuer and whether it redeems invitations.
@@ -93,9 +89,9 @@ pub(crate) async fn has_device_bound_passkey(
     let directory = handlers::directory(cluster, namespace).await?;
     let admin = directory
         .user(username)
-        .is_some_and(|u| u.spec.account_type == directory::AccountType::Admin);
+        .is_some_and(|u| u.spec.account_type == AccountType::Admin);
     Ok(admin && directory.credentials.iter().any(|c| {
         c.spec.user == username
-            && matches!(&c.spec.kind, directory::CredentialKind::Passkey(p) if !p.backup_eligible)
+            && matches!(&c.spec.kind, CredentialKind::Passkey(p) if !p.backup_eligible)
     }))
 }

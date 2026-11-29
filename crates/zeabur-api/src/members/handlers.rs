@@ -4,10 +4,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_identity_api::credential::Credential;
 use zeabur_kube::{Cluster, Preconditions, WriteBody, WriteRequest};
 
 use super::directory::{
-    CredentialObject, Directory, IdentityKind, MembersView, SetupLinks, can_manage, request,
+    Directory, IdentityKind, MembersView, Named, SetupLinks, can_manage, is_passkey, request,
     setup_links,
 };
 use super::writes::{
@@ -244,12 +245,12 @@ pub(crate) async fn setup_link(
 /// The rule for removing a credential of `username` as `you`: never your own last passkey.
 pub(crate) fn check_removal(
     directory: &Directory,
-    credential: &CredentialObject,
+    credential: &Credential,
     you: &str,
 ) -> Result<(), ApiError> {
     let owner = &credential.spec.user;
     let own = you == format!("{USER_PREFIX}{owner}");
-    if own && credential.spec.kind.is_passkey() && directory.passkeys_of(owner) <= 1 {
+    if own && is_passkey(credential) && directory.passkeys_of(owner) <= 1 {
         return Err(refuse(
             "This is your only passkey, so removing it could lock you out.",
             "Add another passkey first, then remove this one.",
