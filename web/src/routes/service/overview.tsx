@@ -505,40 +505,7 @@ function Summary({
             <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
           </p>
         ) : null}
-        <SummaryCardFacts>
-          {service.image ? (
-            <SummaryCardFact label={t("overview.source")}>
-              <CubeIcon aria-hidden="true" />
-              <ImageRef image={service.image} />
-              <CopyButton value={service.image} />
-            </SummaryCardFact>
-          ) : null}
-          {service.provenance.tool ? (
-            <SummaryCardFact label={t("overview.managedBy")}>
-              <GitBranchIcon aria-hidden="true" />
-              <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>
-                <span className="cursor-help truncate">{service.provenance.tool}</span>
-              </Tooltip>
-            </SummaryCardFact>
-          ) : null}
-          {service.template ? (
-            <SummaryCardFact label={t("overview.template")}>
-              <SquaresFourIcon aria-hidden="true" />
-              <a
-                href={templateUrl(locale, service.template)}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="inline-flex min-w-0 items-center gap-1 hover:underline"
-              >
-                <span className="truncate" translate="no">
-                  {service.template}
-                </span>
-                <ArrowSquareOutIcon className="size-3 shrink-0" aria-hidden="true" />
-                <span className="sr-only">{t("settings.opensInNewTab")}</span>
-              </a>
-            </SummaryCardFact>
-          ) : null}
-        </SummaryCardFacts>
+        <Facts service={service} />
       </SummaryCardMain>
       {isTask(service.kind) ? null : (
         <UsageGlance
@@ -548,6 +515,48 @@ function Summary({
         />
       )}
     </SummaryCard>
+  )
+}
+
+/** What the service runs, which tool manages it and the template it was added from. */
+function Facts({ service }: { service: Service }) {
+  const t = useT()
+  const { locale } = useI18n()
+  return (
+    <SummaryCardFacts>
+      {service.image ? (
+        <SummaryCardFact label={t("overview.source")}>
+          <CubeIcon aria-hidden="true" />
+          <ImageRef image={service.image} />
+          <CopyButton value={service.image} />
+        </SummaryCardFact>
+      ) : null}
+      {service.provenance.tool ? (
+        <SummaryCardFact label={t("overview.managedBy")}>
+          <GitBranchIcon aria-hidden="true" />
+          <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>
+            <span className="cursor-help truncate">{service.provenance.tool}</span>
+          </Tooltip>
+        </SummaryCardFact>
+      ) : null}
+      {service.template ? (
+        <SummaryCardFact label={t("overview.template")}>
+          <SquaresFourIcon aria-hidden="true" />
+          <a
+            href={templateUrl(locale, service.template)}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex min-w-0 items-center gap-1 hover:underline"
+          >
+            <span className="truncate" translate="no">
+              {service.template}
+            </span>
+            <ArrowSquareOutIcon className="size-3 shrink-0" aria-hidden="true" />
+            <span className="sr-only">{t("settings.opensInNewTab")}</span>
+          </a>
+        </SummaryCardFact>
+      ) : null}
+    </SummaryCardFacts>
   )
 }
 
