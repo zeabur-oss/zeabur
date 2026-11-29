@@ -51,6 +51,36 @@ describe("containers that ran out of memory", () => {
   test("leave out a container that stopped for another reason", () => {
     expect(outOfMemory(service).get("sidecar")).toBeUndefined()
   })
+
+  test("reads the current stop of a run that has ended before the one before it", () => {
+    const run = (terminated: string, last: string) =>
+      ({
+        pods: [
+          {
+            name: "job",
+            containerStatuses: [
+              {
+                name: "task",
+                terminated: {
+                  exitCode: 137,
+                  reason: terminated,
+                  finishedAt: "2026-11-29T10:00:00Z",
+                },
+                lastTermination: {
+                  exitCode: 137,
+                  reason: last,
+                  finishedAt: "2026-11-28T10:00:00Z",
+                },
+              },
+            ],
+          },
+        ],
+      }) as unknown as Service
+    expect(outOfMemory(run("OOMKilled", "Error")).get("task")).toStrictEqual({
+      at: "2026-11-29T10:00:00Z",
+    })
+    expect(outOfMemory(run("Error", "OOMKilled")).get("task")).toBeUndefined()
+  })
 })
 
 describe("the busiest pod of a service", () => {
