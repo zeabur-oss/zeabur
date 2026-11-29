@@ -66,9 +66,10 @@ export const engineLicence: Partial<Record<Engine, string>> = {
   dragonfly: "Apache-2.0 AND BUSL-1.1",
 }
 
-/** Server versions the form offers, newest first; the first is the default. */
+/** Server versions the form offers, newest first. */
 export const versions: Record<Engine, { label: string; image: string }[]> = {
   postgresql: [
+    { label: "19", image: "ghcr.io/cloudnative-pg/postgresql:19-standard-trixie" },
     { label: "18", image: "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie" },
     { label: "17", image: "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie" },
     { label: "16", image: "ghcr.io/cloudnative-pg/postgresql:16-standard-trixie" },
@@ -84,6 +85,9 @@ export const versions: Record<Engine, { label: string; image: string }[]> = {
   ],
   dragonfly: [{ label: "1.34", image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1" }],
 }
+
+/** The version a new database starts with, where it is not the newest. */
+const defaultVersion: Partial<Record<Engine, string>> = { postgresql: "18" }
 
 /** The Percona Backup for MongoDB agent the operator's 1.23 chart ships. */
 const PBM_IMAGE = "percona/percona-backup-mongodb:2.15.0"
@@ -255,7 +259,7 @@ export function newDatabase(engine: Engine, nodes: number): NewDatabase {
   return {
     engine,
     name: d.name,
-    version: versions[engine][0]?.label ?? "",
+    version: defaultVersion[engine] ?? versions[engine][0]?.label ?? "",
     members: d.quorum && nodes > 1 ? 3 : 1,
     storage: d.storage,
     size: "small",

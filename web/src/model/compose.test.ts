@@ -142,6 +142,17 @@ describe("composeChanges", () => {
 })
 
 describe("differences", () => {
+  test("a Compose PostgreSQL on 19 keeps version 19", () => {
+    const db = conversion.services[1] as ComposeService
+    const form = (image: string) =>
+      differences(conversion, { ...db, image }, "postgresql", { project: "shop", nodes: 1 }).map(
+        (d) => d.kind,
+      )
+    expect(form("postgres:19")).not.toContain("version")
+    expect(form("postgres:19.1")).not.toContain("version")
+    expect(form("postgres:15")).toContain("version")
+  })
+
   test("list what the operator's service does unlike the Compose service", () => {
     const [cache, db] = conversion.services as [ComposeService, ComposeService]
     expect(differences(conversion, db, "postgresql", { project: "shop", nodes: 1 })).toEqual([

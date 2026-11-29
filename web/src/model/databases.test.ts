@@ -168,6 +168,15 @@ describe("a new database", () => {
     expect(newDatabase("mongodb", 3).members).toBe(3)
   })
 
+  test("PostgreSQL 19 is offered and 18 stays the default", () => {
+    expect(versions.postgresql.map((v) => v.label)).toEqual(["19", "18", "17", "16"])
+    expect(newDatabase("postgresql", 1).version).toBe("18")
+    const [change] = createDatabase({ ...newDatabase("postgresql", 1), name: "db", version: "19" })
+    expect(change).toMatchObject({
+      object: { spec: { imageName: "ghcr.io/cloudnative-pg/postgresql:19-standard-trixie" } },
+    })
+  })
+
   test("PostgreSQL is a Cluster with the chosen image, size and resources", () => {
     const [change] = createDatabase({ ...newDatabase("postgresql", 1), name: "db", version: "17" })
     expect(change).toEqual({
