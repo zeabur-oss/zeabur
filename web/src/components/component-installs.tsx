@@ -13,8 +13,12 @@ import {
 
 import { capabilitiesQuery } from "@/api/queries"
 import { InstallIndicator } from "@/components/install-indicator"
+import { Frame } from "@/components/members/frame"
+import { Problem } from "@/components/problem"
+import { useT } from "@/i18n"
 import { installs } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
+import { Button } from "@zeabur-oss/design-system/components/button"
 
 const ComponentPlan = lazy(() =>
   import("@/components/component-plan").then((m) => ({ default: m.ComponentPlan })),
@@ -49,8 +53,12 @@ export function ComponentInstalls({ children }: { children: ReactNode }) {
   )
 }
 
-function OpenedPlan({ id, onClose }: { id: string; onClose: () => void }) {
-  const list = useQuery(capabilitiesQuery).data?.items
+/** The dialog of the opened component, or why the cluster's components could not be read. */
+export function OpenedPlan({ id, onClose }: { id: string; onClose: () => void }) {
+  const capabilities = useQuery(capabilitiesQuery)
+  if (capabilities.isError)
+    return <Unreadable id={id} error={capabilities.error} onClose={onClose} />
+  const list = capabilities.data?.items
   if (!list) return null
   const component = list.flatMap((c) => c.components).find((x) => x.id === id)
   const installation = list.flatMap((c) => c.installations).find((i) => i.component === id)
@@ -63,5 +71,23 @@ function OpenedPlan({ id, onClose }: { id: string; onClose: () => void }) {
         onClose={onClose}
       />
     </Suspense>
+  )
+}
+
+function Unreadable({ id, error, onClose }: { id: string; error: Error; onClose: () => void }) {
+  const t = useT()
+  return (
+    <Frame
+      title={t("installer.installTitle", id)}
+      wide
+      onClose={onClose}
+      footer={
+        <Button size="sm" onClick={onClose}>
+          {t("common.close")}
+        </Button>
+      }
+    >
+      <Problem error={error} />
+    </Frame>
   )
 }

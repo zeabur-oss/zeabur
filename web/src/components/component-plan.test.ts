@@ -5,6 +5,7 @@ import { createElement, Fragment, type ReactElement, type ReactNode } from "reac
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { ApiError, type Problem, type Schemas } from "@/api/client"
+import { capabilitiesQuery } from "@/api/queries"
 import { installs } from "@/lib/installs"
 
 // A dialog renders into a portal, which a server render leaves out: its body renders in place.
@@ -13,6 +14,7 @@ void mock.module("@/components/members/frame", () => ({
     createElement(Fragment, null, children, footer),
 }))
 
+const { OpenedPlan } = await import("@/components/component-installs")
 const { ComponentPlan } = await import("@/components/component-plan")
 
 const refusal = (detail: string, status = 403): ApiError =>
@@ -72,5 +74,16 @@ describe("A reopened removal", () => {
     )
     expect(markup).toMatch(/backups\.velero\.io/)
     expect(markup).not.toMatch(/Zeabur did not install velero/)
+  })
+})
+
+describe("An opened component", () => {
+  test("whose cluster components cannot be read says why", async () => {
+    const client = await failed(
+      capabilitiesQuery.queryKey,
+      refusal("The cluster does not let you read the cluster's components."),
+    )
+    const markup = render(client, createElement(OpenedPlan, { id: "velero", onClose() {} }))
+    expect(markup).toMatch(/does not let you read/)
   })
 })
