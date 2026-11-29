@@ -1813,6 +1813,7 @@ mod tests {
         index
             .components
             .retain(|c| FILES.iter().any(|(id, _)| *id == c.id));
+        index.templates.clear();
         let fetched = api::Fetched {
             components: FILES
                 .iter()

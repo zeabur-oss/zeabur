@@ -800,6 +800,7 @@ mod tests {
             Arc::new(SingleCluster(Arc::new(cluster.clone()))),
             zeabur_api::Options {
                 clock: today,
+                catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
                 ..zeabur_api::Options::default()
             },
         ))

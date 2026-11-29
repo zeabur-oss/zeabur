@@ -88,6 +88,32 @@ pub trait Fetch: Send + Sync {
     }
 }
 
+/// Zeabur Catalog's API as [`api::fixture`] holds it, for tests and the demo: each file by its
+/// path after `/v1/` (`templates/ollama.json`), passed through `.0`.
+#[cfg(any(test, feature = "fixture"))]
+#[derive(Debug, Clone, Copy)]
+pub struct Fixture(pub fn(&str, Vec<u8>) -> Vec<u8>);
+
+#[cfg(any(test, feature = "fixture"))]
+impl Default for Fixture {
+    fn default() -> Self {
+        Self(|_, bytes| bytes)
+    }
+}
+
+#[cfg(any(test, feature = "fixture"))]
+impl Fetch for Fixture {
+    fn get(&self, url: String, _etag: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
+        Box::pin(async move {
+            let name = url
+                .split_once("/v1/")
+                .map_or(url.as_str(), |(_, name)| name);
+            let bytes = (self.0)(name, api::fixture_file(name)?);
+            Ok(Fetched::Body { bytes, etag: None })
+        })
+    }
+}
+
 /// [`Fetch`] over HTTPS.
 #[derive(Debug)]
 pub struct Https(pub zeabur_http::Https);
@@ -563,23 +589,10 @@ mod tests {
         )
     }
 
-    /// Zeabur Catalog's API as `zeabur_catalog::api::fixture` holds it.
-    struct Fixture;
-
-    impl Fetch for Fixture {
-        fn get(&self, url: String, _: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
-            Box::pin(async move {
-                let name = url.strip_prefix("https://catalog.test/v1/").unwrap_or(&url);
-                let bytes = api::fixture_file(name)?;
-                Ok(Fetched::Body { bytes, etag: None })
-            })
-        }
-    }
-
     fn fixture(templates: bool) -> Catalog {
         Catalog::new(
             "https://catalog.test/v1/".to_owned(),
-            Ok(Arc::new(Fixture)),
+            Ok(Arc::new(Fixture::default())),
             None,
             templates,
         )

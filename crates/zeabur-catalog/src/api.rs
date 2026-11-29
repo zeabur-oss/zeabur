@@ -372,6 +372,7 @@ mod tests {
     fn only_cert_manager() -> Index {
         let mut index = index(INDEX).unwrap();
         index.components.retain(|c| c.id == "cert-manager");
+        index.templates.clear();
         index
     }
 

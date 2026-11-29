@@ -8,6 +8,7 @@ use axum::Router;
 use axum::http::request::Parts;
 use secrecy::SecretString;
 use zeabur_api::access::{ClusterAccess, Handoff, SingleCluster};
+pub(crate) use zeabur_api::cluster::catalog::Fixture as FixtureCatalog;
 use zeabur_api::images::Inspector;
 use zeabur_api::plan_token::PlanKey;
 use zeabur_api::services::proxy::ZeaburProxy;
@@ -165,33 +166,6 @@ impl ClusterAccess for Signed {
 /// The templates of [`FixtureCatalog`] Zeabur offers.
 pub(crate) fn fixture_templates() -> zeabur_catalog::Catalog {
     zeabur_catalog::Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
-}
-
-/// Zeabur Catalog's API as `zeabur_catalog::api::fixture` holds it, each file, by its path
-/// (`templates/ollama.json`), passed through `.0`.
-pub(crate) struct FixtureCatalog(pub(crate) fn(&str, Vec<u8>) -> Vec<u8>);
-
-impl Default for FixtureCatalog {
-    fn default() -> Self {
-        Self(|_, bytes| bytes)
-    }
-}
-
-impl zeabur_api::cluster::catalog::Fetch for FixtureCatalog {
-    fn get(
-        &self,
-        url: String,
-        _etag: Option<String>,
-    ) -> futures_util::future::BoxFuture<'_, Result<zeabur_api::cluster::catalog::Fetched, String>>
-    {
-        Box::pin(async move {
-            let name = url
-                .split_once("/v1/")
-                .map_or(url.as_str(), |(_, name)| name);
-            let bytes = (self.0)(name, zeabur_catalog::api::fixture_file(name)?);
-            Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
-        })
-    }
 }
 
 /// Zeabur Catalog v0.6.1 with one component and no templates: Velero's file, that provides the

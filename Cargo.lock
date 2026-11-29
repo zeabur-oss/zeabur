@@ -3515,6 +3515,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "utoipa-axum",
+ "zeabur-api",
  "zeabur-catalog",
  "zeabur-core",
  "zeabur-gaps",
