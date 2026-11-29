@@ -1,0 +1,4111 @@
+{
+  "error-pages": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "error-pages.example.test",
+    "inputs": {},
+    "namespace": "templates-e2e-error-pages",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "data": {
+          "404.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Not found</title>\n<style>\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; color: #1f1f1f; background: #fafafa; }\nmain { max-width: 32rem; padding: 2rem; text-align: center; }\nh1 { font-size: 1.5rem; font-weight: 600; }\np { color: #5c5c5c; }\n@media (prefers-color-scheme: dark) { body { color: #ededed; background: #141414; } p { color: #a3a3a3; } }\n</style>\n</head>\n<body>\n<main>\n<h1>Not found</h1>\n<p>Check the address and try again.</p>\n</main>\n</body>\n</html>\n",
+          "502.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Bad gateway</title>\n<style>\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; color: #1f1f1f; background: #fafafa; }\nmain { max-width: 32rem; padding: 2rem; text-align: center; }\nh1 { font-size: 1.5rem; font-weight: 600; }\np { color: #5c5c5c; }\n@media (prefers-color-scheme: dark) { body { color: #ededed; background: #141414; } p { color: #a3a3a3; } }\n</style>\n</head>\n<body>\n<main>\n<h1>Bad gateway</h1>\n<p>The site cannot answer right now. Try again in a few minutes.</p>\n</main>\n</body>\n</html>\n",
+          "503.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Service unavailable</title>\n<style>\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; color: #1f1f1f; background: #fafafa; }\nmain { max-width: 32rem; padding: 2rem; text-align: center; }\nh1 { font-size: 1.5rem; font-weight: 600; }\np { color: #5c5c5c; }\n@media (prefers-color-scheme: dark) { body { color: #ededed; background: #141414; } p { color: #a3a3a3; } }\n</style>\n</head>\n<body>\n<main>\n<h1>Service unavailable</h1>\n<p>The site cannot answer right now. Try again in a few minutes.</p>\n</main>\n</body>\n</html>\n",
+          "504.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Gateway timeout</title>\n<style>\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; color: #1f1f1f; background: #fafafa; }\nmain { max-width: 32rem; padding: 2rem; text-align: center; }\nh1 { font-size: 1.5rem; font-weight: 600; }\np { color: #5c5c5c; }\n@media (prefers-color-scheme: dark) { body { color: #ededed; background: #141414; } p { color: #a3a3a3; } }\n</style>\n</head>\n<body>\n<main>\n<h1>Gateway timeout</h1>\n<p>The site took too long to answer. Try again in a few minutes.</p>\n</main>\n</body>\n</html>\n",
+          "maintenance.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Down for maintenance</title>\n<style>\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; color: #1f1f1f; background: #fafafa; }\nmain { max-width: 32rem; padding: 2rem; text-align: center; }\nh1 { font-size: 1.5rem; font-weight: 600; }\np { color: #5c5c5c; }\n@media (prefers-color-scheme: dark) { body { color: #ededed; background: #141414; } p { color: #a3a3a3; } }\n</style>\n</head>\n<body>\n<main>\n<h1>Down for maintenance</h1>\n<p>The site is back soon.</p>\n</main>\n</body>\n</html>\n"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "error-pages",
+            "app.kubernetes.io/version": "1.31.7-alpine-slim",
+            "templates.zeabur.com/template": "error-pages",
+            "zeabur.com/page-server": "true"
+          },
+          "name": "error-pages",
+          "namespace": "templates-e2e-error-pages"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "data": {
+          "nginx.conf": "worker_processes 1;\npid /tmp/nginx.pid;\nerror_log /dev/stderr warn;\nevents {\n    worker_connections 256;\n}\nhttp {\n    include /etc/nginx/mime.types;\n    default_type application/octet-stream;\n    charset utf-8;\n    server_tokens off;\n    access_log off;\n    client_body_temp_path /tmp/client_temp;\n    proxy_temp_path /tmp/proxy_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;\n    root /usr/share/nginx/html;\n    server {\n        listen 8080;\n        location = /healthz {\n            default_type text/plain;\n            return 200 \"ok\\n\";\n        }\n    }\n    server {\n        listen 8081;\n        add_header Cache-Control \"no-store\" always;\n        error_page 404 503 =503 /maintenance.html;\n        location / {\n            return 503;\n        }\n        location = /maintenance.html {\n            internal;\n        }\n    }\n}\n"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "error-pages",
+            "app.kubernetes.io/version": "1.31.7-alpine-slim",
+            "templates.zeabur.com/template": "error-pages"
+          },
+          "name": "error-pages-nginx",
+          "namespace": "templates-e2e-error-pages"
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "error-pages",
+            "app.kubernetes.io/version": "1.31.7-alpine-slim",
+            "templates.zeabur.com/template": "error-pages"
+          },
+          "name": "error-pages",
+          "namespace": "templates-e2e-error-pages"
+        },
+        "spec": {
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "error-pages"
+            }
+          },
+          "strategy": {
+            "rollingUpdate": {
+              "maxSurge": 1,
+              "maxUnavailable": 0
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "error-pages",
+                "templates.zeabur.com/template": "error-pages"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "args": [
+                    "-g",
+                    "daemon off;"
+                  ],
+                  "command": [
+                    "nginx"
+                  ],
+                  "image": "docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7",
+                  "livenessProbe": {
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "pages"
+                    },
+                    "periodSeconds": 10
+                  },
+                  "name": "nginx",
+                  "ports": [
+                    {
+                      "containerPort": 8080,
+                      "name": "pages"
+                    },
+                    {
+                      "containerPort": 8081,
+                      "name": "maintenance"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "pages"
+                    },
+                    "periodSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "100m",
+                      "memory": "32Mi"
+                    },
+                    "requests": {
+                      "cpu": "5m",
+                      "memory": "8Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/usr/share/nginx/html",
+                      "name": "pages",
+                      "readOnly": true
+                    },
+                    {
+                      "mountPath": "/etc/nginx/nginx.conf",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "nginx.conf"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "runAsGroup": 101,
+                "runAsNonRoot": true,
+                "runAsUser": 101,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "volumes": [
+                {
+                  "configMap": {
+                    "name": "error-pages"
+                  },
+                  "name": "pages"
+                },
+                {
+                  "configMap": {
+                    "name": "error-pages-nginx"
+                  },
+                  "name": "config"
+                },
+                {
+                  "emptyDir": {
+                    "medium": "Memory",
+                    "sizeLimit": "8Mi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "error-pages",
+            "app.kubernetes.io/version": "1.31.7-alpine-slim",
+            "templates.zeabur.com/template": "error-pages",
+            "zeabur.com/page-server": "true"
+          },
+          "name": "error-pages",
+          "namespace": "templates-e2e-error-pages"
+        },
+        "spec": {
+          "ports": [
+            {
+              "appProtocol": "http",
+              "name": "pages",
+              "port": 8080,
+              "targetPort": "pages"
+            },
+            {
+              "appProtocol": "http",
+              "name": "maintenance",
+              "port": 8081,
+              "targetPort": "maintenance"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "error-pages"
+          }
+        }
+      }
+    ]
+  },
+  "ghost": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "ghost.example.test",
+    "inputs": {
+      "ownerEmail": "owner@example.test",
+      "smtpFrom": "ghost@example.test",
+      "smtpHost": "smtp.example.test",
+      "smtpPort": "587",
+      "smtpSecret": "e2e-smtp",
+      "smtpSecure": "false"
+    },
+    "namespace": "templates-e2e-ghost",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost-data",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "10Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost-mysql-data",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "10Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost-mysql",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "mysql",
+              "port": 3306,
+              "targetPort": "mysql"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "ghost-mysql"
+          }
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "StatefulSet",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "ghost"
+            }
+          },
+          "serviceName": "ghost",
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "ghost",
+                "templates.zeabur.com/template": "ghost"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "url",
+                      "value": "https://ghost.example.test"
+                    },
+                    {
+                      "name": "database__client",
+                      "value": "mysql"
+                    },
+                    {
+                      "name": "database__connection__host",
+                      "value": "ghost-mysql"
+                    },
+                    {
+                      "name": "database__connection__database",
+                      "value": "ghost"
+                    },
+                    {
+                      "name": "database__connection__user",
+                      "value": "ghost"
+                    },
+                    {
+                      "name": "database__connection__port",
+                      "value": "3306"
+                    },
+                    {
+                      "name": "database__connection__password",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "database-password",
+                          "name": "ghost-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mail__transport",
+                      "value": "SMTP"
+                    },
+                    {
+                      "name": "mail__from",
+                      "value": "ghost@example.test"
+                    },
+                    {
+                      "name": "mail__options__host",
+                      "value": "smtp.example.test"
+                    },
+                    {
+                      "name": "mail__options__port",
+                      "value": "587"
+                    },
+                    {
+                      "name": "mail__options__secure",
+                      "value": "false"
+                    },
+                    {
+                      "name": "mail__options__requireTLS",
+                      "value": "true"
+                    },
+                    {
+                      "name": "mail__options__auth__user",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "username",
+                          "name": "e2e-smtp"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mail__options__auth__pass",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "password",
+                          "name": "e2e-smtp"
+                        }
+                      }
+                    },
+                    {
+                      "name": "logging__transports",
+                      "value": "[\"stdout\"]"
+                    }
+                  ],
+                  "image": "ghost:6-alpine@sha256:4195f6c405e40230cd10c0770425cf500c1f542a96e9f6584c11649c150e5a89",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "periodSeconds": 20,
+                    "tcpSocket": {
+                      "port": "http"
+                    }
+                  },
+                  "name": "ghost",
+                  "ports": [
+                    {
+                      "containerPort": 2368,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/ghost/api/admin/site/",
+                      "port": "http"
+                    },
+                    "periodSeconds": 10
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": "http"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/lib/ghost/content",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 1000,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationGracePeriodSeconds": 60,
+              "volumes": [
+                {
+                  "name": "data",
+                  "persistentVolumeClaim": {
+                    "claimName": "ghost-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "512Mi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost-setup",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "backoffLimit": 6,
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "ghost-setup",
+                "templates.zeabur.com/template": "ghost"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "command": [
+                    "node",
+                    "-e",
+                    "const http = require('http');\nconst call = (method, body) => new Promise((ok, fail) => {\n  const r = http.request({host: 'ghost', port: 2368, path: '/ghost/api/admin/authentication/setup/', method,\n    headers: {Host: process.env.DOMAIN, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json'}},\n    (res) => { let d = ''; res.on('data', (c) => d += c); res.on('end', () => ok({status: res.statusCode, body: d})); });\n  r.on('error', fail);\n  r.end(body);\n});\n(async () => {\n  for (let i = 0; i < 300; i++) {\n    try {\n      const g = await call('GET');\n      if (g.status === 200) {\n        if (JSON.parse(g.body).setup[0].status) return;\n        const p = await call('POST', JSON.stringify({setup: [{name: 'Owner', email: process.env.OWNER_EMAIL,\n          password: process.env.OWNER_PASSWORD, blogTitle: process.env.DOMAIN}]}));\n        if (p.status === 200 || p.status === 201) return;\n        console.error('setup answered', p.status);\n      }\n    } catch (e) {}\n    await new Promise((r) => setTimeout(r, 2000));\n  }\n  process.exit(1);\n})();\n"
+                  ],
+                  "env": [
+                    {
+                      "name": "DOMAIN",
+                      "value": "ghost.example.test"
+                    },
+                    {
+                      "name": "OWNER_EMAIL",
+                      "value": "owner@example.test"
+                    },
+                    {
+                      "name": "OWNER_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "admin-password",
+                          "name": "ghost-secrets"
+                        }
+                      }
+                    }
+                  ],
+                  "image": "ghost:6-alpine@sha256:4195f6c405e40230cd10c0770425cf500c1f542a96e9f6584c11649c150e5a89",
+                  "name": "setup",
+                  "resources": {
+                    "limits": {
+                      "cpu": "200m",
+                      "memory": "128Mi"
+                    },
+                    "requests": {
+                      "cpu": "10m",
+                      "memory": "64Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  }
+                }
+              ],
+              "restartPolicy": "OnFailure",
+              "securityContext": {
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 2368,
+              "targetPort": "http"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "ghost"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "ghost.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "ghost",
+                        "port": {
+                          "number": 2368
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "ghost.example.test"
+              ],
+              "secretName": "ghost-tls"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "StatefulSet",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ghost",
+            "app.kubernetes.io/version": "6-alpine",
+            "templates.zeabur.com/template": "ghost"
+          },
+          "name": "ghost-mysql",
+          "namespace": "templates-e2e-ghost"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "ghost-mysql"
+            }
+          },
+          "serviceName": "ghost-mysql",
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "ghost-mysql",
+                "templates.zeabur.com/template": "ghost"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "args": [
+                    "--socket=/var/run/mysqld/mysqld.sock",
+                    "--pid-file=/var/run/mysqld/mysqld.pid",
+                    "--skip-name-resolve",
+                    "--host-cache-size=0",
+                    "--max-allowed-packet=10M",
+                    "--performance-schema=OFF"
+                  ],
+                  "env": [
+                    {
+                      "name": "MYSQL_DATABASE",
+                      "value": "ghost"
+                    },
+                    {
+                      "name": "MYSQL_USER",
+                      "value": "ghost"
+                    },
+                    {
+                      "name": "MYSQL_ROOT_HOST",
+                      "value": "localhost"
+                    },
+                    {
+                      "name": "MYSQL_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "database-password",
+                          "name": "ghost-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MYSQL_ROOT_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "root-password",
+                          "name": "ghost-secrets"
+                        }
+                      }
+                    }
+                  ],
+                  "image": "mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "periodSeconds": 20,
+                    "tcpSocket": {
+                      "port": "mysql"
+                    }
+                  },
+                  "name": "ghost-mysql",
+                  "ports": [
+                    {
+                      "containerPort": 3306,
+                      "name": "mysql"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "exec": {
+                      "command": [
+                        "/bin/sh",
+                        "-ec",
+                        "MYSQL_PWD=\"$MYSQL_PASSWORD\" mysql --protocol=TCP -h127.0.0.1 -ughost -Dghost -e \"SELECT 1\""
+                      ]
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 90,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": "mysql"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/lib/mysql",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/var/run/mysqld",
+                      "name": "run"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 999,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 999,
+                "runAsNonRoot": true,
+                "runAsUser": 999,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationGracePeriodSeconds": 60,
+              "volumes": [
+                {
+                  "name": "data",
+                  "persistentVolumeClaim": {
+                    "claimName": "ghost-mysql-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "512Mi"
+                  },
+                  "name": "tmp"
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "32Mi"
+                  },
+                  "name": "run"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  "hermes-agent": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "hermes-agent.example.test",
+    "inputs": {
+      "adminDomain": "admin.hermes-agent.example.test",
+      "model": "e2e-model",
+      "providerSecret": "e2e-provider"
+    },
+    "namespace": "templates-e2e-hermes-agent",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "data": {
+          "provider-config.py": "import os\nfrom pathlib import Path\nimport yaml\npath = Path(os.environ[\"HERMES_HOME\"]) / \"config.yaml\"\nconfig = yaml.safe_load(path.read_text()) if path.exists() else None\nconfig = config or {}\nmodel = config.get(\"model\") or {}\nmodel[\"provider\"] = \"custom\"\nmodel[\"base_url\"] = os.environ[\"LLM_BASE_URL\"]\nmodel[\"api_key\"] = os.environ[\"LLM_API_KEY\"]\nmodel[\"default\"] = os.environ[\"LLM_MODEL\"]\nconfig[\"model\"] = model\npath.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True))\npath.chmod(0o600)\n"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "hermes-agent",
+            "app.kubernetes.io/version": "v2026.8.16.2",
+            "templates.zeabur.com/template": "hermes-agent"
+          },
+          "name": "hermes-bootstrap",
+          "namespace": "templates-e2e-hermes-agent"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "hermes-agent",
+            "app.kubernetes.io/version": "v2026.8.16.2",
+            "templates.zeabur.com/template": "hermes-agent"
+          },
+          "name": "hermes-data",
+          "namespace": "templates-e2e-hermes-agent"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "10Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "hermes-agent",
+            "app.kubernetes.io/version": "v2026.8.16.2",
+            "templates.zeabur.com/template": "hermes-agent"
+          },
+          "name": "hermes-agent",
+          "namespace": "templates-e2e-hermes-agent"
+        },
+        "spec": {
+          "replicas": 1,
+          "revisionHistoryLimit": 2,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "hermes-agent"
+            }
+          },
+          "strategy": {
+            "type": "Recreate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "hermes-agent",
+                "templates.zeabur.com/template": "hermes-agent"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "command": [
+                    "/opt/hermes/.venv/bin/hermes",
+                    "gateway",
+                    "run"
+                  ],
+                  "env": [
+                    {
+                      "name": "HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_WRITE_SAFE_ROOT",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_DISABLE_LAZY_INSTALLS",
+                      "value": "1"
+                    },
+                    {
+                      "name": "API_SERVER_ENABLED",
+                      "value": "true"
+                    },
+                    {
+                      "name": "API_SERVER_HOST",
+                      "value": "0.0.0.0"
+                    },
+                    {
+                      "name": "API_SERVER_PORT",
+                      "value": "5000"
+                    },
+                    {
+                      "name": "GATEWAY_ALLOW_ALL_USERS",
+                      "value": "false"
+                    },
+                    {
+                      "name": "API_SERVER_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "api-key",
+                          "name": "hermes-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "LLM_MODEL",
+                      "value": "e2e-model"
+                    },
+                    {
+                      "name": "LLM_API_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "api-key",
+                          "name": "e2e-provider"
+                        }
+                      }
+                    },
+                    {
+                      "name": "LLM_BASE_URL",
+                      "value": "https://openrouter.ai/api/v1"
+                    }
+                  ],
+                  "image": "nousresearch/hermes-agent:v2026.8.16.2@sha256:a39fc11620213e3669a327aff5c6cb1eb2b8a238c6044e33e7ef8885833d89a7",
+                  "livenessProbe": {
+                    "failureThreshold": 5,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "api"
+                    },
+                    "periodSeconds": 30,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "hermes-agent",
+                  "ports": [
+                    {
+                      "containerPort": 5000,
+                      "name": "api"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "api"
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2",
+                      "ephemeral-storage": "2Gi",
+                      "memory": "2Gi"
+                    },
+                    "requests": {
+                      "cpu": "250m",
+                      "ephemeral-storage": "256Mi",
+                      "memory": "512Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "api"
+                    },
+                    "periodSeconds": 5
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/opt/data",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                },
+                {
+                  "command": [
+                    "/opt/hermes/.venv/bin/hermes",
+                    "dashboard",
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    "9119",
+                    "--no-open"
+                  ],
+                  "env": [
+                    {
+                      "name": "HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_WRITE_SAFE_ROOT",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_DISABLE_LAZY_INSTALLS",
+                      "value": "1"
+                    },
+                    {
+                      "name": "HERMES_DASHBOARD_BASIC_AUTH_USERNAME",
+                      "value": "admin"
+                    },
+                    {
+                      "name": "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "dashboard-password",
+                          "name": "hermes-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "HERMES_DASHBOARD_BASIC_AUTH_SECRET",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "dashboard-session-key",
+                          "name": "hermes-secrets"
+                        }
+                      }
+                    }
+                  ],
+                  "image": "nousresearch/hermes-agent:v2026.8.16.2@sha256:a39fc11620213e3669a327aff5c6cb1eb2b8a238c6044e33e7ef8885833d89a7",
+                  "livenessProbe": {
+                    "failureThreshold": 5,
+                    "periodSeconds": 30,
+                    "tcpSocket": {
+                      "port": "dashboard"
+                    }
+                  },
+                  "name": "dashboard",
+                  "ports": [
+                    {
+                      "containerPort": 9119,
+                      "name": "dashboard"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "periodSeconds": 10,
+                    "tcpSocket": {
+                      "port": "dashboard"
+                    }
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "500m",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": "dashboard"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/opt/data",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "initContainers": [
+                {
+                  "command": [
+                    "/opt/hermes/.venv/bin/python",
+                    "/bootstrap/provider-config.py"
+                  ],
+                  "env": [
+                    {
+                      "name": "HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HERMES_HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "LLM_MODEL",
+                      "value": "e2e-model"
+                    },
+                    {
+                      "name": "LLM_API_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "api-key",
+                          "name": "e2e-provider"
+                        }
+                      }
+                    },
+                    {
+                      "name": "LLM_BASE_URL",
+                      "value": "https://openrouter.ai/api/v1"
+                    }
+                  ],
+                  "image": "nousresearch/hermes-agent:v2026.8.16.2@sha256:a39fc11620213e3669a327aff5c6cb1eb2b8a238c6044e33e7ef8885833d89a7",
+                  "name": "provider-config",
+                  "resources": {
+                    "limits": {
+                      "cpu": "500m",
+                      "memory": "256Mi"
+                    },
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "64Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/opt/data",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/bootstrap",
+                      "name": "bootstrap",
+                      "readOnly": true
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 10000,
+                "runAsGroup": 10000,
+                "runAsNonRoot": true,
+                "runAsUser": 10000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationGracePeriodSeconds": 90,
+              "volumes": [
+                {
+                  "name": "data",
+                  "persistentVolumeClaim": {
+                    "claimName": "hermes-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "1Gi"
+                  },
+                  "name": "tmp"
+                },
+                {
+                  "configMap": {
+                    "name": "hermes-bootstrap"
+                  },
+                  "name": "bootstrap"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "hermes-agent",
+            "app.kubernetes.io/version": "v2026.8.16.2",
+            "templates.zeabur.com/template": "hermes-agent"
+          },
+          "name": "hermes-agent",
+          "namespace": "templates-e2e-hermes-agent"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "dashboard",
+              "port": 9119,
+              "targetPort": "dashboard"
+            },
+            {
+              "name": "api",
+              "port": 5000,
+              "targetPort": "api"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "hermes-agent"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "hermes-agent",
+            "app.kubernetes.io/version": "v2026.8.16.2",
+            "templates.zeabur.com/template": "hermes-agent"
+          },
+          "name": "hermes-api",
+          "namespace": "templates-e2e-hermes-agent"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "hermes-agent.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "hermes-agent",
+                        "port": {
+                          "name": "api"
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "hermes-agent.example.test"
+              ],
+              "secretName": "hermes-api-tls"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "hermes-agent",
+            "app.kubernetes.io/version": "v2026.8.16.2",
+            "templates.zeabur.com/template": "hermes-agent"
+          },
+          "name": "hermes-dashboard",
+          "namespace": "templates-e2e-hermes-agent"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "admin.hermes-agent.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "hermes-agent",
+                        "port": {
+                          "name": "dashboard"
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "admin.hermes-agent.example.test"
+              ],
+              "secretName": "hermes-dashboard-tls"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "miniflux": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "miniflux.example.test",
+    "inputs": {},
+    "namespace": "templates-e2e-miniflux",
+    "objects": [
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "miniflux",
+            "app.kubernetes.io/version": "2.3.5",
+            "templates.zeabur.com/template": "miniflux"
+          },
+          "name": "miniflux",
+          "namespace": "templates-e2e-miniflux"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "miniflux"
+            }
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "miniflux",
+                "templates.zeabur.com/template": "miniflux"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "DATABASE_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "password",
+                          "name": "miniflux-db-app"
+                        }
+                      }
+                    },
+                    {
+                      "name": "DATABASE_URL",
+                      "value": "postgres://miniflux:$(DATABASE_PASSWORD)@miniflux-db-rw:5432/miniflux?sslmode=verify-full&sslrootcert=/db-ca/ca.crt"
+                    },
+                    {
+                      "name": "RUN_MIGRATIONS",
+                      "value": "1"
+                    },
+                    {
+                      "name": "CREATE_ADMIN",
+                      "value": "1"
+                    },
+                    {
+                      "name": "ADMIN_USERNAME",
+                      "value": "admin"
+                    },
+                    {
+                      "name": "ADMIN_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "admin-password",
+                          "name": "miniflux-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "LISTEN_ADDR",
+                      "value": "0.0.0.0:8080"
+                    },
+                    {
+                      "name": "BASE_URL",
+                      "value": "https://miniflux.example.test/"
+                    }
+                  ],
+                  "image": "miniflux/miniflux:2.3.5@sha256:8fd6c3c434ecc3d4083306f83e03c0bb74c632e0f8378da5ead7e1773b0b89c9",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/healthcheck",
+                      "port": "http"
+                    },
+                    "periodSeconds": 20
+                  },
+                  "name": "miniflux",
+                  "ports": [
+                    {
+                      "containerPort": 8080,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/healthcheck",
+                      "port": "http"
+                    },
+                    "periodSeconds": 10
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1",
+                      "memory": "512Mi"
+                    },
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "64Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/healthcheck",
+                      "port": "http"
+                    },
+                    "periodSeconds": 5
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/db-ca",
+                      "name": "db-ca",
+                      "readOnly": true
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "runAsGroup": 65534,
+                "runAsNonRoot": true,
+                "runAsUser": 65534,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationGracePeriodSeconds": 30,
+              "volumes": [
+                {
+                  "name": "db-ca",
+                  "secret": {
+                    "items": [
+                      {
+                        "key": "ca.crt",
+                        "path": "ca.crt"
+                      }
+                    ],
+                    "secretName": "miniflux-db-ca"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "64Mi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "miniflux",
+            "app.kubernetes.io/version": "2.3.5",
+            "templates.zeabur.com/template": "miniflux"
+          },
+          "name": "miniflux",
+          "namespace": "templates-e2e-miniflux"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 8080,
+              "targetPort": "http"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "miniflux"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "miniflux",
+            "app.kubernetes.io/version": "2.3.5",
+            "templates.zeabur.com/template": "miniflux"
+          },
+          "name": "miniflux",
+          "namespace": "templates-e2e-miniflux"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "miniflux.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "miniflux",
+                        "port": {
+                          "number": 8080
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "miniflux.example.test"
+              ],
+              "secretName": "miniflux-tls"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "miniflux",
+            "app.kubernetes.io/version": "2.3.5",
+            "templates.zeabur.com/template": "miniflux"
+          },
+          "name": "miniflux-db",
+          "namespace": "templates-e2e-miniflux"
+        },
+        "spec": {
+          "bootstrap": {
+            "initdb": {
+              "database": "miniflux",
+              "encoding": "UTF8",
+              "owner": "miniflux"
+            }
+          },
+          "enablePDB": true,
+          "enableSuperuserAccess": false,
+          "imageName": "ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:0675340b02be838319b9b6f323c206693e519dcd62ec729d539be9f46bb7a2f9",
+          "inheritedMetadata": {
+            "labels": {
+              "templates.zeabur.com/template": "miniflux"
+            }
+          },
+          "instances": 1,
+          "postgresGID": 26,
+          "postgresUID": 26,
+          "postgresql": {
+            "parameters": {
+              "max_connections": "100",
+              "shared_buffers": "128MB"
+            }
+          },
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "requests": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            }
+          },
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          },
+          "storage": {
+            "size": "5Gi"
+          }
+        }
+      }
+    ]
+  },
+  "n8n": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "n8n.example.test",
+    "inputs": {
+      "ownerEmail": "owner@example.test"
+    },
+    "namespace": "templates-e2e-n8n",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "n8n",
+            "app.kubernetes.io/version": "3.2.2",
+            "templates.zeabur.com/template": "n8n"
+          },
+          "name": "n8n-data",
+          "namespace": "templates-e2e-n8n"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "10Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "n8n",
+            "app.kubernetes.io/version": "3.2.2",
+            "templates.zeabur.com/template": "n8n"
+          },
+          "name": "n8n",
+          "namespace": "templates-e2e-n8n"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app": "n8n"
+            }
+          },
+          "strategy": {
+            "type": "Recreate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app": "n8n",
+                "templates.zeabur.com/template": "n8n"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "command": [
+                    "tini",
+                    "--",
+                    "/bin/sh",
+                    "-ec",
+                    "export N8N_INSTANCE_OWNER_PASSWORD_HASH=\"$(node -e 'process.stdout.write(require(\"/usr/local/lib/node_modules/n8n/node_modules/bcryptjs\").hashSync(process.env.OWNER_PASSWORD,12))')\"; unset OWNER_PASSWORD; exec /docker-entrypoint.sh start"
+                  ],
+                  "env": [
+                    {
+                      "name": "DB_TYPE",
+                      "value": "postgresdb"
+                    },
+                    {
+                      "name": "GENERIC_TIMEZONE",
+                      "value": "Asia/Taipei"
+                    },
+                    {
+                      "name": "N8N_BLOCK_ENV_ACCESS_IN_NODE",
+                      "value": "true"
+                    },
+                    {
+                      "name": "N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE",
+                      "value": "true"
+                    },
+                    {
+                      "name": "N8N_DEFAULT_BINARY_DATA_MODE",
+                      "value": "filesystem"
+                    },
+                    {
+                      "name": "N8N_DIAGNOSTICS_ENABLED",
+                      "value": "false"
+                    },
+                    {
+                      "name": "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS",
+                      "value": "true"
+                    },
+                    {
+                      "name": "N8N_HOST",
+                      "value": "n8n.example.test"
+                    },
+                    {
+                      "name": "N8N_PROTOCOL",
+                      "value": "https"
+                    },
+                    {
+                      "name": "N8N_PROXY_HOPS",
+                      "value": "1"
+                    },
+                    {
+                      "name": "WEBHOOK_URL",
+                      "value": "https://n8n.example.test/"
+                    },
+                    {
+                      "name": "N8N_EDITOR_BASE_URL",
+                      "value": "https://n8n.example.test/"
+                    },
+                    {
+                      "name": "N8N_RUNNERS_MODE",
+                      "value": "external"
+                    },
+                    {
+                      "name": "N8N_RUNNERS_BROKER_LISTEN_ADDRESS",
+                      "value": "0.0.0.0"
+                    },
+                    {
+                      "name": "N8N_RUNNERS_BROKER_PORT",
+                      "value": "5679"
+                    },
+                    {
+                      "name": "N8N_RUNNERS_AUTH_TOKEN",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "runner-token",
+                          "name": "n8n-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "N8N_ENCRYPTION_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "encryption-key",
+                          "name": "n8n-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "NODE_ENV",
+                      "value": "production"
+                    },
+                    {
+                      "name": "NODES_EXCLUDE",
+                      "value": "[\"n8n-nodes-base.executeCommand\",\"n8n-nodes-base.localFileTrigger\"]"
+                    },
+                    {
+                      "name": "N8N_INSTANCE_OWNER_MANAGED_BY_ENV",
+                      "value": "true"
+                    },
+                    {
+                      "name": "N8N_INSTANCE_OWNER_EMAIL",
+                      "value": "owner@example.test"
+                    },
+                    {
+                      "name": "N8N_INSTANCE_OWNER_FIRST_NAME",
+                      "value": "Instance"
+                    },
+                    {
+                      "name": "N8N_INSTANCE_OWNER_LAST_NAME",
+                      "value": "Owner"
+                    },
+                    {
+                      "name": "OWNER_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "owner-password",
+                          "name": "n8n-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "N8N_USER_FOLDER",
+                      "value": "/home/node"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_DATABASE",
+                      "value": "n8n"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_HOST",
+                      "value": "n8n-db-rw"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_PORT",
+                      "value": "5432"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_USER",
+                      "value": "n8n"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "password",
+                          "name": "n8n-db-app"
+                        }
+                      }
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_SSL_ENABLED",
+                      "value": "true"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED",
+                      "value": "true"
+                    },
+                    {
+                      "name": "DB_POSTGRESDB_SSL_CA",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "ca.crt",
+                          "name": "n8n-db-ca"
+                        }
+                      }
+                    }
+                  ],
+                  "image": "docker.io/n8nio/n8n:3.2.2@sha256:c5d94cb443ff3d7b3abd65927fd8c9af1281f026ebfed9b208cf8d0f6b199a94",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": 5678
+                    },
+                    "periodSeconds": 20,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "n8n",
+                  "ports": [
+                    {
+                      "containerPort": 5678,
+                      "name": "http"
+                    },
+                    {
+                      "containerPort": 5679,
+                      "name": "broker"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/healthz/readiness",
+                      "port": 5678
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2000m",
+                      "memory": "2Gi"
+                    },
+                    "requests": {
+                      "cpu": "200m",
+                      "memory": "512Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true,
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": 5678
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/home/node/.n8n",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/home/node/.cache",
+                      "name": "cache"
+                    }
+                  ]
+                }
+              ],
+              "enableServiceLinks": false,
+              "securityContext": {
+                "fsGroup": 1000,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "volumes": [
+                {
+                  "name": "data",
+                  "persistentVolumeClaim": {
+                    "claimName": "n8n-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "512Mi"
+                  },
+                  "name": "tmp"
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "256Mi"
+                  },
+                  "name": "cache"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "n8n",
+            "app.kubernetes.io/version": "3.2.2",
+            "templates.zeabur.com/template": "n8n"
+          },
+          "name": "n8n",
+          "namespace": "templates-e2e-n8n"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 5678,
+              "targetPort": 5678
+            },
+            {
+              "name": "broker",
+              "port": 5679,
+              "targetPort": 5679
+            }
+          ],
+          "selector": {
+            "app": "n8n"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned",
+            "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
+            "traefik.ingress.kubernetes.io/router.tls": "true"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "n8n",
+            "app.kubernetes.io/version": "3.2.2",
+            "templates.zeabur.com/template": "n8n"
+          },
+          "name": "n8n",
+          "namespace": "templates-e2e-n8n"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "n8n.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "n8n",
+                        "port": {
+                          "number": 5678
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "n8n.example.test"
+              ],
+              "secretName": "n8n-tls"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "n8n",
+            "app.kubernetes.io/version": "3.2.2",
+            "templates.zeabur.com/template": "n8n"
+          },
+          "name": "task-runner",
+          "namespace": "templates-e2e-n8n"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app": "task-runner"
+            }
+          },
+          "strategy": {
+            "type": "Recreate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app": "task-runner",
+                "templates.zeabur.com/template": "n8n"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "N8N_RUNNERS_AUTH_TOKEN",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "runner-token",
+                          "name": "n8n-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "N8N_RUNNERS_TASK_BROKER_URI",
+                      "value": "http://n8n:5679"
+                    },
+                    {
+                      "name": "N8N_RUNNERS_LAUNCHER_HEALTH_CHECK_PORT",
+                      "value": "5680"
+                    },
+                    {
+                      "name": "GENERIC_TIMEZONE",
+                      "value": "Asia/Taipei"
+                    },
+                    {
+                      "name": "N8N_BLOCK_RUNNER_ENV_ACCESS",
+                      "value": "true"
+                    }
+                  ],
+                  "image": "docker.io/n8nio/runners:3.2.2@sha256:7e64bb2cbcfddf644dbb1f6ef703ce6e70adf8880f6494c870dcc54aa976f099",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "periodSeconds": 20,
+                    "tcpSocket": {
+                      "port": 5680
+                    },
+                    "timeoutSeconds": 3
+                  },
+                  "name": "task-runner",
+                  "ports": [
+                    {
+                      "containerPort": 5680,
+                      "name": "database"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "periodSeconds": 10,
+                    "tcpSocket": {
+                      "port": 5680
+                    },
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1000m",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true,
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": 5680
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/home/runner",
+                      "name": "home"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 1000,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "volumes": [
+                {
+                  "emptyDir": {
+                    "sizeLimit": "512Mi"
+                  },
+                  "name": "tmp"
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "256Mi"
+                  },
+                  "name": "home"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "n8n",
+            "app.kubernetes.io/version": "3.2.2",
+            "templates.zeabur.com/template": "n8n"
+          },
+          "name": "n8n-db",
+          "namespace": "templates-e2e-n8n"
+        },
+        "spec": {
+          "bootstrap": {
+            "initdb": {
+              "database": "n8n",
+              "encoding": "UTF8",
+              "owner": "n8n"
+            }
+          },
+          "enablePDB": true,
+          "enableSuperuserAccess": false,
+          "imageName": "ghcr.io/cloudnative-pg/postgresql:17@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e",
+          "inheritedMetadata": {
+            "labels": {
+              "templates.zeabur.com/template": "n8n"
+            }
+          },
+          "instances": 1,
+          "postgresGID": 26,
+          "postgresUID": 26,
+          "postgresql": {
+            "parameters": {
+              "max_connections": "100",
+              "shared_buffers": "128MB"
+            }
+          },
+          "resources": {
+            "limits": {
+              "cpu": "1000m",
+              "memory": "1Gi"
+            },
+            "requests": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            }
+          },
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          },
+          "storage": {
+            "size": "10Gi"
+          }
+        }
+      }
+    ]
+  },
+  "nginx": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "nginx.example.test",
+    "inputs": {},
+    "namespace": "templates-e2e-nginx",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "data": {
+          "nginx.conf": "worker_processes auto;\npid /tmp/nginx.pid;\nerror_log /dev/stderr warn;\nevents { worker_connections 1024; }\nhttp {\n  access_log /dev/stdout;\n  client_body_temp_path /tmp/client_temp;\n  proxy_temp_path /tmp/proxy_temp;\n  fastcgi_temp_path /tmp/fastcgi_temp;\n  uwsgi_temp_path /tmp/uwsgi_temp;\n  scgi_temp_path /tmp/scgi_temp;\n  server {\n    listen 8080;\n    server_name _;\n    location / {\n      default_type text/plain;\n      return 200 'Hello from Nginx deployed on Zeabur OSS!';\n    }\n  }\n}\n"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "nginx",
+            "app.kubernetes.io/version": "1.31-alpine",
+            "templates.zeabur.com/template": "nginx"
+          },
+          "name": "nginx",
+          "namespace": "templates-e2e-nginx"
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "nginx",
+            "app.kubernetes.io/version": "1.31-alpine",
+            "templates.zeabur.com/template": "nginx"
+          },
+          "name": "nginx",
+          "namespace": "templates-e2e-nginx"
+        },
+        "spec": {
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "nginx"
+            }
+          },
+          "strategy": {
+            "rollingUpdate": {
+              "maxSurge": 1,
+              "maxUnavailable": 0
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "nginx",
+                "templates.zeabur.com/template": "nginx"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "args": [
+                    "-g",
+                    "daemon off;"
+                  ],
+                  "command": [
+                    "nginx"
+                  ],
+                  "image": "nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e",
+                  "livenessProbe": {
+                    "httpGet": {
+                      "path": "/",
+                      "port": "http"
+                    },
+                    "periodSeconds": 10
+                  },
+                  "name": "nginx",
+                  "ports": [
+                    {
+                      "containerPort": 8080,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/",
+                      "port": "http"
+                    },
+                    "periodSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "500m",
+                      "memory": "128Mi"
+                    },
+                    "requests": {
+                      "cpu": "10m",
+                      "memory": "32Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 30,
+                    "httpGet": {
+                      "path": "/",
+                      "port": "http"
+                    },
+                    "periodSeconds": 2
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/etc/nginx/nginx.conf",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "nginx.conf"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 101,
+                "runAsGroup": 101,
+                "runAsNonRoot": true,
+                "runAsUser": 101,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "volumes": [
+                {
+                  "configMap": {
+                    "name": "nginx"
+                  },
+                  "name": "config"
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "64Mi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "nginx",
+            "app.kubernetes.io/version": "1.31-alpine",
+            "templates.zeabur.com/template": "nginx"
+          },
+          "name": "nginx",
+          "namespace": "templates-e2e-nginx"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 8080,
+              "targetPort": "http"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "nginx"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "nginx",
+            "app.kubernetes.io/version": "1.31-alpine",
+            "templates.zeabur.com/template": "nginx"
+          },
+          "name": "nginx",
+          "namespace": "templates-e2e-nginx"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "nginx.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "nginx",
+                        "port": {
+                          "name": "http"
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "nginx.example.test"
+              ],
+              "secretName": "nginx-tls"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "policy/v1",
+        "kind": "PodDisruptionBudget",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "nginx",
+            "app.kubernetes.io/version": "1.31-alpine",
+            "templates.zeabur.com/template": "nginx"
+          },
+          "name": "nginx",
+          "namespace": "templates-e2e-nginx"
+        },
+        "spec": {
+          "minAvailable": 1,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "nginx"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "ntfy": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "ntfy.example.test",
+    "inputs": {},
+    "namespace": "templates-e2e-ntfy",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ntfy",
+            "app.kubernetes.io/version": "v2.38.1",
+            "templates.zeabur.com/template": "ntfy"
+          },
+          "name": "ntfy-data",
+          "namespace": "templates-e2e-ntfy"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "5Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "StatefulSet",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ntfy",
+            "app.kubernetes.io/version": "v2.38.1",
+            "templates.zeabur.com/template": "ntfy"
+          },
+          "name": "ntfy",
+          "namespace": "templates-e2e-ntfy"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "ntfy"
+            }
+          },
+          "serviceName": "ntfy",
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "ntfy",
+                "templates.zeabur.com/template": "ntfy"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "command": [
+                    "/bin/sh",
+                    "-ec",
+                    "hash=\"$(printf '%s\\n%s\\n' \"$ADMIN_PASSWORD\" \"$ADMIN_PASSWORD\" | ntfy user hash | sed -n 's/.*\\(\\$2[aby]\\$.*\\)/\\1/p')\"\n[ -n \"$hash\" ]\nunset ADMIN_PASSWORD\nexport NTFY_AUTH_USERS=\"admin:$hash:admin\"\nexec ntfy serve\n"
+                  ],
+                  "env": [
+                    {
+                      "name": "ADMIN_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "admin-password",
+                          "name": "ntfy-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "NTFY_BASE_URL",
+                      "value": "https://ntfy.example.test"
+                    },
+                    {
+                      "name": "NTFY_LISTEN_HTTP",
+                      "value": ":8080"
+                    },
+                    {
+                      "name": "NTFY_BEHIND_PROXY",
+                      "value": "true"
+                    },
+                    {
+                      "name": "NTFY_CACHE_FILE",
+                      "value": "/var/lib/ntfy/cache.db"
+                    },
+                    {
+                      "name": "NTFY_AUTH_FILE",
+                      "value": "/var/lib/ntfy/user.db"
+                    },
+                    {
+                      "name": "NTFY_AUTH_DEFAULT_ACCESS",
+                      "value": "deny-all"
+                    },
+                    {
+                      "name": "NTFY_ENABLE_LOGIN",
+                      "value": "true"
+                    },
+                    {
+                      "name": "NTFY_ATTACHMENT_CACHE_DIR",
+                      "value": "/var/lib/ntfy/attachments"
+                    },
+                    {
+                      "name": "NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT",
+                      "value": "2G"
+                    }
+                  ],
+                  "image": "binwiederhier/ntfy:v2.38.1@sha256:038da2be5e668fee6d36a62884eea48975e1b71c29a56964e5298c1b9165a573",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/v1/health",
+                      "port": "http"
+                    },
+                    "periodSeconds": 20
+                  },
+                  "name": "ntfy",
+                  "ports": [
+                    {
+                      "containerPort": 8080,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/v1/health",
+                      "port": "http"
+                    },
+                    "periodSeconds": 10
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1",
+                      "memory": "512Mi"
+                    },
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "64Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/v1/health",
+                      "port": "http"
+                    },
+                    "periodSeconds": 5
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/lib/ntfy",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 1000,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationGracePeriodSeconds": 30,
+              "volumes": [
+                {
+                  "name": "data",
+                  "persistentVolumeClaim": {
+                    "claimName": "ntfy-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "256Mi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ntfy",
+            "app.kubernetes.io/version": "v2.38.1",
+            "templates.zeabur.com/template": "ntfy"
+          },
+          "name": "ntfy",
+          "namespace": "templates-e2e-ntfy"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 8080,
+              "targetPort": "http"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "ntfy"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "ntfy",
+            "app.kubernetes.io/version": "v2.38.1",
+            "templates.zeabur.com/template": "ntfy"
+          },
+          "name": "ntfy",
+          "namespace": "templates-e2e-ntfy"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "ntfy.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "ntfy",
+                        "port": {
+                          "number": 8080
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "ntfy.example.test"
+              ],
+              "secretName": "ntfy-tls"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "ollama": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "ollama.example.test",
+    "inputs": {},
+    "namespace": "templates-e2e-ollama",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ollama",
+            "app.kubernetes.io/version": "0.40.16",
+            "templates.zeabur.com/template": "ollama"
+          },
+          "name": "ollama-data",
+          "namespace": "templates-e2e-ollama"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "50Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ollama",
+            "app.kubernetes.io/version": "0.40.16",
+            "templates.zeabur.com/template": "ollama"
+          },
+          "name": "ollama",
+          "namespace": "templates-e2e-ollama"
+        },
+        "spec": {
+          "replicas": 1,
+          "revisionHistoryLimit": 2,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "ollama"
+            }
+          },
+          "strategy": {
+            "type": "Recreate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "ollama",
+                "templates.zeabur.com/template": "ollama"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "HOME",
+                      "value": "/data"
+                    },
+                    {
+                      "name": "OLLAMA_MODELS",
+                      "value": "/data/models"
+                    },
+                    {
+                      "name": "OLLAMA_HOST",
+                      "value": "0.0.0.0:11434"
+                    },
+                    {
+                      "name": "OLLAMA_NUM_PARALLEL",
+                      "value": "1"
+                    },
+                    {
+                      "name": "OLLAMA_MAX_LOADED_MODELS",
+                      "value": "1"
+                    },
+                    {
+                      "name": "OLLAMA_NO_CLOUD",
+                      "value": "true"
+                    }
+                  ],
+                  "image": "docker.io/ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/api/tags",
+                      "port": "http"
+                    },
+                    "periodSeconds": 30,
+                    "timeoutSeconds": 3
+                  },
+                  "name": "ollama",
+                  "ports": [
+                    {
+                      "containerPort": 11434,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/api/tags",
+                      "port": "http"
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "4",
+                      "memory": "8Gi"
+                    },
+                    "requests": {
+                      "cpu": "500m",
+                      "memory": "2Gi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 90,
+                    "httpGet": {
+                      "path": "/api/tags",
+                      "port": "http"
+                    },
+                    "periodSeconds": 5,
+                    "timeoutSeconds": 3
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/data",
+                      "name": "data"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 1000,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "volumes": [
+                {
+                  "name": "data",
+                  "persistentVolumeClaim": {
+                    "claimName": "ollama-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "1Gi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ollama",
+            "app.kubernetes.io/version": "0.40.16",
+            "templates.zeabur.com/template": "ollama"
+          },
+          "name": "ollama",
+          "namespace": "templates-e2e-ollama"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 11434,
+              "targetPort": "http"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "ollama"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "ollama",
+            "app.kubernetes.io/version": "0.40.16",
+            "templates.zeabur.com/template": "ollama"
+          },
+          "name": "ollama-access",
+          "namespace": "templates-e2e-ollama"
+        },
+        "spec": {
+          "ingress": [
+            {
+              "from": [
+                {
+                  "podSelector": {
+                    "matchLabels": {
+                      "templates.zeabur.com/ollama-client": "true"
+                    }
+                  }
+                }
+              ],
+              "ports": [
+                {
+                  "port": 11434,
+                  "protocol": "TCP"
+                }
+              ]
+            }
+          ],
+          "podSelector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "ollama",
+              "templates.zeabur.com/template": "ollama"
+            }
+          },
+          "policyTypes": [
+            "Ingress"
+          ]
+        }
+      }
+    ]
+  },
+  "wordpress": {
+    "clusterIssuer": "ci-selfsigned",
+    "domain": "wordpress.example.test",
+    "inputs": {
+      "adminEmail": "admin@example.test"
+    },
+    "namespace": "templates-e2e-wordpress",
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "data": {
+          "database-tls.ini": "openssl.cafile=/tmp/database-ca-bundle.pem\n",
+          "nginx.conf": "worker_processes auto;\npid /tmp/nginx.pid;\nerror_log /dev/stderr warn;\nevents { worker_connections 1024; }\nhttp {\n  include /etc/nginx/mime.types;\n  default_type application/octet-stream;\n  access_log /dev/stdout;\n  client_max_body_size 256m;\n  client_body_temp_path /tmp/client_temp;\n  proxy_temp_path /tmp/proxy_temp;\n  fastcgi_temp_path /tmp/fastcgi_temp;\n  uwsgi_temp_path /tmp/uwsgi_temp;\n  scgi_temp_path /tmp/scgi_temp;\n  server {\n    listen 8080;\n    root /var/www/html;\n    index index.php;\n    location = /wp-config.php { deny all; }\n    location ~ /\\. { deny all; }\n    location ~* \\.(phar|sql|log|bak)$ { deny all; }\n    location ~* ^/wp-content/uploads/.*\\.php$ { deny all; }\n    location / { try_files $uri $uri/ /index.php?$args; }\n    location ~ \\.php$ {\n      try_files $uri =404;\n      include /etc/nginx/fastcgi_params;\n      fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n      fastcgi_param HTTP_PROXY \"\";\n      fastcgi_pass 127.0.0.1:9000;\n      fastcgi_read_timeout 300s;\n    }\n  }\n}\n",
+          "uploads.ini": "file_uploads=On\nupload_max_filesize=256M\npost_max_size=256M\nmemory_limit=1024M\nmax_execution_time=300\n"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress-config",
+          "namespace": "templates-e2e-wordpress"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress-data",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "accessModes": [
+            "ReadWriteOnce"
+          ],
+          "resources": {
+            "requests": {
+              "storage": "10Gi"
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app": "wordpress"
+            }
+          },
+          "strategy": {
+            "type": "Recreate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app": "wordpress",
+                "templates.zeabur.com/template": "wordpress"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "WORDPRESS_DB_HOST",
+                      "value": "mariadb:3306"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_NAME",
+                      "value": "zeabur"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_USER",
+                      "value": "wordpress"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "database-password",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_CONFIG_EXTRA",
+                      "value": "define('WP_HOME', 'https://wordpress.example.test'); define('WP_SITEURL', 'https://wordpress.example.test'); define('FORCE_SSL_ADMIN', true); define('MYSQL_CLIENT_FLAGS', MYSQLI_CLIENT_SSL);"
+                    },
+                    {
+                      "name": "WORDPRESS_AUTH_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "auth-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_SECURE_AUTH_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "secure-auth-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_LOGGED_IN_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "logged-in-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_NONCE_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "nonce-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_AUTH_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "auth-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_SECURE_AUTH_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "secure-auth-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_LOGGED_IN_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "logged-in-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_NONCE_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "nonce-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "PATH",
+                      "value": "/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                    }
+                  ],
+                  "image": "docker.io/wordpress:php8.3-fpm-alpine@sha256:82d93a279778e5307902813c402b9118521e8104459a0e350ed719f6d6c4d1ab",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "periodSeconds": 20,
+                    "tcpSocket": {
+                      "port": 9000
+                    },
+                    "timeoutSeconds": 3
+                  },
+                  "name": "wordpress",
+                  "readinessProbe": {
+                    "periodSeconds": 10,
+                    "tcpSocket": {
+                      "port": 9000
+                    },
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1000m",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true,
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": 9000
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/www/html",
+                      "name": "html"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/tools",
+                      "name": "tools"
+                    },
+                    {
+                      "mountPath": "/usr/local/etc/php/conf.d/uploads.ini",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "uploads.ini"
+                    },
+                    {
+                      "mountPath": "/usr/local/etc/php/conf.d/database-tls.ini",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "database-tls.ini"
+                    },
+                    {
+                      "mountPath": "/database-ca",
+                      "name": "database-ca",
+                      "readOnly": true
+                    }
+                  ]
+                },
+                {
+                  "command": [
+                    "nginx",
+                    "-g",
+                    "daemon off;"
+                  ],
+                  "image": "docker.io/nginxinc/nginx-unprivileged:stable-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "periodSeconds": 20,
+                    "tcpSocket": {
+                      "port": 8080
+                    },
+                    "timeoutSeconds": 3
+                  },
+                  "name": "web",
+                  "ports": [
+                    {
+                      "containerPort": 8080,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/wp-login.php",
+                      "port": 8080
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "500m",
+                      "memory": "256Mi"
+                    },
+                    "requests": {
+                      "cpu": "25m",
+                      "memory": "64Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsGroup": 101,
+                    "runAsNonRoot": true,
+                    "runAsUser": 101,
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "periodSeconds": 5,
+                    "tcpSocket": {
+                      "port": 8080
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/www/html",
+                      "name": "html",
+                      "readOnly": true
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/etc/nginx/nginx.conf",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "nginx.conf"
+                    }
+                  ]
+                }
+              ],
+              "initContainers": [
+                {
+                  "command": [
+                    "/bin/sh",
+                    "-ec",
+                    "cat /etc/ssl/cert.pem /database-ca/ca.crt > /tmp/database-ca-bundle.pem; exec docker-entrypoint.sh php-fpm -t"
+                  ],
+                  "env": [
+                    {
+                      "name": "WORDPRESS_DB_HOST",
+                      "value": "mariadb:3306"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_NAME",
+                      "value": "zeabur"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_USER",
+                      "value": "wordpress"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "database-password",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_CONFIG_EXTRA",
+                      "value": "define('WP_HOME', 'https://wordpress.example.test'); define('WP_SITEURL', 'https://wordpress.example.test'); define('FORCE_SSL_ADMIN', true); define('MYSQL_CLIENT_FLAGS', MYSQLI_CLIENT_SSL);"
+                    },
+                    {
+                      "name": "WORDPRESS_AUTH_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "auth-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_SECURE_AUTH_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "secure-auth-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_LOGGED_IN_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "logged-in-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_NONCE_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "nonce-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_AUTH_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "auth-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_SECURE_AUTH_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "secure-auth-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_LOGGED_IN_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "logged-in-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_NONCE_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "nonce-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    }
+                  ],
+                  "image": "docker.io/wordpress:php8.3-fpm-alpine@sha256:82d93a279778e5307902813c402b9118521e8104459a0e350ed719f6d6c4d1ab",
+                  "name": "initialize-wordpress",
+                  "resources": {
+                    "limits": {
+                      "cpu": "1000m",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true,
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/www/html",
+                      "name": "html"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/tools",
+                      "name": "tools"
+                    },
+                    {
+                      "mountPath": "/usr/local/etc/php/conf.d/uploads.ini",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "uploads.ini"
+                    },
+                    {
+                      "mountPath": "/usr/local/etc/php/conf.d/database-tls.ini",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "database-tls.ini"
+                    },
+                    {
+                      "mountPath": "/database-ca",
+                      "name": "database-ca",
+                      "readOnly": true
+                    }
+                  ]
+                },
+                {
+                  "command": [
+                    "/bin/sh",
+                    "-ec",
+                    "cp /usr/local/bin/wp /tools/wp; n=0; until wp db check --quiet --ssl --ssl-ca=/database-ca/ca.crt --ssl-verify-server-cert; do n=$((n+1)); [ \"$n\" -lt 120 ] || exit 1; sleep 5; done; if ! wp core is-installed; then wp core install --url=\"https://wordpress.example.test\" --title=\"WordPress\" --admin_user=admin --admin_password=\"$WORDPRESS_ADMIN_PASSWORD\" --admin_email=\"$WORDPRESS_ADMIN_EMAIL\" --skip-email; fi"
+                  ],
+                  "env": [
+                    {
+                      "name": "WORDPRESS_DB_HOST",
+                      "value": "mariadb:3306"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_NAME",
+                      "value": "zeabur"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_USER",
+                      "value": "wordpress"
+                    },
+                    {
+                      "name": "WORDPRESS_DB_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "database-password",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_CONFIG_EXTRA",
+                      "value": "define('WP_HOME', 'https://wordpress.example.test'); define('WP_SITEURL', 'https://wordpress.example.test'); define('FORCE_SSL_ADMIN', true); define('MYSQL_CLIENT_FLAGS', MYSQLI_CLIENT_SSL);"
+                    },
+                    {
+                      "name": "WORDPRESS_AUTH_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "auth-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_SECURE_AUTH_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "secure-auth-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_LOGGED_IN_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "logged-in-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_NONCE_KEY",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "nonce-key",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_AUTH_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "auth-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_SECURE_AUTH_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "secure-auth-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_LOGGED_IN_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "logged-in-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "WORDPRESS_NONCE_SALT",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "nonce-salt",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    },
+                    {
+                      "name": "HOME",
+                      "value": "/tmp"
+                    },
+                    {
+                      "name": "WP_CLI_CACHE_DIR",
+                      "value": "/tmp/wp-cli-cache"
+                    },
+                    {
+                      "name": "WORDPRESS_ADMIN_EMAIL",
+                      "value": "admin@example.test"
+                    },
+                    {
+                      "name": "WORDPRESS_ADMIN_PASSWORD",
+                      "valueFrom": {
+                        "secretKeyRef": {
+                          "key": "admin-password",
+                          "name": "wordpress-secrets"
+                        }
+                      }
+                    }
+                  ],
+                  "image": "docker.io/wordpress:cli-php8.3@sha256:661db880e953da051abcac6c0a769767b995a82cd52101c003ca7438dd427d7d",
+                  "name": "install-owner",
+                  "resources": {
+                    "limits": {
+                      "cpu": "1000m",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "runAsNonRoot": true,
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/www/html",
+                      "name": "html"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    },
+                    {
+                      "mountPath": "/tools",
+                      "name": "tools"
+                    },
+                    {
+                      "mountPath": "/usr/local/etc/php/conf.d/uploads.ini",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "uploads.ini"
+                    },
+                    {
+                      "mountPath": "/usr/local/etc/php/conf.d/database-tls.ini",
+                      "name": "config",
+                      "readOnly": true,
+                      "subPath": "database-tls.ini"
+                    },
+                    {
+                      "mountPath": "/database-ca",
+                      "name": "database-ca",
+                      "readOnly": true
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 82,
+                "fsGroupChangePolicy": "OnRootMismatch",
+                "runAsGroup": 82,
+                "runAsNonRoot": true,
+                "runAsUser": 82,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "volumes": [
+                {
+                  "name": "html",
+                  "persistentVolumeClaim": {
+                    "claimName": "wordpress-data"
+                  }
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "1Gi"
+                  },
+                  "name": "tmp"
+                },
+                {
+                  "emptyDir": {},
+                  "name": "tools"
+                },
+                {
+                  "configMap": {
+                    "name": "wordpress-config"
+                  },
+                  "name": "config"
+                },
+                {
+                  "name": "database-ca",
+                  "secret": {
+                    "items": [
+                      {
+                        "key": "ca.crt",
+                        "path": "ca.crt"
+                      }
+                    ],
+                    "secretName": "mariadb-ca"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 8080,
+              "targetPort": 8080
+            }
+          ],
+          "selector": {
+            "app": "wordpress"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "annotations": {
+            "cert-manager.io/cluster-issuer": "ci-selfsigned",
+            "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
+            "traefik.ingress.kubernetes.io/router.tls": "true"
+          },
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "ingressClassName": "traefik",
+          "rules": [
+            {
+              "host": "wordpress.example.test",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "wordpress",
+                        "port": {
+                          "number": 8080
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "wordpress.example.test"
+              ],
+              "secretName": "wordpress-tls"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "automountServiceAccountToken": false,
+        "kind": "ServiceAccount",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "mariadb-workload",
+          "namespace": "templates-e2e-wordpress"
+        }
+      },
+      {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "MariaDB",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "mariadb",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "image": "docker.io/mariadb:12.3.3@sha256:4ebbcf100a3ba320766dfa0e1af008df12261301db6ef72798c7650f70794aed",
+          "podMetadata": {
+            "labels": {
+              "templates.zeabur.com/template": "wordpress"
+            }
+          },
+          "podSecurityContext": {
+            "fsGroup": 999,
+            "fsGroupChangePolicy": "OnRootMismatch",
+            "runAsGroup": 999,
+            "runAsNonRoot": true,
+            "runAsUser": 999,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "replicas": 1,
+          "resources": {
+            "limits": {
+              "cpu": "1000m",
+              "memory": "1Gi"
+            },
+            "requests": {
+              "cpu": "100m",
+              "memory": "256Mi"
+            }
+          },
+          "rootPasswordSecretKeyRef": {
+            "generate": false,
+            "key": "database-root-password",
+            "name": "wordpress-secrets"
+          },
+          "securityContext": {
+            "allowPrivilegeEscalation": false,
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            }
+          },
+          "serviceAccountName": "mariadb-workload",
+          "storage": {
+            "pvcRetentionPolicy": {
+              "whenDeleted": "Retain",
+              "whenScaled": "Retain"
+            },
+            "size": "10Gi"
+          },
+          "tls": {
+            "enabled": true,
+            "required": true
+          },
+          "updateStrategy": {
+            "autoUpdateDataPlane": false,
+            "mariadbAutoUpgradeEnabled": false
+          }
+        }
+      },
+      {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Database",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "characterSet": "utf8mb4",
+          "cleanupPolicy": "Skip",
+          "collate": "utf8mb4_unicode_ci",
+          "mariaDbRef": {
+            "name": "mariadb",
+            "waitForIt": true
+          },
+          "name": "zeabur"
+        }
+      },
+      {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "User",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "cleanupPolicy": "Skip",
+          "host": "%",
+          "mariaDbRef": {
+            "name": "mariadb",
+            "waitForIt": true
+          },
+          "maxUserConnections": 30,
+          "name": "wordpress",
+          "passwordSecretKeyRef": {
+            "key": "database-password",
+            "name": "wordpress-secrets"
+          },
+          "require": {
+            "ssl": true
+          }
+        }
+      },
+      {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Grant",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/instance": "wordpress",
+            "app.kubernetes.io/version": "php8.3-fpm-alpine",
+            "templates.zeabur.com/template": "wordpress"
+          },
+          "name": "wordpress",
+          "namespace": "templates-e2e-wordpress"
+        },
+        "spec": {
+          "cleanupPolicy": "Skip",
+          "database": "zeabur",
+          "grantOption": false,
+          "host": "%",
+          "mariaDbRef": {
+            "name": "mariadb",
+            "waitForIt": true
+          },
+          "privileges": [
+            "SELECT",
+            "INSERT",
+            "UPDATE",
+            "DELETE",
+            "CREATE",
+            "DROP",
+            "ALTER",
+            "INDEX"
+          ],
+          "table": "*",
+          "username": "wordpress"
+        }
+      }
+    ]
+  }
+}

@@ -9,9 +9,6 @@ use zeabur_catalog_format::component::Release;
 pub use zeabur_catalog_format::component::{Addon, DetectedWorkload, Detection};
 use zeabur_kube::ClusterFacts;
 
-mod bundle {
-    include!(concat!(env!("OUT_DIR"), "/bundle.rs"));
-}
 pub mod api;
 pub mod engine;
 pub mod install;
@@ -23,15 +20,10 @@ pub mod versions;
 pub mod zeabur;
 
 pub use installed::{ComponentUpgrade, InstallSource, Installation};
-pub use measured::{
-    ComponentMemory, IdleUse, MeasuredPod, WorkUse, component_idle, component_memory, template_idle,
-};
-pub use templates::{Catalog, Dropped, RenderError, RenderOptions, Template, template_id};
+pub use measured::{ComponentMemory, IdleUse, MeasuredPod, WorkUse, component_memory, idle};
+pub use templates::{Catalog, Dropped, RenderError, RenderOptions, Template};
 /// The types of Zeabur Catalog's files.
 pub use zeabur_catalog_format as format;
-
-/// The commit of Zeabur Catalog this build carries.
-pub const CATALOGUE_COMMIT: &str = env!("ZEABUR_CATALOG_COMMIT");
 
 /// One component of the catalogue: an upstream project that provides a capability.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -113,47 +105,28 @@ const fn workload_kind(kind: WorkloadKind) -> Option<&'static str> {
     }
 }
 
-/// Why the catalogue could not be read.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("Zeabur Catalog, {id}: {message}")]
-pub struct CatalogueError {
-    id: String,
-    message: String,
-}
-
-/// The components of the embedded catalogue, sorted by capability and id.
-///
-/// # Errors
-///
-/// When a file does not parse; a test reads them all, so a build that passes CI cannot fail
-/// here.
-pub fn catalogue() -> Result<Vec<Component>, CatalogueError> {
-    let mut components = bundle::FILES
-        .iter()
-        .map(|(id, text)| {
-            let error = |message: String| CatalogueError {
-                id: (*id).to_owned(),
-                message,
-            };
-            let file: format::component::Component =
-                serde_saphyr::from_str(text).map_err(|e| error(e.to_string()))?;
-            Ok(Component {
-                id: (*id).to_owned(),
-                capability: file
-                    .capability()
-                    .ok_or_else(|| error("it provides no capability".to_owned()))?
-                    .to_owned(),
-                display_name: file.metadata.name,
-                homepage: file.metadata.homepage,
-                license: file.metadata.license,
+/// The components of `snapshot` that provide a capability, sorted by capability and id.
+#[must_use]
+pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
+    let mut components: Vec<Component> = snapshot
+        .components
+        .values()
+        .filter_map(|file| {
+            let declaration = &file.declaration;
+            let metadata = &declaration.metadata;
+            Some(Component {
+                id: file.id.clone(),
+                capability: declaration.capability()?.to_owned(),
+                display_name: metadata.name.clone(),
+                homepage: metadata.homepage.clone(),
+                license: metadata.license.clone(),
                 summary: {
-                    let mut summary: BTreeMap<String, String> = file
-                        .metadata
+                    let mut summary: BTreeMap<String, String> = metadata
                         .locales
-                        .into_iter()
-                        .map(|(lang, l)| (lang, l.summary.trim().to_owned()))
+                        .iter()
+                        .map(|(lang, l)| (lang.clone(), l.summary.trim().to_owned()))
                         .collect();
-                    summary.insert("en".to_owned(), file.metadata.summary.trim().to_owned());
+                    summary.insert("en".to_owned(), metadata.summary.trim().to_owned());
                     summary
                 },
                 defaults: Profile::ALL
@@ -161,27 +134,27 @@ pub fn catalogue() -> Result<Vec<Component>, CatalogueError> {
                     .map(|p| {
                         (
                             p.as_str().to_owned(),
-                            mode_name(file.defaults.mode(p)).to_owned(),
+                            mode_name(declaration.defaults.mode(p)).to_owned(),
                         )
                     })
                     .collect(),
-                distributions: file
+                distributions: declaration
                     .distributions
                     .iter()
                     .filter(|d| **d != Distribution::Unknown)
                     .map(|d| d.as_str().to_owned())
                     .collect(),
-                kube_version: file.kube_version,
-                tested_version: tested_version(&file.releases, &file.detection),
-                memory: component_idle(id)
-                    .map(|idle| component_memory(idle, file.resources.as_ref())),
-                detection: file.detection,
+                kube_version: declaration.kube_version.clone(),
+                tested_version: tested_version(&declaration.releases, &declaration.detection),
+                memory: idle(&file.measurements)
+                    .map(|idle| component_memory(idle, declaration.resources.as_ref())),
+                detection: declaration.detection.clone(),
                 unsupported: None,
             })
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
     components.sort_by(|a, b| (&a.capability, &a.id).cmp(&(&b.capability, &b.id)));
-    Ok(components)
+    components
 }
 
 /// Whether a capability is present on the cluster, and on what evidence.
@@ -468,10 +441,15 @@ fn running(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// The types that read the catalog come from the release whose bundle this build embeds:
-    /// Cargo.lock pins zeabur-catalog-format to the commit of the flake's `catalog` input.
+    fn fixture() -> Vec<Component> {
+        catalogue(&api::fixture().unwrap())
+    }
+
+    /// The fixture the tests read is the release the types that read the catalog come from:
+    /// Cargo.lock pins zeabur-catalog-format to its commit.
     #[test]
-    fn the_format_crate_is_from_the_embedded_catalog_commit() {
+    fn the_format_crate_is_from_the_fixture_commit() {
+        let commit = api::fixture().unwrap().index.catalog.commit;
         let lock = include_str!("../../../Cargo.lock");
         let source = lock
             .split("[[package]]")
@@ -479,14 +457,14 @@ mod tests {
             .and_then(|p| p.lines().find_map(|l| l.strip_prefix("source = ")))
             .unwrap();
         assert!(
-            source.ends_with(&format!("#{CATALOGUE_COMMIT}\"")),
-            "{source} is not commit {CATALOGUE_COMMIT}"
+            source.ends_with(&format!("#{commit}\"")),
+            "{source} is not commit {commit}"
         );
     }
 
     #[test]
     fn every_catalogue_file_parses_and_has_a_detection_rule() {
-        let components = catalogue().unwrap();
+        let components = fixture();
         // The capability comes from `provides`, not from a folder.
         let traefik = components.iter().find(|c| c.id == "traefik").unwrap();
         assert_eq!(traefik.capability, "ingress");
@@ -532,7 +510,7 @@ mod tests {
 
     #[test]
     fn a_fresh_k3s_has_ingress_but_no_certificates() {
-        let capabilities = detect(&catalogue().unwrap(), &k3s_defaults());
+        let capabilities = detect(&fixture(), &k3s_defaults());
         let existing: Vec<&str> = capabilities
             .iter()
             .filter(|c| c.existing)
@@ -562,7 +540,7 @@ mod tests {
     }
 
     fn suggestion_of(facts: &ClusterFacts, capability: &str) -> Option<Suggestion> {
-        detect(&catalogue().unwrap(), facts)
+        detect(&fixture(), facts)
             .into_iter()
             .find(|c| c.name == capability)
             .and_then(|c| c.suggestion)

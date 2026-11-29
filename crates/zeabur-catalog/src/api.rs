@@ -1,15 +1,17 @@
 //! Zeabur Catalog's API [catalog-api]: a [`Snapshot`] of one release, made of the files that
 //! `zeabur-catalog-format` types.
 //!
-//! The API is static JSON at [`DEFAULT_URL`]: `catalog.json` lists each component's `id` and
-//! `sourceDigest`, and `components/<id>.json` holds one component. A snapshot is `catalog.json`
-//! and each component file with the digest `catalog.json` lists, so it never mixes two releases.
-//! Nothing here does I/O: `zeabur-api` fetches the files and keeps the snapshot.
+//! The API is static JSON at [`DEFAULT_URL`]: `catalog.json` lists each component's and each
+//! template's `id` and `sourceDigest`, `components/<id>.json` holds one component, with its
+//! measurements, and `templates/<id>.json` one template, with its measurements. A snapshot is
+//! `catalog.json` and each file with the digest `catalog.json` lists, so it never mixes two
+//! releases. It is the only catalog Zeabur reads: the binary carries none. Nothing here does I/O:
+//! `zeabur-api` fetches the files and keeps the snapshot.
 //!
 //! The path names the API's major version (`v1`). Every catalog release on `v1` only adds to it
-//! [catalog-api], so Zeabur reads any of them and leaves out the fields it does not know. A
-//! component file that does not decode is kept as a problem with its id ([`Snapshot::problems`]),
-//! not left out.
+//! [catalog-api], so Zeabur reads any of them and leaves out the fields it does not know. A file
+//! that does not decode is kept as a problem with its id ([`Snapshot::problems`],
+//! [`Snapshot::template_problems`]), not left out.
 //!
 //! [catalog-api]: https://github.com/zeabur-oss/catalog/blob/main/docs/reference/releases.mdx
 
@@ -18,7 +20,7 @@ use std::io::{Read as _, Write as _};
 
 use serde::{Deserialize, Serialize};
 use zeabur_catalog_format::api::Entry;
-pub use zeabur_catalog_format::api::{ComponentFile, Index};
+pub use zeabur_catalog_format::api::{ComponentFile, Index, TemplateFile};
 use zeabur_catalog_format::common::{Mode, Profile, Reference};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::dns::is_dns_label;
@@ -40,11 +42,12 @@ pub enum ApiError {
         /// Why.
         message: String,
     },
-    /// A component file is not the one `catalog.json` lists: the fetch spanned two releases.
-    #[error("Zeabur Catalog, components/{0}.json is not the file catalog.json lists")]
+    /// A file (`components/<id>.json`, `templates/<id>.json`) is not the one `catalog.json`
+    /// lists: the fetch spanned two releases.
+    #[error("Zeabur Catalog, {0} is not the file catalog.json lists")]
     Mismatch(String),
-    /// A component is listed with an id that is not a DNS label.
-    #[error("Zeabur Catalog lists a component with the id {0:?}")]
+    /// A component or template is listed with an id that is not a DNS label.
+    #[error("Zeabur Catalog lists the id {0:?}")]
     BadId(String),
     /// The cached snapshot does not decode.
     #[error("the cached Zeabur Catalog does not read: {0}")]
@@ -61,14 +64,15 @@ pub fn index(bytes: &[u8]) -> Result<Index, ApiError> {
         file: "catalog.json".to_owned(),
         message: e.to_string(),
     })?;
-    if let Some(bad) = index.components.iter().find(|c| !is_dns_label(&c.id)) {
+    let listed = index.components.iter().chain(&index.templates);
+    if let Some(bad) = listed.clone().find(|c| !is_dns_label(&c.id)) {
         return Err(ApiError::BadId(bad.id.clone()));
     }
     Ok(index)
 }
 
-/// A component file as listed: decoded, or why it does not decode.
-pub type Decoded = Result<ComponentFile, String>;
+/// A file as listed: decoded, or why it does not decode.
+pub type Decoded<T = ComponentFile> = Result<T, String>;
 
 /// Reads `components/<id>.json` and checks it is the file `index` lists. A file that is the one
 /// listed but does not decode with the catalog's types is `Ok(Err(why))`.
@@ -78,16 +82,37 @@ pub type Decoded = Result<ComponentFile, String>;
 /// It is no JSON object with an `id` and a `sourceDigest`, or its id or digest is not the one
 /// listed.
 pub fn component(index: &Index, id: &str, bytes: &[u8]) -> Result<Decoded, ApiError> {
+    listed_file(&index.components, &format!("components/{id}.json"), id, bytes)
+}
+
+/// Reads `templates/<id>.json` as [`component`] reads a component file.
+///
+/// # Errors
+///
+/// As [`component`].
+pub fn template(
+    index: &Index,
+    id: &str,
+    bytes: &[u8],
+) -> Result<Decoded<TemplateFile>, ApiError> {
+    listed_file(&index.templates, &format!("templates/{id}.json"), id, bytes)
+}
+
+fn listed_file<T: serde::de::DeserializeOwned>(
+    listed: &[Entry],
+    file: &str,
+    id: &str,
+    bytes: &[u8],
+) -> Result<Decoded<T>, ApiError> {
     let entry: Entry = serde_json::from_slice(bytes).map_err(|e| ApiError::Parse {
-        file: format!("components/{id}.json"),
+        file: file.to_owned(),
         message: e.to_string(),
     })?;
-    let listed = index
-        .components
+    let listed = listed
         .iter()
         .any(|c| c.id == id && c.id == entry.id && c.source_digest == entry.source_digest);
     if !listed {
-        return Err(ApiError::Mismatch(id.to_owned()));
+        return Err(ApiError::Mismatch(file.to_owned()));
     }
     Ok(serde_json::from_slice(bytes).map_err(|e| e.to_string()))
 }
@@ -98,7 +123,7 @@ pub fn profile(name: &str) -> Option<Profile> {
     Profile::ALL.into_iter().find(|p| p.as_str() == name)
 }
 
-/// One catalog release as Zeabur read it: `catalog.json` and every component file it lists.
+/// One catalog release as Zeabur read it: `catalog.json` and every file it lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -109,62 +134,122 @@ pub struct Snapshot {
     /// Why each listed component file that does not decode does not, by id.
     #[serde(default)]
     pub problems: BTreeMap<String, String>,
+    /// The template files that decode, by id.
+    #[serde(default)]
+    pub templates: BTreeMap<String, TemplateFile>,
+    /// Why each listed template file that does not decode does not, by id.
+    #[serde(default)]
+    pub template_problems: BTreeMap<String, String>,
     /// When it was fetched.
     pub fetched_at: Timestamp,
 }
 
+/// The files fetched for a snapshot, by id.
+#[derive(Debug, Default)]
+pub struct Fetched {
+    /// `components/<id>.json`.
+    pub components: BTreeMap<String, Decoded>,
+    /// `templates/<id>.json`.
+    pub templates: BTreeMap<String, Decoded<TemplateFile>>,
+}
+
+/// A file `catalog.json` lists by its digest.
+trait Listed: Clone {
+    fn digest(&self) -> &str;
+}
+
+impl Listed for ComponentFile {
+    fn digest(&self) -> &str {
+        &self.source_digest
+    }
+}
+
+impl Listed for TemplateFile {
+    fn digest(&self) -> &str {
+        &self.source_digest
+    }
+}
+
+/// The ids of `listed` whose file in `kept` is missing or of another digest.
+fn stale<T: Listed>(listed: &[Entry], kept: &BTreeMap<String, T>) -> Vec<String> {
+    listed
+        .iter()
+        .filter(|c| kept.get(&c.id).is_none_or(|f| f.digest() != c.source_digest))
+        .map(|c| c.id.clone())
+        .collect()
+}
+
+/// The files of `listed`, each from `fetched`, or from `previous` when its digest is unchanged,
+/// and why each one that does not decode does not.
+fn assemble<T: Listed>(
+    listed: &[Entry],
+    kind: &str,
+    mut fetched: BTreeMap<String, Decoded<T>>,
+    previous: Option<&BTreeMap<String, T>>,
+) -> Result<(BTreeMap<String, T>, BTreeMap<String, String>), ApiError> {
+    let mut files = BTreeMap::new();
+    let mut problems = BTreeMap::new();
+    for entry in listed {
+        let file = fetched.remove(&entry.id).or_else(|| {
+            previous
+                .and_then(|p| p.get(&entry.id))
+                .filter(|f| f.digest() == entry.source_digest)
+                .cloned()
+                .map(Ok)
+        });
+        match file.ok_or_else(|| ApiError::Mismatch(format!("{kind}/{}.json", entry.id)))? {
+            Ok(file) => {
+                files.insert(entry.id.clone(), file);
+            }
+            Err(why) => {
+                problems.insert(entry.id.clone(), why);
+            }
+        }
+    }
+    Ok((files, problems))
+}
+
 impl Snapshot {
-    /// The ids `index` lists whose digest differs from this snapshot's, or whose file did not
-    /// decode, which a refresh fetches.
+    /// The files `index` lists whose digest differs from this snapshot's, or that did not
+    /// decode, which a refresh fetches: the component ids, then the template ids.
     #[must_use]
-    pub fn stale(&self, index: &Index) -> Vec<String> {
-        index
-            .components
-            .iter()
-            .filter(|c| {
-                self.components
-                    .get(&c.id)
-                    .is_none_or(|f| f.source_digest != c.source_digest)
-            })
-            .map(|c| c.id.clone())
-            .collect()
+    pub fn stale(&self, index: &Index) -> (Vec<String>, Vec<String>) {
+        (
+            stale(&index.components, &self.components),
+            stale(&index.templates, &self.templates),
+        )
     }
 
-    /// The snapshot `index` lists: each component from `fetched`, or from `previous` when its
-    /// digest is unchanged.
+    /// The snapshot `index` lists: each file from `fetched`, or from `previous` when its digest
+    /// is unchanged.
     ///
     /// # Errors
     ///
-    /// A component listed is in neither.
+    /// A file listed is in neither.
     pub fn assemble(
         index: Index,
-        mut fetched: BTreeMap<String, Decoded>,
+        fetched: Fetched,
         previous: Option<&Self>,
         fetched_at: Timestamp,
     ) -> Result<Self, ApiError> {
-        let mut components = BTreeMap::new();
-        let mut problems = BTreeMap::new();
-        for entry in &index.components {
-            let file = fetched.remove(&entry.id).or_else(|| {
-                previous
-                    .and_then(|p| p.components.get(&entry.id))
-                    .filter(|f| f.source_digest == entry.source_digest)
-                    .cloned()
-                    .map(Ok)
-            });
-            match file.ok_or_else(|| ApiError::Mismatch(entry.id.clone()))? {
-                Ok(file) => {
-                    components.insert(entry.id.clone(), file);
-                }
-                Err(why) => {
-                    problems.insert(entry.id.clone(), why);
-                }
-            }
-        }
+        let (components, problems) = assemble(
+            &index.components,
+            "components",
+            fetched.components,
+            previous.map(|p| &p.components),
+        )?;
+        let (templates, template_problems) = assemble(
+            &index.templates,
+            "templates",
+            fetched.templates,
+            previous.map(|p| &p.templates),
+        )?;
         Ok(Self {
             index,
             components,
             problems,
+            templates,
+            template_problems,
             fetched_at,
         })
     }
@@ -231,6 +316,31 @@ impl Snapshot {
     }
 }
 
+/// Zeabur Catalog v0.6.3's API as `tests/snapshot` holds it, with nine of its templates: the
+/// catalog the tests read. It is read from the source tree when called, so no build embeds it.
+///
+/// # Errors
+///
+/// A file is missing or does not read.
+#[cfg(any(test, feature = "fixture"))]
+pub fn fixture() -> Result<Snapshot, String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshot");
+    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let index = index(&read("catalog.json")?).map_err(|e| e.to_string())?;
+    let mut fetched = Fetched::default();
+    for entry in &index.components {
+        let file = read(&format!("components/{}.json", entry.id))?;
+        let file = component(&index, &entry.id, &file).map_err(|e| e.to_string())?;
+        fetched.components.insert(entry.id.clone(), file);
+    }
+    for entry in &index.templates {
+        let file = read(&format!("templates/{}.json", entry.id))?;
+        let file = template(&index, &entry.id, &file).map_err(|e| e.to_string())?;
+        fetched.templates.insert(entry.id.clone(), file);
+    }
+    Snapshot::assemble(index, fetched, None, Timestamp::UNIX_EPOCH).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,7 +368,7 @@ mod tests {
         listed.components[0].source_digest = "sha256:0".to_owned();
         assert_eq!(
             component(&listed, "cert-manager", CERT_MANAGER),
-            Err(ApiError::Mismatch("cert-manager".to_owned()))
+            Err(ApiError::Mismatch("components/cert-manager.json".to_owned()))
         );
         // A file served under another id.
         assert!(component(&only_cert_manager(), "traefik", CERT_MANAGER).is_err());
@@ -268,19 +378,22 @@ mod tests {
     fn a_refresh_fetches_only_changed_files_and_keeps_the_rest() {
         let listed = only_cert_manager();
         let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
-        let fetched = BTreeMap::from([("cert-manager".to_owned(), file)]);
+        let fetched = Fetched {
+            components: BTreeMap::from([("cert-manager".to_owned(), file)]),
+            ..Fetched::default()
+        };
         let first = Snapshot::assemble(listed.clone(), fetched, None, second(0)).unwrap();
-        assert_eq!(first.stale(&listed), Vec::<String>::new());
+        assert_eq!(first.stale(&listed).0, Vec::<String>::new());
 
-        let again = Snapshot::assemble(listed.clone(), BTreeMap::new(), Some(&first), second(1));
+        let again = Snapshot::assemble(listed.clone(), Fetched::default(), Some(&first), second(1));
         assert_eq!(again.unwrap().components, first.components);
 
         let mut changed = listed;
         changed.components[0].source_digest = "sha256:1".to_owned();
-        assert_eq!(first.stale(&changed), ["cert-manager"]);
+        assert_eq!(first.stale(&changed).0, ["cert-manager"]);
         assert_eq!(
-            Snapshot::assemble(changed, BTreeMap::new(), Some(&first), second(2)),
-            Err(ApiError::Mismatch("cert-manager".to_owned()))
+            Snapshot::assemble(changed, Fetched::default(), Some(&first), second(2)),
+            Err(ApiError::Mismatch("components/cert-manager.json".to_owned()))
         );
     }
 
@@ -288,7 +401,10 @@ mod tests {
     fn a_snapshot_survives_the_cache() {
         let listed = only_cert_manager();
         let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
-        let fetched = BTreeMap::from([("cert-manager".to_owned(), file)]);
+        let fetched = Fetched {
+            components: BTreeMap::from([("cert-manager".to_owned(), file)]),
+            ..Fetched::default()
+        };
         let snapshot = Snapshot::assemble(listed, fetched, None, second(0)).unwrap();
         let bytes = snapshot.encode().unwrap();
         assert_eq!(Snapshot::decode(&bytes).unwrap(), snapshot);
@@ -305,12 +421,40 @@ mod tests {
         file["declaration"]["releases"] = "not a list".into();
         let bytes = serde_json::to_vec(&file).unwrap();
         let read = component(&listed, "cert-manager", &bytes).unwrap();
-        let fetched = BTreeMap::from([("cert-manager".to_owned(), read)]);
+        let fetched = Fetched {
+            components: BTreeMap::from([("cert-manager".to_owned(), read)]),
+            ..Fetched::default()
+        };
         let snapshot = Snapshot::assemble(listed.clone(), fetched, None, second(0)).unwrap();
         assert!(snapshot.components.is_empty());
         assert!(snapshot.problems["cert-manager"].contains("expected a sequence"));
         // A refresh of the same release asks for it again.
-        assert_eq!(snapshot.stale(&listed), ["cert-manager"]);
+        assert_eq!(snapshot.stale(&listed).0, ["cert-manager"]);
+    }
+
+    #[test]
+    fn the_fixture_holds_templates_with_their_measurements_and_survives_the_cache() {
+        let snapshot = fixture().unwrap();
+        assert!(snapshot.problems.is_empty() && snapshot.template_problems.is_empty());
+        let ghost = &snapshot.templates["ghost"];
+        assert!(!ghost.measurements.is_empty());
+        assert!(ghost.readmes.iter().any(|l| l == "en"));
+        assert_eq!(snapshot.stale(&snapshot.index), (Vec::new(), Vec::new()));
+        assert_eq!(Snapshot::decode(&snapshot.encode().unwrap()).unwrap(), snapshot);
+    }
+
+    #[test]
+    fn a_template_file_of_another_release_is_a_mismatch() {
+        let snapshot = fixture().unwrap();
+        let ghost = serde_json::to_vec(&snapshot.templates["ghost"]).unwrap();
+        assert!(matches!(template(&snapshot.index, "ghost", &ghost), Ok(Ok(_))));
+        let mut listed = snapshot.index;
+        listed.templates.retain(|t| t.id == "ghost");
+        listed.templates[0].source_digest = "h1:0".to_owned();
+        assert_eq!(
+            template(&listed, "ghost", &ghost),
+            Err(ApiError::Mismatch("templates/ghost.json".to_owned()))
+        );
     }
 
     #[test]

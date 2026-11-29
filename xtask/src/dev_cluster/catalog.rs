@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use super::DevCluster;
 
+/// Zeabur Catalog's API, which `ZEABUR_CATALOG_URL` replaces.
+const API: &str = "https://oss-catalog.zeabur.com/v1/";
+
 /// `CATALOG_STOP_AT`: the release from which on the catalog's commands are left out.
 pub(crate) fn stop_at_from_env() -> Option<String> {
     std::env::var("CATALOG_STOP_AT")
@@ -31,15 +34,25 @@ pub(crate) fn prepare(
     stop_at: Option<&str>,
 ) -> Result<Script, String> {
     let context = |e: String| format!("preparing {component}: {e}");
+    let work = tempfile::tempdir().map_err(|e| context(format!("a work directory: {e}")))?;
+    let file = work.path().join("component.json");
+    let api = std::env::var("ZEABUR_CATALOG_URL").unwrap_or_else(|_| API.to_owned());
+    dev.cmd("curl")
+        .args(["-fsSL", "-o"])
+        .arg(&file)
+        .arg(format!("{api}components/{component}.json"))
+        .read()
+        .map_err(context)?;
     let script = dev
         .cmd("cargo")
         .current_dir(&dev.root)
         .args(["run", "-q", "--locked", "-p", "zeabur-catalog", "--example"])
-        .args(["install", "--", component, "single-node"])
+        .args(["install", "--"])
+        .arg(&file)
+        .arg("single-node")
         .args(inputs)
         .read()
         .map_err(context)?;
-    let work = tempfile::tempdir().map_err(|e| context(format!("a work directory: {e}")))?;
     let script = local_charts(until_release(&script, stop_at), |chart| {
         let dir = work.path().join("charts").join(chart.release);
         let mut args = vec!["--version", chart.version];

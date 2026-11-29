@@ -251,8 +251,7 @@ mod tests {
     use crate::catalogue;
 
     fn component(id: &str) -> Component {
-        catalogue()
-            .unwrap()
+        catalogue(&crate::api::fixture().unwrap())
             .into_iter()
             .find(|c| c.id == id)
             .unwrap()

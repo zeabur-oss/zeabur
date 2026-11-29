@@ -59,7 +59,8 @@ use zeabur_model::kernel::isolation::PLATFORM_LABEL;
 use zeabur_model::kernel::names::is_system_namespace;
 
 use crate::engine::{self, ChartRelease};
-use crate::{bundle, zeabur};
+use crate::api::ComponentFile;
+use crate::zeabur;
 
 /// The profiles the catalogue sizes components for.
 pub const PROFILES: [&str; 2] = ["single-node", "multi-node"];
@@ -277,33 +278,29 @@ fn unknown(file: &Component) -> Option<String> {
         .map(|i| format!("how to generate {}", i.name))
 }
 
-/// How to install the component `id` for `profile`.
+/// How to install the component of `file` for `profile`.
 ///
 /// Each text ends with the objects Zeabur adds to the component ([`zeabur::objects`]) for a
 /// Zeabur that runs in `zeabur_namespace`. Apply them once the component is installed.
 ///
 /// # Errors
 ///
-/// An unknown component or profile, or a catalogue file that does not parse.
+/// An unknown profile, or a component Zeabur cannot install.
 pub fn guide(
-    component: &str,
+    file: &ComponentFile,
     profile: &str,
     zeabur_namespace: &str,
 ) -> Result<InstallGuide, InstallError> {
     let Some(profile) = crate::api::profile(profile) else {
         return Err(InstallError::UnknownProfile(profile.to_owned()));
     };
-    let text = bundle::FILES
-        .iter()
-        .find(|(id, _)| *id == component)
-        .map(|(_, text)| *text)
-        .ok_or_else(|| InstallError::UnknownComponent(component.to_owned()))?;
+    let component = file.id.as_str();
+    let file = &file.declaration;
     let catalogue = |message: String| InstallError::Catalogue(component.to_owned(), message);
-    let file: Component = serde_saphyr::from_str(text).map_err(|e| catalogue(e.to_string()))?;
-    if let Some(unknown) = unknown(&file) {
+    if let Some(unknown) = unknown(file) {
         return Err(InstallError::Unknown(component.to_owned(), unknown));
     }
-    let rendered = Rendered::new(component, &file, profile).map_err(catalogue)?;
+    let rendered = Rendered::new(component, file, profile).map_err(catalogue)?;
     let zeaburs = zeabur::yaml(component, zeabur_namespace).map_err(catalogue)?;
     Ok(InstallGuide {
         component: component.to_owned(),
@@ -317,7 +314,7 @@ pub fn guide(
             })
             .collect(),
         security: Security {
-            pod_security: engine::pod_security(&file)
+            pod_security: engine::pod_security(file)
                 .map_or_else(String::new, |level| level.as_str().to_owned()),
         },
         inputs: file
@@ -1171,6 +1168,31 @@ mod tests {
 
     use super::*;
 
+    fn snapshot() -> Snapshot {
+        crate::api::fixture().unwrap()
+    }
+
+    /// Each component of the fixture: its id and its declaration.
+    fn files() -> Vec<(String, Component)> {
+        snapshot()
+            .components
+            .into_values()
+            .map(|c| (c.id, c.declaration))
+            .collect()
+    }
+
+    fn file(id: &str) -> Component {
+        snapshot().components.remove(id).unwrap().declaration
+    }
+
+    fn guide(
+        component: &str,
+        profile: &str,
+        zeabur_namespace: &str,
+    ) -> Result<InstallGuide, InstallError> {
+        super::guide(&snapshot().components[component], profile, zeabur_namespace)
+    }
+
     /// The values written for a chart read back the same, whatever the strings look like.
     #[test]
     fn written_values_read_back_the_same() {
@@ -1228,7 +1250,7 @@ mod tests {
 
     #[test]
     fn every_component_renders_in_every_form_and_profile_as_valid_yaml() {
-        for (component, _) in bundle::FILES {
+        for (component, _) in &files() {
             for profile in PROFILES {
                 let guide = guide(component, profile, "zeabur")
                     .unwrap_or_else(|e| panic!("{component} {profile}: {e}"));
@@ -1259,13 +1281,12 @@ mod tests {
     #[test]
     fn the_k3s_form_holds_the_objects_the_installer_writes() {
         let key = |o: &Value| format!("{}/{}", o["kind"], o["metadata"]["name"]);
-        for (id, text) in bundle::FILES {
-            let declaration: Component = serde_saphyr::from_str(text).unwrap();
+        for (id, declaration) in files() {
             if !declaration.inputs.is_empty() {
                 continue;
             }
             let component = crate::api::ComponentFile {
-                id: (*id).to_owned(),
+                id: id.clone(),
                 source_digest: String::new(),
                 declaration,
                 render: zeabur_catalog_format::api::Render {
@@ -1301,7 +1322,7 @@ mod tests {
                 })
                 .filter(|o| o["kind"] == "HelmChart" || o["kind"] == "Namespace")
                 .collect();
-                let k3s = guide(id, profile, "zeabur")
+                let k3s = guide(&id, profile, "zeabur")
                     .unwrap()
                     .formats
                     .into_iter()
@@ -1322,17 +1343,13 @@ mod tests {
 
     #[test]
     fn a_privileged_component_gets_a_privileged_namespace() {
-        let (_, text) = bundle::FILES
-            .iter()
-            .find(|(id, _)| *id == "cloudnative-pg")
-            .unwrap();
-        let mut file: Component = serde_saphyr::from_str(text).unwrap();
+        let mut file = file("cloudnative-pg");
         file.security.pod_security = zeabur_catalog_format::common::PodSecurity::Privileged;
         let rendered = Rendered::new("x", &file, Profile::SingleNode).unwrap();
         let k3s = rendered.k3s();
         let namespace = k3s.find("kind: Namespace").unwrap();
         assert!(namespace < k3s.find("kind: HelmChart").unwrap());
-        for (id, _) in bundle::FILES {
+        for (id, _) in &files() {
             let guide = guide(id, "multi-node", "zeabur").unwrap();
             if guide.security.pod_security != "privileged" {
                 continue;
@@ -1425,12 +1442,8 @@ mod tests {
             .into_iter()
             .find(|d| d["kind"] == "OCIRepository")
             .unwrap();
-        let (_, text) = bundle::FILES
-            .iter()
-            .find(|(id, _)| *id == "crowdsec")
-            .unwrap();
-        let file: Component = serde_saphyr::from_str(text).unwrap();
-        let chart = file
+        let crowdsec = file("crowdsec");
+        let chart = crowdsec
             .releases
             .iter()
             .find_map(component::Release::helm)
@@ -1445,9 +1458,8 @@ mod tests {
     fn an_install_is_found_in_every_form_by_its_chart_label() {
         // Argo CD leaves no Helm release Secret, and a release named otherwise than its chart
         // (`cnpg`) hides the Secret k3s or Flux leaves: the chart label is what every form leaves.
-        let components = crate::catalogue().unwrap();
-        for (id, text) in bundle::FILES {
-            let file: Component = serde_saphyr::from_str(text).unwrap();
+        let components = crate::catalogue(&snapshot());
+        for (id, file) in files() {
             let Some(charts) = file
                 .releases
                 .iter()
@@ -1472,7 +1484,7 @@ mod tests {
             assert!(
                 found
                     .iter()
-                    .any(|c| c.installations.iter().any(|i| i.component == *id)),
+                    .any(|c| c.installations.iter().any(|i| i.component == id)),
                 "{id}"
             );
         }
@@ -1480,9 +1492,9 @@ mod tests {
 
     #[test]
     fn components_k3s_also_packages_say_to_disable_its_copy_first() {
-        for (component, _) in bundle::FILES {
+        for (component, _) in &files() {
             let guide = guide(component, "single-node", "zeabur").unwrap();
-            let expected: &[&str] = match *component {
+            let expected: &[&str] = match component.as_str() {
                 "traefik" => &["traefik"],
                 "metrics-server" => &["metrics-server"],
                 _ => &[],

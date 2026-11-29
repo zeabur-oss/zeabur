@@ -1,0 +1,828 @@
+{
+  "id": "victoria-metrics",
+  "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+  "declaration": {
+    "apiVersion": "catalog.zeabur.com/v1",
+    "contributes": [
+      {
+        "target": {
+          "component": "falco",
+          "release": "falco"
+        },
+        "values": "falcosidekick:\n  config:\n    alertmanager:\n      # Falco alerts go to the cluster's channels only: they carry\n      # command lines from every namespace.\n      hostport: http://vmalertmanager-vm-victoria-metrics-k8s-stack.observability.svc:9093\n      # The chart's default is the v1 API, which Alertmanager 0.27 removed.\n      endpoint: /api/v2/alerts\n      # Notices are frequent and rarely need action.\n      minimumpriority: warning\n      # A Falco alert has no end. It ends 10 minutes after the last one.\n      expireafter: \"600\"\n      # The namespace label routes the alert to the cluster's channels;\n      # the pod's namespace stays in k8s_ns_name.\n      extralabels: \"namespace:observability,zeabur_event:runtime-security,zeabur_kind:event\"\n"
+      }
+    ],
+    "defaults": {
+      "multi-node": "recommended",
+      "single-node": "recommended"
+    },
+    "detection": {
+      "crds": [
+        "vmsingles.operator.victoriametrics.com"
+      ],
+      "helmCharts": [
+        "victoria-metrics-k8s-stack"
+      ]
+    },
+    "distributions": [
+      "k3s",
+      "rke2",
+      "kubesolo"
+    ],
+    "kind": "Component",
+    "kubeVersion": ">=1.25.0-0",
+    "leftovers": [
+      "persistentvolumeclaims"
+    ],
+    "metadata": {
+      "homepage": "https://victoriametrics.com",
+      "license": "Apache-2.0",
+      "locales": {
+        "zh-CN": {
+          "summary": "保存指标历史，并把告警发到各项目的通知渠道。"
+        },
+        "zh-TW": {
+          "summary": "保存指標歷史，並把警示送到各專案的通知管道。"
+        }
+      },
+      "name": "VictoriaMetrics (k8s stack)",
+      "summary": "Keeps metrics history and sends alerts to each project's notification channels."
+    },
+    "persistsData": true,
+    "provides": {
+      "capability": "metrics"
+    },
+    "releases": [
+      {
+        "chart": "oci://ghcr.io/victoriametrics/helm-charts/victoria-metrics-k8s-stack",
+        "chartDigest": "sha256:5f3e783289f25f6498a9f0f66a8d1b2aa54256df48452863f449bc36dae0ee39",
+        "name": "k8s-stack",
+        "namespace": "observability",
+        "profiles": {
+          "multi-node": "vmsingle:\n  spec:\n    # Two weeks of history.\n    retentionPeriod: 14d\n    # Scrapes the same series per pod as single-node; the higher limit\n    # leaves room for more nodes and pods.\n    resources:\n      requests: {cpu: 50m, memory: 224Mi}\n      limits: {memory: 1Gi}\nvmagent:\n  spec:\n    # More targets across nodes.\n    resources:\n      requests: {cpu: 20m, memory: 128Mi}\n      limits: {memory: 512Mi}\n",
+          "single-node": "kubeControllerManager:\n  # Embedded in k3s; nothing to scrape.\n  enabled: false\nkubeScheduler:\n  # Embedded in k3s; nothing to scrape.\n  enabled: false\nkubeEtcd:\n  # k3s single-node uses SQLite (kine), not etcd.\n  enabled: false\nvmsingle:\n  spec:\n    # A week of history on one node.\n    retentionPeriod: 7d\n    # Idles near 150Mi with 35 pods.\n    resources:\n      requests: {cpu: 50m, memory: 224Mi}\n      limits: {memory: 512Mi}\nvmagent:\n  spec:\n    # Small scrape set on one node. Idles near 85Mi.\n    resources:\n      requests: {cpu: 20m, memory: 128Mi}\n      limits: {memory: 256Mi}\n"
+        },
+        "releaseName": "vm",
+        "type": "helm",
+        "values": "prometheus-node-exporter:\n  # Pinned by digest; a tag alone can move. The chart joins registry and\n  # repository. registry comes second, so Renovate reads both.\n  image:\n    repository: prometheus/node-exporter\n    registry: quay.io\n    tag: v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0\n  # The chart compares this version, not the tag above, with semver; any\n  # release from 1.4.0 on renders the same.\n  version: 1.12.1\n  # Node disk use (node_filesystem_*) has no other source.\n  enabled: true\n  extraArgs:\n    # Only the collectors the default node-exporter, node and kubernetes rules query.\n    - --collector.disable-defaults\n    - --collector.filesystem\n    - --collector.cpu\n    - --collector.meminfo\n    - --collector.loadavg\n    - --collector.vmstat\n    - --collector.diskstats\n    - --collector.netdev\n    - --collector.netclass\n    - --collector.filefd\n    - --collector.conntrack\n    - --collector.timex\n    - --collector.mdadm\n    - --collector.bonding\n    - --collector.textfile\n    # The chart's excludes plus containerd's per-pod shm mounts (k3s keeps them under /run/k3s).\n    # /var/lib/kubelet itself stays visible; only mounts below it are dropped.\n    - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|run/k3s/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)\n    - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|erofs|sysfs|tracefs)$\n  resources:\n    # One small exporter per node, idles near 16Mi.\n    requests: {cpu: 10m, memory: 16Mi}\n    limits: {memory: 64Mi}\nkubeApiServer:\n  # Its histograms are ~half of all series; its alert rules go with it.\n  enabled: false\nkubelet:\n  vmScrape:\n    spec:\n      metricRelabelConfigs:\n        # Chart defaults: UIDs and cgroup ids only multiply series.\n        - action: labeldrop\n          regex: (uid)\n        - action: labeldrop\n          regex: (id|name)\n        # The kubelet also exports API server and storage histograms (~45% of series on k3s).\n        - action: drop\n          source_labels: [__name__]\n          regex: .+_bucket|(apiserver|etcd|kine|rest_client|workqueue|scheduler|authentication|authorization|aggregator|admission|watch_cache|storage)_.+\nsyncJob:\n  # Pinned by digest; a tag alone can move.\n  image:\n    repository: ghcr.io/victoriametrics/sync-job\n    tag: v0.0.17@sha256:b6f233532a85cda65e645264d24f995e5ee97f88b60610643f01f170516f444b\nvictoria-metrics-operator:\n  # The operator is its own component, shared with logs.\n  enabled: false\ngrafana:\n  # Grafana adds ~150Mi; install it separately if needed.\n  enabled: false\ndefaultDashboards:\n  # Dashboards only matter with Grafana.\n  enabled: false\nkube-state-metrics:\n  # Maps pods to workloads and exposes requests, limits and object state.\n  enabled: true\n  # Only the objects needed to map pods to workloads. Idles near 40Mi.\n  resources:\n    requests: {cpu: 10m, memory: 64Mi}\n  collectors: [pods, replicasets, deployments, statefulsets, daemonsets, jobs, cronjobs, nodes, persistentvolumeclaims, namespaces]\n  # Pinned by digest; a tag alone can move. The chart joins registry and\n  # repository. registry comes second, so Renovate reads both.\n  image:\n    repository: kube-state-metrics/kube-state-metrics\n    registry: registry.k8s.io\n    tag: v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b\n  metricLabelsAllowlist:\n    # Pods: map pods to apps. Jobs and namespaces: every label, so alert\n    # rules can select them by label. kube_job_labels and\n    # kube_namespace_labels have one series per object whatever the labels.\n    - pods=[app.kubernetes.io/name,app.kubernetes.io/component]\n    - jobs=[*]\n    - namespaces=[*]\n  rbac:\n    # Read the objects the custom resource metrics below come from.\n    extraRules:\n      - apiGroups: [builder.zeabur.com]\n        resources: [buildruns]\n        verbs: [list, watch]\n      - apiGroups: [postgresql.cnpg.io]\n        resources: [clusters, backups]\n        verbs: [list, watch]\n      - apiGroups: [psmdb.percona.com]\n        resources: [perconaservermongodbs, perconaservermongodbbackups]\n        verbs: [list, watch]\n      - apiGroups: [k8up.io]\n        resources: [backups]\n        verbs: [list, watch]\n      - apiGroups: [velero.io]\n        resources: [backups]\n        verbs: [list, watch]\n      - apiGroups: [cert-manager.io]\n        resources: [certificates]\n        verbs: [list, watch]\n  customResourceState:\n    # The status of builds, databases, backups and certificates as metrics,\n    # for alert rules. A kind that is not\n    # installed adds nothing. One series for each object: a Build keeps at\n    # most its historyLimit of BuildRuns, Velero and K8up delete old\n    # backups, but CloudNativePG and Percona keep every Backup object.\n    # The scrape below drops their successful backups.\n    enabled: true\n    config:\n      kind: CustomResourceStateMetrics\n      spec:\n        resources:\n          - groupVersionKind: {group: builder.zeabur.com, version: v1alpha1, kind: BuildRun}\n            metricNamePrefix: kube_customresource_builder_buildrun\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              buildrun: [metadata, name]\n              build: [spec, buildRef]\n              phase: [status, phase]\n              reason: [status, reason]\n            metrics:\n              - name: completion_time\n                help: When the BuildRun finished; absent while it runs.\n                errorLogV: 5\n                each:\n                  type: Gauge\n                  gauge: {path: [status, completionTime]}\n          - groupVersionKind: {group: postgresql.cnpg.io, version: v1, kind: Cluster}\n            metricNamePrefix: kube_customresource_cnpg_cluster\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              cluster: [metadata, name]\n            metrics:\n              - name: phase\n                help: The CloudNativePG cluster's phase.\n                each:\n                  type: Info\n                  info:\n                    labelsFromPath:\n                      phase: [status, phase]\n          - groupVersionKind: {group: postgresql.cnpg.io, version: v1, kind: Backup}\n            metricNamePrefix: kube_customresource_cnpg_backup\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              backup: [metadata, name]\n              cluster: [spec, cluster, name]\n              phase: [status, phase]\n            metrics:\n              - name: created\n                help: When the Backup was created, by its phase.\n                each:\n                  type: Gauge\n                  gauge: {path: [metadata, creationTimestamp]}\n          - groupVersionKind: {group: psmdb.percona.com, version: v1, kind: PerconaServerMongoDB}\n            metricNamePrefix: kube_customresource_psmdb\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              cluster: [metadata, name]\n            metrics:\n              - name: state\n                help: The MongoDB cluster's state.\n                each:\n                  type: Info\n                  info:\n                    labelsFromPath:\n                      state: [status, state]\n          - groupVersionKind: {group: psmdb.percona.com, version: v1, kind: PerconaServerMongoDBBackup}\n            metricNamePrefix: kube_customresource_psmdb_backup\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              backup: [metadata, name]\n              cluster: [spec, clusterName]\n              state: [status, state]\n            metrics:\n              - name: created\n                help: When the backup was created, by its state.\n                each:\n                  type: Gauge\n                  gauge: {path: [metadata, creationTimestamp]}\n          - groupVersionKind: {group: k8up.io, version: v1, kind: Backup}\n            metricNamePrefix: kube_customresource_k8up_backup\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              backup: [metadata, name]\n            metrics:\n              - name: condition_time\n                help: When each condition of the Backup last changed, by type and reason.\n                each:\n                  type: Gauge\n                  gauge:\n                    path: [status, conditions]\n                    labelsFromPath:\n                      type: [type]\n                      reason: [reason]\n                    valueFrom: [lastTransitionTime]\n          - groupVersionKind: {group: velero.io, version: v1, kind: Backup}\n            metricNamePrefix: kube_customresource_velero_backup\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              backup: [metadata, name]\n              phase: [status, phase]\n            metrics:\n              - name: created\n                help: When the Velero backup was created, by its phase.\n                each:\n                  type: Gauge\n                  gauge: {path: [metadata, creationTimestamp]}\n          - groupVersionKind: {group: cert-manager.io, version: v1, kind: Certificate}\n            metricNamePrefix: kube_customresource_certmanager_certificate\n            labelsFromPath:\n              namespace: [metadata, namespace]\n              certificate: [metadata, name]\n            metrics:\n              - name: not_after\n                help: When the issued certificate expires.\n                errorLogV: 5\n                each:\n                  type: Gauge\n                  gauge: {path: [status, notAfter]}\n              - name: condition\n                help: The Certificate's conditions, 1 when true.\n                each:\n                  type: Gauge\n                  gauge:\n                    path: [status, conditions]\n                    labelsFromPath:\n                      type: [type]\n                    valueFrom: [status]\n  vmScrape:\n    spec:\n      endpoints:\n        # The chart's endpoint, plus two drops. The rules read failed\n        # backups only. Each successful backup adds one series.\n        - port: http\n          honorLabels: true\n          metricRelabelConfigs:\n            - action: labeldrop\n              regex: (uid|container_id|image_id)\n            - action: drop\n              if: '{__name__=\"kube_customresource_cnpg_backup_created\", phase=\"completed\"}'\n            - action: drop\n              if: '{__name__=\"kube_customresource_psmdb_backup_created\", state=\"ready\"}'\nalertmanager:\n  spec:\n    # Each project keeps its channels in VMAlertmanagerConfigs. The operator\n    # then routes a config only its own namespace's alerts, and refuses one\n    # that reads files from the Alertmanager pod.\n    disableNamespaceMatcher: false\n    arbitraryFSAccessThroughSMs:\n      deny: true\n    # Routes alerts to configured receivers. Idles near 24Mi.\n    resources:\n      requests: {cpu: 10m, memory: 32Mi}\n      limits: {memory: 128Mi}\nvmalert:\n  spec:\n    # Evaluates the default alert rules. Idles near 40Mi.\n    resources:\n      requests: {cpu: 10m, memory: 64Mi}\n      limits: {memory: 128Mi}\nvmsingle:\n  spec:\n    # One size for both profiles: the operator won't grow a local-path\n    # claim or shrink any, and then stops updating vmsingle. local-path\n    # ignores the size; on Longhorn, grow the claim when the history no\n    # longer fits.\n    storage:\n      resources:\n        requests: {storage: 5Gi}\nvmagent:\n  spec:\n    # 30s cuts scrape cost by a third versus the chart's 20s.\n    scrapeInterval: 30s\n",
+        "version": "0.96.0"
+      },
+      {
+        "manifests": "# Only the alert senders and the scraper reach Alertmanager. Without\n# this, any pod could post alerts with another project's namespace, or\n# silence them. kubectl port-forward does not pass through\n# NetworkPolicies, so it still works.\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: vmalertmanager-senders-only\n  namespace: observability\nspec:\n  podSelector:\n    matchLabels: {app.kubernetes.io/name: vmalertmanager}\n  policyTypes: [Ingress]\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels: {app.kubernetes.io/name: vmalert}\n      ports:\n        - {port: 9093, protocol: TCP}\n    - from:\n        - namespaceSelector:\n            matchLabels: {kubernetes.io/metadata.name: falco}\n          podSelector:\n            matchLabels: {app.kubernetes.io/name: falcosidekick}\n      ports:\n        - {port: 9093, protocol: TCP}\n    - from:\n        - podSelector:\n            matchLabels: {app.kubernetes.io/name: vmagent}\n      ports:\n        - {port: 9093, protocol: TCP}\n        - {port: 8435, protocol: TCP}\n    # Replicas gossip silences and notification state.\n    - from:\n        - podSelector:\n            matchLabels: {app.kubernetes.io/name: vmalertmanager}\n      ports:\n        - {port: 9094, protocol: TCP}\n        - {port: 9094, protocol: UDP}\n",
+        "name": "alertmanager-access",
+        "namespace": "observability",
+        "type": "inline"
+      }
+    ],
+    "requires": [
+      {
+        "component": "victoria-metrics-operator"
+      }
+    ],
+    "resources": {
+      "work": [
+        {
+          "name": "load",
+          "use": {
+            "memory": "100Mi"
+          }
+        }
+      ]
+    },
+    "security": {
+      "podSecurity": "privileged",
+      "summary": "Manages VictoriaMetrics objects, scrapes pods in all namespaces, and reads builds, databases, backups and certificates in all namespaces for alerts. node-exporter reads the host's /proc and /sys on the host network.\n"
+    },
+    "smoke": [
+      {
+        "name": "vmsingle-operational",
+        "wait": [
+          {
+            "all": true,
+            "condition": "jsonpath={.status.updateStatus}=operational",
+            "namespace": "observability",
+            "resource": "vmsingle"
+          }
+        ]
+      }
+    ]
+  },
+  "render": {
+    "kubernetesVersion": "1.37.0",
+    "profiles": {
+      "single-node": {
+        "workloads": [
+          {
+            "release": "k8s-stack",
+            "namespace": "observability",
+            "name": "vm-prometheus-node-exporter",
+            "kind": "DaemonSet",
+            "containers": [
+              {
+                "name": "node-exporter",
+                "requests": {
+                  "cpu": "10m",
+                  "memory": "16Mi"
+                },
+                "limits": {
+                  "memory": "64Mi"
+                }
+              }
+            ]
+          },
+          {
+            "release": "k8s-stack",
+            "namespace": "observability",
+            "name": "vm-kube-state-metrics",
+            "kind": "Deployment",
+            "replicas": 1,
+            "containers": [
+              {
+                "name": "kube-state-metrics",
+                "requests": {
+                  "cpu": "10m",
+                  "memory": "64Mi"
+                }
+              }
+            ]
+          }
+        ],
+        "persistentVolumeClaims": []
+      },
+      "multi-node": {
+        "workloads": [
+          {
+            "release": "k8s-stack",
+            "namespace": "observability",
+            "name": "vm-prometheus-node-exporter",
+            "kind": "DaemonSet",
+            "containers": [
+              {
+                "name": "node-exporter",
+                "requests": {
+                  "cpu": "10m",
+                  "memory": "16Mi"
+                },
+                "limits": {
+                  "memory": "64Mi"
+                }
+              }
+            ]
+          },
+          {
+            "release": "k8s-stack",
+            "namespace": "observability",
+            "name": "vm-kube-state-metrics",
+            "kind": "Deployment",
+            "replicas": 1,
+            "containers": [
+              {
+                "name": "kube-state-metrics",
+                "requests": {
+                  "cpu": "10m",
+                  "memory": "64Mi"
+                }
+              }
+            ]
+          }
+        ],
+        "persistentVolumeClaims": []
+      }
+    }
+  },
+  "measurements": [
+    {
+      "distribution": "k3s",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+k3s1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "9Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "26Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "53Mi",
+          "cpu": "16m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "35Mi",
+          "cpu": "6m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "107Mi",
+          "cpu": "16m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "25Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "k3s",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+k3s1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "8Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "24Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "51Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "31Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "105Mi",
+          "cpu": "12m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "24Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "kind",
+      "profile": "multi-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "8Mi",
+          "cpu": "1m"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "28Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "53Mi",
+          "cpu": "9m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "33Mi",
+          "cpu": "8m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "138Mi",
+          "cpu": "21m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "26Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "kind",
+      "profile": "multi-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "7Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "24Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "53Mi",
+          "cpu": "9m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "32Mi",
+          "cpu": "7m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "115Mi",
+          "cpu": "16m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "24Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "kind",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "8Mi",
+          "cpu": "1m"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "25Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "50Mi",
+          "cpu": "3m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "33Mi",
+          "cpu": "4m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "107Mi",
+          "cpu": "13m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "24Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "kind",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "8Mi",
+          "cpu": "1m"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "24Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "47Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "30Mi",
+          "cpu": "6m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "102Mi",
+          "cpu": "14m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "24Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "kubesolo",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.36.6",
+      "distributionVersion": "v1.3.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "8Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "25Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "66Mi",
+          "cpu": "15m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "33Mi",
+          "cpu": "7m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "99Mi",
+          "cpu": "20m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "25Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "addOns": {
+        "helm-controller": "v0.17.9"
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "kubesolo",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.36.6",
+      "distributionVersion": "v1.3.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "9Mi",
+          "cpu": "1m"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "25Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "71Mi",
+          "cpu": "6m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "32Mi",
+          "cpu": "6m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "123Mi",
+          "cpu": "14m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "24Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "addOns": {
+        "helm-controller": "v0.17.9"
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "rke2",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+rke2r1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "9Mi",
+          "cpu": "1m"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "28Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "59Mi",
+          "cpu": "6m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "32Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "107Mi",
+          "cpu": "14m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "24Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "addOns": {
+        "local-path-provisioner": "v0.0.37"
+      },
+      "measuredAt": "2026-11-24"
+    },
+    {
+      "distribution": "rke2",
+      "profile": "single-node",
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+rke2r1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vm-prometheus-node-exporter",
+          "kind": "DaemonSet",
+          "memory": "9Mi",
+          "cpu": "1m"
+        },
+        {
+          "workload": "vm-kube-state-metrics",
+          "kind": "Deployment",
+          "memory": "27Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "vmagent-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "57Mi",
+          "cpu": "6m"
+        },
+        {
+          "workload": "vmalert-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "32Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "vmsingle-vm-victoria-metrics-k8s-stack",
+          "kind": "Deployment",
+          "memory": "105Mi",
+          "cpu": "14m"
+        },
+        {
+          "workload": "vmalertmanager-vm-victoria-metrics-k8s-stack",
+          "kind": "StatefulSet",
+          "memory": "25Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "k8s-stack",
+          "version": "0.96.0"
+        }
+      ],
+      "sourceDigest": "h1:EPEyO8ZBpcCje/uVoCnDOkxfXbl6uQrVGbf3N4FDJH4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:pW/IOZjWHt3Rdag6Xn/6Uv1tK7hJ/qc0lxQtmiZq8YU=",
+        "victoria-metrics-operator": "h1:uk/JW3XcUDAu268TCwOOxjbKgO7M2qxtjgjttIxtIig="
+      },
+      "addOns": {
+        "local-path-provisioner": "v0.0.37"
+      },
+      "measuredAt": "2026-11-24"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}
