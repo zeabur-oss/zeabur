@@ -2918,7 +2918,7 @@ export const zhTW: Messages = {
     "取得這個叢集的 kubeconfig。如果你是用 zeaburctl ui 開啟 Zeabur，就已經有了；否則請管理員幫你建立 API 權杖，權杖會附上 kubeconfig。",
   "db.outside.tokens": "API 權杖",
   "db.outside.run":
-    "在你的電腦上執行上面的指令。如果 kubeconfig 目前的 context 是別的叢集，請加上 --context 和這個叢集的 context 名稱。",
+    "在電腦上執行上面的指令。如果 kubeconfig 目前的 context 是別的叢集，請加上 --context 和這個叢集的 context 名稱。",
   "db.outside.client":
     "把它印出的連線字串貼到資料庫用戶端，例如 TablePlus 或 DBeaver。它連到 127.0.0.1，按 Ctrl-C 前都能使用。",
   "db.outside.reference": "zeaburctl connect 的用法",
