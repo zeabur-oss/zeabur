@@ -485,7 +485,7 @@ export const zhTW: Messages = {
   "maint.title.drain": (node) => `移走 ${node} 上的副本`,
   "maint.title.remove": (node) => `移除 ${node}`,
   "maint.lead.drain": (node) =>
-    `會把 kubectl drain 指令填進 kubectl 終端機，確認後按 Enter 執行。kubectl 會先停止 ${node} 的排程，再把副本移到其他節點。`,
+    `會在 kubectl 終端機執行 kubectl drain。想先確認指令，可以只填入，再自己按 Enter。kubectl 會先停止 ${node} 的排程，再把副本移到其他節點。`,
   "maint.drain.ignoreDaemonsets": "略過每個節點都會執行的 DaemonSet 副本",
   "maint.drain.deleteEmptydirData": "也移走使用暫存空間的副本，暫存資料會遺失",
   "maint.drain.force": "也刪除沒有控制器管理的 Pod，刪除後不會重建",

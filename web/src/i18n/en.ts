@@ -517,7 +517,7 @@ export const en = {
   "maint.title.drain": (node: string) => `Move replicas off ${node}`,
   "maint.title.remove": (node: string) => `Remove ${node}`,
   "maint.lead.drain": (node: string) =>
-    `This fills a kubectl drain command into the kubectl terminal. Check it, then press Enter. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
+    `This runs kubectl drain in the kubectl terminal. To check the command first, fill it in and press Enter yourself. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
   "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every node",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force": "Also delete pods that no controller manages; they are not created again",
