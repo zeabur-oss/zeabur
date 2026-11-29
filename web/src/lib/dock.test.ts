@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 
 import {
+  clearInput,
   closeTab,
   dock,
   isDockShortcut,
@@ -83,6 +84,14 @@ describe("the dock", () => {
     })
     openClusterKubectl()
     expect(dock.get().tabs[0]).toMatchObject({ asked: 3, input: undefined })
+  })
+
+  test("a command is typed once: after the terminal has it, a new session gets nothing", () => {
+    openClusterKubectl({ command: "kubectl drain vps-3", run: true })
+    clearInput("kubectl@cluster")
+    expect(dock.get().tabs[0]).toMatchObject({ input: undefined })
+    openClusterKubectl({ command: "kubectl drain vps-3", run: true })
+    expect(dock.get().tabs[0]).toMatchObject({ input: "\u0015kubectl drain vps-3\r" })
   })
 
   test("closing shows the tab beside it and leaves the dock open after the last", () => {

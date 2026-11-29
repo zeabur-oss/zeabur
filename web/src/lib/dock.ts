@@ -175,6 +175,16 @@ export function updateShell(id: string, patch: { pod?: string; container?: strin
   })
 }
 
+/** Clears a kubectl tab's input once the terminal has it, so a new session does not type it again. */
+export function clearInput(id: string) {
+  const state = dock.get()
+  update({
+    tabs: state.tabs.map((tab) =>
+      tab.id === id && tab.kind === "kubectl" ? { ...tab, input: undefined } : tab,
+    ),
+  })
+}
+
 /** The tab beside it is shown next; the dock stays open, empty, after the last. */
 export function closeTab(id: string) {
   const state = dock.get()

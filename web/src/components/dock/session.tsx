@@ -39,7 +39,7 @@ export function Session({
   ended,
   grant = true,
   input,
-  ask,
+  onTyped,
   onReconnect,
 }: {
   url: string
@@ -57,9 +57,9 @@ export function Session({
   ended?: ReactNode
   /** A refusal to exec offers a Role that grants it. */
   grant?: boolean
-  /** Typed once per `ask` when the shell is open, as if the person had typed it. */
+  /** Typed once when the shell is open, as if the person had typed it; then `onTyped` clears it. */
   input?: string
-  ask?: number
+  onTyped?: () => void
   onReconnect: () => void
 }) {
   const t = useT()
@@ -111,7 +111,7 @@ export function Session({
     return () => cancelAnimationFrame(frame)
   }, [shown, focus, terminal])
 
-  useTyped(terminal, state.phase === "open", input, ask)
+  useTyped(terminal, state.phase === "open", input, onTyped)
 
   const live = state.phase === "connecting" || state.phase === "open"
   const { hidden, over } = screenShown(state, noShell !== undefined, ended !== undefined)
@@ -174,15 +174,14 @@ function useTyped(
   terminal: Terminal | undefined,
   open: boolean,
   text: string | undefined,
-  ask: number | undefined,
+  onTyped: (() => void) | undefined,
 ) {
-  const typed = useRef<number>(undefined)
   useEffect(() => {
-    if (!terminal || !open || text === undefined || typed.current === ask) return
-    typed.current = ask
+    if (!terminal || !open || text === undefined) return
     terminal.input(text)
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- types the text once per ask
-  }, [terminal, open, ask])
+    onTyped?.()
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- onTyped is a new function each render
+  }, [terminal, open, text])
 }
 
 function statusText(state: TerminalState, t: ReturnType<typeof useT>): string {
