@@ -1,7 +1,7 @@
 // The component installs and removals this tab drives. Kept here, outside the dialog, so an
 // install goes on while the person moves between pages; the server runs nothing in the background.
 import type { Schemas } from "@/api/client"
-import { capabilitiesQuery, refresh } from "@/api/queries"
+import { capabilitiesQuery, refresh, templatesQuery } from "@/api/queries"
 import { applyComponent } from "@/api/zeabur"
 import { store } from "@/lib/stores"
 
@@ -62,6 +62,7 @@ async function run(job: Pick<Install, "id" | "action" | "values">, version: stri
   }
   update(job.id, { running: false })
   void refresh(capabilitiesQuery)
+  void refresh(templatesQuery)
 }
 
 /** Forgets an install that no longer runs, once the person has seen how it ended. */

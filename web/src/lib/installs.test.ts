@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
+import { queryClient, templatesQuery } from "@/api/queries"
 
 const applied: Schemas.ComponentRequest[] = []
 let answer: () => Promise<{ plan: Schemas.ComponentPlan }>
@@ -56,6 +57,15 @@ describe("installs", () => {
       { action: "install", catalogVersion: "v1", values: { velero: { region: "x" } } },
     ])
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
+  })
+
+  test("a finished install makes the template list read again, so its requirements clear", async () => {
+    queryClient.setQueryData(templatesQuery.queryKey, { items: [] })
+    expect(queryClient.getQueryState(templatesQuery.queryKey)?.isInvalidated).toBe(false)
+    answer = () => Promise.resolve({ plan: plan(true) })
+    startInstall(job, "v1")
+    await settled()
+    expect(queryClient.getQueryState(templatesQuery.queryKey)?.isInvalidated).toBe(true)
   })
 
   test("a failed step stops the install, and the person can dismiss it", async () => {
