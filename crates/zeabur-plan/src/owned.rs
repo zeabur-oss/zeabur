@@ -22,7 +22,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::Value;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{Snapshot, ingress_backends, is_machinery_secret, relations, workloads};
-use zeabur_model::adapters::provenance::{Tool, detect_tool};
+use zeabur_model::adapters::provenance::{TEMPLATE_LABEL, Tool, detect_tool};
 use zeabur_model::adapters::{controller_of, label};
 use zeabur_model::{HttpRoute, RelationKind, WorkloadKind, WorkloadRef};
 
@@ -32,9 +32,6 @@ use crate::rules::route_name;
 
 /// The label "Deploy an image" and "Deploy from Git" put on every object they create.
 pub const SERVICE_LABEL: &str = "app.kubernetes.io/name";
-
-/// The label a template's install puts on every object it creates.
-const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 
 /// Whether a template's install created the object.
 fn from_template(meta: &ObjectMeta) -> bool {

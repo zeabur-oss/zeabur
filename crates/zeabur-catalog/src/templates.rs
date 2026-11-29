@@ -20,13 +20,13 @@ use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Entry, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
 use zeabur_catalog_format::template;
+use zeabur_model::adapters::provenance::TEMPLATE_LABEL;
 use zeabur_model::kernel::dns::{is_dns_label, is_hostname};
 
 use crate::bundle;
 
 /// The labels the catalogue's renderer adds to every object of an install.
 const INSTANCE_LABEL: &str = "app.kubernetes.io/instance";
-const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 const VERSION_LABEL: &str = "app.kubernetes.io/version";
 
 /// A template of Zeabur Catalog.

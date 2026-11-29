@@ -103,6 +103,20 @@ mod tests {
     }
 
     #[test]
+    fn a_service_names_the_template_it_was_added_from() {
+        let mut from_template = deployment(&json!([]));
+        from_template["metadata"]["labels"] = json!({"templates.zeabur.com/template": "ghost"});
+        let added = snapshot(from_template, &json!({}));
+        assert_eq!(
+            project(&added).services[0].workload.template.as_deref(),
+            Some("ghost")
+        );
+
+        let own = snapshot(deployment(&json!([])), &json!({}));
+        assert_eq!(project(&own).services[0].workload.template, None);
+    }
+
+    #[test]
     fn the_page_server_is_the_one_service_with_the_label() {
         let mut snapshot = snapshot(deployment(&json!([])), &json!({}));
         assert_eq!(project(&snapshot).page_server, None);

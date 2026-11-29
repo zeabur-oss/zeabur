@@ -285,6 +285,10 @@ pub struct WorkloadSummary {
     pub created_at: Option<Timestamp>,
     /// The tool that manages the workload, if any.
     pub provenance: Provenance,
+    /// The Zeabur Catalog template it was added from, by id, from its
+    /// `templates.zeabur.com/template` label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
     /// A CronJob's schedule; absent for other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<TaskSchedule>,
