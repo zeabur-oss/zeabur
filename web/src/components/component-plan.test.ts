@@ -83,7 +83,11 @@ describe("An opened component", () => {
       capabilitiesQuery.queryKey,
       refusal("The cluster does not let you read the cluster's components."),
     )
-    const markup = render(client, createElement(OpenedPlan, { id: "velero", onClose() {} }))
+    const opened = createElement(OpenedPlan, { id: "velero", onClose() {} })
+    // The first render starts loading the lazy dialog; the second shows it.
+    render(client, opened)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const markup = render(client, opened)
     expect(markup).toMatch(/does not let you read/)
   })
 })

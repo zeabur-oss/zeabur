@@ -91,6 +91,33 @@ export function ComponentPlan({
   )
 }
 
+/** Why the dialog cannot open: the cluster's components could not be read. */
+export function PlanUnreadable({
+  id,
+  error,
+  onClose,
+}: {
+  id: string
+  error: Error
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <Frame
+      title={t("installer.installTitle", id)}
+      wide
+      onClose={onClose}
+      footer={
+        <Button size="sm" onClick={onClose}>
+          {t("common.close")}
+        </Button>
+      }
+    >
+      <Problem error={error} />
+    </Frame>
+  )
+}
+
 /** The install plan while it loads, or why it was refused. */
 function PlanLoading({
   id,
