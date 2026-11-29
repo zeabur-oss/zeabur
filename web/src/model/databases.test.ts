@@ -41,6 +41,7 @@ import {
   presetResources,
   reshapeDatabase,
   sizePresets,
+  versions,
   operatorName,
   creatable,
   asksForBackups,
