@@ -17,11 +17,9 @@ export function groupChange(service: Service, typed: string): Schemas.Change | u
   return group ? { op: "group", workload, group } : { op: "group", workload }
 }
 
-/** The group each service is in, by `serviceId`; "" is no group. */
+/** The group each moved service goes to, by `serviceId`; "" is no group. A service not here
+ * stays in the cluster's group, so it follows a refresh. */
 export type Placement = Readonly<Record<string, string>>
-
-export const placementOf = (services: readonly Service[]): Placement =>
-  Object.fromEntries(services.map((s) => [serviceId(s), current(s)]))
 
 /** The group `placement` puts the service in; the cluster's when it does not say. */
 const groupIn = (placement: Placement, service: Service) =>

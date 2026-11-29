@@ -42,7 +42,6 @@ import { serviceId, type Service } from "@/model/service"
 import {
   groupMoves,
   groupSections,
-  placementOf,
   validGroup,
   type GroupSection,
   type Placement,
@@ -122,7 +121,7 @@ function GroupDialog({
   onSave: (changes: ReturnType<typeof groupMoves>) => void
 }) {
   const t = useT()
-  const [placement, setPlacement] = useState<Placement>(() => placementOf(services))
+  const [placement, setPlacement] = useState<Placement>({})
   const [added, setAdded] = useState<string[]>([])
   const sections = groupSections(services, placement, added)
   const moves = groupMoves(services, placement)

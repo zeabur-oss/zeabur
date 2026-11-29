@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Service } from "@/model/service"
-import { groupChange, groupMoves, groupSections, placementOf } from "@/model/service-group"
+import { groupChange, groupMoves, groupSections } from "@/model/service-group"
 
 const service = (name: string, fields: Partial<Service> = {}) =>
   ({
@@ -47,7 +47,7 @@ describe("the group dialog", () => {
   ]
 
   test("lists the groups by name, the services in no group last", () => {
-    expect(names(groupSections(services, placementOf(services)))).toStrictEqual([
+    expect(names(groupSections(services, {}))).toStrictEqual([
       ["admin", ["mail"]],
       ["shop", ["api", "web"]],
       ["", ["db"]],
@@ -55,7 +55,7 @@ describe("the group dialog", () => {
   })
 
   test("keeps a new group with no service in its place by name", () => {
-    expect(names(groupSections(services, placementOf(services), ["billing"]))).toStrictEqual([
+    expect(names(groupSections(services, {}, ["billing"]))).toStrictEqual([
       ["admin", ["mail"]],
       ["billing", []],
       ["shop", ["api", "web"]],
@@ -64,7 +64,7 @@ describe("the group dialog", () => {
   })
 
   test("drops a group whose last service moves out", () => {
-    const placement = { ...placementOf(services), "Deployment/mail": "shop" }
+    const placement = { "Deployment/mail": "shop" }
     expect(names(groupSections(services, placement))).toStrictEqual([
       ["shop", ["api", "mail", "web"]],
       ["", ["db"]],
@@ -73,7 +73,6 @@ describe("the group dialog", () => {
 
   test("asks for one change for each service moved, none for the rest", () => {
     const placement = {
-      ...placementOf(services),
       "Deployment/db": "billing",
       "Deployment/web": "",
       "Deployment/mail": "billing",
@@ -94,7 +93,27 @@ describe("the group dialog", () => {
   })
 
   test("asks for nothing when every service is back where it was", () => {
-    const moved = { ...placementOf(services), "Deployment/web": "admin" }
+    const moved = { "Deployment/web": "admin" }
     expect(groupMoves(services, { ...moved, "Deployment/web": "shop" })).toStrictEqual([])
+  })
+
+  test("lets a service not moved here follow a refresh", () => {
+    const placement = { "Deployment/db": "billing" }
+    const refreshed = services.map((s) =>
+      s.name === "web" ? service("web", { group: "admin", grouped: true }) : s,
+    )
+    expect(names(groupSections(refreshed, placement))).toStrictEqual([
+      ["admin", ["mail", "web"]],
+      ["billing", ["db"]],
+      ["shop", ["api"]],
+      ["", []],
+    ])
+    expect(groupMoves(refreshed, placement)).toStrictEqual([
+      {
+        op: "group",
+        workload: { kind: "Deployment", name: "db" },
+        group: "billing",
+      },
+    ])
   })
 })
