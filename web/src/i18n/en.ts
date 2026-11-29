@@ -528,7 +528,8 @@ export const en = {
   "maint.remove.after":
     "Before you reinstall that machine, run sudo zeatend uninstall on it. For a node that Zeatend did not add, use the distribution's uninstall script.",
   "maint.warn.onlyNode": "This is the cluster's only node.",
-  "maint.warn.lastControlPlane": "This is the last control-plane node. Without it, the cluster stops.",
+  "maint.warn.lastControlPlane":
+    "This is the last control-plane node. Without it, the cluster stops.",
   "maint.warn.fewControlPlanes": (n: number) =>
     `${n === 1 ? "1 control-plane node is" : `${n} control-plane nodes are`} left after this. With fewer than three, one more failure stops the control plane.`,
   "maint.warn.podsLeft": (n: number) =>
