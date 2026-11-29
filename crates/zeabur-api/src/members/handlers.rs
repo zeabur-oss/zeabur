@@ -265,7 +265,7 @@ pub(crate) fn credential<'a>(
     directory: &'a Directory,
     username: &str,
     id: &str,
-) -> Result<&'a CredentialObject, ApiError> {
+) -> Result<&'a Credential, ApiError> {
     directory
         .credentials
         .iter()

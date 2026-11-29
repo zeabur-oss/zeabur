@@ -367,13 +367,7 @@ impl Computed {
     }
 
     /// The patch that makes the member's `User` an admin or not, when it is not already.
-    fn patch_admin(
-        &mut self,
-        namespace: &str,
-        user: &Value,
-        typed: &User,
-        admin: bool,
-    ) {
+    fn patch_admin(&mut self, namespace: &str, user: &Value, typed: &User, admin: bool) {
         let Some(operations) = admin_patch(typed, admin) else {
             return;
         };

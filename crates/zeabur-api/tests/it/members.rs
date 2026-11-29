@@ -112,14 +112,16 @@ mod tests {
                 object(
                     "Invitation",
                     "inv-bob",
-                    json!({"user": "bob", "tokenHash": "sha256:00", "expiresAt": 4_000_000_000_i64}),
+                    json!({"user": "bob", "tokenHash": format!("sha256:{}", "0".repeat(64)), "expiresAt": 4_000_000_000_i64}),
                     json!({"identity.zeabur.com/user": "bob"}),
                 ),
                 object(
                     "Grant",
                     "grant-bob",
                     json!({"user": "bob", "client": "zeabur", "audience": "zeabur",
-                           "authTime": 1_790_000_000, "expiresAt": 4_000_000_000_i64}),
+                           "authTime": 1_790_000_000, "expiresAt": 4_000_000_000_i64,
+                           "initialIdleExpiresAt": 1_791_000_000,
+                           "initialHash": format!("sha256:{}", "0".repeat(64))}),
                     json!({"identity.zeabur.com/user": "bob"}),
                 ),
                 rbac(role_binding(

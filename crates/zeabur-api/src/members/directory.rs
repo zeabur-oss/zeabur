@@ -1,16 +1,16 @@
 //! Reading Zeabur Identity's people: the objects, and the views made from them.
 
 use kube::Resource;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::credential::{Credential, CredentialKind};
 use zeabur_identity_api::grant::Grant;
 use zeabur_identity_api::invitation::Invitation;
 use zeabur_identity_api::upstream::ExternalId;
 use zeabur_identity_api::user::{AccountType, User};
-use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
 use zeabur_model::Origin;
@@ -721,12 +721,11 @@ pub struct MembersView {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-
     use zeabur_identity_api::credential::{CredentialSpec, Password};
 
     use super::*;
 
-    fn object<O: for<'de> Deserialize<'de>>(value: Value) -> O {
+    fn object<O: DeserializeOwned>(value: Value) -> O {
         serde_json::from_value(value).unwrap()
     }
 
@@ -950,8 +949,7 @@ mod tests {
              "metadata": {"name": "c-2"},
              "spec": {"user": "ada", "securityKey": {"credentialId": "abc"}}},
         ]));
-        let decoded =
-            decode::<Credential>(objects, "zeabur-identity", IdentityKind::Credential);
+        let decoded = decode::<Credential>(objects, "zeabur-identity", IdentityKind::Credential);
         let names: Vec<_> = decoded.objects.iter().map(|c| c.name()).collect();
         assert_eq!(names, ["c-1"]);
         let [undecoded] = decoded.undecoded.as_slice() else {

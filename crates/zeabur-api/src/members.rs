@@ -58,7 +58,6 @@ pub use plan::{
 };
 pub use tokens::{ApiTokenView, IssuedTokenView};
 pub use writes::{SetupLinkRequest, SetupLinkView};
-
 use zeabur_identity_api::credential::CredentialKind;
 use zeabur_identity_api::user::AccountType;
 pub use zeabur_identity_api::{
@@ -90,8 +89,9 @@ pub(crate) async fn has_device_bound_passkey(
     let admin = directory
         .user(username)
         .is_some_and(|u| u.spec.account_type == AccountType::Admin);
-    Ok(admin && directory.credentials.iter().any(|c| {
-        c.spec.user == username
-            && matches!(&c.spec.kind, CredentialKind::Passkey(p) if !p.backup_eligible)
-    }))
+    Ok(admin
+        && directory.credentials.iter().any(|c| {
+            c.spec.user == username
+                && matches!(&c.spec.kind, CredentialKind::Passkey(p) if !p.backup_eligible)
+        }))
 }

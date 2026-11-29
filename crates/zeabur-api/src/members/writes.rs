@@ -4,17 +4,17 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use kube::Resource;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use kube::Resource;
 use utoipa::ToSchema;
 use zeabur_core::crypto::random;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
-use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_identity_api::invitation::{Invitation, InvitationSpec};
 use zeabur_identity_api::user::{AccountType, User, UserSpec};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
+use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ObjectTarget, Preconditions, WriteBody, WriteRequest};
 
 use super::directory::{Directory, IdentityKind, Named, Read, read, read_error, request};
@@ -418,11 +418,11 @@ mod tests {
     #[test]
     fn a_new_admin_is_an_admin_account_and_a_member_a_regular_one() {
         let admin = serde_json::to_value(new_user("ns", "cy", Some(" Cy "), true)).unwrap();
-        assert_eq!(admin["spec"]["groups"], json!([]));
+        assert_eq!(admin["spec"].get("groups"), None);
         assert_eq!(admin["spec"]["accountType"], "Admin");
         assert_eq!(admin["spec"]["displayName"], "Cy");
         let member = serde_json::to_value(new_user("ns", "cy", None, false)).unwrap();
-        assert_eq!(member["spec"]["groups"], json!([]));
+        assert_eq!(member["spec"].get("groups"), None);
         assert_eq!(member["spec"]["accountType"], "Regular");
     }
 
@@ -438,5 +438,25 @@ mod tests {
         assert_eq!(patch[2]["path"], "/spec/accountType");
         assert_eq!(patch[2]["value"], "Admin");
         assert_eq!(admin_patch(&user, false), None);
+    }
+
+    /// Zeabur reads and writes Zeabur Identity's objects with `zeabur-identity-api` at the
+    /// release the cluster tests install.
+    #[test]
+    fn identity_api_matches_the_pin() {
+        let lock = include_str!("../../../../Cargo.lock");
+        let pin = include_str!("../../../../xtask/pins/zeabur-identity");
+        let tag = lock
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("source = \"git+https://github.com/zeabur-oss/identity?tag=")
+            })
+            .and_then(|rest| rest.split_once('#'))
+            .map(|(tag, _)| tag);
+        assert_eq!(
+            tag,
+            Some(pin.trim()),
+            "move zeabur-identity-api in Cargo.toml and xtask/pins/zeabur-identity together"
+        );
     }
 }
