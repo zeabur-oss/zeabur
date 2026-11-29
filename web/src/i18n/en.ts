@@ -493,7 +493,6 @@ export const en = {
   "clusterUsage.notMeasured": (n: number) => `${n} not measured yet`,
   "clusterUsage.reserved": (amount: string) => `${amount} reserved`,
   "clusterUsage.ofCluster": (share: string) => `${share} of the cluster`,
-  "clusterUsage.nearMaximum": "Memory near its maximum",
   "clusterUsage.noServices": "No service in this project has usage to show.",
   "clusterUsage.servicesUnreadable": "Zeabur could not read this project's services.",
   "clusterUsage.unknown.not-installed":
@@ -3495,10 +3494,10 @@ export const en = {
     `Each replica (×${n}): CPU ${cpu}, memory ${memory} (reserved / max)`,
   "usage.replica": "Replica",
   "usage.notes": "Notes",
-  "usage.nearLimitOne": (pod: string) =>
-    `${pod} is close to its memory maximum. Going over restarts it.`,
-  "usage.nearLimitMany": (n: number) =>
-    `${n} replicas are close to their memory maximum. Going over restarts them.`,
+  "usage.outOfMemoryOne": (pod: string) =>
+    `${pod} last stopped because it went over its memory maximum. Raise the maximum if this happens again.`,
+  "usage.outOfMemoryMany": (n: number) =>
+    `${n} replicas last stopped because they went over their memory maximum. Raise the maximum if this happens again.`,
   "usage.needsMetricsServer": "Live usage needs metrics-server.",
   "usage.install": "Install",
   "usage.whatLive": "Seeing live usage",
@@ -3507,11 +3506,8 @@ export const en = {
   "usage.note.oom": "Out of memory",
   "usage.note.oomHint":
     "Last stopped with OOMKilled: it went over its memory limit and was restarted.",
-  "usage.note.nearLimit": "Near memory max",
-  "usage.note.nearLimitHint": (pct: string) =>
-    `Uses ${pct} of its memory limit. Over the limit, the container is stopped and restarted (OOMKilled).`,
-  "usage.note.cpuAtLimit": "At CPU max",
-  "usage.note.cpuAtLimitHint": "Held at its CPU limit (throttled): slower, but not restarted.",
+  "usage.note.oomHintAt": (ago: string) =>
+    `Last stopped with OOMKilled ${ago}: it went over its memory limit and was restarted.`,
   "usage.note.overRequest": "Above reserved",
   "usage.note.overRequestHint":
     "Uses more memory than it reserves. When the node runs short of memory, replicas above what they reserve are evicted first.",

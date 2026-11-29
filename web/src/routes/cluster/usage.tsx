@@ -302,12 +302,6 @@ function NamespaceRow({ item, scale }: { item: NamespaceUsage; scale: Scale }) {
             {item.namespace}
           </span>
         )}
-        {item.nearMaximum ? (
-          <span className="flex items-center gap-1.5 type-meta text-warn-strong">
-            <StatusDot health="warn" />
-            {t("clusterUsage.nearMaximum")}
-          </span>
-        ) : null}
       </div>
       <span className="type-meta text-muted-foreground">{meta.join(t("common.sep"))}</span>
     </div>
@@ -395,7 +389,6 @@ function Gauge({
         size="sm"
         value={value / whole}
         mark={scale.measured && asked > 0 ? asked / whole : undefined}
-        tone={resource === "memory" && item.nearMaximum ? "warn" : "ok"}
         label={label}
       />
       {details ? <span className="type-meta text-muted-foreground">{details}</span> : null}
@@ -449,10 +442,10 @@ function Services({ project, resource }: { project: string; resource: Resource }
             >
               {service.name}
             </Link>
-            {used?.nearLimit ? (
-              <span className="flex items-center gap-1.5 text-warn-strong">
-                <StatusDot health="warn" />
-                {t("clusterUsage.nearMaximum")}
+            {used?.outOfMemory ? (
+              <span className="flex items-center gap-1.5 text-fail-strong">
+                <StatusDot health="fail" />
+                {t("usage.note.oom")}
               </span>
             ) : null}
             {used ? (

@@ -94,37 +94,35 @@ export function sumUsage(rows: Measured[]): Amount & { pods: number } {
 }
 
 export type Note =
-  | { kind: "oom" }
-  | { kind: "memory-near-limit"; share: number }
-  | { kind: "cpu-at-limit"; share: number }
+  | { kind: "oom"; at?: string }
   | { kind: "memory-over-request" }
   | { kind: "no-sample" }
 
-/** What to say about one pod, worst first. `nearLimit` is the share of a limit the server calls
- * close to it. */
-export function notesFor(
-  row: Measured,
-  requests: Amount,
-  limits: Amount,
-  nearLimit?: number,
-): Note[] {
+/** Whether a container of the pod last stopped `OOMKilled`, over its memory limit, as the kubelet
+ * reports it, with when the latest such stop was. */
+export function outOfMemory(pod: Pod): { at?: string } | undefined {
+  let found: { at?: string } | undefined
+  for (const status of pod.containerStatuses ?? []) {
+    for (const stop of [status.terminated, status.lastTermination]) {
+      if (stop?.reason !== "OOMKilled") continue
+      const at = stop.finishedAt ?? undefined
+      if (!found || (at && (!found.at || at > found.at))) found = { at }
+    }
+  }
+  return found
+}
+
+/** What to say about one pod, worst first. */
+export function notesFor(row: Measured, requests: Amount, limits: Amount): Note[] {
   const notes: Note[] = []
-  if (row.pod.reason === "OOMKilled") notes.push({ kind: "oom" })
+  const oom = outOfMemory(row.pod)
+  if (oom) notes.push({ kind: "oom", ...oom })
   if (row.memory === undefined) {
     notes.push({ kind: "no-sample" })
     return notes
   }
-  if (limits.memory && nearLimit !== undefined && row.memory / limits.memory >= nearLimit)
-    notes.push({ kind: "memory-near-limit", share: row.memory / limits.memory })
-  else if (!limits.memory && requests.memory && row.memory > requests.memory)
+  if (!limits.memory && requests.memory && row.memory > requests.memory)
     notes.push({ kind: "memory-over-request" })
-  if (
-    limits.cpu &&
-    row.cpu !== undefined &&
-    nearLimit !== undefined &&
-    row.cpu / limits.cpu >= nearLimit
-  )
-    notes.push({ kind: "cpu-at-limit", share: row.cpu / limits.cpu })
   return notes
 }
 
@@ -134,18 +132,14 @@ export function usageBar({
   used,
   request,
   limit,
-  nearLimit,
 }: {
   used?: number
   request?: number
   limit?: number
-  nearLimit?: number
-}): { share?: number; mark?: number; tone: "warn" | "over" | "ok" } {
+}): { share?: number; mark?: number; tone: "over" | "ok" } {
   const room = limit ?? Math.max(request ?? 0, used ?? 0) * 1.25
   const share = used !== undefined && room > 0 ? used / room : undefined
   const mark = request !== undefined && room > 0 ? request / room : undefined
-  if (limit && share !== undefined && nearLimit !== undefined && share >= nearLimit)
-    return { share, mark, tone: "warn" }
   if (request && used !== undefined && used > request) return { share, mark, tone: "over" }
   return { share, mark, tone: "ok" }
 }
@@ -198,19 +192,14 @@ export function colours(series: Series[], gone: Set<string>): string[] {
   )
 }
 
-/** A service's live total and whether a measured replica runs near its memory maximum, for the
- * project's services table; nothing when no replica was measured. */
+/** A service's live total and whether a replica last stopped `OOMKilled`, for the project's
+ * services table; nothing when no replica was measured. */
 export function serviceUsage(
   service: Service,
   usage?: ProjectUsage,
-): (Amount & { pods: number; nearLimit: boolean }) | undefined {
+): (Amount & { pods: number; outOfMemory: boolean }) | undefined {
   if (!hasUsage(service) || usage?.state !== "available") return undefined
-  const rows = measured(service, usage)
-  const sum = sumUsage(rows)
+  const sum = sumUsage(measured(service, usage))
   if (sum.pods === 0) return undefined
-  const { requests, limits } = templateAmounts(service)
-  const nearLimit = rows.some((row) =>
-    notesFor(row, requests, limits, usage.nearLimit).some((n) => n.kind === "memory-near-limit"),
-  )
-  return { ...sum, nearLimit }
+  return { ...sum, outOfMemory: service.pods.some((pod) => outOfMemory(pod) !== undefined) }
 }

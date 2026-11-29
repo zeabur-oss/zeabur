@@ -272,7 +272,7 @@ export function ServicesTable({
                         <td
                           className={cn(
                             "px-3 py-2 text-right whitespace-nowrap tabular-nums",
-                            used?.nearLimit && "font-medium text-warn-strong",
+                            used?.outOfMemory && "font-medium text-fail-strong",
                           )}
                         >
                           {measuring ? (
@@ -282,8 +282,8 @@ export function ServicesTable({
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
-                          {used?.nearLimit ? (
-                            <span className="sr-only">{` ${t("usage.note.nearLimit")}`}</span>
+                          {used?.outOfMemory ? (
+                            <span className="sr-only">{` ${t("usage.note.oom")}`}</span>
                           ) : null}
                         </td>
                       </>
