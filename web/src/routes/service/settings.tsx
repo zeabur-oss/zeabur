@@ -9,13 +9,14 @@ import { usePlanner } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatAgo } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
 import { serviceSettingsSections } from "@/modules/service-settings"
 import { refusedField } from "@/model/problem"
 import { endpointsOf, type Endpoint, type Network, type Service } from "@/model/service"
 import { AmountInput } from "@/components/amount-input"
-import { busiest, rowWarnings } from "@/model/usage-warning"
+import { busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { FormField } from "@/components/form-field"
 import { aboveLimit, isAmount, type Dimension } from "@/lib/amount"
@@ -116,28 +117,35 @@ function useBusiest(project: string, service: Service) {
   return busiest(service, usage.data?.state === "available" ? usage.data : undefined)
 }
 
-/** Under the CPU or the memory row: what the busiest replica's usage says about what is typed. */
+/** Under the CPU or the memory row: what the busiest replica's usage and the container's last stop
+ * say about what is typed. */
 function UsageWarnings({
   row,
   amounts,
   sample,
+  stopped,
 }: {
   row: "cpuRequest" | "memoryRequest"
   amounts: Amounts | undefined
   sample: { cpu: number; memory: number } | undefined
+  stopped: { at?: string } | undefined
 }) {
   const t = useT()
+  const { locale } = useI18n()
   const { millicores, memory } = useQuantityFormat()
   const cpu = row === "cpuRequest"
-  const found = rowWarnings(cpu ? "cpu" : "bytes", amounts, sample)
+  const found = rowWarnings(cpu ? "cpu" : "bytes", amounts, sample, stopped)
   if (!found) return null
   const show = cpu ? (cores: number) => millicores(cores * 1000) : memory
   const lines = [
-    found.nearLimit && t("form.nearLimit", show(found.used), show(found.nearLimit.limit)),
+    found.outOfMemory &&
+      (found.outOfMemory.at
+        ? t("form.outOfMemoryAt", formatAgo(found.outOfMemory.at, locale))
+        : t("form.outOfMemory")),
     found.aboveRequest &&
       t(
         cpu ? "form.aboveRequestCpu" : "form.aboveRequestMemory",
-        show(found.used),
+        show(found.aboveRequest.used),
         show(found.aboveRequest.request),
       ),
   ]
@@ -187,6 +195,7 @@ function Compute({
 }) {
   const t = useT()
   const used = useBusiest(project, service)
+  const stopped = outOfMemory(service)
   const scalable = service.kind === "Deployment" || service.kind === "StatefulSet"
   const containers = service.containers.filter((c) => !c.init)
   const initial = {
@@ -349,6 +358,7 @@ function Compute({
                 row={row[0][0]}
                 amounts={values.containers[index]}
                 sample={used.get(container.name)}
+                stopped={stopped.get(container.name)}
               />
             </div>
           ))}

@@ -1,10 +1,7 @@
-// When a container's usage says its CPU or memory amounts need a look.
+// When a container's usage or its last stop says its CPU or memory amounts need a look.
 import type { Schemas } from "@/api/client"
 import { parseAmount, type Dimension } from "@/lib/amount"
 import type { Service } from "@/model/service"
-
-/** The share of the memory limit from which a container counts as near it. */
-const nearShare = 0.9
 
 /** Each container's usage in its busiest pod, by container name: cores and bytes. */
 export function busiest(
@@ -26,30 +23,31 @@ export function busiest(
   return most
 }
 
-export interface UsageWarnings {
-  /** Memory only: the usage is close to the limit, where the container is restarted. */
-  nearLimit?: { limit: number }
-  /** The usage is above what the container reserves. */
-  aboveRequest?: { request: number }
+/** By container name, the containers whose last run in some pod ended `OOMKilled`, with when the
+ * latest such run ended. */
+export function outOfMemory(service: Service): Map<string, { at?: string }> {
+  const found = new Map<string, { at?: string }>()
+  for (const status of service.pods.flatMap((p) => p.containerStatuses ?? [])) {
+    if (status.lastTermination?.reason !== "OOMKilled") continue
+    const at = status.lastTermination.finishedAt ?? undefined
+    const before = found.get(status.name)?.at
+    found.set(status.name, { at: before && (!at || before > at) ? before : at })
+  }
+  return found
 }
 
-/** What to tell about `usage` (cores or bytes) against the amounts as typed; nothing without a
- * usage or a readable amount. */
-export function usageWarnings(
+/** The usage (cores or bytes) when it is above the request as typed; `undefined` without a usage
+ * or a readable request. */
+export function aboveRequest(
   dimension: Dimension,
   request: string,
-  limit: string,
   usage: number | undefined,
-): UsageWarnings {
-  if (usage === undefined) return {}
+): { request: number } | undefined {
+  if (usage === undefined) return undefined
   const reserved = parseAmount(request, dimension)
-  const capped = parseAmount(limit, dimension)
-  const warnings: UsageWarnings = {}
-  if (dimension === "bytes" && capped !== undefined && capped > 0 && usage >= capped * nearShare)
-    warnings.nearLimit = { limit: capped }
-  if (reserved !== undefined && reserved > 0 && usage > reserved)
-    warnings.aboveRequest = { request: reserved }
-  return warnings
+  return reserved !== undefined && reserved > 0 && usage > reserved
+    ? { request: reserved }
+    : undefined
 }
 
 /** A container's four amounts as typed in the form. */
@@ -60,21 +58,28 @@ export interface TypedAmounts {
   memoryLimit: string
 }
 
-/** What the busiest pod's usage says about the CPU or the memory amounts as typed; `undefined`
- * when there is nothing to say. */
+export interface RowWarnings {
+  /** The busiest pod uses more than the container reserves. */
+  aboveRequest?: { request: number; used: number }
+  /** Memory only: the container last stopped because it went over its memory limit. */
+  outOfMemory?: { at?: string }
+}
+
+/** What the busiest pod's usage and the container's last stop say about the CPU or the memory
+ * amounts as typed; `undefined` when there is nothing to say. */
 export function rowWarnings(
   dimension: Dimension,
   amounts: TypedAmounts | undefined,
   sample: { cpu: number; memory: number } | undefined,
-): (UsageWarnings & { used: number }) | undefined {
-  if (!amounts || !sample) return undefined
+  stopped: { at?: string } | undefined,
+): RowWarnings | undefined {
   const cpu = dimension === "cpu"
-  const used = cpu ? sample.cpu : sample.memory
-  const found = usageWarnings(
-    dimension,
-    cpu ? amounts.cpuRequest : amounts.memoryRequest,
-    cpu ? amounts.cpuLimit : amounts.memoryLimit,
-    used,
-  )
-  return found.nearLimit || found.aboveRequest ? { ...found, used } : undefined
+  const used = sample && (cpu ? sample.cpu : sample.memory)
+  const above =
+    amounts && aboveRequest(dimension, cpu ? amounts.cpuRequest : amounts.memoryRequest, used)
+  const found: RowWarnings = {
+    aboveRequest: above && used !== undefined ? { ...above, used } : undefined,
+    outOfMemory: cpu ? undefined : stopped,
+  }
+  return found.aboveRequest || found.outOfMemory ? found : undefined
 }

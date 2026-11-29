@@ -1,41 +1,55 @@
 import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { busiest, rowWarnings, usageWarnings } from "@/model/usage-warning"
+import { aboveRequest, busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
 import type { Service } from "@/model/service"
 
 const MiB = 2 ** 20
 
-describe("warnings for a container's usage", () => {
-  test("memory near its limit says the container is close to a restart", () => {
-    expect(usageWarnings("bytes", "", "512Mi", 470 * MiB).nearLimit).toStrictEqual({
-      limit: 512 * MiB,
-    })
-    expect(usageWarnings("bytes", "", "512Mi", 300 * MiB).nearLimit).toBeUndefined()
-  })
-
-  test("CPU near its limit is not a warning, as CPU is slowed down, not restarted", () => {
-    expect(usageWarnings("cpu", "", "1", 0.95).nearLimit).toBeUndefined()
-  })
-
-  test("usage above the request says the container uses more than it reserves", () => {
-    expect(usageWarnings("cpu", "100m", "", 0.3).aboveRequest).toStrictEqual({ request: 0.1 })
-    expect(usageWarnings("cpu", "500m", "", 0.3).aboveRequest).toBeUndefined()
-    expect(usageWarnings("bytes", "256Mi", "", 300 * MiB).aboveRequest).toStrictEqual({
-      request: 256 * MiB,
-    })
+describe("usage above the request", () => {
+  test("says the container uses more than it reserves", () => {
+    expect(aboveRequest("cpu", "100m", 0.3)).toStrictEqual({ request: 0.1 })
+    expect(aboveRequest("cpu", "500m", 0.3)).toBeUndefined()
+    expect(aboveRequest("bytes", "256Mi", 300 * MiB)).toStrictEqual({ request: 256 * MiB })
   })
 
   test("follows what is typed, in any form the field takes", () => {
-    expect(usageWarnings("bytes", "256 MiB", "", 300 * MiB)).toStrictEqual(
-      usageWarnings("bytes", "256Mi", "", 300 * MiB),
+    expect(aboveRequest("bytes", "256 MiB", 300 * MiB)).toStrictEqual(
+      aboveRequest("bytes", "256Mi", 300 * MiB),
     )
   })
 
-  test("says nothing without usage, without an amount or with text that is no amount", () => {
-    expect(usageWarnings("bytes", "1Mi", "1Mi", undefined)).toStrictEqual({})
-    expect(usageWarnings("bytes", "", "", 300 * MiB)).toStrictEqual({})
-    expect(usageWarnings("cpu", "abc", "xyz", 5)).toStrictEqual({})
+  test("says nothing without usage, without a request or with text that is no amount", () => {
+    expect(aboveRequest("bytes", "1Mi", undefined)).toBeUndefined()
+    expect(aboveRequest("bytes", "", 300 * MiB)).toBeUndefined()
+    expect(aboveRequest("cpu", "abc", 5)).toBeUndefined()
+  })
+})
+
+describe("containers that ran out of memory", () => {
+  const ended = (name: string, reason: string, finished?: string) => ({
+    name,
+    lastTermination: { exitCode: 137, reason, finishedAt: finished },
+  })
+  const service = {
+    pods: [
+      { name: "a", containerStatuses: [ended("app", "OOMKilled", "2026-11-28T10:00:00Z")] },
+      {
+        name: "b",
+        containerStatuses: [
+          ended("app", "OOMKilled", "2026-11-29T08:00:00Z"),
+          ended("sidecar", "Error", "2026-11-29T09:00:00Z"),
+        ],
+      },
+    ],
+  } as unknown as Service
+
+  test("names each container whose last run ended OOMKilled, with the latest time", () => {
+    expect(outOfMemory(service).get("app")).toStrictEqual({ at: "2026-11-29T08:00:00Z" })
+  })
+
+  test("leave out a container that stopped for another reason", () => {
+    expect(outOfMemory(service).get("sidecar")).toBeUndefined()
   })
 })
 
@@ -59,19 +73,26 @@ describe("the busiest pod of a service", () => {
 })
 
 describe("the warnings under a CPU or memory row", () => {
-  const amounts = { cpuRequest: "100m", cpuLimit: "", memoryRequest: "", memoryLimit: "512Mi" }
+  const amounts = { cpuRequest: "100m", cpuLimit: "", memoryRequest: "256Mi", memoryLimit: "512Mi" }
+  const stopped = { at: "2026-11-29T08:00:00Z" }
 
-  test("read the row's own amounts and the usage of the same resource", () => {
-    const found = rowWarnings("bytes", amounts, { cpu: 5, memory: 500 * MiB })
-    expect(found?.nearLimit).toStrictEqual({ limit: 512 * MiB })
-    expect(found?.aboveRequest).toBeUndefined()
-    expect(rowWarnings("cpu", amounts, { cpu: 0.2, memory: 0 })?.aboveRequest).toStrictEqual({
-      request: 0.1,
+  test("read the row's own request and the usage of the same resource", () => {
+    expect(rowWarnings("cpu", amounts, { cpu: 0.2, memory: 0 }, undefined)).toStrictEqual({
+      aboveRequest: { request: 0.1, used: 0.2 },
+      outOfMemory: undefined,
     })
+    expect(
+      rowWarnings("bytes", amounts, { cpu: 5, memory: 300 * MiB }, undefined)?.aboveRequest,
+    ).toStrictEqual({ request: 256 * MiB, used: 300 * MiB })
+  })
+
+  test("the memory row says the container ran out of memory, with or without usage", () => {
+    expect(rowWarnings("bytes", amounts, undefined, stopped)?.outOfMemory).toStrictEqual(stopped)
+    expect(rowWarnings("cpu", amounts, undefined, stopped)).toBeUndefined()
   })
 
   test("have nothing to say without a sample or when usage is fine", () => {
-    expect(rowWarnings("cpu", amounts, undefined)).toBeUndefined()
-    expect(rowWarnings("cpu", amounts, { cpu: 0.05, memory: 0 })).toBeUndefined()
+    expect(rowWarnings("cpu", amounts, undefined, undefined)).toBeUndefined()
+    expect(rowWarnings("cpu", amounts, { cpu: 0.05, memory: 0 }, undefined)).toBeUndefined()
   })
 })

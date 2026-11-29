@@ -1898,8 +1898,9 @@ export const zhTW: Messages = {
   "form.computeHint":
     "節點會依保留量替每個副本留出資源。副本用的記憶體超過上限時，容器會重新啟動。CPU 超過上限時會降速。",
   "form.largestNode": (cores: string, memory: string) => `最大的節點：${cores} 核心、${memory}`,
-  "form.nearLimit": (used, limit) =>
-    `最忙碌的副本用 ${used}，接近 ${limit} 的上限。超過上限時，容器會重新啟動。`,
+  "form.outOfMemory": "容器上次停止是因為記憶體用量超過上限。如果再發生，請調高記憶體上限。",
+  "form.outOfMemoryAt": (ago) =>
+    `容器上次停止是因為記憶體用量超過上限（${ago}）。如果再發生，請調高記憶體上限。`,
   "form.aboveRequestCpu": (used, request) =>
     `最忙碌的副本用 ${used}，超過保留的 ${request}。節點忙碌的時候，副本可能會分到比較少的資源。`,
   "form.aboveRequestMemory": (used, request) =>
