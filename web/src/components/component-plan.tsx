@@ -264,6 +264,8 @@ function useLastInputs(shown: Schemas.ComponentPlan | undefined) {
   return inputs
 }
 
+/** A plan this tab applied wins over the dialog's own query, which the server can refuse once a
+ * removal is done. */
 function PlanContent({
   name,
   pending,
@@ -276,9 +278,9 @@ function PlanContent({
   plan: Schemas.ComponentPlan | undefined
 }) {
   const t = useT()
+  if (plan) return <PlanBody name={name} plan={plan} />
   if (pending) return <LoadingRows label={t("plan.planning")} rows={3} />
-  if (error) return <Problem error={error} />
-  return plan ? <PlanBody name={name} plan={plan} /> : null
+  return error ? <Problem error={error} /> : null
 }
 
 /** The install this tab runs for the component, while it has the action and values the dialog
