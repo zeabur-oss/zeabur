@@ -58,10 +58,7 @@ mod tests {
     }
 
     fn revision(template: &str) -> String {
-        fixture_templates()
-            .template(template)
-            .unwrap()
-            .revision
+        fixture_templates().template(template).unwrap().revision
     }
 
     /// What the browser sends for Miniflux: the Secret of its generated input, then the template.

@@ -1813,15 +1813,18 @@ mod tests {
         index
             .components
             .retain(|c| FILES.iter().any(|(id, _)| *id == c.id));
-        let fetched: BTreeMap<String, api::Decoded> = FILES
-            .iter()
-            .map(|(id, text)| {
-                (
-                    (*id).to_owned(),
-                    api::component(&index, id, text.as_bytes()).unwrap(),
-                )
-            })
-            .collect();
+        let fetched = api::Fetched {
+            components: FILES
+                .iter()
+                .map(|(id, text)| {
+                    (
+                        (*id).to_owned(),
+                        api::component(&index, id, text.as_bytes()).unwrap(),
+                    )
+                })
+                .collect(),
+            ..api::Fetched::default()
+        };
         Snapshot::assemble(index, fetched, None, Timestamp::UNIX_EPOCH).unwrap()
     }
 

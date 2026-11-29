@@ -581,7 +581,7 @@ mod tests {
     fn fixture(templates: bool) -> Catalog {
         Catalog::new(
             "https://catalog.test/v1/".to_owned(),
-            Ok(Arc::new(Fixture) as Arc<dyn Fetch>),
+            Ok(Arc::new(Fixture)),
             None,
             templates,
         )

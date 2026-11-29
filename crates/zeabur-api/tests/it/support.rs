@@ -185,15 +185,17 @@ impl zeabur_api::cluster::catalog::Fetch for FixtureCatalog {
     ) -> futures_util::future::BoxFuture<'_, Result<zeabur_api::cluster::catalog::Fetched, String>>
     {
         Box::pin(async move {
-            let name = url.split_once("/v1/").map_or(url.as_str(), |(_, name)| name);
+            let name = url
+                .split_once("/v1/")
+                .map_or(url.as_str(), |(_, name)| name);
             let bytes = (self.0)(name, zeabur_catalog::api::fixture_file(name)?);
             Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
         })
     }
 }
 
-/// Zeabur Catalog v0.6.1 with one component and no templates: Velero's file, that provides the registry `host`
-/// with its CA in the `ca.crt` of the Secret `zot/zot-tls`.
+/// Zeabur Catalog v0.6.1 with one component and no templates: Velero's file, that provides the
+/// registry `host` with its CA in the `ca.crt` of the Secret `zot/zot-tls`.
 pub(crate) struct RegistryCatalog {
     pub(crate) host: String,
 }

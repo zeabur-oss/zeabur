@@ -126,19 +126,19 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 ## 範本更新
 
-不用升級 Zeabur 開源版，也能用到較新的範本。Zeabur 開源版會讀取 Zeabur Catalog 的 API，用那裡的範本取代 Zeabur 開源版內建的範本。元件，以及 Zeabur 開源版怎麼在叢集裡找到它們，仍以內建的為準。已經用範本部署的服務不會變動。範本更新和體驗計畫、檢查更新各自獨立，預設開啟。
+不用升級 Zeabur 開源版，也能用到較新的範本。Zeabur 開源版會和元件一起，從 Zeabur Catalog 的 API 讀取範本。已經用範本部署的服務不會變動。範本更新和體驗計畫、檢查更新各自獨立，預設開啟。
 
-**取得什麼**。從 `https://oss-catalog.zeabur.com/v1/` 取得 `catalog.json`，裡面列出每個範本和它的檔案雜湊值。雜湊值和 Zeabur 開源版現在提供的不同時，才再取得那個範本的 `templates/<id>.json`。
+**取得什麼**。從 `https://oss-catalog.zeabur.com/v1/` 取得 `catalog.json`，裡面列出每個元件、每個範本和它們的檔案雜湊值。雜湊值和上次讀到的不同時，才再取得那個範本的 `templates/<id>.json`。
 
-**信任什麼**。Zeabur 開源版信任它取得檔案的網址：會檢查 HTTPS 憑證的 `https://oss-catalog.zeabur.com/v1/`，或你設定的鏡像站。這些檔案沒有簽章，所以掌控這個網址的人決定 Zeabur 開源版提供哪些範本。接著 Zeabur 開源版逐一檢查每個範本：要能讀取，要是 `catalog.json` 列出的那個版本，需要的元件也要是這個 Zeabur 開源版認得的。沒通過的範本不會出現，原本提供的同一個範本會留著，下次取得時 Zeabur 開源版會再要一次。取得失敗時，什麼都不會改變。
+**信任什麼**。Zeabur 開源版信任它取得檔案的網址：會檢查 HTTPS 憑證的 `https://oss-catalog.zeabur.com/v1/`，或你設定的鏡像站。這些檔案沒有簽章，所以掌控這個網址的人決定 Zeabur 開源版提供哪些範本。接著 Zeabur 開源版逐一檢查每個範本：要能讀取，要是 `catalog.json` 列出的那個版本，需要的元件也要在 Catalog 裡。沒通過的範本不會出現，下次讀取時 Zeabur 開源版會再要一次。讀取失敗時，Zeabur 開源版會留著上次讀到的內容。
 
-**什麼時候執行**。有人打開範本清單時才會取得，每 6 小時最多一次，失敗時 10 分鐘後再試。取得的是 Zeabur 開源版伺服器，瀏覽器不會連過去。範本只放在記憶體裡，重新啟動後，下次取得前先用內建的範本。`zeaburctl ui` 不會取得。打開範本表單或規劃好之後，範本如果有了新版，Zeabur 開源版會拒絕這次變更，請重新打開表單。
+**什麼時候執行**。有人打開需要 Catalog 的頁面時才會讀取，每 10 分鐘最多一次，失敗時 1 分鐘後再試。讀取的是 Zeabur 開源版伺服器，瀏覽器不會連過去。伺服器會把讀到的內容存在所在命名空間的 ConfigMap `zeabur-catalog`，所以重新啟動後，下次讀取前仍提供同樣的範本。`zeaburctl ui` 和 `zeaburctl templates export` 會自己讀取 API，內容只放在記憶體裡。打開範本表單或規劃好之後，範本如果有了新版，Zeabur 開源版會拒絕這次變更，請重新打開表單。
 
 **會傳送什麼**。普通的請求，不帶任何 ID 或 Cookie。Zeabur 開源版伺服器的 user agent 是 `zeabur`。提供 `oss-catalog.zeabur.com` 的 GitHub Pages 會看到請求來自哪個 IP 位址。不會傳送任何關於叢集或使用者的資料，所以 `DO_NOT_TRACK` 不會關閉它。
 
 **使用鏡像站**。叢集連不到網際網路時，照[改用鏡像](../cluster/components.mdx#改用鏡像)架好 Zeabur Catalog 的鏡像，再把 `catalog.url` 設成它的網址。範本和元件都從這個網址讀取。Zeabur 開源版信任鏡像站的方式和信任 `oss-catalog.zeabur.com` 一樣。想信任某一版而不是某個伺服器，請在複製前先驗證它的簽章，做法見 Zeabur Catalog 的[版本與 API](https://oss.zeabur.com/zh-TW/docs/catalog/reference/releases/#驗證並讀取版本)。
 
-**關閉**。以下任何一種都有效。關閉後，Zeabur 開源版只提供內建的範本，也不會為範本發出任何請求。
+**關閉**。以下任何一種都有效。關閉後，Zeabur 開源版不會讀取任何範本檔案，也不提供範本。元件仍從 API 讀取。
 
 - 用 Helm 安裝時，設定 `templateFetch.enabled=false`。
 - 在 Zeabur 開源版的環境變數設定 `ZEABUR_TEMPLATE_FETCH=false`。

@@ -4,8 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use zeabur_api::cluster::catalog::{Catalog, Fetch, Https};
-use zeabur_catalog::api::Snapshot;
-use zeabur_catalog::api::DEFAULT_URL;
+use zeabur_catalog::api::{DEFAULT_URL, Snapshot};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 
 /// Reads the API at [`DEFAULT_URL`]: the snapshot, and the templates offered when `templates` is

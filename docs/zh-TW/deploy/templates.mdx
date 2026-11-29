@@ -86,7 +86,7 @@ Agent 需要 zeaburctl、kubectl，以及能連到叢集的 kubeconfig。它用�
 
 ### 匯出 YAML 再套用
 
-範本部署到專案時會寫入一組物件，`zeaburctl templates export` 會把它們印出來，和網頁介面寫入的一樣，標籤也相同。它用的是這支 zeaburctl 內建的範本，所以 zeaburctl 的版本要和 Zeabur 開源版相同：
+範本部署到專案時會寫入一組物件，`zeaburctl templates export` 會把它們印出來，和網頁介面寫入的一樣，標籤也相同。它會從 Zeabur Catalog 的 API 讀取範本，用和 Zeabur 開源版相同的方式填入，所以 zeaburctl 的版本要和 Zeabur 開源版相同：
 
 ```sh
 umask 077

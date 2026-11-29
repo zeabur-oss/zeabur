@@ -317,10 +317,13 @@ impl zeabur_api::cluster::catalog::Fetch for Catalog {
         &self,
         url: String,
         _etag: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = Result<zeabur_api::cluster::catalog::Fetched, String>> + Send + '_>>
-    {
+    ) -> Pin<
+        Box<dyn Future<Output = Result<zeabur_api::cluster::catalog::Fetched, String>> + Send + '_>,
+    > {
         Box::pin(async move {
-            let name = url.split_once("/v1/").map_or(url.as_str(), |(_, name)| name);
+            let name = url
+                .split_once("/v1/")
+                .map_or(url.as_str(), |(_, name)| name);
             let bytes = zeabur_catalog::api::fixture_file(name)?;
             Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
         })

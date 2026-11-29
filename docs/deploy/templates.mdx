@@ -86,7 +86,7 @@ The agent needs zeaburctl and kubectl with a kubeconfig for the cluster. It writ
 
 ### Export the YAML and apply it
 
-`zeaburctl templates export` prints the objects that deploying a template into a project writes, the same ones the web interface writes, with the same labels. It uses the templates in that zeaburctl, so use a zeaburctl of the same version as Zeabur OSS:
+`zeaburctl templates export` prints the objects that deploying a template into a project writes, the same ones the web interface writes, with the same labels. It reads the templates from Zeabur Catalog's API and fills them in as Zeabur OSS does, so use a zeaburctl of the same version as Zeabur OSS:
 
 ```sh
 umask 077

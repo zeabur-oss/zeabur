@@ -6672,7 +6672,6 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "sha2 0.11.1",
- "tar",
  "thiserror 2.0.21",
  "utoipa",
  "zeabur-catalog-format",

@@ -112,7 +112,7 @@ pub enum RequirementState {
     Unknown,
 }
 
-/// The templates this build carries.
+/// The templates Zeabur offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateList {

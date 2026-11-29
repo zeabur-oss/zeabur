@@ -279,9 +279,9 @@ catalog:
 components:
   install: [cert-manager]
 
-# Template updates (docs/reference/telemetry.mdx): every 6 hours at most, Zeabur fetches Zeabur
-# Catalog's newest templates from catalog.url and offers them in place of the ones it was built
-# with. It trusts the address it fetches from. DO_NOT_TRACK does not turn it off.
+# Template updates (docs/reference/telemetry.mdx): Zeabur reads Zeabur Catalog's templates from
+# catalog.url with its components. It trusts the address it reads from. false: Zeabur offers no
+# templates. DO_NOT_TRACK does not turn it off.
 templateFetch:
   enabled: true
 

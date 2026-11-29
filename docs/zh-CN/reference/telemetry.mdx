@@ -126,19 +126,19 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 ## 模板更新
 
-不用升级 Zeabur 开源版，也能用上更新的模板。Zeabur 开源版会读取 Zeabur Catalog 的 API，用那里的模板替换 Zeabur 开源版内置的模板。组件，以及 Zeabur 开源版如何在集群里找到它们，仍以内置的为准。已经用模板部署的服务不会变化。模板更新和体验计划、检查更新各自独立，默认开启。
+不用升级 Zeabur 开源版，也能用上更新的模板。Zeabur 开源版会和组件一起，从 Zeabur Catalog 的 API 读取模板。已经用模板部署的服务不会变化。模板更新和体验计划、检查更新各自独立，默认开启。
 
-**获取什么**。从 `https://oss-catalog.zeabur.com/v1/` 获取 `catalog.json`，其中列出每个模板及其文件的哈希值。哈希值与 Zeabur 开源版当前提供的不同时，才再获取该模板的 `templates/<id>.json`。
+**获取什么**。从 `https://oss-catalog.zeabur.com/v1/` 获取 `catalog.json`，其中列出每个组件、每个模板及其文件的哈希值。哈希值与上次读到的不同时，才再获取该模板的 `templates/<id>.json`。
 
-**信任什么**。Zeabur 开源版信任它获取文件的地址：会检查 HTTPS 证书的 `https://oss-catalog.zeabur.com/v1/`，或你设置的镜像站。这些文件没有签名，所以控制这个地址的人决定 Zeabur 开源版提供哪些模板。然后 Zeabur 开源版逐个检查模板：要能读取，要是 `catalog.json` 列出的那个版本，需要的组件也要是这个 Zeabur 开源版认识的。没通过的模板不会出现，原先提供的同一个模板会保留，下次获取时 Zeabur 开源版会再请求一次。获取失败时，什么都不会改变。
+**信任什么**。Zeabur 开源版信任它获取文件的地址：会检查 HTTPS 证书的 `https://oss-catalog.zeabur.com/v1/`，或你设置的镜像站。这些文件没有签名，所以控制这个地址的人决定 Zeabur 开源版提供哪些模板。然后 Zeabur 开源版逐个检查模板：要能读取，要是 `catalog.json` 列出的那个版本，需要的组件也要在 Catalog 里。没通过的模板不会出现，下次读取时 Zeabur 开源版会再请求一次。读取失败时，Zeabur 开源版会保留上次读到的内容。
 
-**什么时候运行**。有人打开模板列表时才会获取，每 6 小时最多一次，失败时 10 分钟后再试。获取的是 Zeabur 开源版服务器，浏览器不会访问。模板只保存在内存中，重启后，在下次获取前先用内置的模板。`zeaburctl ui` 不会获取。打开模板表单或规划好之后，如果模板有了新版本，Zeabur 开源版会拒绝这次变更，请重新打开表单。
+**什么时候运行**。有人打开需要 Catalog 的页面时才会读取，每 10 分钟最多一次，失败时 1 分钟后再试。读取的是 Zeabur 开源版服务器，浏览器不会访问。服务器会把读到的内容保存在所在命名空间的 ConfigMap `zeabur-catalog` 中，所以重启后，在下次读取前仍提供同样的模板。`zeaburctl ui` 和 `zeaburctl templates export` 会自己读取 API，内容只保存在内存中。打开模板表单或规划好之后，如果模板有了新版本，Zeabur 开源版会拒绝这次变更，请重新打开表单。
 
 **会发送什么**。普通的请求，不带任何 ID 或 Cookie。Zeabur 开源版服务器的 user agent 是 `zeabur`。托管 `oss-catalog.zeabur.com` 的 GitHub Pages 会看到请求来自哪个 IP 地址。不会发送任何关于集群或用户的数据，所以 `DO_NOT_TRACK` 不会关闭它。
 
 **使用镜像站**。集群无法访问互联网时，按[使用镜像](../cluster/components.mdx#使用镜像)搭好 Zeabur Catalog 的镜像，再把 `catalog.url` 设为它的地址。模板和组件都从这个地址读取。Zeabur 开源版信任镜像站的方式与信任 `oss-catalog.zeabur.com` 相同。想信任某一版而不是某个服务器，请在复制前先验证它的签名，做法见 Zeabur Catalog 的[版本与 API](https://oss.zeabur.com/zh-CN/docs/catalog/reference/releases/#验证并读取版本)。
 
-**关闭**。以下任意一种都有效。关闭后，Zeabur 开源版只提供内置的模板，也不会为模板发出任何请求。
+**关闭**。以下任意一种都有效。关闭后，Zeabur 开源版不会读取任何模板文件，也不提供模板。组件仍从 API 读取。
 
 - 用 Helm 安装时，设置 `templateFetch.enabled=false`。
 - 在 Zeabur 开源版的环境变量中设置 `ZEABUR_TEMPLATE_FETCH=false`。

@@ -362,7 +362,9 @@ mod tests {
         ])));
         assert_eq!(
             found.features,
-            [Feature::ServiceCreated(Source::Template("miniflux".to_owned()))]
+            [Feature::ServiceCreated(Source::Template(
+                "miniflux".to_owned()
+            ))]
         );
         assert_eq!(found.hosts, ["rss.example.com"]);
     }
@@ -371,7 +373,9 @@ mod tests {
     fn a_page_server_is_found_as_its_template() {
         assert_eq!(
             features(json!([{"op": "pageServer", "maintenance": "<p>Back soon</p>"}])),
-            [Feature::ServiceCreated(Source::Template("error-pages".to_owned()))]
+            [Feature::ServiceCreated(Source::Template(
+                "error-pages".to_owned()
+            ))]
         );
     }
 

@@ -35,8 +35,8 @@ pub(crate) struct Opened {
 /// # Errors
 ///
 /// `422` when a template's domain or inputs fail the catalogue's checks, or the template needs a
-/// `ClusterIssuer` and Zeabur has none; `404` for a template this build does not carry; `500`
-/// when a template this build carries does not read.
+/// `ClusterIssuer` and Zeabur has none; `404` for a template Zeabur does not offer; `500` when a
+/// template it offers does not render.
 pub(crate) fn open(
     catalog: &Catalog,
     namespace: &str,
@@ -337,11 +337,7 @@ mod tests {
                 ..ErrorPageHtml::default()
             })],
         };
-        let objects = created(
-            &open(&fixture(), "shop", None, request)
-                .unwrap()
-                .request,
-        );
+        let objects = created(&open(&fixture(), "shop", None, request).unwrap().request);
         let named = |kind: &str, name: &str| {
             objects.iter().find(|o| {
                 o["kind"] == kind
@@ -410,10 +406,7 @@ mod tests {
         ];
         for (position, secret) in cases.iter().enumerate() {
             let request = miniflux(secret);
-            assert!(
-                check_forms(&fixture(), &request).is_ok(),
-                "form {position}"
-            );
+            assert!(check_forms(&fixture(), &request).is_ok(), "form {position}");
         }
     }
 

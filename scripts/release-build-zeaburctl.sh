@@ -12,10 +12,9 @@
 #
 # Linux and macOS build inside `nix develop`. Windows builds outside it, like
 # scripts/package-desktop.sh, as the Nix shell has no Windows toolchain: it needs on PATH cargo and
-# rustc of the nightly flake.lock pins, and cargo-auditable, and in the environment
-# ZEABUR_CATALOG_RELEASE, ZEABUR_CATALOG_COMMIT and ZEABUR_UI_DIST. The prepare job of
-# .github/workflows/release.yml prepares them. In the Nix shell, ZEABUR_UI_DIST is optional: without
-# it, compile builds web/dist.
+# rustc of the nightly flake.lock pins, and cargo-auditable, and in the environment ZEABUR_UI_DIST.
+# The prepare job of .github/workflows/release.yml prepares them. In the Nix shell, ZEABUR_UI_DIST
+# is optional: without it, compile builds web/dist.
 #
 # Signing:
 #   macOS    APPLE_CERTIFICATE_P12 and the rest of scripts/release-sign.sh.
@@ -57,9 +56,7 @@ export SOURCE_DATE_EPOCH
 
 if [[ "$stage" == compile ]]; then
   if [[ -z "$nix" ]]; then
-    for var in ZEABUR_CATALOG_RELEASE ZEABUR_CATALOG_COMMIT ZEABUR_UI_DIST; do
-      [[ -n "${!var:-}" ]] || { echo "$var is not set" >&2; exit 1; }
-    done
+    [[ -n "${ZEABUR_UI_DIST:-}" ]] || { echo "ZEABUR_UI_DIST is not set" >&2; exit 1; }
   elif [[ -z "${ZEABUR_UI_DIST:-}" ]]; then
     "$root/scripts/build-ui.sh"
     export ZEABUR_UI_DIST="$root/web/dist"

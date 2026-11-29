@@ -1211,7 +1211,7 @@ paths:
       tags:
       - cluster
       summary: |-
-        The templates this build carries, with what each one needs and whether the cluster has the
+        The templates Zeabur offers, with what each one needs and whether the cluster has the
         components for it, read as the person.
       operationId: listTemplates
       responses:
@@ -1225,7 +1225,7 @@ paths:
       tags:
       - cluster
       summary: |-
-        A template this build carries, what it needs, and what its pods use when idle, so a deploy can
+        A template Zeabur offers, what it needs, and what its pods use when idle, so a deploy can
         say whether the cluster has room for it. Readable by every signed-in person.
       operationId: getTemplate
       parameters:
@@ -19705,7 +19705,7 @@ components:
           - type: "null"
     TemplateList:
       type: object
-      description: The templates this build carries.
+      description: The templates Zeabur offers.
       required:
       - items
       properties:

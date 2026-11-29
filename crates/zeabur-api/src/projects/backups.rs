@@ -317,9 +317,13 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectBackups>, ApiError> {
-    read(cluster.as_ref(), &crate::cluster::catalog::current(&state).await.components, &project)
-        .await
-        .map(Json)
+    read(
+        cluster.as_ref(),
+        &crate::cluster::catalog::current(&state).await.components,
+        &project,
+    )
+    .await
+    .map(Json)
 }
 
 /// The backups of `project`, read as the person (the answer of [`get`]; also what the backup

@@ -9,12 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Environment, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
@@ -463,7 +460,9 @@ fn offerable(id: &str, source: Source, snapshot: &Snapshot) -> Result<Source, St
     for wanted in &template.requires {
         if !has(snapshot, wanted) {
             let (Reference::Capability(name) | Reference::Component(name)) = wanted;
-            return Err(format!("it requires {name}, which the catalog does not have"));
+            return Err(format!(
+                "it requires {name}, which the catalog does not have"
+            ));
         }
     }
     Ok(source)
@@ -1392,8 +1391,10 @@ metadata:
     fn a_template_from_the_api_reads_and_renders_as_its_files_do() {
         let fetched = Source::from(serde_json::from_str::<TemplateFile>(MINIFLUX).unwrap());
         let written = Source {
-            file: serde_saphyr::from_str(include_str!("../tests/catalog-api/miniflux/template.yaml"))
-                .map_err(|e| e.to_string()),
+            file: serde_saphyr::from_str(include_str!(
+                "../tests/catalog-api/miniflux/template.yaml"
+            ))
+            .map_err(|e| e.to_string()),
             manifests: include_str!("../tests/catalog-api/miniflux/manifests.yaml").to_owned(),
             revision: fetched.revision.clone(),
             measurements: Vec::new(),
@@ -1418,13 +1419,25 @@ metadata:
         let snapshot = crate::api::fixture().unwrap();
         let (catalog, dropped) = Catalog::new(&snapshot);
         assert_eq!(dropped, []);
-        let offered: Vec<String> = catalog.templates().unwrap().into_iter().map(|t| t.id).collect();
-        assert_eq!(offered, snapshot.templates.keys().cloned().collect::<Vec<_>>());
+        let offered: Vec<String> = catalog
+            .templates()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(
+            offered,
+            snapshot.templates.keys().cloned().collect::<Vec<_>>()
+        );
         assert_eq!(
             catalog.template("ghost").unwrap().revision,
             snapshot.templates["ghost"].source_digest
         );
-        assert!(catalog.idle("ghost").is_some_and(|idle| idle.memory_bytes > 0));
+        assert!(
+            catalog
+                .idle("ghost")
+                .is_some_and(|idle| idle.memory_bytes > 0)
+        );
         assert_eq!(catalog.id("ghost"), Some("ghost"));
         assert_eq!(catalog.id("not-a-template"), None);
     }

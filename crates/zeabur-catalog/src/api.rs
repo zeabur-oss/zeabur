@@ -19,7 +19,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 
 use serde::{Deserialize, Serialize};
-
 pub use zeabur_catalog_format::api::{ComponentFile, Entry, Index, TemplateFile};
 use zeabur_catalog_format::common::{Mode, Profile, Reference};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -82,7 +81,12 @@ pub type Decoded<T = ComponentFile> = Result<T, String>;
 /// It is no JSON object with an `id` and a `sourceDigest`, or its id or digest is not the one
 /// listed.
 pub fn component(index: &Index, id: &str, bytes: &[u8]) -> Result<Decoded, ApiError> {
-    listed_file(&index.components, &format!("components/{id}.json"), id, bytes)
+    listed_file(
+        &index.components,
+        &format!("components/{id}.json"),
+        id,
+        bytes,
+    )
 }
 
 /// Reads `templates/<id>.json` as [`component`] reads a component file.
@@ -90,11 +94,7 @@ pub fn component(index: &Index, id: &str, bytes: &[u8]) -> Result<Decoded, ApiEr
 /// # Errors
 ///
 /// As [`component`].
-pub fn template(
-    index: &Index,
-    id: &str,
-    bytes: &[u8],
-) -> Result<Decoded<TemplateFile>, ApiError> {
+pub fn template(index: &Index, id: &str, bytes: &[u8]) -> Result<Decoded<TemplateFile>, ApiError> {
     listed_file(&index.templates, &format!("templates/{id}.json"), id, bytes)
 }
 
@@ -174,7 +174,10 @@ impl Listed for TemplateFile {
 fn stale<T: Listed>(listed: &[Entry], kept: &BTreeMap<String, T>) -> Vec<String> {
     listed
         .iter()
-        .filter(|c| kept.get(&c.id).is_none_or(|f| f.digest() != c.source_digest))
+        .filter(|c| {
+            kept.get(&c.id)
+                .is_none_or(|f| f.digest() != c.source_digest)
+        })
         .map(|c| c.id.clone())
         .collect()
 }
@@ -379,7 +382,9 @@ mod tests {
         listed.components[0].source_digest = "sha256:0".to_owned();
         assert_eq!(
             component(&listed, "cert-manager", CERT_MANAGER),
-            Err(ApiError::Mismatch("components/cert-manager.json".to_owned()))
+            Err(ApiError::Mismatch(
+                "components/cert-manager.json".to_owned()
+            ))
         );
         // A file served under another id.
         assert!(component(&only_cert_manager(), "traefik", CERT_MANAGER).is_err());
@@ -404,7 +409,9 @@ mod tests {
         assert_eq!(first.stale(&changed).0, ["cert-manager"]);
         assert_eq!(
             Snapshot::assemble(changed, Fetched::default(), Some(&first), second(2)),
-            Err(ApiError::Mismatch("components/cert-manager.json".to_owned()))
+            Err(ApiError::Mismatch(
+                "components/cert-manager.json".to_owned()
+            ))
         );
     }
 
@@ -451,14 +458,20 @@ mod tests {
         assert!(!ghost.measurements.is_empty());
         assert!(ghost.readmes.iter().any(|l| l == "en"));
         assert_eq!(snapshot.stale(&snapshot.index), (Vec::new(), Vec::new()));
-        assert_eq!(Snapshot::decode(&snapshot.encode().unwrap()).unwrap(), snapshot);
+        assert_eq!(
+            Snapshot::decode(&snapshot.encode().unwrap()).unwrap(),
+            snapshot
+        );
     }
 
     #[test]
     fn a_template_file_of_another_release_is_a_mismatch() {
         let snapshot = fixture().unwrap();
         let ghost = serde_json::to_vec(&snapshot.templates["ghost"]).unwrap();
-        assert!(matches!(template(&snapshot.index, "ghost", &ghost), Ok(Ok(_))));
+        assert!(matches!(
+            template(&snapshot.index, "ghost", &ghost),
+            Ok(Ok(_))
+        ));
         let mut listed = snapshot.index;
         listed.templates.retain(|t| t.id == "ghost");
         listed.templates[0].source_digest = "h1:0".to_owned();

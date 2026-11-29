@@ -33,9 +33,9 @@ env:
   VERSION: ${{ inputs.version || github.ref_name }}
 
 jobs:
-  # Checks the version and the catalog pin once, and builds what every build job embeds and the
-  # runners outside Nix need from the dev shell: the web pages, the catalog, and the versions of
-  # the toolchain, the Tauri CLI and cargo-auditable.
+  # Checks the version once, and builds what every build job embeds and the runners outside Nix
+  # need from the dev shell: the web pages, and the versions of the toolchain, the Tauri CLI and
+  # cargo-auditable.
   prepare:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -46,7 +46,6 @@ jobs:
       toolchain: ${{ steps.versions.outputs.toolchain }}
       tauri-cli: ${{ steps.versions.outputs.tauri-cli }}
       cargo-auditable: ${{ steps.versions.outputs.cargo-auditable }}
-      catalog-commit: ${{ steps.versions.outputs.catalog-commit }}
       updater: ${{ steps.versions.outputs.updater }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,13 +59,8 @@ jobs:
         run: |
           bun x zeabur-oss-release check-tag "$VERSION" --changelog CHANGELOG.md \
             ${{ github.event_name != 'push' && '--rehearsal' || '' }}
-      # A tag's binaries embed the catalog bundle, which must be the one the catalog's release
-      # signed. A rehearsal builds whatever the pin names.
-      - name: The catalog pin resolves to the catalog's signed release
-        if: github.event_name == 'push'
-        run: scripts/release-pins.sh "$VERSION"
       - id: versions
-        name: Build the pages, copy the catalog, and name the versions and the updater key
+        name: Build the pages, and name the versions and the updater key
         run: scripts/ci/desktop-inputs.sh | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -74,7 +68,6 @@ jobs:
           path: |
             web/dist/
             desktop/web/dist/
-            target/desktop-inputs/
           if-no-files-found: error
           retention-days: 1
 
@@ -179,9 +172,6 @@ jobs:
           ZEABUR_TELEMETRY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && vars.POSTHOG_KEY || '' }}
           # Outside the dev shell only; the dev shell sets its own.
           RUSTUP_TOOLCHAIN: ${{ matrix.os == 'windows' && needs.prepare.outputs.toolchain || '' }}
-          ZEABUR_CATALOG_COMMIT: ${{ matrix.os == 'windows' && needs.prepare.outputs.catalog-commit || '' }}
-          ZEABUR_CATALOG_RELEASE: >-
-            ${{ matrix.os == 'windows' && format('{0}/target/desktop-inputs/catalog', github.workspace) || '' }}
         run: scripts/release-build-zeaburctl.sh compile "$VERSION" "$OS" "$ARCH" dist
       # Signing logs in right before packaging, so the short-lived token is still valid.
       - if: matrix.os == 'windows' && vars.AZURE_CLIENT_ID != ''
@@ -280,8 +270,6 @@ jobs:
       OS: ${{ matrix.os }}
       ARCH: ${{ matrix.arch }}
       RUSTUP_TOOLCHAIN: ${{ needs.prepare.outputs.toolchain }}
-      ZEABUR_CATALOG_COMMIT: ${{ needs.prepare.outputs.catalog-commit }}
-      ZEABUR_CATALOG_RELEASE: ${{ github.workspace }}/target/desktop-inputs/catalog
       ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

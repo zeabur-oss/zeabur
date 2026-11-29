@@ -58,8 +58,8 @@ use zeabur_model::PodSecurityLevel;
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
 use zeabur_model::kernel::names::is_system_namespace;
 
-use crate::engine::{self, ChartRelease};
 use crate::api::ComponentFile;
+use crate::engine::{self, ChartRelease};
 use crate::zeabur;
 
 /// The profiles the catalogue sizes components for.
@@ -1167,6 +1167,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::api::Snapshot;
 
     fn snapshot() -> Snapshot {
         crate::api::fixture().unwrap()
@@ -1285,7 +1286,7 @@ mod tests {
             if !declaration.inputs.is_empty() {
                 continue;
             }
-            let component = crate::api::ComponentFile {
+            let component = ComponentFile {
                 id: id.clone(),
                 source_digest: String::new(),
                 declaration,

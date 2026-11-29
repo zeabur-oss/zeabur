@@ -14,9 +14,9 @@
 set -euo pipefail
 
 : "${ZEABUR_CATALOG:?run inside nix develop}"
-: "${ZEABUR_CATALOG_COMMIT:?run inside nix develop}"
 PROFILE=single-node
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+commit=$(jq -r .nodes.catalog.locked.rev "$script_dir/../flake.lock")
 out_dir=${1:-$script_dir/../fixtures/charts}
 
 work=$(mktemp -d)
@@ -178,7 +178,7 @@ input the projection covers. One file per component of the
 \`<component>.yaml\`, each holding every release of the component in install
 order as one multi-document YAML stream.
 
-- Source: \`zeabur-oss/catalog\` at commit \`$ZEABUR_CATALOG_COMMIT\`.
+- Source: \`zeabur-oss/catalog\` at commit \`$commit\`.
 - Profile: \`$PROFILE\`, Kubernetes version \`$kube_version\` (the newest in its
   \`config/kubernetes.yaml\`).
 - Rendered by the catalogue's own \`catalog render\`: \`helm template --include-crds\` with the

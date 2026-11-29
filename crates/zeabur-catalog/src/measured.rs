@@ -12,7 +12,6 @@ use zeabur_catalog_format::common::Profile;
 use zeabur_kube::k8s_openapi::jiff::civil::Date;
 use zeabur_model::kernel::quantity;
 
-
 /// What a template's or a component's pods used once idle, on a fresh cluster after its smoke
 /// checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -233,11 +232,20 @@ mod tests {
     #[test]
     fn every_passed_run_of_the_fixture_reads() {
         let snapshot = crate::api::fixture().unwrap();
-        let components = snapshot.components.values().map(|c| (&c.id, &c.measurements));
-        let templates = snapshot.templates.values().map(|t| (&t.id, &t.measurements));
+        let components = snapshot
+            .components
+            .values()
+            .map(|c| (&c.id, &c.measurements));
+        let templates = snapshot
+            .templates
+            .values()
+            .map(|t| (&t.id, &t.measurements));
         for (id, measurements) in components.chain(templates) {
             if measurements.iter().any(|m| m.result == RunResult::Passed) {
-                assert!(idle(measurements).is_some_and(|i| i.memory_bytes > 0), "{id}");
+                assert!(
+                    idle(measurements).is_some_and(|i| i.memory_bytes > 0),
+                    "{id}"
+                );
             }
         }
     }
