@@ -280,6 +280,7 @@ zeabur-registry-client:
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]
     verbs: [list]
+  # A port-forward over WebSocket is a GET, which kube-apiserver authorizes as `get`.
   - apiGroups: [""]
     resources: [pods/portforward]
-    verbs: [create]
+    verbs: [get, create]

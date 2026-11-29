@@ -25,7 +25,7 @@ pub(crate) async fn start(
 ) -> Result<u16, String> {
     let (pod, port) = target(&client, service).await.map_err(|e| {
         format!(
-            "Cannot forward a port to {service}: {e}. This needs `get services`, `list endpointslices` and `create pods/portforward` in {}.",
+            "Cannot forward a port to {service}: {e}. This needs `get services`, `list endpointslices` and `get` and `create` on `pods/portforward` in {}.",
             service.namespace
         )
     })?;
@@ -88,7 +88,7 @@ async fn may_forward(
         .is_some_and(|s| !s.allowed)
     {
         return Err(format!(
-            "Your kubeconfig is not allowed to forward a port to {service}: it needs `create` on `pods/portforward` in the namespace {namespace}."
+            "Your kubeconfig is not allowed to forward a port to {service}: it needs `get` and `create` on `pods/portforward` in the namespace {namespace}."
         ));
     }
     Ok(())

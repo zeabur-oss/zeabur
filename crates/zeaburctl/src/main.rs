@@ -44,13 +44,15 @@ enum Command {
     /// The files `.gitignore` and `.dockerignore` leave out are not sent. The service is made when
     /// it does not exist. zeaburctl acts with your kubeconfig through the Kubernetes API, and
     /// forwards a port to the registry when only the cluster reaches it, which needs `get
-    /// services`, `list endpointslices` and `create pods/portforward` in the registry's namespace.
+    /// services`, `list endpointslices` and `get` and `create` on `pods/portforward` in the
+    /// registry's namespace.
     Up(up::UpArgs),
     /// Reach a database or a service of a project from this computer: forward a local port to it
     /// and print a connection URI on 127.0.0.1 for a database, the address for a service.
     ///
     /// The forward goes through the Kubernetes API with your kubeconfig, as `kubectl
-    /// port-forward` does, and needs `create` on `pods/portforward` in the project. It runs until
+    /// port-forward` does, and needs `get` and `create` on
+    /// `pods/portforward` in the project. It runs until
     /// Ctrl-C.
     Connect(connect::ConnectArgs),
     /// Print Zeabur Catalog components' manifests or Helm commands, to install them on a
