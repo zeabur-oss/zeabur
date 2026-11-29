@@ -495,7 +495,7 @@ export const zhTW: Messages = {
   "maint.lead.remove": (node) =>
     `會從叢集刪除 ${node}，還在上面的副本會在其他節點重新啟動。K3s 或 RKE2 的伺服器節點也會一起離開 etcd。`,
   "maint.remove.after":
-    "重裝那台主機之前，先在上面執行 sudo zeatend uninstall。不是用 Zeatend 加入的節點，改用發行版的解除安裝腳本。",
+    "重新安裝那台主機之前，先在上面執行 sudo zeatend uninstall。不是用 Zeatend 加入的節點，改用發行版的解除安裝腳本。",
   "maint.warn.onlyNode": "這是叢集唯一的節點。",
   "maint.warn.lastControlPlane": "這是最後一台控制節點，移除後叢集會停止運作。",
   "maint.warn.fewControlPlanes": (n) =>
