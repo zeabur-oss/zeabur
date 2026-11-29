@@ -186,7 +186,10 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
           onChange={(event) => set({ timeout: event.target.value.trim() })}
         />
       </div>
-      <pre className="rounded-md bg-muted px-3 py-2 break-all whitespace-pre-wrap type-mono" translate="no">
+      <pre
+        className="rounded-md bg-muted px-3 py-2 break-all whitespace-pre-wrap type-mono"
+        translate="no"
+      >
         {drainCommand(node, options)}
       </pre>
     </Frame>
@@ -206,6 +209,25 @@ function warningText(t: ReturnType<typeof useT>, warning: RemovalWarning): strin
     case "localVolumes":
       return t("maint.warn.localVolumes", warning.pods)
   }
+}
+
+function PlanSummary({ plan, action }: { plan: Schemas.MaintenancePlan; action: NodeAction }) {
+  const t = useT()
+  return (
+    <>
+      {plan.warnings.length > 0 ? (
+        <Consequence>
+          <ul className="flex list-disc flex-col gap-1 pl-4">
+            {plan.warnings.map((warning) => (
+              <li key={warning.kind}>{warningText(t, warning)}</li>
+            ))}
+          </ul>
+        </Consequence>
+      ) : null}
+      <p>{t(`maint.lead.${action}`, plan.node)}</p>
+      {action === "remove" ? <p>{t("maint.remove.after")}</p> : null}
+    </>
+  )
 }
 
 function MaintenanceDialog({
@@ -260,19 +282,7 @@ function MaintenanceDialog({
       ) : plan.isError ? (
         <Problem error={plan.error} />
       ) : (
-        <>
-          {plan.data.warnings.length > 0 ? (
-            <Consequence>
-              <ul className="flex list-disc flex-col gap-1 pl-4">
-                {plan.data.warnings.map((warning) => (
-                  <li key={warning.kind}>{warningText(t, warning)}</li>
-                ))}
-              </ul>
-            </Consequence>
-          ) : null}
-          <p>{t(`maint.lead.${action}`, plan.data.node)}</p>
-          {action === "remove" ? <p>{t("maint.remove.after")}</p> : null}
-        </>
+        <PlanSummary plan={plan.data} action={action} />
       )}
       {apply.isError ? <Problem error={apply.error} /> : null}
     </Frame>

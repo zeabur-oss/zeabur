@@ -128,7 +128,10 @@ mod tests {
         let cluster = cluster();
         let app = app(&cluster);
         let planned = plan(&app, "remove").await;
-        assert_eq!(planned["warnings"], json!([{"kind": "podsLeft", "pods": 2}]));
+        assert_eq!(
+            planned["warnings"],
+            json!([{"kind": "podsLeft", "pods": 2}])
+        );
         let (status, body) = send(
             &app,
             "POST",

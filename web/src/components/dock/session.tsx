@@ -39,6 +39,7 @@ export function Session({
   ended,
   grant = true,
   input,
+  ask,
   onReconnect,
 }: {
   url: string
@@ -56,8 +57,9 @@ export function Session({
   ended?: ReactNode
   /** A refusal to exec offers a Role that grants it. */
   grant?: boolean
-  /** Typed once per ask when the shell is open, as if the person had typed it. */
-  input?: { text: string; ask: number }
+  /** Typed once per `ask` when the shell is open, as if the person had typed it. */
+  input?: string
+  ask?: number
   onReconnect: () => void
 }) {
   const t = useT()
@@ -109,22 +111,10 @@ export function Session({
     return () => cancelAnimationFrame(frame)
   }, [shown, focus, terminal])
 
-  const typedAsk = useRef<number>(undefined)
-  useEffect(() => {
-    if (!terminal || state.phase !== "open" || !input || typedAsk.current === input.ask) return
-    typedAsk.current = input.ask
-    terminal.input(input.text)
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- types the text once per ask
-  }, [terminal, state.phase, input?.ask])
+  useTyped(terminal, state.phase === "open", input, ask)
 
   const live = state.phase === "connecting" || state.phase === "open"
-  const noShellShown =
-    noShell !== undefined && state.phase === "exited" && state.reason === "command-not-found"
-  // Hidden, not unmounted: the screen lives in this element until the tab closes.
-  const hidden = state.phase === "error" || noShellShown
-  const over =
-    ended !== undefined &&
-    (state.phase === "closed" || (state.phase === "exited" && state.reason !== "command-not-found"))
+  const { hidden, over } = screenShown(state, noShell !== undefined, ended !== undefined)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-control-lg shrink-0 flex-wrap items-center gap-2 px-3 py-1.5 text-xs text-secondary">
@@ -169,6 +159,30 @@ export function Session({
       />
     </div>
   )
+}
+
+function screenShown(state: TerminalState, noShell: boolean, ended: boolean) {
+  const notFound = state.phase === "exited" && state.reason === "command-not-found"
+  return {
+    // Hidden, not unmounted: the screen lives in this element until the tab closes.
+    hidden: state.phase === "error" || (noShell && notFound),
+    over: ended && (state.phase === "closed" || (state.phase === "exited" && !notFound)),
+  }
+}
+
+function useTyped(
+  terminal: Terminal | undefined,
+  open: boolean,
+  text: string | undefined,
+  ask: number | undefined,
+) {
+  const typed = useRef<number>(undefined)
+  useEffect(() => {
+    if (!terminal || !open || text === undefined || typed.current === ask) return
+    typed.current = ask
+    terminal.input(text)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- types the text once per ask
+  }, [terminal, open, ask])
 }
 
 function statusText(state: TerminalState, t: ReturnType<typeof useT>): string {

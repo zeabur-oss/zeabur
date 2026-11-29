@@ -456,7 +456,13 @@ pub(crate) async fn apply(
     }
     let cordon = claims.action == NodeAction::Cordon;
     if let Some(patch) = unschedulable_patch(&node, cordon) {
-        write_node(cluster.as_ref(), &name, "patch", WriteBody::JsonPatch(patch)).await?;
+        write_node(
+            cluster.as_ref(),
+            &name,
+            "patch",
+            WriteBody::JsonPatch(patch),
+        )
+        .await?;
     }
     if cordon {
         crate::used::tell(&state, zeabur_telemetry::Feature::NodeMaintenance);
@@ -618,7 +624,12 @@ mod tests {
             removal_warnings("vps-3", &three, None),
             [RemovalWarning::FewControlPlanes { left: 2 }]
         );
-        let four = [three[0].clone(), three[1].clone(), three[2].clone(), server("vps-4")];
+        let four = [
+            three[0].clone(),
+            three[1].clone(),
+            three[2].clone(),
+            server("vps-4"),
+        ];
         assert_eq!(removal_warnings("vps-4", &four, None), []);
     }
 
