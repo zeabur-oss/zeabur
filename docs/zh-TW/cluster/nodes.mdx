@@ -56,12 +56,13 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 確認後，在節點選單選**移走副本**，選好選項後點**在 kubectl 終端機執行**。想先看過指令，就改點**填入 kubectl 終端機**，確認後在終端機按 Enter。用預設選項時，指令是：
 
 ```sh
-kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'
 ```
 
 `drain` 會停止這台節點的排程，並驅逐副本，讓控制器在其他節點重新建立。DaemonSet 管理的副本會留在原處。執行時請注意：
 
 - `drain` 會遵守 PodDisruptionBudget；預算不允許驅逐時，`drain` 會一直重試。
+- `--pod-selector='!zeabur.com/tools'` 會略過 Zeabur 的終端機 Pod。kubectl 終端機剛好在這台節點上時，`drain` 不會把自己所在的終端機趕走。
 - 遇到不屬於任何控制器的副本，`drain` 會停下來。這類副本刪掉後不會自動啟動，確認可以刪除後，才在指令末尾加上 `--force`。
 - `--delete-emptydir-data` 會清空遭驅逐副本的 `emptyDir` 暫存資料。
 - 使用這台節點 `local-path` 磁碟區的副本也會一併驅逐。重新建立的副本無法在其他節點使用這些磁碟區，原節點回來之前都會維持 `Pending`。資料不會因為 `drain` 遺失；對這些副本來說，結果跟直接停機一樣，都得等這台節點恢復。

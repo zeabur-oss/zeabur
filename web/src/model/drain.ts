@@ -18,6 +18,9 @@ export const defaultDrain: DrainOptions = {
 export const validTimeout = (timeout: string) =>
   timeout === "" || /^(\d+h)?(\d+m)?(\d+s)?$/.test(timeout)
 
+/** Leaves out Zeabur's terminal pods, so the drain does not evict the terminal it runs in. */
+const NOT_TOOLS = "--pod-selector='!zeabur.com/tools'"
+
 /** The command typed into the kubectl terminal. */
 export function drainCommand(node: string, options: DrainOptions): string {
   const flags = [
@@ -26,5 +29,5 @@ export function drainCommand(node: string, options: DrainOptions): string {
     options.force ? "--force" : undefined,
     options.timeout && validTimeout(options.timeout) ? `--timeout=${options.timeout}` : undefined,
   ].filter((flag) => flag !== undefined)
-  return ["kubectl drain", node, ...flags].join(" ")
+  return ["kubectl drain", node, ...flags, NOT_TOOLS].join(" ")
 }
