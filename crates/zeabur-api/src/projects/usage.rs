@@ -69,8 +69,6 @@ pub struct ProjectUsage {
     pub window: Option<String>,
     /// Every pod with a sample, by name. A running pod missing here has none yet.
     pub pods: Vec<PodUsage>,
-    /// The share of a pod's memory or CPU limit at or above which it is close to the limit.
-    pub near_limit: f64,
     /// What could not be read.
     pub unreadable: Vec<UnreadableView>,
 }
@@ -100,7 +98,6 @@ pub(crate) async fn get(
         sampled_at: None,
         window: None,
         pods: Vec::new(),
-        near_limit: crate::cluster::usage::NEAR_LIMIT,
         unreadable: Vec::new(),
     };
     match read {

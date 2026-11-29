@@ -4091,11 +4091,6 @@ export type NamespaceUsage = {
   limits: Resources
   /** The namespace. */
   namespace: string
-  /**
-   * Measured memory is at or above [`NEAR_LIMIT`] of what its pods may use at most, known
-   * only when every pod sets a memory limit.
-   */
-  nearMaximum: boolean
   /** Its Namespace. */
   origin: Origin
   /**
@@ -10374,8 +10369,6 @@ export type ProjectStorage = {
 export type ProjectUsage = {
   /** `projects/{project}/usage`. */
   id: string
-  /** The share of a pod's memory or CPU limit at or above which it is close to the limit. */
-  nearLimit: number
   /** Every pod with a sample, by name. A running pod missing here has none yet. */
   pods: PodUsage[]
   /**

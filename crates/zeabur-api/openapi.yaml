@@ -12872,7 +12872,6 @@ components:
       - requests
       - limits
       - unlimited
-      - nearMaximum
       properties:
         adopted:
           type:
@@ -12892,11 +12891,6 @@ components:
         namespace:
           type: string
           description: The namespace.
-        nearMaximum:
-          type: boolean
-          description: |-
-            Measured memory is at or above [`NEAR_LIMIT`] of what its pods may use at most, known
-            only when every pod sets a memory limit.
         origin:
           $ref: "#/components/schemas/Origin"
           description: Its Namespace.
@@ -16727,18 +16721,11 @@ components:
       - id
       - state
       - pods
-      - nearLimit
       - unreadable
       properties:
         id:
           type: string
           description: "`projects/{project}/usage`."
-        nearLimit:
-          type: number
-          format: double
-          description: >-
-            The share of a pod's memory or CPU limit at or above which it is close to the
-            limit.
         pods:
           type: array
           items:
