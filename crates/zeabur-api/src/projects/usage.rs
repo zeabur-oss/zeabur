@@ -54,7 +54,7 @@ pub struct PodUsage {
 }
 
 /// What a project's pods use now.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectUsage {
     /// `projects/{project}/usage`.
