@@ -48,7 +48,10 @@ impl TestApi {
         Self {
             cluster: Arc::new(cluster.clone()),
             token: None,
-            options: Options::default(),
+            options: Options {
+                catalog: Some(Arc::new(FixtureCatalog::default())),
+                ..Options::default()
+            },
         }
     }
 
@@ -93,11 +96,6 @@ impl TestApi {
 
     pub(crate) const fn with_terminal_idle(mut self, idle: Duration) -> Self {
         self.options.terminal_idle = idle;
-        self
-    }
-
-    pub(crate) fn with_templates(mut self, catalog: zeabur_catalog::Catalog) -> Self {
-        self.options.templates = Some(catalog);
         self
     }
 
@@ -164,7 +162,37 @@ impl ClusterAccess for Signed {
     }
 }
 
-/// Zeabur Catalog v0.6.1 with one component, Velero's file, that provides the registry `host`
+/// The templates of [`FixtureCatalog`] Zeabur offers.
+pub(crate) fn fixture_templates() -> zeabur_catalog::Catalog {
+    zeabur_catalog::Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
+}
+
+/// Zeabur Catalog's API as `zeabur_catalog::api::fixture` holds it, each file, by its path
+/// (`templates/ollama.json`), passed through `.0`.
+pub(crate) struct FixtureCatalog(pub(crate) fn(&str, Vec<u8>) -> Vec<u8>);
+
+impl Default for FixtureCatalog {
+    fn default() -> Self {
+        Self(|_, bytes| bytes)
+    }
+}
+
+impl zeabur_api::cluster::catalog::Fetch for FixtureCatalog {
+    fn get(
+        &self,
+        url: String,
+        _etag: Option<String>,
+    ) -> futures_util::future::BoxFuture<'_, Result<zeabur_api::cluster::catalog::Fetched, String>>
+    {
+        Box::pin(async move {
+            let name = url.split_once("/v1/").map_or(url.as_str(), |(_, name)| name);
+            let bytes = (self.0)(name, zeabur_catalog::api::fixture_file(name)?);
+            Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
+        })
+    }
+}
+
+/// Zeabur Catalog v0.6.1 with one component and no templates: Velero's file, that provides the registry `host`
 /// with its CA in the `ca.crt` of the Secret `zot/zot-tls`.
 pub(crate) struct RegistryCatalog {
     pub(crate) host: String,
@@ -187,6 +215,7 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
                     .as_array_mut()
                     .unwrap()
                     .retain(|c| c["id"] == "velero");
+                index["templates"] = serde_json::json!([]);
                 serde_json::to_vec(&index).unwrap()
             } else {
                 let mut file: serde_json::Value = serde_json::from_slice(include_bytes!(

@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 
 use serde::{Deserialize, Serialize};
-use zeabur_catalog_format::api::Entry;
-pub use zeabur_catalog_format::api::{ComponentFile, Index, TemplateFile};
+
+pub use zeabur_catalog_format::api::{ComponentFile, Entry, Index, TemplateFile};
 use zeabur_catalog_format::common::{Mode, Profile, Reference};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::dns::is_dns_label;
@@ -324,8 +324,7 @@ impl Snapshot {
 /// A file is missing or does not read.
 #[cfg(any(test, feature = "fixture"))]
 pub fn fixture() -> Result<Snapshot, String> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshot");
-    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let read = fixture_file;
     let index = index(&read("catalog.json")?).map_err(|e| e.to_string())?;
     let mut fetched = Fetched::default();
     for entry in &index.components {
@@ -339,6 +338,18 @@ pub fn fixture() -> Result<Snapshot, String> {
         fetched.templates.insert(entry.id.clone(), file);
     }
     Snapshot::assemble(index, fetched, None, Timestamp::UNIX_EPOCH).map_err(|e| e.to_string())
+}
+
+/// The file `name` (`catalog.json`, `components/<id>.json`) of [`fixture`], to serve it as the
+/// API does.
+///
+/// # Errors
+///
+/// There is no such file.
+#[cfg(any(test, feature = "fixture"))]
+pub fn fixture_file(name: &str) -> Result<Vec<u8>, String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshot");
+    std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))
 }
 
 #[cfg(test)]

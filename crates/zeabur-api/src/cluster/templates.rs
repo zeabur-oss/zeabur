@@ -1,5 +1,5 @@
-//! The templates of Zeabur Catalog Zeabur offers ([`zeabur_catalog::Catalog`]): the ones this
-//! build carries, or newer ones it fetched ([`crate::cluster::template_fetch`]).
+//! The templates of Zeabur Catalog Zeabur offers ([`zeabur_catalog::Catalog`]), from the snapshot
+//! of its API ([`crate::cluster::catalog`]).
 //!
 //! For each one: what it asks for, what it requests, whether the components it needs are there,
 //! and what its pods use when idle ([`zeabur_catalog::measured`]).
@@ -19,6 +19,7 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ServedResource;
 
 use crate::cluster::capacity::Amount;
+use crate::cluster::catalog::Current;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -119,7 +120,7 @@ pub struct TemplateList {
     pub items: Vec<TemplateView>,
 }
 
-/// The templates this build carries, with what each one needs and whether the cluster has the
+/// The templates Zeabur offers, with what each one needs and whether the cluster has the
 /// components for it, read as the person.
 #[utoipa::path(get, path = "/api/v1/cluster/templates", tag = "cluster", operation_id = "listTemplates",
     responses((status = 200, body = TemplateList)))]
@@ -127,21 +128,20 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<TemplateList>, ApiError> {
-    state.templates.refresh_in_background();
-    let templates = state
+    let current = crate::cluster::catalog::current(&state).await;
+    let templates = current
         .templates
-        .current()
         .templates()
         .map_err(|e| render_problem(&e))?;
     let served = cluster.served_resources().await.ok();
     let items = templates
         .into_iter()
-        .map(|t| view(&state, t, served.as_deref()))
+        .map(|t| view(&current, t, served.as_deref()))
         .collect();
     Ok(Json(TemplateList { items }))
 }
 
-/// A template this build carries, what it needs, and what its pods use when idle, so a deploy can
+/// A template Zeabur offers, what it needs, and what its pods use when idle, so a deploy can
 /// say whether the cluster has room for it. Readable by every signed-in person.
 #[utoipa::path(get, path = "/api/v1/cluster/templates/{template}", tag = "cluster", operation_id = "getTemplate",
     params(("template" = String, Path, description = "The template's id (`error-pages`).")),
@@ -151,13 +151,13 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(template): Path<String>,
 ) -> Result<Json<TemplateView>, ApiError> {
-    let template = state
+    let current = crate::cluster::catalog::current(&state).await;
+    let template = current
         .templates
-        .current()
         .template(&template)
         .map_err(|e| render_problem(&e))?;
     let served = cluster.served_resources().await.ok();
-    Ok(Json(view(&state, template, served.as_deref())))
+    Ok(Json(view(&current, template, served.as_deref())))
 }
 
 pub(super) fn render_problem(error: &RenderError) -> ApiError {
@@ -170,7 +170,7 @@ pub(super) fn render_problem(error: &RenderError) -> ApiError {
 }
 
 fn view(
-    state: &AppState,
+    current: &Current,
     template: zeabur_catalog::Template,
     served: Option<&[ServedResource]>,
 ) -> TemplateView {
@@ -182,13 +182,13 @@ fn view(
         requires: template
             .requires
             .iter()
-            .map(|r| requirement(&state.catalogue, r, served))
+            .map(|r| requirement(&current.components, r, served))
             .collect(),
         requests: Requests {
             cpu_millicores: requests.cpu,
             memory_bytes: requests.memory,
         },
-        idle: (state.template_idle)(&template.id),
+        idle: current.templates.idle(&template.id),
         id: template.id,
         name: template.name,
         tagline: template.tagline,
@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn names_the_component_a_template_requires() {
-        let catalogue = zeabur_catalog::catalogue().unwrap();
+        let catalogue = zeabur_catalog::catalogue(&zeabur_catalog::api::fixture().unwrap());
         assert_eq!(
             requirement(
                 &catalogue,

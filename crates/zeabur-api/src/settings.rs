@@ -97,9 +97,8 @@ pub struct Settings {
     /// Where Zeabur reads Zeabur Catalog's API (`ZEABUR_CATALOG_URL`), an `https://` URL ending
     /// in `/`.
     pub catalog_url: String,
-    /// Whether Zeabur fetches newer templates from `catalog_url` (see
-    /// [`crate::cluster::template_fetch`]): the chart's `templateFetch.enabled`. `false`: only
-    /// the templates this build carries.
+    /// Whether Zeabur reads the templates of `catalog_url` (see [`crate::cluster::catalog`]):
+    /// the chart's `templateFetch.enabled`. `false`: Zeabur offers no templates.
     pub template_fetch: bool,
 }
 
@@ -209,7 +208,7 @@ impl Default for Settings {
             deployment: None,
             update_check: false,
             catalog_url: zeabur_catalog::api::DEFAULT_URL.to_owned(),
-            template_fetch: false,
+            template_fetch: true,
         }
     }
 }

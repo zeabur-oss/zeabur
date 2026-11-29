@@ -1,11 +1,12 @@
 //! `zeaburctl components export`: Zeabur Catalog components' manifests or Helm commands, to
-//! install them on a cluster. The text comes from the catalogue in this binary
-//! ([`zeabur_catalog::install`]), which ends with the objects Zeabur adds to the component;
-//! no cluster is read.
+//! install them on a cluster. The text comes from Zeabur Catalog's API
+//! ([`zeabur_catalog::install`]), and ends with the objects Zeabur adds to the component; no
+//! cluster is read.
 
 use std::process::ExitCode;
 
 use clap::{Subcommand, ValueEnum};
+use zeabur_catalog::api::Snapshot;
 use zeabur_catalog::install::{InstallError, InstallFormat, PROFILES, guide};
 
 use crate::output;
@@ -65,22 +66,24 @@ impl Format {
     }
 }
 
-pub(crate) fn run(args: &ComponentsArgs) -> ExitCode {
-    match &args.command {
-        ComponentsCommand::Export(export) => match text(export) {
-            Ok(text) => {
-                output::report(&text);
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                output::error(&error.to_string());
-                ExitCode::FAILURE
-            }
-        },
+pub(crate) async fn run(args: &ComponentsArgs) -> ExitCode {
+    let ComponentsCommand::Export(export) = &args.command;
+    let text = crate::catalog::read(false)
+        .await
+        .and_then(|(snapshot, _)| text(export, &snapshot).map_err(|e| e.to_string()));
+    match text {
+        Ok(text) => {
+            output::report(&text);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            output::error(&error);
+            ExitCode::FAILURE
+        }
     }
 }
 
-fn text(args: &ExportArgs) -> Result<String, InstallError> {
+fn text(args: &ExportArgs, snapshot: &Snapshot) -> Result<String, InstallError> {
     let format = args.format.install();
     let separator = if args.format == Format::Helm {
         "\n"
@@ -89,7 +92,11 @@ fn text(args: &ExportArgs) -> Result<String, InstallError> {
     };
     let mut out = String::new();
     for component in &args.components {
-        let text = guide(component, &args.profile, &args.zeabur_namespace)?
+        let file = snapshot
+            .components
+            .get(component)
+            .ok_or_else(|| InstallError::UnknownComponent(component.clone()))?;
+        let text = guide(file, &args.profile, &args.zeabur_namespace)?
             .formats
             .into_iter()
             .find(|f| f.format == format)
@@ -117,6 +124,10 @@ mod tests {
         command: ComponentsCommand,
     }
 
+    fn text_of(args: &ExportArgs) -> Result<String, InstallError> {
+        text(args, &zeabur_catalog::api::fixture().unwrap())
+    }
+
     fn export(args: &[&str]) -> ExportArgs {
         let cli = Cli::try_parse_from(["components", "export"].iter().chain(args)).unwrap();
         let ComponentsCommand::Export(export) = cli.command;
@@ -125,29 +136,29 @@ mod tests {
 
     #[test]
     fn export_prints_helm_charts_by_default_and_helm_commands_on_request() {
-        let charts = text(&export(&["cert-manager"])).unwrap();
+        let charts = text_of(&export(&["cert-manager"])).unwrap();
         assert!(charts.contains("kind: HelmChart"), "{charts}");
-        let commands = text(&export(&["cert-manager", "--format", "helm"])).unwrap();
+        let commands = text_of(&export(&["cert-manager", "--format", "helm"])).unwrap();
         assert!(commands.contains("helm upgrade --install"), "{commands}");
     }
 
     #[test]
     fn export_prints_each_component_named() {
-        let both = text(&export(&["cert-manager", "keel"])).unwrap();
-        let one = |c: &str| text(&export(&[c])).unwrap();
+        let both = text_of(&export(&["cert-manager", "keel"])).unwrap();
+        let one = |c: &str| text_of(&export(&[c])).unwrap();
         assert!(both.contains(&one("cert-manager")), "{both}");
         assert!(both.contains(&one("keel")), "{both}");
         assert!(
-            text(&export(&["cert-manager", "nope"])).is_err(),
+            text_of(&export(&["cert-manager", "nope"])).is_err(),
             "an unknown one fails the whole export"
         );
     }
 
     #[test]
     fn export_adds_zeaburs_objects_in_each_format() {
-        let rules = text(&export(&["victoria-metrics"])).unwrap();
+        let rules = text_of(&export(&["victoria-metrics"])).unwrap();
         assert!(rules.contains("kind: VMRule"), "{rules}");
-        let policy = text(&export(&[
+        let policy = text_of(&export(&[
             "victoria-logs",
             "--format",
             "helm",
@@ -160,14 +171,14 @@ mod tests {
             policy.contains("kubernetes.io/metadata.name: platform"),
             "{policy}"
         );
-        let none = text(&export(&["cert-manager"])).unwrap();
+        let none = text_of(&export(&["cert-manager"])).unwrap();
         assert!(!none.contains("Zeabur's objects"), "{none}");
     }
 
     #[test]
     fn export_refuses_an_unknown_component_or_profile() {
         assert!(matches!(
-            text(&export(&["nope"])),
+            text_of(&export(&["nope"])),
             Err(InstallError::UnknownComponent(_))
         ));
         assert!(

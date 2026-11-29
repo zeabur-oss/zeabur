@@ -40,5 +40,7 @@ tokio.workspace = true
 tower.workspace = true
 
 [dev-dependencies]
+# Zeabur Catalog's API as files, for the tests.
+zeabur-catalog = { workspace = true, features = ["fixture"] }
 tempfile.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }

@@ -309,6 +309,10 @@ mod tests {
 
     use super::*;
 
+    fn fixture() -> Catalog {
+        Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
+    }
+
     fn created(request: &PlanRequest) -> Vec<Value> {
         request
             .changes
@@ -334,7 +338,7 @@ mod tests {
             })],
         };
         let objects = created(
-            &open(&Catalog::embedded(), "shop", None, request)
+            &open(&fixture(), "shop", None, request)
                 .unwrap()
                 .request,
         );
@@ -372,7 +376,7 @@ mod tests {
                 inputs: [("adminEmail".to_owned(), "nope".to_owned())].into(),
             })],
         };
-        let problem = open(&Catalog::embedded(), "shop", Some("letsencrypt"), request)
+        let problem = open(&fixture(), "shop", Some("letsencrypt"), request)
             .unwrap_err()
             .0;
         assert_eq!(problem.kind, Kind::Invalid);
@@ -383,7 +387,7 @@ mod tests {
     }
 
     fn miniflux(secret: &Value) -> PlanRequest {
-        let catalog = Catalog::embedded();
+        let catalog = fixture();
         let revision = catalog.template("miniflux").unwrap().revision;
         serde_json::from_value(json!({"changes": [
             secret,
@@ -407,7 +411,7 @@ mod tests {
         for (position, secret) in cases.iter().enumerate() {
             let request = miniflux(secret);
             assert!(
-                check_forms(&Catalog::embedded(), &request).is_ok(),
+                check_forms(&fixture(), &request).is_ok(),
                 "form {position}"
             );
         }
@@ -425,7 +429,7 @@ mod tests {
             "kind": "Secret", "metadata": {"name": "old-secrets"},
             "stringData": {"admin-password": "a"}}}));
         for (request, kind) in [(stale, Kind::Conflict), (renamed, Kind::Invalid)] {
-            let problem = check_forms(&Catalog::embedded(), &request).unwrap_err().0;
+            let problem = check_forms(&fixture(), &request).unwrap_err().0;
             assert_eq!(problem.kind, kind, "{problem:?}");
             assert_eq!(problem.at.map(|a| a.change), Some(1));
         }
@@ -435,7 +439,7 @@ mod tests {
     /// the template's objects, opened and planned as a deploy from the form is.
     #[test]
     fn an_export_is_what_the_plan_of_the_form_writes() {
-        let catalog = Catalog::embedded();
+        let catalog = fixture();
         let inputs: BTreeMap<String, String> =
             [("adminEmail".to_owned(), "me@example.com".to_owned())].into();
         let exported = catalog

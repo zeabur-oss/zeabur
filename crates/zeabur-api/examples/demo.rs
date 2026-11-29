@@ -309,6 +309,24 @@ fn certificate(namespace: &str, secret: &str, host: &str, conditions: &Value) ->
     }))
 }
 
+/// Zeabur Catalog's API as the fixture of `zeabur-catalog` holds it, so the demo needs no network.
+struct Catalog;
+
+impl zeabur_api::cluster::catalog::Fetch for Catalog {
+    fn get(
+        &self,
+        url: String,
+        _etag: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<zeabur_api::cluster::catalog::Fetched, String>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let name = url.split_once("/v1/").map_or(url.as_str(), |(_, name)| name);
+            let bytes = zeabur_catalog::api::fixture_file(name)?;
+            Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
+        })
+    }
+}
+
 /// A registry holding every image, one platform each, listening on 8080 as user 101.
 struct Registry {
     manifest: Vec<u8>,
@@ -3620,6 +3638,7 @@ async fn main() -> std::io::Result<()> {
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
         terminals,
+        catalog: Some(Arc::new(Catalog)),
         ..zeabur_api::Options::default()
     };
     let app = zeabur_api::router_with(Arc::new(access), options).fallback_service(

@@ -574,7 +574,7 @@ impl World {
             .cluster_facts()
             .await
             .map_err(|e| ApiError::from(e.into_problem("the cluster's installed components")))?;
-        let detected = zeabur_catalog::detect(&state.catalogue, &facts);
+        let detected = zeabur_catalog::detect(&current.components, &facts);
         let running: BTreeSet<String> = detected
             .iter()
             .flat_map(|c| &c.installations)

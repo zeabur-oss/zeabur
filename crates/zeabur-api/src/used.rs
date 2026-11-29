@@ -60,19 +60,19 @@ impl Found {
     }
 }
 
-fn read(changes: &[Change]) -> Found {
+fn read(changes: &[Change], templates: &zeabur_catalog::Catalog) -> Found {
     let mut found = Found::default();
     let mut workloads = 0;
     let mut builds = 0;
     for change in changes {
         if let Change::Template(template) = change {
-            if let Some(id) = zeabur_catalog::template_id(&template.template) {
-                found.feature(Feature::ServiceCreated(Source::Template(id)));
+            if let Some(id) = templates.id(&template.template) {
+                found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
             }
             found.hosts.extend(template.domain.clone());
         } else if let Change::PageServer(_) = change {
-            if let Some(id) = zeabur_catalog::template_id(PAGE_SERVER_TEMPLATE) {
-                found.feature(Feature::ServiceCreated(Source::Template(id)));
+            if let Some(id) = templates.id(PAGE_SERVER_TEMPLATE) {
+                found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
             }
         } else if let Change::CreateBuiltService(service) = change {
             found.feature(Feature::ServiceCreated(match service.build.source {
@@ -249,9 +249,10 @@ pub(crate) async fn report(
     used: &Used,
     cluster: &dyn Cluster,
     settings: &Settings,
+    templates: &zeabur_catalog::Catalog,
     changes: &[Change],
 ) {
-    let found = read(changes);
+    let found = read(changes, templates);
     for feature in found.features {
         used(feature);
     }
@@ -274,8 +275,13 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
+    fn found(changes: &[Change]) -> Found {
+        let snapshot = zeabur_catalog::api::fixture().unwrap();
+        read(changes, &zeabur_catalog::Catalog::new(&snapshot).0)
+    }
+
     fn features(value: Value) -> Vec<Feature> {
-        read(&changes(value)).features
+        found(&changes(value)).features
     }
 
     fn deployment() -> Value {
@@ -322,7 +328,7 @@ mod tests {
 
     #[test]
     fn an_upload_service_brings_its_hostname() {
-        let found = read(&changes(json!([
+        let found = found(&changes(json!([
             {"op": "createBuiltService", "name": "site", "port": 8080, "host": "site.example.com",
              "build": {"source": {"type": "upload", "request": "r1"}, "method": "railpack"}},
         ])));
@@ -351,12 +357,12 @@ mod tests {
 
     #[test]
     fn a_template_is_found_by_its_catalog_id_with_its_domain() {
-        let found = read(&changes(json!([
+        let found = found(&changes(json!([
             {"op": "template", "template": "miniflux", "revision": "r", "domain": "rss.example.com"},
         ])));
         assert_eq!(
             found.features,
-            [Feature::ServiceCreated(Source::Template("miniflux"))]
+            [Feature::ServiceCreated(Source::Template("miniflux".to_owned()))]
         );
         assert_eq!(found.hosts, ["rss.example.com"]);
     }
@@ -365,7 +371,7 @@ mod tests {
     fn a_page_server_is_found_as_its_template() {
         assert_eq!(
             features(json!([{"op": "pageServer", "maintenance": "<p>Back soon</p>"}])),
-            [Feature::ServiceCreated(Source::Template("error-pages"))]
+            [Feature::ServiceCreated(Source::Template("error-pages".to_owned()))]
         );
     }
 
@@ -384,7 +390,7 @@ mod tests {
     fn a_write_that_creates_no_service_finds_nothing() {
         let scale = json!([{"op": "scale",
             "workload": {"kind": "Deployment", "name": "web"}, "replicas": 2}]);
-        let found = read(&changes(scale));
+        let found = found(&changes(scale));
         assert_eq!(found.features, Vec::<Feature>::new());
         assert_eq!(found.hosts, Vec::<String>::new());
     }

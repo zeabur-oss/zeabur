@@ -2,9 +2,12 @@
 //!
 //! The API's files are static and say how long they stay fresh (`Cache-Control: max-age=600`).
 //! Zeabur reads `catalog.json` at most that often, with the last answer's `ETag`, and then only
-//! the component files whose `sourceDigest` changed (see [`zeabur_catalog::api`]). A component
-//! file of another digest means the release changed between two reads: Zeabur reads once more,
-//! and otherwise keeps the snapshot it has.
+//! the component and template files whose `sourceDigest` changed (see [`zeabur_catalog::api`]).
+//! A file of another digest means the release changed between two reads: Zeabur reads once more,
+//! and otherwise keeps the snapshot it has. The snapshot is the only catalog Zeabur has: the
+//! components it detects, their install guides, the templates it offers and what they use all
+//! come from it. With `settings.template_fetch` off, Zeabur reads no template file and offers no
+//! template.
 //!
 //! Zeabur's own service account keeps the snapshot, gzipped, in the ConfigMap `zeabur-catalog`
 //! of Zeabur's namespace, which the chart creates; it is read at start, so a restart without
@@ -28,6 +31,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{self, ApiError as CatalogError, MAX_FILE, Snapshot};
 use zeabur_catalog::engine::{self, Download, Manifests};
+use zeabur_catalog::{Catalog as Templates, Component};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -125,6 +129,8 @@ pub struct Catalog {
     fetch: Option<Arc<dyn Fetch>>,
     /// Zeabur's own service account and its namespace, which hold the cache.
     cache: Option<(Arc<dyn Cluster>, String)>,
+    /// Whether template files are read.
+    templates: bool,
     kept: tokio::sync::Mutex<Kept>,
     /// The manifest files downloaded, by their hex SHA-256.
     files: std::sync::Mutex<BTreeMap<String, Arc<str>>>,
@@ -141,6 +147,8 @@ impl std::fmt::Debug for Catalog {
 #[derive(Default)]
 struct Kept {
     snapshot: Option<Arc<Snapshot>>,
+    components: Arc<Vec<Component>>,
+    templates: Arc<Templates>,
     etag: Option<String>,
     next: Option<Instant>,
     error: Option<String>,
@@ -153,20 +161,38 @@ struct Kept {
 pub struct Current {
     /// The snapshot, when one was ever read.
     pub snapshot: Option<Arc<Snapshot>>,
+    /// Its components that provide a capability; none before a snapshot is read.
+    pub components: Arc<Vec<Component>>,
+    /// Its templates that Zeabur offers; none before a snapshot is read.
+    pub templates: Arc<Templates>,
     /// Why the last read failed.
     pub error: Option<String>,
     /// Why the last snapshot read is not kept in the cluster, only in memory.
     pub cache_error: Option<String>,
 }
 
+impl Kept {
+    /// Keeps `snapshot`, and the components and templates that come from it.
+    fn keep(&mut self, snapshot: Snapshot) {
+        let (templates, dropped) = Templates::new(&snapshot);
+        for dropped in &dropped {
+            tracing::warn!(template = %dropped.id, reason = %dropped.reason, "a Zeabur Catalog template is not offered");
+        }
+        self.components = Arc::new(zeabur_catalog::catalogue(&snapshot));
+        self.templates = Arc::new(templates);
+        self.snapshot = Some(Arc::new(snapshot));
+    }
+}
+
 impl Catalog {
     /// A catalog read from `url` with `fetch` (`None`: it cannot be read, for `why`), cached by
-    /// `cache`.
+    /// `cache`, with its templates when `templates` is set.
     #[must_use]
     pub fn new(
         url: String,
         fetch: Result<Arc<dyn Fetch>, String>,
         cache: Option<(Arc<dyn Cluster>, String)>,
+        templates: bool,
     ) -> Self {
         let (fetch, error) = match fetch {
             Ok(fetch) => (Some(fetch), None),
@@ -176,6 +202,7 @@ impl Catalog {
             url,
             fetch,
             cache,
+            templates,
             kept: tokio::sync::Mutex::new(Kept {
                 error,
                 ..Kept::default()
@@ -245,7 +272,8 @@ impl Catalog {
             kept.cache_read = true;
             if let Some((cluster, namespace)) = &self.cache {
                 match read_cache(cluster.as_ref(), namespace).await {
-                    Ok(snapshot) => kept.snapshot = snapshot.map(Arc::new),
+                    Ok(Some(snapshot)) => kept.keep(snapshot),
+                    Ok(None) => {}
                     Err(e) => tracing::warn!(error = %e, "the cached Zeabur Catalog is not used"),
                 }
             }
@@ -270,7 +298,7 @@ impl Catalog {
                         }
                         kept.cache_error = written.err();
                     }
-                    kept.snapshot = Some(Arc::new(snapshot));
+                    kept.keep(snapshot);
                     kept.etag = etag;
                     kept.next = Some(now + FRESH);
                     kept.error = None;
@@ -288,6 +316,8 @@ impl Catalog {
         }
         Current {
             snapshot: kept.snapshot.clone(),
+            components: Arc::clone(&kept.components),
+            templates: Arc::clone(&kept.templates),
             error: kept.error.clone(),
             cache_error: kept.cache_error.clone(),
         }
@@ -306,31 +336,50 @@ impl Catalog {
             Fetched::NotModified => return Ok(None),
             Fetched::Body { bytes, etag } => (bytes, etag),
         };
-        let index = api::index(&bytes)?;
+        let mut index = api::index(&bytes)?;
+        if !self.templates {
+            index.templates.clear();
+        }
         let previous = kept.snapshot.as_deref();
         // A file an older build could not read is asked for again; this build may read it.
-        if previous.is_some_and(|p| p.index == index && p.problems.is_empty()) {
+        if previous.is_some_and(|p| {
+            p.index == index && p.problems.is_empty() && p.template_problems.is_empty()
+        }) {
             return Ok(None);
         }
-        let stale = previous.map_or_else(
-            || index.components.iter().map(|c| c.id.clone()).collect(),
+        let ids = |listed: &[api::Entry]| listed.iter().map(|c| c.id.clone()).collect();
+        let (components, templates) = previous.map_or_else(
+            || (ids(&index.components), ids(&index.templates)),
             |p| p.stale(&index),
         );
-        let mut fetched: BTreeMap<String, api::Decoded> = BTreeMap::new();
-        for id in stale {
-            let url = format!("{}components/{id}.json", self.url);
-            let Fetched::Body { bytes, .. } = fetch.get(url, None).await.map_err(Refusal::Fetch)?
-            else {
-                return Err(Refusal::Fetch(format!("components/{id}.json answered 304")));
-            };
+        let mut fetched = api::Fetched::default();
+        for id in components {
+            let bytes = self.file(fetch, &format!("components/{id}.json")).await?;
             let file = api::component(&index, &id, &bytes)?;
-            fetched.insert(id, file);
+            fetched.components.insert(id, file);
+        }
+        for id in templates {
+            let bytes = self.file(fetch, &format!("templates/{id}.json")).await?;
+            let file = api::template(&index, &id, &bytes)?;
+            fetched.templates.insert(id, file);
         }
         let snapshot = Snapshot::assemble(index, fetched, previous, fetched_at)?;
-        for (id, problem) in &snapshot.problems {
-            tracing::warn!(component = %id, error = %problem, "a Zeabur Catalog file does not read");
+        let problems = snapshot.problems.iter().chain(&snapshot.template_problems);
+        for (id, problem) in problems {
+            tracing::warn!(file = %id, error = %problem, "a Zeabur Catalog file does not read");
         }
         Ok(Some((snapshot, etag)))
+    }
+}
+
+impl Catalog {
+    /// The body of the API's file `name`.
+    async fn file(&self, fetch: &dyn Fetch, name: &str) -> Result<Vec<u8>, Refusal> {
+        let url = format!("{}{name}", self.url);
+        match fetch.get(url, None).await.map_err(Refusal::Fetch)? {
+            Fetched::Body { bytes, .. } => Ok(bytes),
+            Fetched::NotModified => Err(Refusal::Fetch(format!("{name} answered 304"))),
+        }
     }
 }
 
@@ -512,7 +561,44 @@ mod tests {
             "https://catalog.test/v1/".to_owned(),
             Ok(fetch),
             cache.map(|c| (c, "zeabur".to_owned())),
+            false,
         )
+    }
+
+    /// Zeabur Catalog's API as `zeabur_catalog::api::fixture` holds it.
+    struct Fixture;
+
+    impl Fetch for Fixture {
+        fn get(&self, url: String, _: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
+            Box::pin(async move {
+                let name = url.strip_prefix("https://catalog.test/v1/").unwrap_or(&url);
+                let bytes = api::fixture_file(name)?;
+                Ok(Fetched::Body { bytes, etag: None })
+            })
+        }
+    }
+
+    fn fixture(templates: bool) -> Catalog {
+        Catalog::new(
+            "https://catalog.test/v1/".to_owned(),
+            Ok(Arc::new(Fixture) as Arc<dyn Fetch>),
+            None,
+            templates,
+        )
+    }
+
+    #[tokio::test]
+    async fn the_snapshot_gives_the_components_and_the_templates_with_their_measurements() {
+        let now = fixture(true).current(Instant::now(), second(0)).await;
+        assert_eq!(now.error, None);
+        assert!(now.components.iter().any(|c| c.id == "traefik"));
+        assert!(now.templates.template("ghost").is_ok());
+        assert!(now.templates.idle("ghost").is_some());
+
+        let without = fixture(false).current(Instant::now(), second(0)).await;
+        assert!(without.components.iter().any(|c| c.id == "traefik"));
+        assert!(without.templates.templates().unwrap().is_empty());
+        assert!(without.snapshot.unwrap().templates.is_empty());
     }
 
     #[tokio::test]
@@ -611,8 +697,12 @@ mod tests {
             zeabur_kube::memory::State::default(),
         ));
         let fake = Fake::new();
-        let listed = api::index(&fake.index.lock().unwrap()).unwrap();
-        let unread = BTreeMap::from([("cert-manager".to_owned(), Err("too new".to_owned()))]);
+        let mut listed = api::index(&fake.index.lock().unwrap()).unwrap();
+        listed.templates.clear();
+        let unread = api::Fetched {
+            components: BTreeMap::from([("cert-manager".to_owned(), Err("too new".to_owned()))]),
+            ..api::Fetched::default()
+        };
         let old = Snapshot::assemble(listed, unread, None, second(0)).unwrap();
         write_cache(cluster.as_ref(), "zeabur", &old).await.unwrap();
 

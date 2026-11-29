@@ -1,7 +1,7 @@
 //! `zeaburctl templates export`: what deploying a Zeabur Catalog template into a project writes,
 //! the same objects the web interface's plan writes ([`zeabur_catalog::Catalog::export`]), from the
-//! templates in this binary. The cluster is read only to say which components the template needs
-//! and the cluster lacks.
+//! templates of Zeabur Catalog's API. The cluster is read only to say which components the
+//! template needs and the cluster lacks.
 
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -68,10 +68,13 @@ struct Requires {
 
 pub(crate) async fn run(args: &TemplatesArgs) -> ExitCode {
     let TemplatesCommand::Export(export) = &args.command;
-    let text = match text(export) {
+    let text = crate::catalog::read(true)
+        .await
+        .and_then(|(_, catalog)| text(export, &catalog).map_err(|e| e.to_string()));
+    let text = match text {
         Ok(text) => text,
         Err(error) => {
-            output::error(&error.to_string());
+            output::error(&error);
             return ExitCode::FAILURE;
         }
     };
@@ -80,9 +83,9 @@ pub(crate) async fn run(args: &TemplatesArgs) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn text(args: &ExportArgs) -> Result<String, RenderError> {
+fn text(args: &ExportArgs, catalog: &Catalog) -> Result<String, RenderError> {
     let inputs: BTreeMap<String, String> = args.inputs.iter().cloned().collect();
-    let objects = Catalog::embedded().export(
+    let objects = catalog.export(
         &args.template,
         &RenderOptions {
             namespace: &args.project,
@@ -168,6 +171,11 @@ mod tests {
         command: TemplatesCommand,
     }
 
+    fn text_of(args: &ExportArgs) -> Result<String, RenderError> {
+        let snapshot = zeabur_catalog::api::fixture().unwrap();
+        text(args, &Catalog::new(&snapshot).0)
+    }
+
     fn export(args: &[&str]) -> ExportArgs {
         let cli = Cli::try_parse_from(["templates", "export"].iter().chain(args)).unwrap();
         let TemplatesCommand::Export(export) = cli.command;
@@ -176,10 +184,10 @@ mod tests {
 
     #[test]
     fn export_prints_placeholders_for_inputs_not_given() {
-        let missing = text(&export(&["wordpress", "--project", "blog"])).unwrap();
+        let missing = text_of(&export(&["wordpress", "--project", "blog"])).unwrap();
         assert!(missing.contains("<adminEmail>"), "{missing}");
         assert!(missing.contains("namespace: blog"), "{missing}");
-        let given = text(&export(&[
+        let given = text_of(&export(&[
             "wordpress",
             "--project",
             "blog",
@@ -198,7 +206,7 @@ mod tests {
     #[test]
     fn export_refuses_an_unknown_template_or_a_bad_input() {
         assert!(matches!(
-            text(&export(&["nope", "--project", "blog"])),
+            text_of(&export(&["nope", "--project", "blog"])),
             Err(RenderError::UnknownTemplate(_))
         ));
         assert!(

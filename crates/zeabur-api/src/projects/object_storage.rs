@@ -50,7 +50,7 @@ pub(crate) async fn get(
 ) -> Result<Json<ProjectObjectStorage>, ApiError> {
     read(
         cluster.as_ref(),
-        &state.catalogue,
+        &crate::cluster::catalog::current(&state).await.components,
         &project,
         (state.clock)(),
     )

@@ -126,7 +126,7 @@ pub(crate) async fn project(
     let projection = zeabur_graph::project(&snapshot);
     let found = module_findings(
         cluster,
-        &state.catalogue,
+        &crate::cluster::catalog::current(&state).await.components,
         &project,
         &snapshot,
         &projection,
