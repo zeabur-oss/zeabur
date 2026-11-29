@@ -137,9 +137,13 @@ The project sidebar lists services by role, such as web services and databases. 
 3. To make a group, select **New group**, type its name and select **Add**. Then drag services into it.
 4. Select **Review changes** and apply. Nothing restarts.
 
+![The Group services dialog: api and web moved into the new group storefront, the other services under Ungrouped](../images/shots/service-groups.avif)
+
 The groups are listed by name. A group with no services is not kept: a group is only a label value on its services.
 
 When at least one service is in a group, the sidebar lists each group under its name and the other services under **Ungrouped**.
+
+![The Services section of the project sidebar, with api and web under storefront and the other services under Ungrouped](../images/shots/service-groups-sidebar.avif)
 
 The group is the `zeabur.com/group` label on the workload itself, not on its Pod template. To set it with kubectl or in Git, add the label to the workload's `metadata.labels`:
 

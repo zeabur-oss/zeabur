@@ -137,9 +137,13 @@ containers:
 3. 要開新的組，點**新增分組**，輸入組名後點**新增**，再把服務拖進去。
 4. 點**檢查變更**並套用，服務不會重新啟動。
 
+![服務分組對話框：api 和 web 已拖進新的 storefront 組，其他服務在未分組](../images/shots/service-groups.avif)
+
 各組按名稱排列。沒有服務的組不會留下，因為組只是服務上的一個標籤值。
 
 只要有一個服務在某個組裡，側邊欄就會按組名列出各組，其他服務列在**未分組**下。
+
+![專案側邊欄的服務清單，api 和 web 列在 storefront 下，其他服務列在未分組](../images/shots/service-groups-sidebar.avif)
 
 分組就是工作負載本身的 `zeabur.com/group` 標籤，不是 Pod 範本上的標籤。用 kubectl 或在 Git 裡設定時，把標籤加到工作負載的 `metadata.labels`：
 

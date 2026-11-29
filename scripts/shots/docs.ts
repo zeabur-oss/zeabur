@@ -701,6 +701,54 @@ test("service-security", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "section#security" })
 })
+// Group services in the sidebar (docs/zh-TW/configure/service-settings.mdx).
+const groupDialog = '[data-slot="dialog-content"]'
+const groupRow = (page: Page, name: string) =>
+  page.locator(
+    `${groupDialog} [aria-roledescription="draggable"]:has([translate="no"]:text-is("${name}"))`,
+  )
+async function newGroup(page: Page, name: string) {
+  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="group-services"]').click()
+  await page.locator(`${groupDialog} [data-testid="group-new"]`).click()
+  await page.locator(`${groupDialog} form input`).fill(name)
+  await page.locator(`${groupDialog} form button[type="submit"]`).click()
+  await expect(page.locator(`${groupDialog} section[aria-label="${name}"]`)).toBeVisible()
+}
+async function dragInto(page: Page, name: string, group: string) {
+  const from = (await groupRow(page, name).boundingBox())!
+  const to = (await page.locator(`${groupDialog} section[aria-label="${group}"]`).boundingBox())!
+  await page.mouse.move(from.x + 24, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 24, from.y + from.height / 2 + 12, { steps: 4 })
+  await page.mouse.move(from.x + 24, to.y + to.height / 2, { steps: 8 })
+  await page.mouse.up()
+  const section = page.locator(`${groupDialog} section[aria-label="${group}"]`)
+  await expect(section.locator(`[translate="no"]:text-is("${name}")`)).toBeVisible()
+}
+test("service-groups", async ({ page, shot }) => {
+  await newGroup(page, "storefront")
+  await dragInto(page, "api", "storefront")
+  await dragInto(page, "web", "storefront")
+  await shot({ clip: groupDialog })
+})
+test.describe(() => {
+  test.use({ fresh: true })
+  test("service-groups-sidebar", async ({ page, shot }) => {
+    await newGroup(page, "storefront")
+    await dragInto(page, "api", "storefront")
+    await dragInto(page, "web", "storefront")
+    // dnd-kit stops every click for 50 ms after a pointer drag ends; nothing on the page shows it.
+    await page.waitForTimeout(100)
+    await page.locator(`${groupDialog} > div:last-child button:last-child`).click()
+    await expect(page.locator(`${groupDialog} button:text-is("YAML")`)).toBeVisible()
+    await page.locator(`${groupDialog} > div:last-child button:last-child`).click()
+    const services = '[data-slot="sidebar-section"]:has([data-testid="group-services"])'
+    await expect(page.locator(`${services} [translate="no"]:text-is("storefront")`)).toBeVisible()
+    await expect(page.locator(groupDialog)).toHaveCount(0)
+    await shot({ clip: services })
+  })
+})
 test("restart-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()

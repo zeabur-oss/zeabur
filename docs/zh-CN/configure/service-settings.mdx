@@ -137,9 +137,13 @@ containers:
 3. 要建新的组，点**新建分组**，输入组名后点**添加**，再把服务拖进去。
 4. 点**检查变更**并应用，服务不会重启。
 
+![服务分组对话框：api 和 web 已拖进新的 storefront 组，其他服务在未分组](../images/shots/service-groups.avif)
+
 各组按名称排列。没有服务的组不会保留，因为组只是服务上的一个标签值。
 
 只要有一个服务在某个组里，侧边栏就会按组名列出各组，其他服务列在**未分组**下。
+
+![项目侧边栏的服务列表，api 和 web 列在 storefront 下，其他服务列在未分组](../images/shots/service-groups-sidebar.avif)
 
 分组就是工作负载本身的 `zeabur.com/group` 标签，不是 Pod 模板上的标签。用 kubectl 或在 Git 里设置时，把标签加到工作负载的 `metadata.labels`：
 

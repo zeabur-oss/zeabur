@@ -281,7 +281,13 @@ function NewGroup({ taken, onAdd }: { taken: string[]; onAdd: (name: string) => 
   const [typed, setTyped] = useState<string>()
   if (typed === undefined)
     return (
-      <Button variant="outline" size="sm" className="self-start" onClick={() => setTyped("")}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        data-testid="group-new"
+        onClick={() => setTyped("")}
+      >
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("group.new")}
       </Button>
