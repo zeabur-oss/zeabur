@@ -54,7 +54,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     viewerLink = await invite(page, "e2e-viewer", [{ project: second, role: "viewer" }])
   })
 
-  await test.step("the Developer sees both projects' names and restarts a service in theirs", async () => {
+  await test.step("the Developer sees only their project and restarts a service in it", async () => {
     developer = await member(browser, developerLink, "e2e-developer", zeabur)
     await developer.goto("/projects")
     const main = developer.getByRole("main")
@@ -64,8 +64,9 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       timeout: 30_000,
     })
     await expect(
-      main.getByText(await shownName(developer, second), { exact: true }).first(),
+      main.getByText(/^You do not have permission to view \d+ more projects?\.$/),
     ).toBeVisible()
+    await expect(main.getByText(await shownName(developer, second), { exact: true })).toHaveCount(0)
 
     await developer.goto(servicePage(first))
     await expect(developer.getByRole("heading", { level: 1, name: service })).toBeVisible()
