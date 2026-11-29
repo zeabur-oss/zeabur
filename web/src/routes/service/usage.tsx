@@ -52,7 +52,6 @@ const VIA_HINTS = {
 } as const
 
 export function UsagePanel({ project, service }: { project: string; service: Service }) {
-  const open = useOpenComponent()
   const t = useT()
   const usage = useQuery(usageQuery(project))
   const state = usage.data?.state
@@ -126,18 +125,7 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
           />
         </div>
         <VolumesBlock project={project} service={service} />
-        {state === "not-installed" ? (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
-            {t("usage.needsMetricsServer")}
-            <button
-              type="button"
-              onClick={() => open("metrics-server")}
-              className="font-medium text-foreground hover:underline"
-            >
-              {t("usage.install")}
-            </button>
-          </p>
-        ) : null}
+        {state === "not-installed" ? <NeedsMetricsServer /> : null}
         {state === "unreadable" ? (
           <div className="border-t px-5 py-3">
             <Refused
@@ -165,6 +153,23 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
         )}
       </div>
     </Panel>
+  )
+}
+
+function NeedsMetricsServer() {
+  const open = useOpenComponent()
+  const t = useT()
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
+      {t("usage.needsMetricsServer")}
+      <button
+        type="button"
+        onClick={() => open("metrics-server")}
+        className="font-medium text-foreground hover:underline"
+      >
+        {t("usage.install")}
+      </button>
+    </p>
   )
 }
 
