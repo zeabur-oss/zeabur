@@ -375,10 +375,10 @@ impl Catalog {
             index.templates.clear();
         }
         let previous = kept.snapshot.as_deref();
-        // A file an older build could not read is asked for again; this build may read it.
-        if previous.is_some_and(|p| {
-            p.index == index && p.problems.is_empty() && p.template_problems.is_empty()
-        }) {
+        // A file the snapshot lacks is asked for again: one an older build could not read, or
+        // a template file a cache from before templates were cached never held.
+        if previous.is_some_and(|p| p.index == index && p.stale(&index) == (Vec::new(), Vec::new()))
+        {
             return Ok(None);
         }
         let ids = |listed: &[api::Entry]| listed.iter().map(|c| c.id.clone()).collect();
@@ -734,6 +734,27 @@ mod tests {
         assert!(now.components.iter().any(|c| c.id == "traefik"));
         assert!(now.templates.template("ghost").is_err());
         assert!(!now.snapshot.unwrap().templates.contains_key("ghost"));
+    }
+
+    #[tokio::test]
+    async fn a_cache_that_lists_templates_without_their_files_reads_them() {
+        let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(
+            zeabur_kube::memory::State::default(),
+        ));
+        let mut old = api::fixture().unwrap();
+        old.templates.clear();
+        write_cache(cluster.as_ref(), "zeabur", &old).await.unwrap();
+
+        let now = Catalog::new(
+            "https://catalog.test/v1/".to_owned(),
+            Ok(Arc::new(Fixture::default())),
+            Some((cluster, "zeabur".to_owned())),
+            true,
+        )
+        .current(Instant::now(), second(1))
+        .await;
+        assert_eq!(now.error, None);
+        assert!(now.templates.template("ghost").is_ok());
     }
 
     #[tokio::test]
