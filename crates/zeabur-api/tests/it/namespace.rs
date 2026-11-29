@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{open}");
         assert_eq!(
             open["can"],
-            json!({"changeNodes": "allowed", "changeBackups": "allowed"})
+            json!({"changeNodes": "allowed", "deleteNodes": "allowed", "changeBackups": "allowed"})
         );
         cluster.update(|s| {
             s.access_rules
@@ -381,7 +381,7 @@ mod tests {
         let (_, member) = send(&app, "GET", "/api/v1/cluster", None).await;
         assert_eq!(
             member["can"],
-            json!({"changeNodes": "denied", "changeBackups": "denied"})
+            json!({"changeNodes": "denied", "deleteNodes": "denied", "changeBackups": "denied"})
         );
     }
 

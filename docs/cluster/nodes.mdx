@@ -1,9 +1,9 @@
 ---
 title: Add and maintain nodes
-description: Add nodes, stop scheduling, use kubectl to move replicas and remove nodes, and safely open a node terminal when needed.
+description: Add nodes, stop scheduling, move replicas off with kubectl drain, remove nodes, and safely open a node terminal when needed.
 ---
 
-Go to **Cluster** → **Overview** → **Nodes** to check each host's status. To run services on another host, see [Add a node](#add-a-node). Before taking a host down for maintenance, select **Stop scheduling** from the node's action menu. Use kubectl's `drain` when you also need to move replicas off the node.
+Go to **Cluster** → **Overview** → **Nodes** to check each host's status. To run services on another host, see [Add a node](#add-a-node). Before taking a host down for maintenance, select **Stop scheduling** from the node's action menu. When you also need to move replicas off the node, select **Move replicas off**.
 
 ![Node list in the cluster overview](../images/shots/cluster-nodes.avif)
 
@@ -53,7 +53,7 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 
 In the list, find the disks that use `local-path` volumes on this node. Their data exists only on this node and doesn't move with the replica.
 
-After checking, run:
+After checking, select **Move replicas off** from the node menu. Choose the options, then select **Fill in kubectl terminal**. The `kubectl drain` command appears in the kubectl terminal; check it and press Enter. With the default options, the command is:
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
@@ -86,15 +86,16 @@ New replicas can now be scheduled on the node.
 
 **Don't remove the cluster's only node or its last control plane node.**
 
-First, click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page and check the number of control plane nodes:
+First, follow [Move replicas before maintenance](#move-replicas-before-maintenance) to move the replicas off. Data in `local-path` volumes exists only on this VM: after you remove the node, replicas using these volumes have nowhere to start.
 
-```sh
-kubectl get nodes -l node-role.kubernetes.io/control-plane
-```
+Then select **Remove node** from the node menu. Before you apply it, the plan warns when:
 
-If only one control plane node remains, don't delete it. If removal leaves fewer than three server nodes, losing one more stops the control plane.
+- the node is the cluster's only node, or its last control plane node;
+- fewer than three control plane nodes are left, so losing one more stops the control plane;
+- replicas still run on the node;
+- replicas use volumes that exist only on the node.
 
-Data in `local-path` volumes exists only on this VM. After you remove the node, replicas using these volumes have nowhere to start. Follow [Move replicas before maintenance](#move-replicas-before-maintenance) to check replicas and volumes, then run `drain`. Delete the node only after it finishes:
+Removing a K3s or RKE2 server also removes it from etcd. With your own kubectl, the same steps are:
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data

@@ -1,5 +1,5 @@
-//! Node maintenance: stopping and resuming scheduling, and the pods the node list counts per node,
-//! against an in-memory cluster.
+//! Node maintenance: stopping and resuming scheduling, removing a node, and the pods the node list
+//! counts per node, against an in-memory cluster.
 
 #[cfg(test)]
 mod tests {
@@ -121,6 +121,30 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert!(!unschedulable(&cluster));
+    }
+
+    #[tokio::test]
+    async fn removing_a_node_warns_about_its_pods_and_deletes_it() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let planned = plan(&app, "remove").await;
+        assert_eq!(planned["warnings"], json!([{"kind": "podsLeft", "pods": 2}]));
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
+            Some(&json!({"token": planned["token"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["removed"], true);
+        let names = cluster.inspect(|s| {
+            s.nodes
+                .iter()
+                .filter_map(|n| n.metadata.name.clone())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(names, Some(vec!["vps-1".to_owned()]));
     }
 
     async fn vps3_counts(app: &axum::Router) -> (Value, Value) {

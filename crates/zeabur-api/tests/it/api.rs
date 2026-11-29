@@ -1363,7 +1363,7 @@ mod tests {
             about,
             json!({"name": "k3d-zeabur", "nameSource": "kubeconfig",
                    "kubernetesVersion": "v1.36.5+k3s1", "distribution": "k3s", "domains": {}, "builds": {},
-                   "can": {"changeNodes": "allowed", "changeBackups": "allowed"}})
+                   "can": {"changeNodes": "allowed", "deleteNodes": "allowed", "changeBackups": "allowed"}})
         );
 
         let capabilities = get(&cluster, "/api/v1/cluster/capabilities").await;

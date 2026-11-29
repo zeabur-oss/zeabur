@@ -24,6 +24,8 @@ export type DockTab =
       asked: number
       /** The tools pod the last ask named. */
       pod?: string
+      /** Typed into the terminal for the last ask, without Enter. */
+      command?: string
     }
   | {
       id: string
@@ -124,21 +126,25 @@ export const openClusterKubectl = (options?: KubectlOptions) => openTools(undefi
 
 interface KubectlOptions {
   pod?: string
+  /** Typed into the terminal once it is open; the person reads it and presses Enter. */
+  command?: string
 }
 
 /** `@` is in no namespace's name, so the cluster's never meets a project's. */
 const kubectlId = (project: string | undefined) =>
   project === undefined ? "kubectl@cluster" : `kubectl:${project}`
 
-function openTools(project: string | undefined, { pod }: KubectlOptions = {}) {
+function openTools(project: string | undefined, { pod, command }: KubectlOptions = {}) {
   const state = dock.get()
   const id = kubectlId(project)
   const found = state.tabs.find((tab) => tab.id === id)
   const tabs = found
     ? state.tabs.map((tab) =>
-        tab.id === id && tab.kind === "kubectl" ? { ...tab, asked: tab.asked + 1, pod } : tab,
+        tab.id === id && tab.kind === "kubectl"
+          ? { ...tab, asked: tab.asked + 1, pod, command }
+          : tab,
       )
-    : [...state.tabs, { id, kind: "kubectl" as const, project, asked: 1, pod }]
+    : [...state.tabs, { id, kind: "kubectl" as const, project, asked: 1, pod, command }]
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
 }
 

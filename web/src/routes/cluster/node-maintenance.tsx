@@ -1,29 +1,47 @@
-// A node's menu: stop scheduling, resume scheduling. Each opens a plan the person reviews.
+// A node's menu: stop or resume scheduling and remove the node, each a plan the person reviews;
+// drain, as a kubectl command typed into the cluster's kubectl terminal.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import type { ComponentType } from "react"
+import { useState, type ComponentType } from "react"
+import ArrowsOutCardinalIcon from "~icons/ph/arrows-out-cardinal"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import PauseCircleIcon from "~icons/ph/pause-circle"
 import PlayCircleIcon from "~icons/ph/play-circle"
+import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
+import { clusterToolsQuery } from "@/api/cluster-tools"
 import {
   applyNodeMaintenance,
   nodeMaintenancePlanQuery,
   nodesQuery,
   refresh as refreshQuery,
 } from "@/api/queries"
-import { useClusterGate } from "@/components/gate"
-import { Frame } from "@/components/members/frame"
+import { useClusterAdmin, useClusterGate } from "@/components/gate"
+import { Consequence, Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { useSecondsLeft } from "@/components/plan/expiry"
 import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
+import { openClusterKubectl } from "@/lib/dock"
+import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import { Input } from "@zeabur-oss/design-system/components/input"
+import { Label } from "@zeabur-oss/design-system/components/label"
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@zeabur-oss/design-system/components/menu"
 
 type NodeView = Schemas.NodeView
 type NodeAction = Schemas.NodeAction
+type RemovalWarning = Schemas.RemovalWarning
+/** What the node menu opens. */
+export type NodeOpen = NodeAction | "drain"
 
 const refresh = () => {
   void refreshQuery(nodesQuery)
@@ -32,10 +50,10 @@ const refresh = () => {
 interface Item {
   icon: ComponentType<{ "aria-hidden"?: boolean | "true" }>
   label: string
-  action: NodeAction
+  open: NodeOpen
 }
 
-/** The action on a node, for those who may change nodes; nothing for anyone else. */
+/** The actions on a node the person may take; nothing when there is none. */
 export function NodeMenu({
   node,
   className,
@@ -43,18 +61,26 @@ export function NodeMenu({
 }: {
   node: NodeView
   className?: string
-  onOpen: (action: NodeAction) => void
+  onOpen: (open: NodeOpen) => void
 }) {
   const t = useT()
-  const gate = useClusterGate("changeNodes")
-  if (!gate.open) return null
-  const {
-    icon: Icon,
-    label,
-    action,
-  }: Item = node.cordoned
-    ? { icon: PlayCircleIcon, label: t("maint.uncordon"), action: "uncordon" }
-    : { icon: PauseCircleIcon, label: t("maint.cordon"), action: "cordon" }
+  const change = useClusterGate("changeNodes")
+  const remove = useClusterGate("deleteNodes")
+  const admin = useClusterAdmin()
+  const tools = useQuery({ ...clusterToolsQuery, enabled: admin })
+  const items: Item[] = [
+    ...(change.open
+      ? [
+          node.cordoned
+            ? { icon: PlayCircleIcon, label: t("maint.uncordon"), open: "uncordon" as const }
+            : { icon: PauseCircleIcon, label: t("maint.cordon"), open: "cordon" as const },
+        ]
+      : []),
+    ...(tools.data?.available
+      ? [{ icon: ArrowsOutCardinalIcon, label: t("maint.drain"), open: "drain" as const }]
+      : []),
+  ]
+  if (items.length === 0 && !remove.open) return null
   return (
     <div className={className}>
       <Menu>
@@ -66,10 +92,21 @@ export function NodeMenu({
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
-          <MenuItem onClick={() => onOpen(action)}>
-            <Icon aria-hidden="true" />
-            {label}
-          </MenuItem>
+          {items.map(({ icon: Icon, label, open }) => (
+            <MenuItem key={open} onClick={() => onOpen(open)}>
+              <Icon aria-hidden="true" />
+              {label}
+            </MenuItem>
+          ))}
+          {remove.open ? (
+            <>
+              {items.length > 0 ? <MenuSeparator /> : null}
+              <MenuItem onClick={() => onOpen("remove")}>
+                <TrashIcon aria-hidden="true" />
+                {t("maint.remove")}
+              </MenuItem>
+            </>
+          ) : null}
         </MenuContent>
       </Menu>
     </div>
@@ -83,11 +120,92 @@ export function NodeDialog({
   onClose,
 }: {
   node: string
-  action?: NodeAction
+  action?: NodeOpen
   onClose: () => void
 }) {
   if (!action) return null
+  if (action === "drain") return <DrainDialog node={node} onClose={onClose} />
   return <MaintenanceDialog key={action} node={node} action={action} onClose={onClose} />
+}
+
+/** The common `kubectl drain` flags, then the command typed into the kubectl terminal. */
+function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
+  const t = useT()
+  const [options, setOptions] = useState<DrainOptions>(defaultDrain)
+  const set = (patch: Partial<DrainOptions>) => setOptions({ ...options, ...patch })
+  const timeoutOk = validTimeout(options.timeout)
+  const flag = (key: "ignoreDaemonsets" | "deleteEmptydirData" | "force", name: string) => (
+    <div className="flex items-start gap-2">
+      <Checkbox
+        id={`drain-${key}`}
+        checked={options[key]}
+        onCheckedChange={(on) => set({ [key]: on === true })}
+      />
+      <div className="flex flex-col gap-0.5">
+        <Label htmlFor={`drain-${key}`}>{t(`maint.drain.${key}`)}</Label>
+        <code className="type-meta text-muted-foreground" translate="no">
+          {name}
+        </code>
+      </div>
+    </div>
+  )
+  return (
+    <Frame
+      title={t("maint.title.drain", node)}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t("plan.cancel")}
+          </Button>
+          <Button
+            size="sm"
+            disabled={!timeoutOk}
+            onClick={() => {
+              openClusterKubectl({ command: drainCommand(node, options) })
+              onClose()
+            }}
+          >
+            {t("maint.drain.open")}
+          </Button>
+        </>
+      }
+    >
+      <p>{t("maint.lead.drain", node)}</p>
+      {flag("ignoreDaemonsets", "--ignore-daemonsets")}
+      {flag("deleteEmptydirData", "--delete-emptydir-data")}
+      {flag("force", "--force")}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="drain-timeout">{t("maint.drain.timeout")}</Label>
+        <Input
+          id="drain-timeout"
+          className="w-32"
+          placeholder="5m"
+          value={options.timeout}
+          aria-invalid={!timeoutOk}
+          onChange={(event) => set({ timeout: event.target.value.trim() })}
+        />
+      </div>
+      <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 type-mono" translate="no">
+        {drainCommand(node, options)}
+      </pre>
+    </Frame>
+  )
+}
+
+function warningText(t: ReturnType<typeof useT>, warning: RemovalWarning): string {
+  switch (warning.kind) {
+    case "onlyNode":
+      return t("maint.warn.onlyNode")
+    case "lastControlPlane":
+      return t("maint.warn.lastControlPlane")
+    case "fewControlPlanes":
+      return t("maint.warn.fewControlPlanes", warning.left)
+    case "podsLeft":
+      return t("maint.warn.podsLeft", warning.pods)
+    case "localVolumes":
+      return t("maint.warn.localVolumes", warning.pods)
+  }
 }
 
 function MaintenanceDialog({
@@ -142,7 +260,19 @@ function MaintenanceDialog({
       ) : plan.isError ? (
         <Problem error={plan.error} />
       ) : (
-        <p>{t(`maint.lead.${action}`, plan.data.node)}</p>
+        <>
+          {plan.data.warnings.length > 0 ? (
+            <Consequence>
+              <ul className="flex list-disc flex-col gap-1 pl-4">
+                {plan.data.warnings.map((warning) => (
+                  <li key={warning.kind}>{warningText(t, warning)}</li>
+                ))}
+              </ul>
+            </Consequence>
+          ) : null}
+          <p>{t(`maint.lead.${action}`, plan.data.node)}</p>
+          {action === "remove" ? <p>{t("maint.remove.after")}</p> : null}
+        </>
       )}
       {apply.isError ? <Problem error={apply.error} /> : null}
     </Frame>

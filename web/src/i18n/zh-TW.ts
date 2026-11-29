@@ -336,8 +336,8 @@ export const zhTW: Messages = {
   "node.cordoned.why": "新的副本不會放到上面，執行中的會留著。",
   "node.cordoned.fix": (n, node) =>
     n === 1
-      ? `要移走剩下的副本，在叢集的 kubectl 終端機執行 kubectl drain ${node}。維護完成後，再從這個節點的選單恢復排程。`
-      : "要移走剩下的副本，在叢集的 kubectl 終端機對每個節點執行 kubectl drain。維護完成後，再從各節點的選單恢復排程。",
+      ? `要移走剩下的副本，在 ${node} 的選單選「移走副本」。維護完成後，再從同一個選單恢復排程。`
+      : "要移走剩下的副本，在各節點的選單選「移走副本」。維護完成後，再從同一個選單恢復排程。",
   "node.reservedMemory": (n, node, share) =>
     n === 1 ? `${node}：記憶體已保留 ${share}` : `${n} 個節點可保留的記憶體快用完了`,
   "node.reservedMemory.why": "要求記憶體的新副本可能要等到有空間。",
@@ -480,6 +480,28 @@ export const zhTW: Messages = {
   "maint.title.uncordon": (node) => `恢復 ${node} 的排程`,
   "maint.lead.cordon": (node) => `新的副本不會再放到 ${node}，上面正在執行的副本會繼續執行。`,
   "maint.lead.uncordon": (node) => `${node} 會再開始接收新的副本。`,
+  "maint.drain": "移走副本",
+  "maint.remove": "移除節點",
+  "maint.title.drain": (node) => `移走 ${node} 上的副本`,
+  "maint.title.remove": (node) => `移除 ${node}`,
+  "maint.lead.drain": (node) =>
+    `會把 kubectl drain 指令填進 kubectl 終端機，確認後按 Enter 執行。kubectl 會先停止 ${node} 的排程，再把副本移到其他節點。`,
+  "maint.drain.ignoreDaemonsets": "略過每個節點都會執行的 DaemonSet 副本",
+  "maint.drain.deleteEmptydirData": "也移走使用暫存空間的副本，暫存資料會遺失",
+  "maint.drain.force": "也刪除沒有控制器管理的 Pod，刪除後不會重建",
+  "maint.drain.timeout": "最多等待（選填）",
+  "maint.drain.open": "填入 kubectl 終端機",
+  "maint.lead.remove": (node) =>
+    `會從叢集刪除 ${node}，還在上面的副本會在其他節點重新啟動。K3s 或 RKE2 的伺服器節點也會一起離開 etcd。`,
+  "maint.remove.after":
+    "重裝那台主機之前，先在上面執行 sudo zeatend uninstall。不是用 Zeatend 加入的節點，改用發行版的解除安裝腳本。",
+  "maint.warn.onlyNode": "這是叢集唯一的節點。",
+  "maint.warn.lastControlPlane": "這是最後一台控制節點，移除後叢集會停止運作。",
+  "maint.warn.fewControlPlanes": (n) =>
+    `移除後只剩 ${n} 台控制節點。少於三台時，再壞一台，控制平面就會停止。`,
+  "maint.warn.podsLeft": (n) => `還有 ${n} 個副本在這個節點上，建議先移走。`,
+  "maint.warn.localVolumes": (n) =>
+    `${n} 個副本的磁碟區只在這台主機上，移除後無法在其他節點啟動，資料也留在這台主機。`,
 
   "projects.title": "專案",
   "projects.adopted": "專案",

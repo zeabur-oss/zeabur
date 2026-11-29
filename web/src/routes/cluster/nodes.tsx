@@ -20,7 +20,7 @@ import { diskShare, fillHealth, memoryUsed, share } from "@/model/node-health"
 import type { Health } from "@/model/service"
 import { useIssueText } from "@/routes/cluster/attention"
 import { Forbidden, overviewRole } from "@/routes/cluster/forbidden"
-import { NodeDialog, NodeMenu } from "@/routes/cluster/node-maintenance"
+import { NodeDialog, NodeMenu, type NodeOpen } from "@/routes/cluster/node-maintenance"
 import { Section } from "@/routes/cluster/section"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 
@@ -391,7 +391,7 @@ function NodeRow({
 }) {
   const t = useT()
   const { cores, memory, percent } = useQuantityFormat()
-  const [action, setAction] = useState<Schemas.NodeAction>()
+  const [action, setAction] = useState<NodeOpen>()
   const gauge = (
     title: string,
     allocatable: number,

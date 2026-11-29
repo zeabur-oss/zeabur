@@ -2898,6 +2898,8 @@ export type ClusterRights = {
   changeBackups: Permission
   /** Change nodes (labels, taints, cordon): `patch` on nodes. */
   changeNodes: Permission
+  /** Remove nodes: `delete` on nodes. */
+  deleteNodes: Permission
 }
 
 /**
@@ -7486,6 +7488,8 @@ export type LogSnapshot = {
 export type MaintenanceApplied = {
   /** Whether the node is cordoned. */
   cordoned: boolean
+  /** Whether the Node was deleted. */
+  removed: boolean
 }
 
 /**
@@ -7504,7 +7508,43 @@ export type NodeAction = (typeof NodeAction)[keyof typeof NodeAction]
 export const NodeAction = {
   cordon: "cordon",
   uncordon: "uncordon",
+  remove: "remove",
 } as const
+
+/**
+ * Why removing a node may hurt. The plan shows each one; apply removes the node anyway.
+ */
+export type RemovalWarning =
+  | {
+      kind: "onlyNode"
+    }
+  | {
+      kind: "lastControlPlane"
+    }
+  | {
+      kind: "fewControlPlanes"
+      /**
+       * The control-plane nodes left.
+       * @minimum 0
+       */
+      left: number
+    }
+  | {
+      kind: "podsLeft"
+      /**
+       * How many.
+       * @minimum 0
+       */
+      pods: number
+    }
+  | {
+      kind: "localVolumes"
+      /**
+       * How many.
+       * @minimum 0
+       */
+      pods: number
+    }
 
 /**
  * What a plan changes, and the token that applies it.
@@ -7520,6 +7560,8 @@ export type MaintenancePlan = {
   node: string
   /** Send this to `apply` to carry out exactly this plan. */
   token: string
+  /** For `remove`, why removing it may hurt; empty for the other actions. */
+  warnings: RemovalWarning[]
 }
 
 /**
@@ -10432,6 +10474,7 @@ export const Right = {
   changeMembers: "changeMembers",
   changeApiTokens: "changeApiTokens",
   changeNodes: "changeNodes",
+  deleteNodes: "deleteNodes",
   changeBackups: "changeBackups",
   restoreBackups: "restoreBackups",
   changeDomainSuffixes: "changeDomainSuffixes",
@@ -12539,7 +12582,8 @@ export const getApplyNodeMaintenanceUrl = (node: string) => {
 }
 
 /**
- * @summary Carries out a plan by its token: patches `spec.unschedulable`.
+ * @summary Carries out a plan by its token: patches `spec.unschedulable`, or deletes the Node it was
+made for.
  */
 export const applyNodeMaintenance = async (
   node: string,

@@ -38,6 +38,7 @@ export function Session({
   noShell,
   ended,
   grant = true,
+  input,
   onReconnect,
 }: {
   url: string
@@ -55,6 +56,8 @@ export function Session({
   ended?: ReactNode
   /** A refusal to exec offers a Role that grants it. */
   grant?: boolean
+  /** Typed once per ask when the shell is open, as if the person had typed it. */
+  input?: { text: string; ask: number }
   onReconnect: () => void
 }) {
   const t = useT()
@@ -105,6 +108,14 @@ export function Session({
     })
     return () => cancelAnimationFrame(frame)
   }, [shown, focus, terminal])
+
+  const typedAsk = useRef<number>(undefined)
+  useEffect(() => {
+    if (!terminal || state.phase !== "open" || !input || typedAsk.current === input.ask) return
+    typedAsk.current = input.ask
+    terminal.input(input.text)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- types the text once per ask
+  }, [terminal, state.phase, input?.ask])
 
   const live = state.phase === "connecting" || state.phase === "open"
   const noShellShown =
