@@ -1945,6 +1945,13 @@ export const zhCN: Messages = {
   "form.computeHint":
     "节点会按预留量为每个副本留出资源。副本使用的内存超过上限时，容器会重启。CPU 超过上限时会降速。",
   "form.largestNode": (cores: string, memory: string) => `最大的节点：${cores} 核心、${memory}`,
+  "form.outOfMemory": "容器上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。",
+  "form.outOfMemoryAt": (ago) =>
+    `容器上次停止是因为内存用量超过上限（${ago}）。如果再次发生，请调高内存上限。`,
+  "form.aboveRequestCpu": (used, request) =>
+    `最忙碌的副本使用 ${used}，超过预留的 ${request}。节点繁忙时，副本可能会分到较少的资源。`,
+  "form.aboveRequestMemory": (used, request) =>
+    `最忙碌的副本使用 ${used}，超过预留的 ${request}。节点内存不足时，这个副本会优先停止。`,
   "form.badQuantity": "输入数量，例如 0.25 核心或 512 MiB。",
   "form.badReplicas": "输入 0 到 1000 的整数。",
   "form.badNumber": "输入大于 0 的整数。",
