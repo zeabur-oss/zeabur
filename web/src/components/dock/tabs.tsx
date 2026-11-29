@@ -344,7 +344,7 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
         shown={shown}
         focus={focus}
         grant={project !== undefined}
-        input={tab.command}
+        input={tab.input}
         ask={tab.asked}
         onReconnect={() => setAttempt(attempt + 1)}
       />

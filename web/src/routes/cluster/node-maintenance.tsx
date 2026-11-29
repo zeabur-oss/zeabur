@@ -134,6 +134,10 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
   const [options, setOptions] = useState<DrainOptions>(defaultDrain)
   const set = (patch: Partial<DrainOptions>) => setOptions({ ...options, ...patch })
   const timeoutOk = validTimeout(options.timeout)
+  const open = (run: boolean) => {
+    openClusterKubectl({ command: drainCommand(node, options), run })
+    onClose()
+  }
   const flag = (key: "ignoreDaemonsets" | "deleteEmptydirData" | "force", name: string) => (
     <div className="flex items-start gap-2">
       <Checkbox
@@ -158,15 +162,11 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
-          <Button
-            size="sm"
-            disabled={!timeoutOk}
-            onClick={() => {
-              openClusterKubectl({ command: drainCommand(node, options) })
-              onClose()
-            }}
-          >
+          <Button variant="outline" size="sm" disabled={!timeoutOk} onClick={() => open(false)}>
             {t("maint.drain.open")}
+          </Button>
+          <Button size="sm" disabled={!timeoutOk} onClick={() => open(true)}>
+            {t("maint.drain.run")}
           </Button>
         </>
       }

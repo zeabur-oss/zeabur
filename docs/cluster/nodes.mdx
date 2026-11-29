@@ -53,7 +53,7 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 
 In the list, find the disks that use `local-path` volumes on this node. Their data exists only on this node and doesn't move with the replica.
 
-After checking, select **Move replicas off** from the node menu. Choose the options, then select **Fill in kubectl terminal**. The `kubectl drain` command appears in the kubectl terminal; check it and press Enter. With the default options, the command is:
+After checking, select **Move replicas off** from the node menu. Choose the options, then select **Run in kubectl terminal**. To check the command first, select **Fill in kubectl terminal** instead, then press Enter in the terminal. With the default options, the command is:
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data

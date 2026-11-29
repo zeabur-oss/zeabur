@@ -53,7 +53,7 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 
 對照清單中的 PVC，確認哪些使用這台節點的 `local-path` 磁碟區。這些磁碟區的資料只存在這台節點上，不會跟著副本移到其他節點。
 
-確認後，在節點選單選**移走副本**，選好選項後點**填入 kubectl 終端機**。`kubectl drain` 指令會出現在 kubectl 終端機，確認後按 Enter。用預設選項時，指令是：
+確認後，在節點選單選**移走副本**，選好選項後點**在 kubectl 終端機執行**。想先看過指令，就改點**填入 kubectl 終端機**，確認後在終端機按 Enter。用預設選項時，指令是：
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data

@@ -53,7 +53,7 @@ kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.
 
 对照列表中的 PVC，确认哪些使用该节点的 `local-path` 卷。这些卷的数据只保存在该节点上，不会随副本迁移到其他节点。
 
-确认后，在节点菜单中选择**迁移副本**，选好选项后点击**填入 kubectl 终端**。`kubectl drain` 命令会出现在 kubectl 终端中，确认后按 Enter。使用默认选项时，命令是：
+确认后，在节点菜单中选择**迁移副本**，选好选项后点击**在 kubectl 终端中运行**。想先检查命令，就改为点击**填入 kubectl 终端**，确认后在终端中按 Enter。使用默认选项时，命令是：
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data

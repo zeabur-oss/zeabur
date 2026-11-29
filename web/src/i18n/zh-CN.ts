@@ -492,6 +492,7 @@ export const zhCN: Messages = {
   "maint.drain.force": "也删除没有控制器管理的 Pod，删除后不会重建",
   "maint.drain.timeout": "最长等待（可选）",
   "maint.drain.open": "填入 kubectl 终端",
+  "maint.drain.run": "在 kubectl 终端中运行",
   "maint.lead.remove": (node) =>
     `会从集群删除 ${node}，还在上面的副本会在其他节点重新启动。K3s 或 RKE2 的服务器节点也会一起退出 etcd。`,
   "maint.remove.after":

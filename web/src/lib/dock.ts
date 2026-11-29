@@ -24,8 +24,8 @@ export type DockTab =
       asked: number
       /** The tools pod the last ask named. */
       pod?: string
-      /** Typed into the terminal for the last ask, without Enter. */
-      command?: string
+      /** Typed into the terminal for the last ask, in place of the line being typed. */
+      input?: string
     }
   | {
       id: string
@@ -126,25 +126,33 @@ export const openClusterKubectl = (options?: KubectlOptions) => openTools(undefi
 
 interface KubectlOptions {
   pod?: string
-  /** Typed into the terminal once it is open; the person reads it and presses Enter. */
+  /** Typed into the terminal once it is open, in place of the line being typed. */
   command?: string
+  /** Runs `command` at once; otherwise the person reads it and presses Enter. */
+  run?: boolean
 }
+
+/** Ctrl+U first: the shell drops what is typed before the cursor, so the command never joins a
+ * half-typed one. */
+const typed = (command: string | undefined, run = false) =>
+  command === undefined ? undefined : `\u0015${command}${run ? "\r" : ""}`
 
 /** `@` is in no namespace's name, so the cluster's never meets a project's. */
 const kubectlId = (project: string | undefined) =>
   project === undefined ? "kubectl@cluster" : `kubectl:${project}`
 
-function openTools(project: string | undefined, { pod, command }: KubectlOptions = {}) {
+function openTools(project: string | undefined, { pod, command, run }: KubectlOptions = {}) {
   const state = dock.get()
+  const input = typed(command, run)
   const id = kubectlId(project)
   const found = state.tabs.find((tab) => tab.id === id)
   const tabs = found
     ? state.tabs.map((tab) =>
         tab.id === id && tab.kind === "kubectl"
-          ? { ...tab, asked: tab.asked + 1, pod, command }
+          ? { ...tab, asked: tab.asked + 1, pod, input }
           : tab,
       )
-    : [...state.tabs, { id, kind: "kubectl" as const, project, asked: 1, pod, command }]
+    : [...state.tabs, { id, kind: "kubectl" as const, project, asked: 1, pod, input }]
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
 }
 

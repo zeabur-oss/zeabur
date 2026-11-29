@@ -523,6 +523,7 @@ export const en = {
   "maint.drain.force": "Also delete pods that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
   "maint.drain.open": "Fill in kubectl terminal",
+  "maint.drain.run": "Run in kubectl terminal",
   "maint.lead.remove": (node: string) =>
     `${node} is deleted from the cluster. Replicas still on it start again on other nodes. A K3s or RKE2 server also leaves etcd.`,
   "maint.remove.after":

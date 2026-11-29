@@ -73,6 +73,18 @@ describe("the dock", () => {
     expect(state.active).toBe("kubectl@cluster")
   })
 
+  test("a command replaces the line being typed, and runs only when asked", () => {
+    openClusterKubectl({ command: "kubectl drain vps-3" })
+    expect(dock.get().tabs[0]).toMatchObject({ asked: 1, input: "\u0015kubectl drain vps-3" })
+    openClusterKubectl({ command: "kubectl drain vps-3 --force", run: true })
+    expect(dock.get().tabs[0]).toMatchObject({
+      asked: 2,
+      input: "\u0015kubectl drain vps-3 --force\r",
+    })
+    openClusterKubectl()
+    expect(dock.get().tabs[0]).toMatchObject({ asked: 3, input: undefined })
+  })
+
   test("closing shows the tab beside it and leaves the dock open after the last", () => {
     openShell("shop", { kind: "Deployment", name: "api" })
     openShell("shop", { kind: "Deployment", name: "worker" })

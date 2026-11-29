@@ -491,6 +491,7 @@ export const zhTW: Messages = {
   "maint.drain.force": "也刪除沒有控制器管理的 Pod，刪除後不會重建",
   "maint.drain.timeout": "最多等待（選填）",
   "maint.drain.open": "填入 kubectl 終端機",
+  "maint.drain.run": "在 kubectl 終端機執行",
   "maint.lead.remove": (node) =>
     `會從叢集刪除 ${node}，還在上面的副本會在其他節點重新啟動。K3s 或 RKE2 的伺服器節點也會一起離開 etcd。`,
   "maint.remove.after":
