@@ -186,7 +186,7 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
           onChange={(event) => set({ timeout: event.target.value.trim() })}
         />
       </div>
-      <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 type-mono" translate="no">
+      <pre className="rounded-md bg-muted px-3 py-2 break-all whitespace-pre-wrap type-mono" translate="no">
         {drainCommand(node, options)}
       </pre>
     </Frame>
