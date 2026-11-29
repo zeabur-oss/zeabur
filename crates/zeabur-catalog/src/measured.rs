@@ -107,9 +107,10 @@ pub fn component_memory(
     }
 }
 
-/// What a template's or a component's pods use when idle, from its `measurements`: the newest
-/// passed run on a single-node kind cluster on linux/amd64, else its newest passed run; `None`
-/// when no passed run reads.
+/// What a template's or a component's pods use when idle, from its `measurements`.
+///
+/// Reads the newest passed run on a single-node kind cluster on linux/amd64, else its newest
+/// passed run; `None` when no passed run reads.
 #[must_use]
 pub fn idle(measurements: &[Environment]) -> Option<IdleUse> {
     let passed = measurements

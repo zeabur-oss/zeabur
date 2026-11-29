@@ -124,8 +124,12 @@ mod tests {
         command: ComponentsCommand,
     }
 
+    fn fixture() -> Snapshot {
+        zeabur_catalog::api::fixture().unwrap()
+    }
+
     fn text_of(args: &ExportArgs) -> Result<String, InstallError> {
-        text(args, &zeabur_catalog::api::fixture().unwrap())
+        text(args, &fixture())
     }
 
     fn export(args: &[&str]) -> ExportArgs {

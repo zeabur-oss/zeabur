@@ -171,9 +171,12 @@ mod tests {
         command: TemplatesCommand,
     }
 
+    fn fixture() -> Catalog {
+        Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
+    }
+
     fn text_of(args: &ExportArgs) -> Result<String, RenderError> {
-        let snapshot = zeabur_catalog::api::fixture().unwrap();
-        text(args, &Catalog::new(&snapshot).0)
+        text(args, &fixture())
     }
 
     fn export(args: &[&str]) -> ExportArgs {

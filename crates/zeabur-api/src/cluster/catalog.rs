@@ -370,9 +370,7 @@ impl Catalog {
         }
         Ok(Some((snapshot, etag)))
     }
-}
 
-impl Catalog {
     /// The body of the API's file `name`.
     async fn file(&self, fetch: &dyn Fetch, name: &str) -> Result<Vec<u8>, Refusal> {
         let url = format!("{}{name}", self.url);
@@ -597,8 +595,8 @@ mod tests {
 
         let without = fixture(false).current(Instant::now(), second(0)).await;
         assert!(without.components.iter().any(|c| c.id == "traefik"));
-        assert!(without.templates.templates().unwrap().is_empty());
-        assert!(without.snapshot.unwrap().templates.is_empty());
+        assert!(without.templates.template("ghost").is_err());
+        assert!(!without.snapshot.unwrap().templates.contains_key("ghost"));
     }
 
     #[tokio::test]

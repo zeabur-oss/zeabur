@@ -182,6 +182,9 @@ fn stale<T: Listed>(listed: &[Entry], kept: &BTreeMap<String, T>) -> Vec<String>
         .collect()
 }
 
+/// Files by id, and why each one that does not decode does not, by id.
+type Assembled<T> = (BTreeMap<String, T>, BTreeMap<String, String>);
+
 /// The files of `listed`, each from `fetched`, or from `previous` when its digest is unchanged,
 /// and why each one that does not decode does not.
 fn assemble<T: Listed>(
@@ -189,7 +192,7 @@ fn assemble<T: Listed>(
     kind: &str,
     mut fetched: BTreeMap<String, Decoded<T>>,
     previous: Option<&BTreeMap<String, T>>,
-) -> Result<(BTreeMap<String, T>, BTreeMap<String, String>), ApiError> {
+) -> Result<Assembled<T>, ApiError> {
     let mut files = BTreeMap::new();
     let mut problems = BTreeMap::new();
     for entry in listed {
@@ -455,7 +458,7 @@ mod tests {
         let snapshot = fixture().unwrap();
         assert!(snapshot.problems.is_empty() && snapshot.template_problems.is_empty());
         let ghost = &snapshot.templates["ghost"];
-        assert!(!ghost.measurements.is_empty());
+        assert!(crate::measured::idle(&ghost.measurements).is_some());
         assert!(ghost.readmes.iter().any(|l| l == "en"));
         assert_eq!(snapshot.stale(&snapshot.index), (Vec::new(), Vec::new()));
         assert_eq!(

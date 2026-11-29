@@ -246,8 +246,7 @@ pub(crate) async fn capabilities(
     let catalogue_commit = current
         .snapshot
         .as_ref()
-        .map(|s| s.index.catalog.commit.clone())
-        .unwrap_or_default();
+        .map_or_else(String::new, |s| s.index.catalog.commit.clone());
     if let Some(snapshot) = current.snapshot {
         for component in capabilities.iter_mut().flat_map(|c| &mut c.components) {
             component.unsupported =
