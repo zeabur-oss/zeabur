@@ -110,7 +110,7 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 - 集群已安装 Zeabur Builder。未安装时，命令会在上传前停止，请改用镜像部署。
 - `kube-public` Namespace 中有 Zeabur 开源版 chart 创建的 `zeabur-info` 配置文件。命令从这里读取 registry 的地址，已登录集群的用户都能读取。没有这个配置文件时，命令无法创建新服务，也不会转发端口。
-- 能连接 registry。如果 registry 位于集群中（例如 `zot.zot.svc:5000`），命令会通过 Kubernetes API 转发端口，类似 `kubectl port-forward`。这需要 registry 所在 Namespace 的 `get services`、`list endpointslices` 和 `create pods/portforward` 权限，任何项目的开发者都有，见[构建用 registry 中的镜像](./permissions.mdx#构建用-registry-中的镜像)。命令使用 Zeabur Builder 向所有已登录用户公开的 CA 来验证 registry 的证书。
+- 能连接 registry。如果 registry 位于集群中（例如 `zot.zot.svc:5000`），命令会通过 Kubernetes API 转发端口，类似 `kubectl port-forward`。这需要 registry 所在 Namespace 的 `get services`、`list endpointslices` 和 `pods/portforward` 的 `get`、`create` 权限，任何项目的开发者都有，见[构建用 registry 中的镜像](./permissions.mdx#构建用-registry-中的镜像)。命令使用 Zeabur Builder 向所有已登录用户公开的 CA 来验证 registry 的证书。
 
 ### 选择项目与服务
 
@@ -161,7 +161,7 @@ zeaburctl connect [<project>/]<name>[:<port>] [--project <project>] [--port <por
 
 命令先在项目的数据库中查找 `<name>`。找到数据库时，打印连接字符串，所有引擎都能用。找不到时，就把 `<name>` 当作服务，打印本机地址，例如 `127.0.0.1:52341`。服务通过它的 Kubernetes Service 的端口连接；端口不止一个时，在名称后加上要连的端口，例如 `shop/api:8080`。不加的话，命令会列出所有端口后停止。
 
-你需要在项目中有 `create pods/portforward` 权限，连接数据库时还需要能 `list` 数据库的资源，开发者都有。读不到数据库的 Secret 时，连接字符串会用 `PASSWORD` 代替密码。MongoDB 的连接字符串会直接连接单个实例，因为其他实例的地址只在集群内有效。实例不止一个时，连到的不一定是主实例，这时数据库会拒绝写入；命令打印连接字符串前会先提醒。
+你需要在项目中有 `pods/portforward` 的 `get`、`create` 权限，连接数据库时还需要能 `list` 数据库的资源，开发者都有。读不到数据库的 Secret 时，连接字符串会用 `PASSWORD` 代替密码。MongoDB 的连接字符串会直接连接单个实例，因为其他实例的地址只在集群内有效。实例不止一个时，连到的不一定是主实例，这时数据库会拒绝写入；命令打印连接字符串前会先提醒。
 
 | 选项 | 默认值与用途 |
 |---|---|

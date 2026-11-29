@@ -788,6 +788,7 @@ pub(crate) mod tests {
         for (verb, resource) in [
             ("get", "services"),
             ("list", "endpointslices.discovery.k8s.io"),
+            ("get", "pods/portforward"),
             ("create", "pods/portforward"),
         ] {
             assert!(allows(role, verb, resource), "{verb} {resource}");
@@ -853,6 +854,7 @@ pub(crate) mod tests {
             ("create", "pods/exec"),
             ("get", "pods/exec"),
             ("create", "pods/attach"),
+            ("get", "pods/portforward"),
             ("create", "pods/portforward"),
             ("patch", "pods/ephemeralcontainers"),
         ];

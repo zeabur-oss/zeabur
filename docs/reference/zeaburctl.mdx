@@ -110,7 +110,7 @@ The command acts with your kubeconfig through the Kubernetes API, the same way `
 
 - Zeabur Builder installed in the cluster. If it's missing, the command stops before uploading. Deploy an image instead.
 - The `zeabur-info` config file in the `kube-public` namespace, which the Zeabur OSS chart creates. The command reads the registry's address from it. Anyone signed in to the cluster can read it. Without it, the command can't create new services and doesn't forward a port.
-- Access to the registry. If the registry is inside the cluster, such as `zot.zot.svc:5000`, the command forwards a port through the Kubernetes API, like `kubectl port-forward`. This needs `get services`, `list endpointslices`, and `create pods/portforward` in the registry's namespace. A Developer in any project has them; see [Images in the build registry](./permissions.mdx#images-in-the-build-registry). The command trusts the registry's certificate through the CA that Zeabur Builder publishes for everyone signed in.
+- Access to the registry. If the registry is inside the cluster, such as `zot.zot.svc:5000`, the command forwards a port through the Kubernetes API, like `kubectl port-forward`. This needs `get services`, `list endpointslices`, and `get` and `create` on `pods/portforward` in the registry's namespace. A Developer in any project has them; see [Images in the build registry](./permissions.mdx#images-in-the-build-registry). The command trusts the registry's certificate through the CA that Zeabur Builder publishes for everyone signed in.
 
 ### Choose a project and service
 
@@ -161,7 +161,7 @@ The project is the one before `/` in the target, else `--project`, else the name
 
 `<name>` is looked up among the project's databases first. For a database, the command prints a connection string; it works for every engine. Otherwise `<name>` is a service, and the command prints the local address, such as `127.0.0.1:52341`. A service is reached through the ports of its Kubernetes Services. If there is more than one, add the one you want, as in `shop/api:8080`; without it the command lists the ports and stops.
 
-You need `create pods/portforward` in the project, and for a database also `list` on its resources; Developers have both. If you can't read the database's secret, the connection string has `PASSWORD` in place of the password. For MongoDB the string connects to one instance directly, since the other instances' addresses only work inside the cluster. With more than one instance, that instance may not be the primary, and then the database refuses writes; the command says so before it prints the string.
+You need `get` and `create` on `pods/portforward` in the project, and for a database also `list` on its resources; Developers have both. If you can't read the database's secret, the connection string has `PASSWORD` in place of the password. For MongoDB the string connects to one instance directly, since the other instances' addresses only work inside the cluster. With more than one instance, that instance may not be the primary, and then the database refuses writes; the command says so before it prints the string.
 
 | Option | Default and purpose |
 |---|---|
