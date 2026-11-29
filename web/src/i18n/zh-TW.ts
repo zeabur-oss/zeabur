@@ -2236,7 +2236,7 @@ export const zhTW: Messages = {
   "clusterBackups.secretKey": "私密存取金鑰",
   "s3d.caCert": "CA 憑證",
   "s3d.caCertHint":
-    "只有憑證由你自己的 CA 簽發的儲存空間才需要，例如自架的 MinIO。貼上 PEM 格式的 CA。",
+    "儲存空間的憑證由你自己的 CA 簽發時才要填，例如自架的 MinIO。貼上 PEM 格式的 CA。",
   "s3d.ownCa": "自有 CA",
   "clusterBackups.keepCa": "留白就沿用存放位置目前信任的 CA。",
   "clusterBackups.keepKeys": "兩個都留白就沿用目前的金鑰。",
