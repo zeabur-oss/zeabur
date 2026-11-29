@@ -99,15 +99,15 @@ export type Note =
   | { kind: "no-sample" }
 
 /** Whether a container of the pod last stopped `OOMKilled`, over its memory limit, as the kubelet
- * reports it, with when the latest such stop was. */
+ * reports it, with when the latest such stop was. A container's last stop is its current run's
+ * when that has ended, else its previous run's. */
 export function outOfMemory(pod: Pod): { at?: string } | undefined {
   let found: { at?: string } | undefined
   for (const status of pod.containerStatuses ?? []) {
-    for (const stop of [status.terminated, status.lastTermination]) {
-      if (stop?.reason !== "OOMKilled") continue
-      const at = stop.finishedAt ?? undefined
-      if (!found || (at && (!found.at || at > found.at))) found = { at }
-    }
+    const stop = status.terminated ?? status.lastTermination
+    if (stop?.reason !== "OOMKilled") continue
+    const at = stop.finishedAt ?? undefined
+    if (!found || (at && (!found.at || at > found.at))) found = { at }
   }
   return found
 }

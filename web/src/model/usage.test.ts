@@ -118,6 +118,19 @@ describe("live usage", () => {
     expect(outOfMemory(pod("w"))).toBe(undefined)
   })
 
+  test("a current run that ended another way hides an older OOMKilled", () => {
+    const p = pod("w", {
+      containerStatuses: [
+        {
+          ...stopped("app", "2026-11-29T08:00:00Z"),
+          ready: false,
+          terminated: { exitCode: 1, reason: "Error", finishedAt: "2026-11-29T09:00:00Z" },
+        },
+      ],
+    } as Partial<Pod>)
+    expect(outOfMemory(p)).toBe(undefined)
+  })
+
   test("use close to the limit is no note: only the kubelet's OOMKilled is", () => {
     const limits = { cpu: 100, memory: 256 * MiB }
     expect(notesFor({ pod: pod("w"), cpu: 99, memory: 255 * MiB }, {}, limits)).toStrictEqual([])
