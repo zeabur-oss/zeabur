@@ -2,7 +2,7 @@ name: CI
 
 # Each job runs scripts/ci/<job>.sh in the Nix dev shell, the same as locally, except docs, which
 # runs the website's check of docs/ (locally: bun scripts/docs-check.ts <this checkout> in the
-# website). Pull requests and pushes run lint, test, ui, desktop and docs. The merge queue runs the jobs that gate a merge on the commit about
+# website). Pull requests and pushes run lint, test, ui, desktop and docs; pull requests also run wording. The merge queue runs the jobs that gate a merge on the commit about
 # to land. The nightly run runs everything, also fuzz and the canary, which are not in the merge
 # queue, and keeps main's caches for the merge queue's jobs. A failed nightly-only job (fuzz,
 # canary, e2e-full) opens or updates one issue (scripts/nightly-issues.sh), and closes it when the
@@ -127,7 +127,7 @@ jobs:
       - run: nix develop -c scripts/ci/no-ui.sh
 
   wording:
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'branch')
+    if: ${{ !(github.event_name == 'push' && github.ref_type == 'branch') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
