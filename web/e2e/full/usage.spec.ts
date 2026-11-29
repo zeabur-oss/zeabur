@@ -37,9 +37,9 @@ test("an admin sees what the test project uses; a Viewer is told it needs more r
     const namespace = (await (
       await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}/namespace`)
     ).json()) as { displayName?: string }
-    const row = usage
-      .getByRole("listitem")
-      .filter({ has: page.getByRole("link", { name: namespace.displayName ?? project }) })
+    const row = usage.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: namespace.displayName ?? project, exact: true }),
+    })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.getByRole("button", { name: "Services" }).click()
     await expect(
