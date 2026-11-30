@@ -4,9 +4,13 @@
 mod tests {
     use serde_json::{from_value, json};
     use zeabur_graph::{
-        Snapshot, attribution, env_from, project, relations, with_http_routes, workloads,
+        OtherObject, Snapshot, attribution, env_from, project, relations, with_http_routes,
+        workloads,
     };
-    use zeabur_model::{DataStore, Ownership, PageServer, ReadOnlyReason, RelationKind, Tool};
+    use zeabur_model::{
+        DataStore, LocalObjectRef, Ownership, PageServer, ReadOnlyReason, RelationKind, Tool,
+        WorkloadKind, WorkloadRef,
+    };
 
     fn deployment(managed_fields: &serde_json::Value) -> serde_json::Value {
         json!({
@@ -227,7 +231,11 @@ mod tests {
             .unwrap(),
         );
         let attribution = attribution(&snapshot);
-        assert_eq!(attribution.ingresses["public"].ownership, Ownership::Owned);
+        assert_eq!(
+            attribution.objects[&LocalObjectRef::new("networking.k8s.io", "Ingress", "public")]
+                .ownership,
+            Ownership::Owned
+        );
         let route = relations(&snapshot)
             .into_iter()
             .find(|relation| relation.kind == RelationKind::Route)
@@ -235,6 +243,80 @@ mod tests {
         assert_eq!(
             route.origin.field_path.as_deref(),
             Some("spec.rules[0].http.paths[0].backend.service")
+        );
+    }
+
+    #[test]
+    fn an_autoscaler_and_a_custom_resource_belong_to_the_deployment_they_name_or_it_owns() {
+        let mut snapshot = snapshot(deployment(&json!([])), &json!({}));
+        snapshot.deployments[0].metadata.uid = Some("web-uid".to_owned());
+        let owned_by = |api_version: &str, kind: &str, name: &str, uid: &str| {
+            json!([{
+                "apiVersion": api_version, "kind": kind, "name": name, "uid": uid, "controller": true
+            }])
+        };
+        snapshot.horizontal_pod_autoscalers.push(
+            from_value(json!({
+                "apiVersion": "autoscaling/v2",
+                "kind": "HorizontalPodAutoscaler",
+                "metadata": {"name": "web", "namespace": "demo"},
+                "spec": {
+                    "scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
+                    "maxReplicas": 3
+                }
+            }))
+            .unwrap(),
+        );
+        snapshot.others.push(OtherObject {
+            api_version: "monitoring.coreos.com/v1".to_owned(),
+            kind: "ServiceMonitor".to_owned(),
+            metadata: from_value(json!({
+                "name": "web",
+                "namespace": "demo",
+                "uid": "monitor-uid",
+                "ownerReferences": owned_by("apps/v1", "Deployment", "web", "web-uid")
+            }))
+            .unwrap(),
+        });
+        snapshot.secrets.push(
+            from_value(json!({
+                "apiVersion": "v1",
+                "kind": "Secret",
+                "metadata": {
+                    "name": "web-monitor-auth",
+                    "namespace": "demo",
+                    "ownerReferences": owned_by(
+                        "monitoring.coreos.com/v1", "ServiceMonitor", "web", "monitor-uid"
+                    )
+                }
+            }))
+            .unwrap(),
+        );
+
+        let attribution = attribution(&snapshot);
+        let web = vec![WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        }];
+        for object in [
+            LocalObjectRef::new("autoscaling", "HorizontalPodAutoscaler", "web"),
+            LocalObjectRef::new("monitoring.coreos.com", "ServiceMonitor", "web"),
+            LocalObjectRef::new("", "Secret", "web-monitor-auth"),
+        ] {
+            assert_eq!(attribution.objects[&object].owners, web, "{object:?}");
+        }
+        let kinds: Vec<RelationKind> = relations(&snapshot)
+            .into_iter()
+            .filter(|relation| relation.object.kind != "ConfigMap")
+            .map(|relation| relation.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                RelationKind::Owner,
+                RelationKind::ScaleTarget,
+                RelationKind::Owner
+            ]
         );
     }
 

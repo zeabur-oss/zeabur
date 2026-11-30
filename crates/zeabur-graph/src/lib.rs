@@ -27,7 +27,7 @@ pub use owners::owners;
 pub use ownership::{ObjectKey, OwnerGraph};
 pub use pods::{pods_of, summary as pod_summary};
 pub use project::{endpoint, project, project_with, provenance, with_http_routes};
-pub use snapshot::{OwnerObject, Snapshot};
+pub use snapshot::{OtherObject, OwnerObject, Snapshot};
 pub use workload::{
     Workload, classify, classify_with, deployment_phase, on_delete, phase, replicas, rolled_out,
     summarise, summarise_with, workloads,

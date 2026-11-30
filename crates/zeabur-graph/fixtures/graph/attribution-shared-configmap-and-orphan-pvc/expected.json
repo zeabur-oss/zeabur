@@ -1,6 +1,6 @@
 {
-  "configMaps": {
-    "app-config": {
+  "objects": {
+    "ConfigMap/app-config": {
       "ownership": "shared",
       "owners": [
         {
@@ -12,17 +12,12 @@
           "name": "worker"
         }
       ]
-    }
-  },
-  "secrets": {},
-  "persistentVolumeClaims": {
-    "leftover-data": {
+    },
+    "PersistentVolumeClaim/leftover-data": {
       "ownership": "orphan",
       "owners": []
-    }
-  },
-  "services": {
-    "n8n": {
+    },
+    "Service/n8n": {
       "ownership": "owned",
       "owners": [
         {

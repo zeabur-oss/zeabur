@@ -123,7 +123,20 @@ impl FixtureOp for Attribution {
     type Params = NamespaceParams;
 
     fn run(input: &[Value], params: Self::Params) -> Result<Value, String> {
-        wire(attribution(&snapshot(input, &params.namespace)?))
+        let attribution = attribution(&snapshot(input, &params.namespace)?);
+        let objects: BTreeMap<String, &zeabur_model::Attribution> = attribution
+            .objects
+            .iter()
+            .map(|(object, owners)| {
+                let kind = if object.group.is_empty() {
+                    object.kind.clone()
+                } else {
+                    format!("{}.{}", object.kind, object.group)
+                };
+                (format!("{kind}/{}", object.name), owners)
+            })
+            .collect();
+        Ok(json!({"objects": wire(objects)?, "workloads": wire(attribution.workloads)?}))
     }
 }
 

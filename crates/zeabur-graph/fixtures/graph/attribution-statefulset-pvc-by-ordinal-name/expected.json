@@ -1,8 +1,6 @@
 {
-  "configMaps": {},
-  "secrets": {},
-  "persistentVolumeClaims": {
-    "data-postgresql-0": {
+  "objects": {
+    "PersistentVolumeClaim/data-postgresql-0": {
       "ownership": "owned",
       "owners": [
         {
@@ -11,12 +9,11 @@
         }
       ]
     },
-    "data-postgresql-replica-0": {
+    "PersistentVolumeClaim/data-postgresql-replica-0": {
       "ownership": "orphan",
       "owners": []
     }
   },
-  "services": {},
   "workloads": [
     {
       "kind": "StatefulSet",

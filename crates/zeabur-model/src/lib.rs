@@ -26,7 +26,7 @@ mod trace;
 mod verdict;
 mod workload;
 
-pub use attribution::{Attribution, NamespaceAttribution, Ownership, WorkloadRef};
+pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownership, WorkloadRef};
 pub use build_limits::{ProjectBuildLimits, is_build_quantity};
 pub use container::{
     Container, ContainerPort, ContainerResources, EnvVar, ImportedEnv, Mount, MountCategory,

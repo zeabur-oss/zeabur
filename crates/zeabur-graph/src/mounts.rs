@@ -1,7 +1,7 @@
 //! A container's storage.
 
 use k8s_openapi::api::core::v1::{
-    PersistentVolumeClaim, PersistentVolumeClaimSpec, Volume, VolumeMount,
+    ConfigMap, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret, Volume, VolumeMount,
 };
 use zeabur_model::{Mount, MountCategory, NamespaceAttribution, ObjectRef, Origin};
 
@@ -104,12 +104,12 @@ fn describe_volume(
         ("PersistentVolumeClaim", MountCategory::Persistent)
     } else if let Some(source) = &volume.config_map {
         mount.object = Some(ObjectRef::new("ConfigMap", &source.name));
-        mount.attribution = attribution.config_maps.get(&source.name).cloned();
+        mount.attribution = attribution.of::<ConfigMap>(&source.name).cloned();
         ("ConfigMap", MountCategory::Config)
     } else if let Some(source) = &volume.secret {
         if let Some(name) = source.secret_name.as_deref() {
             mount.object = Some(ObjectRef::new("Secret", name));
-            mount.attribution = attribution.secrets.get(name).cloned();
+            mount.attribution = attribution.of::<Secret>(name).cloned();
         }
         ("Secret", MountCategory::Config)
     } else if volume.projected.is_some() {
@@ -165,7 +165,7 @@ fn describe_claim(
     attribution: &NamespaceAttribution,
 ) {
     mount.object = Some(ObjectRef::new("PersistentVolumeClaim", name));
-    mount.attribution = attribution.persistent_volume_claims.get(name).cloned();
+    mount.attribution = attribution.of::<PersistentVolumeClaim>(name).cloned();
     let Some(claim) = objects.persistent_volume_claim(name) else {
         return;
     };

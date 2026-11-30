@@ -288,6 +288,9 @@ pub(crate) fn snapshot(
         secret_key_counts,
         persistent_volume_claims: objects.persistent_volume_claims,
         ingresses: objects.ingresses,
+        horizontal_pod_autoscalers: Vec::new(),
+        pod_disruption_budgets: Vec::new(),
+        others: Vec::new(),
         owners: Vec::new(),
         now: Some(now),
     };

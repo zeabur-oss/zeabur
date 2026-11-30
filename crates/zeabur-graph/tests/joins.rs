@@ -9,7 +9,7 @@ mod tests {
     use proptest::prelude::*;
     use serde_json::{Value, json};
     use zeabur_graph::{Snapshot, Workload, ingress_backends, relations, workloads};
-    use zeabur_model::{ObjectRef, Origin, Relation, RelationKind};
+    use zeabur_model::{LocalObjectRef, Origin, Relation, RelationKind};
 
     const NAMES: [&str; 5] = ["db", "db-replica", "web", "api", "x"];
 
@@ -139,7 +139,7 @@ mod tests {
                     selected.push((name, workload.reference()));
                     out.insert(Relation {
                         workload: workload.reference(),
-                        object: ObjectRef::new("Service", name),
+                        object: LocalObjectRef::new("", "Service", name),
                         kind: RelationKind::Selector,
                         origin: Origin::field("Service", name, "spec.selector".to_owned()),
                     });
@@ -164,7 +164,7 @@ mod tests {
                     {
                         out.insert(Relation {
                             workload: workload.reference(),
-                            object: ObjectRef::new("PersistentVolumeClaim", claim),
+                            object: LocalObjectRef::new("", "PersistentVolumeClaim", claim),
                             kind: RelationKind::ClaimTemplate,
                             origin: Origin::field(
                                 "StatefulSet",
@@ -182,7 +182,7 @@ mod tests {
                 for (_, workload) in selected.iter().filter(|(s, _)| *s == service) {
                     out.insert(Relation {
                         workload: workload.clone(),
-                        object: ObjectRef::new("Ingress", name),
+                        object: LocalObjectRef::new("networking.k8s.io", "Ingress", name),
                         kind: RelationKind::Route,
                         origin: Origin::field("Ingress", name, path.clone()),
                     });

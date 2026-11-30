@@ -117,6 +117,14 @@ impl OwnerGraph {
         add(&mut objects, &snapshot.secrets);
         add(&mut objects, &snapshot.persistent_volume_claims);
         add(&mut objects, &snapshot.ingresses);
+        add(&mut objects, &snapshot.horizontal_pod_autoscalers);
+        add(&mut objects, &snapshot.pod_disruption_budgets);
+        objects.extend(snapshot.others.iter().map(|other| {
+            (
+                ObjectKey::of_meta(&other.api_version, &other.kind, &other.metadata),
+                &other.metadata,
+            )
+        }));
         let mut graph = Self::default();
         for (key, meta) in objects {
             let parent = match controller_of(meta) {
@@ -157,6 +165,16 @@ impl OwnerGraph {
             .filter_map(|(_, parent)| parent.as_ref())
             .filter(|parent| !GENERATED.iter().any(|kind| parent.is(*kind)))
             .collect()
+    }
+
+    /// The nodes with a parent, without the kinds controllers generate, in key order.
+    pub fn dependents(&self) -> impl Iterator<Item = &ObjectKey> {
+        self.parents
+            .iter()
+            .filter(|(child, parent)| {
+                parent.is_some() && !GENERATED.iter().any(|kind| child.is(*kind))
+            })
+            .map(|(child, _)| child)
     }
 
     /// The objects other than pods whose parent is `key`, in key order.
