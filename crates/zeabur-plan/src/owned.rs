@@ -18,13 +18,15 @@
 
 use std::collections::BTreeSet;
 
+use k8s_openapi::Resource as _;
+use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::Value;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{Snapshot, ingress_backends, is_machinery_secret, relations, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::adapters::{controller_of, label};
-use zeabur_model::{HttpRoute, RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{HttpRoute, Relation, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
@@ -59,6 +61,13 @@ fn resource(group: &str, version: &str, plural: &str) -> ResourceRef {
         version: version.to_owned(),
         resource: plural.to_owned(),
     }
+}
+
+/// Whether `relation` is a Kubernetes Service selecting the workload's pods.
+fn selects_pods(relation: &Relation) -> bool {
+    relation.kind == RelationKind::Selector
+        && relation.object.group == KubeService::GROUP
+        && relation.object.kind == KubeService::KIND
 }
 
 /// The workload `resource` `name` names, when `resource` is a workload kind.
@@ -145,7 +154,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
     // The Services that stay but select this workload's pods: a route to one keeps working.
     let selecting: BTreeSet<&str> = relations
         .iter()
-        .filter(|r| &r.workload == workload && r.kind == RelationKind::Selector)
+        .filter(|r| &r.workload == workload && selects_pods(r))
         .map(|r| r.object.name.as_str())
         .collect();
 
@@ -223,7 +232,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
         let others: BTreeSet<WorkloadRef> = relations
             .iter()
             .filter(|r| {
-                r.kind == RelationKind::Selector
+                selects_pods(r)
                     && backends.contains(r.object.name.as_str())
                     && &r.workload != workload
             })

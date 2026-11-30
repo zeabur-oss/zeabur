@@ -1,0 +1,9 @@
+description: "Deleting a service with `owned` deletes its HTTPRoute to its Kubernetes Service even when a PodDisruptionBudget of the same name selects another workload's pods: only a Service's selector makes a route shared."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true
