@@ -5,47 +5,36 @@ import {
   useState,
   type PointerEvent,
   type ReactNode,
-} from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import CornersOutIcon from "~icons/ph/corners-out";
-import DatabaseIcon from "~icons/ph/database";
-import GitBranchIcon from "~icons/ph/git-branch";
-import HardDriveIcon from "~icons/ph/hard-drive";
-import MinusIcon from "~icons/ph/minus";
-import PlusIcon from "~icons/ph/plus";
+} from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import CornersOutIcon from "~icons/ph/corners-out"
+import DatabaseIcon from "~icons/ph/database"
+import GitBranchIcon from "~icons/ph/git-branch"
+import HardDriveIcon from "~icons/ph/hard-drive"
+import MinusIcon from "~icons/ph/minus"
+import PlusIcon from "~icons/ph/plus"
 
-import { projectQuery } from "@/api/queries";
-import { Hint } from "@/components/bits";
-import { EngineVersion, useDatabases } from "@/components/databases";
-import { NodeWarnings } from "@/components/gaps";
-import { Badge } from "@zeabur-oss/design-system/components/badge";
-import { usePresence } from "@zeabur-oss/design-system/components/presence";
-import { Amount } from "@/components/amount-input";
-import { ServiceIcon } from "@/components/service-icon";
-import { StatusDot, useStatusWord } from "@/components/status";
-import { useT } from "@/i18n";
-import { canvasViewport, type Viewport } from "@/lib/stores";
-import { databaseLink } from "@/lib/place";
-import { cn } from "@/lib/utils";
-import { edgesOf } from "@/model/connections";
-import {
-  databaseEdges,
-  databaseNodes,
-  type DatabaseNode,
-} from "@/model/database-parts";
-import type { Database } from "@/model/databases";
-import { edgeText } from "@/model/evidence";
-import { originOf } from "@/model/origin";
-import { troubleTone } from "@/model/severity";
-import {
-  bounds,
-  fittedZoom,
-  layout,
-  type LaidEdge,
-  type LaidNode,
-  type Lane,
-} from "@/model/layout";
+import { projectQuery } from "@/api/queries"
+import { Hint } from "@/components/bits"
+import { EngineVersion, useDatabases } from "@/components/databases"
+import { NodeWarnings } from "@/components/gaps"
+import { Badge } from "@zeabur-oss/design-system/components/badge"
+import { usePresence } from "@zeabur-oss/design-system/components/presence"
+import { Amount } from "@/components/amount-input"
+import { ServiceIcon } from "@/components/service-icon"
+import { StatusDot, useStatusWord } from "@/components/status"
+import { useT } from "@/i18n"
+import { canvasViewport, type Viewport } from "@/lib/stores"
+import { databaseLink } from "@/lib/place"
+import { cn } from "@/lib/utils"
+import { edgesOf } from "@/model/connections"
+import { databaseEdges, databaseNodes, type DatabaseNode } from "@/model/database-parts"
+import type { Database } from "@/model/databases"
+import { edgeText } from "@/model/evidence"
+import { originOf } from "@/model/origin"
+import { troubleTone } from "@/model/severity"
+import { bounds, fittedZoom, layout, type LaidEdge, type LaidNode, type Lane } from "@/model/layout"
 import {
   claimOf,
   claimsOf,
@@ -57,21 +46,21 @@ import {
   volumesOf,
   type Project,
   type Service,
-} from "@/model/service";
-import { useProjectEvents } from "@/routes/project/data";
-import { QuickLook } from "@/routes/project/quick-look";
+} from "@/model/service"
+import { useProjectEvents } from "@/routes/project/data"
+import { QuickLook } from "@/routes/project/quick-look"
 
-const px = (n: number) => `${n}px`;
+const px = (n: number) => `${n}px`
 
 /** The quick look's width from `sm` (`sm:w-100`); below it, it covers the whole row. */
-const quickLookWidth = 400;
+const quickLookWidth = 400
 
 /** Where the quick look starts, in client pixels, from `sm`. */
 function quickLookLeft(canvas: HTMLElement) {
-  const row = canvas.closest("[data-map-row]");
+  const row = canvas.closest("[data-map-row]")
   return row && window.innerWidth >= 640
     ? row.getBoundingClientRect().right - quickLookWidth
-    : undefined;
+    : undefined
 }
 
 /**
@@ -85,33 +74,25 @@ export function ProjectMap({
   onSelect,
   children,
 }: {
-  project: string;
-  data: Project;
-  selected?: string;
-  onSelect: (id?: string) => void;
-  children?: ReactNode;
+  project: string
+  data: Project
+  selected?: string
+  onSelect: (id?: string) => void
+  children?: ReactNode
 }) {
-  const t = useT();
-  const events = useProjectEvents(project);
-  const edges = edgesOf(data);
+  const t = useT()
+  const events = useProjectEvents(project)
+  const edges = edgesOf(data)
   // The last service shown stays in the panel while it closes.
-  const [shown, setShown] = useState(selected);
-  if (selected && selected !== shown) setShown(selected);
-  const open = data.services.find((s) => serviceId(s) === shown);
-  const presence = usePresence(Boolean(selected && open));
+  const [shown, setShown] = useState(selected)
+  if (selected && selected !== shown) setShown(selected)
+  const open = data.services.find((s) => serviceId(s) === shown)
+  const presence = usePresence(Boolean(selected && open))
 
   return (
-    <div
-      data-map-row
-      className="relative flex min-h-140 flex-1 border-t border-main"
-    >
+    <div data-map-row className="relative flex min-h-140 flex-1 border-t border-main">
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-        <Graph
-          project={project}
-          data={data}
-          selected={selected}
-          onOpen={onSelect}
-        />
+        <Graph project={project} data={data} selected={selected} onOpen={onSelect} />
       </div>
       {children}
       {open && presence.mounted ? (
@@ -129,7 +110,7 @@ export function ProjectMap({
       ) : null}
       <span className="sr-only">{t("architecture.edges", edges.length)}</span>
     </div>
-  );
+  )
 }
 
 const laneTitle: Record<Lane, `lane.${Lane}`> = {
@@ -137,19 +118,15 @@ const laneTitle: Record<Lane, `lane.${Lane}`> = {
   internal: "lane.internal",
   workers: "lane.workers",
   data: "lane.data",
-};
+}
 
 /** The map: `data`'s services and the databases, with `whole` (before folding) for their edges. */
-export function mapLayout(
-  data: Project,
-  whole: Project,
-  databases: Database[],
-) {
+export function mapLayout(data: Project, whole: Project, databases: Database[]) {
   return layout(
     data.services,
     [...edgesOf(data), ...databaseEdges(whole, databases)],
     databaseNodes(databases, claimsOf(whole)),
-  );
+  )
 }
 
 function Graph({
@@ -158,175 +135,167 @@ function Graph({
   selected,
   onOpen,
 }: {
-  project: string;
-  data: Project;
-  selected?: string;
-  onOpen: (id: string) => void;
+  project: string
+  data: Project
+  selected?: string
+  onOpen: (id: string) => void
 }) {
-  const t = useT();
-  const word = useStatusWord();
-  const databaseList = useDatabases(project);
-  const databases = databaseList.data?.items ?? [];
-  const whole = useQuery(projectQuery(project)).data ?? data;
-  const graph = mapLayout(data, whole, databases);
-  const box = bounds(graph);
-  const viewport = useRef<HTMLDivElement>(null);
+  const t = useT()
+  const word = useStatusWord()
+  const databaseList = useDatabases(project)
+  const databases = databaseList.data?.items ?? []
+  const whole = useQuery(projectQuery(project)).data ?? data
+  const graph = mapLayout(data, whole, databases)
+  const box = bounds(graph)
+  const viewport = useRef<HTMLDivElement>(null)
   const [view, setViewState] = useState<Viewport>(
     () => canvasViewport.get(project) ?? { x: 0, y: 0, k: 1 },
-  );
-  const [hoverEdge, setHoverEdge] = useState<string>();
-  const [hoverNode, setHoverNode] = useState<string>();
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(
-    null,
-  );
-  const [dragging, setDragging] = useState(false);
+  )
+  const [hoverEdge, setHoverEdge] = useState<string>()
+  const [hoverNode, setHoverNode] = useState<string>()
+  const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
 
   const setView = (next: Viewport | ((v: Viewport) => Viewport)) =>
     setViewState((previous) => {
-      const value = typeof next === "function" ? next(previous) : next;
-      canvasViewport.set(project, value);
-      return value;
-    });
+      const value = typeof next === "function" ? next(previous) : next
+      canvasViewport.set(project, value)
+      return value
+    })
 
   /** How much of the canvas's right side the open quick look hides. */
   const covered = (el: HTMLElement) => {
-    const left = selected ? quickLookLeft(el) : undefined;
-    return left === undefined
-      ? 0
-      : Math.max(0, el.getBoundingClientRect().right - left);
-  };
+    const left = selected ? quickLookLeft(el) : undefined
+    return left === undefined ? 0 : Math.max(0, el.getBoundingClientRect().right - left)
+  }
 
   const fit = () => {
-    const el = viewport.current;
-    if (!el) return;
-    const w = el.clientWidth - covered(el);
-    const h = el.clientHeight;
-    const bw = box.maxX - box.minX;
-    const bh = box.maxY - box.minY;
-    const k = fittedZoom(graph, w, h);
-    const node = graph.nodes.find((n) => n.id === selected);
+    const el = viewport.current
+    if (!el) return
+    const w = el.clientWidth - covered(el)
+    const h = el.clientHeight
+    const bw = box.maxX - box.minX
+    const bh = box.maxY - box.minY
+    const k = fittedZoom(graph, w, h)
+    const node = graph.nodes.find((n) => n.id === selected)
     if (node && k < 0.75) {
-      const z = 0.75;
+      const z = 0.75
       setView({
         k: z,
         x: w / 2 - (node.x + node.w / 2) * z,
         y: h / 2 - (node.y + node.h / 2) * z,
-      });
-      return;
+      })
+      return
     }
     const next = {
       k,
       x: (w - bw * k) / 2 - box.minX * k,
       y: (h - bh * k) / 2 - box.minY * k + 8,
-    };
-    fitted.current = next;
-    setView(next);
-  };
-  const fitted = useRef<Viewport>(undefined);
+    }
+    fitted.current = next
+    setView(next)
+  }
+  const fitted = useRef<Viewport>(undefined)
 
   // The route remounts per project (`remountDeps`), so `fit` and the wheel listener's `setView`
   // never belong to another project.
   useLayoutEffect(() => {
-    if (!canvasViewport.get(project)) fit();
+    if (!canvasViewport.get(project)) fit()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per mount, which is per project
-  }, [project]);
+  }, [project])
 
   // The databases arrive after the services; fit again unless the map was moved since.
-  const databasesIn = !databaseList.isPending;
+  const databasesIn = !databaseList.isPending
   useLayoutEffect(() => {
-    if (databasesIn && canvasViewport.get(project) === fitted.current) fit();
+    if (databasesIn && canvasViewport.get(project) === fitted.current) fit()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, when the databases arrive
-  }, [databasesIn]);
+  }, [databasesIn])
 
   // The selected service stays in view beside the quick look.
   useLayoutEffect(() => {
-    const el = viewport.current;
-    const node = graph.nodes.find((n) => n.id === selected);
-    if (!el || !node || quickLookLeft(el) === undefined) return;
-    const margin = 24;
-    const right = el.clientWidth - covered(el) - margin;
-    const bottom = el.clientHeight - margin;
+    const el = viewport.current
+    const node = graph.nodes.find((n) => n.id === selected)
+    if (!el || !node || quickLookLeft(el) === undefined) return
+    const margin = 24
+    const right = el.clientWidth - covered(el) - margin
+    const bottom = el.clientHeight - margin
     setView((v) => {
-      const x = v.x + node.x * v.k;
-      const y = v.y + node.y * v.k;
-      const dx = Math.max(margin - x, Math.min(0, right - (x + node.w * v.k)));
-      const dy = Math.max(margin - y, Math.min(0, bottom - (y + node.h * v.k)));
-      return dx || dy ? { ...v, x: v.x + dx, y: v.y + dy } : v;
-    });
+      const x = v.x + node.x * v.k
+      const y = v.y + node.y * v.k
+      const dx = Math.max(margin - x, Math.min(0, right - (x + node.w * v.k)))
+      const dy = Math.max(margin - y, Math.min(0, bottom - (y + node.h * v.k)))
+      return dx || dy ? { ...v, x: v.x + dx, y: v.y + dy } : v
+    })
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- when another service is selected
-  }, [selected]);
+  }, [selected])
 
   useEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
+    const el = viewport.current
+    if (!el) return
     const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const px = event.clientX - rect.left;
-      const py = event.clientY - rect.top;
+      event.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const px = event.clientX - rect.left
+      const py = event.clientY - rect.top
       setView((v) => {
-        const k = Math.min(
-          2.5,
-          Math.max(0.25, v.k * Math.exp(-event.deltaY * 0.0015)),
-        );
+        const k = Math.min(2.5, Math.max(0.25, v.k * Math.exp(-event.deltaY * 0.0015)))
         return {
           k,
           x: px - ((px - v.x) * k) / v.k,
           y: py - ((py - v.y) * k) / v.k,
-        };
-      });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+        }
+      })
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- the listener reads state through setView
-  }, []);
+  }, [])
 
   const zoom = (factor: number) => {
-    const el = viewport.current;
-    if (!el) return;
-    const cx = el.clientWidth / 2;
-    const cy = el.clientHeight / 2;
+    const el = viewport.current
+    if (!el) return
+    const cx = el.clientWidth / 2
+    const cy = el.clientHeight / 2
     setView((v) => {
-      const k = Math.min(2.5, Math.max(0.25, v.k * factor));
+      const k = Math.min(2.5, Math.max(0.25, v.k * factor))
       return {
         k,
         x: cx - ((cx - v.x) * k) / v.k,
         y: cy - ((cy - v.y) * k) / v.k,
-      };
-    });
-  };
+      }
+    })
+  }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest("[data-node],button,a")) return;
+    if ((event.target as HTMLElement).closest("[data-node],button,a")) return
     drag.current = {
       x: event.clientX,
       y: event.clientY,
       vx: view.x,
       vy: view.y,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDragging(true);
-  };
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDragging(true)
+  }
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d) return;
+    const d = drag.current
+    if (!d) return
     setView((v) => ({
       ...v,
       x: d.vx + event.clientX - d.x,
       y: d.vy + event.clientY - d.y,
-    }));
-  };
+    }))
+  }
   const onPointerUp = () => {
-    drag.current = null;
-    setDragging(false);
-  };
+    drag.current = null
+    setDragging(false)
+  }
 
-  const active = hoverNode ?? selected;
-  const related = (edge: LaidEdge) =>
-    !active || edge.from === active || edge.to === active;
-  const hovered = graph.edges.find((e) => e.id === hoverEdge);
+  const active = hoverNode ?? selected
+  const related = (edge: LaidEdge) => !active || edge.from === active || edge.to === active
+  const hovered = graph.edges.find((e) => e.id === hoverEdge)
   const control =
-    "flex size-8 items-center justify-center text-muted-foreground focus-inset hover:bg-muted hover:text-foreground";
+    "flex size-8 items-center justify-center text-muted-foreground focus-inset hover:bg-muted hover:text-foreground"
 
   return (
     <div
@@ -391,10 +360,7 @@ function Graph({
           {graph.edges.map((edge) => (
             <g
               key={edge.id}
-              className={cn(
-                "transition-opacity",
-                related(edge) ? "opacity-100" : "opacity-20",
-              )}
+              className={cn("transition-opacity", related(edge) ? "opacity-100" : "opacity-20")}
             >
               <path
                 d={edge.path}
@@ -410,11 +376,7 @@ function Graph({
                 )}
                 strokeWidth={edge.id === hoverEdge ? 2.25 : 1.5}
                 strokeDasharray={
-                  edge.access === "blocked"
-                    ? "1 4"
-                    : edge.inferred
-                      ? "5 5"
-                      : undefined
+                  edge.access === "blocked" ? "1 4" : edge.inferred ? "5 5" : undefined
                 }
                 strokeLinecap={edge.access === "blocked" ? "round" : undefined}
                 markerEnd="url(#edge-end)"
@@ -438,10 +400,9 @@ function Graph({
             active !== node.id &&
             !graph.edges.some(
               (e) =>
-                (e.from === active && e.to === node.id) ||
-                (e.to === active && e.from === node.id),
-            );
-          const hover = (on: boolean) => setHoverNode(on ? node.id : undefined);
+                (e.from === active && e.to === node.id) || (e.to === active && e.from === node.id),
+            )
+          const hover = (on: boolean) => setHoverNode(on ? node.id : undefined)
           return node.service ? (
             <ServiceCard
               key={node.id}
@@ -464,7 +425,7 @@ function Graph({
               faded={faded}
               onHover={hover}
             />
-          );
+          )
         })}
 
         {hovered ? (
@@ -478,9 +439,7 @@ function Graph({
             {edgeText(hovered, t)}
             {hovered.access && hovered.access !== "allowed" ? (
               <span className="mt-0.5 block opacity-80">
-                {hovered.access === "blocked"
-                  ? t("reach.edgeBlocked")
-                  : t("reach.edgeLimited")}
+                {hovered.access === "blocked" ? t("reach.edgeBlocked") : t("reach.edgeLimited")}
               </span>
             ) : null}
           </div>
@@ -519,14 +478,7 @@ function Graph({
       <div className="absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-lg border bg-background px-3 py-1.5 type-micro text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <svg width="20" height="6" aria-hidden="true">
-            <line
-              x1="0"
-              x2="20"
-              y1="3"
-              y2="3"
-              className="stroke-foreground/60"
-              strokeWidth="1.5"
-            />
+            <line x1="0" x2="20" y1="3" y2="3" className="stroke-foreground/60" strokeWidth="1.5" />
           </svg>
           {t("edge.declared")}
         </span>
@@ -562,12 +514,10 @@ function Graph({
           </span>
         ) : null}
         <Hint label={t("canvas.legend")}>{t("canvas.legendHint")}</Hint>
-        <span className="hidden tabular-nums sm:inline">
-          {Math.round(view.k * 100)}%
-        </span>
+        <span className="hidden tabular-nums sm:inline">{Math.round(view.k * 100)}%</span>
       </div>
     </div>
-  );
+  )
 }
 
 function ServiceCard({
@@ -581,18 +531,18 @@ function ServiceCard({
   word,
   host,
 }: {
-  project: string;
-  node: LaidNode;
-  service: Service;
-  host?: string;
-  selected: boolean;
-  faded: boolean;
-  onOpen: () => void;
-  onHover: (on: boolean) => void;
-  word: ReturnType<typeof useStatusWord>;
+  project: string
+  node: LaidNode
+  service: Service
+  host?: string
+  selected: boolean
+  faded: boolean
+  onOpen: () => void
+  onHover: (on: boolean) => void
+  word: ReturnType<typeof useStatusWord>
 }) {
-  const status = statusOf(service);
-  const volumes = volumesOf(service);
+  const status = statusOf(service)
+  const volumes = volumesOf(service)
   return (
     <div
       data-node
@@ -617,10 +567,7 @@ function ServiceCard({
         <span className="flex items-center gap-2.5">
           <ServiceIcon service={service} />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span
-              className="truncate text-sm leading-tight font-semibold"
-              translate="no"
-            >
+            <span className="truncate text-sm leading-tight font-semibold" translate="no">
               {service.name}
             </span>
             {host || service.image ? (
@@ -642,12 +589,7 @@ function ServiceCard({
         <CardBadges service={service} health={status.health} />
         <span className="mt-auto flex items-center gap-2 text-xs">
           <StatusDot health={status.health} />
-          <span
-            className={cn(
-              "truncate font-medium",
-              status.health === "fail" && "text-fail",
-            )}
-          >
+          <span className={cn("truncate font-medium", status.health === "fail" && "text-fail")}>
             {word(status)}
           </span>
           {status.desired !== undefined ? (
@@ -662,27 +604,23 @@ function ServiceCard({
         <VolumeChip key={claimOf(m)} name={claimOf(m)} size={m.size} />
       ))}
     </div>
-  );
+  )
 }
 
 /** A CronJob's schedule and where its first diagnosis comes from. */
 function CardBadges({ service, health }: { service: Service; health: Health }) {
-  const t = useT();
-  const first = service.diagnoses?.[0];
-  const scheduled = service.kind === "CronJob";
-  if (!first && !scheduled) return null;
+  const t = useT()
+  const first = service.diagnoses?.[0]
+  const scheduled = service.kind === "CronJob"
+  if (!first && !scheduled) return null
   return (
     <span className="flex min-w-0 gap-1">
-      {scheduled ? (
-        <Badge variant="secondary">{t("lane.scheduled")}</Badge>
-      ) : null}
+      {scheduled ? <Badge variant="secondary">{t("lane.scheduled")}</Badge> : null}
       {first ? (
-        <Badge variant={troubleTone(health)}>
-          {t(`origin.${originOf(first).origin}`)}
-        </Badge>
+        <Badge variant={troubleTone(health)}>{t(`origin.${originOf(first).origin}`)}</Badge>
       ) : null}
     </span>
-  );
+  )
 }
 
 /** A volume under its card: its name and size. */
@@ -697,7 +635,7 @@ function VolumeChip({ name, size }: { name: string; size?: string | null }) {
         <Amount value={size} dimension="bytes" />
       </span>
     </div>
-  );
+  )
 }
 
 function DatabaseCard({
@@ -707,13 +645,13 @@ function DatabaseCard({
   faded,
   onHover,
 }: {
-  project: string;
-  node: LaidNode;
-  database: DatabaseNode;
-  faded: boolean;
-  onHover: (on: boolean) => void;
+  project: string
+  node: LaidNode
+  database: DatabaseNode
+  faded: boolean
+  onHover: (on: boolean) => void
 }) {
-  const t = useT();
+  const t = useT()
   return (
     <div
       data-node
@@ -733,15 +671,9 @@ function DatabaseCard({
         )}
       >
         <span className="flex items-center gap-2.5">
-          <DatabaseIcon
-            aria-hidden="true"
-            className="size-4 shrink-0 text-muted-foreground"
-          />
+          <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span
-              className="truncate text-sm leading-tight font-semibold"
-              translate="no"
-            >
+            <span className="truncate text-sm leading-tight font-semibold" translate="no">
               {database.name}
             </span>
             <span className="truncate type-micro leading-tight text-muted-foreground">
@@ -751,12 +683,7 @@ function DatabaseCard({
         </span>
         <span className="mt-auto flex items-center gap-2 text-xs">
           <StatusDot health={health} />
-          <span
-            className={cn(
-              "truncate font-medium",
-              health === "fail" && "text-fail",
-            )}
-          >
+          <span className={cn("truncate font-medium", health === "fail" && "text-fail")}>
             {t(`db.state.${database.state}`)}
           </span>
           <span className="ml-auto text-muted-foreground tabular-nums">
@@ -769,5 +696,5 @@ function DatabaseCard({
         <VolumeChip key={volume.name} name={volume.name} size={volume.size} />
       ))}
     </div>
-  );
+  )
 }

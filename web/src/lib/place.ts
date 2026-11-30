@@ -1,31 +1,27 @@
 // Where the person is (the open project, entry, service and section) for the shell, and the links
 // every page uses to reach a project entry or a place on a service.
-import {
-  useMatches,
-  type RegisteredRouter,
-  type RouteIds,
-} from "@tanstack/react-router";
+import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/react-router"
 
-import { objectKey } from "@/lib/objects";
-import { servicePlace, type ServicePlace } from "@/routes/search";
+import { objectKey } from "@/lib/objects"
+import { servicePlace, type ServicePlace } from "@/routes/search"
 
-export type ProjectEntry = "overview" | "objects" | "settings";
+export type ProjectEntry = "overview" | "objects" | "settings"
 
-type RouteId = RouteIds<RegisteredRouter["routeTree"]>;
+type RouteId = RouteIds<RegisteredRouter["routeTree"]>
 
 export interface Place {
   /** The route the page belongs to (`__root__` when no route matched). */
-  route: RouteId;
-  project?: string;
-  entry?: ProjectEntry;
+  route: RouteId
+  project?: string
+  entry?: ProjectEntry
   /** `Kind/name` of the service on the service page, or in the project's quick look. */
-  service?: string;
+  service?: string
   /** The tab, or the tab's view, that a link to another service keeps. */
-  tab?: ServicePlace;
+  tab?: ServicePlace
   /** `engine/name` of the database on its page. */
-  database?: string;
+  database?: string
   /** The object store on its page. */
-  objectStorage?: string;
+  objectStorage?: string
 }
 
 const entries: Partial<Record<RouteId, ProjectEntry>> = {
@@ -33,42 +29,39 @@ const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project/objects": "objects",
   "/projects/$project/create": "objects",
   "/projects/$project/settings": "settings",
-};
+}
 
 /** The place, from the route the router matched (the deepest match). */
 export function usePlace(): Place {
   return useMatches({
     select: (matches): Place => {
-      const match = matches.at(-1);
-      if (!match) return { route: "__root__" };
-      const route = match.routeId;
+      const match = matches.at(-1)
+      if (!match) return { route: "__root__" }
+      const route = match.routeId
       if (match.routeId === "/projects/$project/services/$kind/$name") {
-        const { project, kind, name } = match.params;
-        const { tab, mode } = match.search;
-        return { route, project, service: `${kind}/${name}`, tab: mode ?? tab };
+        const { project, kind, name } = match.params
+        const { tab, mode } = match.search
+        return { route, project, service: `${kind}/${name}`, tab: mode ?? tab }
       }
       if (match.routeId === "/projects/$project/databases/$engine/$name") {
-        const { project, engine, name } = match.params;
-        return { route, project, database: `${engine}/${name}` };
+        const { project, engine, name } = match.params
+        return { route, project, database: `${engine}/${name}` }
       }
       if (match.routeId === "/projects/$project/object-storage/$name") {
-        const { project, name } = match.params;
-        return { route, project, objectStorage: name };
+        const { project, name } = match.params
+        return { route, project, objectStorage: name }
       }
-      const entry = entries[route];
-      if (!entry || !("project" in match.params)) return { route };
+      const entry = entries[route]
+      if (!entry || !("project" in match.params)) return { route }
       return {
         route,
         project: match.params.project,
         entry,
-        service:
-          match.routeId === "/projects/$project"
-            ? match.search.service
-            : undefined,
-      };
+        service: match.routeId === "/projects/$project" ? match.search.service : undefined,
+      }
     },
     structuralSharing: true,
-  });
+  })
 }
 
 export function serviceLink(
@@ -76,31 +69,30 @@ export function serviceLink(
   service: { kind: string; name: string },
   { tab, pod }: { tab?: ServicePlace; pod?: string } = {},
 ) {
-  const place = servicePlace(tab);
+  const place = servicePlace(tab)
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
     search: { tab: place.tab, mode: place.mode, pod },
     hash: place.hash,
-  };
+  }
 }
 
 /** The kind part of a database's address in the interface: its engine, or the provider for a
  * database Zeabur did not create, so it stays apart from a database of the same engine and name. */
 export const databaseKind = (database: {
-  engine: string;
-  provider?: string;
-  unmanaged?: boolean;
-}) =>
-  database.unmanaged && database.provider ? database.provider : database.engine;
+  engine: string
+  provider?: string
+  unmanaged?: boolean
+}) => (database.unmanaged && database.provider ? database.provider : database.engine)
 
 export function databaseLink(
   project: string,
   database: {
-    engine: string;
-    name: string;
-    provider?: string;
-    unmanaged?: boolean;
+    engine: string
+    name: string
+    provider?: string
+    unmanaged?: boolean
   },
   tab?: "backups",
 ) {
@@ -112,24 +104,21 @@ export function databaseLink(
       name: database.name,
     },
     search: { tab },
-  };
+  }
 }
 
-export const objectStorageLink = (
-  project: string,
-  store: { name: string },
-) => ({
+export const objectStorageLink = (project: string, store: { name: string }) => ({
   to: "/projects/$project/object-storage/$name" as const,
   params: { project, name: store.name },
   search: {},
-});
+})
 
 /** The service's logs with one replica chosen. */
 export const podLogsLink = (
   project: string,
   service: { kind: string; name: string },
   pod: string,
-) => serviceLink(project, service, { tab: "logs", pod });
+) => serviceLink(project, service, { tab: "logs", pod })
 
 /** The pod's YAML on the Objects page. */
 export const podObjectLink = (project: string, pod: string) => ({
@@ -143,7 +132,7 @@ export const podObjectLink = (project: string, pod: string) => ({
       name: pod,
     }),
   },
-});
+})
 
 export const claimObjectLink = (project: string, claim: string) => ({
   to: "/projects/$project/objects" as const,
@@ -156,10 +145,10 @@ export const claimObjectLink = (project: string, claim: string) => ({
       name: claim,
     }),
   },
-});
+})
 
 export const podEventsLink = (
   project: string,
   service: { kind: string; name: string },
   pod: string,
-) => serviceLink(project, service, { tab: "events", pod });
+) => serviceLink(project, service, { tab: "events", pod })

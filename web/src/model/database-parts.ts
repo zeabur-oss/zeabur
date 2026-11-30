@@ -2,45 +2,34 @@
 // their claims, Percona's `<name>-rs0` StatefulSet and `mongod-data-…` claims. A workload whose
 // controller chain ends at an owner the server names a database (its `engine`) belongs to that
 // database; the project's pages show those as the database, not as services.
-import type { Edge } from "@/model/connections";
-import { connected } from "@/model/connect";
-import { engineName, stateHealth, type Database } from "@/model/databases";
-import { ownerChain, ownerName, type Owner } from "@/model/owners";
-import {
-  serviceId,
-  type Claim,
-  type Health,
-  type Project,
-  type Service,
-} from "@/model/service";
-import { bytesOf } from "@/model/volume-edit";
-import { databaseKind } from "@/lib/place";
+import type { Edge } from "@/model/connections"
+import { connected } from "@/model/connect"
+import { engineName, stateHealth, type Database } from "@/model/databases"
+import { ownerChain, ownerName, type Owner } from "@/model/owners"
+import { serviceId, type Claim, type Health, type Project, type Service } from "@/model/service"
+import { bytesOf } from "@/model/volume-edit"
+import { databaseKind } from "@/lib/place"
 
 /** The database owner at the top of the service's controller chain. */
-function databaseOwner(
-  service: Service,
-  owners: readonly Owner[],
-): Owner | undefined {
-  const root = ownerChain(service, owners).at(-1);
-  return root?.engine ? root : undefined;
+function databaseOwner(service: Service, owners: readonly Owner[]): Owner | undefined {
+  const root = ownerChain(service, owners).at(-1)
+  return root?.engine ? root : undefined
 }
 
-const key = (ref: { kind: string; name: string }) => `${ref.kind}/${ref.name}`;
+const key = (ref: { kind: string; name: string }) => `${ref.kind}/${ref.name}`
 
 /** The project without its databases' own workloads, nor the connections to them. */
 export function withoutDatabases(project: Project): Project {
-  const owners = project.owners ?? [];
-  const parts = new Set(
-    project.services.filter((s) => databaseOwner(s, owners)).map((s) => key(s)),
-  );
-  if (parts.size === 0) return project;
+  const owners = project.owners ?? []
+  const parts = new Set(project.services.filter((s) => databaseOwner(s, owners)).map((s) => key(s)))
+  if (parts.size === 0) return project
   return {
     ...project,
     services: project.services.filter((s) => !parts.has(key(s))),
     connections: project.connections.filter(
       (c) => !parts.has(key(c.from)) && !parts.has(key(c.to)),
     ),
-  };
+  }
 }
 
 /** The database, among `databases`, whose workload this is. */
@@ -49,38 +38,29 @@ function databaseOf(
   owners: readonly Owner[],
   databases: Database[],
 ): Database | undefined {
-  const owner = databaseOwner(service, owners);
-  return (
-    owner &&
-    databases.find((d) => d.kind === owner.kind && d.name === ownerName(owner))
-  );
+  const owner = databaseOwner(service, owners)
+  return owner && databases.find((d) => d.kind === owner.kind && d.name === ownerName(owner))
 }
 
 /** The workloads the database's operator runs for it. */
 export const workloadsOf = (database: Database, project: Project) =>
-  project.services.filter((s) =>
-    databaseOf(s, project.owners ?? [], [database]),
-  );
+  project.services.filter((s) => databaseOf(s, project.owners ?? [], [database]))
 
 /** A database on the project map. */
 export interface DatabaseNode {
   /** `database:<kind>/<name>`, `databaseKind`. */
-  id: string;
-  database: Database;
-  health: Health;
+  id: string
+  database: Database
+  health: Health
   /** Its members' volumes. */
-  volumes: { name: string; size?: string | null }[];
+  volumes: { name: string; size?: string | null }[]
 }
 
-const databaseNodeId = (
-  database: Pick<Database, "engine" | "name" | "provider" | "unmanaged">,
-) => `database:${databaseKind(database)}/${database.name}`;
+const databaseNodeId = (database: Pick<Database, "engine" | "name" | "provider" | "unmanaged">) =>
+  `database:${databaseKind(database)}/${database.name}`
 
 /** `claims` from the whole project give a volume its size when the database has none. */
-export function databaseNodes(
-  databases: Database[],
-  claims: Claim[] = [],
-): DatabaseNode[] {
+export function databaseNodes(databases: Database[], claims: Claim[] = []): DatabaseNode[] {
   return databases.map((database) => ({
     id: databaseNodeId(database),
     database,
@@ -89,7 +69,7 @@ export function databaseNodes(
       name,
       size: database.storage ?? claims.find((c) => c.name === name)?.size,
     })),
-  }));
+  }))
 }
 
 /**
@@ -98,70 +78,61 @@ export function databaseNodes(
  * its databases' workloads are taken out.
  */
 export function databaseEdges(project: Project, databases: Database[]): Edge[] {
-  const owners = project.owners ?? [];
-  const edges = new Map<string, Edge>();
+  const owners = project.owners ?? []
+  const edges = new Map<string, Edge>()
   for (const connection of project.connections) {
-    const part = project.services.find((s) => key(s) === key(connection.to));
-    const database = part && databaseOf(part, owners, databases);
-    const from = project.services.find((s) => key(s) === key(connection.from));
-    if (!database || !from || databaseOwner(from, owners)) continue;
-    const id = `${serviceId(from)}->${databaseNodeId(database)}`;
+    const part = project.services.find((s) => key(s) === key(connection.to))
+    const database = part && databaseOf(part, owners, databases)
+    const from = project.services.find((s) => key(s) === key(connection.from))
+    if (!database || !from || databaseOwner(from, owners)) continue
+    const id = `${serviceId(from)}->${databaseNodeId(database)}`
     edges.set(id, {
       id,
       from: serviceId(from),
       to: databaseNodeId(database),
       inferred: connection.inferred,
       evidence: connection.evidence,
-    });
+    })
   }
   for (const database of databases) {
-    const secret = database.app?.secret;
-    if (!secret) continue;
+    const secret = database.app?.secret
+    if (!secret) continue
     for (const service of project.services) {
-      if (databaseOwner(service, owners) || !connected(service, database))
-        continue;
-      const id = `${serviceId(service)}->${databaseNodeId(database)}`;
-      if (edges.has(id)) continue;
+      if (databaseOwner(service, owners) || !connected(service, database)) continue
+      const id = `${serviceId(service)}->${databaseNodeId(database)}`
+      if (edges.has(id)) continue
       edges.set(id, {
         id,
         from: serviceId(service),
         to: databaseNodeId(database),
         inferred: false,
-        evidence: [
-          { basis: "sharedObject", object: { kind: "Secret", name: secret } },
-        ],
-      });
+        evidence: [{ basis: "sharedObject", object: { kind: "Secret", name: secret } }],
+      })
     }
   }
-  return [...edges.values()];
+  return [...edges.values()]
 }
 
 /** The version as the create form offers it: PostgreSQL's major, the others' major.minor. */
-export function versionLabel(
-  engine: Database["engine"],
-  version?: string | null,
-): string {
-  if (!version) return "";
-  const match =
-    engine === "postgresql"
-      ? /^(\d+)/.exec(version)
-      : /^(\d+\.\d+)/.exec(version);
-  return match?.[1] ?? version;
+export function versionLabel(engine: Database["engine"], version?: string | null): string {
+  if (!version) return ""
+  const match = engine === "postgresql" ? /^(\d+)/.exec(version) : /^(\d+\.\d+)/.exec(version)
+  return match?.[1] ?? version
 }
 
 /** `MongoDB 7.0`. */
 export const engineVersion = (database: Pick<Database, "engine" | "version">) =>
   [engineName(database.engine), versionLabel(database.engine, database.version)]
     .filter(Boolean)
-    .join(" ");
+    .join(" ")
 
 /** One row of the Storage card: a volume, or a database's volumes together. */
 export interface StorageRow {
-  key: string;
-  claims: Claim[];
-  database?: Database;
+  key: string
+  claims: Claim[]
+  database?: Database
   /** Bytes asked for in all, when known. */
-  bytes?: number;
+  bytes?: number
 }
 
 /**
@@ -174,36 +145,31 @@ export function storageRows(
   databases: Database[],
   owners: readonly Owner[] = [],
 ): StorageRow[] {
-  const rows: StorageRow[] = [];
-  const byDatabase = new Map<string, StorageRow>();
+  const rows: StorageRow[] = []
+  const byDatabase = new Map<string, StorageRow>()
   for (const claim of claims) {
-    const database = databases.find((d) => d.claims.includes(claim.name));
-    const services = claim.services.filter((s) => !databaseOwner(s, owners));
-    const own = { ...claim, services, orphan: claim.orphan && !database };
-    const bytes =
-      claim.sizeBytes ??
-      (database?.storage ? bytesOf(database.storage) : undefined);
+    const database = databases.find((d) => d.claims.includes(claim.name))
+    const services = claim.services.filter((s) => !databaseOwner(s, owners))
+    const own = { ...claim, services, orphan: claim.orphan && !database }
+    const bytes = claim.sizeBytes ?? (database?.storage ? bytesOf(database.storage) : undefined)
     if (!database || services.length > 0) {
       rows.push({
         key: claim.name,
         claims: [own],
         bytes: claim.sizeBytes ?? undefined,
-      });
-      continue;
+      })
+      continue
     }
-    const id = databaseNodeId(database);
-    const row = byDatabase.get(id);
+    const id = databaseNodeId(database)
+    const row = byDatabase.get(id)
     if (row) {
-      row.claims.push(own);
-      row.bytes =
-        row.bytes === undefined || bytes === undefined
-          ? undefined
-          : row.bytes + bytes;
+      row.claims.push(own)
+      row.bytes = row.bytes === undefined || bytes === undefined ? undefined : row.bytes + bytes
     } else {
-      const created: StorageRow = { key: id, claims: [own], database, bytes };
-      byDatabase.set(id, created);
-      rows.push(created);
+      const created: StorageRow = { key: id, claims: [own], database, bytes }
+      byDatabase.set(id, created)
+      rows.push(created)
     }
   }
-  return rows;
+  return rows
 }

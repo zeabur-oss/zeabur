@@ -14,8 +14,8 @@ use zeabur_model::adapters::operators::{database_engine, is_operator};
 use zeabur_model::adapters::{Conventions, api_group, controller_of, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
-    Classification, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule,
-    WorkloadKind, WorkloadRef, WorkloadSummary,
+    Classification, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
+    WorkloadRef, WorkloadSummary,
 };
 
 use crate::ownership::ObjectKey;
