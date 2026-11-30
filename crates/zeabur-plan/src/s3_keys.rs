@@ -111,6 +111,19 @@ impl Planner<'_> {
                 &format!("data.{key}"),
             )?;
         }
+        for (field, map) in [("labels", &labels), ("annotations", &annotations)] {
+            for key in map.keys() {
+                self.claim(
+                    at,
+                    &[
+                        Step::field("metadata"),
+                        Step::field(field),
+                        Step::field(key),
+                    ],
+                    &format!("metadata.{field}.{key}"),
+                )?;
+            }
+        }
         if let Some(working) = self.objects.get_mut(at) {
             for (field, map) in [("labels", &labels), ("annotations", &annotations)] {
                 for (key, value) in map {
@@ -196,5 +209,65 @@ fn set(object: &mut Value, path: &[&str], value: Value) {
     }
     if let Some(map) = at.as_object_mut() {
         map.insert((*last).to_owned(), value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use zeabur_graph::Snapshot;
+
+    use crate::{Change, CopyS3KeysChange, Input, PlanRequest, plan};
+
+    fn copy_into(secret: &serde_json::Value) -> Result<crate::Plan, crate::PlanError> {
+        let secret = serde_json::from_value(secret.clone()).unwrap_or_default();
+        let snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            secrets: vec![secret],
+            ..Snapshot::default()
+        };
+        plan(
+            Input::new(&snapshot, "2026-12-01T00:00:00Z"),
+            &PlanRequest {
+                changes: vec![Change::CopyS3Keys(CopyS3KeysChange {
+                    destination: "r2".to_owned(),
+                    object: json!({"apiVersion": "v1", "kind": "Secret",
+                        "metadata": {"name": "backups", "labels": {"app": "db"}},
+                        "stringData": {"RESTIC_PASSWORD": "pw"}}),
+                    access_key_id: "ACCESS_KEY_ID".to_owned(),
+                    secret_access_key: "ACCESS_SECRET_KEY".to_owned(),
+                })],
+            },
+        )
+    }
+
+    /// A label of the copy that Helm owns on the Secret is refused: Helm would put it back.
+    #[test]
+    fn a_label_a_tool_owns_is_refused() {
+        let secret = |manager: &str| {
+            json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "backups",
+                "namespace": "shop", "labels": {"app": "web"},
+                "managedFields": [{"manager": manager, "operation": "Update",
+                    "apiVersion": "v1", "fieldsType": "FieldsV1",
+                    "fieldsV1": {"f:metadata": {"f:labels": {"f:app": {}}}}}]}})
+        };
+        let refused = copy_into(&secret("helm")).unwrap_err();
+        assert_eq!(refused.code, "field_managed_by_tool");
+        assert!(
+            refused.detail.contains("metadata.labels.app"),
+            "{refused:?}"
+        );
+        copy_into(&secret("kubectl-edit")).unwrap();
+    }
+
+    /// The plan answer hides the values of the merge patch, `stringData` included.
+    #[test]
+    fn the_plan_answer_hides_the_values_of_a_copy() {
+        let planned = copy_into(&json!({"apiVersion": "v1", "kind": "Secret",
+            "metadata": {"name": "backups", "namespace": "shop"}}))
+        .unwrap()
+        .without_secret_values();
+        let text = serde_json::to_string(&planned.objects[0].write).unwrap();
+        assert!(!text.contains("\"pw\""), "{text}");
     }
 }
