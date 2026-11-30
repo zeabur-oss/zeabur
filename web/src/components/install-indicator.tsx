@@ -118,6 +118,12 @@ function One({ install, onOpen }: { install: Install; onOpen: () => void }) {
 function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  // Wide while the list shows: it narrows once the list has closed, so their edges stay lined up.
+  const [wide, setWide] = useState(false)
+  const toggle = (next: boolean) => {
+    setOpen(next)
+    if (next || matchMedia("(prefers-reduced-motion: reduce)").matches) setWide(next)
+  }
   const running = shown.filter((i) => i.running)
   const stopped = shown.some((i) => healthOf(i) === "fail")
   const health: Health = stopped ? "fail" : running.length ? "progress" : "ok"
@@ -127,10 +133,15 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
       : running.every((i) => i.action === "install")
         ? t("components.installingCount", running.length)
         : t("components.workingCount", running.length)
-  // The list grows above the capsule, which widens to the list's width with it.
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex w-80 flex-col items-center">
-      <CollapsibleContent className="w-full">
+    <Collapsible open={open} onOpenChange={toggle} className="flex w-80 flex-col items-center">
+      <CollapsibleContent
+        keepMounted
+        className="w-full"
+        onTransitionEnd={(e) => {
+          if (!open && e.propertyName === "height") setWide(false)
+        }}
+      >
         <ul className="pointer-events-auto mb-2 flex flex-col gap-1 rounded-2xl border border-main bg-card p-2 shadow-lg">
           {shown.map((install) => (
             <li key={install.id}>
@@ -167,7 +178,7 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
           <Capsule
             health={health}
             share={shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length}
-            className="group min-w-0 data-panel-open:min-w-full"
+            className={cn("group", wide ? "min-w-full" : "min-w-0")}
           />
         }
       >
