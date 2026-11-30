@@ -1,9 +1,13 @@
 // The installs this tab runs while their dialog is closed. One install is one capsule; several are
 // one summary capsule that opens a list. A capsule fills as the install goes.
 import { useState } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpIcon from "~icons/ph/caret-up"
 
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { type Install, installs, progressOf } from "@/lib/installs"
@@ -57,7 +61,7 @@ export function InstallIndicator({
   const shown = installs.useValue().filter((i) => i.id !== opened)
   if (shown.length === 0) return null
   return (
-    <div className="fixed bottom-4 left-1/2 z-40 flex w-max -translate-x-1/2 flex-col items-center gap-2">
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-max -translate-x-1/2 flex-col items-center">
       {shown.length === 1 ? (
         <One install={shown[0]} onOpen={() => onOpen(shown[0].id)} />
       ) : (
@@ -78,7 +82,7 @@ function Capsule({
     <button
       type="button"
       className={cn(
-        "relative flex h-9 items-center gap-2 overflow-hidden rounded-full border border-main bg-card px-3.5 text-sm whitespace-nowrap shadow-md hover:border-foreground/20",
+        "pointer-events-auto relative flex h-9 items-center gap-2 overflow-hidden rounded-full border border-main bg-card px-3.5 text-sm whitespace-nowrap shadow-md hover:border-foreground/20 motion-safe:transition-all motion-safe:duration-fast motion-safe:ease-emphasized",
         className,
       )}
       {...props}
@@ -123,14 +127,11 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
       : running.every((i) => i.action === "install")
         ? t("components.installingCount", running.length)
         : t("components.workingCount", running.length)
-  const Caret = open ? CaretDownIcon : CaretUpIcon
+  // The list grows above the capsule, which widens to the list's width with it.
   return (
-    <div className={cn("flex flex-col gap-2", open ? "w-80" : "items-center")}>
-      {open ? (
-        <ul
-          id="install-list"
-          className="flex flex-col gap-1 rounded-2xl border border-main bg-card p-2 shadow-lg"
-        >
+    <Collapsible open={open} onOpenChange={setOpen} className="flex w-80 flex-col items-center">
+      <CollapsibleContent className="w-full">
+        <ul className="pointer-events-auto mb-2 flex flex-col gap-1 rounded-2xl border border-main bg-card p-2 shadow-lg">
           {shown.map((install) => (
             <li key={install.id}>
               <button
@@ -160,19 +161,24 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
             </li>
           ))}
         </ul>
-      ) : null}
-      <Capsule
-        health={health}
-        share={shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length}
-        aria-expanded={open}
-        aria-controls="install-list"
-        onClick={() => setOpen(!open)}
+      </CollapsibleContent>
+      <CollapsibleTrigger
+        render={
+          <Capsule
+            health={health}
+            share={shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length}
+            className="group min-w-0 data-panel-open:min-w-full"
+          />
+        }
       >
         <span className="relative font-medium" role="status">
           {summary}
         </span>
-        <Caret aria-hidden="true" className="relative ml-auto size-3.5 text-muted-foreground" />
-      </Capsule>
-    </div>
+        <CaretUpIcon
+          aria-hidden="true"
+          className="relative ml-auto size-3.5 text-muted-foreground group-data-panel-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
+        />
+      </CollapsibleTrigger>
+    </Collapsible>
   )
 }
