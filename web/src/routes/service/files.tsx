@@ -28,14 +28,7 @@ import {
   type Schemas,
 } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import {
-  filesQuery,
-  listQuery,
-  previewQuery,
-  refreshEvery,
-  refreshFiles,
-  type Place,
-} from "@/api/files"
+import { filesQuery, listQuery, previewQuery, refreshFiles, type Place } from "@/api/files"
 import { debugQuery, whoamiQuery } from "@/api/queries"
 import { REQUEST_HEADERS } from "@/auth/session"
 import { Ago, Hint } from "@/components/bits"
@@ -184,7 +177,12 @@ function Browser({ project, pod, container }: { project: string; pod: string; co
   const [editor, setEditor] = useState<Source>()
   const files = useQuery({
     ...filesQuery(project, pod, container),
-    refetchInterval: (q) => refreshEvery(q.state.data?.reader.kind, waiting),
+    // A stopped container is read again until it runs; a starting debug container until it reads.
+    refetchInterval: (q) => {
+      const kind = q.state.data?.reader.kind
+      if (kind === "notRunning") return 3000
+      return waiting && kind === "none" ? 1500 : false
+    },
   })
   if (files.isPending) return <LoadingRows label={t("files.loading")} />
   if (files.isError) {
