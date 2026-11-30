@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 
-use crate::{Module, Read, text};
+use crate::{Module, Read, filled, read_as};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -62,28 +62,44 @@ pub struct Upgrades {
     pub plans: Vec<Plan>,
 }
 
+/// What Zeabur reads of a `Plan`.
+#[derive(Default, Deserialize)]
+struct PlanView {
+    #[serde(default)]
+    spec: Spec,
+    #[serde(default)]
+    status: Status,
+}
+
+#[derive(Default, Deserialize)]
+struct Spec {
+    channel: Option<String>,
+    version: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Status {
+    latest_version: Option<String>,
+    #[serde(default)]
+    applying: Vec<String>,
+}
+
 /// Each Plan's fields from its object, sorted by namespace and name.
 #[must_use]
 pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
     let mut plans: Vec<Plan> = objects
         .iter()
-        .map(|object| Plan {
-            namespace: object.metadata.namespace.clone().unwrap_or_default(),
-            name: object.metadata.name.clone().unwrap_or_default(),
-            channel: text(object, "/spec/channel"),
-            version: text(object, "/spec/version"),
-            latest_version: text(object, "/status/latestVersion"),
-            applying: object
-                .data
-                .pointer("/status/applying")
-                .and_then(serde_json::Value::as_array)
-                .map_or_else(Vec::new, |nodes| {
-                    nodes
-                        .iter()
-                        .filter_map(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                }),
+        .map(|object| {
+            let read: PlanView = read_as(object);
+            Plan {
+                namespace: object.metadata.namespace.clone().unwrap_or_default(),
+                name: object.metadata.name.clone().unwrap_or_default(),
+                channel: filled(read.spec.channel.as_ref()),
+                version: filled(read.spec.version.as_ref()),
+                latest_version: filled(read.status.latest_version.as_ref()),
+                applying: read.status.applying,
+            }
         })
         .collect();
     plans.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));

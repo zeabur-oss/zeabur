@@ -1,12 +1,14 @@
 //! cert-manager's `ClusterIssuers` as Zeabur lists them. Zeabur reads issuers and does not write
 //! them: a DNS-01 issuer is made with `kubectl` (`docs/zh-TW/configure/domains.mdx`).
 
-use serde::Serialize;
-use serde_json::Value;
+use std::collections::BTreeMap;
+
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 
-use crate::Read;
+use crate::{Read, read_as};
 
 /// `cert-manager.io/v1` `ClusterIssuer`.
 pub const CLUSTER_ISSUERS: Read = Read {
@@ -16,16 +18,61 @@ pub const CLUSTER_ISSUERS: Read = Read {
     kind: "ClusterIssuer",
 };
 
-/// Whether an issuer can issue a wildcard certificate: an ACME one needs a DNS-01 solver; a CA,
-/// Vault or self-signed one can.
-#[must_use]
-pub fn issues_wildcards(issuer: &Value) -> bool {
-    let Some(acme) = issuer.pointer("/spec/acme") else {
-        return true;
-    };
-    acme.get("solvers")
-        .and_then(Value::as_array)
-        .is_some_and(|s| s.iter().any(|s| s.get("dns01").is_some()))
+/// What Zeabur reads of a `ClusterIssuer`.
+#[derive(Default, Deserialize)]
+struct ClusterIssuer {
+    #[serde(default)]
+    spec: Spec,
+    #[serde(default)]
+    status: Status,
+}
+
+#[derive(Default, Deserialize)]
+struct Spec {
+    acme: Option<Acme>,
+}
+
+#[derive(Default, Deserialize)]
+struct Acme {
+    server: Option<String>,
+    #[serde(default)]
+    solvers: Vec<Solver>,
+}
+
+/// One challenge solver: `http01`, or `dns01` with one key per provider.
+#[derive(Deserialize)]
+struct Solver {
+    http01: Option<IgnoredAny>,
+    #[expect(
+        clippy::zero_sized_map_values,
+        reason = "only the keys are read, one per DNS provider"
+    )]
+    dns01: Option<BTreeMap<String, IgnoredAny>>,
+}
+
+#[derive(Default, Deserialize)]
+struct Status {
+    #[serde(default)]
+    conditions: Vec<Condition>,
+}
+
+#[derive(Deserialize)]
+struct Condition {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    status: Option<String>,
+    message: Option<String>,
+}
+
+impl ClusterIssuer {
+    /// Whether the issuer can issue a wildcard certificate: an ACME one needs a DNS-01 solver; a
+    /// CA, Vault or self-signed one can.
+    fn issues_wildcards(&self) -> bool {
+        self.spec
+            .acme
+            .as_ref()
+            .is_none_or(|acme| acme.solvers.iter().any(|s| s.dns01.is_some()))
+    }
 }
 
 /// Whether an issuer is ready, from its `Ready` condition.
@@ -59,59 +106,50 @@ pub struct IssuerView {
     pub message: Option<String>,
 }
 
-fn solver_name(solver: &Value) -> Option<String> {
-    if solver.get("http01").is_some() {
+fn solver_name(solver: &Solver) -> Option<String> {
+    if solver.http01.is_some() {
         return Some("http01".to_owned());
     }
-    let dns01 = solver.get("dns01")?.as_object()?;
-    let provider = dns01.keys().find(|k| *k != "cnameStrategy")?;
+    let provider = solver
+        .dns01
+        .as_ref()?
+        .keys()
+        .find(|k| *k != "cnameStrategy")?;
     Some(format!("dns01:{provider}"))
 }
 
 /// One `ClusterIssuer` as Zeabur shows it.
 #[must_use]
 pub fn issuer(object: &DynamicObject) -> IssuerView {
-    let data = &object.data;
-    let name = object.metadata.name.clone().unwrap_or_default();
-    let server = data
-        .pointer("/spec/acme/server")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let solvers: &[Value] = data
-        .pointer("/spec/acme/solvers")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice);
-    let condition = data
-        .pointer("/status/conditions")
-        .and_then(Value::as_array)
-        .and_then(|c| {
-            c.iter()
-                .find(|c| c.get("type").and_then(Value::as_str) == Some("Ready"))
-        });
-    let ready = match condition
-        .and_then(|c| c.get("status"))
-        .and_then(Value::as_str)
-    {
+    let read: ClusterIssuer = read_as(object);
+    let acme = read.spec.acme.as_ref();
+    let condition = read
+        .status
+        .conditions
+        .iter()
+        .find(|c| c.kind.as_deref() == Some("Ready"));
+    let ready = match condition.and_then(|c| c.status.as_deref()) {
         Some("True") => Readiness::Ready,
         Some("False") => Readiness::NotReady,
         _ => Readiness::Unknown,
     };
     IssuerView {
-        staging: server.as_deref().is_some_and(|s| s.contains("staging")),
-        solvers: solvers.iter().filter_map(solver_name).collect(),
-        wildcards: issues_wildcards(data),
+        staging: acme
+            .and_then(|a| a.server.as_deref())
+            .is_some_and(|s| s.contains("staging")),
+        solvers: acme.map_or_else(Vec::new, |a| {
+            a.solvers.iter().filter_map(solver_name).collect()
+        }),
+        wildcards: read.issues_wildcards(),
         ready,
-        message: condition
-            .and_then(|c| c.get("message"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        name,
+        message: condition.and_then(|c| c.message.clone()),
+        name: object.metadata.name.clone().unwrap_or_default(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
