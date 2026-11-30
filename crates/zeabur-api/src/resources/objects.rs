@@ -224,11 +224,12 @@ const fn segment(group: &str) -> &str {
 }
 
 fn object_id(project: &str, resource: &ResourceRef, name: &str) -> String {
-    format!(
-        "projects/{project}/objects/{}/{}/{}/{name}",
-        segment(&resource.group),
-        resource.version,
-        resource.resource
+    zeabur_model::id::object(
+        project,
+        &resource.group,
+        &resource.version,
+        &resource.resource,
+        name,
     )
 }
 

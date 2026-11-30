@@ -226,6 +226,7 @@ mod tests {
                     warn_before_edit: false,
                 },
                 origin: Origin::object(kind.as_str(), "y"),
+                owner_references: Vec::new(),
             },
             pods: Vec::new(),
         }

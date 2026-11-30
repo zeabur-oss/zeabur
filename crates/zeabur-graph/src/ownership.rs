@@ -27,6 +27,16 @@ use crate::Snapshot;
 use crate::attribution::created_by_claim_template;
 use crate::snapshot::name_of;
 
+const POD: (&str, &str) = ("", "Pod");
+
+/// The kinds controllers create on their own, as `(group, kind)`.
+const GENERATED: [(&str, &str); 4] = [
+    ("apps", "ReplicaSet"),
+    POD,
+    ("apps", "ControllerRevision"),
+    ("discovery.k8s.io", "EndpointSlice"),
+];
+
 /// An object's identity: two objects are the same only when all of it matches.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct ObjectKey {
@@ -54,6 +64,22 @@ impl ObjectKey {
             name: name_of(meta).to_owned(),
             uid: meta.uid.clone().unwrap_or_default(),
         }
+    }
+
+    /// The key of an object of any kind.
+    #[must_use]
+    pub fn of_meta(api_version: &str, kind: &str, meta: &ObjectMeta) -> Self {
+        Self {
+            namespace: meta.namespace.clone().unwrap_or_default(),
+            group: api_group(api_version).to_owned(),
+            kind: kind.to_owned(),
+            name: name_of(meta).to_owned(),
+            uid: meta.uid.clone().unwrap_or_default(),
+        }
+    }
+
+    fn is(&self, (group, kind): (&str, &str)) -> bool {
+        self.group == group && self.kind == kind
     }
 
     fn owner(namespace: &str, owner: &OwnerReference) -> Self {
@@ -100,13 +126,45 @@ impl OwnerGraph {
                 }
                 None => None,
             };
-            if let Some(parent) = &parent {
-                graph.parents.entry(parent.clone()).or_insert(None);
-            }
-            graph.parents.insert(key.clone(), parent);
-            graph.read.insert(key);
+            graph.insert(key, parent, true);
+        }
+        for owner in &snapshot.owners {
+            let key = ObjectKey::of_meta(&owner.api_version, &owner.kind, &owner.metadata);
+            let parent = controller_of(&owner.metadata)
+                .map(|parent| ObjectKey::owner(&key.namespace, parent));
+            graph.insert(key, parent, owner.status.is_some());
         }
         graph
+    }
+
+    fn insert(&mut self, key: ObjectKey, parent: Option<ObjectKey>, read: bool) {
+        if let Some(parent) = &parent {
+            self.parents.entry(parent.clone()).or_insert(None);
+        }
+        self.parents.insert(key.clone(), parent);
+        if read {
+            self.read.insert(key);
+        }
+    }
+
+    /// The owners that objects other than pods name, and the owners of those, without the kinds
+    /// controllers generate (`ReplicaSet`, `Pod`, `ControllerRevision`, `EndpointSlice`).
+    #[must_use]
+    pub fn named_owners(&self) -> BTreeSet<&ObjectKey> {
+        self.parents
+            .iter()
+            .filter(|(child, _)| !child.is(POD))
+            .filter_map(|(_, parent)| parent.as_ref())
+            .filter(|parent| !GENERATED.iter().any(|kind| parent.is(*kind)))
+            .collect()
+    }
+
+    /// The objects other than pods whose parent is `key`, in key order.
+    pub fn children<'a>(&'a self, key: &'a ObjectKey) -> impl Iterator<Item = &'a ObjectKey> {
+        self.parents
+            .iter()
+            .filter(move |(child, parent)| parent.as_ref() == Some(key) && !child.is(POD))
+            .map(|(child, _)| child)
     }
 
     /// Where `key`'s walk up its owners ends: the first node with no parent, or for an owner

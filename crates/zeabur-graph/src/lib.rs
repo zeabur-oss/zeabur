@@ -8,6 +8,7 @@ mod health;
 pub mod manifest;
 mod mounts;
 mod network;
+mod owners;
 mod ownership;
 pub mod pod_security;
 mod pods;
@@ -22,10 +23,11 @@ pub use env::{env, env_from};
 pub use health::{crash_looping, failing, pod_health, status};
 pub use mounts::mounts;
 pub use network::{port_protocol, ports, with_node_addresses};
+pub use owners::owners;
 pub use ownership::{ObjectKey, OwnerGraph};
 pub use pods::{pods_of, summary as pod_summary};
 pub use project::{endpoint, project, project_with, provenance, with_http_routes};
-pub use snapshot::Snapshot;
+pub use snapshot::{OwnerObject, Snapshot};
 pub use workload::{
     Workload, classify, classify_with, deployment_phase, on_delete, phase, replicas, rolled_out,
     summarise, summarise_with, workloads,

@@ -51,6 +51,7 @@ pub mod namespace;
 pub mod network_policy;
 pub mod object_storage;
 pub mod oci_push;
+mod owners;
 pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;
@@ -228,7 +229,12 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     let (snapshot, _) = snapshot(objects, now);
     let mut projection = zeabur_graph::project(&snapshot);
     builds::built_images(cluster.as_ref(), &project, &mut projection.services, now).await;
-    let services: Vec<ServiceSummary> = projection.services.iter().map(service_summary).collect();
+    let services: Vec<ServiceSummary> = projection
+        .services
+        .iter()
+        .filter(|s| !s.workload.is_owned_job())
+        .map(service_summary)
+        .collect();
     let counts = ProjectHealth::count(services.iter().map(|s| s.health));
     Health::Read(counts, services)
 }
@@ -282,6 +288,7 @@ pub(crate) fn snapshot(
         secret_key_counts,
         persistent_volume_claims: objects.persistent_volume_claims,
         ingresses: objects.ingresses,
+        owners: Vec::new(),
         now: Some(now),
     };
     let unreadable = objects
@@ -359,7 +366,8 @@ pub(crate) async fn read(
     let objects = objects
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let http_routes = objects.http_routes.clone();
-    let (snapshot, mut unreadable) = snapshot(objects, now);
+    let (mut snapshot, mut unreadable) = snapshot(objects, now);
+    owners::read(cluster, &mut snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
     zeabur_graph::with_http_routes(&mut projection, &http_routes);
     node_addresses(cluster, &snapshot, &mut projection, &mut unreadable).await;
@@ -389,7 +397,13 @@ pub(crate) async fn read(
     for service in &mut projection.services {
         service.verdict = Some(crate::services::verdict::of(service, now));
     }
-    let health = ProjectHealth::count(projection.services.iter().map(|s| s.status.health));
+    let health = ProjectHealth::count(
+        projection
+            .services
+            .iter()
+            .filter(|s| !s.workload.is_owned_job())
+            .map(|s| s.status.health),
+    );
     let extensions = ProjectExtensions {
         network_policy: network_policy::extension(cluster, &snapshot, &projection, &mut unreadable)
             .await?,

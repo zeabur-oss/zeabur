@@ -22,6 +22,9 @@ mod creations;
 #[path = "kubernetes/files.rs"]
 mod files;
 #[cfg(test)]
+#[path = "kubernetes/owners.rs"]
+mod owners;
+#[cfg(test)]
 #[path = "kubernetes/project_deletion.rs"]
 mod project_deletion;
 #[cfg(test)]

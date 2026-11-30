@@ -119,7 +119,7 @@ const workloadResource: Record<Service["kind"], Schemas.ResourceRef> = {
 export function ServicePage() {
   const t = useT()
   const { project, kind, name } = route.useParams()
-  const view = useQuery(projectQuery(project))
+  const view = useQuery({ ...projectQuery(project), select: undefined })
   const service = view.data?.services.find((s) => serviceId(s) === `${kind}/${name}`)
 
   if (view.isPending)

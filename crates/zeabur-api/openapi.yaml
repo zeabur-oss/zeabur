@@ -14064,6 +14064,19 @@ components:
         name:
           type: string
           description: The name.
+    ObjectReadiness:
+      type: object
+      description: The [`Status`] of an object and why.
+      required:
+      - status
+      - reason
+      properties:
+        reason:
+          $ref: "#/components/schemas/ReadinessReason"
+          description: Why.
+        status:
+          $ref: "#/components/schemas/ReadinessStatus"
+          description: The status.
     ObjectRef:
       type: object
       description: A Kubernetes object in the projected namespace.
@@ -14239,6 +14252,42 @@ components:
           description: |-
             The value read at that field, as evidence names it (`4` at a quota's
             `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
+    Owner:
+      type: object
+      description: An object that controls other objects of the project, of any kind.
+      required:
+      - id
+      - apiVersion
+      - kind
+      - metadata
+      - rollup
+      properties:
+        apiVersion:
+          type: string
+          description: Its `apiVersion` (`k8up.io/v1`).
+        id:
+          type: string
+          description: "`projects/<p>/objects/<group>/<version>/<resource>/<name>`; see [`crate::id::object`]."
+        kind:
+          type: string
+          description: Its kind (`Prune`).
+        metadata:
+          type: object
+          description: |-
+            Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
+            cannot read, only what its dependents' owner reference says: name and UID.
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: >-
+              Its kstatus readiness ([`crate::readiness::generic`]); absent when it was not
+              read.
+          - type: "null"
+        rollup:
+          $ref: "#/components/schemas/Health"
+          description: |-
+            The worst health of the owner and the objects below it. Of the children that run to
+            completion (Jobs, and owners with only such children), only the newest of each kind counts.
     Ownership:
       type: string
       description: How many workloads reference a resource, which decides where a client shows it.
@@ -15994,6 +16043,14 @@ components:
         namespace:
           type: string
           description: The namespace.
+        owners:
+          type: array
+          items:
+            $ref: "#/components/schemas/Owner"
+          description: |-
+            The objects that the project's objects name as their controller, up to the roots, sorted by
+            API group, kind and name. `ReplicaSet`, `Pod`, `ControllerRevision` and `EndpointSlice`
+            objects are left out.
         pageServer:
           oneOf:
           - $ref: "#/components/schemas/PageServer"
@@ -16424,7 +16481,7 @@ components:
           minimum: 0
         services:
           type: integer
-          description: Services (workloads, without the Jobs a CronJob runs).
+          description: Services (workloads, without the Jobs another object controls).
           minimum: 0
         warning:
           type: integer
@@ -16973,6 +17030,60 @@ components:
       - ready
       - notReady
       - unknown
+    ReadinessReason:
+      type: string
+      description: |-
+        Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
+        `Current` result are Zeabur's names for the kstatus messages.
+      enum:
+      - latestGenerationNotObserved
+      - noGeneration
+      - noObservedGeneration
+      - lessReplicas
+      - lessReady
+      - lessUpdated
+      - lessAvailable
+      - lessCurrent
+      - extraPods
+      - partitionRollout
+      - revisionMismatch
+      - replicaSetNotAvailable
+      - deploymentNotAvailable
+      - noDesiredNumber
+      - progressDeadlineExceeded
+      - podNotScheduled
+      - podUnschedulable
+      - podPending
+      - podRunningNotReady
+      - podNotObserved
+      - podPhaseUnknown
+      - containerCrashLooping
+      - jobNotStarted
+      - jobFailed
+      - available
+      - onDelete
+      - partitionRolledOut
+      - podReady
+      - podCompleted
+      - jobComplete
+      - jobRunning
+      - terminating
+      - reconciling
+      - stalled
+      - notReady
+      - ready
+      - noReadyCondition
+      - namesNotAccepted
+      - notEstablished
+      - installing
+      - established
+    ReadinessStatus:
+      type: string
+      description: The kstatus status of an object.
+      enum:
+      - current
+      - inProgress
+      - failed
     RedirectChange:
       type: object
       description: A [`Change::Redirect`].
@@ -21094,6 +21205,11 @@ components:
           origin:
             $ref: "#/components/schemas/Origin"
             description: The workload object.
+          ownerReferences:
+            type: array
+            items:
+              type: object
+            description: Its `metadata.ownerReferences`.
           phase:
             $ref: "#/components/schemas/Phase"
             description: The status badge.

@@ -10,6 +10,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
+use zeabur_model::readiness::GenericStatus;
 
 /// The objects of one namespace, as read with a person's credential.
 ///
@@ -49,9 +50,28 @@ pub struct Snapshot {
     pub persistent_volume_claims: Vec<PersistentVolumeClaim>,
     /// The Ingresses.
     pub ingresses: Vec<Ingress>,
+    /// The owners of other kinds that the objects above name, and their owners in turn, as
+    /// whoever builds the snapshot found them through discovery.
+    pub owners: Vec<OwnerObject>,
     /// When the objects were read. It decides whether a container's last crash is recent (see
     /// [`crate::failing`]); without it only the reasons the kubelet reports count.
     pub now: Option<Timestamp>,
+}
+
+/// An object of a kind the snapshot does not hold, named as a controller by one it does.
+#[derive(Debug, Clone, Default)]
+pub struct OwnerObject {
+    /// Its `apiVersion`, at the version the cluster serves.
+    pub api_version: String,
+    /// Its kind.
+    pub kind: String,
+    /// Its plural resource name.
+    pub resource: String,
+    /// Its metadata. For one that could not be read: the namespace, and the name and UID its
+    /// dependents name.
+    pub metadata: ObjectMeta,
+    /// The fields of its `status` that kstatus reads; `None` when it could not be read.
+    pub status: Option<GenericStatus>,
 }
 
 /// The name of an object, empty when it has none (kube-apiserver never returns such an

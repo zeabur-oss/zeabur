@@ -87,6 +87,7 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
             let hosts = maintained.remove(name_of(&o.metadata));
             route(o, hosts.unwrap_or_default())
         });
+    let owners = crate::owners(snapshot, &crate::OwnerGraph::new(snapshot), &services);
     Project {
         namespace: snapshot.namespace.clone(),
         connections: connections(&snapshot.namespace, &services),
@@ -95,6 +96,7 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
         routes: by_name(routes, |r| &r.name),
         resources: resources(snapshot, &attribution),
         page_server: page_server(snapshot),
+        owners,
     }
 }
 
