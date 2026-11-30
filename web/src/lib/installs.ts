@@ -41,28 +41,24 @@ export function startInstall(
   void run(job, catalogVersion)
 }
 
-async function run(job: Pick<Install, "id" | "action" | "values">, version: string) {
-  let catalogVersion = version
-  for (;;) {
-    try {
-      const { plan } = await applyComponent(job.id, {
-        action: job.action,
-        catalogVersion,
-        values: job.values,
-      })
-      if (!installOf(installs.get(), job.id)) return
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function run(job: Pick<Install, "id" | "action" | "values">, catalogVersion: string) {
+  try {
+    // Stops early when the install was forgotten.
+    while (installOf(installs.get(), job.id)) {
+      const request = { action: job.action, catalogVersion, values: job.values }
+      const { plan } = await applyComponent(job.id, request)
       update(job.id, { plan, error: undefined })
       if (stopped(plan)) break
       catalogVersion = plan.catalogVersion
-    } catch (error) {
-      update(job.id, { error: error instanceof Error ? error : new Error(String(error)) })
-      break
+      await sleep(POLL_MS)
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+  } catch (error) {
+    update(job.id, { error: error instanceof Error ? error : new Error(String(error)) })
   }
   update(job.id, { running: false })
-  // A component changes what the cluster can do, so any page may read differently now: a
-  // project's build requirements, a metrics history, the templates. Only shown queries refetch.
+  // A new component can change any page: build requirements, metrics history, templates.
   void queryClient.invalidateQueries()
 }
 
