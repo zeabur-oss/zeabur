@@ -12,13 +12,17 @@ use std::sync::Mutex;
 
 use kube::api::{Api, DeleteParams, PostParams};
 use kube::{Client, Config};
-use serde_json::{Value, json};
+use serde::{Deserialize as _, Deserializer};
 use zeabur_kube::k8s_openapi::api::authentication::v1::{TokenRequest, TokenRequestSpec};
 use zeabur_kube::k8s_openapi::api::authorization::v1::{
     ResourceAttributes, SubjectAccessReview, SubjectAccessReviewSpec,
 };
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, ServiceAccount};
-use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding, Role, RoleBinding};
+use zeabur_kube::k8s_openapi::api::rbac::v1::{
+    ClusterRole, ClusterRoleBinding, PolicyRule, Role, RoleBinding, RoleRef, Subject,
+};
+use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{ClusterEndpoint, UserClient, UserToken};
 
 /// The name of the person's ServiceAccount, Role and RoleBinding.
@@ -75,18 +79,16 @@ async fn root_ca(admin: &Client, namespace: &str) {
     clippy::panic,
     reason = "a test cannot go on without its sandbox"
 )]
-async fn bound(admin: &Client, namespace: &str, rules: &Value) {
-    let first = |key: &str| {
-        rules
-            .get(0)
-            .and_then(|rule| rule.get(key))
-            .and_then(|values| values.get(0))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
+async fn bound(admin: &Client, namespace: &str, rules: &[PolicyRule]) {
+    let first = |values: Option<&Vec<String>>| values.and_then(|v| v.first()).cloned();
+    let Some(rule) = rules.first() else {
+        return;
     };
-    let (Some(verb), Some(group), Some(resource)) =
-        (first("verbs"), first("apiGroups"), first("resources"))
-    else {
+    let (Some(verb), Some(group), Some(resource)) = (
+        first(Some(&rule.verbs)),
+        first(rule.api_groups.as_ref()),
+        first(rule.resources.as_ref()),
+    ) else {
         return;
     };
     let (resource, subresource) = match resource.split_once('/') {
@@ -123,17 +125,19 @@ async fn bound(admin: &Client, namespace: &str, rules: &Value) {
 }
 
 impl Sandbox {
-    /// A new namespace whose person has a Role with `rules` (an array of RBAC `PolicyRule`s).
+    /// A new namespace whose person has a Role with `rules` (an array of RBAC `PolicyRule`s,
+    /// as any serde input, a `json!` array for one).
     ///
     /// # Panics
     ///
-    /// When the cluster cannot be reached or refuses the admin; a test cannot go on without its
-    /// sandbox.
+    /// When `rules` are not `PolicyRule`s, the cluster cannot be reached or it refuses the admin; a
+    /// test cannot go on without its sandbox.
     #[expect(
         clippy::expect_used,
         reason = "a test cannot go on without its sandbox"
     )]
-    pub async fn new(prefix: &str, rules: Value) -> Self {
+    pub async fn new<'de>(prefix: &str, rules: impl Deserializer<'de>) -> Self {
+        let rules = Vec::<PolicyRule>::deserialize(rules).expect("RBAC policy rules");
         let config = Config::infer().await.expect("kubeconfig");
         let endpoint = ClusterEndpoint::from_config(config.clone());
         let admin = Client::try_from(config).expect("admin client");
@@ -147,23 +151,51 @@ impl Sandbox {
             cluster_roles: Mutex::new(Vec::new()),
             crds: Mutex::new(Vec::new()),
         };
-        create(
+        let named = |name: &str| ObjectMeta {
+            name: Some(name.to_owned()),
+            ..ObjectMeta::default()
+        };
+        post(
             &Api::<Namespace>::all(admin.clone()),
-            json!({"metadata": {"name": namespace}}),
+            &Namespace {
+                metadata: named(&namespace),
+                ..Namespace::default()
+            },
         )
         .await;
         let accounts = Api::<ServiceAccount>::namespaced(admin.clone(), &namespace);
-        create(&accounts, json!({"metadata": {"name": PERSON}})).await;
-        create(
-            &Api::<Role>::namespaced(admin.clone(), &namespace),
-            json!({"metadata": {"name": PERSON}, "rules": rules}),
+        post(
+            &accounts,
+            &ServiceAccount {
+                metadata: named(PERSON),
+                ..ServiceAccount::default()
+            },
         )
         .await;
-        create(
+        post(
+            &Api::<Role>::namespaced(admin.clone(), &namespace),
+            &Role {
+                metadata: named(PERSON),
+                rules: Some(rules.clone()),
+            },
+        )
+        .await;
+        post(
             &Api::<RoleBinding>::namespaced(admin.clone(), &namespace),
-            json!({"metadata": {"name": PERSON},
-                   "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": PERSON},
-                   "subjects": [{"kind": "ServiceAccount", "name": PERSON, "namespace": namespace}]}),
+            &RoleBinding {
+                metadata: named(PERSON),
+                role_ref: RoleRef {
+                    api_group: "rbac.authorization.k8s.io".to_owned(),
+                    kind: "Role".to_owned(),
+                    name: PERSON.to_owned(),
+                },
+                subjects: Some(vec![Subject {
+                    kind: "ServiceAccount".to_owned(),
+                    name: PERSON.to_owned(),
+                    namespace: Some(namespace.clone()),
+                    api_group: None,
+                }]),
+            },
         )
         .await;
         bound(&admin, &namespace, &rules).await;
@@ -262,25 +294,45 @@ impl Sandbox {
     }
 }
 
-/// Creates the object `value` through `api`.
+/// Creates `object` through `api`.
 ///
 /// # Panics
 ///
-/// When kube-apiserver refuses it.
+/// When `object` is not an object of its kind or kube-apiserver refuses it.
 #[expect(
     clippy::expect_used,
     reason = "a test cannot go on without its objects"
 )]
-pub async fn create<K>(api: &Api<K>, value: Value)
+pub async fn create<'de, K>(api: &Api<K>, object: impl Deserializer<'de>)
 where
-    K: kube::Resource + Clone + serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug,
+    K: kube::Resource
+        + Clone
+        + serde::de::DeserializeOwned
+        + serde::Serialize
+        + std::fmt::Debug
+        + Send
+        + Sync,
 {
-    api.create(
-        &PostParams::default(),
-        &serde_json::from_value(value).expect("an object of its kind"),
-    )
-    .await
-    .expect("created");
+    post(api, &K::deserialize(object).expect("an object of its kind")).await;
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a test cannot go on without its objects"
+)]
+async fn post<K>(api: &Api<K>, object: &K)
+where
+    K: kube::Resource
+        + Clone
+        + serde::de::DeserializeOwned
+        + serde::Serialize
+        + std::fmt::Debug
+        + Send
+        + Sync,
+{
+    api.create(&PostParams::default(), object)
+        .await
+        .expect("created");
 }
 
 /// Deletes a sandbox's namespace, and the cluster-scoped objects it names, when dropped, also while
@@ -330,14 +382,7 @@ impl Drop for Cleanup {
                 let _ignored = Api::<Namespace>::all(admin.clone())
                     .delete(&namespace, &delete)
                     .await;
-                let definitions = Api::<kube::api::DynamicObject>::all_with(
-                    admin,
-                    &kube::discovery::ApiResource::from_gvk(&kube::core::GroupVersionKind::gvk(
-                        "apiextensions.k8s.io",
-                        "v1",
-                        "CustomResourceDefinition",
-                    )),
-                );
+                let definitions = Api::<CustomResourceDefinition>::all(admin);
                 for name in &crds {
                     let _ignored = definitions.delete(name, &delete).await;
                 }
