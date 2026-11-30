@@ -363,10 +363,12 @@ pub fn kubectl_command(node: &str, image: &str) -> String {
 
 /// Whether `pod` is a node shell pod of Zeabur's.
 #[must_use]
-pub fn is_node_shell(pod: &Value) -> bool {
-    pod.pointer("/metadata/labels")
+pub fn is_node_shell(pod: &Pod) -> bool {
+    pod.metadata
+        .labels
+        .as_ref()
         .and_then(|l| l.get(LABEL))
-        .and_then(Value::as_str)
+        .map(String::as_str)
         == Some("true")
 }
 
@@ -375,16 +377,13 @@ pub fn is_node_shell(pod: &Value) -> bool {
 /// One terminal per shell: closing a terminal deletes the pod, which would end any other. The
 /// patch tests the pod's `resourceVersion`, so of two terminals entering at once only one wins.
 #[must_use]
-pub fn claim(pod: &Value, at: &str) -> Option<Vec<Value>> {
-    let annotations = pod.pointer("/metadata/annotations");
-    if annotations
-        .and_then(|a| a.get(SESSION_ANNOTATION))
-        .is_some()
-    {
+pub fn claim(pod: &Pod, at: &str) -> Option<Vec<Value>> {
+    let annotations = pod.metadata.annotations.as_ref();
+    if annotations.is_some_and(|a| a.contains_key(SESSION_ANNOTATION)) {
         return None;
     }
     let mut operations = Vec::new();
-    if let Some(version) = pod.pointer("/metadata/resourceVersion") {
+    if let Some(version) = &pod.metadata.resource_version {
         operations
             .push(json!({"op": "test", "path": "/metadata/resourceVersion", "value": version}));
     }
@@ -401,12 +400,14 @@ pub fn claim(pod: &Value, at: &str) -> Option<Vec<Value>> {
 
 /// Whether `pod` is a node shell pod `username` opened.
 #[must_use]
-pub fn is_opened_by(pod: &Value, username: &str) -> bool {
+pub fn is_opened_by(pod: &Pod, username: &str) -> bool {
     is_node_shell(pod)
         && pod
-            .pointer("/metadata/labels")
+            .metadata
+            .labels
+            .as_ref()
             .and_then(|l| l.get(PERSON_LABEL))
-            .and_then(Value::as_str)
+            .map(String::as_str)
             == Some(person_key(username).as_str())
 }
 
@@ -446,41 +447,34 @@ pub struct ShellPod {
     pub state: ShellState,
 }
 
-fn text(object: &Value, path: &str) -> Option<String> {
-    object
-        .pointer(path)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
-fn state_of(pod: &Value) -> ShellState {
-    let container = pod
-        .pointer("/status/containerStatuses")
-        .and_then(Value::as_array)
-        .and_then(|list| {
-            list.iter()
-                .find(|c| c.get("name").and_then(Value::as_str) == Some(CONTAINER))
+fn state_of(pod: &Pod) -> ShellState {
+    let status = pod.status.as_ref();
+    let container = status
+        .iter()
+        .flat_map(|s| s.container_statuses.iter().flatten())
+        .find(|c| c.name == CONTAINER);
+    let state = container.and_then(|c| c.state.as_ref());
+    let phase = status.and_then(|s| s.phase.as_deref());
+    if pod.metadata.deletion_timestamp.is_some() || matches!(phase, Some("Succeeded" | "Failed")) {
+        let reason = status.and_then(|s| s.reason.clone()).or_else(|| {
+            state
+                .and_then(|s| s.terminated.as_ref())
+                .and_then(|t| t.reason.clone())
         });
-    let phase = pod.pointer("/status/phase").and_then(Value::as_str);
-    if pod.pointer("/metadata/deletionTimestamp").is_some()
-        || matches!(phase, Some("Succeeded" | "Failed"))
-    {
-        let reason = text(pod, "/status/reason")
-            .or_else(|| container.and_then(|c| text(c, "/state/terminated/reason")));
         return ShellState::Ended { reason };
     }
-    if let Some(container) = container {
-        if container.pointer("/state/running").is_some() {
+    if let Some(state) = state {
+        if state.running.is_some() {
             return ShellState::Running;
         }
-        if container.pointer("/state/terminated").is_some() {
+        if let Some(terminated) = &state.terminated {
             return ShellState::Ended {
-                reason: text(container, "/state/terminated/reason"),
+                reason: terminated.reason.clone(),
             };
         }
         return ShellState::Starting {
-            reason: text(container, "/state/waiting/reason"),
-            message: text(container, "/state/waiting/message"),
+            reason: state.waiting.as_ref().and_then(|w| w.reason.clone()),
+            message: state.waiting.as_ref().and_then(|w| w.message.clone()),
         };
     }
     ShellState::Starting {
@@ -489,37 +483,35 @@ fn state_of(pod: &Value) -> ShellState {
     }
 }
 
-/// A time field of `object`, by JSON pointer; `None` when missing or not an RFC 3339 time.
-fn time(object: &Value, path: &str) -> Option<Timestamp> {
-    object
-        .pointer(path)
-        .and_then(Value::as_str)
-        .and_then(|t| t.parse().ok())
-}
-
 /// The node shell pods among `pods`, oldest first.
 #[must_use]
-pub fn shells(pods: &[Value]) -> Vec<ShellPod> {
+pub fn shells(pods: &[Pod]) -> Vec<ShellPod> {
     let mut found: Vec<ShellPod> = pods
         .iter()
         .filter(|p| is_node_shell(p))
         .filter_map(|pod| {
-            let created_at = time(pod, "/metadata/creationTimestamp");
-            let deadline = pod
-                .pointer("/spec/activeDeadlineSeconds")
-                .and_then(Value::as_i64)
+            let created_at = pod.metadata.creation_timestamp.as_ref().map(|t| t.0);
+            let spec = pod.spec.as_ref();
+            let deadline = spec
+                .and_then(|s| s.active_deadline_seconds)
                 .unwrap_or(DEADLINE_SECONDS);
-            let stops_at = time(pod, "/status/startTime")
+            let started_at = pod
+                .status
+                .as_ref()
+                .and_then(|s| s.start_time.as_ref())
+                .map(|t| t.0);
+            let stops_at = started_at
                 .or(created_at)
                 .and_then(|at| at.checked_add(SignedDuration::from_secs(deadline)).ok());
             Some(ShellPod {
-                name: text(pod, "/metadata/name")?,
-                node: text(pod, "/spec/nodeName")?,
+                name: pod.metadata.name.clone()?,
+                node: spec?.node_name.clone()?,
                 person: pod
-                    .pointer("/metadata/annotations")
+                    .metadata
+                    .annotations
+                    .as_ref()
                     .and_then(|a| a.get(PERSON_ANNOTATION))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                    .cloned(),
                 created_at,
                 stops_at,
                 state: state_of(pod),
@@ -532,6 +524,8 @@ pub fn shells(pods: &[Value]) -> Vec<ShellPod> {
 
 #[cfg(test)]
 mod tests {
+    use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
+
     use super::*;
 
     fn request(node: &'static str) -> NodeShell<'static> {
@@ -777,73 +771,79 @@ mod tests {
         false
     }
 
+    fn shell_pod() -> Pod {
+        serde_json::from_value(pod_body(&request("vps-1"))).unwrap()
+    }
+
     #[test]
     fn only_the_person_who_opened_a_shell_may_enter_it() {
-        let body = pod_body(&request("vps-1"));
+        let body = shell_pod();
         assert!(is_opened_by(&body, "zeabur:alice@example.com"));
         assert!(!is_opened_by(&body, "zeabur:bob@example.com"));
         let mut unlabelled = body;
-        unlabelled["metadata"]["labels"]
-            .as_object_mut()
-            .unwrap()
-            .remove(LABEL);
+        unlabelled.metadata.labels.as_mut().unwrap().remove(LABEL);
         assert!(!is_opened_by(&unlabelled, "zeabur:alice@example.com"));
     }
 
     #[test]
     fn a_shell_is_claimed_once_and_only_at_the_version_read() {
-        let mut body = pod_body(&request("vps-1"));
-        body["metadata"]["resourceVersion"] = json!("7");
+        let mut body = shell_pod();
+        body.metadata.resource_version = Some("7".to_owned());
         let operations = claim(&body, "2026-10-23T05:00:00Z").unwrap();
         assert_eq!(
             operations.first(),
             Some(&json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"}))
         );
         let mut claimed = body.clone();
-        claimed["metadata"]["annotations"][SESSION_ANNOTATION] = json!("2026-10-23T05:00:00Z");
+        claimed.metadata.annotations.get_or_insert_default().insert(
+            SESSION_ANNOTATION.to_owned(),
+            "2026-10-23T05:00:00Z".to_owned(),
+        );
         assert_eq!(
-            crate::json::apply_patch(&body, &operations).unwrap(),
-            claimed
+            crate::json::apply_patch(&value_of(&body), &operations).unwrap(),
+            value_of(&claimed)
         );
         assert_eq!(claim(&claimed, "later"), None);
         let mut moved = body.clone();
-        moved["metadata"]["resourceVersion"] = json!("8");
-        assert!(crate::json::apply_patch(&moved, &operations).is_err());
+        moved.metadata.resource_version = Some("8".to_owned());
+        assert!(crate::json::apply_patch(&value_of(&moved), &operations).is_err());
         let mut bare = body;
-        bare["metadata"]
-            .as_object_mut()
-            .unwrap()
-            .remove("annotations");
-        let applied = crate::json::apply_patch(&bare, &claim(&bare, "now").unwrap()).unwrap();
+        bare.metadata.annotations = None;
+        let applied =
+            crate::json::apply_patch(&value_of(&bare), &claim(&bare, "now").unwrap()).unwrap();
+        let applied: Pod = serde_json::from_value(applied).unwrap();
         assert_eq!(
-            applied["metadata"]["annotations"][SESSION_ANNOTATION],
-            "now"
+            applied
+                .metadata
+                .annotations
+                .unwrap()
+                .get(SESSION_ANNOTATION)
+                .map(String::as_str),
+            Some("now")
         );
     }
 
-    fn pod(status: &Value) -> Value {
-        let mut body = pod_body(&request("vps-1"));
-        body["metadata"]["creationTimestamp"] = json!("2026-10-23T05:00:00Z");
-        body["status"] = status.clone();
+    fn pod(status: &Value) -> Pod {
+        let mut body = shell_pod();
+        body.metadata.creation_timestamp = Some(Time("2026-10-23T05:00:00Z".parse().unwrap()));
+        body.status = Some(serde_json::from_value(status.clone()).unwrap());
         body
     }
 
     #[test]
     fn a_shell_pod_starts_runs_and_ends_at_its_deadline_without_failing() {
         let starting = pod(&json!({"phase": "Pending", "containerStatuses": [
-            {"name": "shell", "state": {"waiting": {"reason": "ErrImagePull", "message": "no"}}}]}));
+            {"name": "shell", "image": "i", "imageID": "", "ready": false, "restartCount": 0,
+             "state": {"waiting": {"reason": "ErrImagePull", "message": "no"}}}]}));
         let running = pod(
             &json!({"phase": "Running", "startTime": "2026-10-23T05:00:03Z",
-            "containerStatuses": [{"name": "shell", "state": {"running": {}}}]}),
+            "containerStatuses": [{"name": "shell", "image": "i", "imageID": "", "ready": true,
+                "restartCount": 0, "state": {"running": {}}}]}),
         );
         let expired = pod(&json!({"phase": "Failed", "reason": "DeadlineExceeded",
             "startTime": "2026-10-23T05:00:03Z"}));
-        let found = shells(&[
-            starting,
-            running,
-            expired,
-            json!({"metadata": {"name": "other"}}),
-        ]);
+        let other: Pod = serde_json::from_value(json!({"metadata": {"name": "other"}})).unwrap();
+        let found = shells(&[starting, running, expired, other]);
         assert_eq!(found.len(), 3);
         assert_eq!(
             found[0].state,

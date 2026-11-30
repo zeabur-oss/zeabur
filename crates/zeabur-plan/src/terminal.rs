@@ -64,9 +64,9 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{
-    Capabilities, ConfigMapProjection, Container, EmptyDirVolumeSource, EnvVar, EphemeralContainer,
-    KeyToPath, Pod, PodSecurityContext, PodSpec, ProjectedVolumeSource, ResourceRequirements,
-    SeccompProfile, SecurityContext, Volume, VolumeMount, VolumeProjection,
+    Capabilities, ConfigMapProjection, Container, ContainerStatus, EmptyDirVolumeSource, EnvVar,
+    EphemeralContainer, KeyToPath, Pod, PodSecurityContext, PodSpec, ProjectedVolumeSource,
+    ResourceRequirements, SeccompProfile, SecurityContext, Volume, VolumeMount, VolumeProjection,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -154,80 +154,56 @@ impl DebugContainer {
     }
 }
 
-fn container_state(status: Option<&Value>) -> ContainerState {
-    let Some(state) = status.and_then(|s| s.get("state")) else {
+fn container_state(status: Option<&ContainerStatus>) -> ContainerState {
+    let Some(state) = status.and_then(|s| s.state.as_ref()) else {
         return ContainerState::Unknown;
     };
-    let text = |path: &str| {
-        state
-            .pointer(path)
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
-    if state.get("running").is_some() {
+    if state.running.is_some() {
         ContainerState::Running
-    } else if state.get("terminated").is_some() {
+    } else if let Some(terminated) = &state.terminated {
         ContainerState::Terminated {
-            reason: text("/terminated/reason"),
-            exit_code: state
-                .pointer("/terminated/exitCode")
-                .and_then(Value::as_i64),
+            reason: terminated.reason.clone(),
+            exit_code: Some(i64::from(terminated.exit_code)),
         }
-    } else if state.get("waiting").is_some() {
+    } else if let Some(waiting) = &state.waiting {
         ContainerState::Waiting {
-            reason: text("/waiting/reason"),
-            message: text("/waiting/message"),
+            reason: waiting.reason.clone(),
+            message: waiting.message.clone(),
         }
     } else {
         ContainerState::Unknown
     }
 }
 
-fn items<'a>(object: &'a Value, path: &str) -> impl Iterator<Item = &'a Value> {
-    object
-        .pointer(path)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-}
-
-fn name_of(item: &Value) -> Option<&str> {
-    item.get("name")?.as_str()
-}
-
 /// Zeabur's debug containers in `pod`, in the order they were added.
 #[must_use]
-pub fn debug_containers(pod: &Value) -> Vec<DebugContainer> {
+pub fn debug_containers(pod: &Pod) -> Vec<DebugContainer> {
     debug_containers_with(pod, &Conventions::ZEABUR)
 }
 
 /// [`debug_containers`], named by the debug prefix of `conventions`.
 #[must_use]
-pub fn debug_containers_with(pod: &Value, conventions: &Conventions) -> Vec<DebugContainer> {
-    items(pod, "/spec/ephemeralContainers")
-        .filter_map(|container| {
-            let name = name_of(container)?;
-            name.starts_with(conventions.debug_prefix.as_ref())
-                .then(|| DebugContainer {
-                    name: name.to_owned(),
-                    target: container
-                        .get("targetContainerName")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    image: container
-                        .get("image")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                    mounts: items(container, "/volumeMounts")
-                        .filter_map(|m| m.get("mountPath")?.as_str())
-                        .map(str::to_owned)
-                        .collect(),
-                    state: container_state(
-                        items(pod, "/status/ephemeralContainerStatuses")
-                            .find(|s| name_of(s) == Some(name)),
-                    ),
-                })
+pub fn debug_containers_with(pod: &Pod, conventions: &Conventions) -> Vec<DebugContainer> {
+    let statuses = || {
+        pod.status
+            .iter()
+            .flat_map(|s| s.ephemeral_container_statuses.iter().flatten())
+    };
+    pod.spec
+        .iter()
+        .flat_map(|s| s.ephemeral_containers.iter().flatten())
+        .filter(|c| c.name.starts_with(conventions.debug_prefix.as_ref()))
+        .map(|c| DebugContainer {
+            name: c.name.clone(),
+            target: c.target_container_name.clone(),
+            image: c.image.clone().unwrap_or_default(),
+            mounts: c
+                .volume_mounts
+                .iter()
+                .flatten()
+                .map(|m| m.mount_path.clone())
+                .collect(),
+            state: container_state(statuses().find(|s| s.name == c.name)),
         })
         .collect()
 }
@@ -238,12 +214,14 @@ pub fn debug_containers_with(pod: &Value, conventions: &Conventions) -> Vec<Debu
 /// # Errors
 ///
 /// When the pod has no such container, or none.
-pub fn target_container(pod: &Value, asked: Option<&str>) -> Result<String, PlanError> {
-    let pod_name = pod
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let containers: Vec<&str> = items(pod, "/spec/containers").filter_map(name_of).collect();
+pub fn target_container(pod: &Pod, asked: Option<&str>) -> Result<String, PlanError> {
+    let pod_name = pod.metadata.name.as_deref().unwrap_or_default();
+    let containers: Vec<&str> = pod
+        .spec
+        .iter()
+        .flat_map(|s| &s.containers)
+        .map(|c| c.name.as_str())
+        .collect();
     if let Some(asked) = asked {
         return if containers.contains(&asked) {
             Ok(asked.to_owned())
@@ -255,8 +233,11 @@ pub fn target_container(pod: &Value, asked: Option<&str>) -> Result<String, Plan
             ))
         };
     }
-    pod.pointer("/metadata/annotations/kubectl.kubernetes.io~1default-container")
-        .and_then(Value::as_str)
+    pod.metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get("kubectl.kubernetes.io/default-container"))
+        .map(String::as_str)
         .filter(|d| containers.contains(d))
         .or_else(|| containers.first().copied())
         .map(str::to_owned)
@@ -294,7 +275,7 @@ fn debug_mounts(pod: &Pod, target: &str) -> Vec<VolumeMount> {
 
 /// A debug container of Zeabur's in `pod` that runs or is starting for `target` with `mounts`.
 fn reusable(
-    pod: &Value,
+    pod: &Pod,
     target: &str,
     mounts: &[VolumeMount],
     conventions: &Conventions,
@@ -364,7 +345,7 @@ fn debug_security_context(pod: &Pod, target: &str) -> SecurityContext {
 ///
 /// When the pod has no such container, or has stopped.
 pub fn debug_container(
-    pod: &Value,
+    pod: &Pod,
     asked: Option<&str>,
     image: &str,
     made_at: &str,
@@ -378,20 +359,16 @@ pub fn debug_container(
 ///
 /// When the pod has no such container, or has stopped.
 pub fn debug_container_with(
-    pod: &Value,
+    pod: &Pod,
     asked: Option<&str>,
     image: &str,
     made_at: &str,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
-    let pod_name = pod
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
+    let pod_name = pod.metadata.name.clone().unwrap_or_default();
     let target = target_container(pod, asked)?;
     if matches!(
-        pod.pointer("/status/phase").and_then(Value::as_str),
+        pod.status.as_ref().and_then(|s| s.phase.as_deref()),
         Some("Succeeded" | "Failed")
     ) {
         return Err(error(
@@ -400,8 +377,7 @@ pub fn debug_container_with(
             format!("Pod {pod_name} has stopped, so no container can start in it."),
         ));
     }
-    let typed: Pod = serde_json::from_value(pod.clone()).unwrap_or_default();
-    let mounts = debug_mounts(&typed, &target);
+    let mounts = debug_mounts(pod, &target);
     if let Some(reused) = reusable(pod, &target, &mounts, conventions) {
         return Ok(Plan {
             objects: Vec::new(),
@@ -413,53 +389,52 @@ pub fn debug_container_with(
             }],
         });
     }
-    let uid = pod
-        .pointer("/metadata/uid")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let uid = pod.metadata.uid.as_deref().unwrap_or_default();
     let digest = sha256(format!("{uid}\n{target}\n{made_at}").as_bytes());
     let prefix = &conventions.debug_prefix;
     let name = format!("{prefix}{}", hex(digest.get(..3).unwrap_or_default()));
-    let container = value_of(&debug_spec(&typed, &name, image, &target, mounts));
-    let existing = pod.pointer("/spec/ephemeralContainers").cloned();
+    let container = debug_spec(pod, &name, image, &target, mounts);
+    let existing = pod
+        .spec
+        .as_ref()
+        .and_then(|s| s.ephemeral_containers.as_ref());
     let mut operations = vec![json!({"op": "test", "path": "/metadata/uid", "value": uid})];
-    match &existing {
+    match existing {
         Some(list) => {
-            operations
-                .push(json!({"op": "test", "path": "/spec/ephemeralContainers", "value": list}));
             operations.push(
-                json!({"op": "add", "path": "/spec/ephemeralContainers/-", "value": container}),
+                json!({"op": "test", "path": "/spec/ephemeralContainers", "value": value_of(list)}),
+            );
+            operations.push(
+                json!({"op": "add", "path": "/spec/ephemeralContainers/-", "value": value_of(&container)}),
             );
         }
         None => {
             operations.push(
-                json!({"op": "add", "path": "/spec/ephemeralContainers", "value": [container]}),
+                json!({"op": "add", "path": "/spec/ephemeralContainers", "value": [value_of(&container)]}),
             );
         }
     }
-    let mut after = pod.clone();
-    let mut list = existing
-        .and_then(|l| l.as_array().cloned())
-        .unwrap_or_default();
-    list.push(container);
-    if let Some(spec) = after.get_mut("spec").and_then(Value::as_object_mut) {
-        spec.insert("ephemeralContainers".to_owned(), Value::Array(list));
-    }
-    let before = shown(pod);
+    let mut changed = pod.clone();
+    changed
+        .spec
+        .get_or_insert_default()
+        .ephemeral_containers
+        .get_or_insert_default()
+        .push(container);
+    let before_value = value_of(pod);
+    let after = value_of(&changed);
+    let before = shown(&before_value);
     let shown_after = shown(&after);
     Ok(Plan {
         objects: vec![PlannedObject {
             target: Target::of::<Pod>(&pod_name),
             before_yaml: yaml(Some(&before)),
             after_yaml: yaml(Some(&shown_after)),
-            changes: diff(Some(pod), &after),
+            changes: diff(Some(&before_value), &after),
             before: Some(before),
             after: Some(shown_after),
             owners: Vec::new(),
-            resource_version: pod
-                .pointer("/metadata/resourceVersion")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
+            resource_version: pod.metadata.resource_version.clone(),
             write: Write::EphemeralContainers { operations },
             change: None,
             warnings: Vec::new(),
@@ -554,28 +529,31 @@ pub struct ToolsPod<'a> {
 
 /// Whether `pod` is a tools pod for `scope` of the person whose [`person_key`] is `key`.
 #[must_use]
-pub fn is_tools_pod_of(pod: &Value, key: &str, scope: ToolsScope<'_>) -> bool {
+pub fn is_tools_pod_of(pod: &Pod, key: &str, scope: ToolsScope<'_>) -> bool {
     is_tools_pod_of_with(pod, key, scope, &Conventions::ZEABUR)
 }
 
 /// [`is_tools_pod_of`] by the tools labels of `conventions`.
 #[must_use]
 pub fn is_tools_pod_of_with(
-    pod: &Value,
+    pod: &Pod,
     key: &str,
     scope: ToolsScope<'_>,
     conventions: &Conventions,
 ) -> bool {
     let label = |name: &str| {
-        pod.pointer(&format!("/metadata/labels/{}", name.replace('/', "~1")))
-            .and_then(Value::as_str)
+        pod.metadata
+            .labels
+            .as_ref()
+            .and_then(|l| l.get(name))
+            .map(String::as_str)
     };
     let project = pod
-        .pointer(&format!(
-            "/metadata/annotations/{}",
-            conventions.tools_project_annotation.replace('/', "~1")
-        ))
-        .and_then(Value::as_str);
+        .metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get(&*conventions.tools_project_annotation))
+        .map(String::as_str);
     let same_project = match scope {
         ToolsScope::Project(wanted) => project == Some(wanted),
         ToolsScope::Cluster => true,
@@ -825,8 +803,8 @@ mod tests {
 
     use super::*;
 
-    fn pod() -> Value {
-        json!({
+    fn pod() -> Pod {
+        serde_json::from_value(json!({
             "apiVersion": "v1", "kind": "Pod",
             "metadata": {"name": "ksm-1", "namespace": "monitoring", "uid": "u-1",
                          "resourceVersion": "7"},
@@ -844,33 +822,74 @@ mod tests {
                 ]
             },
             "status": {"phase": "Running"}
-        })
+        }))
+        .unwrap()
+    }
+
+    /// The JSON Patch operations of `plan`'s one write.
+    fn operations(plan: &Plan) -> &[Value] {
+        let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
+            panic!("{:?}", plan.objects[0].write)
+        };
+        operations
+    }
+
+    /// An operation of a JSON Patch, without its value.
+    #[derive(serde::Deserialize)]
+    struct Step {
+        op: String,
+        path: String,
+    }
+
+    /// The debug container `plan` adds: the last one of the pod it leaves.
+    fn added(plan: &Plan) -> EphemeralContainer {
+        let after: Pod = serde_json::from_value(plan.objects[0].raw_after.clone()).unwrap();
+        after
+            .spec
+            .unwrap()
+            .ephemeral_containers
+            .unwrap()
+            .pop()
+            .unwrap()
+    }
+
+    fn statuses(list: Value) -> Option<Vec<ContainerStatus>> {
+        serde_json::from_value(list).unwrap()
+    }
+
+    fn mount(name: &str, path: &str, read_only: Option<bool>) -> VolumeMount {
+        VolumeMount {
+            name: name.to_owned(),
+            mount_path: path.to_owned(),
+            read_only,
+            ..VolumeMount::default()
+        }
     }
 
     #[test]
     fn a_debug_container_shares_the_targets_processes_and_runs_as_its_user() {
         let plan = debug_container(&pod(), None, "busybox:1.37.0", "2026-10-21T00:00:00Z").unwrap();
-        let [object] = plan.objects.as_slice() else {
-            panic!("one write: {plan:?}")
-        };
-        let Write::EphemeralContainers { operations } = &object.write else {
-            panic!("{:?}", object.write)
-        };
         assert_eq!(
-            operations[0],
-            json!({"op": "test", "path": "/metadata/uid", "value": "u-1"})
+            operations(&plan).first(),
+            Some(&json!({"op": "test", "path": "/metadata/uid", "value": "u-1"}))
         );
-        let added = &operations[1]["value"][0];
-        assert!(added["name"].as_str().unwrap().starts_with(DEBUG_PREFIX));
-        assert_eq!(added["targetContainerName"], "kube-state-metrics");
-        assert_eq!(added["stdin"], true);
-        assert_eq!(added["tty"], true);
-        assert_eq!(added["image"], "busybox:1.37.0");
-        let context = &added["securityContext"];
-        assert_eq!(context["runAsUser"], 65534);
-        assert_eq!(context["runAsNonRoot"], true);
-        assert_eq!(context["allowPrivilegeEscalation"], false);
-        assert_eq!(context["capabilities"]["drop"], json!(["ALL"]));
+        let added = added(&plan);
+        assert!(added.name.starts_with(DEBUG_PREFIX));
+        assert_eq!(
+            added.target_container_name.as_deref(),
+            Some("kube-state-metrics")
+        );
+        assert_eq!(added.stdin, Some(true));
+        assert_eq!(added.tty, Some(true));
+        assert_eq!(added.image.as_deref(), Some("busybox:1.37.0"));
+        let context = added.security_context.unwrap();
+        assert_eq!(context.run_as_user, Some(65534));
+        assert_eq!(context.run_as_non_root, Some(true));
+        assert_eq!(context.allow_privilege_escalation, Some(false));
+        assert_eq!(
+            context.capabilities.unwrap().drop,
+            Some(vec!["ALL".to_owned()])
+        );
         assert!(matches!(
             plan.warnings.as_slice(),
             [Warning::DebugContainerStays { target, .. }] if target == "kube-state-metrics"
@@ -880,43 +899,31 @@ mod tests {
     #[test]
     fn a_debug_container_mounts_the_targets_whole_volumes_where_it_does() {
         let plan = debug_container(&pod(), None, "b", "t").unwrap();
-        let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
-            panic!()
-        };
         assert_eq!(
-            operations[1]["value"][0]["volumeMounts"],
-            json!([
-                {"name": "data", "mountPath": "/data"},
-                {"name": "config", "mountPath": "/etc/ksm", "readOnly": true}
+            added(&plan).volume_mounts,
+            Some(vec![
+                mount("data", "/data", None),
+                mount("config", "/etc/ksm", Some(true)),
             ])
         );
         let plan = debug_container(&pod(), Some("sidecar"), "b", "t").unwrap();
-        let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
-            panic!()
-        };
-        assert_eq!(operations[1]["value"][0].get("volumeMounts"), None);
+        assert_eq!(added(&plan).volume_mounts, None);
     }
 
     #[test]
     fn a_pod_that_must_not_run_as_root_and_names_no_user_gets_nobody() {
         let mut pod = pod();
-        pod["spec"]["containers"][1]["name"] = json!("only");
+        pod.spec.as_mut().unwrap().containers[1].name = "only".to_owned();
         let plan = debug_container(&pod, Some("only"), "busybox:1.37.0", "t").unwrap();
-        let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
-            panic!()
-        };
         assert_eq!(
-            operations[1]["value"][0]["securityContext"]["runAsUser"],
-            NOBODY
+            added(&plan).security_context.unwrap().run_as_user,
+            Some(NOBODY)
         );
     }
 
     #[test]
     fn the_plan_and_its_apply_name_the_container_alike_and_another_plan_does_not() {
-        let name = |made_at| {
-            let plan = debug_container(&pod(), None, "b", made_at).unwrap();
-            plan.objects[0].raw_after["spec"]["ephemeralContainers"][0]["name"].clone()
-        };
+        let name = |made_at| added(&debug_container(&pod(), None, "b", made_at).unwrap()).name;
         assert_eq!(name("t1"), name("t1"));
         assert_ne!(name("t1"), name("t2"));
     }
@@ -926,16 +933,18 @@ mod tests {
         let mut pod = pod();
         let mounts = json!([{"name": "data", "mountPath": "/data"},
                             {"name": "config", "mountPath": "/etc/ksm"}]);
-        pod["spec"]["ephemeralContainers"] = json!([
+        pod.spec.as_mut().unwrap().ephemeral_containers = serde_json::from_value(json!([
             {"name": "zeabur-debug-aaaaaa", "image": "b", "targetContainerName": "sidecar"},
             {"name": "zeabur-debug-cccccc", "image": "b", "targetContainerName": "kube-state-metrics"},
             {"name": "zeabur-debug-bbbbbb", "image": "b", "targetContainerName": "kube-state-metrics",
              "volumeMounts": mounts},
             {"name": "debugger-x", "image": "b", "targetContainerName": "kube-state-metrics"}
-        ]);
-        pod["status"]["ephemeralContainerStatuses"] = json!([
-            {"name": "zeabur-debug-bbbbbb", "state": {"waiting": {"reason": "ContainerCreating"}}}
-        ]);
+        ]))
+        .unwrap();
+        pod.status.as_mut().unwrap().ephemeral_container_statuses = statuses(json!([
+            {"name": "zeabur-debug-bbbbbb", "image": "b", "imageID": "", "ready": false,
+             "restartCount": 0, "state": {"waiting": {"reason": "ContainerCreating"}}}
+        ]));
         let plan = debug_container(&pod, None, "b", "t").unwrap();
         assert_eq!(plan.objects, []);
         assert!(matches!(
@@ -943,21 +952,32 @@ mod tests {
             [Warning::DebugContainerReused { container, .. }] if container == "zeabur-debug-bbbbbb"
         ));
 
-        pod["status"]["ephemeralContainerStatuses"] = json!([
-            {"name": "zeabur-debug-bbbbbb", "state": {"terminated": {"reason": "Completed", "exitCode": 0}}}
-        ]);
+        pod.status.as_mut().unwrap().ephemeral_container_statuses = statuses(json!([
+            {"name": "zeabur-debug-bbbbbb", "image": "b", "imageID": "", "ready": false,
+             "restartCount": 0,
+             "state": {"terminated": {"reason": "Completed", "exitCode": 0}}}
+        ]));
         let plan = debug_container(&pod, None, "b", "t").unwrap();
-        let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
-            panic!()
-        };
-        assert_eq!(operations[1]["op"], "test");
-        assert_eq!(operations[2]["path"], "/spec/ephemeralContainers/-");
+        let steps: Vec<Step> =
+            serde_json::from_value(Value::Array(operations(&plan).to_vec())).unwrap();
+        let steps: Vec<_> = steps
+            .iter()
+            .map(|s| (s.op.as_str(), s.path.as_str()))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                ("test", "/metadata/uid"),
+                ("test", "/spec/ephemeralContainers"),
+                ("add", "/spec/ephemeralContainers/-"),
+            ]
+        );
     }
 
     #[test]
     fn a_stopped_pod_or_an_unknown_container_is_refused() {
         let mut stopped = pod();
-        stopped["status"]["phase"] = json!("Succeeded");
+        stopped.status.as_mut().unwrap().phase = Some("Succeeded".to_owned());
         assert_eq!(
             debug_container(&stopped, None, "b", "t").unwrap_err().code,
             "pod_stopped"
@@ -1020,6 +1040,7 @@ mod tests {
                 .any(|m| m["name"] == "credential" && m["mountPath"] == "/home/user/.kube")
         );
         let shop = ToolsScope::Project("shop");
+        let body: Pod = serde_json::from_value(body).unwrap();
         assert!(is_tools_pod_of(
             &body,
             &person_key("alice@example.com"),
@@ -1074,6 +1095,7 @@ mod tests {
                 .is_none()
         );
         let key = person_key("alice");
+        let body: Pod = serde_json::from_value(body).unwrap();
         assert!(is_tools_pod_of(&body, &key, ToolsScope::Cluster));
         assert!(!is_tools_pod_of(&body, &key, ToolsScope::Project("shop")));
         assert_eq!(ToolsScope::Cluster.start(), "default");
@@ -1102,14 +1124,11 @@ mod tests {
         assert!(meta["labels"].get(TOOLS_LABEL).is_none());
         let key = person_key("alice");
         let shop = ToolsScope::Project("shop");
+        let body: Pod = serde_json::from_value(body).unwrap();
         assert!(is_tools_pod_of_with(&body, &key, shop, &conventions));
         assert!(!is_tools_pod_of(&body, &key, shop));
 
         let plan = debug_container_with(&pod(), None, "b", "t", &conventions).unwrap();
-        let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
-            panic!("{plan:?}")
-        };
-        let name = operations[1]["value"][0]["name"].as_str().unwrap();
-        assert!(name.starts_with("example-debug-"));
+        assert!(added(&plan).name.starts_with("example-debug-"));
     }
 }

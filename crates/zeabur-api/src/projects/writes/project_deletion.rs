@@ -33,7 +33,7 @@ use zeabur_modules::{
 use zeabur_plan::terminal::{self as plans, ToolsScope};
 use zeabur_plan::{
     BackupKind, BackupStore, DeletionInput, Input, Plan, PlanRequest, ProjectBackup, ProjectObject,
-    Warning, Write,
+    Warning,
 };
 
 use super::terminal::{self, Planner};
@@ -103,9 +103,8 @@ pub(super) async fn compute(
     let tools_namespace = planner.settings.namespace.clone();
     let tools_pods = tools_pods(planner, cluster, project)
         .await
-        .iter()
-        .filter_map(|p| p.pointer("/metadata/name").and_then(Value::as_str))
-        .map(str::to_owned)
+        .into_iter()
+        .filter_map(|p| p.metadata.name)
         .collect();
     let backups = backups(cluster, project, read_at, &mut unreadable).await?;
     let deletion = DeletionInput {
@@ -451,7 +450,7 @@ async fn volume_reclaim(
 
 /// The person's tools pods for `project`, read with Zeabur's service account, and only when the
 /// person may open a terminal in the project; none otherwise (they stop at their deadline).
-async fn tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str) -> Vec<Value> {
+async fn tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str) -> Vec<Pod> {
     let Some(zeabur) = planner.zeabur else {
         return Vec::new();
     };
@@ -578,26 +577,8 @@ async fn delete_tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project
     };
     let namespace = planner.settings.namespace.as_str();
     for pod in tools_pods(planner, cluster, project).await {
-        let name = pod
-            .pointer("/metadata/name")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let write = write_request(
-            namespace,
-            &zeabur_plan::Target::of::<Pod>(name),
-            &Write::Delete {
-                uid: pod
-                    .pointer("/metadata/uid")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                resource_version: pod
-                    .pointer("/metadata/resourceVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                foreground: false,
-            },
-        );
+        let name = pod.metadata.name.as_deref().unwrap_or_default();
+        let write = crate::tools::delete_request(namespace, &pod);
         if let Err(error) = zeabur.write(&write).await {
             tracing::warn!(%error, pod = name, "a tools pod of a deleted project stays");
         }

@@ -63,7 +63,6 @@ use kube::config::{AuthInfo, Context, Kubeconfig, NamedAuthInfo, NamedCluster, N
 use secrecy::zeroize::Zeroizing;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Serialize;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -300,54 +299,59 @@ pub struct ToolsStatus {
     pub deleted: Vec<String>,
 }
 
-fn text<'a>(object: &'a Value, path: &str) -> Option<&'a str> {
-    object.pointer(path).and_then(Value::as_str)
-}
-
-fn stops_at(pod: &Value) -> Option<Timestamp> {
-    let started = text(pod, "/status/startTime")?.parse::<Timestamp>().ok()?;
-    let deadline = pod.pointer("/spec/activeDeadlineSeconds")?.as_i64()?;
+fn stops_at(pod: &Pod) -> Option<Timestamp> {
+    let started = pod.status.as_ref()?.start_time.as_ref()?.0;
+    let deadline = pod.spec.as_ref()?.active_deadline_seconds?;
     Timestamp::from_second(started.as_second().saturating_add(deadline)).ok()
 }
 
-fn pod_status(pod: &Value, sessions: &Sessions) -> ToolsPodStatus {
-    let name = text(pod, "/metadata/name").unwrap_or_default().to_owned();
-    let namespace = text(pod, "/metadata/namespace")
-        .unwrap_or_default()
-        .to_owned();
-    let image = text(pod, "/spec/containers/0/image")
-        .unwrap_or_default()
-        .to_owned();
+fn pod_status(pod: &Pod, sessions: &Sessions) -> ToolsPodStatus {
+    let name = pod.metadata.name.clone().unwrap_or_default();
+    let namespace = pod.metadata.namespace.clone().unwrap_or_default();
+    let image = pod
+        .spec
+        .iter()
+        .flat_map(|s| &s.containers)
+        .next()
+        .and_then(|c| c.image.clone())
+        .unwrap_or_default();
     let state = pod
-        .pointer("/status/containerStatuses")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .find(|s| text(s, "/name") == Some(TOOLS_CONTAINER))
-        .and_then(|s| s.get("state"));
-    let ready = state.and_then(|s| s.get("running")).is_some()
-        && pod.pointer("/metadata/deletionTimestamp").is_none();
+        .status
+        .iter()
+        .flat_map(|s| s.container_statuses.iter().flatten())
+        .find(|s| s.name == TOOLS_CONTAINER)
+        .and_then(|s| s.state.as_ref());
+    let ready =
+        state.is_some_and(|s| s.running.is_some()) && pod.metadata.deletion_timestamp.is_none();
     let problem = state.and_then(|s| {
+        let waiting = s.waiting.as_ref()?;
         crate::pods::debug::start_problem(
             &image,
             TOOLS_CONTAINER,
-            text(s, "/waiting/reason")?,
-            text(s, "/waiting/message"),
+            waiting.reason.as_deref()?,
+            waiting.message.as_deref(),
             "terminal.toolsImage",
         )
     });
+    let started_at = pod
+        .status
+        .as_ref()
+        .and_then(|s| s.start_time.as_ref())
+        .map(|t| t.0);
     ToolsPodStatus {
         terminals: sessions.terminals(&format!("{namespace}/{name}")),
-        project: text(
-            pod,
-            &format!(
-                "/metadata/annotations/{}",
-                TOOLS_PROJECT_ANNOTATION.replace('/', "~1")
-            ),
-        )
-        .map(str::to_owned),
-        phase: text(pod, "/status/phase").unwrap_or("Pending").to_owned(),
-        started_at: text(pod, "/status/startTime").and_then(|t| t.parse().ok()),
+        project: pod
+            .metadata
+            .annotations
+            .as_ref()
+            .and_then(|a| a.get(TOOLS_PROJECT_ANNOTATION))
+            .cloned(),
+        phase: pod
+            .status
+            .as_ref()
+            .and_then(|s| s.phase.clone())
+            .unwrap_or_else(|| "Pending".to_owned()),
+        started_at,
         stops_at: stops_at(pod),
         name,
         namespace,
@@ -357,16 +361,14 @@ fn pod_status(pod: &Value, sessions: &Sessions) -> ToolsPodStatus {
     }
 }
 
-fn delete_request(namespace: &str, pod: &Value) -> WriteRequest {
-    let name = text(pod, "/metadata/name").unwrap_or_default();
+pub(crate) fn delete_request(namespace: &str, pod: &Pod) -> WriteRequest {
+    let name = pod.metadata.name.as_deref().unwrap_or_default();
     crate::projects::writes::write_request(
         namespace,
         &zeabur_plan::Target::of::<Pod>(name),
         &zeabur_plan::Write::Delete {
-            uid: text(pod, "/metadata/uid").map(str::to_owned),
-            resource_version: text(pod, "/metadata/resourceVersion")
-                .unwrap_or_default()
-                .to_owned(),
+            uid: pod.metadata.uid.clone(),
+            resource_version: pod.metadata.resource_version.clone().unwrap_or_default(),
             foreground: false,
         },
     )
@@ -374,17 +376,20 @@ fn delete_request(namespace: &str, pod: &Value) -> WriteRequest {
 
 /// Whether a tools pod is done with: stopped, or past its deadline with slack, as when the
 /// kubelet that should stop it is gone.
-fn finished(pod: &Value, now: Timestamp) -> bool {
-    let stopped = matches!(text(pod, "/status/phase"), Some("Succeeded" | "Failed"));
-    let overdue = text(pod, "/metadata/creationTimestamp")
-        .and_then(|t| t.parse::<Timestamp>().ok())
-        .zip(
-            pod.pointer("/spec/activeDeadlineSeconds")
-                .and_then(Value::as_i64),
-        )
+fn finished(pod: &Pod, now: Timestamp) -> bool {
+    let stopped = matches!(
+        pod.status.as_ref().and_then(|s| s.phase.as_deref()),
+        Some("Succeeded" | "Failed")
+    );
+    let overdue = pod
+        .metadata
+        .creation_timestamp
+        .as_ref()
+        .zip(pod.spec.as_ref().and_then(|s| s.active_deadline_seconds))
         .is_some_and(|(created, deadline)| {
             now.as_second()
                 > created
+                    .0
                     .as_second()
                     .saturating_add(deadline)
                     .saturating_add(SWEEP_SLACK_SECONDS)
@@ -445,9 +450,9 @@ pub(crate) async fn status_in(
         if !plans::is_tools_pod_of(&pod, &key, scope.tools()) {
             continue;
         }
-        let name = text(&pod, "/metadata/name").unwrap_or_default().to_owned();
+        let name = pod.metadata.name.clone().unwrap_or_default();
         let key = format!("{namespace}/{name}");
-        if pod.pointer("/metadata/deletionTimestamp").is_some() {
+        if pod.metadata.deletion_timestamp.is_some() {
             continue;
         }
         let closed = state
@@ -483,7 +488,7 @@ async fn own_pod(
     namespace: &str,
     scope: &Scope,
     name: &str,
-) -> Result<(Value, String), ApiError> {
+) -> Result<(Pod, String), ApiError> {
     let identity = person
         .whoami()
         .await
@@ -651,7 +656,7 @@ async fn open(
     settings: &TerminalSettings,
     scope: &Scope,
     name: &str,
-) -> Result<(Value, zeabur_kube::ExecSession), ApiError> {
+) -> Result<(Pod, zeabur_kube::ExecSession), ApiError> {
     let (Some(handoff), Some(cluster)) = (terminal.handoff.as_ref(), zeabur) else {
         return Err(local_mode());
     };
@@ -714,12 +719,12 @@ fn after_close(
     sessions: Arc<Sessions>,
     cluster: Arc<dyn Cluster>,
     namespace: String,
-    pod: Value,
+    pod: Pod,
     closing: u64,
     grace: std::time::Duration,
 ) {
     tokio::spawn(async move {
-        let name = text(&pod, "/metadata/name").unwrap_or_default().to_owned();
+        let name = pod.metadata.name.clone().unwrap_or_default();
         let key = format!("{namespace}/{name}");
         let _gone = cluster
             .run(
@@ -832,7 +837,7 @@ async fn run(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -870,10 +875,11 @@ mod tests {
     #[test]
     fn a_stopped_or_overdue_pod_is_done_with() {
         let now = "2026-10-21T01:00:00Z".parse::<Timestamp>().unwrap();
-        let pod = |phase: &str, created: &str| {
-            json!({"metadata": {"creationTimestamp": created},
-                   "spec": {"activeDeadlineSeconds": 1800},
-                   "status": {"phase": phase}})
+        let pod = |phase: &str, created: &str| -> Pod {
+            serde_json::from_value(json!({"metadata": {"creationTimestamp": created},
+                   "spec": {"containers": [], "activeDeadlineSeconds": 1800},
+                   "status": {"phase": phase}}))
+            .unwrap()
         };
         assert!(!finished(&pod("Running", "2026-10-21T00:40:00Z"), now));
         assert!(finished(&pod("Failed", "2026-10-21T00:59:00Z"), now));
