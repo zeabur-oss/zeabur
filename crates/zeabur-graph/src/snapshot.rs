@@ -52,9 +52,9 @@ pub struct Snapshot {
     pub persistent_volume_claims: Vec<PersistentVolumeClaim>,
     /// The Ingresses.
     pub ingresses: Vec<Ingress>,
-    /// The HorizontalPodAutoscalers.
+    /// The `HorizontalPodAutoscalers`.
     pub horizontal_pod_autoscalers: Vec<HorizontalPodAutoscaler>,
-    /// The PodDisruptionBudgets.
+    /// The `PodDisruptionBudgets`.
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
     /// Objects of other kinds, such as custom resources, by metadata alone.
     pub others: Vec<OtherObject>,

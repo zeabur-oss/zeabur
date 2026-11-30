@@ -58,8 +58,8 @@ pub fn is_machinery_secret(secret: &Secret) -> bool {
 /// A reference counts whether or not the object exists: a dangling reference is still what
 /// the workload says. Covered: `env` `valueFrom` and `envFrom` of every container, volumes
 /// (also as projected volume sources), `imagePullSecrets`, the PVCs a StatefulSet's claim
-/// templates created, the Services and PodDisruptionBudgets whose selector matches a workload's
-/// pod labels, the Ingresses routing to those Services, the HorizontalPodAutoscalers whose
+/// templates created, the Services and `PodDisruptionBudgets` whose selector matches a workload's
+/// pod labels, the Ingresses routing to those Services, the `HorizontalPodAutoscalers` whose
 /// `scaleTargetRef` names a workload, and every object whose owner references lead to a
 /// workload ([`OwnerGraph`]).
 #[must_use]
@@ -453,7 +453,7 @@ fn route_relations(
     }
 }
 
-/// The workloads a HorizontalPodAutoscaler's `scaleTargetRef` names.
+/// The workloads a `HorizontalPodAutoscaler`'s `scaleTargetRef` names.
 fn scale_target_relations(
     all: &[Workload<'_>],
     autoscaler: &HorizontalPodAutoscaler,
@@ -485,7 +485,7 @@ fn scale_target_relations(
     );
 }
 
-/// The workloads whose pod labels a PodDisruptionBudget's selector matches. A budget without a
+/// The workloads whose pod labels a `PodDisruptionBudget`'s selector matches. A budget without a
 /// selector selects no pods, one with an empty selector every pod of the namespace.
 fn budget_relations(all: &[Workload<'_>], budget: &PodDisruptionBudget, out: &mut Vec<Relation>) {
     let Some(chosen) = budget.spec.as_ref().and_then(|spec| spec.selector.as_ref()) else {

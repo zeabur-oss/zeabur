@@ -25,8 +25,8 @@ Level 2: may depend on `zeabur-model`. No I/O.
   [`relations`]: the workloads that reference the object (`env` and `envFrom` of every
   container, volumes and projected volume sources, `imagePullSecrets`, the PVCs a StatefulSet's
   claim templates created, named `<template>-<set>-<ordinal>`), the workloads whose pod labels a
-  Service's or PodDisruptionBudget's selector matches, those of the Services an Ingress routes
-  to, the workload a HorizontalPodAutoscaler's `scaleTargetRef` names, and the first workload
+  Service's or `PodDisruptionBudget`'s selector matches, those of the Services an Ingress routes
+  to, the workload a `HorizontalPodAutoscaler`'s `scaleTargetRef` names, and the first workload
   up the object's controller owner references ([`OwnerGraph`]). References count because a
   ConfigMap two Deployments import has no owner reference to either. One owner: `owned`;
   several: `shared`; none: `orphan`. Owners are sorted by kind then name. The project page and

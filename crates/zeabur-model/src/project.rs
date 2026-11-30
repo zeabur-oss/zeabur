@@ -332,11 +332,11 @@ pub enum RelationKind {
     ClaimTemplate,
     /// `imagePullSecrets`.
     ImagePullSecret,
-    /// A Service's or PodDisruptionBudget's selector matches the workload's pod labels.
+    /// A Service's or `PodDisruptionBudget`'s selector matches the workload's pod labels.
     Selector,
     /// An Ingress routes to a Service that selects the workload.
     Route,
-    /// A HorizontalPodAutoscaler's `scaleTargetRef` names the workload.
+    /// A `HorizontalPodAutoscaler`'s `scaleTargetRef` names the workload.
     ScaleTarget,
     /// The workload is the object's controller, or its controller's, up the owner references.
     Owner,
