@@ -260,7 +260,7 @@ jobs:
         with:
           persist-credentials: false
       - if: steps.changed.outputs.run == 'true'
-        uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+        uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
       - if: steps.changed.outputs.run == 'true'
         uses: ./.github/actions/catalog-release
       - id: versions
