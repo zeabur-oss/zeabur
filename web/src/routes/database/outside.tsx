@@ -20,11 +20,10 @@ export function Outside({ project, database }: { project: string; database: Data
           <CopyText value={() => command} label={t("common.copy")} />
         </CardRow>
       </CardRows>
-      <p className="type-meta text-muted-foreground">{t("db.outside.commandHint")}</p>
       {reason ? (
         <p className="type-meta text-warn-strong">{t("db.outside.refused", reason)}</p>
       ) : null}
-      <DocsLink page="reference/zeaburctl">{t("db.outside.docs")}</DocsLink>
+      <DocsLink page="deploy/from-outside">{t("db.outside.docs")}</DocsLink>
     </Section>
   )
 }
