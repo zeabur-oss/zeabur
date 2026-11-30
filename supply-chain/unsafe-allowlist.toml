@@ -771,232 +771,232 @@ approved = "2026-11-28"
 name = "ahash"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "allocator-api2"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "async-stream"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "async-stream-impl"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "backon"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "dyn-clone"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "educe"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "enum-ordinalize"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "enum-ordinalize-derive"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "event-listener"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "event-listener-strategy"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "foldhash"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "hostname"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "icu_collections"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "icu_locale_core"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "icu_normalizer"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "icu_provider"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "idna"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "litemap"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "lock_api"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "parking_lot"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "parking_lot_core"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "pin-project"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "pin-project-internal"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "potential_utf"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "ref-cast"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "ref-cast-impl"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "stable_deref_trait"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "synstructure"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "tinystr"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "url"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "utf8_iter"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "utf_types"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "writeable"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "yoke"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "yoke-derive"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "zerotrie"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "zerovec"
 kind = "unsafe"
 reason = "Dependency of kube-runtime and url, which zeabur-identity-api enables"
-approved = "pending"
+approved = "2026-11-30"
 
 [[crate]]
 name = "zerovec-derive"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
-approved = "pending"
+approved = "2026-11-30"
