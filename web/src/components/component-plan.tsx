@@ -45,7 +45,7 @@ export function ComponentPlan({
   id,
   name,
   installed,
-  onClose: close,
+  onClose,
 }: {
   id: string
   name: string
@@ -56,9 +56,10 @@ export function ComponentPlan({
   const [action, setAction] = useState<Schemas.ComponentAction | undefined>(
     () => installOf(installs.get(), id)?.action,
   )
-  const onClose = () => {
+  // Closing forgets an install that ended; one that runs goes on.
+  const close = () => {
     dismissInstall(id)
-    close()
+    onClose()
   }
   const [editing, setEditing] = useState(false)
   if (action === undefined && install.data) setAction(install.data.done ? "remove" : "install")
@@ -74,7 +75,7 @@ export function ComponentPlan({
         name={name}
         action={action}
         editing={editing}
-        onClose={onClose}
+        onClose={close}
         onRemove={action === "install" ? () => setAction("remove") : undefined}
         onEdit={action === "remove" && install.data?.inputs.length ? changeValues : undefined}
       />
@@ -85,7 +86,7 @@ export function ComponentPlan({
       name={name}
       installed={installed}
       error={install.isError ? install.error : undefined}
-      onClose={onClose}
+      onClose={close}
       onRemove={() => setAction("remove")}
     />
   )

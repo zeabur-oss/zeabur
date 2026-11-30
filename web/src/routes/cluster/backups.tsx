@@ -14,6 +14,7 @@ import {
   refresh as refreshQuery,
 } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { GateTip, useHintGate } from "@/components/gate"
@@ -62,7 +63,6 @@ import { ClusterFrame } from "@/routes/cluster/frame"
 import { Forbidden, type Role } from "@/routes/cluster/forbidden"
 import { S3DestinationsSection } from "@/routes/cluster/s3-destinations"
 import { FormButtons, Section } from "@/routes/cluster/section"
-import { useOpenComponent } from "@/components/component-installs"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
@@ -130,7 +130,6 @@ function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
 }
 
 function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
-  const open = useOpenComponent()
   const t = useT()
   const velero = providerOf(data.providers, "velero")?.component
   return (
@@ -145,13 +144,9 @@ function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
         </EmptyHeader>
         {velero ? (
           <EmptyContent>
-            <button
-              type="button"
-              onClick={() => open(velero.id)}
-              className={buttonVariants({ size: "sm" })}
-            >
+            <OpenComponentButton id={velero.id} className={buttonVariants({ size: "sm" })}>
               {t("clusterBackups.install")}
-            </button>
+            </OpenComponentButton>
           </EmptyContent>
         ) : null}
       </Empty>

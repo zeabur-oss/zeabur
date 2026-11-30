@@ -7,6 +7,7 @@ import WarningIcon from "~icons/ph/warning"
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
 import { BackupDetails, CoverageRow, RunRow, useBackups } from "@/components/backups"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -15,7 +16,6 @@ import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { VolumeRestore } from "@/components/volume-restore"
 import { type Translate, useT } from "@/i18n"
-import { useOpenComponent } from "@/components/component-installs"
 import {
   backUpVolumeNow,
   backupUser,
@@ -61,7 +61,6 @@ export function VolumeBackups({
   /** Each claim's mount, for a new volume like it. */
   mounts?: Record<string, Schemas.Mount>
 }) {
-  const open = useOpenComponent()
   const t = useT()
   const data = useBackups(project).data
   if (!data || claims.length === 0) return null
@@ -96,13 +95,9 @@ export function VolumeBackups({
           {k8up ? (
             <>
               {t("common.gap")}
-              <button
-                type="button"
-                onClick={() => open(k8up.id)}
-                className="text-foreground hover:underline"
-              >
+              <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
                 {t("backups.volume.openK8up")}
-              </button>
+              </OpenComponentButton>
             </>
           ) : null}
         </p>

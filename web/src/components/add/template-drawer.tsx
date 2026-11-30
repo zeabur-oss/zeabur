@@ -338,6 +338,7 @@ function About({ template }: { template: AppTemplate }) {
 function Missing({ template }: { template: AppTemplate }) {
   const t = useT()
   const absent = missing(template)
+  const components = absent.flatMap((r) => (r.component ? [{ id: r.component, name: r.name }] : []))
   return (
     <InstallAlert
       variant="warn"
@@ -349,7 +350,7 @@ function Missing({ template }: { template: AppTemplate }) {
         ),
       )}
       text={t("add.templateMissingBody", absent.length > 1)}
-      components={absent.flatMap((r) => (r.component ? [{ id: r.component, name: r.name }] : []))}
+      components={components}
     />
   )
 }

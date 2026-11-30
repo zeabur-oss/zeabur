@@ -4,6 +4,7 @@ import { lazy, Suspense, type ReactNode } from "react"
 
 import { historyQuery, usageQuery } from "@/api/queries"
 import { Hint, Panel, Segmented } from "@/components/bits"
+import { OpenComponentButton } from "@/components/component-installs"
 import { Refused } from "@/components/refused"
 import {
   useVolumeFills,
@@ -40,7 +41,6 @@ import { Meter } from "@zeabur-oss/design-system/components/meter"
 import { SummaryCardAside } from "@zeabur-oss/design-system/components/summary-card"
 import { useStorage } from "@/components/storage-class"
 import { canGrow } from "@/model/storage"
-import { useOpenComponent } from "@/components/component-installs"
 
 const HistoryChart = lazy(() => import("@/routes/service/history-chart"))
 
@@ -125,7 +125,17 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
           />
         </div>
         <VolumesBlock project={project} service={service} />
-        {state === "not-installed" ? <NeedsMetricsServer /> : null}
+        {state === "not-installed" ? (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
+            {t("usage.needsMetricsServer")}
+            <OpenComponentButton
+              id="metrics-server"
+              className="font-medium text-foreground hover:underline"
+            >
+              {t("usage.install")}
+            </OpenComponentButton>
+          </p>
+        ) : null}
         {state === "unreadable" ? (
           <div className="border-t px-5 py-3">
             <Refused
@@ -153,23 +163,6 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
         )}
       </div>
     </Panel>
-  )
-}
-
-function NeedsMetricsServer() {
-  const open = useOpenComponent()
-  const t = useT()
-  return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
-      {t("usage.needsMetricsServer")}
-      <button
-        type="button"
-        onClick={() => open("metrics-server")}
-        className="font-medium text-foreground hover:underline"
-      >
-        {t("usage.install")}
-      </button>
-    </p>
   )
 }
 
@@ -643,7 +636,6 @@ function HistoryBody({
   history: ServiceHistory
   split: "replica" | "total"
 }) {
-  const open = useOpenComponent()
   const t = useT()
   const f = useFormat()
   const range = history.range
@@ -653,13 +645,12 @@ function HistoryBody({
       return (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {t("usage.needsStore")}
-          <button
-            type="button"
-            onClick={() => open("victoria-metrics")}
+          <OpenComponentButton
+            id="victoria-metrics"
             className="font-medium text-foreground hover:underline"
           >
             {t("usage.installVm")}
-          </button>
+          </OpenComponentButton>
           <Link to="/settings" className="font-medium text-foreground hover:underline">
             {t("usage.chooseStore")}
           </Link>

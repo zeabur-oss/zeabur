@@ -4,12 +4,12 @@ import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
+import { OpenComponentButton } from "@/components/component-installs"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { providerOf } from "@/model/cluster-backups"
 import type { Health } from "@/model/service"
 import { Section } from "@/routes/cluster/section"
-import { useOpenComponent } from "@/components/component-installs"
 
 export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
   const t = useT()
@@ -43,9 +43,7 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
             <Row
               data={t("clusterBackups.coverage.volumes")}
               method={t("clusterBackups.coverage.volumesMethod")}
-              status={
-                <Tool provider={providerOf(data?.providers, "k8up")} unfinished={unfinished} />
-              }
+              status={<Tool provider={providerOf(data?.providers, "k8up")} />}
             />
             <Row
               data={t("clusterBackups.coverage.project")}
@@ -56,7 +54,7 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
                     {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
                   </Dot>
                 ) : (
-                  <Tool provider={veleroProvider} unfinished={unfinished} />
+                  <Tool provider={veleroProvider} />
                 )
               }
             />
@@ -92,52 +90,36 @@ function Dot({ health, children }: { health: Health; children: ReactNode }) {
   )
 }
 
-type Unfinished = (provider?: Schemas.BackupProvider) => boolean
-
 /** Whether Zeabur has not started every step of the component that provides it: its API can be
  * served while a later step is missing. Unknown when the person may not read the components. */
-function useUnfinished(): Unfinished {
+function useUnfinished() {
   const installations = useQuery(capabilitiesQuery).data?.items.flatMap((c) => c.installations)
-  return (provider) =>
+  return (provider?: Schemas.BackupProvider) =>
     installations?.some(
       (i) => i.component === provider?.component?.id && (i.unstarted?.length ?? 0) > 0,
     ) ?? false
 }
 
-function Tool({
-  provider,
-  unfinished,
-}: {
-  provider?: Schemas.BackupProvider
-  unfinished: Unfinished
-}) {
-  const open = useOpenComponent()
+function Tool({ provider }: { provider?: Schemas.BackupProvider }) {
+  const unfinished = useUnfinished()
   const t = useT()
   const component = provider?.component
   if (!component || provider.state === "refused") return <Plain>—</Plain>
   if (unfinished(provider))
     return (
       <Dot health="warn">
-        <button
-          type="button"
-          onClick={() => open(component.id)}
-          className="underline underline-offset-2"
-        >
+        <OpenComponentButton id={component.id} className="underline underline-offset-2">
           {t("clusterBackups.coverage.unfinished", component.name)}
-        </button>
+        </OpenComponentButton>
       </Dot>
     )
   if (provider.state === "installed")
     return <Dot health="ok">{t("clusterBackups.coverage.installed", component.name)}</Dot>
   return (
     <Dot health="idle">
-      <button
-        type="button"
-        onClick={() => open(component.id)}
-        className="underline underline-offset-2"
-      >
+      <OpenComponentButton id={component.id} className="underline underline-offset-2">
         {t("clusterBackups.coverage.install", component.name)}
-      </button>
+      </OpenComponentButton>
     </Dot>
   )
 }

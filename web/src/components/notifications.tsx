@@ -14,6 +14,7 @@ import {
   refresh as refreshQuery,
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHintGate } from "@/components/gate"
 import { Frame } from "@/components/members/frame"
@@ -22,7 +23,6 @@ import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
-import { useOpenComponent } from "@/components/component-installs"
 import {
   FIELDS,
   formOf,
@@ -85,7 +85,6 @@ export function Notifications({ project }: { project?: string }) {
 }
 
 function NotInstalled({ component }: { component?: Schemas.ComponentRef | null }) {
-  const open = useOpenComponent()
   const t = useT()
   return (
     <Empty variant="outline">
@@ -98,13 +97,9 @@ function NotInstalled({ component }: { component?: Schemas.ComponentRef | null }
       </EmptyHeader>
       {component ? (
         <EmptyContent>
-          <button
-            type="button"
-            onClick={() => open(component.id)}
-            className={buttonVariants({ size: "sm" })}
-          >
+          <OpenComponentButton id={component.id} className={buttonVariants({ size: "sm" })}>
             {t("notify.install")}
-          </button>
+          </OpenComponentButton>
         </EmptyContent>
       ) : null}
     </Empty>

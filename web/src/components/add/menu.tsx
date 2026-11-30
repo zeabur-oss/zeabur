@@ -13,13 +13,13 @@ import {
   databasesQuery,
   objectStorageQuery,
 } from "@/api/queries"
+import { useOpenComponent } from "@/components/component-installs"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
 import { openAdd, type AddWhat } from "@/lib/adding"
 import { creatable, engineName, engines, type Engine } from "@/model/databases"
 import { gitNeeds } from "@/model/git-service"
 import type { Gate } from "@/model/rights"
-import { useOpenComponent } from "@/components/component-installs"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,

@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react"
 
@@ -30,6 +31,15 @@ export function useOpenComponent() {
   const open = useContext(OpenComponent)
   if (!open) throw new Error("useOpenComponent is used outside ComponentInstalls")
   return open
+}
+
+/** A plain button that opens a component's dialog. */
+export function OpenComponentButton({
+  id,
+  ...props
+}: { id: string } & Omit<ComponentProps<"button">, "type" | "onClick">) {
+  const open = useOpenComponent()
+  return <button type="button" onClick={() => open(id)} {...props} />
 }
 
 /** Mounted once in the shell. Closing or reloading the tab asks first while an install runs,

@@ -8,6 +8,7 @@ import WrenchIcon from "~icons/ph/wrench"
 
 import type { Schemas } from "@/api/client"
 import { projectGapsQuery, projectQuery } from "@/api/queries"
+import { OpenComponentButton } from "@/components/component-installs"
 import { usePlanner } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -23,7 +24,6 @@ import { cn } from "@/lib/utils"
 import { serviceLink } from "@/lib/place"
 import { fixOf, type fixLink } from "@/model/fixes"
 import { suggestionsOf, warningsAbout } from "@/model/overview"
-import { useOpenComponent } from "@/components/component-installs"
 
 type Gap = Schemas.Gap
 
@@ -158,7 +158,6 @@ function GapRow({
   onPlan?: () => void
   form?: ReturnType<typeof fixLink>
 }) {
-  const open = useOpenComponent()
   const t = useT()
   const write = useSentence()
   return (
@@ -180,13 +179,12 @@ function GapRow({
           </Link>
         ) : null}
         {gap.fix.kind === "install" ? (
-          <button
-            type="button"
-            onClick={() => open(gap.fix.id)}
+          <OpenComponentButton
+            id={gap.fix.id}
             className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
           >
             {t("gap.install")}
-          </button>
+          </OpenComponentButton>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 type-meta text-muted-foreground">
