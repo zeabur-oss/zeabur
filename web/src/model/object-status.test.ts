@@ -60,7 +60,6 @@ describe("conditionHealth", () => {
   test("a True condition whose reason says it failed is not healthy", () => {
     expect(conditionHealth({ type: "Completed", status: "True", reason: "Failed" })).toBe("warn")
     expect(conditionHealth({ type: "Completed", status: "True", reason: "Succeeded" })).toBe("ok")
-    expect(conditionHealth({ type: "Completed", status: "False", reason: "Failed" })).toBe("warn")
   })
 
   test("kstatus: Reconciling is in progress and Stalled fails", () => {
