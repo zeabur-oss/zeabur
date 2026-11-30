@@ -30,13 +30,17 @@ flate2.workspace = true
 form_urlencoded.workspace = true
 futures-util.workspace = true
 hex.workspace = true
+http-body.workspace = true
 http-body-util.workspace = true
 # The registry client of `images`: the HTTPS stack kube-rs already ships.
 hyper-util.workspace = true
 json-patch.workspace = true
 # The kubeconfig of the tools pod.
 kube.workspace = true
+opendal.workspace = true
 pastey.workspace = true
+reqsign-aws-v4.workspace = true
+reqsign-core.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -69,7 +73,7 @@ test = true
 # Zeabur Catalog's API as files, for the tests and the demo.
 zeabur-api = { workspace = true, features = ["fixture"] }
 zeabur-catalog = { workspace = true, features = ["fixture"] }
-# A fake GitHub's App key in the GitHub App tests.
+# A fake GitHub App key in the tests and the demo.
 aws-lc-rs.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }
 zeabur-test-support = { workspace = true, features = ["sandbox", "tls"] }

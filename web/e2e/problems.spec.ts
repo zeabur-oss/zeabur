@@ -199,3 +199,96 @@ test("the project page shows its services while the suggestions are still being 
   release()
   await expect(waiting).toHaveCount(0)
 })
+
+test("a folder whose files cannot be counted can still be left undeleted", async ({ page }) => {
+  const origin = (kind: string, name: string) => ({
+    apiVersion: "seaweed.seaweedfs.com/v1",
+    kind,
+    name,
+    namespace,
+  })
+  await stub(page, /\/api\/v1\/projects\/[^/]+\/object-storage$/, {
+    module: "seaweedfs-operator",
+    state: "installed",
+    unreadable: [],
+    items: [
+      {
+        name: "files",
+        buckets: [
+          {
+            name: "uploads",
+            s3Name: "uploads",
+            phase: "Ready",
+            deletesContents: false,
+            origin: origin("Bucket", "uploads"),
+          },
+        ],
+        iam: [],
+        members: 1,
+        object: {
+          apiVersion: "seaweed.seaweedfs.com/v1",
+          kind: "Seaweed",
+          metadata: { name: "files", namespace },
+          spec: { s3: { replicas: 1 } },
+        },
+        origin: origin("Seaweed", "files"),
+        pods: [],
+        ready: 0,
+        state: "unknown",
+      },
+    ],
+  })
+  await stub(page, /\/object-storage\/files\/buckets\/uploads\/objects(\?|$)/, {
+    prefix: "",
+    folders: ["docs/"],
+    objects: [],
+    limits: { count: 10_000, keys: 1000, part: 64 * 1024 * 1024, preview: 1024 * 1024 },
+  })
+  await stub(
+    page,
+    /\/object-storage\/files\/buckets\/uploads\/objects\/count/,
+    {
+      type: "/problems/unavailable",
+      title: "The cluster cannot be reached",
+      status: 503,
+      detail: "The store's S3 gateway could not be reached.",
+      kind: "unavailable",
+      summary: { key: "problem.summary.unavailable" },
+      fix: "Check that the cluster is running and that this machine can reach it.",
+    },
+    503,
+  )
+  await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
+  await page
+    .getByRole("table", { name: "uploads" })
+    .getByRole("button", { name: "Actions for docs" })
+    .click()
+  await page.getByRole("menuitem", { name: "Delete" }).click()
+  const dialog = page.getByRole("dialog", { name: "Delete docs" })
+  await expect(dialog.getByRole("button", { name: "Delete docs" })).toBeDisabled()
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled()
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test("a store page names the list right it is missing", async ({ page }) => {
+  await stub(page, /\/api\/v1\/projects\/[^/]+\/object-storage$/, {
+    module: "seaweedfs-operator",
+    state: "refused",
+    items: [],
+    unreadable: [
+      {
+        resource: "buckets.seaweed.seaweedfs.com",
+        kubernetes: {
+          code: 403,
+          reason: "Forbidden",
+          message: "buckets.seaweed.seaweedfs.com is forbidden",
+        },
+      },
+    ],
+  })
+  await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
+  await expect(
+    page.getByText("Seeing buckets.seaweed.seaweedfs.com needs more rights."),
+  ).toBeVisible()
+})

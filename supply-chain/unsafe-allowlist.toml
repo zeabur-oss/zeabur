@@ -1007,3 +1007,107 @@ name = "zerovec-derive"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
 approved = "2026-11-30"
+
+# --- S3 client of a bucket's files (OpenDAL 0.59 and its signer reqsign, zeabur-api). Proposed
+# with OpenDAL; awaiting review.
+[[crate]]
+name = "opendal"
+kind = "unsafe"
+reason = "S3 client: the S3 client facade; one unsafe line"
+approved = "pending"
+
+[[crate]]
+name = "opendal-core"
+kind = "unsafe"
+reason = "S3 client: OpenDAL's core: `Sync` for its byte streams and buffer views"
+approved = "pending"
+
+[[crate]]
+name = "reqsign-core"
+kind = "unsafe"
+reason = "S3 client: the request signer's core under OpenDAL"
+approved = "pending"
+
+[[crate]]
+name = "md-5"
+kind = "unsafe"
+reason = "S3 client: Content-MD5 of DeleteObjects (RustCrypto)"
+approved = "pending"
+
+[[crate]]
+name = "ctutils"
+kind = "unsafe"
+reason = "S3 client: constant-time helpers of RustCrypto `hmac` (SigV4)"
+approved = "pending"
+
+[[crate]]
+name = "cmov"
+kind = "unsafe"
+reason = "S3 client: constant-time moves of RustCrypto `hmac` (SigV4)"
+approved = "pending"
+
+[[crate]]
+name = "crc-fast"
+kind = "unsafe"
+reason = "S3 client: SIMD CRC of OpenDAL's checksums (opendal-core)"
+approved = "pending"
+
+[[crate]]
+name = "anyhow"
+kind = "unsafe"
+reason = "S3 client: the source of OpenDAL's errors"
+approved = "pending"
+
+[[crate]]
+name = "asyncband"
+kind = "unsafe"
+reason = "S3 client: async mutex and once cells of reqsign"
+approved = "pending"
+
+[[crate]]
+name = "futures-executor"
+kind = "unsafe"
+reason = "S3 client: OpenDAL's blocking helpers (futures)"
+approved = "pending"
+
+[[crate]]
+name = "futures-timer"
+kind = "unsafe"
+reason = "S3 client: reqsign's timers"
+approved = "pending"
+
+[[crate]]
+name = "spin"
+kind = "unsafe"
+reason = "S3 client: spin lock under OpenDAL"
+approved = "pending"
+
+[[crate]]
+name = "uuid"
+kind = "unsafe"
+reason = "S3 client: multipart and request IDs in OpenDAL"
+approved = "pending"
+
+[[crate]]
+name = "ryu"
+kind = "unsafe"
+reason = "S3 client: float formatting of serde_json under reqsign"
+approved = "pending"
+
+[[crate]]
+name = "dlv-list"
+kind = "unsafe"
+reason = "S3 client: the INI parser of reqsign (rust-ini, ordered-multimap)"
+approved = "pending"
+
+[[crate]]
+name = "ordered-multimap"
+kind = "unsafe"
+reason = "S3 client: the INI parser of reqsign (rust-ini)"
+approved = "pending"
+
+[[crate]]
+name = "tiny-keccak"
+kind = "unsafe"
+reason = "S3 client: build time only: the const-random macro under rust-ini"
+approved = "pending"

@@ -41,6 +41,9 @@ allow = [
   "Zlib",
 ]
 unused-allowed-license = "allow"
+# tiny-keccak runs only at build time: const-random-macro hashes a seed with it. It comes through
+# rust-ini, which reqsign (OpenDAL's S3 signer) needs, and no code of it ships.
+exceptions = [{ crate = "tiny-keccak", allow = ["CC0-1.0"] }]
 
 [bans]
 multiple-versions = "warn"
