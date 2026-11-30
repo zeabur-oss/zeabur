@@ -1,0 +1,4 @@
+description: A Job that failed 14 hours ago, with no pod and no event left, says its Failed condition's reason and message and what its owner recorded.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

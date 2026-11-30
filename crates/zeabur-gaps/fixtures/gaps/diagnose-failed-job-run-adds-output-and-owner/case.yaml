@@ -1,0 +1,4 @@
+description: A failed run whose pod still exists says what the container printed on exit and what the Job's owner recorded, next to its exit code.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

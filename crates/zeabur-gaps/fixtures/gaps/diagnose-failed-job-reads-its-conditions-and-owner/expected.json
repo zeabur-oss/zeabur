@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "unexplained",
+    "pods": [],
+    "cause": {
+      "key": "diagnosis.unexplained.cause.none",
+      "params": {"service": "prune-x7k2p", "stuck": "false"}
+    },
+    "why": {
+      "key": "diagnosis.unexplained.why.jobFailed",
+      "params": {
+        "reason": "BackoffLimitExceeded",
+        "message": "Job has reached the specified backoff limit",
+        "ownerKind": "Prune",
+        "ownerMessage": "prune failed: unable to open repository: connection refused"
+      }
+    },
+    "fix": {"key": "diagnosis.unexplained.fix.jobFailed"},
+    "evidence": [
+      {"kind": "Job", "name": "prune-x7k2p", "fieldPath": "status.conditions[type=Failed]", "value": "BackoffLimitExceeded"},
+      {"kind": "Prune", "name": "weekly", "fieldPath": "status.conditions[type=Completed]", "value": "Failed"}
+    ],
+    "lastSeenAt": "2026-10-14T22:00:00Z"
+  }
+]

@@ -3,9 +3,12 @@
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, from_value, to_value};
-use zeabur_gaps::{BUILTIN, ClusterTraits, Event, GatewayRef, Input, Namespace, Rule, evaluate};
+use zeabur_gaps::{
+    BUILTIN, ClusterTraits, Event, GatewayRef, Input, Namespace, Owner, Rule, evaluate,
+};
 use zeabur_graph::{Snapshot, project};
 use zeabur_model::HttpRoute;
+use zeabur_model::readiness::GenericStatus;
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 
 /// Runs a case through the operation it names.
@@ -27,6 +30,7 @@ struct Read {
     snapshot: Snapshot,
     events: Vec<Event>,
     http_routes: Vec<Value>,
+    owners: Vec<Owner>,
 }
 
 fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read, String> {
@@ -37,6 +41,7 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
     };
     let mut events = Vec::new();
     let mut http_routes = Vec::new();
+    let mut owners = Vec::new();
     for object in input {
         if snapshot.insert(object.clone()).map_err(|e| e.to_string())? {
             continue;
@@ -47,13 +52,26 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
                 events.push(Event::from_kube(&event));
             }
             Some("HTTPRoute") => http_routes.push(object.clone()),
-            kind => return Err(format!("unsupported kind {kind:?}")),
+            Some(kind) => {
+                let status: GenericStatus =
+                    from_value(object["status"].clone()).map_err(|e| e.to_string())?;
+                owners.push(Owner {
+                    kind: kind.to_owned(),
+                    name: object["metadata"]["name"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    conditions: status.conditions,
+                });
+            }
+            None => return Err("an object without a kind".to_owned()),
         }
     }
     Ok(Read {
         snapshot,
         events,
         http_routes,
+        owners,
     })
 }
 
@@ -94,7 +112,8 @@ impl FixtureOp for Diagnose {
         };
         let service = service.ok_or_else(|| format!("no workload {:?}", params.service))?;
         let namespace = Namespace::new(&read.snapshot, &read.events, &read.http_routes)
-            .services_readable(params.services_readable);
+            .services_readable(params.services_readable)
+            .owners(&read.owners);
         to_value(namespace.diagnose(service)).map_err(|e| e.to_string())
     }
 }
