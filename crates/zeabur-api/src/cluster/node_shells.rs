@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
+use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ExecRequest, ExecSession, Identity,
@@ -356,33 +357,15 @@ async fn opening(cluster: &dyn Cluster, node: &str) -> Result<Opening, ApiError>
 }
 
 fn namespace_target() -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: "Namespace".to_owned(),
-        plural: "namespaces".to_owned(),
-        namespace: String::new(),
-        name: NAMESPACE.to_owned(),
-    }
+    ResourceRef::of::<Namespace>().target("", NAMESPACE)
 }
 
 fn pod_target(name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: "Pod".to_owned(),
-        plural: "pods".to_owned(),
-        namespace: NAMESPACE.to_owned(),
-        name: name.to_owned(),
-    }
+    ResourceRef::of::<Pod>().target(NAMESPACE, name)
 }
 
 fn event_target(name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "events.k8s.io/v1".to_owned(),
-        kind: "Event".to_owned(),
-        plural: "events".to_owned(),
-        namespace: shell::EVENT_NAMESPACE.to_owned(),
-        name: name.to_owned(),
-    }
+    ResourceRef::of::<Event>().target(shell::EVENT_NAMESPACE, name)
 }
 
 /// The namespace write, if one is needed, with the object as it will be.

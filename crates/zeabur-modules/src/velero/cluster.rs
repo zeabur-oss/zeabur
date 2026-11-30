@@ -93,6 +93,22 @@ pub const RESTORES: Read = Read {
     kind: "Restore",
 };
 
+/// `velero.io/v1` `DownloadRequest`, cluster-wide.
+pub const DOWNLOAD_REQUESTS: Read = Read {
+    group: "velero.io",
+    version: "v1",
+    resource: "downloadrequests",
+    kind: "DownloadRequest",
+};
+
+/// `gateway.networking.k8s.io/v1` `HTTPRoute`, cluster-wide.
+pub const HTTP_ROUTES: Read = Read {
+    group: "gateway.networking.k8s.io",
+    version: "v1",
+    resource: "httproutes",
+    kind: "HTTPRoute",
+};
+
 /// Velero's namespace when none of its objects says otherwise, as its chart installs it.
 pub const DEFAULT_NAMESPACE: &str = "velero";
 /// The location Zeabur sets up, the one Velero's chart and CLI call `default`.

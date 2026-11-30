@@ -251,12 +251,16 @@ struct Claims {
     expires_at: i64,
 }
 
-fn resource(kind: &str) -> ResourceRef {
-    match kind {
-        "Secret" => ResourceRef::new("", "v1", "secrets", "Secret"),
-        "Namespace" => ResourceRef::new("", "v1", "namespaces", "Namespace"),
-        _ => ResourceRef::new("", "v1", "configmaps", "ConfigMap"),
-    }
+fn namespaces() -> ResourceRef {
+    ResourceRef::of::<Namespace>()
+}
+
+fn config_maps() -> ResourceRef {
+    ResourceRef::of::<ConfigMap>()
+}
+
+fn secrets() -> ResourceRef {
+    ResourceRef::of::<Secret>()
 }
 
 fn invalid(detail: &str) -> ApiError {
@@ -319,10 +323,7 @@ fn destination(object: &DynamicObject) -> Option<S3Destination> {
 pub(crate) async fn get(Person(cluster): Person) -> Result<Json<S3Destinations>, ApiError> {
     let cluster = cluster.as_ref();
     let mut unreadable = Vec::new();
-    let mut items = match cluster
-        .list_kind(&resource("ConfigMap"), Some(NAMESPACE))
-        .await
-    {
+    let mut items = match cluster.list_kind(&config_maps(), Some(NAMESPACE)).await {
         Ok(objects) => objects.iter().filter_map(destination).collect(),
         Err(error) => {
             let refusal = error
@@ -389,7 +390,7 @@ pub(crate) async fn ca_cert(
     name: &str,
 ) -> Result<(String, String), ApiError> {
     let found = cluster
-        .find_object(&resource("ConfigMap"), Some(NAMESPACE), name)
+        .find_object(&config_maps(), Some(NAMESPACE), name)
         .await
         .map_err(|e| {
             read_problem(
@@ -575,7 +576,7 @@ async fn read_with_data(
         )
     };
     let Some(existing) = cluster
-        .find_object(&resource("Secret"), Some(namespace), name)
+        .find_object(&secrets(), Some(namespace), name)
         .await
         .map_err(denied)?
     else {
@@ -679,7 +680,7 @@ async fn detach(
         changes: edits,
     };
     let listed = cluster
-        .list_metadata(&resource("Secret"), Some(namespace))
+        .list_metadata(&secrets(), Some(namespace))
         .await
         .map_err(|e| {
             read_problem(
@@ -838,18 +839,15 @@ struct Planned {
     shown: Option<Value>,
 }
 
-fn target(kind: &str, namespace: &str, name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: kind.to_owned(),
-        plural: resource(kind).resource,
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
-}
-
-fn own(kind: &str, name: &str) -> ObjectTarget {
-    target(kind, if kind == "Namespace" { "" } else { NAMESPACE }, name)
+fn own(resource: &ResourceRef, name: &str) -> ObjectTarget {
+    resource.target(
+        if *resource == namespaces() {
+            ""
+        } else {
+            NAMESPACE
+        },
+        name,
+    )
 }
 
 fn version(object: Option<&Value>) -> String {
@@ -860,9 +858,9 @@ fn version(object: Option<&Value>) -> String {
         .to_owned()
 }
 
-fn create(kind: &str, name: &str, body: Value, shown: Value) -> Planned {
+fn create(resource: &ResourceRef, name: &str, body: Value, shown: Value) -> Planned {
     Planned {
-        target: own(kind, name),
+        target: own(resource, name),
         body: WriteBody::Create(body),
         action: S3DestinationWriteAction::Create,
         before: None,
@@ -870,24 +868,30 @@ fn create(kind: &str, name: &str, body: Value, shown: Value) -> Planned {
     }
 }
 
-fn patch(kind: &str, before: &Value, path: &str, value: &Value, shown: Value) -> Planned {
+fn patch(
+    resource: &ResourceRef,
+    before: &Value,
+    path: &str,
+    value: &Value,
+    shown: Value,
+) -> Planned {
     let name = before
         .pointer("/metadata/name")
         .and_then(Value::as_str)
         .unwrap_or_default();
     Planned {
-        target: own(kind, name),
+        target: own(resource, name),
         body: WriteBody::JsonPatch(json!([
             {"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))},
             {"op": "add", "path": path, "value": value},
         ])),
         action: S3DestinationWriteAction::Patch,
-        before: (kind != "Secret").then(|| before.clone()),
+        before: (!resource.is_secret()).then(|| before.clone()),
         shown: Some(shown),
     }
 }
 
-fn delete(kind: &str, before: &Value) -> Planned {
+fn delete(resource: &ResourceRef, before: &Value) -> Planned {
     let field = |pointer: &str| {
         before
             .pointer(pointer)
@@ -895,7 +899,7 @@ fn delete(kind: &str, before: &Value) -> Planned {
             .map(str::to_owned)
     };
     Planned {
-        target: own(kind, &field("/metadata/name").unwrap_or_default()),
+        target: own(resource, &field("/metadata/name").unwrap_or_default()),
         body: WriteBody::Delete(Preconditions {
             uid: field("/metadata/uid"),
             resource_version: field("/metadata/resourceVersion"),
@@ -903,7 +907,7 @@ fn delete(kind: &str, before: &Value) -> Planned {
             foreground: false,
         }),
         action: S3DestinationWriteAction::Delete,
-        before: (kind != "Secret").then(|| before.clone()),
+        before: (!resource.is_secret()).then(|| before.clone()),
         shown: None,
     }
 }
@@ -922,10 +926,7 @@ struct Copy {
 /// The copies of a destination's keys; `None` when the person may not list Secrets in every
 /// namespace.
 async fn copies(cluster: &dyn Cluster, name: &str) -> Result<Option<Vec<Copy>>, ApiError> {
-    let found = match cluster
-        .list_labelled(&resource("Secret"), None, LABEL, name)
-        .await
-    {
+    let found = match cluster.list_labelled(&secrets(), None, LABEL, name).await {
         Ok(found) => found,
         Err(error) if error.is_refused() => return Ok(None),
         Err(error) => {
@@ -995,7 +996,7 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<Planned, CopyKept> {
         _ => return Err(CopyKept::UnknownKeys),
     };
     Ok(Planned {
-        target: target("Secret", &copy.namespace, &copy.name),
+        target: secrets().target(&copy.namespace, &copy.name),
         body: WriteBody::JsonPatch(json!([
             {"op": "test", "path": "/metadata/resourceVersion", "value": copy.version},
             {"op": "add", "path": "/stringData", "value": data},
@@ -1024,15 +1025,14 @@ struct Current {
 
 impl Current {
     async fn read(cluster: &dyn Cluster, name: &str) -> Result<Self, ApiError> {
-        let find = async |kind: &str, namespace: Option<&str>, object: &str| {
-            let resource = resource(kind);
+        let find = async |resource: ResourceRef, namespace: Option<&str>, object: &str| {
             cluster
                 .find_object(&resource, namespace, object)
                 .await
                 .map_err(|e| {
                     read_problem(
                         e,
-                        &format!("{kind} {object}"),
+                        &format!("{} {object}", resource.kind),
                         get_read("", &resource.resource, namespace, object),
                     )
                 })?
@@ -1040,9 +1040,9 @@ impl Current {
                 .map_or(Ok(None), |v| Ok::<_, ApiError>(Some(v)))
         };
         Ok(Self {
-            namespace: find("Namespace", None, NAMESPACE).await?,
-            config_map: find("ConfigMap", Some(NAMESPACE), name).await?,
-            secret: find("Secret", Some(NAMESPACE), name).await?,
+            namespace: find(namespaces(), None, NAMESPACE).await?,
+            config_map: find(config_maps(), Some(NAMESPACE), name).await?,
+            secret: find(secrets(), Some(NAMESPACE), name).await?,
         })
     }
 
@@ -1082,28 +1082,33 @@ impl Current {
                 },
                 ..Namespace::default()
             })?;
-            writes.push(create("Namespace", NAMESPACE, namespace.clone(), namespace));
+            writes.push(create(
+                &namespaces(),
+                NAMESPACE,
+                namespace.clone(),
+                namespace,
+            ));
         }
         let after = to_json(&config_map(fields))?;
         match &self.config_map {
-            None => writes.push(create("ConfigMap", &fields.name, after.clone(), after)),
+            None => writes.push(create(&config_maps(), &fields.name, after.clone(), after)),
             Some(before) if before.get("data") == after.get("data") => {}
             Some(before) => {
                 let data = after.get("data").cloned().unwrap_or_default();
-                writes.push(patch("ConfigMap", before, "/data", &data, after));
+                writes.push(patch(&config_maps(), before, "/data", &data, after));
             }
         }
         if let Some((access, key)) = keys {
             let shown = to_json(&secret(&fields.name, HIDDEN, HIDDEN))?;
             writes.push(match &self.secret {
                 None => create(
-                    "Secret",
+                    &secrets(),
                     &fields.name,
                     to_json(&secret(&fields.name, access, key))?,
                     shown,
                 ),
                 Some(before) => patch(
-                    "Secret",
+                    &secrets(),
                     before,
                     "/stringData",
                     &json!({ACCESS_KEY_ID: access, SECRET_ACCESS_KEY: key}),
@@ -1131,8 +1136,8 @@ impl Current {
                 format!("There is no S3 destination named {name}."),
             ))
         })?;
-        let mut writes = vec![delete("ConfigMap", config_map)];
-        writes.extend(self.secret.as_ref().map(|s| delete("Secret", s)));
+        let mut writes = vec![delete(&config_maps(), config_map)];
+        writes.extend(self.secret.as_ref().map(|s| delete(&secrets(), s)));
         Ok(writes)
     }
 }
