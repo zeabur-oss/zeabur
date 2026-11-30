@@ -22,6 +22,7 @@ import {
 import { bounded, type MountsOf } from "@/components/plan/groups"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { COUNTDOWN_FROM_SECONDS, clock, useSecondsLeft } from "@/components/plan/expiry"
+import { KubeWarnings, objectWarnings } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import { DescribeYaml } from "@/components/describe-yaml"
@@ -469,6 +470,7 @@ function PlanBody({
       return text ? [{ text }] : []
     }),
     ...toolNotes(plan, skipped).map((note) => noteText(t, note)),
+    ...objectWarnings(t, plan.objects).map((text) => ({ text })),
   ]
   const grouped = !!description.facts
   const described = (
@@ -595,6 +597,7 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
           </span>
         </p>
       ) : null}
+      <KubeWarnings warnings={object.warnings} />
       <YamlDiff before={before} after={after} />
     </section>
   )
