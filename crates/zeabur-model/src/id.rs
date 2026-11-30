@@ -41,6 +41,13 @@ pub fn resource(project: &str, kind: ResourceKind, name: &str) -> String {
     format!("projects/{project}/resources/{}/{name}", kind.segment())
 }
 
+/// `projects/<project>/objects/<group>/<version>/<resource>/<name>`, `core` for the empty group.
+#[must_use]
+pub fn object(project: &str, group: &str, version: &str, resource: &str, name: &str) -> String {
+    let group = if group.is_empty() { "core" } else { group };
+    format!("projects/{project}/objects/{group}/{version}/{resource}/{name}")
+}
+
 /// `projects/<project>/pods/<name>`.
 #[must_use]
 pub fn pod(project: &str, name: &str) -> String {

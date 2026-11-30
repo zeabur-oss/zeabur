@@ -821,6 +821,7 @@ mod tests {
             resources: Vec::new(),
             connections: Vec::new(),
             page_server: None,
+            owners: Vec::new(),
         };
         let cluster = ClusterTraits::default();
         let module = Always("data");

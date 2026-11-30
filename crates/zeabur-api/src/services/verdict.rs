@@ -162,6 +162,7 @@ mod tests {
                     warn_before_edit: false,
                 },
                 origin: Origin::object(kind.as_str(), "web"),
+                owner_references: Vec::new(),
             },
             status: ServiceStatus {
                 health,

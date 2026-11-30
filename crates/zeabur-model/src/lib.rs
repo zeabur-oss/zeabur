@@ -53,7 +53,7 @@ pub use network::{
 };
 pub use pod_security::{PodSecurityLevel, RunAs};
 pub use project::{
-    Connection, ConnectionEvidence, DataStore, PageServer, Project, Relation, RelationKind,
+    Connection, ConnectionEvidence, DataStore, Owner, PageServer, Project, Relation, RelationKind,
     Resource, ResourceKind, Service, ServiceRole, WorkloadSelector,
 };
 pub use provenance::{Provenance, Tool};

@@ -141,7 +141,7 @@ impl StatusCause {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHealth {
-    /// Services (workloads, without the Jobs a CronJob runs).
+    /// Services (workloads, without the Jobs another object controls).
     pub services: usize,
     /// Services that are fine: [`Health::Ok`] or [`Health::Idle`].
     pub healthy: usize,

@@ -2,10 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 
 use crate::attribution::{Attribution, WorkloadRef};
 use crate::container::Container;
+use crate::health::Health;
 pub use crate::kernel::data_store::DataStore;
 use crate::network::{Endpoint, Route};
 use crate::provenance::Provenance;
@@ -13,7 +15,7 @@ use crate::source::{ObjectRef, Origin};
 use crate::workload::WorkloadSummary;
 
 /// One namespace projected into services, the resources around them and how they relate.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
@@ -35,6 +37,34 @@ pub struct Project {
     /// or has more than one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_server: Option<PageServer>,
+    /// The objects that the project's objects name as their controller, up to the roots, sorted by
+    /// API group, kind and name. ReplicaSets, Pods, ControllerRevisions and EndpointSlices are
+    /// left out.
+    #[serde(default)]
+    pub owners: Vec<Owner>,
+}
+
+/// An object that controls other objects of the project, of any kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Owner {
+    /// `projects/<p>/objects/<group>/<version>/<resource>/<name>`; see [`crate::id::object`].
+    pub id: String,
+    /// Its `apiVersion` (`k8up.io/v1`).
+    pub api_version: String,
+    /// Its kind (`Prune`).
+    pub kind: String,
+    /// Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
+    /// cannot read, only what its dependents' owner reference says: name and UID.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub metadata: ObjectMeta,
+    /// Its kstatus readiness ([`crate::readiness::generic`]); absent when it was not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<crate::readiness::Readiness>,
+    /// The worst health of the owner and the objects below it. Of the children that run to
+    /// completion (Jobs, and owners with only such children), only the newest of each kind counts.
+    pub rollup: Health,
 }
 
 /// The page server Zeabur Catalog's `error-pages` template deploys: the Service and the ConfigMap
@@ -138,7 +168,7 @@ fn by_name<'a, T>(list: &'a [T], name: &str, key: impl Fn(&T) -> &String) -> Opt
 }
 
 /// A workload and what it uses: what people think of as "a service".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Service {

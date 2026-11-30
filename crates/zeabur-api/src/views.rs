@@ -345,7 +345,7 @@ pub struct ProjectList {
 ///
 /// The one document a client needs for a project: the service, variables and objects views are
 /// cut from it rather than read again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDocument {
     /// `projects/<name>`.
@@ -377,7 +377,7 @@ pub struct ProjectExtensions {
 /// In both documents `endpoints` and `routes` hold the details and a service's
 /// `endpointNames` and `routeNames` name its own; here they are only the service's, so the
 /// document stays the size of one workload.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceDocument {
     /// The service.

@@ -1,5 +1,6 @@
 //! Workloads as clients list them.
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -259,7 +260,7 @@ pub struct Replicas {
 }
 
 /// A workload as lists show it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkloadSummary {
@@ -294,6 +295,23 @@ pub struct WorkloadSummary {
     pub schedule: Option<TaskSchedule>,
     /// The workload object.
     pub origin: Origin,
+    /// Its `metadata.ownerReferences`.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
+    pub owner_references: Vec<OwnerReference>,
+}
+
+impl WorkloadSummary {
+    /// Whether it is a Job that another object controls, such as a CronJob's run: a child of that
+    /// object, not a service of its own.
+    #[must_use]
+    pub fn is_owned_job(&self) -> bool {
+        self.kind == WorkloadKind::Job
+            && self
+                .owner_references
+                .iter()
+                .any(|owner| owner.controller == Some(true))
+    }
 }
 
 /// When a CronJob runs [k8s-cronjob].
