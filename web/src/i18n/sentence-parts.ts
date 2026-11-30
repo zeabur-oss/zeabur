@@ -24,7 +24,7 @@ export function listZh(locale: "zh-TW" | "zh-CN", items: string[]): string {
 /** A weekday's short name (0 is Sunday). */
 export function weekdayName(locale: string, day: number, weekday: "long" | "short" = "short") {
   return new Intl.DateTimeFormat(locale, { weekday, timeZone: "UTC" }).format(
-    new Date(Date.UTC(2023, 0, 1 + day)),
+    new Date(Date.UTC(2023, 0, 1) + day * 86_400_000),
   )
 }
 
