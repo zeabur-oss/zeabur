@@ -30,6 +30,7 @@ use utoipa::ToSchema;
 use zeabur_catalog::engine::SOURCE_DIGEST;
 use zeabur_catalog::zeabur;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -500,7 +501,7 @@ async fn rules_writes(
         version(before.as_ref()),
     )]);
     let write = Planned {
-        target: target(am::RULES.kind, namespace, am::RULES_NAME),
+        target: am::RULES.resource().target(namespace, am::RULES_NAME),
         body: WriteBody::Apply(after.clone()),
         action: if before.is_some() {
             NotificationWriteAction::Patch
@@ -514,22 +515,6 @@ async fn rules_writes(
         versions,
         writes: vec![write],
     })
-}
-
-fn target(kind: &str, namespace: &str, name: &str) -> ObjectTarget {
-    let (api_version, plural) = match kind {
-        "Secret" => ("v1".to_owned(), "secrets"),
-        "Job" => ("batch/v1".to_owned(), "jobs"),
-        "VMRule" => (am::RULES.resource().api_version(), am::RULES.resource),
-        _ => (am::CONFIGS.resource().api_version(), am::CONFIGS.resource),
-    };
-    ObjectTarget {
-        api_version,
-        kind: kind.to_owned(),
-        plural: plural.to_owned(),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
 }
 
 fn version(object: Option<&Value>) -> String {
@@ -549,7 +534,7 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     })
 }
 
-fn delete(kind: &str, namespace: &str, object: &Value, before: Option<Value>) -> Planned {
+fn delete(resource: &ResourceRef, namespace: &str, object: &Value, before: Option<Value>) -> Planned {
     let field = |pointer: &str| {
         object
             .pointer(pointer)
@@ -557,11 +542,7 @@ fn delete(kind: &str, namespace: &str, object: &Value, before: Option<Value>) ->
             .map(str::to_owned)
     };
     Planned {
-        target: target(
-            kind,
-            namespace,
-            &field("/metadata/name").unwrap_or_default(),
-        ),
+        target: resource.target(namespace, &field("/metadata/name").unwrap_or_default()),
         body: WriteBody::Delete(Preconditions {
             uid: field("/metadata/uid"),
             resource_version: field("/metadata/resourceVersion"),
@@ -574,9 +555,9 @@ fn delete(kind: &str, namespace: &str, object: &Value, before: Option<Value>) ->
     }
 }
 
-fn create(kind: &str, namespace: &str, name: &str, body: Value, shown: Value) -> Planned {
+fn create(resource: &ResourceRef, namespace: &str, name: &str, body: Value, shown: Value) -> Planned {
     Planned {
-        target: target(kind, namespace, name),
+        target: resource.target(namespace, name),
         body: WriteBody::Create(body),
         action: NotificationWriteAction::Create,
         before: None,
@@ -640,14 +621,14 @@ impl Add<'_> {
         let config = value(&am::config(namespace, name, settings, self.events))?;
         Ok(vec![
             create(
-                "Secret",
+                &ResourceRef::of::<Secret>(),
                 namespace,
                 &object_name,
                 value(&am::secret(namespace, name, settings, None))?,
                 value(&am::secret(namespace, name, settings, Some(HIDDEN)))?,
             ),
             create(
-                am::CONFIGS.kind,
+                &am::CONFIGS.resource(),
                 namespace,
                 &object_name,
                 config.clone(),
@@ -721,7 +702,7 @@ impl Edit<'_> {
                                "value": STANDARD.encode(value)})
                     }));
                     Planned {
-                        target: target("Secret", namespace, &object_name),
+                        target: ResourceRef::of::<Secret>().target(namespace, &object_name),
                         body: WriteBody::JsonPatch(Value::Array(patch)),
                         action: NotificationWriteAction::Patch,
                         before: None,
@@ -729,7 +710,7 @@ impl Edit<'_> {
                     }
                 }
                 None => create(
-                    "Secret",
+                    &ResourceRef::of::<Secret>(),
                     namespace,
                     &object_name,
                     value(&am::secret(namespace, name, &edited.settings, None))?,
@@ -766,7 +747,7 @@ impl Edit<'_> {
                 patch.push(json!({"op": "add", "path": target_path, "value": aim}));
             }
             writes.push(Planned {
-                target: target(am::CONFIGS.kind, namespace, &object_name),
+                target: am::CONFIGS.resource().target(namespace, &object_name),
                 body: WriteBody::JsonPatch(Value::Array(patch)),
                 action: NotificationWriteAction::Patch,
                 before: Some(before),
@@ -800,7 +781,7 @@ fn events_writes(
         return Ok(Vec::new());
     }
     Ok(vec![Planned {
-        target: target(am::CONFIGS.kind, namespace, &object_name),
+        target: am::CONFIGS.resource().target(namespace, &object_name),
         body: WriteBody::JsonPatch(json!([
             {"op": "test", "path": "/metadata/resourceVersion",
              "value": version(Some(&before))},
@@ -881,7 +862,7 @@ async fn compute(
                 version(Some(&before)),
             );
             let mut writes = vec![delete(
-                am::CONFIGS.kind,
+                &am::CONFIGS.resource(),
                 namespace,
                 &before,
                 Some(before.clone()),
@@ -889,7 +870,7 @@ async fn compute(
             writes.extend(
                 secret
                     .as_ref()
-                    .map(|s| delete("Secret", namespace, s, None)),
+                    .map(|s| delete(&ResourceRef::of::<Secret>(), namespace, s, None)),
             );
             writes
         }
@@ -902,7 +883,7 @@ async fn compute(
             );
             let job = job.unwrap_or_default();
             let made = value(&am::test_job(namespace, name, job))?;
-            vec![create("Job", namespace, job, made.clone(), made)]
+            vec![create(&ResourceRef::of::<Job>(), namespace, job, made.clone(), made)]
         }
     };
     Ok(Computed { versions, writes })

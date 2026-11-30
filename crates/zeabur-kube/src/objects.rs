@@ -139,6 +139,18 @@ impl ResourceRef {
         Self::new(K::GROUP, K::VERSION, K::URL_PATH_SEGMENT, K::KIND)
     }
 
+    /// The object `name` of this resource in `namespace`; empty for a cluster-scoped one.
+    #[must_use]
+    pub fn target(&self, namespace: &str, name: &str) -> ObjectTarget {
+        ObjectTarget {
+            api_version: self.api_version(),
+            kind: self.kind.clone(),
+            plural: self.resource.clone(),
+            namespace: namespace.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
     /// `group/version`, or `version` for the core group (the `apiVersion` of its objects).
     #[must_use]
     pub fn api_version(&self) -> String {

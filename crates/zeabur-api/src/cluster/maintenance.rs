@@ -326,13 +326,7 @@ pub(crate) async fn plan(
 }
 
 fn node_target(name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: "Node".to_owned(),
-        plural: "nodes".to_owned(),
-        namespace: String::new(),
-        name: name.to_owned(),
-    }
+    ResourceRef::of::<Node>().target("", name)
 }
 
 /// The JSON Patch that sets the node's `spec.unschedulable` to `cordon`, refused when the node

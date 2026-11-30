@@ -29,7 +29,7 @@ use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
 use zeabur_modules::velero::{self, cluster as v};
 
-use super::backups::{GROUP, chosen_location, not_installed, objects, target};
+use super::backups::{GROUP, chosen_location, not_installed, objects};
 use super::object_store::{authority, customer_key_headers, fetched};
 use crate::error::{ApiError, get_read, read_problem};
 use crate::extract::Path;
@@ -191,7 +191,7 @@ pub(crate) async fn fetch(
         })?;
 
     let name = request_name(backup, &(state.clock)())?;
-    let request = target("DownloadRequest", namespace, &name);
+    let request = v::DOWNLOAD_REQUESTS.resource().target(namespace, &name);
     cluster
         .write(&WriteRequest {
             target: request.clone(),

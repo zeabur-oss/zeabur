@@ -304,7 +304,7 @@ impl Computed {
     fn baseline(&mut self, holder: &Holder, held: Option<&ClusterRoleBinding>) {
         if held.is_none() {
             self.create(
-                access::target("ClusterRoleBinding", "", &holder.binding_name()),
+                ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
                 plain(access::baseline_binding(holder)),
             );
         }
@@ -324,8 +324,7 @@ impl Computed {
             .into_iter()
             .partition(|step| matches!(step, Step::Delete(_)));
         let registry = registry.map(|registry| {
-            let target = access::target(
-                "RoleBinding",
+            let target = ResourceRef::of::<RoleBinding>().target(
                 &registry.namespace,
                 &holder.registry_binding_name(),
             );
@@ -344,13 +343,13 @@ impl Computed {
                         .role
                         .map(|role| plain(access::role_binding(&binding.project, holder, role)));
                     self.delete(
-                        access::target("RoleBinding", &binding.project, &name),
+                        ResourceRef::of::<RoleBinding>().target(&binding.project, &name),
                         binding.uid,
                         before,
                     );
                 }
                 Step::Create(grant) => self.create(
-                    access::target("RoleBinding", &grant.project, &name),
+                    ResourceRef::of::<RoleBinding>().target(&grant.project, &name),
                     plain(access::role_binding(&grant.project, holder, grant.role)),
                 ),
             }
@@ -640,7 +639,7 @@ async fn delete_token(
     computed.bindings(&holder, &current, &[], registry.as_ref());
     if let Some(held) = baseline_of(cluster, &holder).await? {
         computed.delete(
-            access::target("ClusterRoleBinding", "", &holder.binding_name()),
+            ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
             held.metadata.uid.clone(),
             Some(plain(held)),
         );
@@ -820,7 +819,7 @@ async fn remove(
     computed.bindings(&holder, &current, &[], registry.as_ref());
     if let Some(held) = baseline_of(cluster, &holder).await? {
         computed.delete(
-            access::target("ClusterRoleBinding", "", &holder.binding_name()),
+            ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
             held.metadata.uid.clone(),
             Some(plain(held)),
         );

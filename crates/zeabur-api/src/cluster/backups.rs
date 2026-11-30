@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::api::apps::v1::DaemonSet;
+use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
@@ -728,7 +729,7 @@ async fn keys_from(
 }
 
 fn secrets() -> ResourceRef {
-    ResourceRef::new("", "v1", "secrets", "Secret")
+    ResourceRef::of::<Secret>()
 }
 
 pub(crate) fn right(verb: &str, resource: &str, namespace: &str, name: Option<&str>) -> Denied {
@@ -775,28 +776,6 @@ struct Computed {
     modifier: Option<ObjectTarget>,
 }
 
-pub(crate) fn target(kind: &str, namespace: &str, name: &str) -> ObjectTarget {
-    let (api_version, plural) = match kind {
-        "Secret" => ("v1", "secrets"),
-        "BackupStorageLocation" => ("velero.io/v1", "backupstoragelocations"),
-        "Schedule" => ("velero.io/v1", "schedules"),
-        "Restore" => ("velero.io/v1", "restores"),
-        "ConfigMap" => ("v1", "configmaps"),
-        "DownloadRequest" => ("velero.io/v1", "downloadrequests"),
-        "Namespace" => ("v1", "namespaces"),
-        "Ingress" => ("networking.k8s.io/v1", "ingresses"),
-        "HTTPRoute" => ("gateway.networking.k8s.io/v1", "httproutes"),
-        _ => ("velero.io/v1", "backups"),
-    };
-    ObjectTarget {
-        api_version: api_version.to_owned(),
-        kind: kind.to_owned(),
-        plural: plural.to_owned(),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
-}
-
 fn version(object: Option<&Value>) -> String {
     object
         .and_then(|o| o.pointer("/metadata/resourceVersion"))
@@ -823,13 +802,13 @@ fn invalid(detail: String) -> ApiError {
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
 /// changed since it was read; `None` when nothing changes.
 fn change(
-    kind: &str,
+    resource: &ResourceRef,
     namespace: &str,
     name: &str,
     before: Option<Value>,
     after: Value,
 ) -> Option<Planned> {
-    let target = target(kind, namespace, name);
+    let target = resource.target(namespace, name);
     match before {
         None => Some(Planned {
             target,
@@ -960,7 +939,7 @@ async fn location_writes(
             }
         };
         writes.push(Planned {
-            target: target("Secret", namespace, v::CREDENTIALS),
+            target: secrets().target(namespace, v::CREDENTIALS),
             body,
             action,
             before: None,
@@ -987,8 +966,7 @@ async fn location_writes(
         &v::location_object(namespace, current.as_ref(), request, keys.is_some())
             .map_err(|e| unreadable(&e))?,
     )?;
-    writes.extend(change(
-        "BackupStorageLocation",
+    writes.extend(change(&v::LOCATIONS.resource(),
         namespace,
         &name,
         current,
@@ -1030,7 +1008,7 @@ async fn ca_write(
         },
     );
     Ok(Planned {
-        target: target("Secret", namespace, v::CA),
+        target: secrets().target(namespace, v::CA),
         body,
         action,
         before: None,
@@ -1074,7 +1052,7 @@ async fn backup_key_write(
             ))
         })?;
     Ok(Some(Planned {
-        target: target("Secret", namespace, v::BACKUP_KEY),
+        target: secrets().target(namespace, v::BACKUP_KEY),
         body: WriteBody::Create(value(&v::backup_key_secret(namespace, &key))?),
         action: BackupWriteAction::Create,
         before: None,
@@ -1102,7 +1080,10 @@ async fn namespace_object(cluster: &dyn Cluster, name: &str) -> Result<Option<Va
 }
 
 /// The routes of `namespace` as JSON with their `apiVersion` and `kind`, read as the person.
-async fn routes_of(cluster: &dyn Cluster, namespace: &str) -> Result<Vec<Value>, ApiError> {
+async fn routes_of(
+    cluster: &dyn Cluster,
+    namespace: &str,
+) -> Result<Vec<(ResourceRef, Value)>, ApiError> {
     let mut out = Vec::new();
     for resource in routes() {
         let listed = cluster
@@ -1120,7 +1101,7 @@ async fn routes_of(cluster: &dyn Cluster, namespace: &str) -> Result<Vec<Value>,
                 api_version: resource.api_version(),
                 kind: resource.kind.clone(),
             });
-            out.push(value(&route)?);
+            out.push((resource.clone(), value(&route)?));
         }
     }
     Ok(out)
@@ -1238,16 +1219,15 @@ async fn restore_writes(
                 )));
             }
             versions.insert(format!("Namespace/{into}"), String::new());
-            writes.extend(change(
-                "Namespace",
+            writes.extend(change(&ResourceRef::of::<Namespace>(),
                 "",
                 into,
                 None,
                 copy_namespace(into, original),
             ));
             let modifier = value(&v::paused_cron_jobs(namespace, name, source))?;
-            writes.extend(change("ConfigMap", namespace, name, None, modifier));
-            computed.modifier = Some(target("ConfigMap", namespace, name));
+            writes.extend(change(&ResourceRef::of::<ConfigMap>(), namespace, name, None, modifier));
+            computed.modifier = Some(ResourceRef::of::<ConfigMap>().target(namespace, name));
             Some(into)
         }
     };
@@ -1259,7 +1239,7 @@ async fn restore_writes(
         unread: None,
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
-    writes.extend(change("Restore", namespace, name, None, object));
+    writes.extend(change(&v::RESTORES.resource(), namespace, name, None, object));
     Ok(writes)
 }
 
@@ -1344,7 +1324,7 @@ async fn attach_writes(
     }
     let name = made.unwrap_or_default();
     let object = value(&v::domains_restore(namespace, name, backup, source, to))?;
-    Ok(change("Restore", namespace, name, None, object)
+    Ok(change(&v::RESTORES.resource(), namespace, name, None, object)
         .into_iter()
         .collect())
 }
@@ -1372,14 +1352,14 @@ async fn move_writes(
     let mut writes = Vec::new();
     let mut hosts = Vec::new();
     let mut managed = Vec::new();
-    for before in routes_of(cluster, from).await? {
+    for (resource, before) in routes_of(cluster, from).await? {
         let text = |pointer: &str| {
             before
                 .pointer(pointer)
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         };
-        let kind = text("/kind").unwrap_or_default();
+        let kind = &resource.kind;
         let name = text("/metadata/name").unwrap_or_default();
         let metadata: ObjectMeta =
             serde_json::from_value(before.get("metadata").cloned().unwrap_or_default())
@@ -1389,18 +1369,13 @@ async fn move_writes(
             continue;
         }
         let taken = cluster
-            .find_object(&target(&kind, to, &name).resource(), Some(to), &name)
+            .find_object(&resource, Some(to), &name)
             .await
             .map_err(|e| {
                 read_problem(
                     e,
                     &format!("{kind} {name} in {to}"),
-                    get_read(
-                        target(&kind, to, &name).resource().group.as_str(),
-                        &target(&kind, to, &name).plural,
-                        Some(to),
-                        &name,
-                    ),
+                    get_read(&resource.group, &resource.resource, Some(to), &name),
                 )
             })?;
         if taken.is_some() {
@@ -1412,7 +1387,7 @@ async fn move_writes(
         versions.insert(format!("{kind}/{from}/{name}"), version(Some(&before)));
         hosts.extend(v::route_hosts(&before).map_err(|e| unreadable(&e))?);
         writes.push(Planned {
-            target: target(&kind, from, &name),
+            target: resource.target(from, &name),
             body: WriteBody::Delete(zeabur_kube::Preconditions {
                 uid: metadata.uid.clone(),
                 resource_version: metadata.resource_version.clone(),
@@ -1424,7 +1399,7 @@ async fn move_writes(
             shown: Value::Null,
         });
         let moved = value(&v::moved_route(&before, to).map_err(|e| unreadable(&e))?)?;
-        writes.extend(change(&kind, to, &name, None, moved));
+        writes.extend(change(&resource, to, &name, None, moved));
     }
     hosts.sort();
     hosts.dedup();
@@ -1554,7 +1529,7 @@ async fn compute(
                 )
                 .map_err(|e| unreadable(&e))?,
             )?;
-            change("Schedule", namespace, v::SCHEDULE, schedule, after)
+            change(&velero::SCHEDULES.resource(), namespace, v::SCHEDULE, schedule, after)
                 .into_iter()
                 .collect()
         }
@@ -1562,7 +1537,7 @@ async fn compute(
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(&current)));
             let after = value(&v::paused(&current, *paused).map_err(|e| unreadable(&e))?)?;
-            change("Schedule", namespace, v::SCHEDULE, Some(current), after)
+            change(&velero::SCHEDULES.resource(), namespace, v::SCHEDULE, Some(current), after)
                 .into_iter()
                 .collect()
         }
@@ -1574,7 +1549,7 @@ async fn compute(
                 &v::backup_now(&current, name, node_agent(cluster, namespace).await)
                     .map_err(|e| unreadable(&e))?,
             )?;
-            change("Backup", namespace, name, None, made)
+            change(&velero::BACKUPS.resource(), namespace, name, None, made)
                 .into_iter()
                 .collect()
         }

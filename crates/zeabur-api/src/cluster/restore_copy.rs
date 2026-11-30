@@ -21,6 +21,7 @@ use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::ResourceRef;
+use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_modules::velero::cluster::Inventory;
 
 use crate::cluster::backup_download;
@@ -50,8 +51,8 @@ pub struct Copy {
 /// The routes of a namespace.
 pub(crate) fn routes() -> [ResourceRef; 2] {
     [
-        ResourceRef::new("networking.k8s.io", "v1", "ingresses", "Ingress"),
-        ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute"),
+        ResourceRef::of::<Ingress>(),
+        zeabur_modules::velero::cluster::HTTP_ROUTES.resource(),
     ]
 }
 

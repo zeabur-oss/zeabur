@@ -325,11 +325,11 @@ struct Claims {
 }
 
 fn config_maps() -> ResourceRef {
-    ResourceRef::new("", "v1", "configmaps", "ConfigMap")
+    ResourceRef::of::<ConfigMap>()
 }
 
 fn secrets() -> ResourceRef {
-    ResourceRef::new("", "v1", "secrets", "Secret")
+    ResourceRef::of::<Secret>()
 }
 
 fn problem(kind: Kind, detail: impl Into<String>) -> ApiError {
@@ -955,29 +955,14 @@ struct Computed {
     warnings: Vec<GitHubAppWarning>,
 }
 
-fn target(kind: &str, namespace: &str, name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: kind.to_owned(),
-        plural: if kind == "Secret" {
-            "secrets"
-        } else {
-            "configmaps"
-        }
-        .to_owned(),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
-}
-
 fn version(object: Option<&Value>) -> String {
     object.map_or_default(|o| text(o, "/metadata/resourceVersion").to_owned())
 }
 
-/// The write that makes `after` of `kind` exist, replacing `/data` of `before`; `shown` is what
+/// The write that makes `after` of `resource` exist, replacing `/data` of `before`; `shown` is what
 /// the plan shows.
 fn put(
-    kind: &str,
+    resource: &ResourceRef,
     before: Option<&Value>,
     after: Value,
     shown: Value,
@@ -985,7 +970,7 @@ fn put(
 ) -> Planned {
     let namespace = text(&after, "/metadata/namespace").to_owned();
     let name = text(&after, "/metadata/name").to_owned();
-    let target = target(kind, &namespace, &name);
+    let target = resource.target(&namespace, &name);
     match before {
         None => Planned {
             target,
@@ -1004,7 +989,7 @@ fn put(
                 target,
                 body: WriteBody::JsonPatch(Value::Array(ops)),
                 action: GitHubAppWriteAction::Patch,
-                before: (kind != "Secret").then(|| before.clone()),
+                before: (!resource.is_secret()).then(|| before.clone()),
                 shown,
             }
         }
@@ -1101,7 +1086,7 @@ async fn save(
     }
     Ok(Computed {
         versions: BTreeMap::from([("Secret".to_owned(), version(before.as_ref()))]),
-        writes: vec![put("Secret", before.as_ref(), after, shown, extra)],
+        writes: vec![put(&secrets(), before.as_ref(), after, shown, extra)],
         warnings,
     })
 }
@@ -1138,7 +1123,7 @@ async fn grant(
     let after = to_json(&config_map(GRANTS, NAMESPACE, None, &data))?;
     if data_of(grants.as_ref()) != data || grants.is_none() && !namespaces.is_empty() {
         writes.push(put(
-            "ConfigMap",
+            &config_maps(),
             grants.as_ref(),
             after.clone(),
             after,
@@ -1167,7 +1152,7 @@ async fn grant(
             &data,
         ))?;
         writes.push(put(
-            "ConfigMap",
+            &config_maps(),
             before.as_ref(),
             after.clone(),
             after,

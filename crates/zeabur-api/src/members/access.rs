@@ -225,7 +225,7 @@ pub(crate) struct Binding {
 }
 
 fn rolebindings() -> ResourceRef {
-    ResourceRef::new(RBAC_GROUP, "v1", "rolebindings", "RoleBinding")
+    ResourceRef::of::<RoleBinding>()
 }
 
 /// The bindings among `objects` that Zeabur made for a member: labelled and named as it names
@@ -357,16 +357,6 @@ pub(crate) fn check(projects: &[ProjectGrant]) -> Result<Vec<ProjectGrant>, Stri
         .into_iter()
         .map(|(project, role)| ProjectGrant { project, role })
         .collect())
-}
-
-pub(crate) fn target(kind: &str, namespace: &str, name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: RBAC_VERSION.to_owned(),
-        kind: kind.to_owned(),
-        plural: format!("{}s", kind.to_lowercase()),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
 }
 
 /// Reads `holder`'s project bindings, or the problem that names the read refused.

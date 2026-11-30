@@ -76,13 +76,7 @@ pub(crate) fn refuse(detail: &str, fix: &str, key: &str) -> ApiError {
 }
 
 pub(crate) fn target(kind: IdentityKind, namespace: &str, name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: API_VERSION.to_owned(),
-        kind: kind.kind().to_owned(),
-        plural: kind.plural().to_owned(),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
+    kind.resource().target(namespace, name)
 }
 
 async fn send(
