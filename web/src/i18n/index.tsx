@@ -82,10 +82,7 @@ export function catalogueLoader(from: Record<Locale, Loader>) {
   const load = async (locale: Locale): Promise<Catalogue> => {
     const messages = await fetch(locale)
     if (messages) return { locale, messages }
-    return {
-      locale: "en",
-      messages: (locale === "en" ? undefined : await fetch("en")) ?? fallback,
-    }
+    return { locale: "en", messages: (locale === "en" ? undefined : await fetch("en")) ?? fallback }
   }
   return {
     cached: (locale: Locale): Catalogue | undefined => {
@@ -190,13 +187,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <I18nContext
-      value={{
-        locale: catalogue.locale,
-        setLocale,
-        t: translator(catalogue.messages),
-      }}
-    >
+    <I18nContext value={{ locale: catalogue.locale, setLocale, t: translator(catalogue.messages) }}>
       {children}
     </I18nContext>
   )
