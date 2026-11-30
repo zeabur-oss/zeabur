@@ -3,14 +3,15 @@
 //! The plan writes the Secret with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that
 //! names the destination; the apply reads the destination's keys as the person and writes them.
 //! A new Secret is created; an existing one gets a merge patch of the two keys and the other
-//! `stringData` the change gives, so its other keys are not read. Either way the Secret is
-//! labelled [`LABEL`] with the destination and names its keys in [`KEYS`], so a plan that changes
-//! the destination's keys can update the copy.
+//! `stringData`, labels and annotations the change gives, so its other keys are not read. Either
+//! way the Secret is labelled [`LABEL`] with the destination and names its keys in [`KEYS`], so a
+//! plan that changes the destination's keys can update the copy.
 //!
 //! [`Change::CopyS3Keys`]: crate::Change::CopyS3Keys
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use k8s_openapi::api::core::v1::Secret;
 use serde_json::{Value, json};
 use zeabur_model::kernel::s3::{KEYS, LABEL};
 
@@ -47,63 +48,15 @@ impl Planner<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default();
         let keys = [access_key_id.as_str(), secret_access_key.as_str()];
-        let named = keys.join(",");
+        let mut given = object.clone();
+        mark(&mut given, destination, &keys.join(","));
+        for key in keys {
+            set(&mut given, &["stringData", key], json!(FILLED_AT_APPLY));
+        }
         let at = if let Some(existing) = self.input.snapshot.secret(name) {
-            Self::refuse_managed(&existing.metadata, "Secret", name)?;
-            let target = Target {
-                api_version: "v1".to_owned(),
-                kind: "Secret".to_owned(),
-                plural: "secrets".to_owned(),
-                name: name.to_owned(),
-            };
-            let at = self.working(target, to_json(existing)?);
-            if self.fills.contains_key(&at) {
-                return Err(error(
-                    ErrorKind::Invalid,
-                    "s3_keys_copied_twice",
-                    format!("Secret {name} gets the keys of two copies; plan them apart."),
-                ));
-            }
-            let mut values: Vec<(String, String)> = object
-                .get("stringData")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-                .filter(|(key, _)| !keys.contains(&key.as_str()))
-                .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
-                .collect();
-            values.extend(keys.map(|key| (key.to_owned(), FILLED_AT_APPLY.to_owned())));
-            for (key, _) in &values {
-                self.claim(
-                    at,
-                    &[Step::field("data"), Step::field(key)],
-                    &format!("data.{key}"),
-                )?;
-            }
-            if let Some(working) = self.objects.get_mut(at) {
-                mark(&mut working.current, destination, &named);
-                for (key, value) in &values {
-                    set(
-                        &mut working.current,
-                        &["data", key],
-                        json!(BASE64.encode(value)),
-                    );
-                }
-            }
-            let merge = self.merges.entry(at).or_default();
-            merge.labels.insert(LABEL.to_owned(), json!(destination));
-            merge.annotations.insert(KEYS.to_owned(), json!(named));
-            merge
-                .string_data
-                .extend(values.into_iter().map(|(key, value)| (key, json!(value))));
-            at
+            self.merge_copy(existing, &given, name)?
         } else {
-            let mut object = object.clone();
-            mark(&mut object, destination, &named);
-            for key in keys {
-                set(&mut object, &["stringData", key], json!(FILLED_AT_APPLY));
-            }
-            self.create_object(&object, index)?;
+            self.create_object(&given, index)?;
             self.objects.len().saturating_sub(1)
         };
         self.fills.insert(
@@ -116,6 +69,68 @@ impl Planner<'_> {
         );
         self.readers(DataKind::Secret, name);
         Ok(())
+    }
+
+    /// Plans the `stringData`, labels and annotations of `given` as a merge patch of the Secret
+    /// `existing`, whose other keys are not read, and answers its index.
+    fn merge_copy(
+        &mut self,
+        existing: &Secret,
+        given: &Value,
+        name: &str,
+    ) -> Result<usize, PlanError> {
+        Self::refuse_managed(&existing.metadata, "Secret", name)?;
+        let target = Target {
+            api_version: "v1".to_owned(),
+            kind: "Secret".to_owned(),
+            plural: "secrets".to_owned(),
+            name: name.to_owned(),
+        };
+        let at = self.working(target, to_json(existing)?);
+        if self.fills.contains_key(&at) {
+            return Err(error(
+                ErrorKind::Invalid,
+                "s3_keys_copied_twice",
+                format!("Secret {name} gets the keys of two copies; plan them apart."),
+            ));
+        }
+        let [values, labels, annotations] =
+            ["/stringData", "/metadata/labels", "/metadata/annotations"].map(|pointer| {
+                let mut map = given
+                    .pointer(pointer)
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                map.retain(|_, value| value.is_string());
+                map
+            });
+        for key in values.keys() {
+            self.claim(
+                at,
+                &[Step::field("data"), Step::field(key)],
+                &format!("data.{key}"),
+            )?;
+        }
+        if let Some(working) = self.objects.get_mut(at) {
+            for (field, map) in [("labels", &labels), ("annotations", &annotations)] {
+                for (key, value) in map {
+                    set(
+                        &mut working.current,
+                        &["metadata", field, key],
+                        value.clone(),
+                    );
+                }
+            }
+            for (key, value) in &values {
+                let encoded = BASE64.encode(value.as_str().unwrap_or_default());
+                set(&mut working.current, &["data", key], json!(encoded));
+            }
+        }
+        let merge = self.merges.entry(at).or_default();
+        merge.labels.extend(labels);
+        merge.annotations.extend(annotations);
+        merge.string_data.extend(values);
+        Ok(at)
     }
 
     /// Drops the marks of a copy at `index` when `edited` sets or removes a copied key: those

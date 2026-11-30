@@ -146,14 +146,16 @@ mod tests {
             "stringData": {"ACCESS_KEY_ID": "old", "ACCESS_SECRET_KEY": "old-secret",
                            "REGION": "eu-west-1"}}}]});
         applied(&app, "/api/v1/projects/shop", &typed).await;
-        let (planned, _) = applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
+        let mut request = copy("db-backups-s3");
+        request["changes"][0]["object"]["metadata"]["labels"] = json!({"app": "db"});
+        let (planned, _) = applied(&app, "/api/v1/projects/shop", &request).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
         let patch = last_merge_patch(&cluster);
         assert_eq!(
             patch,
             json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
                                   "RESTIC_PASSWORD": "pw"},
-                   "metadata": {"labels": {"zeabur.com/s3-destination": "r2"},
+                   "metadata": {"labels": {"app": "db", "zeabur.com/s3-destination": "r2"},
                                 "annotations": {"zeabur.com/s3-destination-keys":
                                                 "ACCESS_KEY_ID,ACCESS_SECRET_KEY"}}})
         );
