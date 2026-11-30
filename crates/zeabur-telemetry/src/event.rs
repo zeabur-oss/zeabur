@@ -2,7 +2,6 @@
 
 use serde::ser::SerializeMap as _;
 use serde::{Serialize, Serializer};
-use serde_json::{Map, Value, json};
 
 /// The random identifier of one installation. It comes from nothing about the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -435,14 +434,13 @@ impl Event {
     }
 
     /// The event's own properties.
-    fn properties(&self) -> Value {
-        let value = match self {
-            Self::SignedIn(signed_in) => serde_json::to_value(signed_in),
-            Self::FeatureUsed(used) => serde_json::to_value(used),
-            Self::ClusterConnected(connected) => serde_json::to_value(connected),
-            Self::AppChangeSubmitted(submitted) => serde_json::to_value(submitted),
-        };
-        value.unwrap_or_else(|_| json!({}))
+    const fn properties(&self) -> Properties<'_> {
+        match self {
+            Self::SignedIn(signed_in) => Properties::SignedIn(signed_in),
+            Self::FeatureUsed(used) => Properties::FeatureUsed(used),
+            Self::ClusterConnected(connected) => Properties::ClusterConnected(connected),
+            Self::AppChangeSubmitted(submitted) => Properties::AppChangeSubmitted(submitted),
+        }
     }
 
     /// The body of the request to `PostHog`'s batch endpoint. The identifier is the only
@@ -459,28 +457,59 @@ impl Event {
 
     /// The body of one request that carries `events`, all under `distinct_id`.
     pub(crate) fn batch(key: &str, distinct_id: &str, events: &[Self]) -> String {
-        let batch: Vec<Value> = events
+        let batch = events
             .iter()
-            .map(|event| {
-                let mut properties = match event.properties() {
-                    Value::Object(map) => map,
-                    Value::Null
-                    | Value::Bool(_)
-                    | Value::Number(_)
-                    | Value::String(_)
-                    | Value::Array(_) => Map::new(),
-                };
-                properties.insert("$process_person_profile".to_owned(), json!(false));
-                properties.insert("$geoip_disable".to_owned(), json!(true));
-                json!({
-                    "event": event.name(),
-                    "distinct_id": distinct_id,
-                    "properties": properties,
-                })
+            .map(|event| Entry {
+                event: event.name(),
+                distinct_id,
+                properties: Sent {
+                    own: event.properties(),
+                    process_person_profile: false,
+                    geoip_disable: true,
+                },
             })
             .collect();
-        json!({ "api_key": key, "batch": batch }).to_string()
+        serde_json::to_string(&Batch {
+            api_key: key,
+            batch,
+        })
+        .unwrap_or_default()
     }
+}
+
+/// The properties of one event, as the event's own struct holds them.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Properties<'a> {
+    SignedIn(&'a SignedIn),
+    FeatureUsed(&'a FeatureUsed),
+    ClusterConnected(&'a ClusterConnected),
+    AppChangeSubmitted(&'a AppChangeSubmitted),
+}
+
+/// The properties `PostHog` receives: the event's own, and two that switch its profile and
+/// location features off.
+#[derive(Serialize)]
+struct Sent<'a> {
+    #[serde(flatten)]
+    own: Properties<'a>,
+    #[serde(rename = "$process_person_profile")]
+    process_person_profile: bool,
+    #[serde(rename = "$geoip_disable")]
+    geoip_disable: bool,
+}
+
+#[derive(Serialize)]
+struct Entry<'a> {
+    event: &'static str,
+    distinct_id: &'a str,
+    properties: Sent<'a>,
+}
+
+#[derive(Serialize)]
+struct Batch<'a> {
+    api_key: &'a str,
+    batch: Vec<Entry<'a>>,
 }
 
 #[cfg(test)]
