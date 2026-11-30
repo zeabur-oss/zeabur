@@ -4,30 +4,31 @@ import { useState } from "react"
 import CaretUpIcon from "~icons/ph/caret-up"
 
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
+import { InstallIndicatorPrototype, prototypeVariant } from "@/components/install-indicator.prototype"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { type Install, installs, progressOf } from "@/lib/installs"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
 
-const healthOf = (install: Install): Health =>
+export const healthOf = (install: Install): Health =>
   install.running ? "progress" : install.plan?.done ? "ok" : "fail"
 
 /** The part done, from 0 to 1: a step in progress counts as half. */
-function doneShare(install: Install) {
+export function doneShare(install: Install) {
   if (!install.running) return 1
   const { done, total } = progressOf(install)
   return total > 0 ? (done + 0.5) / total : 0.1
 }
 
-const fill: Record<Health, string> = {
+export const fill: Record<Health, string> = {
   progress: "bg-progress/35",
   ok: "bg-ok/30",
   fail: "bg-fail/30",
   warn: "bg-warn/30",
   idle: "bg-idle/30",
 }
-const bar: Record<Health, string> = {
+export const bar: Record<Health, string> = {
   progress: "bg-progress",
   ok: "bg-ok",
   fail: "bg-fail",
@@ -35,7 +36,7 @@ const bar: Record<Health, string> = {
   idle: "bg-idle",
 }
 
-function stateOf(t: Translate, install: Install, short = false) {
+export function stateOf(t: Translate, install: Install, short = false) {
   const { done, total } = progressOf(install)
   if (install.running)
     return total > 0
@@ -55,6 +56,7 @@ export function InstallIndicator({
   onOpen: (id: string) => void
 }) {
   const shown = installs.useValue().filter((i) => i.id !== opened)
+  if (prototypeVariant()) return <InstallIndicatorPrototype onOpen={onOpen} />
   if (shown.length === 0) return null
   return (
     <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-max -translate-x-1/2 flex-col items-center">
