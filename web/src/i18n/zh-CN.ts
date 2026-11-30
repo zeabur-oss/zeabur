@@ -2907,7 +2907,7 @@ export const zhCN: Messages = {
   "db.inCluster": "这些信息只能在集群内部使用。",
   "db.outside.title": "从集群外连接",
   "db.outside.refused": (reason) => `集群会拒绝你运行这条命令。${reason}。`,
-  "db.outside.docs": "从自己的电脑连接的步骤",
+  "db.outside.docs": "如何从电脑连接",
   "db.noDatabase": "这个集群没有应用数据库。服务以 moco-writable 连接，这个用户可以创建数据库。",
   "db.noAuth": (engine) => `这个 ${engine} 没有设置密码，集群里的任何程序都能连接。`,
   "db.export": "导出",

@@ -2914,7 +2914,7 @@ export const zhTW: Messages = {
   "db.inCluster": "這些資訊只能在叢集內部使用。",
   "db.outside.title": "從叢集外連線",
   "db.outside.refused": (reason) => `叢集會拒絕你執行這個指令。${reason}。`,
-  "db.outside.docs": "從自己的電腦連線的步驟",
+  "db.outside.docs": "如何從電腦連線",
   "db.noDatabase":
     "這個叢集沒有應用程式資料庫。服務以 moco-writable 連線，這個使用者可以建立資料庫。",
   "db.noAuth": (engine) => `這個 ${engine} 沒有設定密碼，叢集裡的任何程式都能連線。`,
