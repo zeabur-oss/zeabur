@@ -10,13 +10,14 @@ export function store<T>(initial: T) {
       listeners.delete(listener)
     }
   }
+  const get = () => value
   return {
-    get: () => value,
+    get,
     set: (next: T) => {
       value = next
       for (const listener of listeners) listener()
     },
-    useValue: () => useSyncExternalStore(subscribe, () => value),
+    useValue: () => useSyncExternalStore(subscribe, get, get),
   }
 }
 

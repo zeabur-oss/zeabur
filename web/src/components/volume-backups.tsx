@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
@@ -8,6 +7,7 @@ import WarningIcon from "~icons/ph/warning"
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
 import { BackupDetails, CoverageRow, RunRow, useBackups } from "@/components/backups"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -95,13 +95,9 @@ export function VolumeBackups({
           {k8up ? (
             <>
               {t("common.gap")}
-              <Link
-                to="/cluster/components"
-                search={{ component: k8up.id }}
-                className="text-foreground hover:underline"
-              >
+              <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
                 {t("backups.volume.openK8up")}
-              </Link>
+              </OpenComponentButton>
             </>
           ) : null}
         </p>

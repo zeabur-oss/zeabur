@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { Fragment, type ComponentType, type SVGProps } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -12,6 +12,7 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 
 import { objectStorageQuery } from "@/api/queries"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
+import { useOpenComponent } from "@/components/component-installs"
 import { CopyText } from "@/components/copy-text"
 import { useDatabases } from "@/components/databases"
 import { useT } from "@/i18n"
@@ -49,9 +50,7 @@ const icons: Partial<Record<AddWhat, ComponentType<SVGProps<SVGSVGElement>>>> = 
 export function NextStep({ project }: { project: string }) {
   const t = useT()
   const choices = useAddChoices(project)
-  const navigate = useNavigate()
-  const onInstall = (id: string) =>
-    void navigate({ to: "/cluster/components", search: { component: id } })
+  const onInstall = useOpenComponent()
   const databases = useDatabases(project).data?.items.length ?? 0
   const stores = useQuery(objectStorageQuery(project)).data?.items.length ?? 0
   const entries = choices && !choices.none ? addEntries(choices, t).filter((e) => e.gate.open) : []

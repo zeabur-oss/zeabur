@@ -1,7 +1,6 @@
 // Notifications: where a project's alerts go, or the cluster's. Each channel is a
 // VMAlertmanagerConfig and a Secret; every change is a plan.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import { toast } from "sonner"
 import DotsThreeIcon from "~icons/ph/dots-three"
@@ -15,6 +14,7 @@ import {
   refresh as refreshQuery,
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHintGate } from "@/components/gate"
 import { Frame } from "@/components/members/frame"
@@ -97,13 +97,9 @@ function NotInstalled({ component }: { component?: Schemas.ComponentRef | null }
       </EmptyHeader>
       {component ? (
         <EmptyContent>
-          <Link
-            to="/cluster/components"
-            search={{ component: component.id }}
-            className={buttonVariants({ size: "sm" })}
-          >
+          <OpenComponentButton id={component.id} className={buttonVariants({ size: "sm" })}>
             {t("notify.install")}
-          </Link>
+          </OpenComponentButton>
         </EmptyContent>
       ) : null}
     </Empty>

@@ -17,7 +17,7 @@ import type { Schemas } from "@/api/client"
 import { databasesQuery, objectQuery, objectsQuery, projectQuery, queryClient } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
-import { InstallAlert } from "@/components/lazy-installer-sheet"
+import { InstallAlert } from "@/components/install-alert"
 import { CopyText } from "@/components/copy-text"
 import { useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
@@ -694,7 +694,6 @@ function Backups({
           icon={<WarningIcon aria-hidden="true" />}
           text={t("db.backup.pluginMissing")}
           components={[operator]}
-          reason={t("db.backup.pluginWhy")}
         />
       ) : null}
       <ArchiveFailure failure={database.backups.archiveFailure} />

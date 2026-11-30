@@ -1,8 +1,10 @@
 // Cluster → Backups: which data is backed up by what, and whether that tool is there.
-import { Link } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { capabilitiesQuery } from "@/api/queries"
+import { OpenComponentButton } from "@/components/component-installs"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { providerOf } from "@/model/cluster-backups"
@@ -11,7 +13,10 @@ import { Section } from "@/routes/cluster/section"
 
 export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
   const t = useT()
-  const velero = data && data.state !== "not-installed" ? data.verdict : undefined
+  const unfinished = useUnfinished()
+  const veleroProvider = providerOf(data?.providers, "velero")
+  const velero =
+    data && data.state !== "not-installed" && !unfinished(veleroProvider) ? data.verdict : undefined
   return (
     <Section id="backup-coverage" title={t("clusterBackups.coverage.title")}>
       <div className="overflow-hidden rounded-lg border border-main bg-card">
@@ -49,7 +54,7 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
                     {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
                   </Dot>
                 ) : (
-                  <Tool provider={providerOf(data?.providers, "velero")} />
+                  <Tool provider={veleroProvider} />
                 )
               }
             />
@@ -85,21 +90,36 @@ function Dot({ health, children }: { health: Health; children: ReactNode }) {
   )
 }
 
+/** Whether Zeabur has not started every step of the component that provides it: its API can be
+ * served while a later step is missing. Unknown when the person may not read the components. */
+function useUnfinished() {
+  const installations = useQuery(capabilitiesQuery).data?.items.flatMap((c) => c.installations)
+  return (provider?: Schemas.BackupProvider) =>
+    installations?.some(
+      (i) => i.component === provider?.component?.id && (i.unstarted?.length ?? 0) > 0,
+    ) ?? false
+}
+
 function Tool({ provider }: { provider?: Schemas.BackupProvider }) {
+  const unfinished = useUnfinished()
   const t = useT()
   const component = provider?.component
   if (!component || provider.state === "refused") return <Plain>—</Plain>
+  if (unfinished(provider))
+    return (
+      <Dot health="warn">
+        <OpenComponentButton id={component.id} className="underline underline-offset-2">
+          {t("clusterBackups.coverage.unfinished", component.name)}
+        </OpenComponentButton>
+      </Dot>
+    )
   if (provider.state === "installed")
     return <Dot health="ok">{t("clusterBackups.coverage.installed", component.name)}</Dot>
   return (
     <Dot health="idle">
-      <Link
-        to="/cluster/components"
-        search={{ component: component.id }}
-        className="underline underline-offset-2"
-      >
+      <OpenComponentButton id={component.id} className="underline underline-offset-2">
         {t("clusterBackups.coverage.install", component.name)}
-      </Link>
+      </OpenComponentButton>
     </Dot>
   )
 }

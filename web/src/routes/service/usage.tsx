@@ -4,6 +4,7 @@ import { lazy, Suspense, type ReactNode } from "react"
 
 import { historyQuery, usageQuery } from "@/api/queries"
 import { Hint, Panel, Segmented } from "@/components/bits"
+import { OpenComponentButton } from "@/components/component-installs"
 import { Refused } from "@/components/refused"
 import {
   useVolumeFills,
@@ -121,13 +122,12 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
         {state === "not-installed" ? (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
             {t("usage.needsMetricsServer")}
-            <Link
-              to="/cluster/components"
-              search={{ component: "metrics-server" }}
+            <OpenComponentButton
+              id="metrics-server"
               className="font-medium text-foreground hover:underline"
             >
               {t("usage.install")}
-            </Link>
+            </OpenComponentButton>
           </p>
         ) : null}
         {state === "unreadable" ? (
@@ -609,13 +609,12 @@ function HistoryBody({
       return (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {t("usage.needsStore")}
-          <Link
-            to="/cluster/components"
-            search={{ component: "victoria-metrics" }}
+          <OpenComponentButton
+            id="victoria-metrics"
             className="font-medium text-foreground hover:underline"
           >
             {t("usage.installVm")}
-          </Link>
+          </OpenComponentButton>
           <Link to="/settings" className="font-medium text-foreground hover:underline">
             {t("usage.chooseStore")}
           </Link>

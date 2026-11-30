@@ -1299,11 +1299,8 @@ export const en = {
   "settings.unsupported": "Not supported",
   "settings.installCommand": "Install",
   "settings.removeCommand": "Remove",
-  "installer.how": "How to install",
   "installer.installTitle": (names: string) => `Install ${names}`,
   "installer.removeTitle": (name: string) => `Remove ${name}`,
-  "installer.export":
-    "Print the manifests, then apply them with kubectl or commit them to your GitOps repository. Add --format helm for Helm commands.",
   "components.gitops": "Flux or Argo CD",
   "components.gitopsHow":
     "Managing the cluster with Flux or Argo CD? Print the component's manifests instead, and commit them to the repository the cluster reads.",
@@ -1312,6 +1309,15 @@ export const en = {
   "components.unstarted": (steps: string) => `${steps} has not started. Manage installs it.`,
   "components.installing": "Installing…",
   "components.removing": "Removing…",
+  "components.hide": "Hide",
+  "components.progress": (step: number, steps: number) => `Step ${step} of ${steps}`,
+  "components.installingCount": (n: number) => `Installing ${n} component${n === 1 ? "" : "s"}`,
+  "components.workingCount": (n: number) => `Working on ${n} component${n === 1 ? "" : "s"}`,
+  "components.allDone": "All done",
+  "components.someStopped": "Some stopped",
+  "components.stopped": "Stopped",
+  "components.installDone": "Installed",
+  "components.installStopped": "Stopped. Open it to see why.",
   "components.installed": "Installed, and every health check passes.",
   "components.removed": "Removed.",
   "components.untested": (name: string) =>
@@ -2478,6 +2484,7 @@ export const en = {
   "clusterBackups.coverage.projectMethod": "Velero, to S3. Set up below.",
   "clusterBackups.coverage.installed": (name: string) => `${name} installed`,
   "clusterBackups.coverage.install": (name: string) => `Install ${name}`,
+  "clusterBackups.coverage.unfinished": (name: string) => `${name}: installation incomplete`,
   "clusterBackups.notInstalled": "Backups need Velero",
   "clusterBackups.notInstalledBody":
     "Velero copies the cluster's objects and the files in its volumes to S3-compatible storage on a schedule. Install it from Components, then come back here to set it up.",
@@ -3442,8 +3449,6 @@ export const en = {
     `${store} exists, but this database does not send its backups there yet.`,
   "db.backup.pluginMissing":
     "Backing up PostgreSQL needs the Barman Cloud plugin for CloudNativePG.",
-  "db.backup.pluginWhy":
-    "The CloudNativePG component comes with the Barman Cloud plugin that backups need.",
   "db.backup.walNote": "PostgreSQL also archives its write-ahead log there continuously.",
   "db.backup.keepsEverything":
     "Every backup is kept. Set a lifecycle rule on the bucket to delete old ones.",

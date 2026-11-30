@@ -1,7 +1,6 @@
 // Cluster → Backups: Velero's backups of every object and the files in volumes, and restoring
 // one into the namespaces it holds.
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { useId, useState, type ReactNode } from "react"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
 import WarningIcon from "~icons/ph/warning"
@@ -15,6 +14,7 @@ import {
   refresh as refreshQuery,
 } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { GateTip, useHintGate } from "@/components/gate"
@@ -145,13 +145,9 @@ function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
         </EmptyHeader>
         {velero ? (
           <EmptyContent>
-            <Link
-              to="/cluster/components"
-              search={{ component: velero.id }}
-              className={buttonVariants({ size: "sm" })}
-            >
+            <OpenComponentButton id={velero.id} className={buttonVariants({ size: "sm" })}>
               {t("clusterBackups.install")}
-            </Link>
+            </OpenComponentButton>
           </EmptyContent>
         ) : null}
       </Empty>

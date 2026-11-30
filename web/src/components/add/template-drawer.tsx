@@ -6,7 +6,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { clusterQuery, templatesQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { InstallAlert } from "@/components/lazy-installer-sheet"
+import { InstallAlert } from "@/components/install-alert"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -347,10 +347,8 @@ function OutLink({ href, children }: { href: string; children: string }) {
 
 function Missing({ template }: { template: AppTemplate }) {
   const t = useT()
-  const absent = missing(template).map((r) => ({
-    id: r.component ?? r.capability,
-    name: r.name,
-  }))
+  const absent = missing(template)
+  const components = absent.flatMap((r) => (r.component ? [{ id: r.component, name: r.name }] : []))
   return (
     <InstallAlert
       variant="warn"
@@ -362,7 +360,7 @@ function Missing({ template }: { template: AppTemplate }) {
         ),
       )}
       text={t("add.templateMissingBody", absent.length > 1)}
-      components={absent}
+      components={components}
     />
   )
 }

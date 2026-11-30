@@ -99,3 +99,35 @@ html [data-sonner-toaster] {
 html [data-sonner-toast][data-styled="true"] [data-description] {
   color: var(--muted-foreground);
 }
+
+/* A capsule that grows into the card above it and shrinks back: one surface, so the card folds into
+   the capsule. --closed-w is the capsule's width, --open-h the card's height. */
+@utility morph-motion {
+  width: var(--closed-w, auto);
+  height: 2.25rem;
+  border-radius: 1.125rem;
+  transition-property: width, height, box-shadow;
+  transition-duration: var(--transition-duration-fast);
+  transition-timing-function: var(--ease-site);
+  &[data-open] {
+    width: 20rem;
+    height: var(--open-h);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* The content of a morph-motion surface: gone before the surface shrinks, back after it grows. */
+@utility morph-content-motion {
+  opacity: 0;
+  transition: opacity calc(var(--transition-duration-fast) * 0.3) ease-out;
+  [data-open] > & {
+    opacity: 1;
+    transition-duration: calc(var(--transition-duration-fast) * 0.5);
+    transition-delay: calc(var(--transition-duration-fast) * 0.4);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
