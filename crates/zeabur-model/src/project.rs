@@ -65,6 +65,9 @@ pub struct Owner {
     /// The worst health of the owner and the objects below it. Of the children that run to
     /// completion (Jobs, and owners with only such children), only the newest of each kind counts.
     pub rollup: Health,
+    /// Its database engine (`PostgreSQL`), when its kind is a database's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 /// The page server Zeabur Catalog's `error-pages` template deploys: the Service and the ConfigMap

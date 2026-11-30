@@ -313,9 +313,7 @@ pub fn database(
             .and_then(|c| c.pointer("/spec/storageClassName"))
             .and_then(Value::as_str)
             .map(str::to_owned),
-        claims: (0..members.max(0))
-            .map(|i| format!("mysql-data-moco-{name}-{i}"))
-            .collect(),
+        claims: Vec::new(),
         resources: server.and_then(|c| c.get("resources")).cloned(),
         connection: Connection {
             host: format!("moco-{name}-primary.{namespace}.svc"),
@@ -422,7 +420,6 @@ mod tests {
         assert_eq!(db.state, State::Ready);
         assert_eq!(db.primary.as_deref(), Some("moco-mysql-1"));
         assert_eq!(db.version.as_deref(), Some("8.4.10"));
-        assert_eq!(db.claims[2], "mysql-data-moco-mysql-2");
         assert_eq!(db.connection.host, "moco-mysql-primary.shop.svc");
         assert_eq!(db.app.as_ref().and_then(|a| a.database.as_deref()), None);
         let store = db.backups.store.unwrap();

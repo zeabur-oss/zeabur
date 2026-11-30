@@ -62,7 +62,7 @@ use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::{Module, Read, strings, text, time};
+use crate::{Module, Read, text, time};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -420,7 +420,7 @@ pub fn database(
         image,
         storage: text(cluster, "/spec/storage/size"),
         storage_class: text(cluster, "/spec/storage/storageClass"),
-        claims: strings(cluster, "/status/instanceNames"),
+        claims: Vec::new(),
         resources: cluster.data.pointer("/spec/resources").cloned(),
         connection: Connection {
             host: format!("{service}.{namespace}.svc"),
@@ -536,38 +536,6 @@ mod tests {
     }
 
     #[test]
-    fn its_instances_are_members_and_its_jobs_and_other_clusters_are_not() {
-        let pg = database(
-            "shop",
-            &object(serde_json::json!({
-                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
-                "metadata": {"name": "pg", "namespace": "shop"}, "spec": {"instances": 1}
-            })),
-            &[],
-            &[],
-            &[],
-        );
-        let labels = |pairs: &[(&str, &str)]| {
-            pairs
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect()
-        };
-        assert!(pg.is_member(&labels(&[
-            ("cnpg.io/cluster", "pg"),
-            ("cnpg.io/instanceName", "pg-1")
-        ])));
-        assert!(!pg.is_member(&labels(&[
-            ("cnpg.io/cluster", "pg"),
-            ("cnpg.io/jobRole", "initdb")
-        ])));
-        assert!(!pg.is_member(&labels(&[
-            ("cnpg.io/cluster", "pg2"),
-            ("cnpg.io/instanceName", "pg2-1")
-        ])));
-    }
-
-    #[test]
     fn a_suspended_schedule_and_a_completed_backup() {
         let schedule = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
@@ -631,7 +599,6 @@ mod tests {
         assert!(db.object.get("status").is_none());
         assert_eq!(db.object["spec"]["instances"], 2);
         assert_eq!(db.primary.as_deref(), Some("pg-1"));
-        assert_eq!(db.claims, ["pg-1", "pg-2"]);
         assert_eq!(db.storage_class.as_deref(), Some("longhorn"));
         assert_eq!(db.connection.host, "pg-rw.shop.svc");
         assert_eq!(db.connection.secret, "pg-app");

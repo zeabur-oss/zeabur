@@ -687,6 +687,12 @@ metadata:
     cnpg.io/instanceRole: primary
   name: orders-1
   namespace: shop
+  ownerReferences:
+    - apiVersion: postgresql.cnpg.io/v1
+      controller: true
+      kind: Cluster
+      name: orders
+      uid: 20000000-0000-0000-0000-000000000001
 spec:
   containers:
     - image: example
@@ -712,6 +718,12 @@ metadata:
     app.kubernetes.io/instance: sessions
   name: sessions-rs0-0
   namespace: shop
+  ownerReferences:
+    - apiVersion: psmdb.percona.com/v1
+      controller: true
+      kind: PerconaServerMongoDB
+      name: sessions
+      uid: 20000000-0000-0000-0000-000000000002
 spec:
   containers:
     - image: example
@@ -737,6 +749,12 @@ metadata:
     app.kubernetes.io/instance: sessions
   name: sessions-rs0-1
   namespace: shop
+  ownerReferences:
+    - apiVersion: psmdb.percona.com/v1
+      controller: true
+      kind: PerconaServerMongoDB
+      name: sessions
+      uid: 20000000-0000-0000-0000-000000000002
 spec:
   containers:
     - image: example
@@ -762,6 +780,12 @@ metadata:
     app.kubernetes.io/instance: sessions
   name: sessions-rs0-2
   namespace: shop
+  ownerReferences:
+    - apiVersion: psmdb.percona.com/v1
+      controller: true
+      kind: PerconaServerMongoDB
+      name: sessions
+      uid: 20000000-0000-0000-0000-000000000002
 spec:
   containers:
     - image: example
@@ -902,6 +926,28 @@ metadata:
     zeabur.com/shared-variables: "true"
   name: shared-config
   namespace: shop
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-1
+  namespace: shop
+  ownerReferences:
+    - apiVersion: postgresql.cnpg.io/v1
+      controller: true
+      kind: Cluster
+      name: orders
+      uid: 20000000-0000-0000-0000-000000000001
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+status:
+  capacity:
+    storage: 5Gi
+  phase: Bound
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

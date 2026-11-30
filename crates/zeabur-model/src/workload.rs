@@ -213,22 +213,7 @@ pub enum Phase {
     Unknown,
 }
 
-/// The custom resource whose operator controls a workload. Direct edits to the workload are
-/// reverted by that operator; the resource is what to change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ManagedBy {
-    /// The resource's kind as people create it, such as `PerconaPGCluster`.
-    pub kind: String,
-    /// The resource's name.
-    pub name: String,
-    /// The database engine, such as `PostgreSQL`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine: Option<String>,
-}
-
-/// Where a workload is listed and under which name.
+/// Where a workload is listed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -239,13 +224,6 @@ pub struct Classification {
     /// chart's component label, the database or operator the workload runs for, or is `default`.
     #[serde(default)]
     pub grouped: bool,
-    /// The name to show instead of the workload's, when it stands for something a person named,
-    /// such as the database cluster whose data it holds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
-    /// The operator-managed resource the workload belongs to.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub managed_by: Option<ManagedBy>,
 }
 
 /// Ready and desired replicas (per node for a DaemonSet, completions for a Job).
@@ -270,7 +248,7 @@ pub struct WorkloadSummary {
     pub name: String,
     /// The workload's namespace.
     pub namespace: String,
-    /// Group, display name and managing resource.
+    /// Its group.
     #[serde(flatten)]
     pub classification: Classification,
     /// The status badge.

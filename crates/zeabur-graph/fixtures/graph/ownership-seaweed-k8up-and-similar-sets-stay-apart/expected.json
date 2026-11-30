@@ -55,11 +55,7 @@
       "group": "seaweed.seaweedfs.com"
     },
     "read": false,
-    "database": {
-      "kind": "Seaweed",
-      "name": "store",
-      "engine": "SeaweedFS"
-    },
+    "database": "SeaweedFS",
     "members": [
       {
         "kind": "PersistentVolumeClaim",

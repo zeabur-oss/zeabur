@@ -341,7 +341,8 @@ pub struct Database {
     /// default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
-    /// The members' PersistentVolumeClaims, as named by the operator's convention.
+    /// The PersistentVolumeClaims it owns, by name ([`zeabur_graph::OwnerGraph::members`]);
+    /// empty when they cannot be read.
     pub claims: Vec<String>,
     /// CPU and memory each member asks for and may use, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -362,7 +363,8 @@ pub struct Database {
     /// backups on) starts from, so the edit changes only what it adds.
     #[schema(value_type = Object)]
     pub object: serde_json::Value,
-    /// Its members' pods, by name; empty when they cannot be read.
+    /// The pods it owns, by name ([`zeabur_graph::OwnerGraph::members`]); empty when they
+    /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
     /// The backup it was restored from, when Zeabur made it from one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -371,40 +373,6 @@ pub struct Database {
     /// export it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
-}
-
-impl Database {
-    /// Whether a pod with `labels` is one of its members. CloudNativePG labels an instance with
-    /// `cnpg.io/cluster` and `cnpg.io/instanceName` (its jobs have no instance name); the Percona
-    /// Operator labels a replica set member with `app.kubernetes.io/instance` and
-    /// `app.kubernetes.io/component: mongod`, and MongoDB Controllers for Kubernetes with `app`,
-    /// the name of its Service. MOCO, mariadb-operator and the Dragonfly Operator
-    /// label each member with `app.kubernetes.io/name` and `app.kubernetes.io/instance`.
-    /// <https://cloudnative-pg.io/documentation/current/labels_annotations/>
-    #[must_use]
-    pub fn is_member(&self, labels: &std::collections::BTreeMap<String, String>) -> bool {
-        let label = |key: &str| labels.get(key).map(String::as_str);
-        match self.engine {
-            Engine::Postgresql => {
-                label("cnpg.io/cluster") == Some(&self.name)
-                    && label("cnpg.io/instanceName").is_some()
-            }
-            Engine::Mongodb if self.provider == crate::mongodb_kubernetes::MODULE.id => {
-                label("app")
-                    .is_some_and(|app| crate::mongodb_kubernetes::member_label(self) == Some(app))
-            }
-            Engine::Mongodb => {
-                label("app.kubernetes.io/instance") == Some(&self.name)
-                    && label("app.kubernetes.io/component") == Some("mongod")
-            }
-            Engine::Mysql => labelled(labels, "mysql", &self.name),
-            Engine::Mariadb => labelled(labels, "mariadb", &self.name),
-            Engine::Dragonfly => {
-                label("app") == Some(&self.name)
-                    && label("app.kubernetes.io/name") == Some("dragonfly")
-            }
-        }
-    }
 }
 
 /// The backup `object` was restored from, from Zeabur's annotations.
@@ -483,16 +451,6 @@ pub(crate) fn condition_message(object: &DynamicObject, kind: &str) -> Option<St
         .and_then(|c| c["message"].as_str())
         .filter(|m| !m.is_empty())
         .map(str::to_owned)
-}
-
-/// Whether `labels` name the operator's `app` and the database `instance`.
-fn labelled(
-    labels: &std::collections::BTreeMap<String, String>,
-    app: &str,
-    instance: &str,
-) -> bool {
-    labels.get("app.kubernetes.io/instance").map(String::as_str) == Some(instance)
-        && labels.get("app.kubernetes.io/name").map(String::as_str) == Some(app)
 }
 
 /// `object` without `status` and `managedFields`.

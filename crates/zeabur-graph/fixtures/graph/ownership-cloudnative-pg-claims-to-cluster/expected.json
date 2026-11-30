@@ -17,11 +17,7 @@
       "uid": "cnpg-1"
     },
     "read": false,
-    "database": {
-      "kind": "Cluster",
-      "name": "pg",
-      "engine": "PostgreSQL"
-    },
+    "database": "PostgreSQL",
     "members": [
       {
         "kind": "PersistentVolumeClaim",

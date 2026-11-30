@@ -187,17 +187,9 @@ pub struct ObjectStorage {
     /// The object as written, without `status` and `managedFields`.
     #[schema(value_type = Object)]
     pub object: Value,
-    /// Its pods, by name; empty when they cannot be read.
+    /// The pods it owns, by name ([`zeabur_graph::OwnerGraph::members`]); empty when they
+    /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
-}
-
-impl ObjectStorage {
-    /// Whether a pod with `labels` is one of its pods.
-    #[must_use]
-    pub fn is_member(&self, labels: &std::collections::BTreeMap<String, String>) -> bool {
-        labels.get("app.kubernetes.io/instance") == Some(&self.name)
-            && labels.get("app.kubernetes.io/name").map(String::as_str) == Some("seaweedfs")
-    }
 }
 
 /// The name of the `Seaweed` an object points at in the same namespace.

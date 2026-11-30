@@ -65,7 +65,7 @@ pub use trace::{
 };
 pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{
-    Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, ManagedBy,
+    Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting,
     Phase, PodSummary, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind, WorkloadSummary,
 };
 

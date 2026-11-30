@@ -10,11 +10,11 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_model::adapters::group::{
     DATABASES_GROUP, OPERATORS_GROUP, explicit_group_with, resolve_group_with,
 };
-use zeabur_model::adapters::operators::{database_cluster, is_operator};
-use zeabur_model::adapters::{Conventions, documentation};
+use zeabur_model::adapters::operators::{database_engine, is_operator};
+use zeabur_model::adapters::{Conventions, api_group, controller_of, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
-    Classification, ManagedBy, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule,
+    Classification, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule,
     WorkloadKind, WorkloadRef, WorkloadSummary,
 };
 
@@ -241,13 +241,11 @@ pub(crate) fn find_container<'a>(workload: Workload<'a>, name: &str) -> Option<C
         .and_then(|spec| containers(spec).find(|container| container.name == name))
 }
 
-/// Where a workload is listed and under which name.
+/// Where a workload is listed.
 ///
-/// A workload a database operator controls belongs to that database: it records the managing
-/// resource, is shown under the cluster's name when it holds the data, and goes to the
-/// `databases` group. An operator's own Deployment goes to `operators`. The explicit group
-/// label wins over both; otherwise the labels decide
-/// ([`resolve_group`](zeabur_model::adapters::group::resolve_group)).
+/// A workload whose controller is a database object goes to the `databases` group, and an
+/// operator's own Deployment to `operators`. The explicit group label wins over both; otherwise
+/// the labels decide ([`resolve_group`](zeabur_model::adapters::group::resolve_group)).
 #[must_use]
 pub fn classify(workload: Workload<'_>) -> Classification {
     classify_with(workload, &Conventions::ZEABUR)
@@ -259,16 +257,12 @@ pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Class
     let meta = workload.meta();
     let labels = meta.labels.as_ref();
     let explicit = explicit_group_with(labels, conventions);
-    if let Some(cluster) = database_cluster(meta) {
+    let database = controller_of(meta)
+        .is_some_and(|owner| database_engine(api_group(&owner.api_version), &owner.kind).is_some());
+    if database {
         return Classification {
             group: explicit.unwrap_or(DATABASES_GROUP).to_owned(),
             grouped: explicit.is_some(),
-            display_name: cluster.holds_data.then(|| cluster.name.to_owned()),
-            managed_by: Some(ManagedBy {
-                kind: cluster.kind.to_owned(),
-                name: cluster.name.to_owned(),
-                engine: Some(cluster.engine.as_str().to_owned()),
-            }),
         };
     }
     let operator = explicit.is_none()
@@ -288,8 +282,6 @@ pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Class
         }
         .to_owned(),
         grouped: explicit.is_some(),
-        display_name: None,
-        managed_by: None,
     }
 }
 

@@ -101,13 +101,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Database {
             .and_then(|c| c.get("storageClassName"))
             .and_then(Value::as_str)
             .map(str::to_owned),
-        claims: if claim.is_some() {
-            (0..members.max(0))
-                .map(|i| format!("df-{name}-{i}"))
-                .collect()
-        } else {
-            Vec::new()
-        },
+        claims: Vec::new(),
         resources: store.data.pointer("/spec/resources").cloned(),
         connection: Connection {
             host: format!("{name}.{namespace}.svc"),
@@ -144,31 +138,6 @@ mod tests {
     }
 
     #[test]
-    fn its_pods_carry_the_operators_labels() {
-        let db = database(
-            "shop",
-            &object(serde_json::json!({
-                "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-                "metadata": {"name": "cache", "namespace": "shop"}, "spec": {}
-            })),
-        );
-        let labels = |app: &str, name: &str| {
-            [
-                ("app", app),
-                ("app.kubernetes.io/name", name),
-                ("app.kubernetes.io/part-of", app),
-                ("role", "master"),
-            ]
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect()
-        };
-        assert!(db.is_member(&labels("cache", "dragonfly")));
-        assert!(!db.is_member(&labels("other", "dragonfly")));
-        assert!(!db.is_member(&labels("cache", "mariadb")));
-    }
-
-    #[test]
     fn snapshots_in_a_bucket_are_not_backups() {
         let db = database(
             "shop",
@@ -189,7 +158,6 @@ mod tests {
         );
         assert_eq!((db.state, db.ready), (State::Ready, 2));
         assert_eq!(db.version.as_deref(), Some("1.34.1"));
-        assert_eq!(db.claims, Vec::<String>::new());
         assert_eq!(db.connection.secret, "cache-auth");
         assert!(db.backups.store.is_none());
     }
@@ -208,7 +176,6 @@ mod tests {
             })),
         );
         assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.claims, ["df-cache-0"]);
         assert_eq!(db.storage.as_deref(), Some("2Gi"));
         assert!(db.backups.store.is_none());
         assert_eq!(db.app, None);
