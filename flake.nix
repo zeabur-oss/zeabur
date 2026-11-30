@@ -23,6 +23,15 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
+    # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
+    catalog-api = {
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/api-v1.tar.gz";
+      flake = false;
+    };
+    catalog-bundle = {
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/bundle.tar.gz";
+      flake = false;
+    };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
       url = "github:zeabur-oss/.github/524114afd5e6616c12966c3b54cc5ffdc5a44805";
@@ -123,6 +132,8 @@
               # Zeabur Catalog's source at the commit in flake.lock (scripts/render-chart-corpus.sh,
               # the conformance tests).
               ZEABUR_CATALOG = "${inputs.catalog}";
+              ZEABUR_CATALOG_API = "${inputs.catalog-api}";
+              ZEABUR_CATALOG_BUNDLE = "${inputs.catalog-bundle}";
               # Browser tests (scripts/e2e-ui.sh) and screenshots (scripts/docs-shots.sh): Chromium
               # from nixpkgs, matching the @playwright/test version pinned in web/package.json
               # (playwright-driver.version).

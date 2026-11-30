@@ -322,8 +322,8 @@ impl Snapshot {
     }
 }
 
-/// Zeabur Catalog v0.6.3's API as `tests/snapshot` holds it, with nine of its templates: the
-/// catalog the tests read. It is read from the source tree when called, so no build embeds it.
+/// The API of the Zeabur Catalog release in `flake.lock` (`ZEABUR_CATALOG_API`, set by the dev
+/// shell): the catalog the tests read. It is read when called, so no build embeds it.
 ///
 /// # Errors
 ///
@@ -354,7 +354,7 @@ pub fn fixture() -> Result<Snapshot, String> {
 /// There is no such file.
 #[cfg(any(test, feature = "fixture"))]
 pub fn fixture_file(name: &str) -> Result<Vec<u8>, String> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshot");
+    let dir = std::path::Path::new(env!("ZEABUR_CATALOG_API"));
     std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))
 }
 

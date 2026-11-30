@@ -26,9 +26,10 @@ Level 3: may depend on `zeabur-core`, `zeabur-model` and `zeabur-kube` (for the 
   all come from that snapshot. The binary carries no catalog data; a CI rule
   (`scripts/ci/patterns.sh`) fails if it comes back. `Catalog::new` drops a template that does not
   read or requires a component the snapshot does not have.
-- **Tests read a fixture.** `tests/snapshot/` is Zeabur Catalog v0.6.3's API with all its
-  components and nine templates, and `crosscheck.json`, the catalogue's own render of those
-  templates. `api::fixture` reads it; the `fixture` feature gives it to the tests of other crates.
+- **Tests read a fixture.** `ZEABUR_CATALOG_API` is the API of the Zeabur Catalog release in
+  `flake.lock`, and `ZEABUR_CATALOG_BUNDLE` its bundle, whose `crosscheck.json` is the
+  catalogue's own render of each template. `api::fixture` reads the API; the `fixture` feature
+  gives it to the tests of other crates.
   A test checks that Cargo.lock pins `zeabur-catalog-format` to the fixture's commit.
 - **Templates are rendered here.** `Catalog::render` fills its `manifests.yaml` for a namespace, a domain, the cluster's
   issuer and the inputs, as the catalogue's own Go renderer (`tools/internal/templates/render.go`)

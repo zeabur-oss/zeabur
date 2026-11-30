@@ -1112,7 +1112,8 @@ mod tests {
     }
 
     fn recorded() -> BTreeMap<String, Recorded> {
-        serde_json::from_str(include_str!("../tests/snapshot/crosscheck.json")).unwrap()
+        let file = concat!(env!("ZEABUR_CATALOG_BUNDLE"), "/crosscheck.json");
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
     }
 
     #[test]

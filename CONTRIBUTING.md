@@ -54,14 +54,14 @@ for each rule or term it relaxes. Any warning fails the check. The term chosen f
 and how each interface element reads are in [docs/internal/wording.md](docs/internal/wording.md).
 
 Zeabur reads Zeabur Catalog only from its API at run time; the binaries carry no catalog data,
-and `scripts/ci/patterns.sh` fails if an embedded copy comes back. Tests read
-`crates/zeabur-catalog/tests/snapshot/`, a copy of the API at one release. Zeabur Catalog's source
-also comes in as a flake input for the conformance tests and the chart corpus: `flake.lock` pins
-it to the tag of `zeabur-catalog-format` in `Cargo.toml`. To move the pin, run
-`nix flake update catalog`; to try an unpushed catalog, add
+and `scripts/ci/patterns.sh` fails if an embedded copy comes back. Three flake inputs bring in
+one Zeabur Catalog release, the tag of `zeabur-catalog-format` in `Cargo.toml`: its source
+(`catalog`, for the conformance tests and the chart corpus), its API (`catalog-api`, the catalog
+the tests read) and its bundle (`catalog-bundle`, for `crosscheck.json`). To move the pin, change
+the tag in all three in `flake.nix` and run `nix flake lock`; to try an unpushed catalog, add
 `--override-input catalog git+file://$PWD/../catalog` to `nix develop`. Moving it goes in a pull
-request of its own, with no change in behaviour: `flake.lock`, the format crate's tag, the
-snapshot fixture, the `fixtures/charts` corpus (`scripts/render-chart-corpus.sh`) and the files
+request of its own, with no change in behaviour: `flake.nix`, `flake.lock`, the format crate's
+tag, the `fixtures/charts` corpus (`scripts/render-chart-corpus.sh`) and the files
 generated from the catalog (`ZEABUR_UPDATE_GOLDEN=1 cargo nextest run`, then `cargo xtask openapi`). The files vendored for
 the interface's styles are checked in
 [zeabur-oss/design-system](https://github.com/zeabur-oss/design-system), which publishes
