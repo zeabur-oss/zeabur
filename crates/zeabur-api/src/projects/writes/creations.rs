@@ -208,15 +208,22 @@ pub(super) fn warnings_without_secret_values(plan: &mut Plan) {
 }
 
 /// The values the Secrets of `plan` hold once written, as written and in or out of base64, the
-/// longest first.
+/// longest first: those of the object as planned and those of the write, which holds the values
+/// the apply fills in.
 fn secret_values(plan: &Plan) -> Vec<String> {
     let mut values: Vec<String> = Vec::new();
     for object in &plan.objects {
         if !(object.target.api_version == "v1" && object.target.kind == "Secret") {
             continue;
         }
-        let body = &object.raw_after;
-        for key in ["data", "stringData"] {
+        let written = match &object.write {
+            Write::Create { body } | Write::MergePatch { body } => Some(body),
+            Write::Patch { .. } | Write::Delete { .. } | Write::EphemeralContainers { .. } => None,
+        };
+        for (body, key) in std::iter::once(&object.raw_after)
+            .chain(written)
+            .flat_map(|body| [(body, "data"), (body, "stringData")])
+        {
             for value in body
                 .get(key)
                 .and_then(Value::as_object)
@@ -337,5 +344,26 @@ mod tests {
             problem.detail,
             "TOKEN is (hidden) ((hidden)); B is (hidden); password is (hidden)"
         );
+    }
+
+    /// A value the apply filled in is in the write only; the plan's object holds the stand-in.
+    #[test]
+    fn a_problem_never_quotes_a_value_filled_in_at_apply() {
+        let mut plan: Plan = serde_json::from_value(json!({
+            "objects": [{
+                "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
+                           "name": "site-git"},
+                "changes": [], "owners": [],
+                "write": {"type": "create",
+                          "body": {"stringData": {"ssh-privatekey": "PRIVATE-KEY-1"}}}
+            }],
+            "impact": [], "warnings": []
+        }))
+        .unwrap();
+        plan.objects[0].raw_after =
+            json!({"stringData": {"ssh-privatekey": zeabur_plan::FILLED_AT_APPLY}});
+        let problem = Problem::new(Kind::Invalid, "ssh-privatekey: PRIVATE-KEY-1 is invalid");
+        let problem = without_secret_values(problem, &plan);
+        assert_eq!(problem.detail, "ssh-privatekey: (hidden) is invalid");
     }
 }
