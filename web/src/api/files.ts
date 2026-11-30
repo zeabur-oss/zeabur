@@ -47,6 +47,18 @@ export const previewQuery = (p: Place, path: string) =>
     staleTime: 0,
   })
 
+/**
+ * How often to read a container's files again: while it is not running, until it runs; while a
+ * debug container is starting for an image without tar, until it reads.
+ */
+export const refreshEvery = (
+  kind: zeabur.FileReaderKind | undefined,
+  waitingForDebug: boolean,
+): number | false => {
+  if (kind === "notRunning") return 3000
+  return waitingForDebug && kind === "none" ? 1500 : false
+}
+
 /** Marks every read of a pod's files as out of date. */
 export const refreshFiles = (project: string, pod: string) =>
   queryClient.invalidateQueries({ queryKey: filesKey(project, pod) })

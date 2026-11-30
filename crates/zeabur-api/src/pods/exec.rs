@@ -418,6 +418,37 @@ pub(crate) fn exec_refusal(mut refusal: ApiError) -> ApiError {
     refusal
 }
 
+/// A container that is not running.
+pub(crate) struct NotRunning {
+    /// Why, from its status (`CrashLoopBackOff`, `CreateContainerConfigError`), if it says.
+    pub reason: Option<String>,
+}
+
+/// Whether `container` of `pod` is not running; `None` when it runs.
+pub(crate) fn not_running(pod: &Pod, container: &str) -> Option<NotRunning> {
+    let state = pod
+        .status
+        .iter()
+        .flat_map(|s| {
+            s.container_statuses
+                .iter()
+                .chain(&s.ephemeral_container_statuses)
+                .flatten()
+        })
+        .find(|s| s.name == container)
+        .and_then(|s| s.state.as_ref());
+    if state.is_some_and(|s| s.running.is_some()) {
+        return None;
+    }
+    let reason = state.and_then(|s| {
+        s.waiting
+            .as_ref()
+            .and_then(|w| w.reason.clone())
+            .or_else(|| s.terminated.as_ref().and_then(|t| t.reason.clone()))
+    });
+    Some(NotRunning { reason })
+}
+
 /// The container asked for, or the pod's default; refused when the pod has no such container or
 /// it is not running. An ephemeral container (a debug container) is one only when asked for by
 /// name.
@@ -458,26 +489,11 @@ pub(crate) fn pick_container(
             .ok_or_else(|| Problem::new(Kind::NotFound, format!("Pod {name} has no containers.")))?
             .to_owned(),
     };
-    let status = pod.status.iter().flat_map(|s| {
-        s.container_statuses
-            .iter()
-            .chain(&s.ephemeral_container_statuses)
-            .flatten()
-    });
-    let state = status
-        .into_iter()
-        .find(|s| s.name == container)
-        .and_then(|s| s.state.as_ref());
-    if state.is_some_and(|s| s.running.is_some()) {
+    let Some(stopped) = not_running(pod, &container) else {
         return Ok(container);
-    }
-    let why = state
-        .and_then(|s| {
-            s.waiting
-                .as_ref()
-                .and_then(|w| w.reason.as_deref())
-                .or_else(|| s.terminated.as_ref().and_then(|t| t.reason.as_deref()))
-        })
+    };
+    let why = stopped
+        .reason
         .map_or_else(String::new, |reason| format!(" ({reason})"));
     let mut problem = Problem::new(
         Kind::Conflict,

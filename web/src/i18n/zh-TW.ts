@@ -4270,6 +4270,10 @@ export const zhTW: Messages = {
   "files.notRunningTitle": "沒有正在執行的副本。",
   "files.notRunningBody":
     "檔案要透過正在執行的副本讀取。啟動一個副本，或等部署完成。磁碟區裡的檔案都還在。",
+  "files.stoppedTitle": (c) => `容器 ${c} 沒有在執行。`,
+  "files.stoppedTitleWhy": (c, why) => `容器 ${c} 沒有在執行（${why}）。`,
+  "files.stoppedBody":
+    "容器執行後才能瀏覽檔案。下面的掛載來自副本的設定；讓它無法啟動的設定檔或機密變數，可以在這裡修改。",
   "files.refusedWhat": "瀏覽檔案",
   "files.refusedRbac":
     "檔案透過 pods/exec 讀寫，和終端機需要的權限相同。叢集管理員可以只在這個專案授予：",
@@ -4288,7 +4292,6 @@ export const zhTW: Messages = {
   "files.path": "路徑",
   "files.what": "種類",
   "files.keeps": "保留",
-  "files.part": "（部分）",
   "files.kind.claim": "磁碟",
   "files.kind.configMap": "設定檔",
   "files.kind.secret": "機密變數",

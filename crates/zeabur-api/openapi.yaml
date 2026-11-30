@@ -2877,6 +2877,9 @@ paths:
       - pods
       summary: A container's mounts and how its files are reached.
       description: |-
+        A container that is not running is no error: its mounts come from the pod's spec, so the
+        ConfigMap or Secret that keeps it from starting can still be found and edited.
+
         Probes the container for `tar`. Without it, `reader` names a running debug container of
         Zeabur's that mounts the container's volumes, or says none does yet (`none`), and whether the
         person may add one with the `debugContainer` change.
@@ -10163,7 +10166,6 @@ components:
       - path
       - kind
       - readOnly
-      - part
       properties:
         kind:
           $ref: "#/components/schemas/FileMountKind"
@@ -10178,15 +10180,19 @@ components:
           - string
           - "null"
           description: The claim, ConfigMap or Secret behind it.
-        part:
-          type: boolean
-          description: Only part of the volume is mounted (`subPath`).
         path:
           type: string
           description: Where it is mounted.
         readOnly:
           type: boolean
           description: Writes are refused.
+        subPath:
+          type:
+          - string
+          - "null"
+          description: |-
+            The part of the volume mounted, from the mount's `subPath` or `subPathExpr`: a ConfigMap's
+            or Secret's key, or a folder of a claim. Absent when the whole volume is mounted.
         volume:
           type:
           - string
@@ -10262,6 +10268,11 @@ components:
         kind:
           $ref: "#/components/schemas/FileReaderKind"
           description: How.
+        reason:
+          type:
+          - string
+          - "null"
+          description: "For `notRunning`: why, from the container's status (`CrashLoopBackOff`)."
         via:
           type:
           - string
@@ -10274,6 +10285,7 @@ components:
       - container
       - debugContainer
       - none
+      - notRunning
     FileRename:
       type: object
       description: A rename within a folder.
