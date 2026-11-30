@@ -2,7 +2,6 @@
 //! (`clusterTools`); see `zeabur_plan::terminal` and the `tools` module. A tools pod's plan is
 //! read and applied with Zeabur's own service account, in the terminal namespace.
 
-use serde_json::Value;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
@@ -142,7 +141,7 @@ pub(crate) async fn read_pod(
     cluster: &dyn Cluster,
     namespace: &str,
     pod: &str,
-) -> Result<Value, ApiError> {
+) -> Result<Pod, ApiError> {
     crate::pods::exec::outside_node_shells(namespace)?;
     let found = cluster
         .find_object(&ResourceRef::of::<Pod>(), Some(namespace), pod)
@@ -155,7 +154,8 @@ pub(crate) async fn read_pod(
             )
         })?
         .ok_or_else(|| Problem::new(Kind::NotFound, format!("There is no pod named {pod}.")))?;
-    serde_json::to_value(found)
+    found
+        .try_parse()
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))
 }
 
@@ -228,27 +228,27 @@ pub(crate) fn local_mode() -> ApiError {
 
 /// The person's tools pod for `scope` that still runs or is starting, among `pods`.
 pub(crate) fn running_tools_pod(
-    pods: &[Value],
+    pods: &[Pod],
     person: &str,
     scope: ToolsScope<'_>,
 ) -> Option<String> {
     let key = plans::person_key(person);
     pods.iter()
         .filter(|p| plans::is_tools_pod_of(p, &key, scope))
-        .filter(|p| p.pointer("/metadata/deletionTimestamp").is_none())
+        .filter(|p| p.metadata.deletion_timestamp.is_none())
         .find(|p| {
             matches!(
-                p.pointer("/status/phase").and_then(Value::as_str),
+                p.status.as_ref().and_then(|s| s.phase.as_deref()),
                 None | Some("Pending" | "Running")
             )
         })
-        .and_then(|p| p.pointer("/metadata/name")?.as_str().map(str::to_owned))
+        .and_then(|p| p.metadata.name.clone())
 }
 
 pub(crate) async fn list_pods(
     cluster: &dyn Cluster,
     namespace: &str,
-) -> Result<Vec<Value>, ApiError> {
+) -> Result<Vec<Pod>, ApiError> {
     let pods = cluster
         .list_kind(&ResourceRef::of::<Pod>(), Some(namespace))
         .await
@@ -267,7 +267,7 @@ pub(crate) async fn list_pods(
         })?;
     Ok(pods
         .into_iter()
-        .filter_map(|p| serde_json::to_value(p).ok())
+        .filter_map(|p| p.try_parse().ok())
         .collect())
 }
 
@@ -304,7 +304,7 @@ pub(crate) fn tools_plan(
     handoff: &Handoff,
     namespace: &str,
     scope: ToolsScope<'_>,
-    pods: &[Value],
+    pods: &[Pod],
     made_at: &str,
 ) -> Plan {
     if let Some(pod) = running_tools_pod(pods, planner.person, scope) {

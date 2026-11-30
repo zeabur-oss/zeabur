@@ -38,13 +38,12 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::Cluster;
 use zeabur_kube::files::{self, EntryKind, Failure, FileError, FilePath, Target};
-use zeabur_kube::k8s_openapi::api::core::v1::{PodSpec, Volume};
+use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Volume};
 use zeabur_plan::terminal::{self, ContainerState};
 
 use crate::error::{ApiError, read_problem};
@@ -371,16 +370,23 @@ fn classify(volume: Option<&Volume>) -> (FileMountKind, Option<String>, bool) {
 }
 
 /// The mounts of `container` in `pod`, by path, then the image at `/`.
-fn mounts_of(pod: &Value, container: &str) -> Vec<FileMount> {
-    let spec = PodSpec::deserialize(pod.get("spec").unwrap_or(&Value::Null)).unwrap_or_default();
-    let volumes = spec.volumes.unwrap_or_default();
-    let spec = spec.containers.into_iter().find(|c| c.name == container);
+fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
+    let volumes: Vec<&Volume> = pod
+        .spec
+        .iter()
+        .flat_map(|s| s.volumes.iter().flatten())
+        .collect();
+    let spec = pod
+        .spec
+        .iter()
+        .flat_map(|s| &s.containers)
+        .find(|c| c.name == container);
     let mut mounts: Vec<FileMount> = spec
         .iter()
         .flat_map(|c| c.volume_mounts.iter().flatten())
         .filter_map(|m| {
             let path = FilePath::parse(&m.mount_path)?;
-            let volume = volumes.iter().find(|v| v.name == m.name);
+            let volume = volumes.iter().find(|v| v.name == m.name).copied();
             let (kind, object, read_only) = classify(volume);
             Some(FileMount {
                 path: path.as_str().to_owned(),
@@ -401,7 +407,7 @@ fn mounts_of(pod: &Value, container: &str) -> Vec<FileMount> {
         volume: None,
         object: None,
         read_only: spec
-            .and_then(|c| c.security_context)
+            .and_then(|c| c.security_context.as_ref())
             .and_then(|s| s.read_only_root_filesystem)
             == Some(true),
         part: false,
@@ -704,7 +710,7 @@ fn file_problem(
 /// Zeabur's that mounts its volumes.
 async fn reader(
     cluster: &dyn Cluster,
-    pod: &Value,
+    pod: &Pod,
     project: &str,
     name: &str,
     container: &str,
@@ -1173,8 +1179,8 @@ mod tests {
 
     use super::*;
 
-    fn pod() -> Value {
-        json!({
+    fn pod() -> Pod {
+        serde_json::from_value(json!({
             "metadata": {"name": "web-1"},
             "spec": {
                 "containers": [{"name": "web", "volumeMounts": [
@@ -1195,7 +1201,8 @@ mod tests {
                     {"name": "store", "csi": {"driver": "secrets-store.csi.k8s.io"}}
                 ]
             }
-        })
+        }))
+        .unwrap()
     }
 
     fn path(p: &str) -> FilePath {

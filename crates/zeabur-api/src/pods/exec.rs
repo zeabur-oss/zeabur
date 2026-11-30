@@ -86,11 +86,11 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::guard::{self, Origins};
 use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::{
     Cluster, ClusterExt as _, ExecRequest, ExecSession, ExitStatus, ResourceRef, TerminalSize,
 };
@@ -359,7 +359,10 @@ async fn open(
         .await
         .map_err(|e| read_problem(e, &what, get_read("", "pods", Some(project), pod)))?
         .ok_or_else(|| Problem::new(Kind::NotFound, format!("There is no pod named {pod}.")))?;
-    let container = pick_container(&object.data, pod, query.container)?;
+    let object: Pod = object
+        .try_parse()
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
+    let container = pick_container(&object, pod, query.container)?;
     let right = exec_right(project, pod);
     if matches!(cluster.review_access(&right).await, Ok(false)) {
         return Err(exec_refusal(review_refusal(
@@ -415,36 +418,35 @@ pub(crate) fn exec_refusal(mut refusal: ApiError) -> ApiError {
     refusal
 }
 
-fn names<'a>(pod: &'a Value, path: &str) -> Vec<&'a str> {
-    pod.pointer(path)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c.get("name")?.as_str())
-        .collect()
-}
-
 /// The container asked for, or the pod's default; refused when the pod has no such container or
 /// it is not running. An ephemeral container (a debug container) is one only when asked for by
 /// name.
 pub(crate) fn pick_container(
-    pod: &Value,
+    pod: &Pod,
     name: &str,
     asked: Option<String>,
 ) -> Result<String, ApiError> {
-    let containers = names(pod, "/spec/containers");
-    let ephemeral = names(pod, "/spec/ephemeralContainers");
+    let spec = pod.spec.as_ref();
+    let containers: Vec<&str> = spec
+        .iter()
+        .flat_map(|s| &s.containers)
+        .map(|c| c.name.as_str())
+        .collect();
+    let is_ephemeral = |name: &str| {
+        spec.iter()
+            .flat_map(|s| s.ephemeral_containers.iter().flatten())
+            .any(|c| c.name == name)
+    };
     let default = pod
-        .pointer("/metadata/annotations/kubectl.kubernetes.io~1default-container")
-        .and_then(Value::as_str)
+        .metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get("kubectl.kubernetes.io/default-container"))
+        .map(String::as_str)
         .filter(|d| containers.contains(d))
         .or_else(|| containers.first().copied());
     let container = match asked {
-        Some(asked)
-            if containers.contains(&asked.as_str()) || ephemeral.contains(&asked.as_str()) =>
-        {
-            asked
-        }
+        Some(asked) if containers.contains(&asked.as_str()) || is_ephemeral(&asked) => asked,
         Some(asked) => {
             return Err(Problem::new(
                 Kind::NotFound,
@@ -456,24 +458,26 @@ pub(crate) fn pick_container(
             .ok_or_else(|| Problem::new(Kind::NotFound, format!("Pod {name} has no containers.")))?
             .to_owned(),
     };
-    let state = [
-        "/status/containerStatuses",
-        "/status/ephemeralContainerStatuses",
-    ]
-    .into_iter()
-    .filter_map(|path| pod.pointer(path).and_then(Value::as_array))
-    .flatten()
-    .find(|s| s.get("name").and_then(Value::as_str) == Some(container.as_str()))
-    .and_then(|s| s.get("state"));
-    if state.and_then(|s| s.get("running")).is_some() {
+    let status = pod.status.iter().flat_map(|s| {
+        s.container_statuses
+            .iter()
+            .chain(&s.ephemeral_container_statuses)
+            .flatten()
+    });
+    let state = status
+        .into_iter()
+        .find(|s| s.name == container)
+        .and_then(|s| s.state.as_ref());
+    if state.is_some_and(|s| s.running.is_some()) {
         return Ok(container);
     }
     let why = state
         .and_then(|s| {
-            s.pointer("/waiting/reason")
-                .or_else(|| s.pointer("/terminated/reason"))
+            s.waiting
+                .as_ref()
+                .and_then(|w| w.reason.as_deref())
+                .or_else(|| s.terminated.as_ref().and_then(|t| t.reason.as_deref()))
         })
-        .and_then(Value::as_str)
         .map_or_else(String::new, |reason| format!(" ({reason})"));
     let mut problem = Problem::new(
         Kind::Conflict,

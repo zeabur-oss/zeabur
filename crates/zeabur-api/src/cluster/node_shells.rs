@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ExecRequest, ExecSession, Identity,
@@ -252,19 +253,11 @@ pub(crate) async fn require_admin(
 /// Why a node shell is for cluster administrators only.
 const ROOT: &str = "it is root on the node, outside Zeabur and Kubernetes.";
 
-fn view(found: shell::ShellPod, person_key: &str, pods: &[Value]) -> NodeShellView {
+fn view(found: shell::ShellPod, person_key: &str, pods: &[Pod]) -> NodeShellView {
     let mine = pods
         .iter()
-        .find(|p| text(p, "/metadata/name").as_deref() == Some(found.name.as_str()))
-        .and_then(|p| {
-            text(
-                p,
-                &format!(
-                    "/metadata/labels/{}",
-                    shell::PERSON_LABEL.replace('/', "~1")
-                ),
-            )
-        })
+        .find(|p| p.metadata.name.as_deref() == Some(found.name.as_str()))
+        .and_then(|p| p.metadata.labels.as_ref()?.get(shell::PERSON_LABEL))
         .is_some_and(|key| key == person_key);
     let (phase, reason, message) = match found.state {
         ShellState::Starting { reason, message } => (ShellPhase::Starting, reason, message),
@@ -284,12 +277,15 @@ fn view(found: shell::ShellPod, person_key: &str, pods: &[Value]) -> NodeShellVi
     }
 }
 
-async fn shell_pods(cluster: &dyn Cluster) -> Result<Vec<Value>, ApiError> {
+async fn shell_pods(cluster: &dyn Cluster) -> Result<Vec<Pod>, ApiError> {
     let listed = cluster
         .list_kind(&pods(), Some(NAMESPACE))
         .await
         .map_err(|e| read_problem(e, "the node shells", list_read("", "pods", Some(NAMESPACE))))?;
-    Ok(listed.into_iter().map(value).collect())
+    Ok(listed
+        .into_iter()
+        .filter_map(|p| p.try_parse().ok())
+        .collect())
 }
 
 /// The node shell pods, oldest first; cluster administrators only.
@@ -435,7 +431,7 @@ pub(crate) fn seal<T: Serialize>(
     })
 }
 
-async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Value, ApiError> {
+async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Pod, ApiError> {
     let found = cluster
         .find_object(&pods(), Some(NAMESPACE), pod)
         .await
@@ -446,7 +442,9 @@ async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Value, ApiError>
                 get_read("", "pods", Some(NAMESPACE), pod),
             )
         })?
-        .map(value)
+        .map(DynamicObject::try_parse::<Pod>)
+        .transpose()
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?
         .filter(shell::is_node_shell);
     found.ok_or_else(|| {
         ApiError::from(Problem::new(
@@ -537,7 +535,11 @@ async fn plan_remove(
     pod: String,
 ) -> Result<NodeShellPlan, ApiError> {
     let found = read_shell(cluster, &pod).await?;
-    let node = text(&found, "/spec/nodeName").unwrap_or_default();
+    let node = found
+        .spec
+        .as_ref()
+        .and_then(|s| s.node_name.clone())
+        .unwrap_or_default();
     let claims = Claims {
         person: planning.identity.username.clone(),
         groups: planning.identity.groups.clone(),
@@ -545,8 +547,14 @@ async fn plan_remove(
         node: node.clone(),
         pod: pod.clone(),
         made_at: planning.made_at.to_owned(),
-        image: text(&found, "/spec/containers/0/image").unwrap_or_default(),
-        uid: text(&found, "/metadata/uid"),
+        image: found
+            .spec
+            .iter()
+            .flat_map(|s| &s.containers)
+            .next()
+            .and_then(|c| c.image.clone())
+            .unwrap_or_default(),
+        uid: found.metadata.uid.clone(),
         namespace_version: None,
         expires_at: planning.expires_at.as_second(),
     };
@@ -560,15 +568,16 @@ async fn plan_remove(
             kind: "Pod".to_owned(),
             name: pod.clone(),
             namespace: Some(NAMESPACE.to_owned()),
-            yaml: yaml(&found),
+            yaml: yaml(&serde_json::to_value(&found).unwrap_or_default()),
         }],
         pod,
         namespace: NAMESPACE.to_owned(),
         person: found
-            .pointer("/metadata/annotations")
+            .metadata
+            .annotations
+            .as_ref()
             .and_then(|a| a.get(shell::PERSON_ANNOTATION))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+            .cloned(),
         image: claims.image.clone(),
         deadline_seconds: shell::DEADLINE_SECONDS,
         first_session_seconds: shell::FIRST_SESSION_SECONDS,
@@ -690,7 +699,7 @@ pub(crate) async fn apply(
 
 async fn apply_remove(cluster: &dyn Cluster, claims: Claims) -> Result<NodeShellApplied, ApiError> {
     let found = read_shell(cluster, &claims.pod).await?;
-    if text(&found, "/metadata/uid") != claims.uid {
+    if found.metadata.uid != claims.uid {
         return Err(moved(&format!("Pod {}", claims.pod)));
     }
     let refused = Denied {
@@ -847,7 +856,7 @@ async fn run(mut socket: WebSocket, terminal: Terminal, pod: String) {
 
 /// Marks the pod as entered, or refuses: it is open in another terminal, and closing either would
 /// end both.
-async fn claim(cluster: &dyn Cluster, found: &Value, pod: &str) -> Result<(), ApiError> {
+async fn claim(cluster: &dyn Cluster, found: &Pod, pod: &str) -> Result<(), ApiError> {
     let in_use = || {
         ApiError::from(Problem::new(
             Kind::Conflict,
@@ -910,7 +919,7 @@ async fn enter(
         .exec(NAMESPACE, pod, &request)
         .await
         .map_err(|e| read_problem(e, &format!("node shell {pod}"), right))?;
-    Ok((text(&found, "/metadata/uid"), session))
+    Ok((found.metadata.uid, session))
 }
 
 #[cfg(test)]
