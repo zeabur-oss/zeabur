@@ -48,6 +48,7 @@ use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
+use zeabur_model::readiness::{self, GenericStatus, Readiness};
 use zeabur_model::{Origin, Provenance};
 
 use crate::error::{ApiError, get_read, read_problem};
@@ -209,6 +210,12 @@ pub struct ObjectDocument {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     pub status: Option<serde_json::Value>,
+    /// Its kstatus readiness ([`zeabur_model::readiness::generic`]); absent when `status` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
+    /// The type of the condition that decided `readiness`, when one did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readiness_condition: Option<String>,
     /// A Secret's `data`, each key with its value in base64, as in `yaml`; absent for any other
     /// kind.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -517,11 +524,24 @@ pub(crate) async fn get(
             .filter(|s| s.as_object().is_some_and(|m| !m.is_empty()))
             .cloned()
     };
+    let explained = status
+        .as_ref()
+        .and_then(|s| serde_json::from_value::<GenericStatus>(s.clone()).ok())
+        .map(|s| {
+            let explained = readiness::generic(&object.metadata, &s);
+            (
+                explained.readiness,
+                explained.cause.map(|c| c.condition.to_owned()),
+            )
+        });
+    let (readiness, readiness_condition) = explained.unzip();
     Ok(Json(ObjectDocument {
         id: object_id(&project, &reference, &name),
         resource: reference.resource.clone(),
         yaml,
         status,
+        readiness,
+        readiness_condition: readiness_condition.flatten(),
         secret_data,
         origin: Origin::complete(
             &reference.api_version(),

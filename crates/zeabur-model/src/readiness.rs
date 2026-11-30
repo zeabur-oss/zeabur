@@ -119,6 +119,8 @@ pub enum Reason {
     Reconciling,
     /// The `Stalled` condition is `True`.
     Stalled,
+    /// A condition is `True` with reason `Failed`, as K8up's `Completed` is when a run failed.
+    ConditionFailed,
     /// The `Ready` condition is `False` or `Unknown`.
     NotReady,
     /// The `Ready` condition is `True`.
@@ -524,7 +526,8 @@ pub fn job(job: &Job) -> Readiness {
 /// In order: an object with `metadata.deletionTimestamp` is in progress ([`Reason::Terminating`]).
 /// An object whose `status.observedGeneration` is present and differs from `metadata.generation`
 /// is in progress. A `Reconciling` condition that is `True` makes it in progress, and a `Stalled`
-/// condition that is `True` fails it. Then a `Ready` condition decides: `True` is current, `False`
+/// condition that is `True` fails it, and so does any condition that is `True` with reason
+/// `Failed` (K8up's `Completed`). Then a `Ready` condition decides: `True` is current, `False`
 /// or `Unknown` in progress. With none of these, kstatus counts the object as current
 /// ([`Reason::NoReadyCondition`]); a caller that knows its controller sets `Ready` reads that
 /// reason as "not observed yet".
@@ -553,6 +556,9 @@ pub fn generic<'a>(metadata: &ObjectMeta, status: &'a GenericStatus) -> Explaine
         }
         if condition.type_ == "Stalled" {
             return because(Readiness::failed(Reason::Stalled), condition);
+        }
+        if condition.reason.as_deref() == Some("Failed") {
+            return because(Readiness::failed(Reason::ConditionFailed), condition);
         }
     }
     for condition in &status.conditions {
@@ -861,6 +867,17 @@ mod tests {
                 ),
                 of(Status::Failed, Reason::Stalled),
                 Some("BadSpec"),
+            ),
+            (
+                "a completed run that failed",
+                object(
+                    current.clone(),
+                    json!({"conditions": [
+                        {"type": "Completed", "status": "True", "reason": "Failed",
+                         "message": "unable to open repository"}]}),
+                ),
+                of(Status::Failed, Reason::ConditionFailed),
+                Some("Failed"),
             ),
             (
                 "ready",

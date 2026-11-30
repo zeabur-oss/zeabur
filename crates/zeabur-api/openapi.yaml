@@ -13953,6 +13953,18 @@ components:
         provenance:
           $ref: "#/components/schemas/Provenance"
           description: The tool that manages it, if any.
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: >-
+              Its kstatus readiness ([`zeabur_model::readiness::generic`]); absent when
+              `status` is.
+          - type: "null"
+        readinessCondition:
+          type:
+          - string
+          - "null"
+          description: The type of the condition that decided `readiness`, when one did.
         resource:
           type: string
           description: The plural resource name.
@@ -17070,6 +17082,7 @@ components:
       - terminating
       - reconciling
       - stalled
+      - conditionFailed
       - notReady
       - ready
       - noReadyCondition

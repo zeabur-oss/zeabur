@@ -345,7 +345,7 @@ async fn job_owners(cluster: &dyn Cluster, snapshot: &Snapshot) -> Vec<zeabur_ga
                 group: group.to_owned(),
                 kind: owner.kind.clone(),
                 name: owner.name.clone(),
-                conditions: status.conditions,
+                status,
             })
         })
     });

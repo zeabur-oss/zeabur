@@ -57,9 +57,10 @@ describe("conditionHealth", () => {
     expect(conditionHealth({ type: "Ready", status: "Unknown" })).toBe("idle")
   })
 
-  test("a True condition whose reason says it failed is not healthy", () => {
-    expect(conditionHealth({ type: "Completed", status: "True", reason: "Failed" })).toBe("warn")
-    expect(conditionHealth({ type: "Completed", status: "True", reason: "Succeeded" })).toBe("ok")
+  test("the condition the server names as the failure is not healthy", () => {
+    const completed = { type: "Completed", status: "True" }
+    expect(conditionHealth(completed, "Completed")).toBe("warn")
+    expect(conditionHealth(completed, null)).toBe("ok")
   })
 
   test("kstatus: Reconciling is in progress and Stalled fails", () => {

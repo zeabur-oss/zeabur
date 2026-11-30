@@ -1122,6 +1122,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_run_that_completed_as_failed_reads_as_failed() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "k8up.io", "v1", "prunes", "Prune", true,
+            ));
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "k8up.io/v1", "kind": "Prune",
+                    "metadata": {"name": "weekly", "namespace": "shop"},
+                    "status": {"conditions": [{"type": "Completed", "status": "True",
+                        "reason": "Failed", "message": "unable to open repository"}]}
+                }))
+                .unwrap(),
+            );
+        });
+        let object = get(
+            &cluster,
+            "/api/v1/projects/shop/objects/k8up.io/v1/prunes/weekly",
+        )
+        .await;
+        assert_eq!(
+            object["readiness"],
+            json!({"status": "failed", "reason": "conditionFailed"})
+        );
+        assert_eq!(object["readinessCondition"], "Completed");
+    }
+
+    #[tokio::test]
     async fn every_object_of_a_project_is_readable_as_yaml() {
         let cluster = cluster_with_a_certificate();
         let object = get(

@@ -23,11 +23,14 @@ export function ObjectOverview({
   address,
   kind,
   status,
+  failed,
 }: {
   project: string
   address: ObjectAddress
   kind: string
   status?: Record<string, unknown> | null
+  /** The type of the condition the server's readiness names as the failure. */
+  failed?: string | null
 }) {
   const t = useT()
   const parts = statusParts(status)
@@ -38,7 +41,7 @@ export function ObjectOverview({
         <Section id="object-conditions" title={t("object.conditions")}>
           <ol className="flex flex-col" aria-labelledby="object-conditions">
             {parts.conditions.map((condition) => (
-              <ConditionRow key={condition.type} condition={condition} />
+              <ConditionRow key={condition.type} condition={condition} failed={failed} />
             ))}
           </ol>
         </Section>
@@ -102,10 +105,10 @@ function Section({ id, title, children }: { id: string; title: string; children:
   )
 }
 
-function ConditionRow({ condition }: { condition: Condition }) {
+function ConditionRow({ condition, failed }: { condition: Condition; failed?: string | null }) {
   return (
     <li className="grid grid-cols-event gap-x-3 border-t border-rule py-3">
-      <StatusDot health={conditionHealth(condition)} className="mt-1.5" />
+      <StatusDot health={conditionHealth(condition, failed)} className="mt-1.5" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm" translate="no">
           <span className="font-semibold">{condition.type}</span>
