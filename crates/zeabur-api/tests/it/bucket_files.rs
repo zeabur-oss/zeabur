@@ -118,15 +118,14 @@ mod tests {
         headers: &HeaderMap,
         body: &Bytes,
     ) -> Response {
-        let signed = headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| {
-                v.starts_with(&format!("AWS4-HMAC-SHA256 Credential={ACCESS}/"))
-                    && v.contains("Signature=")
-                    && !v.contains(SECRET)
-            });
-        if !signed || !headers.contains_key("x-amz-content-sha256") {
+        let query = query_of(raw);
+        let signed = query.get("X-Amz-Algorithm").map(String::as_str) == Some("AWS4-HMAC-SHA256")
+            && query
+                .get("X-Amz-Credential")
+                .is_some_and(|c| c.starts_with(&format!("{ACCESS}/")))
+            && query.contains_key("X-Amz-Signature")
+            && !raw.unwrap_or_default().contains(SECRET);
+        if !signed {
             held.lock().unwrap().unsigned += 1;
             return (
                 StatusCode::FORBIDDEN,
@@ -134,7 +133,6 @@ mod tests {
             )
                 .into_response();
         }
-        let query = query_of(raw);
         let (bucket, key) = path.split_once('/').unwrap_or((path, ""));
         assert_eq!(bucket, "uploads");
         let mut held = held.lock().unwrap();
@@ -149,7 +147,7 @@ mod tests {
                 for key in keys_in(&String::from_utf8_lossy(body)) {
                     held.objects.remove(&key);
                 }
-                xml("<DeleteResult></DeleteResult>".to_owned())
+                xml("<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"></DeleteResult>".to_owned())
             }
             (Method::POST | Method::PUT | Method::DELETE, key)
                 if query.contains_key("uploads") || query.contains_key("uploadId") =>
@@ -221,7 +219,9 @@ mod tests {
     fn oversized(status: StatusCode) -> String {
         let fill = " ".repeat(zeabur_api::cluster::s3::MAX_ANSWER);
         if status.is_success() {
-            format!("<ListBucketResult>{fill}</ListBucketResult>")
+            format!(
+                "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">{fill}</ListBucketResult>"
+            )
         } else {
             format!("<Error><Code>InternalError</Code><Message>{fill}</Message></Error>")
         }
@@ -269,7 +269,7 @@ mod tests {
             out
         });
         format!(
-            "<ListBucketResult><Prefix>{}</Prefix>{contents}{folders}\
+            "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Prefix>{}</Prefix>{contents}{folders}\
              <IsTruncated>false</IsTruncated></ListBucketResult>",
             escape(&prefix)
         )
@@ -287,7 +287,7 @@ mod tests {
             let id = format!("upload-{}", held.uploads.len() + 1);
             held.uploads.insert(id.clone(), BTreeMap::new());
             return xml(format!(
-                "<InitiateMultipartUploadResult><Key>{key}</Key><UploadId>{id}</UploadId>\
+                "<InitiateMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Key>{key}</Key><UploadId>{id}</UploadId>\
                  </InitiateMultipartUploadResult>"
             ));
         }

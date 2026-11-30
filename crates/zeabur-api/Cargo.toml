@@ -33,14 +33,14 @@ hex.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 # The registry client of `images`: the HTTPS stack kube-rs already ships.
+hyper = { workspace = true, features = ["client"] }
 hyper-util.workspace = true
+instant-xml.workspace = true
 json-patch.workspace = true
 # The kubeconfig of the tools pod.
 kube.workspace = true
-opendal.workspace = true
 pastey.workspace = true
-reqsign-aws-v4.workspace = true
-reqsign-core.workspace = true
+rusty-s3.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -57,6 +57,7 @@ tokio.workspace = true
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
+url.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 

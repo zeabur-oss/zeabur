@@ -33,6 +33,7 @@ confidence-threshold = 0.93
 allow = [
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
   "MIT",
@@ -41,9 +42,6 @@ allow = [
   "Zlib",
 ]
 unused-allowed-license = "allow"
-# tiny-keccak runs only at build time: const-random-macro hashes a seed with it. It comes through
-# rust-ini, which reqsign (OpenDAL's S3 signer) needs, and no code of it ships.
-exceptions = [{ crate = "tiny-keccak", allow = ["CC0-1.0"] }]
 
 [bans]
 multiple-versions = "warn"

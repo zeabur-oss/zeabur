@@ -181,9 +181,6 @@ Web packages follow the same licence rule, with one exception: `caniuse-lite`, t
 support data that Babel's `browserslist` reads while svgr builds the icons, is CC-BY-4.0 (a data
 licence, not OSI-approved). It is a development dependency only and never ships in the interface.
 
-Crates have one licence exception: `tiny-keccak` (CC0-1.0, not OSI-approved). The `const-random`
-proc macro under OpenDAL's S3 signer runs it at build time only, so none of its code ships.
-
 Cargo does not pick a release younger than seven days unless it is already in the lock file
 (`registry.global-min-publish-age` in `.cargo/config.toml`), which gives the community time to
 catch a compromised release. An urgent security update overrides it for one command:

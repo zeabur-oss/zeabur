@@ -110,11 +110,12 @@ hyper-rustls = { version = "0.27", default-features = false, features = ["http1"
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "server-graceful", "tokio"] }
 # The read and write timeouts of kube-rs's default client (zeabur-kube).
 hyper-timeout = "0.5"
-# The S3 client of a bucket's files (`cluster::s3`); HTTP goes through `zeabur-http`.
-opendal = { version = "=0.59.5", default-features = false, features = ["services-s3", "executors-tokio"] }
-# The store's key as the only credential of an OpenDAL S3 operator; both come with opendal.
-reqsign-aws-v4 = { version = "=3.4.0", default-features = false }
-reqsign-core = { version = "=3.3.3", default-features = false }
+# Signs the S3 requests of a bucket's files (`cluster::s3`); HTTP goes through `zeabur-http`.
+rusty-s3 = { version = "=0.12.0", default-features = false, features = ["aws-lc-rs", "full"] }
+# The S3 gateway's error answers; rusty-s3 already parses its other answers with it.
+instant-xml = "0.7"
+# rusty-s3 takes the gateway's address as a URL.
+url = "2"
 # Counts the bytes a test body allocates (zeabur-test-support); a dev tool, never in a binary.
 allocation-counter = "0.8"
 # Certificates for the TLS tests (zeabur-test-support).

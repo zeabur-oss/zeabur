@@ -1,15 +1,17 @@
-//! Object stores' S3 gateways, through the S3 service of Apache `OpenDAL` [opendal-s3]. The server
-//! signs each request with the store's key, so the key never reaches the page.
+//! Object stores' S3 gateways.
 //!
-//! `OpenDAL` sends its requests through `Transport`, the pooled client of `zeabur_http`: the
-//! reach rules and TLS trust are the same as for every other request Zeabur sends. The store's key
-//! is the operator's only credential; `OpenDAL` reads no environment variable, file or instance
-//! metadata. Requests use path-style addresses (`<gateway>/<bucket>/<key>`) [s3-paths].
+//! rusty-s3 [rusty-s3] signs each request with the store's key, and the pooled client of
+//! `zeabur_http` sends it, so the reach rules and TLS trust are the same as for every other
+//! request Zeabur sends. The key never reaches the page.
 //!
-//! `OpenDAL` reads a whole answer into memory, except the body of an object it reads. So every
-//! other answer stops at [`MAX_ANSWER`] bytes.
+//! rusty-s3 only builds and signs requests and parses answers; it sends nothing and reads no
+//! environment variable, file or instance metadata. The signature is in the query string
+//! [s3-presign], and requests use path-style addresses (`<gateway>/<bucket>/<key>`) [s3-paths].
 //!
-//! [opendal-s3]: https://docs.rs/opendal/0.59.5/opendal/services/struct.S3.html
+//! An object's bytes stream; every other answer stops at [`MAX_ANSWER`] bytes.
+//!
+//! [rusty-s3]: https://docs.rs/rusty-s3/0.12.0/rusty_s3/
+//! [s3-presign]: https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
 //! [s3-paths]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html#path-style-access
 
 use std::convert::Infallible;
@@ -18,24 +20,22 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::http::{Request, Response};
-use futures_util::StreamExt as _;
+use axum::http::{HeaderMap, Request, Response, StatusCode, Uri};
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use http_body::{Frame, SizeHint};
 use http_body_util::BodyExt as _;
+use hyper::body::Incoming;
 use hyper_util::client::legacy::Client;
-use opendal::raw::Operation;
-use opendal::{
-    Buffer, ErrorKind, HttpBody, HttpTransport, HttpTransporter, OperationContext, Operator,
-    services,
-};
-use reqsign_aws_v4::StaticCredentialProvider;
-use reqsign_core::ProvideCredentialChain;
+use instant_xml::FromXml;
+use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled, refuse_named};
 
 /// How long the gateway may take to start answering once the request is sent.
 pub(crate) const FIRST_BYTE: Duration = Duration::from_secs(30);
 /// How long the gateway may stop taking a request's bytes, or stop sending an answer's bytes.
 pub(crate) const QUIET: Duration = Duration::from_secs(30);
+/// How long a signature holds; the gateway checks it when a request starts.
+const SIGNED_FOR: Duration = Duration::from_mins(5);
 /// The most bytes of a request's body handed over at once, so a write that stalls shows soon.
 const FRAME: usize = 64 * 1024;
 /// The most bytes of an answer Zeabur reads, except an object's bytes.
@@ -65,7 +65,8 @@ impl std::fmt::Debug for Keys {
 /// The client for stores' gateways.
 #[derive(Clone)]
 pub struct Gateways {
-    transport: Result<HttpTransporter, String>,
+    client: Result<Client<Connector, Body>, String>,
+    reach: zeabur_http::Reach,
     endpoint: Option<String>,
 }
 
@@ -82,17 +83,13 @@ impl Gateways {
     /// given, is where every store's gateway is reached instead of its Service (for tests).
     #[must_use]
     pub fn new(reach: zeabur_http::Reach, tls: &Tls, endpoint: Option<String>) -> Self {
-        let transport = tls
+        let client = tls
             .as_ref()
-            .map(|tls| {
-                HttpTransporter::new(Transport {
-                    client: pooled(connector(reach, tls), IDLE),
-                    reach,
-                })
-            })
+            .map(|tls| pooled(connector(reach, tls), IDLE))
             .map_err(Clone::clone);
         Self {
-            transport,
+            client,
+            reach,
             endpoint,
         }
     }
@@ -104,31 +101,130 @@ impl Gateways {
             .unwrap_or_else(|| format!("http://{host}:{port}"))
     }
 
-    /// An operator on `bucket` at the gateway `endpoint`, signed with `keys` only.
-    pub(crate) fn operator(
+    /// `bucket` at the gateway `endpoint`, signed with `keys` only.
+    pub(crate) fn bucket(
         &self,
         endpoint: &str,
         bucket: &str,
-        keys: &Keys,
-    ) -> Result<Operator, String> {
-        let transport = self.transport.clone()?;
-        let only_the_store_key = ProvideCredentialChain::new()
-            .push(StaticCredentialProvider::new(&keys.id, &keys.secret));
-        let builder = services::S3::default()
-            .endpoint(endpoint)
-            .bucket(bucket)
-            .region(REGION)
-            .disable_config_load()
-            .disable_ec2_metadata()
-            .credential_provider_chain(only_the_store_key);
-        let operator = Operator::new(builder).map_err(|e| e.to_string())?;
-        Ok(operator.with_context(OperationContext::new().with_http_transport(transport)))
+        keys: Keys,
+    ) -> Result<Gateway, String> {
+        let client = self.client.clone()?;
+        let endpoint = endpoint.parse().map_err(|e| format!("{endpoint}: {e}"))?;
+        let bucket = Bucket::new(endpoint, UrlStyle::Path, bucket.to_owned(), REGION)
+            .map_err(|e| e.to_string())?;
+        Ok(Gateway {
+            client,
+            reach: self.reach,
+            bucket,
+            keys: Credentials::new(keys.id, keys.secret),
+        })
     }
 }
 
-/// Why a request got no complete answer from the gateway: the source of the `OpenDAL` error.
+/// One bucket at a gateway, and the key that signs its requests.
+#[derive(Clone)]
+pub(crate) struct Gateway {
+    client: Client<Connector, Body>,
+    reach: zeabur_http::Reach,
+    pub(crate) bucket: Bucket,
+    pub(crate) keys: Credentials,
+}
+
+/// A signed request: its method, address and the headers in its signature.
+#[derive(Debug)]
+pub(crate) struct Signed {
+    method: rusty_s3::Method,
+    url: url::Url,
+    headers: Vec<(String, String)>,
+}
+
+impl Signed {
+    /// Signs `action`. Its headers must be sent as they are; [`Signed::header`] adds others.
+    pub(crate) fn new<'a, A: S3Action<'a>>(mut action: A) -> Self {
+        let headers = action
+            .headers_mut()
+            .iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        Self {
+            method: A::METHOD,
+            url: action.sign(SIGNED_FOR),
+            headers,
+        }
+    }
+
+    /// Adds the header `name` outside the signature.
+    pub(crate) fn header(mut self, name: &str, value: String) -> Self {
+        self.headers.push((name.to_owned(), value));
+        self
+    }
+}
+
+impl Gateway {
+    /// Sends `signed` with `body`. An answer with an error status is [`Failed::Refused`]; any other
+    /// answer's bytes stream.
+    pub(crate) async fn send(
+        &self,
+        signed: Signed,
+        body: Vec<Bytes>,
+    ) -> Result<Response<Answer<Incoming>>, Failed> {
+        let uri: Uri = signed
+            .url
+            .as_str()
+            .parse()
+            .map_err(|e: axum::http::uri::InvalidUri| Failed::Unreached(e.to_string()))?;
+        refuse_named(self.reach, &uri).map_err(Failed::Unreached)?;
+        let mut request = Request::builder().method(signed.method.to_str()).uri(uri);
+        for (name, value) in signed.headers {
+            request = request.header(name, value);
+        }
+        let (body, sent) = Sending::new(body);
+        let request = request
+            .body(Body::new(body))
+            .map_err(|e| Failed::Unreached(e.to_string()))?;
+        let answer = tokio::select! {
+            answer = self.client.request(request) => answer
+                .map_err(|e| Failed::Unreached(describe(&e)))?,
+            why = late(sent) => return Err(Failed::Unreached(why.to_owned())),
+        };
+        let (parts, body) = answer.into_parts();
+        let answer = Answer::new(body);
+        if !parts.status.is_success() {
+            let text = answer.whole().await?;
+            return Err(Failed::Refused {
+                status: parts.status,
+                said: Said::of(&text),
+            });
+        }
+        Ok(Response::from_parts(parts, answer))
+    }
+
+    /// Sends `signed` with `body` and reads the whole answer.
+    pub(crate) async fn read(
+        &self,
+        signed: Signed,
+        body: Vec<Bytes>,
+    ) -> Result<(HeaderMap, Bytes), Failed> {
+        let (parts, answer) = self.send(signed, body).await?.into_parts();
+        Ok((parts.headers, answer.whole().await?))
+    }
+
+    /// Sends `signed` and reads its answer as S3's XML with `parse`.
+    pub(crate) async fn parse<T, E: std::fmt::Display>(
+        &self,
+        signed: Signed,
+        body: Vec<Bytes>,
+        parse: impl FnOnce(&str) -> Result<T, E>,
+    ) -> Result<T, Failed> {
+        let (_, bytes) = self.read(signed, body).await?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| Failed::Garbled(e.to_string()))?;
+        parse(text).map_err(|e| Failed::Garbled(e.to_string()))
+    }
+}
+
+/// Why a request to the gateway failed.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum Unanswered {
+pub(crate) enum Failed {
     /// The request was refused before it was sent, could not be sent, or got no answer in time.
     #[error("{0}")]
     Unreached(String),
@@ -138,17 +234,12 @@ pub(crate) enum Unanswered {
     /// The answer was longer than [`MAX_ANSWER`] bytes.
     #[error("the answer was longer than {MAX_ANSWER} bytes")]
     TooLong,
-}
-
-impl Unanswered {
-    /// Why `error` got no complete answer; `None` when the gateway answered.
-    pub(crate) fn of(error: &opendal::Error) -> Option<&Self> {
-        std::error::Error::source(error).and_then(|source| source.downcast_ref())
-    }
-
-    fn into_error(self) -> opendal::Error {
-        opendal::Error::new(ErrorKind::Unexpected, self.to_string()).set_source(self)
-    }
+    /// The gateway refused the request.
+    #[error("{said}")]
+    Refused { status: StatusCode, said: Said },
+    /// The answer is not one S3 sends.
+    #[error("{0}")]
+    Garbled(String),
 }
 
 /// The gateway's error code and message [s3-errors], which name no key.
@@ -160,84 +251,39 @@ pub(crate) struct Said {
     pub(crate) message: String,
 }
 
+#[derive(FromXml)]
+#[xml(rename = "Error")]
+struct ErrorAnswer {
+    #[xml(rename = "Code")]
+    code: Option<String>,
+    #[xml(rename = "Message")]
+    message: Option<String>,
+}
+
 impl Said {
-    /// What the gateway said in `error`. `OpenDAL` 0.59 puts S3's error in the message as
-    /// `S3Error { code: "…", message: "…", … }`; a message of another form is the message.
-    pub(crate) fn of(error: &opendal::Error) -> Self {
-        let text = error.message();
-        let field = |name: &str| {
-            text.split_once(&format!("{name}: \""))
-                .map(|(_, rest)| debug_string(rest))
-        };
-        match (
-            text.starts_with("S3Error {"),
-            field("code"),
-            field("message"),
-        ) {
-            (true, Some(code), Some(message)) => Self { code, message },
-            _ => Self {
-                code: String::new(),
-                message: text.to_owned(),
-            },
-        }
+    /// What the gateway said in the answer `body`; a body that is not S3's `<Error>` is the
+    /// message.
+    pub(crate) fn of(body: &[u8]) -> Self {
+        Self::in_error(body).unwrap_or_else(|| Self {
+            code: String::new(),
+            message: String::from_utf8_lossy(body).trim().to_owned(),
+        })
+    }
+
+    /// What the gateway said, when `body` is S3's `<Error>`.
+    pub(crate) fn in_error(body: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(body).ok()?;
+        let error: ErrorAnswer = instant_xml::from_str(text).ok()?;
+        Some(Self {
+            code: error.code.unwrap_or_default(),
+            message: error.message.unwrap_or_default(),
+        })
     }
 }
 
 impl std::fmt::Display for Said {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", self.code, self.message)
-    }
-}
-
-/// The text of a string as `Debug` writes it, from after its opening quote to its closing one.
-fn debug_string(rest: &str) -> String {
-    let mut out = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => break,
-            '\\' => match chars.next() {
-                Some('n') => out.push('\n'),
-                Some('t') => out.push('\t'),
-                Some('r') => out.push('\r'),
-                Some(other) => out.push(other),
-                None => break,
-            },
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-/// `OpenDAL`'s HTTP transport over the pooled client of `zeabur_http`. Another transport, such as
-/// a port-forward through kube-apiserver, can take its place in [`Gateways::new`].
-struct Transport {
-    client: Client<Connector, Body>,
-    reach: zeabur_http::Reach,
-}
-
-impl HttpTransport for Transport {
-    async fn fetch(&self, request: Request<Buffer>) -> opendal::Result<Response<HttpBody>> {
-        let (parts, buffer) = request.into_parts();
-        let object_read = parts.extensions.get::<Operation>() == Some(&Operation::Read);
-        refuse_named(self.reach, &parts.uri).map_err(|e| Unanswered::Unreached(e).into_error())?;
-        let (body, sent) = Sending::new(buffer);
-        let answer = self
-            .client
-            .request(Request::from_parts(parts, Body::new(body)));
-        let answer = tokio::select! {
-            answer = answer => answer
-                .map_err(|e| Unanswered::Unreached(describe(&e)).into_error())?,
-            why = late(sent) => return Err(Unanswered::Unreached(why.to_owned()).into_error()),
-        };
-        let (parts, body) = answer.into_parts();
-        // An object's bytes stream to the client; `OpenDAL` reads any other answer whole.
-        let limit = (!(object_read && parts.status.is_success())).then_some(MAX_ANSWER);
-        // hyper fails a body shorter than its `Content-Length`, and a `HEAD` answer has none.
-        Ok(Response::from_parts(
-            parts,
-            HttpBody::new(Answer::new(body, limit), None),
-        ))
+        write!(f, "{}", format!("{} {}", self.code, self.message).trim())
     }
 }
 
@@ -256,22 +302,34 @@ async fn late(mut sent: tokio::sync::watch::Receiver<bool>) -> &'static str {
     "the gateway did not answer in time"
 }
 
-/// An answer's bytes, which stop after `limit` bytes or when the gateway is quiet for [`QUIET`].
-struct Answer<B> {
+/// An answer's bytes, which stop when the gateway is quiet for [`QUIET`].
+pub(crate) struct Answer<B> {
     body: http_body_util::BodyDataStream<B>,
     quiet: Pin<Box<tokio::time::Sleep>>,
-    read: usize,
-    limit: Option<usize>,
 }
 
-impl<B: http_body::Body> Answer<B> {
-    fn new(body: B, limit: Option<usize>) -> Self {
+impl<B> Answer<B>
+where
+    B: http_body::Body<Data = Bytes> + Unpin,
+    B::Error: std::error::Error + 'static,
+{
+    fn new(body: B) -> Self {
         Self {
             body: body.into_data_stream(),
             quiet: Box::pin(tokio::time::sleep(QUIET)),
-            read: 0,
-            limit,
         }
+    }
+
+    /// All the bytes, up to [`MAX_ANSWER`].
+    async fn whole(mut self) -> Result<Bytes, Failed> {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = self.try_next().await? {
+            if bytes.len() + chunk.len() > MAX_ANSWER {
+                return Err(Failed::TooLong);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes.into())
     }
 }
 
@@ -280,48 +338,47 @@ where
     B: http_body::Body<Data = Bytes> + Unpin,
     B::Error: std::error::Error + 'static,
 {
-    type Item = opendal::Result<Buffer>;
+    type Item = Result<Bytes, Failed>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         let chunk = match this.body.poll_next_unpin(cx) {
             Poll::Ready(Some(Ok(chunk))) => chunk,
             Poll::Ready(Some(Err(e))) => {
-                return Poll::Ready(Some(Err(Unanswered::BrokeOff(describe(&e)).into_error())));
+                return Poll::Ready(Some(Err(Failed::BrokeOff(describe(&e)))));
             }
             Poll::Ready(None) => return Poll::Ready(None),
             Poll::Pending => {
                 return this.quiet.as_mut().poll(cx).map(|()| {
                     let quiet = "the gateway stopped sending the answer".to_owned();
-                    Some(Err(Unanswered::BrokeOff(quiet).into_error()))
+                    Some(Err(Failed::BrokeOff(quiet)))
                 });
             }
         };
         this.quiet
             .as_mut()
             .reset(tokio::time::Instant::now() + QUIET);
-        this.read = this.read.saturating_add(chunk.len());
-        if this.limit.is_some_and(|limit| this.read > limit) {
-            return Poll::Ready(Some(Err(Unanswered::TooLong.into_error())));
-        }
-        Poll::Ready(Some(Ok(Buffer::from(chunk))))
+        Poll::Ready(Some(Ok(chunk)))
     }
 }
 
-/// A request's body from `OpenDAL`'s buffer, in frames of up to [`FRAME`] bytes. It signals each
-/// frame handed over, with `true` once the last one is.
+/// A request's body in frames of up to [`FRAME`] bytes. It signals each frame handed over, with
+/// `true` once the last one is.
 struct Sending {
-    buffer: Buffer,
+    chunks: std::vec::IntoIter<Bytes>,
     frame: Bytes,
+    left: usize,
     sent: tokio::sync::watch::Sender<bool>,
 }
 
 impl Sending {
-    fn new(buffer: Buffer) -> (Self, tokio::sync::watch::Receiver<bool>) {
-        let (sent, progress) = tokio::sync::watch::channel(buffer.is_empty());
+    fn new(chunks: Vec<Bytes>) -> (Self, tokio::sync::watch::Receiver<bool>) {
+        let left = chunks.iter().map(Bytes::len).sum();
+        let (sent, progress) = tokio::sync::watch::channel(left == 0);
         let body = Self {
-            buffer,
+            chunks: chunks.into_iter(),
             frame: Bytes::new(),
+            left,
             sent,
         };
         (body, progress)
@@ -338,24 +395,24 @@ impl http_body::Body for Sending {
     ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         let this = self.get_mut();
         while this.frame.is_empty() {
-            match Iterator::next(&mut this.buffer) {
+            match this.chunks.next() {
                 Some(bytes) => this.frame = bytes,
                 None => break,
             }
         }
         let next =
             (!this.frame.is_empty()).then(|| this.frame.split_to(this.frame.len().min(FRAME)));
-        this.sent.send_replace(http_body::Body::is_end_stream(this));
+        this.left -= next.as_ref().map_or(0, Bytes::len);
+        this.sent.send_replace(this.left == 0);
         Poll::Ready(next.map(|bytes| Ok(Frame::data(bytes))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.frame.is_empty() && self.buffer.is_empty()
+        self.left == 0
     }
 
     fn size_hint(&self) -> SizeHint {
-        let left = self.frame.len().saturating_add(self.buffer.len());
-        SizeHint::with_exact(u64::try_from(left).unwrap_or(u64::MAX))
+        SizeHint::with_exact(u64::try_from(self.left).unwrap_or(u64::MAX))
     }
 }
 
@@ -364,37 +421,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_what_the_gateway_said_from_the_error() {
-        let error = opendal::Error::new(
-            ErrorKind::NotFound,
-            r#"S3Error { code: "NoSuchKey", message: "a \"b\" c", resource: "", request_id: "" }"#,
-        );
+    fn reads_what_the_gateway_said_from_its_error() {
+        let body = b"<Error><Code>NoSuchKey</Code><Message>a &quot;b&quot; c</Message>\
+                     <Resource>/x</Resource><RequestId>1</RequestId></Error>";
         assert_eq!(
-            Said::of(&error),
+            Said::of(body),
             Said {
                 code: "NoSuchKey".to_owned(),
                 message: "a \"b\" c".to_owned()
             }
         );
-        let plain = opendal::Error::new(ErrorKind::Unexpected, "<html>busy</html>");
-        assert_eq!(Said::of(&plain).message, "<html>busy</html>");
-    }
-
-    #[test]
-    fn knows_an_answer_that_broke_off() {
-        let error = Unanswered::BrokeOff("reset".to_owned()).into_error();
-        assert!(matches!(
-            Unanswered::of(&error),
-            Some(Unanswered::BrokeOff(e)) if e == "reset"
-        ));
-        assert!(Unanswered::of(&opendal::Error::new(ErrorKind::NotFound, "")).is_none());
+        assert_eq!(Said::of(b"<html>busy</html>").message, "<html>busy</html>");
+        assert_eq!(
+            Said::in_error(b"<CopyObjectResult></CopyObjectResult>"),
+            None
+        );
     }
 
     #[tokio::test]
     async fn a_body_signals_each_frame_and_its_end() {
         let big = Bytes::from(vec![7_u8; FRAME + 1]);
-        let buffer = Buffer::from(vec![big, Bytes::from_static(b"c")]);
-        let (mut body, sent) = Sending::new(buffer);
+        let (mut body, sent) = Sending::new(vec![big, Bytes::from_static(b"c")]);
         assert_eq!(
             http_body::Body::size_hint(&body).exact(),
             Some(FRAME as u64 + 2)
@@ -407,13 +454,13 @@ mod tests {
         let rest = body.collect().await.unwrap().to_bytes();
         assert_eq!(&rest[..], &[7, b'c']);
         assert!(*sent.borrow());
-        let (_empty, sent) = Sending::new(Buffer::new());
+        let (_empty, sent) = Sending::new(Vec::new());
         assert!(*sent.borrow());
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_body_the_gateway_stops_taking_is_late() {
-        let (mut body, sent) = Sending::new(Buffer::from(vec![7_u8; 2 * FRAME]));
+        let (mut body, sent) = Sending::new(vec![Bytes::from(vec![7_u8; 2 * FRAME])]);
         let start = tokio::time::Instant::now();
         let waiting = tokio::spawn(late(sent));
         tokio::time::sleep(QUIET / 2).await;
@@ -424,7 +471,7 @@ mod tests {
         );
         assert_eq!(start.elapsed(), QUIET / 2 + QUIET);
 
-        let (_empty, sent) = Sending::new(Buffer::new());
+        let (_empty, sent) = Sending::new(Vec::new());
         let start = tokio::time::Instant::now();
         assert_eq!(late(sent).await, "the gateway did not answer in time");
         assert_eq!(start.elapsed(), FIRST_BYTE);
@@ -436,13 +483,19 @@ mod tests {
             Bytes::from_static(b"ab"),
         ))])
         .chain(futures_util::stream::pending());
-        let mut answer = Answer::new(http_body_util::StreamBody::new(frames), Some(MAX_ANSWER));
+        let mut answer = Answer::new(http_body_util::StreamBody::new(frames));
         let first = answer.next().await.unwrap().unwrap();
-        assert_eq!(first.to_bytes(), Bytes::from_static(b"ab"));
+        assert_eq!(first, Bytes::from_static(b"ab"));
         let quiet = answer.next().await.unwrap().unwrap_err();
-        assert!(matches!(
-            Unanswered::of(&quiet),
-            Some(Unanswered::BrokeOff(_))
-        ));
+        assert!(matches!(quiet, Failed::BrokeOff(_)));
+    }
+
+    #[tokio::test]
+    async fn an_answer_longer_than_the_limit_is_too_long() {
+        let frames = futures_util::stream::iter([Ok::<_, Infallible>(Frame::data(Bytes::from(
+            vec![b'a'; MAX_ANSWER + 1],
+        )))]);
+        let answer = Answer::new(http_body_util::StreamBody::new(frames));
+        assert!(matches!(answer.whole().await, Err(Failed::TooLong)));
     }
 }

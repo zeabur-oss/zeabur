@@ -27,20 +27,24 @@
     reason = "utoipa's `path` macro expands `params(…)` to a qualified path"
 )]
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
-use futures_util::{Stream, TryStreamExt as _};
-use opendal::options::{ListOptions, WriteOptions};
-use opendal::{ErrorKind, Lister, Metadata, Operator, Writer};
+use futures_util::TryStreamExt as _;
+use rusty_s3::S3Action as _;
+use rusty_s3::actions::{
+    AbortMultipartUpload, CompleteMultipartUpload, CreateMultipartUpload, DeleteObject,
+    DeleteObjects, DeleteObjectsResponse, GetObject, HeadObject, ListObjectsV2,
+    ListObjectsV2Response, ObjectIdentifier, PutObject, UploadPart,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::Cluster;
 use zeabur_modules::seaweedfs;
 
-use crate::cluster::s3::{Keys, MAX_ANSWER, Said, Unanswered};
+use crate::cluster::s3::{Failed, Gateway, Keys, MAX_ANSWER, Said, Signed};
 use crate::error::{ApiError, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -249,18 +253,49 @@ fn bad(detail: &str) -> ApiError {
     ApiError::from(Problem::new(Kind::BadRequest, detail))
 }
 
-/// A bucket of a store, and the operator that reaches it.
+/// A bucket of a store, at its gateway.
 struct Place {
-    operator: Operator,
+    gateway: Gateway,
     bucket: String,
 }
 
 impl Place {
     /// The problem of `error` from the gateway, for `what` in the bucket.
-    fn refused(&self, what: &str) -> impl Fn(opendal::Error) -> ApiError + use<> {
+    fn refused(&self, what: &str) -> impl Fn(Failed) -> ApiError + use<> {
         let bucket = self.bucket.clone();
         let what = what.to_owned();
         move |error| s3_problem(&error, &bucket, &what)
+    }
+
+    /// One page of the keys under `prefix`, after `token`: grouped by `/` with `folders`, else
+    /// every key under it.
+    async fn page(
+        &self,
+        prefix: &str,
+        token: Option<&str>,
+        folders: bool,
+    ) -> Result<ListObjectsV2Response, Failed> {
+        let mut list = ListObjectsV2::new(&self.gateway.bucket, Some(&self.gateway.keys));
+        list.with_prefix(prefix);
+        list.with_max_keys(MAX_KEYS);
+        if folders {
+            list.with_delimiter("/");
+        }
+        if let Some(token) = token {
+            list.with_continuation_token(token);
+        }
+        self.gateway
+            .parse(Signed::new(list), Vec::new(), ListObjectsV2::parse_response)
+            .await
+    }
+
+    /// The size and `Content-Type` of the object `key`.
+    async fn head(&self, key: &str) -> Result<(u64, Option<String>), Failed> {
+        let head = HeadObject::new(&self.gateway.bucket, Some(&self.gateway.keys), key);
+        let (headers, _) = self.gateway.read(Signed::new(head), Vec::new()).await?;
+        let size = length_of(&headers)
+            .ok_or_else(|| Failed::Garbled("the answer has no Content-Length".to_owned()))?;
+        Ok((size, content_type(&headers)))
     }
 }
 
@@ -331,9 +366,9 @@ async fn place(
     }
     let keys = read_keys(cluster, project, store, &connection).await?;
     let endpoint = state.gateways.endpoint(&connection.host, connection.port);
-    let operator = state
+    let gateway = state
         .gateways
-        .operator(&endpoint, bucket, &keys)
+        .bucket(&endpoint, bucket, keys)
         .map_err(|e| {
             ApiError::from(Problem::new(
                 Kind::Unavailable,
@@ -341,7 +376,7 @@ async fn place(
             ))
         })?;
     Ok(Place {
-        operator,
+        gateway,
         bucket: bucket.to_owned(),
     })
 }
@@ -423,31 +458,34 @@ async fn read_keys(
 /// only, which name no key [s3-errors].
 ///
 /// [s3-errors]: https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
-fn s3_problem(error: &opendal::Error, bucket: &str, what: &str) -> ApiError {
-    let (kind, detail) = match Unanswered::of(error) {
-        Some(Unanswered::Unreached(e)) => (
+fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
+    let (kind, detail) = match error {
+        Failed::Unreached(e) => (
             Kind::Unavailable,
             format!("The store's S3 gateway could not be reached: {e}"),
         ),
-        Some(Unanswered::BrokeOff(e)) => (
+        Failed::BrokeOff(e) => (
             Kind::Unavailable,
             format!("The S3 gateway's answer to {what} broke off: {e}"),
         ),
-        Some(Unanswered::TooLong) => (
+        Failed::TooLong => (
             Kind::Unavailable,
             format!("The S3 gateway's answer to {what} was longer than {MAX_ANSWER} bytes."),
         ),
-        None => {
-            let said = Said::of(error);
+        Failed::Garbled(e) => (
+            Kind::Unavailable,
+            format!("The S3 gateway's answer to {what} is not one S3 sends: {e}"),
+        ),
+        Failed::Refused { status, said } => {
             let code = said.code.as_str();
-            if error.kind() == ErrorKind::NotFound
+            if *status == StatusCode::NOT_FOUND
                 || matches!(code, "NoSuchKey" | "NoSuchBucket" | "NoSuchUpload")
             {
                 (
                     Kind::NotFound,
                     format!("Bucket {bucket} has no {what}: {said}"),
                 )
-            } else if error.kind() == ErrorKind::PermissionDenied || code == "AccessDenied" {
+            } else if *status == StatusCode::FORBIDDEN || code == "AccessDenied" {
                 (
                     Kind::Unavailable,
                     format!("The store's access key may not use {what} in bucket {bucket}: {said}"),
@@ -468,13 +506,21 @@ fn s3_problem(error: &opendal::Error, bucket: &str, what: &str) -> ApiError {
     Problem::new(kind, detail.trim_end_matches([' ', ':']).to_owned()).into()
 }
 
-/// The `Content-Type` a request gives the object, if it gives a valid one.
+/// The `Content-Type` a request or an answer gives the object, if it gives a valid one.
 fn content_type(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .filter(|t| !t.is_empty() && t.len() <= 255)
         .map(str::to_owned)
+}
+
+/// The `Content-Length` of an answer.
+fn length_of(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
 }
 
 /// The type of `content_type` when it is one of [`IMAGES`].
@@ -485,19 +531,6 @@ fn image_of(content_type: Option<&str>) -> Option<&'static str> {
 /// The last segment of `key`.
 fn name_of(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or(key)
-}
-
-/// Every key under `prefix`, with no grouping by `/`.
-async fn every_key(place: &Place, prefix: &str) -> Result<Lister, ApiError> {
-    let options = ListOptions {
-        recursive: true,
-        ..ListOptions::default()
-    };
-    place
-        .operator
-        .lister_options(prefix, options)
-        .await
-        .map_err(place.refused("the listing"))
 }
 
 /// Lists one level of a bucket.
@@ -518,69 +551,36 @@ pub(crate) async fn list(
     let query = Query::parse(query.as_deref());
     let prefix = query.prefix()?;
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
-    let options = ListOptions {
-        limit: Some(MAX_KEYS),
-        start_after: query.after.clone(),
-        ..ListOptions::default()
-    };
-    let lister = place
-        .operator
-        .lister_options(prefix, options)
+    let page = place
+        .page(prefix, query.after.as_deref(), true)
         .await
         .map_err(place.refused("the listing"))?;
-    let entries = lister.map_ok(opendal::Entry::into_parts);
-    listing(prefix, query.after.as_deref(), entries)
-        .await
-        .map(Json)
-        .map_err(place.refused("the listing"))
+    Ok(Json(listing(prefix, page)))
 }
 
-/// One level of a bucket from one page of the gateway: the `entries` listed under `prefix`
-/// after `after`, sorted by key.
-///
-/// The gateway sends each page's folders before its objects, so the next page can only start
-/// after the last key of a whole page. A page holds [`MAX_KEYS`] entries unless it is the last.
-async fn listing(
-    prefix: &str,
-    after: Option<&str>,
-    entries: impl Stream<Item = opendal::Result<(String, Metadata)>>,
-) -> opendal::Result<BucketListing> {
-    let mut entries = std::pin::pin!(entries);
-    let mut folders = Vec::new();
-    let mut objects = Vec::new();
-    let mut last = String::new();
-    let mut read = 0;
-    while read < MAX_KEYS
-        && let Some((path, metadata)) = entries.try_next().await?
-    {
-        read += 1;
-        if path > last {
-            last.clone_from(&path);
-        }
-        // A listing after a folder starts inside it, and the gateway names the folder again.
-        if path == prefix || path == "/" || after.is_some_and(|after| path.as_str() <= after) {
-            continue;
-        }
-        if path.ends_with('/') {
-            folders.push(path);
-        } else {
-            objects.push(BucketObject {
-                key: path,
-                size: metadata.content_length(),
-                last_modified: metadata.last_modified().map(|t| t.to_string()),
-            });
-        }
-    }
-    let more = read == MAX_KEYS && entries.try_next().await?.is_some();
+/// One level of a bucket from one page of the gateway, sorted by key. The gateway groups the keys
+/// by `/` and gives the token of the next page.
+fn listing(prefix: &str, page: ListObjectsV2Response) -> BucketListing {
+    let mut folders: Vec<String> = page.common_prefixes.into_iter().map(|f| f.prefix).collect();
+    let mut objects: Vec<BucketObject> = page
+        .contents
+        .into_iter()
+        .filter(|o| o.key != prefix)
+        .map(|o| BucketObject {
+            key: o.key,
+            size: o.size.unwrap_or_default(),
+            last_modified: o.last_modified,
+        })
+        .collect();
     folders.sort_unstable();
     objects.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-    Ok(BucketListing {
+    BucketListing {
         prefix: prefix.to_owned(),
         folders,
         objects,
-        next: more.then_some(last),
+        next: page.next_continuation_token,
         limits: LIMITS,
-    })
+    }
 }
 
 /// Counts what is under a prefix, up to `limits.count` objects.
@@ -601,23 +601,29 @@ pub(crate) async fn count(
     let query = Query::parse(query.as_deref());
     let prefix = folder_prefix(&query)?;
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
-    let mut keys = every_key(&place, prefix).await?;
     let mut count = BucketCount {
         objects: 0,
         bytes: 0,
         more: false,
     };
-    while let Some(entry) = keys
-        .try_next()
-        .await
-        .map_err(place.refused("the listing"))?
-    {
-        if count.objects == MAX_COUNT {
-            count.more = true;
-            break;
+    let mut token = None;
+    'pages: loop {
+        let page = place
+            .page(prefix, token.as_deref(), false)
+            .await
+            .map_err(place.refused("the listing"))?;
+        for object in page.contents {
+            if count.objects == MAX_COUNT {
+                count.more = true;
+                break 'pages;
+            }
+            count.objects += 1;
+            count.bytes += object.size.unwrap_or_default();
         }
-        count.objects += 1;
-        count.bytes += entry.metadata().content_length();
+        match page.next_continuation_token {
+            Some(next) => token = Some(next),
+            None => break,
+        }
     }
     Ok(Json(count))
 }
@@ -651,14 +657,17 @@ pub(crate) async fn download(
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
-    let refused = place.refused(&format!("object {key}"));
-    let reader = place.operator.reader(key).await.map_err(&refused)?;
-    let mut bytes = reader.into_bytes_stream(..).await.map_err(&refused)?;
-    // The `GET` goes out here, so a missing object is a problem and not an empty download.
-    let metadata = bytes.metadata().await.map_err(&refused)?;
+    let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
+    let (parts, bytes) = place
+        .gateway
+        .send(Signed::new(get), Vec::new())
+        .await
+        .map_err(place.refused(&format!("object {key}")))?
+        .into_parts();
     let mut response = Body::from_stream(bytes).into_response();
     let headers = response.headers_mut();
-    if let Some(image) = image_of(metadata.content_type()).filter(|_| query.inline) {
+    if let Some(image) = image_of(content_type(&parts.headers).as_deref()).filter(|_| query.inline)
+    {
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(image));
         headers.insert(
             header::CONTENT_DISPOSITION,
@@ -675,10 +684,9 @@ pub(crate) async fn download(
         HeaderName::from_static("x-content-type-options"),
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert(
-        header::CONTENT_LENGTH,
-        HeaderValue::from(metadata.content_length()),
-    );
+    if let Some(length) = length_of(&parts.headers) {
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    }
     Ok(response)
 }
 
@@ -701,26 +709,24 @@ pub(crate) async fn preview(
     let key = query.key()?;
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
     let refused = place.refused(&format!("object {key}"));
-    let head = place.operator.stat(key).await.map_err(&refused)?;
-    let size = head.content_length();
-    let content_type = head.content_type().map(str::to_owned);
+    let (size, content_type) = place.head(key).await.map_err(&refused)?;
     let too_large = size > MAX_PREVIEW;
     let image = !too_large && image_of(content_type.as_deref()).is_some();
     let text = if too_large || image {
         None
     } else {
-        let reader = place.operator.reader(key).await.map_err(&refused)?;
-        let mut stream = reader.into_bytes_stream(..).await.map_err(&refused)?;
+        let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
+        let mut stream = place
+            .gateway
+            .send(Signed::new(get), Vec::new())
+            .await
+            .map_err(&refused)?
+            .into_body();
         let limit = usize::try_from(MAX_PREVIEW).unwrap_or(usize::MAX);
         let mut bytes = Vec::new();
         // The object can grow between the `HEAD` and the `GET`.
         while bytes.len() <= limit
-            && let Some(chunk) = stream.try_next().await.map_err(|e| {
-                ApiError::from(Problem::new(
-                    Kind::Unavailable,
-                    format!("The S3 gateway stopped sending object {key}: {e}"),
-                ))
-            })?
+            && let Some(chunk) = stream.try_next().await.map_err(&refused)?
         {
             bytes.extend_from_slice(&chunk);
         }
@@ -762,20 +768,12 @@ pub(crate) async fn upload(
     let key = query.key()?;
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
     let refused = place.refused(&format!("the upload of {key}"));
-    let options = WriteOptions {
-        content_type: content_type(&headers),
-        chunk: Some(PART),
-        concurrent: 1,
-        ..WriteOptions::default()
-    };
-    let writer = place
-        .operator
-        .writer_options(key, options)
-        .await
-        .map_err(&refused)?;
     let mut upload = Upload {
-        writer: Some(writer),
+        gateway: place.gateway,
         key: key.to_owned(),
+        content_type: content_type(&headers),
+        held: Held::default(),
+        started: None,
     };
     let mut body = body.into_data_stream();
     loop {
@@ -792,60 +790,198 @@ pub(crate) async fn upload(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The writer of an upload. An upload in parts keeps its parts on the gateway until it is
-/// completed or aborted [s3-multipart], so an upload dropped before [`Upload::close`] is aborted.
+/// The bytes of an upload not yet sent.
+#[derive(Default)]
+struct Held {
+    chunks: std::collections::VecDeque<Bytes>,
+    len: usize,
+}
+
+impl Held {
+    fn push(&mut self, chunk: Bytes) {
+        self.len += chunk.len();
+        self.chunks.push_back(chunk);
+    }
+
+    /// The first `n` bytes, or all when fewer are held.
+    fn take(&mut self, n: usize) -> Vec<Bytes> {
+        let mut taken = Vec::new();
+        let mut left = n;
+        while left > 0
+            && let Some(mut chunk) = self.chunks.pop_front()
+        {
+            if chunk.len() > left {
+                self.chunks.push_front(chunk.split_off(left));
+            }
+            left -= chunk.len();
+            self.len -= chunk.len();
+            taken.push(chunk);
+        }
+        taken
+    }
+}
+
+/// An upload in parts: its ID and the tag of each part sent [s3-multipart].
+struct Started {
+    id: String,
+    tags: Vec<String>,
+}
+
+/// An upload. One in parts keeps its parts on the gateway until it is completed or aborted
+/// [s3-multipart], so an upload dropped before [`Upload::close`] is aborted.
 struct Upload {
-    writer: Option<Writer>,
+    gateway: Gateway,
     key: String,
+    content_type: Option<String>,
+    held: Held,
+    started: Option<Started>,
 }
 
 impl Upload {
-    async fn write(&mut self, chunk: axum::body::Bytes) -> opendal::Result<()> {
-        match &mut self.writer {
-            Some(writer) => writer.write(chunk).await,
-            None => Ok(()),
+    /// Holds `chunk`, and sends each whole part once more than [`PART`] bytes are held.
+    async fn write(&mut self, chunk: Bytes) -> Result<(), Failed> {
+        self.held.push(chunk);
+        while self.held.len > PART {
+            if self.started.is_none() {
+                let mut create = CreateMultipartUpload::new(
+                    &self.gateway.bucket,
+                    Some(&self.gateway.keys),
+                    &self.key,
+                );
+                if let Some(kind) = &self.content_type {
+                    create.headers_mut().insert("content-type", kind.clone());
+                }
+                let created = self
+                    .gateway
+                    .parse(
+                        Signed::new(create),
+                        Vec::new(),
+                        CreateMultipartUpload::parse_response,
+                    )
+                    .await?;
+                self.started = Some(Started {
+                    id: created.upload_id().to_owned(),
+                    tags: Vec::new(),
+                });
+            }
+            let part = self.held.take(PART);
+            if let Some(started) = &mut self.started {
+                started
+                    .tags
+                    .push(send_part(&self.gateway, &self.key, started, part).await?);
+            }
         }
+        Ok(())
     }
 
-    /// Completes the upload in its own task, so a dropped request cannot stop it halfway. An
-    /// upload the gateway does not complete is aborted.
-    async fn close(mut self) -> opendal::Result<()> {
-        let Some(mut writer) = self.writer.take() else {
-            return Ok(());
+    /// Sends the object whole, or completes the upload in its own task, so a dropped request
+    /// cannot stop it halfway. An upload the gateway does not complete is aborted.
+    async fn close(mut self) -> Result<(), Failed> {
+        let rest = self.held.take(self.held.len);
+        let Some(mut started) = self.started.take() else {
+            let mut put = PutObject::new(&self.gateway.bucket, Some(&self.gateway.keys), &self.key);
+            if let Some(kind) = &self.content_type {
+                put.headers_mut().insert("content-type", kind.clone());
+            }
+            return self.gateway.read(Signed::new(put), rest).await.map(drop);
         };
+        let gateway = self.gateway.clone();
         let key = std::mem::take(&mut self.key);
         let closing = tokio::spawn(async move {
-            let closed = writer.close().await.map(drop);
-            if closed.is_err() {
-                abort(writer, &key).await;
+            let completed = complete(&gateway, &key, &mut started, rest).await;
+            if completed.is_err() {
+                abort(&gateway, &key, &started.id).await;
             }
-            closed
+            completed
         });
         closing
             .await
-            .map_err(|e| opendal::Error::new(ErrorKind::Unexpected, e.to_string()))?
+            .map_err(|e| Failed::Unreached(e.to_string()))?
     }
 }
 
 impl Drop for Upload {
     fn drop(&mut self) {
-        let Some(writer) = self.writer.take() else {
+        let Some(started) = self.started.take() else {
             return;
         };
+        let gateway = self.gateway.clone();
         let key = std::mem::take(&mut self.key);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            drop(runtime.spawn(async move { abort(writer, &key).await }));
+            drop(runtime.spawn(async move { abort(&gateway, &key, &started.id).await }));
         } else {
             tracing::warn!(key, "no runtime to abort an upload that did not end");
         }
     }
 }
 
-/// Aborts the upload of `key`; a failure is logged.
-async fn abort(mut writer: Writer, key: &str) {
-    if let Err(e) = writer.abort().await {
+/// Sends the next part of `started` and returns its tag.
+async fn send_part(
+    gateway: &Gateway,
+    key: &str,
+    started: &Started,
+    part: Vec<Bytes>,
+) -> Result<String, Failed> {
+    let number = u16::try_from(started.tags.len() + 1)
+        .map_err(|e| Failed::Garbled(format!("an upload has at most 10,000 parts: {e}")))?;
+    let send = UploadPart::new(
+        &gateway.bucket,
+        Some(&gateway.keys),
+        key,
+        number,
+        &started.id,
+    );
+    let (headers, _) = gateway.read(Signed::new(send), part).await?;
+    headers
+        .get(header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
+        .ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
+}
+
+/// Sends the last part of `started`, then completes it.
+async fn complete(
+    gateway: &Gateway,
+    key: &str,
+    started: &mut Started,
+    rest: Vec<Bytes>,
+) -> Result<(), Failed> {
+    if !rest.is_empty() {
+        let tag = send_part(gateway, key, started, rest).await?;
+        started.tags.push(tag);
+    }
+    let complete = CompleteMultipartUpload::new(
+        &gateway.bucket,
+        Some(&gateway.keys),
+        key,
+        &started.id,
+        started.tags.iter().map(String::as_str),
+    );
+    let signed = Signed::new(complete.clone());
+    let body = complete.body();
+    let (_, answer) = gateway.read(signed, vec![body.into()]).await?;
+    // S3 can answer a completion that fails with 200 and an `<Error>` [s3-complete].
+    //
+    // [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
+    refused_in(&answer)
+}
+
+/// Aborts the upload `id` of `key`; a failure is logged.
+async fn abort(gateway: &Gateway, key: &str, id: &str) {
+    let abort = AbortMultipartUpload::new(&gateway.bucket, Some(&gateway.keys), key, id);
+    if let Err(e) = gateway.read(Signed::new(abort), Vec::new()).await {
         tracing::warn!(key, error = %e, "the gateway kept the parts of a failed upload");
     }
+}
+
+/// The error in a 200 answer, when it is S3's `<Error>`.
+fn refused_in(answer: &[u8]) -> Result<(), Failed> {
+    Said::in_error(answer).map_or(Ok(()), |said| {
+        Err(Failed::Refused {
+            status: StatusCode::OK,
+            said,
+        })
+    })
 }
 
 /// Makes a folder: the empty object `<prefix>`.
@@ -869,9 +1005,14 @@ pub(crate) async fn make_folder(
         return Err(bad("`prefix` must name a folder and end in `/`."));
     }
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+    let put = PutObject::new(
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
+        &request.prefix,
+    );
     place
-        .operator
-        .create_dir(&request.prefix)
+        .gateway
+        .read(Signed::new(put), Vec::new())
         .await
         .map_err(place.refused(&format!("folder {}", request.prefix)))?;
     Ok(StatusCode::NO_CONTENT)
@@ -902,7 +1043,7 @@ pub(crate) async fn rename(
         return Err(bad("`to` is the object's own key."));
     }
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
-    match place.operator.stat(&request.to).await {
+    match place.head(&request.to).await {
         Ok(_) => {
             return Err(Problem::new(
                 Kind::Conflict,
@@ -912,18 +1053,35 @@ pub(crate) async fn rename(
         }
         // Only a definite "not found" frees the name; any other answer could hide an object the
         // copy would overwrite.
-        Err(e) if e.kind() == ErrorKind::NotFound && Unanswered::of(&e).is_none() => {}
+        Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {}
         Err(e) => return Err(place.refused(&format!("object {}", request.to))(e)),
     }
     let refused = place.refused(&format!("object {}", request.from));
-    place
-        .operator
-        .copy(&request.from, &request.to)
+    // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
+    // path-style address.
+    let source = place.gateway.bucket.object_url(&request.from);
+    let mut copy = PutObject::new(
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
+        &request.to,
+    );
+    copy.headers_mut()
+        .insert("x-amz-copy-source", source.path().to_owned());
+    let (_, answer) = place
+        .gateway
+        .read(Signed::new(copy), Vec::new())
         .await
         .map_err(&refused)?;
+    // S3 can answer a copy that fails with 200 and an `<Error>` [s3-copy].
+    refused_in(&answer).map_err(&refused)?;
+    let delete = DeleteObject::new(
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
+        &request.from,
+    );
     place
-        .operator
-        .delete(&request.from)
+        .gateway
+        .read(Signed::new(delete), Vec::new())
         .await
         .map_err(&refused)?;
     Ok(StatusCode::NO_CONTENT)
@@ -949,36 +1107,74 @@ pub(crate) async fn delete(
     if query.key.is_some() {
         let key = query.key()?;
         let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+        let delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
         place
-            .operator
-            .delete(key)
+            .gateway
+            .read(Signed::new(delete), Vec::new())
             .await
             .map_err(place.refused(&format!("object {key}")))?;
         return Ok(Json(BucketDeleted { objects: 1 }));
     }
     let prefix = folder_prefix(&query)?;
     let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
-    let refused = place.refused("the delete");
-    let mut keys = every_key(&place, prefix).await?;
-    // The deleter sends a `DeleteObjects` for each thousand keys [s3-delete].
-    let mut deleter = place.operator.deleter().await.map_err(&refused)?;
     let mut objects = 0;
-    while let Some(entry) = keys
-        .try_next()
-        .await
-        .map_err(place.refused("the listing"))?
-    {
-        deleter.delete(entry.path()).await.map_err(&refused)?;
-        objects += 1;
+    let mut token = None;
+    loop {
+        let page = place
+            .page(prefix, token.as_deref(), false)
+            .await
+            .map_err(place.refused("the listing"))?;
+        let keys: Vec<ObjectIdentifier> = page
+            .contents
+            .into_iter()
+            .map(|o| ObjectIdentifier::new(o.key))
+            .collect();
+        if !keys.is_empty() {
+            delete_keys(&place, &keys)
+                .await
+                .map_err(place.refused("the delete"))?;
+            objects += keys.len() as u64;
+        }
+        match page.next_continuation_token {
+            Some(next) => token = Some(next),
+            None => break,
+        }
     }
-    deleter.close().await.map_err(&refused)?;
     Ok(Json(BucketDeleted { objects }))
+}
+
+/// Deletes up to [`MAX_KEYS`] `keys` in one `DeleteObjects` [s3-delete], which needs the body's
+/// `Content-MD5`.
+async fn delete_keys(place: &Place, keys: &[ObjectIdentifier]) -> Result<(), Failed> {
+    let mut delete = DeleteObjects::new(
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
+        keys.iter(),
+    );
+    delete.set_quiet(true);
+    let signed = Signed::new(delete.clone());
+    let (body, md5) = delete.body_with_md5();
+    let deleted = place
+        .gateway
+        .parse(
+            signed.header("content-md5", md5),
+            vec![body.into()],
+            DeleteObjectsResponse::parse,
+        )
+        .await?;
+    deleted.errors.into_iter().next().map_or(Ok(()), |e| {
+        Err(Failed::Refused {
+            status: StatusCode::OK,
+            said: Said {
+                code: e.code,
+                message: format!("{}: {}", e.key, e.message),
+            },
+        })
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use opendal::MetadataBuilder;
-
     use super::*;
 
     #[test]
@@ -995,75 +1191,57 @@ mod tests {
         assert!(!prefix_valid("/"));
     }
 
-    fn listed(path: &str) -> (String, Metadata) {
-        let metadata = if path.ends_with('/') {
-            MetadataBuilder::dir().build()
-        } else {
-            MetadataBuilder::file(12).build()
-        };
-        (path.to_owned(), metadata)
+    fn page(xml: &str) -> ListObjectsV2Response {
+        ListObjectsV2::parse_response(&format!(
+            r#"<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">{xml}</ListBucketResult>"#
+        ))
+        .unwrap()
     }
 
-    #[tokio::test]
-    async fn a_listing_has_folders_and_objects_but_not_the_folder_itself() {
-        let entries = ["docs/img/", "docs/", "docs/a.txt"].map(listed).map(Ok);
-        let page = listing("docs/", None, futures_util::stream::iter(entries))
-            .await
-            .unwrap();
-        assert_eq!(page.folders, ["docs/img/"]);
+    #[test]
+    fn a_listing_has_folders_and_objects_but_not_the_folder_itself() {
+        let listed = listing(
+            "docs/",
+            page(
+                "<Contents><Key>docs/</Key><Size>0</Size></Contents>\
+                 <Contents><Key>docs/a.txt</Key><Size>12</Size></Contents>\
+                 <CommonPrefixes><Prefix>docs/img/</Prefix></CommonPrefixes>\
+                 <IsTruncated>false</IsTruncated>",
+            ),
+        );
+        assert_eq!(listed.folders, ["docs/img/"]);
         assert_eq!(
-            page.objects,
+            listed.objects,
             [BucketObject {
                 key: "docs/a.txt".to_owned(),
                 size: 12,
                 last_modified: None,
             }]
         );
-        assert_eq!(page.next, None);
+        assert_eq!(listed.next, None);
     }
 
-    #[tokio::test]
-    async fn the_next_page_starts_after_a_whole_page_of_the_gateway() {
-        // A page of the gateway with the folder's own marker and 999 objects, then a page that
-        // lists its folders before its objects.
-        let first = std::iter::once("docs/".to_owned())
-            .chain((0..MAX_KEYS - 1).map(|i| format!("docs/a{i:04}")))
-            .map(|key| Ok(listed(&key)));
-        let second = || {
-            ["docs/z1/", "docs/z2/", "docs/b0", "docs/b1"]
-                .map(listed)
-                .map(Ok)
-        };
-        let entries = first.chain(second());
-        let page = listing("docs/", None, futures_util::stream::iter(entries))
-            .await
-            .unwrap();
-        assert_eq!(page.folders, Vec::<String>::new());
-        assert_eq!(page.objects.len(), MAX_KEYS - 1);
-        assert_eq!(page.next.as_deref(), Some("docs/a0998"));
-
-        let next = listing(
-            "docs/",
-            Some("docs/a0998"),
-            futures_util::stream::iter(second()),
-        )
-        .await
-        .unwrap();
-        assert_eq!(next.folders, ["docs/z1/", "docs/z2/"]);
-        let keys: Vec<&str> = next.objects.iter().map(|o| o.key.as_str()).collect();
-        assert_eq!(keys, ["docs/b0", "docs/b1"]);
-        assert_eq!(next.next, None);
+    #[test]
+    fn the_next_page_is_the_gateway_s_token() {
+        let listed = listing(
+            "",
+            page(
+                "<Contents><Key>a</Key><Size>1</Size></Contents>\
+                 <IsTruncated>true</IsTruncated><NextContinuationToken>t2</NextContinuationToken>",
+            ),
+        );
+        assert_eq!(listed.next.as_deref(), Some("t2"));
     }
 
-    #[tokio::test]
-    async fn a_last_page_that_is_full_has_no_next() {
-        let entries: Vec<_> = (0..MAX_KEYS)
-            .map(|i| Ok(listed(&format!("k{i:04}"))))
-            .collect();
-        let page = listing("", None, futures_util::stream::iter(entries))
-            .await
-            .unwrap();
-        assert_eq!(page.objects.len(), MAX_KEYS);
-        assert_eq!(page.next, None);
+    #[test]
+    fn held_bytes_come_out_in_parts_of_the_size_asked() {
+        let mut held = Held::default();
+        held.push(Bytes::from_static(b"abc"));
+        held.push(Bytes::from_static(b"de"));
+        let part: Vec<u8> = held.take(4).concat();
+        assert_eq!(part, b"abcd");
+        assert_eq!(held.len, 1);
+        assert_eq!(held.take(4).concat(), b"e");
+        assert_eq!(held.len, 0);
     }
 }
