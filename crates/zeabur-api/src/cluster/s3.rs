@@ -34,6 +34,10 @@ use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled, refus
 
 /// How long the gateway may take to start answering once the request is sent.
 pub(crate) const FIRST_BYTE: Duration = Duration::from_secs(30);
+/// How long the gateway may stop taking a request's bytes, or stop sending an answer's bytes.
+pub(crate) const QUIET: Duration = Duration::from_secs(30);
+/// The most bytes of a request's body handed over at once, so a write that stalls shows soon.
+const FRAME: usize = 64 * 1024;
 /// The most bytes of an answer Zeabur reads, except an object's bytes.
 ///
 /// A full listing page holds 1000 keys of up to 1024 bytes, which escaping (`&` to `&amp;`) can
@@ -221,62 +225,106 @@ impl HttpTransport for Transport {
         let answer = self
             .client
             .request(Request::from_parts(parts, Body::new(body)));
-        // The gateway answers an upload only after its last byte, so the wait for the answer
-        // starts once the body is sent.
-        let late = async {
-            let _sent_or_dropped = sent.await;
-            tokio::time::sleep(FIRST_BYTE).await;
-        };
         let answer = tokio::select! {
             answer = answer => answer
                 .map_err(|e| Unanswered::Unreached(describe(&e)).into_error())?,
-            () = late => {
-                return Err(Unanswered::Unreached(
-                    "the gateway did not answer in time".to_owned(),
-                )
-                .into_error());
-            }
+            why = late(sent) => return Err(Unanswered::Unreached(why.to_owned()).into_error()),
         };
         let (parts, body) = answer.into_parts();
         // An object's bytes stream to the client; `OpenDAL` reads any other answer whole.
         let limit = (!(object_read && parts.status.is_success())).then_some(MAX_ANSWER);
-        let mut read = 0_usize;
-        let stream = body.into_data_stream().map(move |chunk| {
-            let chunk = chunk.map_err(|e| Unanswered::BrokeOff(describe(&e)).into_error())?;
-            read = read.saturating_add(chunk.len());
-            if limit.is_some_and(|limit| read > limit) {
-                return Err(Unanswered::TooLong.into_error());
-            }
-            Ok(Buffer::from(chunk))
-        });
         // hyper fails a body shorter than its `Content-Length`, and a `HEAD` answer has none.
-        Ok(Response::from_parts(parts, HttpBody::new(stream, None)))
+        Ok(Response::from_parts(
+            parts,
+            HttpBody::new(Answer::new(body, limit), None),
+        ))
     }
 }
 
-/// A request's body from `OpenDAL`'s buffer, with a signal once its last byte is handed over.
+/// Ends when the gateway stops taking the body that `sent` follows for [`QUIET`], or does not
+/// answer within [`FIRST_BYTE`] of its last byte, and says which. The gateway answers an upload
+/// only after its last byte.
+async fn late(mut sent: tokio::sync::watch::Receiver<bool>) -> &'static str {
+    while !*sent.borrow_and_update() {
+        match tokio::time::timeout(QUIET, sent.changed()).await {
+            Err(_quiet) => return "the gateway stopped taking the request's bytes",
+            Ok(Err(_dropped)) => break,
+            Ok(Ok(())) => {}
+        }
+    }
+    tokio::time::sleep(FIRST_BYTE).await;
+    "the gateway did not answer in time"
+}
+
+/// An answer's bytes, which stop after `limit` bytes or when the gateway is quiet for [`QUIET`].
+struct Answer<B> {
+    body: http_body_util::BodyDataStream<B>,
+    quiet: Pin<Box<tokio::time::Sleep>>,
+    read: usize,
+    limit: Option<usize>,
+}
+
+impl<B: http_body::Body> Answer<B> {
+    fn new(body: B, limit: Option<usize>) -> Self {
+        Self {
+            body: body.into_data_stream(),
+            quiet: Box::pin(tokio::time::sleep(QUIET)),
+            read: 0,
+            limit,
+        }
+    }
+}
+
+impl<B> futures_util::Stream for Answer<B>
+where
+    B: http_body::Body<Data = Bytes> + Unpin,
+    B::Error: std::error::Error + 'static,
+{
+    type Item = opendal::Result<Buffer>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        let chunk = match this.body.poll_next_unpin(cx) {
+            Poll::Ready(Some(Ok(chunk))) => chunk,
+            Poll::Ready(Some(Err(e))) => {
+                return Poll::Ready(Some(Err(Unanswered::BrokeOff(describe(&e)).into_error())));
+            }
+            Poll::Ready(None) => return Poll::Ready(None),
+            Poll::Pending => {
+                return this.quiet.as_mut().poll(cx).map(|()| {
+                    let quiet = "the gateway stopped sending the answer".to_owned();
+                    Some(Err(Unanswered::BrokeOff(quiet).into_error()))
+                });
+            }
+        };
+        this.quiet
+            .as_mut()
+            .reset(tokio::time::Instant::now() + QUIET);
+        this.read = this.read.saturating_add(chunk.len());
+        if this.limit.is_some_and(|limit| this.read > limit) {
+            return Poll::Ready(Some(Err(Unanswered::TooLong.into_error())));
+        }
+        Poll::Ready(Some(Ok(Buffer::from(chunk))))
+    }
+}
+
+/// A request's body from `OpenDAL`'s buffer, in frames of up to [`FRAME`] bytes. It signals each
+/// frame handed over, with `true` once the last one is.
 struct Sending {
     buffer: Buffer,
-    sent: Option<tokio::sync::oneshot::Sender<()>>,
+    frame: Bytes,
+    sent: tokio::sync::watch::Sender<bool>,
 }
 
 impl Sending {
-    fn new(buffer: Buffer) -> (Self, tokio::sync::oneshot::Receiver<()>) {
-        let (done, sent) = tokio::sync::oneshot::channel();
-        let mut body = Self {
+    fn new(buffer: Buffer) -> (Self, tokio::sync::watch::Receiver<bool>) {
+        let (sent, progress) = tokio::sync::watch::channel(buffer.is_empty());
+        let body = Self {
             buffer,
-            sent: Some(done),
+            frame: Bytes::new(),
+            sent,
         };
-        body.signal_when_sent();
-        (body, sent)
-    }
-
-    fn signal_when_sent(&mut self) {
-        if self.buffer.is_empty()
-            && let Some(done) = self.sent.take()
-        {
-            let _receiver_gone = done.send(());
-        }
+        (body, progress)
     }
 }
 
@@ -289,17 +337,25 @@ impl http_body::Body for Sending {
         _cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         let this = self.get_mut();
-        let next = Iterator::next(&mut this.buffer);
-        this.signal_when_sent();
+        while this.frame.is_empty() {
+            match Iterator::next(&mut this.buffer) {
+                Some(bytes) => this.frame = bytes,
+                None => break,
+            }
+        }
+        let next =
+            (!this.frame.is_empty()).then(|| this.frame.split_to(this.frame.len().min(FRAME)));
+        this.sent.send_replace(http_body::Body::is_end_stream(this));
         Poll::Ready(next.map(|bytes| Ok(Frame::data(bytes))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.buffer.is_empty()
+        self.frame.is_empty() && self.buffer.is_empty()
     }
 
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(u64::try_from(self.buffer.len()).unwrap_or(u64::MAX))
+        let left = self.frame.len().saturating_add(self.buffer.len());
+        SizeHint::with_exact(u64::try_from(left).unwrap_or(u64::MAX))
     }
 }
 
@@ -335,15 +391,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_body_signals_once_its_last_byte_is_handed_over() {
-        let buffer = Buffer::from(vec![Bytes::from_static(b"ab"), Bytes::from_static(b"c")]);
-        let (body, mut sent) = Sending::new(buffer);
-        assert_eq!(http_body::Body::size_hint(&body).exact(), Some(3));
-        assert!(sent.try_recv().is_err());
-        let bytes = body.collect().await.unwrap().to_bytes();
-        assert_eq!(&bytes[..], b"abc");
-        assert!(sent.await.is_ok());
+    async fn a_body_signals_each_frame_and_its_end() {
+        let big = Bytes::from(vec![7_u8; FRAME + 1]);
+        let buffer = Buffer::from(vec![big, Bytes::from_static(b"c")]);
+        let (mut body, sent) = Sending::new(buffer);
+        assert_eq!(
+            http_body::Body::size_hint(&body).exact(),
+            Some(FRAME as u64 + 2)
+        );
+        assert!(!*sent.borrow());
+        let frame = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(frame.len(), FRAME);
+        assert!(sent.has_changed().unwrap());
+        assert!(!*sent.borrow());
+        let rest = body.collect().await.unwrap().to_bytes();
+        assert_eq!(&rest[..], &[7, b'c']);
+        assert!(*sent.borrow());
         let (_empty, sent) = Sending::new(Buffer::new());
-        assert!(sent.await.is_ok());
+        assert!(*sent.borrow());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_the_gateway_stops_taking_is_late() {
+        let (mut body, sent) = Sending::new(Buffer::from(vec![7_u8; 2 * FRAME]));
+        let start = tokio::time::Instant::now();
+        let waiting = tokio::spawn(late(sent));
+        tokio::time::sleep(QUIET / 2).await;
+        let _first = body.frame().await;
+        assert_eq!(
+            waiting.await.unwrap(),
+            "the gateway stopped taking the request's bytes"
+        );
+        assert_eq!(start.elapsed(), QUIET / 2 + QUIET);
+
+        let (_empty, sent) = Sending::new(Buffer::new());
+        let start = tokio::time::Instant::now();
+        assert_eq!(late(sent).await, "the gateway did not answer in time");
+        assert_eq!(start.elapsed(), FIRST_BYTE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_goes_quiet_broke_off() {
+        let frames = futures_util::stream::iter([Ok::<_, Infallible>(Frame::data(
+            Bytes::from_static(b"ab"),
+        ))])
+        .chain(futures_util::stream::pending());
+        let mut answer = Answer::new(http_body_util::StreamBody::new(frames), Some(MAX_ANSWER));
+        let first = answer.next().await.unwrap().unwrap();
+        assert_eq!(first.to_bytes(), Bytes::from_static(b"ab"));
+        let quiet = answer.next().await.unwrap().unwrap_err();
+        assert!(matches!(
+            Unanswered::of(&quiet),
+            Some(Unanswered::BrokeOff(_))
+        ));
     }
 }

@@ -535,8 +535,11 @@ pub(crate) async fn list(
         .map_err(place.refused("the listing"))
 }
 
-/// One level of a bucket from the `entries` listed under `prefix` after `after`: up to
-/// [`MAX_KEYS`] folders and objects, sorted by key.
+/// One level of a bucket from one page of the gateway: the `entries` listed under `prefix`
+/// after `after`, sorted by key.
+///
+/// The gateway sends each page's folders before its objects, so the next page can only start
+/// after the last key of a whole page. A page holds [`MAX_KEYS`] entries unless it is the last.
 async fn listing(
     prefix: &str,
     after: Option<&str>,
@@ -546,20 +549,17 @@ async fn listing(
     let mut folders = Vec::new();
     let mut objects = Vec::new();
     let mut last = String::new();
-    let mut more = false;
-    while let Some((path, metadata)) = entries.try_next().await? {
+    let mut read = 0;
+    while read < MAX_KEYS
+        && let Some((path, metadata)) = entries.try_next().await?
+    {
+        read += 1;
+        if path > last {
+            last.clone_from(&path);
+        }
         // A listing after a folder starts inside it, and the gateway names the folder again.
         if path == prefix || path == "/" || after.is_some_and(|after| path.as_str() <= after) {
             continue;
-        }
-        // Each page of the gateway lists its folders before its objects, so only a key after
-        // every key kept starts the next page.
-        if folders.len() + objects.len() >= MAX_KEYS && path > last {
-            more = true;
-            break;
-        }
-        if path > last {
-            last.clone_from(&path);
         }
         if path.ends_with('/') {
             folders.push(path);
@@ -571,6 +571,7 @@ async fn listing(
             });
         }
     }
+    let more = read == MAX_KEYS && entries.try_next().await?.is_some();
     folders.sort_unstable();
     objects.sort_unstable_by(|a, b| a.key.cmp(&b.key));
     Ok(BucketListing {
@@ -1022,27 +1023,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_full_page_ends_after_the_last_key_kept() {
-        // One page of the gateway: its folders, then its objects; then the next page.
-        let keys: Vec<String> = (0..MAX_KEYS).map(|i| format!("k{i:04}")).collect();
-        let page = std::iter::once("z/".to_owned())
-            .chain(keys.iter().skip(1).cloned())
-            .chain(["k0000".to_owned(), "zz".to_owned()]);
-        let entries = page.map(|key| Ok(listed(&key))).collect::<Vec<_>>();
+    async fn the_next_page_starts_after_a_whole_page_of_the_gateway() {
+        // A page of the gateway with the folder's own marker and 999 objects, then a page that
+        // lists its folders before its objects.
+        let first = std::iter::once("docs/".to_owned())
+            .chain((0..MAX_KEYS - 1).map(|i| format!("docs/a{i:04}")))
+            .map(|key| Ok(listed(&key)));
+        let second = || {
+            ["docs/z1/", "docs/z2/", "docs/b0", "docs/b1"]
+                .map(listed)
+                .map(Ok)
+        };
+        let entries = first.chain(second());
+        let page = listing("docs/", None, futures_util::stream::iter(entries))
+            .await
+            .unwrap();
+        assert_eq!(page.folders, Vec::<String>::new());
+        assert_eq!(page.objects.len(), MAX_KEYS - 1);
+        assert_eq!(page.next.as_deref(), Some("docs/a0998"));
+
+        let next = listing(
+            "docs/",
+            Some("docs/a0998"),
+            futures_util::stream::iter(second()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(next.folders, ["docs/z1/", "docs/z2/"]);
+        let keys: Vec<&str> = next.objects.iter().map(|o| o.key.as_str()).collect();
+        assert_eq!(keys, ["docs/b0", "docs/b1"]);
+        assert_eq!(next.next, None);
+    }
+
+    #[tokio::test]
+    async fn a_last_page_that_is_full_has_no_next() {
+        let entries: Vec<_> = (0..MAX_KEYS)
+            .map(|i| Ok(listed(&format!("k{i:04}"))))
+            .collect();
         let page = listing("", None, futures_util::stream::iter(entries))
             .await
             .unwrap();
-        let has = |key: &str| page.objects.iter().any(|o| o.key == key);
-        assert!(has("k0000"), "a key of the same page is kept");
-        assert!(!has("zz"), "the next page is left out");
-        assert_eq!(page.next.as_deref(), Some("z/"));
-
-        let after = ["k0001", "z/", "zz"].map(listed).map(Ok);
-        let next = listing("", Some("z/"), futures_util::stream::iter(after))
-            .await
-            .unwrap();
-        assert_eq!(next.folders, Vec::<String>::new());
-        let keys: Vec<&str> = next.objects.iter().map(|o| o.key.as_str()).collect();
-        assert_eq!(keys, ["zz"]);
+        assert_eq!(page.objects.len(), MAX_KEYS);
+        assert_eq!(page.next, None);
     }
 }
