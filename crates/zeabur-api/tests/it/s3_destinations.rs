@@ -146,16 +146,14 @@ mod tests {
             "stringData": {"ACCESS_KEY_ID": "old", "ACCESS_SECRET_KEY": "old-secret",
                            "REGION": "eu-west-1"}}}]});
         applied(&app, "/api/v1/projects/shop", &typed).await;
-        let mut request = copy("db-backups-s3");
-        request["changes"][0]["object"]["metadata"]["labels"] = json!({"app": "db"});
-        let (planned, _) = applied(&app, "/api/v1/projects/shop", &request).await;
+        let (planned, _) = applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
         let patch = last_merge_patch(&cluster);
         assert_eq!(
             patch,
             json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
                                   "RESTIC_PASSWORD": "pw"},
-                   "metadata": {"labels": {"app": "db", "zeabur.com/s3-destination": "r2"},
+                   "metadata": {"labels": {"zeabur.com/s3-destination": "r2"},
                                 "annotations": {"zeabur.com/s3-destination-keys":
                                                 "ACCESS_KEY_ID,ACCESS_SECRET_KEY"}}})
         );
@@ -435,34 +433,10 @@ mod tests {
         patch.clone()
     }
 
+    /// A copy is the only change of its Secret in a plan, in either order: a key typed beside
+    /// it, the same key or another, and a second copy are refused.
     #[tokio::test]
-    async fn choosing_the_same_destination_again_writes_its_keys_with_the_other_changes() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        register(&app).await;
-        applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
-        let mut request = copy("db-backups-s3");
-        request["changes"].as_array_mut().unwrap().push(json!({
-            "op": "data", "kind": "Secret", "name": "db-backups-s3",
-            "changes": [{"op": "set", "key": "REGION", "value": "eu-west-1"}]}));
-        let (planned, _) = applied(&app, "/api/v1/projects/shop", &request).await;
-        assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
-        let patch = last_merge_patch(&cluster);
-        assert_eq!(
-            patch["data"],
-            json!({"REGION": base64::engine::general_purpose::STANDARD.encode("eu-west-1")})
-        );
-        assert_eq!(
-            patch["stringData"],
-            json!({"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
-                   "RESTIC_PASSWORD": "pw"})
-        );
-    }
-
-    /// Copying keys and typing into one of the keys the copy writes, in one request, is refused
-    /// in either order: the copy's `stringData` would replace what was typed.
-    #[tokio::test]
-    async fn copying_and_typing_the_same_keys_at_once_is_refused() {
+    async fn a_copy_beside_another_change_of_its_secret_is_refused() {
         let cluster = cluster();
         let app = app(&cluster);
         register(&app).await;
@@ -472,11 +446,15 @@ mod tests {
                 "changes": [{"op": "set", "key": key, "value": "mine"}]})
         };
         let copied = copy("db-backups-s3")["changes"][0].clone();
+        let mut other = copied.clone();
+        other["accessKeyId"] = json!("OTHER_KEY_ID");
+        other["secretAccessKey"] = json!("OTHER_SECRET_KEY");
         for changes in [
             json!([copied.clone(), typed("ACCESS_KEY_ID")]),
             json!([typed("ACCESS_KEY_ID"), copied.clone()]),
-            json!([copied.clone(), typed("RESTIC_PASSWORD")]),
-            json!([typed("RESTIC_PASSWORD"), copied]),
+            json!([copied.clone(), typed("REGION")]),
+            json!([typed("REGION"), copied.clone()]),
+            json!([copied, other]),
         ] {
             let (status, problem) = send(
                 &app,
@@ -490,35 +468,10 @@ mod tests {
                 problem["detail"]
                     .as_str()
                     .unwrap()
-                    .contains("plan them apart"),
+                    .contains("the only change of Secret db-backups-s3"),
                 "{problem}"
             );
         }
-    }
-
-    /// Two copies into one Secret are refused: the apply fills in one copy per Secret.
-    #[tokio::test]
-    async fn copying_twice_into_one_secret_at_once_is_refused() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        register(&app).await;
-        applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
-        let first = copy("db-backups-s3")["changes"][0].clone();
-        let mut second = first.clone();
-        second["accessKeyId"] = json!("OTHER_KEY_ID");
-        second["secretAccessKey"] = json!("OTHER_SECRET_KEY");
-        let (status, problem) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&json!({"changes": [first, second]})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert!(
-            problem["detail"].as_str().unwrap().contains("two copies"),
-            "{problem}"
-        );
     }
 
     #[tokio::test]

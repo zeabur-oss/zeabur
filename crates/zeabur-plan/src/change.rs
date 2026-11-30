@@ -393,7 +393,8 @@ pub enum Change {
     /// Service and Ingress the change asks for (see the `image_service` module).
     CreateImageService(ImageServiceChange),
     /// Create a Secret with the keys of an S3 destination from the cluster's list, or set them
-    /// in the Secret when it exists. The apply reads the destination's Secret as the person and
+    /// in the Secret when it exists and no tool manages it. It is the only change of that Secret
+    /// in a plan. The apply reads the destination's Secret as the person and
     /// writes its keys, so they never travel through the browser or the plan. The Secret is
     /// labelled with the destination and names its keys, so a plan that changes the
     /// destination's keys can update it.
@@ -602,7 +603,7 @@ impl Change {
 pub struct CopyS3KeysChange {
     /// The destination's name.
     pub destination: String,
-    /// The Secret to create, as for `create`; `stringData` holds its other keys.
+    /// The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else.
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     pub object: Value,
     /// The key the access key ID goes under.

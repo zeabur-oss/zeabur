@@ -1048,6 +1048,7 @@ impl<'a> Planner<'a> {
                 self.patch(index, operation.operations)?;
             }
         } else {
+            self.refuse_beside_copy(index, name)?;
             // The merge patch writes every key in it, so each one is checked, also when the
             // shown before and after are the same.
             for key in merge.keys() {
@@ -1845,19 +1846,6 @@ impl<'a> Planner<'a> {
             if working.deleted {
                 objects.push(crate::delete::deletion(working)?);
                 continue;
-            }
-            if let Some(merge) = &merge
-                && merge.data.keys().any(|k| merge.string_data.contains_key(k))
-            {
-                return Err(error(
-                    ErrorKind::Invalid,
-                    "secret_key_written_twice",
-                    format!(
-                        "Secret {} gets a key from a copy and an edit of the same key; plan them \
-                         apart.",
-                        working.target.name
-                    ),
-                ));
             }
             let write = if let Some(merge) = merge {
                 Write::MergePatch { body: merge.body() }

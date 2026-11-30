@@ -1,11 +1,13 @@
 //! The keys of an S3 destination copied into a project's Secret ([`Change::CopyS3Keys`]).
 //!
-//! The plan writes the Secret with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that
-//! names the destination; the apply reads the destination's keys as the person and writes them.
-//! A new Secret is created; an existing one gets a merge patch of the two keys and the other
-//! `stringData`, labels and annotations the change gives, so its other keys are not read. Either
-//! way the Secret is labelled [`LABEL`] with the destination and names its keys in [`KEYS`], so a
-//! plan that changes the destination's keys can update the copy.
+//! The change gives the whole Secret: its name, `type` and `stringData`, nothing else. The plan
+//! writes it with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that names the
+//! destination; the apply reads the destination's keys as the person and writes them. A new
+//! Secret is created; an existing one that no tool manages gets a merge patch of that
+//! `stringData` and the marks, and keeps the keys it does not name, unread. The copy is the only
+//! change of its Secret in a plan. Either way the Secret is labelled [`LABEL`] with the
+//! destination and names its keys in [`KEYS`], so a plan that changes the destination's keys can
+//! update the copy.
 //!
 //! [`Change::CopyS3Keys`]: crate::Change::CopyS3Keys
 
@@ -36,13 +38,7 @@ impl Planner<'_> {
             access_key_id,
             secret_access_key,
         } = copy;
-        if object.get("kind").and_then(Value::as_str) != Some("Secret") {
-            return Err(error(
-                ErrorKind::Invalid,
-                "s3_keys_not_in_secret",
-                "The keys of an S3 destination go into a Secret.",
-            ));
-        }
+        whole_secret(object)?;
         let name = object
             .pointer("/metadata/name")
             .and_then(Value::as_str)
@@ -54,7 +50,7 @@ impl Planner<'_> {
             set(&mut given, &["stringData", key], json!(FILLED_AT_APPLY));
         }
         let at = if let Some(existing) = self.input.snapshot.secret(name) {
-            self.merge_copy(existing, &given, name)?
+            self.copy_into(existing, &given, name)?
         } else {
             self.create_object(&given, index)?;
             self.objects.len().saturating_sub(1)
@@ -71,9 +67,8 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// Plans the `stringData`, labels and annotations of `given` as a merge patch of the Secret
-    /// `existing`, whose other keys are not read, and answers its index.
-    fn merge_copy(
+    /// Plans `given` as a merge patch of the Secret `existing`, and answers its index.
+    fn copy_into(
         &mut self,
         existing: &Secret,
         given: &Value,
@@ -87,22 +82,16 @@ impl Planner<'_> {
             name: name.to_owned(),
         };
         let at = self.working(target, to_json(existing)?);
-        if self.fills.contains_key(&at) {
-            return Err(error(
-                ErrorKind::Invalid,
-                "s3_keys_copied_twice",
-                format!("Secret {name} gets the keys of two copies; plan them apart."),
-            ));
+        if self.merges.contains_key(&at) || self.fills.contains_key(&at) {
+            return Err(not_alone(name));
         }
         let [values, labels, annotations] =
             ["/stringData", "/metadata/labels", "/metadata/annotations"].map(|pointer| {
-                let mut map = given
+                given
                     .pointer(pointer)
                     .and_then(Value::as_object)
                     .cloned()
-                    .unwrap_or_default();
-                map.retain(|_, value| value.is_string());
-                map
+                    .unwrap_or_default()
             });
         for key in values.keys() {
             self.claim(
@@ -111,20 +100,11 @@ impl Planner<'_> {
                 &format!("data.{key}"),
             )?;
         }
-        for (field, map) in [("labels", &labels), ("annotations", &annotations)] {
-            for key in map.keys() {
-                self.claim(
-                    at,
-                    &[
-                        Step::field("metadata"),
-                        Step::field(field),
-                        Step::field(key),
-                    ],
-                    &format!("metadata.{field}.{key}"),
-                )?;
-            }
-        }
         if let Some(working) = self.objects.get_mut(at) {
+            for (key, value) in &values {
+                let encoded = BASE64.encode(value.as_str().unwrap_or_default());
+                set(&mut working.current, &["data", key], json!(encoded));
+            }
             for (field, map) in [("labels", &labels), ("annotations", &annotations)] {
                 for (key, value) in map {
                     set(
@@ -134,16 +114,25 @@ impl Planner<'_> {
                     );
                 }
             }
-            for (key, value) in &values {
-                let encoded = BASE64.encode(value.as_str().unwrap_or_default());
-                set(&mut working.current, &["data", key], json!(encoded));
-            }
         }
-        let merge = self.merges.entry(at).or_default();
-        merge.labels.extend(labels);
-        merge.annotations.extend(annotations);
-        merge.string_data.extend(values);
+        self.merges.insert(
+            at,
+            crate::plan::Merge {
+                string_data: values,
+                labels,
+                annotations,
+                ..crate::plan::Merge::default()
+            },
+        );
         Ok(at)
+    }
+
+    /// Refuses a key change of the Secret at `index` when a copy writes it in this plan.
+    pub(crate) fn refuse_beside_copy(&self, index: usize, name: &str) -> Result<(), PlanError> {
+        if self.fills.contains_key(&index) {
+            return Err(not_alone(name));
+        }
+        Ok(())
     }
 
     /// Drops the marks of a copy at `index` when `edited` sets or removes a copied key: those
@@ -212,14 +201,56 @@ fn set(object: &mut Value, path: &[&str], value: Value) {
     }
 }
 
+/// Refuses `object` unless it is a whole Secret a copy may write: a name, `type` and string
+/// `stringData`.
+fn whole_secret(object: &Value) -> Result<(), PlanError> {
+    let refused = || {
+        error(
+            ErrorKind::Invalid,
+            "s3_keys_not_whole_secret",
+            "The keys of an S3 destination go into a Secret given by its name, type and \
+             stringData only.",
+        )
+    };
+    let Some(fields) = object.as_object() else {
+        return Err(refused());
+    };
+    let known = fields.keys().all(|key| {
+        ["apiVersion", "kind", "metadata", "type", "stringData"].contains(&key.as_str())
+    });
+    let named = object
+        .get("metadata")
+        .and_then(Value::as_object)
+        .is_some_and(|meta| meta.keys().all(|key| key == "name" || key == "namespace"));
+    let strings = object.get("stringData").is_none_or(|data| {
+        data.as_object()
+            .is_some_and(|map| map.values().all(Value::is_string))
+    });
+    if fields.get("kind").and_then(Value::as_str) != Some("Secret") || !known || !named || !strings
+    {
+        return Err(refused());
+    }
+    Ok(())
+}
+
+fn not_alone(name: &str) -> PlanError {
+    error(
+        ErrorKind::Invalid,
+        "s3_keys_not_alone",
+        format!(
+            "A copy of S3 keys is the only change of Secret {name} in a plan; plan them apart."
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
 
     use crate::{Change, CopyS3KeysChange, Input, PlanRequest, plan};
 
-    fn copy_into(secret: &serde_json::Value) -> Result<crate::Plan, crate::PlanError> {
+    fn copy_into(secret: &Value, object: Value) -> Result<crate::Plan, crate::PlanError> {
         let secret = serde_json::from_value(secret.clone()).unwrap_or_default();
         let snapshot = Snapshot {
             namespace: "shop".to_owned(),
@@ -231,9 +262,7 @@ mod tests {
             &PlanRequest {
                 changes: vec![Change::CopyS3Keys(CopyS3KeysChange {
                     destination: "r2".to_owned(),
-                    object: json!({"apiVersion": "v1", "kind": "Secret",
-                        "metadata": {"name": "backups", "labels": {"app": "db"}},
-                        "stringData": {"RESTIC_PASSWORD": "pw"}}),
+                    object,
                     access_key_id: "ACCESS_KEY_ID".to_owned(),
                     secret_access_key: "ACCESS_SECRET_KEY".to_owned(),
                 })],
@@ -241,33 +270,57 @@ mod tests {
         )
     }
 
-    /// A label of the copy that Helm owns on the Secret is refused: Helm would put it back.
+    fn backups() -> Value {
+        json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "backups"},
+            "type": "Opaque", "stringData": {"RESTIC_PASSWORD": "pw"}})
+    }
+
+    fn existing() -> Value {
+        json!({"apiVersion": "v1", "kind": "Secret",
+            "metadata": {"name": "backups", "namespace": "shop"}})
+    }
+
+    /// A copy gives the whole Secret: labels, annotations or `data` of its own are refused.
     #[test]
-    fn a_label_a_tool_owns_is_refused() {
-        let secret = |manager: &str| {
-            json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "backups",
-                "namespace": "shop", "labels": {"app": "web"},
-                "managedFields": [{"manager": manager, "operation": "Update",
-                    "apiVersion": "v1", "fieldsType": "FieldsV1",
-                    "fieldsV1": {"f:metadata": {"f:labels": {"f:app": {}}}}}]}})
-        };
-        let refused = copy_into(&secret("helm")).unwrap_err();
-        assert_eq!(refused.code, "field_managed_by_tool");
-        assert!(
-            refused.detail.contains("metadata.labels.app"),
+    fn a_copy_gives_only_a_name_type_and_string_data() {
+        for (pointer, value) in [
+            ("/metadata/labels", json!({"app": "db"})),
+            ("/metadata/annotations", json!({"note": "x"})),
+            ("/data", json!({"REGION": "ZXU="})),
+        ] {
+            let mut object = backups();
+            let (parent, field) = pointer.rsplit_once('/').unwrap_or_default();
+            object
+                .pointer_mut(if parent.is_empty() { "" } else { parent })
+                .and_then(Value::as_object_mut)
+                .unwrap()
+                .insert(field.to_owned(), value);
+            let refused = copy_into(&existing(), object).unwrap_err();
+            assert_eq!(refused.code, "s3_keys_not_whole_secret", "{pointer}");
+        }
+    }
+
+    /// A Secret that Helm manages is refused as a whole: Helm would put its keys back.
+    #[test]
+    fn a_secret_a_tool_manages_is_refused() {
+        let mut secret = existing();
+        secret["metadata"]["labels"] = json!({"app.kubernetes.io/managed-by": "Helm"});
+        let refused = copy_into(&secret, backups()).unwrap_err();
+        assert_eq!(
+            refused.managed_by,
+            Some(zeabur_model::adapters::provenance::Tool::Helm),
             "{refused:?}"
         );
-        copy_into(&secret("kubectl-edit")).unwrap();
     }
 
     /// The plan answer hides the values of the merge patch, `stringData` included.
     #[test]
     fn the_plan_answer_hides_the_values_of_a_copy() {
-        let planned = copy_into(&json!({"apiVersion": "v1", "kind": "Secret",
-            "metadata": {"name": "backups", "namespace": "shop"}}))
-        .unwrap()
-        .without_secret_values();
+        let planned = copy_into(&existing(), backups())
+            .unwrap()
+            .without_secret_values();
         let text = serde_json::to_string(&planned.objects[0].write).unwrap();
+        assert!(text.contains("stringData"), "{text}");
         assert!(!text.contains("\"pw\""), "{text}");
     }
 }

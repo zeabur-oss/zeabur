@@ -6774,7 +6774,8 @@ components:
         - $ref: "#/components/schemas/CopyS3KeysChange"
           description: |-
             Create a Secret with the keys of an S3 destination from the cluster's list, or set them
-            in the Secret when it exists. The apply reads the destination's Secret as the person and
+            in the Secret when it exists and no tool manages it. It is the only change of that Secret
+            in a plan. The apply reads the destination's Secret as the person and
             writes its keys, so they never travel through the browser or the plan. The Secret is
             labelled with the destination and names its keys, so a plan that changes the
             destination's keys can update it.
@@ -6788,7 +6789,8 @@ components:
               - copyS3Keys
         description: |-
           Create a Secret with the keys of an S3 destination from the cluster's list, or set them
-          in the Secret when it exists. The apply reads the destination's Secret as the person and
+          in the Secret when it exists and no tool manages it. It is the only change of that Secret
+          in a plan. The apply reads the destination's Secret as the person and
           writes its keys, so they never travel through the browser or the plan. The Secret is
           labelled with the destination and names its keys, so a plan that changes the
           destination's keys can update it.
@@ -8611,7 +8613,7 @@ components:
           description: The destination's name.
         object:
           type: object
-          description: The Secret to create, as for `create`; `stringData` holds its other keys.
+          description: "The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else."
         secretAccessKey:
           type: string
           description: The key the secret access key goes under.
