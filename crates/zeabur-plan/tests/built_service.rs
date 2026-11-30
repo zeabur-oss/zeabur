@@ -346,7 +346,6 @@ mod tests {
                     build_registry: registry,
                     cluster_issuer: issuer,
                     public_url,
-                    ..PlanSettings::default()
                 },
                 ..Input::new(&snapshot, "2026-10-23T00:00:00Z")
             },
