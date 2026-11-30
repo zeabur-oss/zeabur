@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 
-use crate::{Read, read_as};
+use crate::Read;
 
 /// `cert-manager.io/v1` `ClusterIssuer`.
 pub const CLUSTER_ISSUERS: Read = Read {
@@ -121,7 +121,9 @@ fn solver_name(solver: &Solver) -> Option<String> {
 /// One `ClusterIssuer` as Zeabur shows it.
 #[must_use]
 pub fn issuer(object: &DynamicObject) -> IssuerView {
-    let read: ClusterIssuer = read_as(object);
+    let parsed = ClusterIssuer::deserialize(&object.data).ok();
+    let wildcards = parsed.as_ref().is_some_and(ClusterIssuer::issues_wildcards);
+    let read = parsed.unwrap_or_default();
     let acme = read.spec.acme.as_ref();
     let condition = read
         .status
@@ -140,7 +142,7 @@ pub fn issuer(object: &DynamicObject) -> IssuerView {
         solvers: acme.map_or_else(Vec::new, |a| {
             a.solvers.iter().filter_map(solver_name).collect()
         }),
-        wildcards: read.issues_wildcards(),
+        wildcards,
         ready,
         message: condition.and_then(|c| c.message.clone()),
         name: object.metadata.name.clone().unwrap_or_default(),
@@ -183,6 +185,18 @@ mod tests {
         assert_eq!(view.solvers, ["http01"]);
         assert!(view.staging);
         assert!(!view.wildcards);
+        assert_eq!(view.ready, Readiness::Unknown);
+    }
+
+    #[test]
+    fn an_issuer_that_does_not_parse_cannot_issue_wildcards() {
+        let view = issuer(&object(json!({
+            "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
+            "metadata": {"name": "broken"},
+            "spec": {"acme": {"solvers": [{"dns01": "cloudflare"}]}}
+        })));
+        assert!(!view.wildcards);
+        assert!(view.solvers.is_empty());
         assert_eq!(view.ready, Readiness::Unknown);
     }
 }
