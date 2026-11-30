@@ -14,7 +14,7 @@ import { clusterNameQuery, clusterQuery, sessionQuery, whoamiQuery } from "@/api
 import { signOut } from "@/auth/session"
 import { usePages } from "@/components/gate"
 import { clusterPages } from "@/model/pages"
-import { localeNames, locales, useI18n, useT } from "@/i18n"
+import { localeName, locales, useI18n, useT } from "@/i18n"
 import { lastKnown } from "@/lib/last-known"
 import { nameSourceOf } from "@/lib/cluster-name"
 import { personOf } from "@/lib/identity"
@@ -100,7 +100,7 @@ export function ContextMenu() {
         <MenuLabel>{t("settings.language")}</MenuLabel>
         {locales.map((value) => (
           <MenuItem key={value} onClick={() => setLocale(value)} lang={value}>
-            <span className="flex-1">{localeNames[value]}</span>
+            <span className="flex-1">{localeName(value)}</span>
             {value === locale ? <CheckIcon aria-hidden="true" /> : null}
           </MenuItem>
         ))}

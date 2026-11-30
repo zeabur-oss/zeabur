@@ -1,8 +1,14 @@
 import type { Messages } from "@/i18n/en"
-import { listZh, thingZh } from "@/i18n/sentence-parts"
+import {
+  containerZh,
+  latinEnd,
+  latinStart,
+  listZh,
+  thingZh,
+  waitZh,
+  weekdayName,
+} from "@/i18n/sentence-parts"
 import { serverZhCn } from "@/i18n/server/zh-CN"
-
-// A space where Han text meets a Latin word ("查看 Secrets 需要…").
 
 const imageTakeZhCN = {
   patch: "新的补丁版本",
@@ -10,9 +16,6 @@ const imageTakeZhCN = {
   major: "所有新版本",
   sameTag: "同一个标签下推送的新镜像",
 } as const
-const weekdayZhCN = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-const latinStart = (text: string) => (/^[A-Za-z0-9]/.test(text) ? " " : "")
-const latinEnd = (text: string) => (/[A-Za-z0-9]$/.test(text) ? " " : "")
 
 /** What a refused verb does, in a phrase: `patch` changes, `create` adds. */
 const verbZhCN: Record<string, string> = {
@@ -24,16 +27,6 @@ const verbZhCN: Record<string, string> = {
   patch: "更改",
   delete: "删除",
 }
-
-/** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
-/** A container by its service, or the service alone when the container has its name. */
-const containerZhCN = (p: Record<string, string | undefined>) =>
-  !p.service || p.container === p.service
-    ? (p.service ?? p.container)
-    : `${p.service} 的 ${p.container}`
-
-const waitZhCN = (s: number) =>
-  s < 60 ? `${s} 秒` : s < 3600 ? `${Math.ceil(s / 60)} 分钟` : `${Math.ceil(s / 3600)} 小时`
 
 export const zhCN: Messages = {
   ...serverZhCn,
@@ -135,7 +128,7 @@ export const zhCN: Messages = {
   "problem.fix.internal": "再试一次。如果问题持续出现，请附上详细信息反馈。",
   "problem.detail": "Zeabur 的消息",
   "problem.about": "这类问题的说明",
-  "problem.retryAfter": (s) => `集群要求等待 ${waitZhCN(s)}。`,
+  "problem.retryAfter": (s) => `集群要求等待 ${waitZh(s, ["秒", "分钟", "小时"])}。`,
   "problemPage.label": "问题类型",
   "problemPage.rule": "规则",
   "problemPage.kubernetes": "Kubernetes 文档",
@@ -653,10 +646,10 @@ export const zhCN: Messages = {
   "cron.week": (days, times) =>
     `每${listZh(
       "zh-CN",
-      days.map((d) => weekdayZhCN[d] ?? ""),
+      days.map((d) => weekdayName("zh-CN", d)),
     )} ${listZh("zh-CN", times)}`,
   "cron.weekRange": (from, to, times) =>
-    `每${weekdayZhCN[from]}至${weekdayZhCN[to]} ${listZh("zh-CN", times)}`,
+    `每${weekdayName("zh-CN", from)}至${weekdayName("zh-CN", to)} ${listZh("zh-CN", times)}`,
   "cron.month": (days, times) =>
     `每月 ${listZh("zh-CN", days.map(String))} 日 ${listZh("zh-CN", times)}`,
   "cron.zone": (words, zone) => `${words}（${zone}）`,
@@ -801,7 +794,7 @@ export const zhCN: Messages = {
   "imageUpdates.hour": "时间",
   "imageUpdates.hourlyHint": "Keel 每小时检查一次。",
   "imageUpdates.utc": (when) => `按你的时区选择。Keel 会在${when}检查。`,
-  "imageUpdates.window.weekly": (day, time) => `每${weekdayZhCN[day]} ${time}（UTC）`,
+  "imageUpdates.window.weekly": (day, time) => `每${weekdayName("zh-CN", day)} ${time}（UTC）`,
   "imageUpdates.window.daily": (time) => `每天 ${time}（UTC）`,
   "imageUpdates.keelMissing": "自动更新需要集群里的 Keel 组件，目前还没有安装。",
   "imageUpdates.keelUnavailable":
@@ -3104,8 +3097,9 @@ export const zhCN: Messages = {
   "backupTime.everyDay": "每天",
   "backupTime.everyWeek": "每周",
   "backupTime.daily": (time) => `每天 ${time}`,
-  "backupTime.weekly": (day, time) => `每${weekdayZhCN[day]} ${time}`,
-  "backupTime.utc": (day, time) => `UTC ${day === undefined ? "" : `${weekdayZhCN[day]} `}${time}`,
+  "backupTime.weekly": (day, time) => `每${weekdayName("zh-CN", day)} ${time}`,
+  "backupTime.utc": (day, time) =>
+    `UTC ${day === undefined ? "" : `${weekdayName("zh-CN", day)} `}${time}`,
   "backupTime.both": (words, utc) => `${words}（${utc}）`,
   "backupTime.inUtc": (words) => `${words}（UTC）`,
   "backupTime.hint": (zone, utc) => `浏览器的时区是 ${zone}，换算成 ${utc}。`,
@@ -4199,10 +4193,9 @@ export const zhCN: Messages = {
   "sentence.timeline.warning.probe": (p) => `${p.service} 的健康检查失败（${p.count} 次）。`,
   "sentence.timeline.warning.failedCreate": (p) => `${p.service} 无法创建副本（${p.count} 次）。`,
   "sentence.timeline.warning.other": (p) => `${p.service} 发生 ${p.reason}（${p.count} 次）。`,
-  "sentence.timeline.termination.oomKilled": (p) =>
-    `${containerZhCN(p)} 用完了内存，被系统终止了。`,
+  "sentence.timeline.termination.oomKilled": (p) => `${containerZh(p)} 用完了内存，被系统终止了。`,
   "sentence.timeline.termination.exited": (p) =>
-    `${containerZhCN(p)} 退出了，退出码 ${p.exitCode}${p.reason ? `（${p.reason}）` : ""}。`,
+    `${containerZh(p)} 退出了，退出码 ${p.exitCode}${p.reason ? `（${p.reason}）` : ""}。`,
   "sentence.rollout.progressing": (p) =>
     `${p.name} 正在部署：${p.desired} 个副本中有 ${p.updated} 个是新的修订版本。`,
   "sentence.rollout.done": (p) => `${p.name} 已部署完成：每个副本都是当前的修订版本。`,

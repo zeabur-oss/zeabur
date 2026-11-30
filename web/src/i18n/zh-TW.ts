@@ -1,8 +1,14 @@
 import type { Messages } from "@/i18n/en"
-import { listZh, thingZh } from "@/i18n/sentence-parts"
+import {
+  containerZh,
+  latinEnd,
+  latinStart,
+  listZh,
+  thingZh,
+  waitZh,
+  weekdayName,
+} from "@/i18n/sentence-parts"
 import { serverZhTw } from "@/i18n/server/zh-TW"
-
-// A space where Han text meets a Latin word ("檢視 Secrets 需要…").
 
 const imageTakeZhTW = {
   patch: "新的修補版本",
@@ -10,9 +16,6 @@ const imageTakeZhTW = {
   major: "所有新版本",
   sameTag: "同一個標籤下推送的新映像檔",
 } as const
-const weekdayZhTW = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"]
-const latinStart = (text: string) => (/^[A-Za-z0-9]/.test(text) ? " " : "")
-const latinEnd = (text: string) => (/[A-Za-z0-9]$/.test(text) ? " " : "")
 
 /** What a refused verb does, in a phrase: `patch` changes, `create` adds. */
 const verbZhTW: Record<string, string> = {
@@ -24,16 +27,6 @@ const verbZhTW: Record<string, string> = {
   patch: "變更",
   delete: "刪除",
 }
-
-/** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
-/** A container by its service, or the service alone when the container has its name. */
-const containerZhTW = (p: Record<string, string | undefined>) =>
-  !p.service || p.container === p.service
-    ? (p.service ?? p.container)
-    : `${p.service} 的 ${p.container}`
-
-const waitZh = (s: number) =>
-  s < 60 ? `${s} 秒` : s < 3600 ? `${Math.ceil(s / 60)} 分鐘` : `${Math.ceil(s / 3600)} 小時`
 
 export const zhTW: Messages = {
   ...serverZhTw,
@@ -134,7 +127,7 @@ export const zhTW: Messages = {
   "problem.fix.internal": "再試一次。如果一直發生，請附上細節回報。",
   "problem.detail": "Zeabur 的訊息",
   "problem.about": "這類問題的說明",
-  "problem.retryAfter": (s) => `叢集要求等 ${waitZh(s)}。`,
+  "problem.retryAfter": (s) => `叢集要求等 ${waitZh(s, ["秒", "分鐘", "小時"])}。`,
   "problemPage.label": "問題類型",
   "problemPage.rule": "規則",
   "problemPage.kubernetes": "Kubernetes 文件",
@@ -652,10 +645,10 @@ export const zhTW: Messages = {
   "cron.week": (days, times) =>
     `每${listZh(
       "zh-TW",
-      days.map((d) => weekdayZhTW[d] ?? ""),
+      days.map((d) => weekdayName("zh-TW", d)),
     )} ${listZh("zh-TW", times)}`,
   "cron.weekRange": (from, to, times) =>
-    `每${weekdayZhTW[from]}至${weekdayZhTW[to]} ${listZh("zh-TW", times)}`,
+    `每${weekdayName("zh-TW", from)}至${weekdayName("zh-TW", to)} ${listZh("zh-TW", times)}`,
   "cron.month": (days, times) =>
     `每月 ${listZh("zh-TW", days.map(String))} 日 ${listZh("zh-TW", times)}`,
   "cron.zone": (words, zone) => `${words}（${zone}）`,
@@ -802,7 +795,7 @@ export const zhTW: Messages = {
   "imageUpdates.hour": "時間",
   "imageUpdates.hourlyHint": "Keel 每小時檢查一次。",
   "imageUpdates.utc": (when) => `依你的時區選擇。Keel 會在${when}檢查。`,
-  "imageUpdates.window.weekly": (day, time) => `每${weekdayZhTW[day]} ${time}（UTC）`,
+  "imageUpdates.window.weekly": (day, time) => `每${weekdayName("zh-TW", day)} ${time}（UTC）`,
   "imageUpdates.window.daily": (time) => `每天 ${time}（UTC）`,
   "imageUpdates.keelMissing": "自動更新需要叢集裡的 Keel 元件，目前還沒有安裝。",
   "imageUpdates.keelUnavailable":
@@ -3112,8 +3105,9 @@ export const zhTW: Messages = {
   "backupTime.everyDay": "每天",
   "backupTime.everyWeek": "每週",
   "backupTime.daily": (time) => `每天 ${time}`,
-  "backupTime.weekly": (day, time) => `每${weekdayZhTW[day]} ${time}`,
-  "backupTime.utc": (day, time) => `UTC ${day === undefined ? "" : `${weekdayZhTW[day]} `}${time}`,
+  "backupTime.weekly": (day, time) => `每${weekdayName("zh-TW", day)} ${time}`,
+  "backupTime.utc": (day, time) =>
+    `UTC ${day === undefined ? "" : `${weekdayName("zh-TW", day)} `}${time}`,
   "backupTime.both": (words, utc) => `${words}（${utc}）`,
   "backupTime.inUtc": (words) => `${words}（UTC）`,
   "backupTime.hint": (zone, utc) => `瀏覽器的時區是 ${zone}，換算成 ${utc}。`,
@@ -4216,9 +4210,9 @@ export const zhTW: Messages = {
   "sentence.timeline.warning.failedCreate": (p) => `${p.service} 無法建立副本（${p.count} 次）。`,
   "sentence.timeline.warning.other": (p) => `${p.service} 發生 ${p.reason}（${p.count} 次）。`,
   "sentence.timeline.termination.oomKilled": (p) =>
-    `${containerZhTW(p)} 用完了記憶體，被系統終止了。`,
+    `${containerZh(p)} 用完了記憶體，被系統終止了。`,
   "sentence.timeline.termination.exited": (p) =>
-    `${containerZhTW(p)} 結束了，結束碼 ${p.exitCode}${p.reason ? `（${p.reason}）` : ""}。`,
+    `${containerZh(p)} 結束了，結束碼 ${p.exitCode}${p.reason ? `（${p.reason}）` : ""}。`,
   "sentence.rollout.progressing": (p) =>
     `${p.name} 正在部署：${p.desired} 個副本中有 ${p.updated} 個是新的修訂版本。`,
   "sentence.rollout.done": (p) => `${p.name} 已部署完成：每個副本都是目前的修訂版本。`,

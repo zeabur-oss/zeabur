@@ -21,6 +21,31 @@ export function listZh(locale: "zh-TW" | "zh-CN", items: string[]): string {
     .join("")
 }
 
+/** A weekday's short name (0 is Sunday). */
+export function weekdayName(locale: string, day: number, weekday: "long" | "short" = "short") {
+  return new Intl.DateTimeFormat(locale, { weekday, timeZone: "UTC" }).format(
+    new Date(Date.UTC(2023, 0, 1 + day)),
+  )
+}
+
+/** A space where Han text meets a Latin word ("檢視 Secrets 需要…"). */
+export const latinStart = (text: string) => (/^[A-Za-z0-9]/.test(text) ? " " : "")
+export const latinEnd = (text: string) => (/[A-Za-z0-9]$/.test(text) ? " " : "")
+
+/** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
+export const waitZh = (s: number, [second, minute, hour]: [string, string, string]) =>
+  s < 60
+    ? `${s} ${second}`
+    : s < 3600
+      ? `${Math.ceil(s / 60)} ${minute}`
+      : `${Math.ceil(s / 3600)} ${hour}`
+
+/** A container by its service, or the service alone when the container has its name. */
+export const containerZh = (p: Record<string, string | undefined>) =>
+  !p.service || p.container === p.service
+    ? (p.service ?? p.container)
+    : `${p.service} 的 ${p.container}`
+
 /** The items of a comma-separated parameter. */
 export const items = (value: string | undefined) => (value ?? "").split(",")
 

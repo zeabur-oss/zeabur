@@ -99,3 +99,14 @@ describe("weekday and wait wording", () => {
     ])
   })
 })
+
+describe("locale table", () => {
+  test("docs sit under each language's prefix", async () => {
+    const { docsUrl } = await import("@/lib/docs")
+    expect([docsUrl("en", "a"), docsUrl("zh-TW", "a"), docsUrl("zh-CN", "a")]).toEqual([
+      "https://oss.zeabur.com/docs/zeabur/a/",
+      "https://oss.zeabur.com/zh-TW/docs/zeabur/a/",
+      "https://oss.zeabur.com/zh-CN/docs/zeabur/a/",
+    ])
+  })
+})
