@@ -2,6 +2,8 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
+import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
+import BookOpenIcon from "~icons/ph/book-open"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
@@ -502,23 +504,7 @@ function Summary({
             <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
           </p>
         ) : null}
-        <SummaryCardFacts>
-          {service.image ? (
-            <SummaryCardFact label={t("overview.source")}>
-              <CubeIcon aria-hidden="true" />
-              <ImageRef image={service.image} />
-              <CopyButton value={service.image} />
-            </SummaryCardFact>
-          ) : null}
-          {service.provenance.tool ? (
-            <SummaryCardFact label={t("overview.managedBy")}>
-              <GitBranchIcon aria-hidden="true" />
-              <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>
-                <span className="cursor-help truncate">{service.provenance.tool}</span>
-              </Tooltip>
-            </SummaryCardFact>
-          ) : null}
-        </SummaryCardFacts>
+        <Facts service={service} />
       </SummaryCardMain>
       {isTask(service.kind) ? null : (
         <UsageGlance
@@ -529,6 +515,52 @@ function Summary({
       )}
     </SummaryCard>
   )
+}
+
+/** What the service runs, which tool manages it and where its documentation is. */
+function Facts({ service }: { service: Service }) {
+  const t = useT()
+  return (
+    <SummaryCardFacts>
+      {service.image ? (
+        <SummaryCardFact label={t("overview.source")}>
+          <CubeIcon aria-hidden="true" />
+          <ImageRef image={service.image} />
+          <CopyButton value={service.image} />
+        </SummaryCardFact>
+      ) : null}
+      {service.provenance.tool ? (
+        <SummaryCardFact label={t("overview.managedBy")}>
+          <GitBranchIcon aria-hidden="true" />
+          <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>
+            <span className="cursor-help truncate">{service.provenance.tool}</span>
+          </Tooltip>
+        </SummaryCardFact>
+      ) : null}
+      {service.documentation ? (
+        <SummaryCardFact label={t("overview.documentation")}>
+          <BookOpenIcon aria-hidden="true" />
+          <a
+            href={service.documentation}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex min-w-0 items-center gap-1 hover:underline"
+          >
+            <span className="truncate" translate="no">
+              {documentationLabel(service.documentation)}
+            </span>
+            <ArrowSquareOutIcon className="size-3 shrink-0" aria-hidden="true" />
+            <span className="sr-only">{t("settings.opensInNewTab")}</span>
+          </a>
+        </SummaryCardFact>
+      ) : null}
+    </SummaryCardFacts>
+  )
+}
+
+/** A documentation URL without its scheme and trailing slash: `oss.zeabur.com/catalog/…`. */
+function documentationLabel(url: string): string {
+  return url.replace(/^https:\/\//, "").replace(/\/$/, "")
 }
 
 /** Repository and tag each truncate in proportion to their length, so both stay in view. */

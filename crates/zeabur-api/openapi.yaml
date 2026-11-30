@@ -19557,6 +19557,13 @@ components:
       - needsDomain
       - needsClusterIssuer
       properties:
+        documentation:
+          type:
+          - string
+          - "null"
+          description: |-
+            The template's documentation, from the `org.opencontainers.image.documentation`
+            annotation of its objects, when that is an https URL.
         homepage:
           type: string
           description: The application's home page.
@@ -21051,6 +21058,13 @@ components:
             - "null"
             format: date-time
             description: When the workload was created.
+          documentation:
+            type:
+            - string
+            - "null"
+            description: |-
+              Its documentation, from its `org.opencontainers.image.documentation` annotation, when that
+              is an https URL.
           image:
             type:
             - string

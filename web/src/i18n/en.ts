@@ -900,6 +900,7 @@ export const en = {
   "builds.emptyLog": "Nothing logged.",
   "overview.source": "Source",
   "overview.managedBy": "Managed by",
+  "overview.documentation": "Documentation",
   "overview.replicas": (ready: number, desired: number) => `Replicas ${ready}/${desired}`,
   "overview.replicaSettings": "Replica settings",
   "overview.noneReady": "No replica is ready",
@@ -2857,6 +2858,7 @@ export const en = {
   "add.git": "Deploy from Git",
   "add.compose": "Docker Compose",
   "add.template": "App template",
+  "add.templateGuide": "Setup guide",
   "add.templatesTitle": "App templates",
   "add.templatesBody": (project: string) =>
     `Apps ready to deploy in ${project}. You review the objects before anything is created.`,

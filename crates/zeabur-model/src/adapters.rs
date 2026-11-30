@@ -38,6 +38,19 @@ pub fn api_group(api_version: &str) -> &str {
         .map_or("", |(group, _version)| group)
 }
 
+/// The annotation that links an object to its documentation, the key the OCI image annotations
+/// define for it [oci-annotations].
+///
+/// [oci-annotations]: https://github.com/opencontainers/image-spec/blob/main/annotations.md
+pub const DOCUMENTATION_ANNOTATION: &str = "org.opencontainers.image.documentation";
+
+/// The documentation that `annotations` name: `org.opencontainers.image.documentation`, when it
+/// is an https URL.
+#[must_use]
+pub fn documentation(annotations: Option<&BTreeMap<String, String>>) -> Option<&str> {
+    label(annotations, DOCUMENTATION_ANNOTATION).filter(|url| url.starts_with("https://"))
+}
+
 /// The value of label `key`, when it is present and not empty.
 ///
 /// An empty label value says nothing, so every convention here treats it as absent.

@@ -321,17 +321,27 @@ function About({ template }: { template: AppTemplate }) {
       <span className="type-meta text-muted-foreground" translate="no">
         {licenses}
       </span>
-      <a
-        href={template.homepage}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-      >
-        {t("settings.homepage")}
-        <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
-        <span className="sr-only">{t("settings.opensInNewTab")}</span>
-      </a>
+      {template.documentation ? (
+        <OutLink href={template.documentation}>{t("add.templateGuide")}</OutLink>
+      ) : null}
+      <OutLink href={template.homepage}>{t("settings.homepage")}</OutLink>
     </div>
+  )
+}
+
+function OutLink({ href, children }: { href: string; children: string }) {
+  const t = useT()
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+    >
+      {children}
+      <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
+      <span className="sr-only">{t("settings.opensInNewTab")}</span>
+    </a>
   )
 }
 

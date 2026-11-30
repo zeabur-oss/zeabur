@@ -836,6 +836,7 @@ export const zhCN: Messages = {
   "builds.emptyLog": "没有输出。",
   "overview.source": "来源",
   "overview.managedBy": "管理工具",
+  "overview.documentation": "文档",
   "overview.replicas": (ready, desired) => `副本 ${ready}/${desired}`,
   "overview.replicaSettings": "副本设置",
   "overview.noneReady": "没有就绪的副本",
@@ -2612,6 +2613,7 @@ export const zhCN: Messages = {
   "add.git": "从 Git 部署",
   "add.compose": "Docker Compose",
   "add.template": "应用模板",
+  "add.templateGuide": "使用说明",
   "add.templatesTitle": "应用模板",
   "add.templatesBody": (project) =>
     `可以直接部署到 ${project} 的应用。创建前会先让你确认要新建的对象。`,

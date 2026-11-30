@@ -40,6 +40,10 @@ pub struct TemplateView {
     pub license: String,
     /// The application's home page.
     pub homepage: String,
+    /// The template's documentation, from the `org.opencontainers.image.documentation`
+    /// annotation of its objects, when that is an https URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
     /// The application's version (`2.2.0`).
     pub version: String,
     /// The template's revision, which a `template` change made from this view names.
@@ -191,6 +195,7 @@ fn view(
         tagline_locales: template.tagline_locales,
         license: template.license,
         homepage: template.homepage,
+        documentation: template.documentation,
         version: template.version,
         revision: template.revision,
         labels: template.labels,

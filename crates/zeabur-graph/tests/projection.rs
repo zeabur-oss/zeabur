@@ -103,6 +103,25 @@ mod tests {
     }
 
     #[test]
+    fn a_service_links_the_documentation_its_workload_names() {
+        let documented = |url: &str| {
+            let mut workload = deployment(&json!([]));
+            workload["metadata"]["annotations"] =
+                json!({"org.opencontainers.image.documentation": url});
+            project(&snapshot(workload, &json!({}))).services[0]
+                .workload
+                .documentation
+                .clone()
+        };
+        let ghost = "https://oss.zeabur.com/catalog/templates/ghost/";
+        assert_eq!(documented(ghost).as_deref(), Some(ghost));
+        assert_eq!(documented("javascript:alert(1)"), None);
+
+        let own = snapshot(deployment(&json!([])), &json!({}));
+        assert_eq!(project(&own).services[0].workload.documentation, None);
+    }
+
+    #[test]
     fn the_page_server_is_the_one_service_with_the_label() {
         let mut snapshot = snapshot(deployment(&json!([])), &json!({}));
         assert_eq!(project(&snapshot).page_server, None);

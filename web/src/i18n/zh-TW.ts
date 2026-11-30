@@ -837,6 +837,7 @@ export const zhTW: Messages = {
   "builds.emptyLog": "沒有輸出。",
   "overview.source": "來源",
   "overview.managedBy": "管理工具",
+  "overview.documentation": "說明文件",
   "overview.replicas": (ready, desired) => `副本 ${ready}/${desired}`,
   "overview.replicaSettings": "副本設定",
   "overview.noneReady": "沒有就緒的副本",
@@ -2617,6 +2618,7 @@ export const zhTW: Messages = {
   "add.git": "從 Git 部署",
   "add.compose": "Docker Compose",
   "add.template": "應用程式範本",
+  "add.templateGuide": "使用說明",
   "add.templatesTitle": "應用程式範本",
   "add.templatesBody": (project) =>
     `可以直接部署到 ${project} 的應用程式。建立前會先讓你確認要新增的物件。`,

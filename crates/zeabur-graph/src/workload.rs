@@ -7,11 +7,11 @@ use k8s_openapi::api::core::v1::{
     ResourceRequirements, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
-use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::{
     DATABASES_GROUP, OPERATORS_GROUP, explicit_group_with, resolve_group_with,
 };
 use zeabur_model::adapters::operators::{database_cluster, is_operator};
+use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
     Classification, ManagedBy, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule,
@@ -581,6 +581,7 @@ pub fn summarise_with(
             .as_ref()
             .map(|time| time.0),
         provenance: provenance(workload.meta()),
+        documentation: documentation(workload.meta().annotations.as_ref()).map(str::to_owned),
         schedule: schedule(workload),
         origin: Origin::object(workload.kind().as_str(), workload.name()),
     }
