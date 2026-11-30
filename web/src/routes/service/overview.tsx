@@ -530,7 +530,7 @@ function Facts({ project, service }: { project: string; service: Service }) {
       {chain.length > 0 ? (
         <SummaryCardFact label={t("overview.createdBy")}>
           <CubeIcon aria-hidden="true" />
-          <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
             {chain.map((owner, i) => (
               <span key={owner.id} className="flex min-w-0 items-baseline gap-1.5">
                 {i > 0 ? <span aria-hidden="true">←</span> : null}
