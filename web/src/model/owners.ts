@@ -73,7 +73,7 @@ export interface Root {
 export const rootHealth = (root: Root): Health =>
   root.owner ? root.owner.rollup : statusOf(root.lead).health
 
-export const rootName = (root: Root) => (root.owner ? ownerName(root.owner) : root.lead.name)
+const rootName = (root: Root) => (root.owner ? ownerName(root.owner) : root.lead.name)
 
 const strength: Role[] = ["web", "data", "internal", "worker", "job"]
 
@@ -123,6 +123,9 @@ export function projectRoots(services: Service[], owners: readonly Owner[]): Roo
     const uid = controllerOf(service.ownerReferences)?.uid
     if (uid) children.set(uid, (children.get(uid) ?? 0) + 1)
   }
+  /** The owner whose only workload this is, when it is not the root. */
+  const runOf = ([near, ...above]: Owner[]): { run?: Owner } =>
+    near && above.length > 0 && children.get(uidOf(near) ?? "") === 1 ? { run: near } : {}
   const plain: Root[] = []
   const under = new Map<Owner, Entry[]>()
   for (const service of services) {
@@ -133,9 +136,7 @@ export function projectRoots(services: Service[], owners: readonly Owner[]): Roo
       plain.push({ lead: service, entries: [] })
       continue
     }
-    const near = chain[0]
-    const run = near && near !== top && children.get(uidOf(near) ?? "") === 1 ? near : undefined
-    under.set(top, [...(under.get(top) ?? []), { service, ...(run ? { run } : {}) }])
+    under.set(top, [...(under.get(top) ?? []), { service, ...runOf(chain) }])
   }
   const owned = [...under].map(([owner, listed]) => ({
     owner,
