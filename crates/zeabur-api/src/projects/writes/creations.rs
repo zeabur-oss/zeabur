@@ -19,6 +19,7 @@ pub(super) fn creates(request: &PlanRequest) -> bool {
         matches!(
             c,
             Change::Create { .. }
+                | Change::CopyS3Keys(_)
                 | Change::CreateBuiltService(_)
                 | Change::SetBuild(_)
                 | Change::CreateImageService(_)

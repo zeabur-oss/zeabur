@@ -4,6 +4,13 @@
 //! [s3-names]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html
 //! [rfc7468]: https://www.rfc-editor.org/rfc/rfc7468#section-3
 
+/// The label of an S3 destination's objects, and of a Secret its keys were copied into; the value
+/// is the destination's name.
+pub const LABEL: &str = "zeabur.com/s3-destination";
+/// The annotation of a copy that names the keys holding the access key ID and the secret access
+/// key, `ID,SECRET`; one key holds an AWS shared credentials file.
+pub const KEYS: &str = "zeabur.com/s3-destination-keys";
+
 /// [`is_bucket_name`] as an ECMA-262 pattern, for the API's description.
 pub const BUCKET_PATTERN: &str = "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$";
 

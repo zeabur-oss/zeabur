@@ -54,6 +54,7 @@ use releases::releases_to_roll_back;
 use risk::ReadyPods;
 use secrets::secret_values;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use utoipa::ToSchema;
 use volumes::storage_class;
 use zeabur_core::problem::{AppliedObject, Kind, MEDIA_TYPE as PROBLEM, Problem, ProblemAt};
@@ -61,8 +62,8 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, Preconditions, WriteBody, WriteRequest};
 use zeabur_plan::{
-    Change, ClusterFacts, ErrorKind, Input, Plan, PlanError, PlanRequest, PlanSettings, Reads,
-    Write,
+    Change, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanError, PlanRequest, PlanSettings,
+    Reads, Write,
 };
 
 use crate::cluster::s3_destinations;
@@ -187,7 +188,7 @@ async fn compute(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let routes = objects.http_routes.clone();
-    let (snapshot, _) = snapshot(objects, read_at);
+    let (snapshot, unreadable) = snapshot(objects, read_at);
     let wants_gateways = request
         .changes
         .iter()
@@ -199,7 +200,7 @@ async fn compute(
     };
     let kinds = served_kinds(cluster, request).await?;
     refuse_existing(cluster, project, request, &kinds).await?;
-    let secret_values = secret_values(cluster, project, request).await?;
+    let secret_values = secret_values(cluster, project, request, &unreadable).await?;
     let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;
     let storage_classes = if request
         .changes
@@ -245,6 +246,7 @@ async fn compute(
                 deletion: None,
                 issuers: &issuers,
                 certificates: &certificates,
+                known_hosts: &deploy_keys::host_lines(request)?,
             },
             cluster: ClusterFacts {
                 gateways: gateways.as_deref(),
@@ -376,8 +378,7 @@ pub(crate) async fn plan(
     };
     let catalog = state.templates.current();
     templates::check_forms(&catalog, &request)?;
-    let opened = deploy_keys::open(&project, &request, deploy_keys::KeyPair::Hidden)?;
-    let opened = s3_destinations::open(cluster.as_ref(), &project, opened).await?;
+    s3_destinations::check_copies(cluster.as_ref(), &request).await?;
     let templates::Opened {
         request: opened,
         digest: rendered,
@@ -385,7 +386,7 @@ pub(crate) async fn plan(
         &catalog,
         &project,
         state.settings.domains.cluster_issuer.as_deref(),
-        opened,
+        request.clone(),
     )?;
     let (mut plan, ready) = compute_any(
         &planner,
@@ -529,16 +530,14 @@ async fn apply_claims(
         handoff: handoff.as_ref(),
         zeabur: state.terminals.as_deref(),
     };
-    let opened = deploy_keys::open(project, &claims.request, deploy_keys::KeyPair::New)?;
-    let opened = s3_destinations::open(cluster.as_ref(), project, opened).await?;
     let opened = templates::open_as_planned(
         &state.templates.current(),
         project,
         state.settings.domains.cluster_issuer.as_deref(),
-        opened,
+        claims.request.clone(),
         claims.templates.as_deref(),
     )?;
-    let (plan, _) = compute_any(
+    let (mut plan, _) = compute_any(
         &planner,
         cluster.as_ref(),
         project,
@@ -563,9 +562,43 @@ async fn apply_claims(
     {
         return project_deletion::apply(&planner, cluster.as_ref(), project, &plan).await;
     }
+    fill(cluster.as_ref(), project, &mut plan).await?;
     let applied = write_plan(target_cluster, namespace, &plan).await?;
     report_used(state, cluster.as_ref(), &claims.request.changes, via).await;
     Ok(applied)
+}
+
+/// Writes into the Secrets of `plan` the values the plan left to the apply: a new deploy key, and
+/// the keys of an S3 destination read as the person.
+///
+/// # Errors
+///
+/// What [`deploy_keys::private_key`] and [`s3_destinations::keys`] refuse.
+async fn fill(cluster: &dyn Cluster, project: &str, plan: &mut Plan) -> Result<(), ApiError> {
+    for object in &mut plan.objects {
+        let values = match &object.fill {
+            None => continue,
+            Some(Fill::DeployKey) => vec![(
+                zeabur_plan::SSH_PRIVATE_KEY.to_owned(),
+                deploy_keys::private_key(project)?,
+            )],
+            Some(Fill::S3Keys(copy)) => {
+                let (access, secret) = s3_destinations::keys(cluster, &copy.destination).await?;
+                vec![
+                    (copy.access_key_id.clone(), access),
+                    (copy.secret_access_key.clone(), secret),
+                ]
+            }
+        };
+        let string_data = object.write.string_data_mut().ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::Internal,
+                format!("The plan fills {} without writing it.", object.target.name),
+            ))
+        })?;
+        string_data.extend(values.into_iter().map(|(k, v)| (k, Value::String(v))));
+    }
+    Ok(())
 }
 
 /// Dry-runs and then writes every object of `plan`, in order.
@@ -733,12 +766,10 @@ pub(crate) fn write_request(
         },
         body: match write {
             Write::Create { body } => WriteBody::Create(body.clone()),
-            Write::Patch { operations } => {
-                WriteBody::JsonPatch(serde_json::Value::Array(operations.clone()))
-            }
+            Write::Patch { operations } => WriteBody::JsonPatch(Value::Array(operations.clone())),
             Write::MergePatch { body } => WriteBody::MergePatch(body.clone()),
             Write::EphemeralContainers { operations } => {
-                WriteBody::EphemeralContainers(serde_json::Value::Array(operations.clone()))
+                WriteBody::EphemeralContainers(Value::Array(operations.clone()))
             }
             Write::Delete {
                 uid,
@@ -779,6 +810,7 @@ mod tests {
             change: None,
             warnings: Vec::new(),
             raw_after: serde_json::Value::Null,
+            fill: None,
         }
     }
 

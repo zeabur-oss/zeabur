@@ -47,9 +47,8 @@ pub enum Update {
     },
 }
 
-// `zeabur-api` resolves `PageServer`, `Template` and `CopyS3Keys` into other changes, and makes
-// the deploy key of a `CreateBuiltService` or `SetBuild` from Git, before the planner sees them.
-// The planner rejects them.
+// `zeabur-api` resolves `PageServer` and `Template` into other changes before the planner sees
+// them. The planner rejects them.
 /// One change a person asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -393,10 +392,11 @@ pub enum Change {
     /// Create a service that runs a container image: its Deployment, and the Secrets, claims,
     /// Service and Ingress the change asks for (see the `image_service` module).
     CreateImageService(ImageServiceChange),
-    /// Create a Secret with the keys of an S3 destination from the cluster's list. The API reads
-    /// the destination's Secret as the person and plans the Secret as a `create`, so the keys
-    /// never travel through the browser. The Secret is labelled with the destination and names
-    /// its keys, so a plan that changes the destination's keys can update it.
+    /// Create a Secret with the keys of an S3 destination from the cluster's list, or set them
+    /// in the Secret when it exists. The apply reads the destination's Secret as the person and
+    /// writes its keys, so they never travel through the browser or the plan. The Secret is
+    /// labelled with the destination and names its keys, so a plan that changes the
+    /// destination's keys can update it.
     CopyS3Keys(CopyS3KeysChange),
     /// Delete one object of the project, as `kubectl delete` does: what it owns goes after it
     /// (background propagation). Refused for an object Helm, Argo CD or Flux manages, and for one
@@ -1127,11 +1127,12 @@ pub enum Write {
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
         operations: Vec<Value>,
     },
-    /// An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret's `data` without
-    /// reading the Secret: it tests nothing, so the last write to a key wins.
+    /// An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret without reading the
+    /// Secret: it tests nothing, so the last write to a key wins.
     #[serde(rename_all = "camelCase")]
     MergePatch {
-        /// The patch, `{"data": {key: base64 or null}}`.
+        /// The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
+        /// in, and the labels and annotations it sets or removes.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
         body: Value,
     },
@@ -1217,6 +1218,51 @@ pub struct PlannedObject {
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub raw_after: Value,
+    /// The Secret values the apply fills in; the plan holds a stand-in for each.
+    #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
+    pub fill: Option<Fill>,
+}
+
+/// What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
+/// in: a value the server makes, or one it reads as the person. The plan never holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fill {
+    /// The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
+    DeployKey,
+    /// The keys of an S3 destination, under the names the change gives.
+    S3Keys(S3Keys),
+}
+
+/// The keys of an S3 destination a [`Fill`] copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct S3Keys {
+    /// The destination's name.
+    pub destination: String,
+    /// The key the access key ID goes under.
+    pub access_key_id: String,
+    /// The key the secret access key goes under.
+    pub secret_access_key: String,
+}
+
+/// What a plan writes in place of a value the apply fills in.
+///
+/// It is not empty: Kubernetes refuses a `kubernetes.io/ssh-auth` Secret with an empty
+/// `ssh-privatekey` [k8s-ssh-auth], and the plan's dry run sends it.
+///
+/// [k8s-ssh-auth]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/validation/validation.go#L7407-L7411
+pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
+
+impl Write {
+    /// The `stringData` of a create or a merge patch, where the apply fills in values.
+    pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
+        match self {
+            Self::Create { body } | Self::MergePatch { body } => {
+                body.get_mut("stringData")?.as_object_mut()
+            }
+            Self::Patch { .. } | Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
+        }
+    }
 }
 
 /// Something a person should know before applying.

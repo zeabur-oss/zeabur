@@ -1,10 +1,11 @@
 //! Deploy keys for Zeabur Builder.
 //!
 //! A plan's [`Change::CreateBuiltService`] or [`Change::SetBuild`] from Git with a deploy key
-//! names the Git host. The plan shows the `create` of a `kubernetes.io/ssh-auth` Secret with its
-//! values hidden, like every Secret it writes; the apply makes the SSH key pair and writes the
-//! private key and the host's `known_hosts`, which Zeabur Builder requires, into that Secret. The
-//! private key never leaves the server. The person then reads the public key from the Secret (`POST
+//! names the Git host. The plan checks the host's `known_hosts` lines (`host_lines`), which
+//! Zeabur Builder requires, and shows the `create` of a `kubernetes.io/ssh-auth` Secret with its
+//! values hidden, like every Secret it writes; the apply makes the SSH key pair
+//! (`private_key`) and writes the private key into that Secret. The private key never leaves the
+//! server. The person then reads the public key from the Secret (`POST
 //! /projects/{p}/builds/{build}/deploy-key`) and adds it to the repository on its Git host.
 //!
 //! GitHub's and GitLab's host keys are pinned here. For any other host the person gives its
@@ -13,14 +14,15 @@
 //! does not fetch a host key over the network, since a first connection cannot tell a real host
 //! from one in between.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_modules::zeabur_builder;
 use zeabur_plan::builds::{BUILDER_GROUP, BUILDER_VERSION};
 use zeabur_plan::{
-    BuildSource, BuiltServiceChange, Change, DeployKeySecret, GitAccess, PlanRequest,
-    SetBuildChange,
+    BuildSource, BuiltServiceChange, Change, GitAccess, PlanRequest, SetBuildChange,
 };
 
 use crate::error::{ApiError, get_read, read_problem};
@@ -234,73 +236,51 @@ fn refused(detail: &str) -> ApiError {
     ApiError::from(Problem::new(Kind::BadRequest, detail))
 }
 
-/// Whether [`open`] makes the key pair.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KeyPair {
-    /// For a plan: the Secret holds [`PLANNED_KEY`] in place of a key, and its values are hidden
-    /// anyway.
-    Hidden,
-    /// For an apply: a new key pair.
-    New,
-}
-
-/// What a planned Secret holds in place of the private key. Kubernetes refuses an
-/// `kubernetes.io/ssh-auth` Secret with an empty `ssh-privatekey` [k8s-ssh-auth], and the plan's
-/// dry run sends it.
-///
-/// [k8s-ssh-auth]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/validation/validation.go#L7407-L7411
-const PLANNED_KEY: &str = "<made at apply>";
-
-/// `request` with a deploy key made for each Git service that reads its repository with one;
-/// the request as it is when it has none.
+/// The checked `known_hosts` lines of each host a deploy key of `request` reads from, by host as
+/// [`zeabur_plan::deploy_key_host`] names it.
 ///
 /// # Errors
 ///
-/// `400` for a host that is not pinned and has no valid `known_hosts` lines; `500` when the
-/// random number generator fails.
-pub(crate) fn open(
-    project: &str,
-    request: &PlanRequest,
-    pair: KeyPair,
-) -> Result<PlanRequest, ApiError> {
-    let changes = request
-        .changes
-        .iter()
-        .map(|change| {
-            let mut change = change.clone();
-            let (Change::CreateBuiltService(BuiltServiceChange { build, .. })
-            | Change::SetBuild(SetBuildChange { build, .. })) = &mut change
-            else {
-                return Ok(change);
-            };
-            let BuildSource::Git {
-                url,
-                access: GitAccess::DeployKey { known_hosts },
-                deploy_key: slot,
-                ..
-            } = &mut build.source
-            else {
-                return Ok(change);
-            };
-            let host = zeabur_plan::deploy_key_host(url)
-                .ok_or_else(|| refused("Use a repository URL like git@github.com:acme/web.git."))?;
-            let (lines, _) = trusted(&host, known_hosts.as_deref())?;
-            let private_key = match pair {
-                KeyPair::Hidden => PLANNED_KEY.to_owned(),
-                KeyPair::New => {
-                    zeabur_core::ssh::deploy_key(&format!("zeabur {project}"))
-                        .map_err(random)?
-                        .private
-                }
-            };
-            *slot = Some(DeployKeySecret {
-                private_key,
-                known_hosts: lines,
-            });
-            Ok(change)
-        })
-        .collect::<Result<Vec<_>, ApiError>>()?;
-    Ok(PlanRequest { changes })
+/// `400` for a host that is not pinned and has no valid `known_hosts` lines, or for two deploy
+/// keys that give one host different lines.
+pub(crate) fn host_lines(request: &PlanRequest) -> Result<BTreeMap<String, String>, ApiError> {
+    let mut lines = BTreeMap::new();
+    for change in &request.changes {
+        let (Change::CreateBuiltService(BuiltServiceChange { build, .. })
+        | Change::SetBuild(SetBuildChange { build, .. })) = change
+        else {
+            continue;
+        };
+        let BuildSource::Git {
+            url,
+            access: GitAccess::DeployKey { known_hosts },
+            ..
+        } = &build.source
+        else {
+            continue;
+        };
+        let host = zeabur_plan::deploy_key_host(url)
+            .ok_or_else(|| refused("Use a repository URL like git@github.com:acme/web.git."))?;
+        let (trusted, _) = trusted(&host, known_hosts.as_deref())?;
+        if lines.get(&host).is_some_and(|other| *other != trusted) {
+            return Err(refused(&format!(
+                "Two deploy keys for {host} give different known_hosts lines."
+            )));
+        }
+        lines.insert(host, trusted);
+    }
+    Ok(lines)
+}
+
+/// A new private key for a deploy key of `project`.
+///
+/// # Errors
+///
+/// `500` when the random number generator fails.
+pub(crate) fn private_key(project: &str) -> Result<String, ApiError> {
+    Ok(zeabur_core::ssh::deploy_key(&format!("zeabur {project}"))
+        .map_err(random)?
+        .private)
 }
 
 #[cfg(test)]
@@ -333,9 +313,9 @@ mod tests {
     }
 
     #[test]
-    fn a_planned_secret_holds_a_key_kubernetes_accepts() {
-        let request = PlanRequest {
-            changes: vec![Change::CreateBuiltService(BuiltServiceChange {
+    fn a_deploy_key_trusts_the_pinned_lines_of_its_host() {
+        let build = |known_hosts: Option<&str>| {
+            Change::CreateBuiltService(BuiltServiceChange {
                 name: "web".to_owned(),
                 port: None,
                 host: None,
@@ -346,25 +326,22 @@ mod tests {
                     source: BuildSource::Git {
                         url: "git@github.com:acme/web.git".to_owned(),
                         branch: None,
-                        access: GitAccess::DeployKey { known_hosts: None },
-                        deploy_key: None,
+                        access: GitAccess::DeployKey {
+                            known_hosts: known_hosts.map(str::to_owned),
+                        },
                     },
                     method: zeabur_plan::BuildMethod::Railpack,
                     directory: None,
                     dockerfile: None,
                     build_variables: Vec::new(),
                 },
-            })],
+            })
         };
-        let planned = open("shop", &request, KeyPair::Hidden).unwrap();
-        let [Change::CreateBuiltService(service)] = planned.changes.as_slice() else {
-            panic!("{:?}", planned.changes);
-        };
-        let BuildSource::Git { deploy_key, .. } = &service.build.source else {
-            panic!("{service:?}");
-        };
-        let key = deploy_key.as_ref().unwrap();
-        assert_eq!(key.private_key, PLANNED_KEY);
-        assert!(key.known_hosts.starts_with("github.com ssh-ed25519 "));
+        let lines = host_lines(&PlanRequest {
+            changes: vec![build(None), build(Some("ignored for a pinned host"))],
+        })
+        .unwrap();
+        assert_eq!(lines.keys().collect::<Vec<_>>(), ["github.com"]);
+        assert!(lines["github.com"].starts_with("github.com ssh-ed25519 "));
     }
 }

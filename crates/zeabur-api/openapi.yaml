@@ -6773,10 +6773,11 @@ components:
       - allOf:
         - $ref: "#/components/schemas/CopyS3KeysChange"
           description: |-
-            Create a Secret with the keys of an S3 destination from the cluster's list. The API reads
-            the destination's Secret as the person and plans the Secret as a `create`, so the keys
-            never travel through the browser. The Secret is labelled with the destination and names
-            its keys, so a plan that changes the destination's keys can update it.
+            Create a Secret with the keys of an S3 destination from the cluster's list, or set them
+            in the Secret when it exists. The apply reads the destination's Secret as the person and
+            writes its keys, so they never travel through the browser or the plan. The Secret is
+            labelled with the destination and names its keys, so a plan that changes the
+            destination's keys can update it.
         - type: object
           required:
           - op
@@ -6786,10 +6787,11 @@ components:
               enum:
               - copyS3Keys
         description: |-
-          Create a Secret with the keys of an S3 destination from the cluster's list. The API reads
-          the destination's Secret as the person and plans the Secret as a `create`, so the keys
-          never travel through the browser. The Secret is labelled with the destination and names
-          its keys, so a plan that changes the destination's keys can update it.
+          Create a Secret with the keys of an S3 destination from the cluster's list, or set them
+          in the Secret when it exists. The apply reads the destination's Secret as the person and
+          writes its keys, so they never travel through the browser or the plan. The Secret is
+          labelled with the destination and names its keys, so a plan that changes the
+          destination's keys can update it.
       - type: object
         description: |-
           Delete one object of the project, as `kubectl delete` does: what it owns goes after it
@@ -15460,15 +15462,17 @@ components:
             - patch
       - type: object
         description: |-
-          An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret's `data` without
-          reading the Secret: it tests nothing, so the last write to a key wins.
+          An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret without reading the
+          Secret: it tests nothing, so the last write to a key wins.
         required:
         - body
         - type
         properties:
           body:
             type: object
-            description: "The patch, `{\"data\": {key: base64 or null}}`."
+            description: |-
+              The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
+              in, and the labels and annotations it sets or removes.
           type:
             type: string
             enum:

@@ -516,6 +516,7 @@ impl FixtureOp for Plan {
                     deletion: None,
                     issuers: &issuers,
                     certificates: &certificates,
+                    ..Reads::default()
                 },
                 cluster: ClusterFacts {
                     gateways: gateways.as_deref(),

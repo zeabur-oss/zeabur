@@ -150,25 +150,18 @@ mod tests {
         request["changes"][0]["object"]["stringData"] = json!({});
         let (planned, _) = applied(&app, "/api/v1/projects/shop", &request).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
-        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let Some(WriteBody::JsonPatch(ops)) = writes.last().map(|w| &w.body) else {
-            panic!("no patch of the Secret: {writes:?}");
-        };
-        let set: BTreeMap<&str, &Value> = ops
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|op| op["op"] != "test")
-            .map(|op| (op["path"].as_str().unwrap(), &op["value"]))
-            .collect();
-        let encoded = |text: &str| json!(base64::engine::general_purpose::STANDARD.encode(text));
-        assert_eq!(set["/data/ACCESS_KEY_ID"], &encoded("AKIA1"));
-        assert_eq!(set["/data/ACCESS_SECRET_KEY"], &encoded(SECRET_KEY));
-        assert!(!set.contains_key("/data/REGION"), "{ops}");
+        let patch = last_merge_patch(&cluster);
         assert_eq!(
-            set["/metadata/labels"],
-            &json!({"zeabur.com/s3-destination": "r2"})
+            patch,
+            json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY},
+                   "metadata": {"labels": {"zeabur.com/s3-destination": "r2"},
+                                "annotations": {"zeabur.com/s3-destination-keys":
+                                                "ACCESS_KEY_ID,ACCESS_SECRET_KEY"}}})
         );
+        let region = cluster
+            .inspect(|s| s.secret_values["shop/db-backups-s3"]["REGION"].clone())
+            .unwrap();
+        assert_eq!(region, b"eu-west-1");
     }
 
     #[tokio::test]
@@ -378,20 +371,14 @@ mod tests {
                 {"op": "set", "key": "ACCESS_KEY_ID", "value": "mine"},
                 {"op": "set", "key": "ACCESS_SECRET_KEY", "value": "my-secret"}]}]});
         applied(&app, "/api/v1/projects/shop", &typed).await;
-        let ops = last_patch(&cluster);
         let encoded = |text: &str| json!(base64::engine::general_purpose::STANDARD.encode(text));
-        assert_eq!(ops["/data/ACCESS_KEY_ID"], encoded("mine"), "{ops:?}");
         assert_eq!(
-            ops["/data/ACCESS_SECRET_KEY"],
-            encoded("my-secret"),
-            "{ops:?}"
+            last_merge_patch(&cluster),
+            json!({"data": {"ACCESS_KEY_ID": encoded("mine"),
+                            "ACCESS_SECRET_KEY": encoded("my-secret")},
+                   "metadata": {"labels": {"zeabur.com/s3-destination": null},
+                                "annotations": {"zeabur.com/s3-destination-keys": null}}})
         );
-        assert_eq!(
-            ops["/metadata/labels/zeabur.com~1s3-destination"],
-            Value::Null,
-            "{ops:?}"
-        );
-        assert_eq!(ops["/metadata/annotations"], Value::Null, "{ops:?}");
     }
 
     #[tokio::test]
@@ -413,9 +400,11 @@ mod tests {
         assert!(!text.contains(SECRET_KEY), "{planned}");
         let after = &planned["objects"][0]["after"];
         assert_eq!(after["metadata"]["labels"], json!({}), "{planned}");
-        for key in ["ACCESS_SECRET_KEY", "RESTIC_PASSWORD"] {
-            assert_eq!(after["data"][key], "(hidden)", "{planned}");
-        }
+        assert_eq!(
+            after["data"],
+            json!({"ACCESS_KEY_ID": "(hidden)"}),
+            "{planned}"
+        );
     }
 
     #[tokio::test]
@@ -437,21 +426,16 @@ mod tests {
         assert_eq!(problem["denied"]["namespace"], "shop", "{problem}");
     }
 
-    fn last_patch(cluster: &MemoryCluster) -> BTreeMap<String, Value> {
+    fn last_merge_patch(cluster: &MemoryCluster) -> Value {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let Some(WriteBody::JsonPatch(ops)) = writes.last().map(|w| &w.body) else {
-            panic!("no patch of the Secret: {writes:?}");
+        let Some(WriteBody::MergePatch(patch)) = writes.last().map(|w| &w.body) else {
+            panic!("no merge patch of the Secret: {writes:?}");
         };
-        ops.as_array()
-            .unwrap()
-            .iter()
-            .filter(|op| op["op"] != "test")
-            .map(|op| (op["path"].as_str().unwrap().to_owned(), op["value"].clone()))
-            .collect()
+        patch.clone()
     }
 
     #[tokio::test]
-    async fn choosing_the_same_destination_again_leaves_the_other_changes_planned() {
+    async fn choosing_the_same_destination_again_writes_its_keys_with_the_other_changes() {
         let cluster = cluster();
         let app = app(&cluster);
         register(&app).await;
@@ -462,13 +446,14 @@ mod tests {
             "changes": [{"op": "set", "key": "REGION", "value": "eu-west-1"}]}));
         let (planned, _) = applied(&app, "/api/v1/projects/shop", &request).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
-        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let Some(WriteBody::MergePatch(patch)) = writes.last().map(|w| &w.body) else {
-            panic!("no merge patch of the Secret: {writes:?}");
-        };
+        let patch = last_merge_patch(&cluster);
         assert_eq!(
-            patch,
-            &json!({"data": {"REGION": base64::engine::general_purpose::STANDARD.encode("eu-west-1")}})
+            patch["data"],
+            json!({"REGION": base64::engine::general_purpose::STANDARD.encode("eu-west-1")})
+        );
+        assert_eq!(
+            patch["stringData"],
+            json!({"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY})
         );
     }
 

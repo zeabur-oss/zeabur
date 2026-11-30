@@ -51,9 +51,9 @@ use crate::certificates::{
     CLUSTER_ISSUER, CheckedCertificate, ISSUER, IssuerRead, issued_secret_name, tls_of,
 };
 use crate::change::{
-    AddDomainChange, CertificateSource, Change, DataEdit, DataKind, FieldOwners, GatewayParent,
-    HttpOnlyReason, ObjectName, Plan, PlanRequest, PlannedObject, RouteKind, RouteRef, Target,
-    Warning, Write,
+    AddDomainChange, CertificateSource, Change, DataEdit, DataKind, FieldOwners, Fill,
+    GatewayParent, HttpOnlyReason, ObjectName, Plan, PlanRequest, PlannedObject, RouteKind,
+    RouteRef, Target, Warning, Write,
 };
 use crate::checks::ResourceRef;
 use crate::create::ServedKind;
@@ -116,6 +116,9 @@ pub struct Reads<'a> {
     pub issuers: &'a BTreeMap<String, IssuerRead>,
     /// The person's own certificates the request sets, checked, by hostname.
     pub certificates: &'a BTreeMap<String, CheckedCertificate>,
+    /// The checked `known_hosts` lines of each host a deploy key of the request is for, by host
+    /// as [`crate::deploy_key_host`] names it.
+    pub known_hosts: &'a BTreeMap<String, String>,
 }
 
 impl Default for Reads<'_> {
@@ -126,6 +129,7 @@ impl Default for Reads<'_> {
         static NO_RECLAIM_POLICIES: BTreeMap<String, String> = BTreeMap::new();
         static NO_ISSUERS: BTreeMap<String, IssuerRead> = BTreeMap::new();
         static NO_CERTIFICATES: BTreeMap<String, CheckedCertificate> = BTreeMap::new();
+        static NO_KNOWN_HOSTS: BTreeMap<String, String> = BTreeMap::new();
         Self {
             objects: &[],
             secret_values: &NO_SECRET_VALUES,
@@ -136,6 +140,7 @@ impl Default for Reads<'_> {
             deletion: None,
             issuers: &NO_ISSUERS,
             certificates: &NO_CERTIFICATES,
+            known_hosts: &NO_KNOWN_HOSTS,
         }
     }
 }
@@ -326,9 +331,47 @@ pub(crate) struct Planner<'a> {
     pub(crate) created: Vec<(Target, usize)>,
     /// The objects the request's `create` changes give, read before any change is planned.
     pub(crate) requested: Vec<Value>,
-    /// The `data` keys key edits set (base64) or remove (`null`) in a Secret, by object index:
-    /// written as a merge patch.
-    pub(crate) merges: BTreeMap<usize, serde_json::Map<String, Value>>,
+    /// The merge patch of a Secret, by object index: the `data` keys key edits set (base64) or
+    /// remove (`null`), the `stringData` keys the apply fills in, and the labels and annotations
+    /// set or removed.
+    pub(crate) merges: BTreeMap<usize, Merge>,
+    /// The Secret values the apply fills in, by object index.
+    pub(crate) fills: BTreeMap<usize, Fill>,
+}
+
+/// The merge patch of a Secret.
+#[derive(Debug, Default)]
+pub(crate) struct Merge {
+    /// `data` keys set (base64) or removed (`null`).
+    pub(crate) data: serde_json::Map<String, Value>,
+    /// `stringData` keys the apply fills in.
+    pub(crate) string_data: serde_json::Map<String, Value>,
+    /// Labels set or removed (`null`).
+    pub(crate) labels: serde_json::Map<String, Value>,
+    /// Annotations set or removed (`null`).
+    pub(crate) annotations: serde_json::Map<String, Value>,
+}
+
+impl Merge {
+    fn body(self) -> Value {
+        fn put(
+            into: &mut serde_json::Map<String, Value>,
+            field: &str,
+            map: serde_json::Map<String, Value>,
+        ) {
+            if !map.is_empty() {
+                into.insert(field.to_owned(), Value::Object(map));
+            }
+        }
+        let mut body = serde_json::Map::new();
+        let mut metadata = serde_json::Map::new();
+        put(&mut body, "data", self.data);
+        put(&mut body, "stringData", self.string_data);
+        put(&mut metadata, "labels", self.labels);
+        put(&mut metadata, "annotations", self.annotations);
+        put(&mut body, "metadata", metadata);
+        Value::Object(body)
+    }
 }
 
 /// The plan for `request` against `input`.
@@ -337,6 +380,10 @@ pub(crate) struct Planner<'a> {
 ///
 /// When a change names something that does not exist, edits an object Helm, Argo CD or Flux
 /// manages, touches a field one of them owns, or is not valid.
+#[expect(
+    clippy::large_types_passed_by_value,
+    reason = "an Input is borrowed reads, moved once into the planner"
+)]
 pub fn plan(input: Input<'_>, request: &PlanRequest) -> Result<Plan, PlanError> {
     plan_with(input, request, &Conventions::ZEABUR)
 }
@@ -346,6 +393,10 @@ pub fn plan(input: Input<'_>, request: &PlanRequest) -> Result<Plan, PlanError> 
 /// # Errors
 ///
 /// As [`plan`].
+#[expect(
+    clippy::large_types_passed_by_value,
+    reason = "an Input is borrowed reads, moved once into the planner"
+)]
 pub fn plan_with(
     input: Input<'_>,
     request: &PlanRequest,
@@ -406,6 +457,7 @@ pub fn plan_with(
             .filter_map(Result::ok)
             .collect(),
         merges: BTreeMap::new(),
+        fills: BTreeMap::new(),
     };
     for index in crate::create::order(&request.changes) {
         let Some(change) = request.changes.get(index) else {
@@ -456,6 +508,7 @@ impl<'a> Planner<'a> {
             Change::EnvImport(import) => self.env_import(import),
             Change::PublicPort(public) => self.public_port(public),
             Change::Create { .. } => self.create(change, index),
+            Change::CopyS3Keys(copy) => self.copy_s3_keys(copy, index),
             Change::CreateBuiltService(service) => self.create_built_service(service, index),
             Change::SetBuild(change) => self.set_build(change, index),
             Change::RemoveBuild { workload } => self.remove_build(workload),
@@ -595,11 +648,6 @@ impl<'a> Planner<'a> {
                 ErrorKind::BadRequest,
                 "unopened_template",
                 "A template is planned by the server that carries it.",
-            )),
-            Change::CopyS3Keys(_) => Err(error(
-                ErrorKind::BadRequest,
-                "unopened_s3_keys",
-                "The keys of an S3 destination are planned by the server that reads them.",
             )),
             Change::DebugContainer { .. } | Change::ClusterTools => Err(error(
                 ErrorKind::BadRequest,
@@ -1012,7 +1060,8 @@ impl<'a> Planner<'a> {
             if let Some(working) = self.objects.get_mut(index) {
                 working.current = edited;
             }
-            self.merges.entry(index).or_default().extend(merge);
+            self.detach_s3_keys(index, merge.keys());
+            self.merges.entry(index).or_default().data.extend(merge);
         }
         self.readers(kind, name);
         Ok(())
@@ -1797,10 +1846,8 @@ impl<'a> Planner<'a> {
                 objects.push(crate::delete::deletion(working)?);
                 continue;
             }
-            let write = if let Some(data) = merge {
-                Write::MergePatch {
-                    body: json!({ "data": data }),
-                }
+            let write = if let Some(merge) = merge {
+                Write::MergePatch { body: merge.body() }
             } else if working.original.is_none() {
                 Write::Create {
                     body: working.current.clone(),
@@ -1829,6 +1876,7 @@ impl<'a> Planner<'a> {
                 owners: working.owners,
                 resource_version,
                 write,
+                fill: self.fills.remove(&index),
                 change,
                 warnings: Vec::new(),
                 raw_after: working.current,
