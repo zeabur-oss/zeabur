@@ -572,9 +572,15 @@ status:
   containerStatuses:
     - image: example
       imageID: ""
+      lastState:
+        terminated:
+          exitCode: 137
+          finishedAt: now-3h12m
+          reason: OOMKilled
+          startedAt: now-12h12m
       name: worker
       ready: true
-      restartCount: 0
+      restartCount: 2
       state:
         running: {}
   phase: Running

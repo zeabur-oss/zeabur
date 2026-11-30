@@ -13,7 +13,8 @@ import {
 } from "@/components/volume-use"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatAgo } from "@/lib/format"
 import { useQuantityFormat as useFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { claimOf, type Service } from "@/model/service"
@@ -63,13 +64,8 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
   // adds neither.
   const counted = available && sum.pods > 0 ? sum.pods : replicas
   const scale = (value?: number) => (value === undefined ? undefined : value * counted)
-  const noteRows = rows.map((row) => ({
-    row,
-    notes: notesFor(row, requests, limits, usage.data?.nearLimit),
-  }))
-  const nearLimit = available
-    ? noteRows.filter((r) => r.notes.some((n) => n.kind === "memory-near-limit"))
-    : []
+  const noteRows = rows.map((row) => ({ row, notes: notesFor(row, requests, limits) }))
+  const outOfMemory = noteRows.filter((r) => r.notes.some((n) => n.kind === "oom"))
   return (
     <Panel
       id="usage"
@@ -91,12 +87,12 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
       }
     >
       <div className="flex flex-col" data-usage={state ?? "loading"}>
-        {nearLimit.length > 0 ? (
+        {outOfMemory.length > 0 ? (
           <p className="flex items-center gap-2 border-b bg-warn-soft px-5 py-2 text-sm text-warn-strong">
             <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
-            {nearLimit.length === 1
-              ? t("usage.nearLimitOne", nearLimit[0]?.row.pod.name ?? "")
-              : t("usage.nearLimitMany", nearLimit.length)}
+            {outOfMemory.length === 1
+              ? t("usage.outOfMemoryOne", outOfMemory[0]?.row.pod.name ?? "")
+              : t("usage.outOfMemoryMany", outOfMemory.length)}
           </p>
         ) : null}
         <div className="grid grid-cols-1 gap-x-8 gap-y-5 px-5 py-4 md:grid-cols-2">
@@ -109,7 +105,6 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
             replicas={replicas}
             measuredPods={sum.pods}
             showUsage={available}
-            nearLimit={usage.data?.nearLimit}
           />
           <TotalBlock
             title={t("resources.memory")}
@@ -120,7 +115,6 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
             replicas={replicas}
             measuredPods={sum.pods}
             showUsage={available}
-            nearLimit={usage.data?.nearLimit}
           />
         </div>
         <VolumesBlock project={project} service={service} />
@@ -152,12 +146,7 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
           </p>
         ) : null}
         {available ? (
-          <ReplicaTable
-            rows={noteRows}
-            requests={requests}
-            limits={limits}
-            nearLimit={usage.data?.nearLimit}
-          />
+          <ReplicaTable rows={noteRows} requests={requests} limits={limits} />
         ) : (
           <TemplateLine requests={requests} limits={limits} replicas={replicas} />
         )}
@@ -244,7 +233,6 @@ export function UsageGlance({
           replicas={replicas}
           measuredPods={pods}
           showUsage
-          nearLimit={usage.data?.nearLimit}
           pending={pending}
         />
       ))}
@@ -256,18 +244,16 @@ function UsageBar({
   used,
   request,
   limit,
-  nearLimit,
   label,
   size = "md",
 }: {
   used?: number
   request?: number
   limit?: number
-  nearLimit?: number
   label: string
   size?: "sm" | "md"
 }) {
-  const bar = usageBar({ used, request, limit, nearLimit })
+  const bar = usageBar({ used, request, limit })
   return (
     <Meter
       value={bar.share}
@@ -289,7 +275,6 @@ function TotalBlock({
   replicas,
   measuredPods,
   showUsage,
-  nearLimit,
   pending = false,
 }: {
   title: string
@@ -300,8 +285,6 @@ function TotalBlock({
   replicas: number
   measuredPods: number
   showUsage: boolean
-  /** The share of the limit from which the bar warns, from the server. */
-  nearLimit?: number
   pending?: boolean
 }) {
   const t = useT()
@@ -333,7 +316,6 @@ function TotalBlock({
         used={showUsage ? used : undefined}
         request={pending ? undefined : request}
         limit={limit}
-        nearLimit={nearLimit}
         label={label}
       />
       <TotalFoot
@@ -432,12 +414,10 @@ function ReplicaTable({
   rows,
   requests,
   limits,
-  nearLimit,
 }: {
   rows: { row: Measured; notes: Note[] }[]
   requests: Amount
   limits: Amount
-  nearLimit?: number
 }) {
   const t = useT()
   const f = useFormat()
@@ -480,7 +460,6 @@ function ReplicaTable({
                 text={row.cpu !== undefined ? f.millicores(row.cpu) : undefined}
                 request={requests.cpu}
                 limit={limits.cpu}
-                nearLimit={nearLimit}
                 label={`${t("resources.cpu")} ${row.pod.name}`}
               />
             </td>
@@ -490,7 +469,6 @@ function ReplicaTable({
                 text={row.memory !== undefined ? f.memory(row.memory) : undefined}
                 request={requests.memory}
                 limit={limits.memory}
-                nearLimit={nearLimit}
                 label={`${t("resources.memory")} ${row.pod.name}`}
               />
             </td>
@@ -513,14 +491,12 @@ function Cell({
   text,
   request,
   limit,
-  nearLimit,
   label,
 }: {
   value?: number
   text?: string
   request?: number
   limit?: number
-  nearLimit?: number
   label: string
 }) {
   return (
@@ -528,21 +504,13 @@ function Cell({
       <span className="w-16 shrink-0 text-right tabular-nums">
         {text ?? <span className="text-muted-foreground">—</span>}
       </span>
-      <UsageBar
-        used={value}
-        request={request}
-        limit={limit}
-        nearLimit={nearLimit}
-        label={label}
-        size="sm"
-      />
+      <UsageBar used={value} request={request} limit={limit} label={label} size="sm" />
     </span>
   )
 }
 
 function NotePill({ note }: { note: Note }) {
-  const t = useT()
-  const f = useFormat()
+  const { t, locale } = useI18n()
   const pill = (tone: "warn" | "fail" | "plain", word: string, hint: ReactNode) => (
     <Tooltip content={hint}>
       <span
@@ -560,15 +528,11 @@ function NotePill({ note }: { note: Note }) {
   )
   switch (note.kind) {
     case "oom":
-      return pill("fail", t("usage.note.oom"), t("usage.note.oomHint"))
-    case "memory-near-limit":
       return pill(
-        "warn",
-        t("usage.note.nearLimit"),
-        t("usage.note.nearLimitHint", f.percent(note.share)),
+        "fail",
+        t("usage.note.oom"),
+        note.at ? t("usage.note.oomHintAt", formatAgo(note.at, locale)) : t("usage.note.oomHint"),
       )
-    case "cpu-at-limit":
-      return pill("plain", t("usage.note.cpuAtLimit"), t("usage.note.cpuAtLimitHint"))
     case "memory-over-request":
       return pill("plain", t("usage.note.overRequest"), t("usage.note.overRequestHint"))
     case "no-sample":

@@ -463,7 +463,6 @@ export const zhCN: Messages = {
   "clusterUsage.notMeasured": (n) => `${n} 个还没有数据`,
   "clusterUsage.reserved": (amount) => `预留 ${amount}`,
   "clusterUsage.ofCluster": (share) => `占集群的 ${share}`,
-  "clusterUsage.nearMaximum": "内存快到上限",
   "clusterUsage.noServices": "这个项目没有可以显示用量的服务。",
   "clusterUsage.servicesUnreadable": "Zeabur 读不到这个项目的服务。",
   "clusterUsage.unknown.not-installed":
@@ -3212,19 +3211,17 @@ export const zhCN: Messages = {
     `每个副本（×${n}）：CPU ${cpu}，内存 ${memory}（预留量 / 上限）`,
   "usage.replica": "副本",
   "usage.notes": "备注",
-  "usage.nearLimitOne": (pod) => `${pod} 快用到内存上限，超过就会重启。`,
-  "usage.nearLimitMany": (n) => `${n} 个副本快用到内存上限，超过就会重启。`,
+  "usage.outOfMemoryOne": (pod) =>
+    `${pod} 上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。`,
+  "usage.outOfMemoryMany": (n) =>
+    `${n} 个副本上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。`,
   "usage.needsMetricsServer": "实时用量需要 metrics-server。",
   "usage.install": "安装",
   "usage.whatLive": "查看实时用量",
   "usage.unavailable": "metrics-server 没有响应，只能列出预留量和上限。",
   "usage.note.oom": "内存不足",
   "usage.note.oomHint": "上次因 OOMKilled 结束：内存用量超过上限，所以容器重启了。",
-  "usage.note.nearLimit": "接近内存上限",
-  "usage.note.nearLimitHint": (pct) =>
-    `已用掉内存上限的 ${pct}。超过上限时，容器会停止并重启（OOMKilled）。`,
-  "usage.note.cpuAtLimit": "CPU 已达上限",
-  "usage.note.cpuAtLimitHint": "CPU 用到上限后会限速（throttling）：会变慢，但不会重启。",
+  "usage.note.oomHintAt": (ago) => `${ago}因 OOMKilled 结束：内存用量超过上限，所以容器重启了。`,
   "usage.note.overRequest": "超过预留量",
   "usage.note.overRequestHint":
     "用的内存超过预留量。节点内存不足时，kubelet 会先驱逐超过预留量的副本。",

@@ -5,6 +5,7 @@ import {
   colours,
   measured,
   notesFor,
+  outOfMemory,
   podsAtEnd,
   serviceUsage,
   sumUsage,
@@ -29,7 +30,6 @@ const usage = (pods: [string, number, number][]): ProjectUsage =>
   ({
     id: "projects/shop/usage",
     state: "available",
-    nearLimit: 0.9,
     unreadable: [],
     pods: pods.map(([name, cpu, memory]) => ({
       pod: name,
@@ -71,39 +71,90 @@ describe("live usage", () => {
     const rows = measured(web, usage([["web-1", 40, 100 * MiB]]))
     expect(sumUsage(rows)).toStrictEqual({ cpu: 40, memory: 100 * MiB, pods: 1 })
     expect(
-      notesFor(rows[1]!, { memory: 128 * MiB }, { memory: 256 * MiB }, 0.9).map((n) => n.kind),
+      notesFor(rows[1]!, { memory: 128 * MiB }, { memory: 256 * MiB }).map((n) => n.kind),
     ).toStrictEqual(["no-sample"])
   })
 
-  test("notes come worst first, from the limits, the requests and the last stop", () => {
+  const stopped = (name: string, at: string, reason = "OOMKilled") => ({
+    name,
+    ready: true,
+    restarts: 1,
+    lastTermination: { exitCode: 137, reason, finishedAt: at },
+  })
+
+  test("a replica whose container last stopped OOMKilled says so, with the latest stop", () => {
+    const p = pod("w", {
+      containerStatuses: [
+        stopped("app", "2026-11-29T08:00:00Z"),
+        stopped("sidecar", "2026-11-29T09:00:00Z"),
+        stopped("cache", "2026-11-29T10:00:00Z", "Error"),
+      ],
+    } as Partial<Pod>)
+    expect(outOfMemory(p)).toStrictEqual({ at: "2026-11-29T09:00:00Z" })
+    expect(notesFor({ pod: p, cpu: 10, memory: 100 * MiB }, {}, {})).toStrictEqual([
+      { kind: "oom", at: "2026-11-29T09:00:00Z" },
+    ])
+  })
+
+  test("a container stopped OOMKilled now counts, and a clean restart does not", () => {
+    const now = pod("w", {
+      containerStatuses: [
+        {
+          name: "app",
+          ready: false,
+          restarts: 2,
+          terminated: { exitCode: 137, reason: "OOMKilled" },
+        },
+      ],
+    } as Partial<Pod>)
+    expect(outOfMemory(now)).toStrictEqual({ at: undefined })
+    expect(
+      outOfMemory(
+        pod("w", {
+          containerStatuses: [stopped("app", "2026-11-29T08:00:00Z", "Completed")],
+        } as Partial<Pod>),
+      ),
+    ).toBe(undefined)
+    expect(outOfMemory(pod("w"))).toBe(undefined)
+  })
+
+  test("a current run that ended another way hides an older OOMKilled", () => {
+    const p = pod("w", {
+      containerStatuses: [
+        {
+          ...stopped("app", "2026-11-29T08:00:00Z"),
+          ready: false,
+          terminated: { exitCode: 1, reason: "Error", finishedAt: "2026-11-29T09:00:00Z" },
+        },
+      ],
+    } as Partial<Pod>)
+    expect(outOfMemory(p)).toBe(undefined)
+  })
+
+  test("use close to the limit is no note: only the kubelet's OOMKilled is", () => {
     const limits = { cpu: 100, memory: 256 * MiB }
-    const near = notesFor(
-      { pod: pod("w", { reason: "OOMKilled" }), cpu: 95, memory: 240 * MiB },
-      { memory: 128 * MiB },
-      limits,
-      0.9,
-    )
-    expect(near.map((n) => n.kind)).toStrictEqual(["oom", "memory-near-limit", "cpu-at-limit"])
+    expect(notesFor({ pod: pod("w"), cpu: 99, memory: 255 * MiB }, {}, limits)).toStrictEqual([])
     // Above the request matters only without a limit: with one, the limit is the wall.
-    const over = notesFor(
-      { pod: pod("w"), cpu: 10, memory: 200 * MiB },
-      { memory: 128 * MiB },
-      {},
-      0.9,
-    )
+    const over = notesFor({ pod: pod("w"), cpu: 10, memory: 200 * MiB }, { memory: 128 * MiB }, {})
     expect(over.map((n) => n.kind)).toStrictEqual(["memory-over-request"])
-    expect(notesFor({ pod: pod("w"), cpu: 10, memory: 200 * MiB }, {}, limits, 0.9)).toStrictEqual(
-      [],
-    )
   })
 
   test("the services table shows a service only with a measured replica", () => {
-    expect(serviceUsage(web, usage([["web-1", 40, 240 * MiB]]))).toStrictEqual({
+    expect(serviceUsage(web, usage([["web-1", 40, 255 * MiB]]))).toStrictEqual({
       cpu: 40,
-      memory: 240 * MiB,
+      memory: 255 * MiB,
       pods: 1,
-      nearLimit: true,
+      outOfMemory: false,
     })
+    const killed = service(
+      [
+        pod("web-1", {
+          containerStatuses: [stopped("web", "2026-11-29T08:00:00Z")],
+        } as Partial<Pod>),
+      ],
+      {},
+    )
+    expect(serviceUsage(killed, usage([["web-1", 40, 100 * MiB]]))?.outOfMemory).toBe(true)
     expect(serviceUsage(web, usage([]))).toBe(undefined)
     expect(serviceUsage(service([pod("job-1")], {}, "CronJob"), usage([]))).toBe(undefined)
   })
@@ -137,10 +188,10 @@ describe("history", () => {
 })
 
 describe("usage bar", () => {
-  test("warns near the limit, marks use over the request, and is fine otherwise", () => {
-    expect(usageBar({ used: 95, limit: 100, nearLimit: 0.9 }).tone).toBe("warn")
-    expect(usageBar({ used: 60, request: 50, limit: 100, nearLimit: 0.9 }).tone).toBe("over")
-    expect(usageBar({ used: 40, request: 50, limit: 100, nearLimit: 0.9 })).toStrictEqual({
+  test("marks use over the request, and is fine otherwise, however close to the limit", () => {
+    expect(usageBar({ used: 99, limit: 100 }).tone).toBe("ok")
+    expect(usageBar({ used: 60, request: 50, limit: 100 }).tone).toBe("over")
+    expect(usageBar({ used: 40, request: 50, limit: 100 })).toStrictEqual({
       share: 0.4,
       mark: 0.5,
       tone: "ok",

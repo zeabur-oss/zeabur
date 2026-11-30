@@ -462,7 +462,6 @@ export const zhTW: Messages = {
   "clusterUsage.notMeasured": (n) => `${n} 個還沒有資料`,
   "clusterUsage.reserved": (amount) => `保留 ${amount}`,
   "clusterUsage.ofCluster": (share) => `佔叢集的 ${share}`,
-  "clusterUsage.nearMaximum": "記憶體快到上限",
   "clusterUsage.noServices": "這個專案沒有可以顯示用量的服務。",
   "clusterUsage.servicesUnreadable": "Zeabur 讀不到這個專案的服務。",
   "clusterUsage.unknown.not-installed":
@@ -3221,19 +3220,18 @@ export const zhTW: Messages = {
     `每個副本（×${n}）：CPU ${cpu}，記憶體 ${memory}（保留量 / 上限）`,
   "usage.replica": "副本",
   "usage.notes": "備註",
-  "usage.nearLimitOne": (pod) => `${pod} 快用到記憶體上限，超過就會重新啟動。`,
-  "usage.nearLimitMany": (n) => `${n} 個副本快用到記憶體上限，超過就會重新啟動。`,
+  "usage.outOfMemoryOne": (pod) =>
+    `${pod} 上次停止是因為記憶體用量超過上限。如果再發生，請調高記憶體上限。`,
+  "usage.outOfMemoryMany": (n) =>
+    `${n} 個副本上次停止是因為記憶體用量超過上限。如果再發生，請調高記憶體上限。`,
   "usage.needsMetricsServer": "即時用量需要 metrics-server。",
   "usage.install": "安裝",
   "usage.whatLive": "檢視即時用量",
   "usage.unavailable": "metrics-server 沒有回應，只能列出保留量與上限。",
   "usage.note.oom": "記憶體不足",
   "usage.note.oomHint": "上次因 OOMKilled 結束：記憶體用量超過上限，所以容器重新啟動了。",
-  "usage.note.nearLimit": "接近記憶體上限",
-  "usage.note.nearLimitHint": (pct) =>
-    `已用掉記憶體上限的 ${pct}。超過上限時，容器會停止並重新啟動（OOMKilled）。`,
-  "usage.note.cpuAtLimit": "CPU 已達上限",
-  "usage.note.cpuAtLimitHint": "CPU 用到上限後會限速（throttling）：會變慢，但不會重新啟動。",
+  "usage.note.oomHintAt": (ago) =>
+    `${ago}因 OOMKilled 結束：記憶體用量超過上限，所以容器重新啟動了。`,
   "usage.note.overRequest": "超過保留量",
   "usage.note.overRequestHint":
     "用的記憶體超過保留量。節點記憶體不足時，kubelet 會先驅逐超過保留量的副本。",
