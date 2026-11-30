@@ -398,9 +398,25 @@ fn all_refused(
     Ok(objects)
 }
 
+/// `call`, failed as unreachable when it takes longer than `deadline`.
+fn bounded<'a, T: Send + 'a>(
+    deadline: std::time::Duration,
+    call: impl Future<Output = Result<T, ClusterError>> + Send + 'a,
+) -> Answer<'a, T> {
+    Box::pin(async move {
+        tokio::time::timeout(deadline, call)
+            .await
+            .unwrap_or_else(|_elapsed| {
+                Err(ClusterError::Transport(format!(
+                    "kube-apiserver did not answer within {deadline:?}"
+                )))
+            })
+    })
+}
+
 impl Cluster for UserClient {
     fn whoami(&self) -> Answer<'_, Identity> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             let review = Api::<SelfSubjectReview>::all(self.kube().clone())
                 .create(&PostParams::default(), &SelfSubjectReview::default())
                 .await?;
@@ -413,7 +429,7 @@ impl Cluster for UserClient {
     }
 
     fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             Ok(Api::<Namespace>::all(self.kube().clone())
                 .list(&ListParams::default())
                 .await?
@@ -422,7 +438,7 @@ impl Cluster for UserClient {
     }
 
     fn namespace_objects<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             let client = self.kube();
             let ns = |c: &kube::Client| c.clone();
@@ -468,7 +484,7 @@ impl Cluster for UserClient {
     }
 
     fn namespace_workloads<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             let (objects, readable) = workloads(self.kube(), namespace).await?;
             all_refused(objects, readable)
@@ -476,11 +492,13 @@ impl Cluster for UserClient {
     }
 
     fn version(&self) -> Answer<'_, String> {
-        Box::pin(async move { Ok(self.kube().apiserver_version().await?.git_version) })
+        bounded(self.deadline, async move {
+            Ok(self.kube().apiserver_version().await?.git_version)
+        })
     }
 
     fn readyz(&self) -> Answer<'_, String> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             let request = http::Request::get("/readyz?verbose")
                 .body(Vec::new())
                 .map_err(|e| ClusterError::Transport(e.to_string()))?;
@@ -508,7 +526,7 @@ impl Cluster for UserClient {
         pod: &'a str,
         options: &'a LogOptions,
     ) -> Answer<'a, String> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             Ok(Api::<Pod>::namespaced(self.kube().clone(), namespace)
@@ -665,7 +683,7 @@ impl Cluster for UserClient {
         namespace: &'a str,
         name: &'a str,
     ) -> Answer<'a, BTreeMap<String, Vec<u8>>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(name)?;
             let secret = Api::<Secret>::namespaced(self.kube().clone(), namespace)
@@ -689,7 +707,7 @@ impl Cluster for UserClient {
     }
 
     fn cluster_facts(&self) -> Answer<'_, ClusterFacts> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             let client = self.kube();
             let c = || client.clone();
             let gateway_classes = dynamic(
@@ -775,19 +793,27 @@ impl Cluster for UserClient {
     }
 
     fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
-        Box::pin(async move { wide::cluster_pods(self.kube(), limit).await })
+        bounded(self.deadline, async move {
+            wide::cluster_pods(self.kube(), limit).await
+        })
     }
 
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
-        Box::pin(async move { wide::cluster_events(self.kube(), limit).await })
+        bounded(self.deadline, async move {
+            wide::cluster_events(self.kube(), limit).await
+        })
     }
 
     fn serves<'a>(&'a self, group_version: &'a str) -> Answer<'a, Option<bool>> {
-        Box::pin(async move { wide::serves(self.kube(), group_version).await })
+        bounded(self.deadline, async move {
+            wide::serves(self.kube(), group_version).await
+        })
     }
 
     fn served_resources(&self) -> Answer<'_, Vec<ServedResource>> {
-        Box::pin(async move { objects::served_resources(self.kube()).await })
+        bounded(self.deadline, async move {
+            objects::served_resources(self.kube()).await
+        })
     }
 
     fn list_objects<'a>(
@@ -795,7 +821,7 @@ impl Cluster for UserClient {
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<DynamicObject>>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
             objects::list_objects(self.kube(), resource, namespace).await
         })
@@ -806,7 +832,7 @@ impl Cluster for UserClient {
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
             objects::list_metadata(self.kube(), resource, namespace).await
         })
@@ -817,21 +843,23 @@ impl Cluster for UserClient {
         resource: &'a ResourceRef,
         namespace: &'a str,
     ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             objects::list_served_metadata(self.kube(), resource, namespace).await
         })
     }
 
     fn access_rules<'a>(&'a self, namespace: &'a str) -> Answer<'a, AccessRules> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             objects::access_rules(self.kube(), namespace).await
         })
     }
 
     fn review_access<'a>(&'a self, request: &'a Denied) -> Answer<'a, bool> {
-        Box::pin(async move { objects::review_access(self.kube(), request).await })
+        bounded(self.deadline, async move {
+            objects::review_access(self.kube(), request).await
+        })
     }
 
     fn list_raw<'a>(
@@ -839,7 +867,7 @@ impl Cluster for UserClient {
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, RawList> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
             objects::list_raw(self.kube(), resource, namespace).await
         })
@@ -852,7 +880,7 @@ impl Cluster for UserClient {
         key: &'a str,
         value: &'a str,
     ) -> Answer<'a, Vec<ObjectMeta>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
             objects::list_labelled(self.kube(), resource, namespace, &format!("{key}={value}"))
                 .await
@@ -865,7 +893,7 @@ impl Cluster for UserClient {
         namespace: Option<&'a str>,
         name: &'a str,
     ) -> Answer<'a, Option<DynamicObject>> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
             names::name(name)?;
             objects::get_object(self.kube(), resource, namespace, name).await
@@ -875,7 +903,9 @@ impl Cluster for UserClient {
     // ── Writes ───────────────────────────────────────────────────────────────────────────────
 
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
-        Box::pin(async move { crate::write::write(self.kube(), request).await })
+        bounded(self.deadline, async move {
+            crate::write::write(self.kube(), request).await
+        })
     }
 
     fn request_token<'a>(
@@ -884,7 +914,7 @@ impl Cluster for UserClient {
         name: &'a str,
         seconds: i64,
     ) -> Answer<'a, IssuedToken> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(name)?;
             let request = TokenRequest {
@@ -914,7 +944,7 @@ impl Cluster for UserClient {
         service: &'a ServicePort,
         path_and_query: &'a str,
     ) -> Answer<'a, serde_json::Value> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(&service.namespace)?;
             names::name(&service.name)?;
             let request = http::Request::get(proxy_path(service, path_and_query)?)

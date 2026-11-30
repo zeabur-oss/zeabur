@@ -197,11 +197,18 @@ impl fmt::Debug for UserToken {
     }
 }
 
+/// How long one [`Cluster`] call may take, all its requests together. kube-apiserver's own limit
+/// is 60 seconds, and kube-rs waits 295 seconds for the next byte of an answer. Calls that open a
+/// session or run a command (`exec`, `stream`, `run`, `follow_pod_logs`) are bound by their own
+/// lifetime instead.
+const DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// A connection to kube-apiserver that acts as one person.
 #[derive(Clone)]
 pub struct UserClient {
     client: kube::Client,
     name: Option<String>,
+    deadline: std::time::Duration,
 }
 
 impl fmt::Debug for UserClient {
@@ -221,6 +228,7 @@ impl UserClient {
         Ok(Self {
             client: client(endpoint.config(), endpoint.pool()?, Some(authorization))?,
             name: None,
+            deadline: DEADLINE,
         })
     }
 
@@ -240,6 +248,7 @@ impl UserClient {
         Ok(Self {
             client: client(config, endpoint.pool()?, None)?,
             name: None,
+            deadline: DEADLINE,
         })
     }
 
@@ -285,7 +294,11 @@ impl UserClient {
     /// person, so this client keeps a pool of its own.
     fn from_kube_config(config: kube::Config, name: Option<String>) -> Result<Self, ConnectError> {
         let pool = pool(&config, POOL_IDLE)?;
-        client(config, pool, None).map(|client| Self { client, name })
+        client(config, pool, None).map(|client| Self {
+            client,
+            name,
+            deadline: DEADLINE,
+        })
     }
 
     /// What Zeabur publishes about itself in the ConfigMap [`INFO_CONFIG_MAP`] in
@@ -656,6 +669,7 @@ contexts:
         UserClient {
             client: client(config, pool, None).unwrap(),
             name: None,
+            deadline: DEADLINE,
         }
     }
 
@@ -772,6 +786,31 @@ contexts:
             .await
             .expect("the request did not time out");
         assert!(answered.is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_cluster_call_past_its_deadline_answers_as_an_unreachable_api_server() {
+        use crate::port::Cluster as _;
+        let (listener, url) = listen().await;
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            request(&mut socket).await;
+            std::future::pending::<()>().await;
+        });
+        let mut client = own_pool(kube::Config::new(url), POOL_IDLE);
+        client.deadline = std::time::Duration::from_millis(100);
+        let error = tokio::time::timeout(PATIENCE, client.version())
+            .await
+            .expect("the call outlived its deadline")
+            .unwrap_err();
+        let problem = error.into_problem("the cluster");
+        assert_eq!(problem.kind, zeabur_core::problem::Kind::Unavailable);
+        assert!(
+            problem
+                .detail
+                .contains("kube-apiserver did not answer within 100ms")
+        );
         server.abort();
     }
 
