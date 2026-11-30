@@ -105,6 +105,8 @@ description: 创建 SeaweedFS 对象存储，让应用通过 S3 连接上传文�
 
 密钥保存在机密变量中，所以浏览文件需要读取机密变量的权限；修改文件还需要修改存储桶的权限。缺少其中一项时，选项卡会说明缺少哪个权限。
 
+在 Zeabur Desktop 和 `zeaburctl ui` 中，Zeabur OSS 运行在你的电脑上，访问不到网关的集群地址，所以会通过 Kubernetes API 转发端口，就像 `kubectl port-forward`。这还需要项目中的 `get services`、`list endpointslices` 和 `create pods/portforward` 权限，开发者都有。
+
 ## 保留文件与修改配置
 
 对象存储页面提供**概览**、**文件**、**日志**、**事件**和**设置**。要扩展文件数据的空间，在**设置** → **存储空间**中填写更大的值，例如 `20Gi`，点击**检查变更**，确认后点击**扩容到 20Gi**。Operator 会直接扩容磁盘，所有文件都会保留。容量只能增加，字段下方会说明当前存储类是否支持扩容。

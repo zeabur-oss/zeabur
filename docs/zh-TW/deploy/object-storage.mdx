@@ -105,6 +105,8 @@ description: 建立 SeaweedFS 物件儲存，讓應用程式透過 S3 連線上�
 
 金鑰存在機密變數裡，所以瀏覽檔案需要讀取機密變數的權限；修改檔案還需要修改儲存貯體的權限。缺少其中一項時，分頁會寫出缺少哪個權限。
 
+在 Zeabur Desktop 和 `zeaburctl ui` 裡，Zeabur 開源版跑在你的電腦上，連不到閘道的叢集位址，所以會經由 Kubernetes API 轉發連接埠，就像 `kubectl port-forward`。這還需要專案裡的 `get services`、`list endpointslices` 和 `create pods/portforward` 權限，開發者都有。
+
 ## 保留檔案與修改設定
 
 物件儲存頁面提供**概覽**、**檔案**、**日誌**、**事件**與**設定**。要擴充檔案資料的空間，在**設定** → **儲存空間**填入更大的值，例如 `20Gi`，按**檢查變更**，確認後按**擴充到 20Gi**。Operator 會直接擴充磁碟，檔案都會保留。容量只能擴大，欄位下方會寫出目前的儲存類別能否擴充。
