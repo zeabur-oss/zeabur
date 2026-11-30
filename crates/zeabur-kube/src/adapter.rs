@@ -21,7 +21,8 @@ use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomRe
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status};
 use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
-use kube::core::{ApiResource, GroupVersionKind};
+use kube::core::{ApiResource, GroupVersionKind, NotUsed, Object};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, FieldCause, KubernetesStatus, StatusDetails};
 
@@ -221,6 +222,23 @@ impl Drop for Stdin {
             tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(&mut self.0), &mut cx);
     }
 }
+
+/// What Zeabur reads of a `gateway.networking.k8s.io/v1` `GatewayClass`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GatewayClassSpec {
+    controller_name: String,
+}
+
+/// What Zeabur reads of a k3s `helm.cattle.io/v1` `HelmChart`.
+#[derive(Debug, Clone, Default, Deserialize)]
+struct HelmChartSpec {
+    chart: Option<String>,
+    version: Option<String>,
+}
+
+type GatewayClass = Object<GatewayClassSpec, NotUsed>;
+type HelmChart = Object<HelmChartSpec, NotUsed>;
 
 fn dynamic(group: &str, version: &str, kind: &str, plural: &str) -> ApiResource {
     ApiResource::from_gvk_with_plural(&GroupVersionKind::gvk(group, version, kind), plural)
@@ -697,11 +715,11 @@ impl Cluster for UserClient {
                     "ingressclasses.networking.k8s.io"
                 ),
                 list_kind(
-                    Api::<DynamicObject>::all_with(c(), &gateway_classes),
+                    Api::<GatewayClass>::all_with(c(), &gateway_classes),
                     "gatewayclasses.gateway.networking.k8s.io"
                 ),
                 list_kind(
-                    Api::<DynamicObject>::all_with(c(), &helm_charts),
+                    Api::<HelmChart>::all_with(c(), &helm_charts),
                     "helmcharts.helm.cattle.io"
                 ),
             );
@@ -733,12 +751,7 @@ impl Cluster for UserClient {
             take(gateways?, &mut classes, &mut facts.unreadable);
             facts.gateway_controllers = classes
                 .into_iter()
-                .filter_map(|c| {
-                    c.data
-                        .pointer("/spec/controllerName")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_owned)
-                })
+                .map(|c| c.spec.controller_name)
                 .collect();
             let mut charts = Vec::new();
             take(k3s_charts?, &mut charts, &mut facts.unreadable);
@@ -753,12 +766,7 @@ impl Cluster for UserClient {
                         c.metadata.namespace.as_deref().unwrap_or_default(),
                         c.metadata.name.as_deref().unwrap_or_default()
                     );
-                    let chart = c
-                        .data
-                        .pointer("/spec/chart")
-                        .and_then(|v| v.as_str())?
-                        .to_owned();
-                    Some((key, chart))
+                    Some((key, c.spec.chart?))
                 })
                 .collect();
             releases_and_workloads(client, &mut facts).await?;
@@ -936,7 +944,7 @@ fn proxy_path(service: &ServicePort, path_and_query: &str) -> Result<String, Clu
 
 /// The `spec.version` of k3s `HelmChart` objects that name one, by `namespace/name`.
 /// The `HelmChart` objects RKE2 deploys from its own charts, as `namespace/name` → chart URL.
-fn rke2_packaged(charts: &[DynamicObject]) -> BTreeMap<String, String> {
+fn rke2_packaged(charts: &[HelmChart]) -> BTreeMap<String, String> {
     charts
         .iter()
         .filter_map(|c| {
@@ -964,7 +972,7 @@ fn rke2_packaged(charts: &[DynamicObject]) -> BTreeMap<String, String> {
 }
 
 /// The labels of each `HelmChart`, by `namespace/name`.
-fn chart_labels(charts: &[DynamicObject]) -> BTreeMap<String, BTreeMap<String, String>> {
+fn chart_labels(charts: &[HelmChart]) -> BTreeMap<String, BTreeMap<String, String>> {
     charts
         .iter()
         .map(|c| {
@@ -978,11 +986,11 @@ fn chart_labels(charts: &[DynamicObject]) -> BTreeMap<String, BTreeMap<String, S
         .collect()
 }
 
-fn chart_versions(charts: &[DynamicObject]) -> BTreeMap<String, String> {
+fn chart_versions(charts: &[HelmChart]) -> BTreeMap<String, String> {
     charts
         .iter()
         .filter_map(|c| {
-            let version = c.data.pointer("/spec/version")?.as_str()?;
+            let version = c.spec.version.as_deref()?;
             Some((
                 format!(
                     "{}/{}",
@@ -1066,8 +1074,34 @@ mod tests {
     }
 
     #[test]
+    fn a_chart_keeps_its_version_and_a_gateway_class_its_controller() {
+        let charts: Vec<HelmChart> = serde_json::from_value(serde_json::json!([
+            {"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+             "metadata": {"name": "traefik", "namespace": "kube-system"},
+             "spec": {"chart": "traefik", "version": "34.2.0"}},
+            {"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+             "metadata": {"name": "bare", "namespace": "kube-system"},
+             "spec": {"chartContent": "H4sI"}}
+        ]))
+        .unwrap();
+        let versions = chart_versions(&charts);
+        assert_eq!(
+            versions.get("kube-system/traefik").map(String::as_str),
+            Some("34.2.0")
+        );
+        assert!(!versions.contains_key("kube-system/bare"));
+        let class: GatewayClass = serde_json::from_value(serde_json::json!({
+            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "GatewayClass",
+            "metadata": {"name": "traefik"},
+            "spec": {"controllerName": "traefik.io/gateway-controller"}
+        }))
+        .unwrap();
+        assert_eq!(class.spec.controller_name, "traefik.io/gateway-controller");
+    }
+
+    #[test]
     fn only_charts_rke2_marks_as_its_own_count_as_rke2_packaged() {
-        let chart = |name: &str, annotations: serde_json::Value| -> DynamicObject {
+        let chart = |name: &str, annotations: serde_json::Value| -> HelmChart {
             serde_json::from_value(serde_json::json!({
                 "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
                 "metadata": {"name": name, "namespace": "kube-system", "annotations": annotations},
