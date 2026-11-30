@@ -6575,12 +6575,16 @@ export type FileMount = {
    * @nullable
    */
   object?: string | null
-  /** Only part of the volume is mounted (`subPath`). */
-  part: boolean
   /** Where it is mounted. */
   path: string
   /** Writes are refused. */
   readOnly: boolean
+  /**
+   * The part of the volume mounted, from the mount's `subPath` or `subPathExpr`: a ConfigMap's
+   * or Secret's key, or a folder of a claim. Absent when the whole volume is mounted.
+   * @nullable
+   */
+  subPath?: string | null
   /**
    * The volume's name in the pod; absent for the image.
    * @nullable
@@ -6635,6 +6639,7 @@ export const FileReaderKind = {
   container: "container",
   debugContainer: "debugContainer",
   none: "none",
+  notRunning: "notRunning",
 } as const
 
 /**
@@ -6649,6 +6654,11 @@ export type FileReader = {
   canAddDebugContainer?: boolean | null
   /** How. */
   kind: FileReaderKind
+  /**
+   * For `notRunning`: why, from the container's status (`CrashLoopBackOff`).
+   * @nullable
+   */
+  reason?: string | null
   /**
    * The debug container to pass as `via`.
    * @nullable
@@ -13909,6 +13919,9 @@ export const getGetFilesUrl = (project: ProjectName, pod: string, params?: GetFi
 }
 
 /**
+ * A container that is not running is no error: its mounts come from the pod's spec, so the
+ * ConfigMap or Secret that keeps it from starting can still be found and edited.
+ *
  * Probes the container for `tar`. Without it, `reader` names a running debug container of
  * Zeabur's that mounts the container's volumes, or says none does yet (`none`), and whether the
  * person may add one with the `debugContainer` change.

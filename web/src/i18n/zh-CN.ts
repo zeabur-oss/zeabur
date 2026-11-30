@@ -4260,6 +4260,10 @@ export const zhCN: Messages = {
   "files.notRunningTitle": "没有正在运行的副本。",
   "files.notRunningBody":
     "文件要通过正在运行的副本读取。启动一个副本，或等待部署完成。卷里的文件都还在。",
+  "files.stoppedTitle": (c) => `容器 ${c} 没有在运行。`,
+  "files.stoppedTitleWhy": (c, why) => `容器 ${c} 没有在运行（${why}）。`,
+  "files.stoppedBody":
+    "容器运行后才能浏览文件。下面的挂载来自副本的配置；让它无法启动的配置文件或机密变量，可以在这里修改。",
   "files.refusedWhat": "浏览文件",
   "files.refusedRbac":
     "文件通过 pods/exec 读写，和终端需要的权限相同。集群管理员可以只在这个项目授予：",
@@ -4278,7 +4282,6 @@ export const zhCN: Messages = {
   "files.path": "路径",
   "files.what": "种类",
   "files.keeps": "保留",
-  "files.part": "（部分）",
   "files.kind.claim": "磁盘",
   "files.kind.configMap": "配置文件",
   "files.kind.secret": "机密变量",

@@ -109,6 +109,18 @@ test("a Secret's files show their names only, and their contents stay behind the
   }
 })
 
+test("a crashing container shows what it mounts and opens the Secret behind it", async ({
+  page,
+}) => {
+  await openFiles(page, "crashing")
+  await expect(panel(page).getByText("Container crashing is not running")).toBeVisible()
+  await expect(volumes(page).getByRole("row", { name: /\/etc\/app\/token/ })).toContainText(
+    "keeper-secret/token",
+  )
+  await panel(page).getByRole("button", { name: "Reveal in keeper-secret", exact: true }).click()
+  await expect(page.getByRole("dialog", { name: /keeper-secret/ })).toBeVisible()
+})
+
 test("a distroless image's claim is read through a debug container", async ({ page }) => {
   await openFiles(page, "distroless")
   const offer = panel(page)

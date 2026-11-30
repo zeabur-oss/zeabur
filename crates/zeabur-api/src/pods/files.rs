@@ -49,7 +49,7 @@ use zeabur_plan::terminal::{self, ContainerState};
 use crate::error::{ApiError, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::pods::exec::pick_container;
+use crate::pods::exec::{not_running, pick_container};
 use crate::projects::writes::terminal::read_pod;
 
 /// The most entries a listing returns; a larger folder says how many it has.
@@ -106,8 +106,10 @@ pub struct FileMount {
     pub object: Option<String>,
     /// Writes are refused.
     pub read_only: bool,
-    /// Only part of the volume is mounted (`subPath`).
-    pub part: bool,
+    /// The part of the volume mounted, from the mount's `subPath` or `subPathExpr`: a ConfigMap's
+    /// or Secret's key, or a folder of a claim. Absent when the whole volume is mounted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_path: Option<String>,
     /// When its files go away; absent when they stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lost: Option<FileLost>,
@@ -124,6 +126,8 @@ pub enum FileReaderKind {
     DebugContainer,
     /// Not at all: the image has no `tar`, and no debug container mounts its volumes yet.
     None,
+    /// Not until the container runs (`reason`); its mounts still come from the pod's spec.
+    NotRunning,
 }
 
 /// How the files are reached, and what is missing when they are not.
@@ -139,6 +143,9 @@ pub struct FileReader {
     /// `pods/ephemeralcontainers`); absent when the cluster would not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub can_add_debug_container: Option<bool>,
+    /// For `notRunning`: why, from the container's status (`CrashLoopBackOff`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// The limits of this server.
@@ -394,7 +401,7 @@ fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
                 volume: Some(m.name.clone()),
                 object,
                 read_only: read_only || m.read_only == Some(true),
-                part: m.sub_path.is_some() || m.sub_path_expr.is_some(),
+                sub_path: m.sub_path.clone().or_else(|| m.sub_path_expr.clone()),
                 lost: (kind == FileMountKind::EmptyDir).then_some(FileLost::Replaced),
             })
         })
@@ -410,7 +417,7 @@ fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
             .and_then(|c| c.security_context.as_ref())
             .and_then(|s| s.read_only_root_filesystem)
             == Some(true),
-        part: false,
+        sub_path: None,
         lost: Some(FileLost::Restart),
     });
     mounts
@@ -727,6 +734,7 @@ async fn reader(
                 kind: FileReaderKind::Container,
                 via: None,
                 can_add_debug_container: None,
+                reason: None,
             });
         }
         Err(FileError::CommandNotFound(_)) => {}
@@ -742,7 +750,7 @@ async fn reader(
     }
     let shared: Vec<String> = mounts_of(pod, container)
         .into_iter()
-        .filter(|m| m.kind != FileMountKind::Image && !m.part)
+        .filter(|m| m.kind != FileMountKind::Image && m.sub_path.is_none())
         .map(|m| m.path)
         .collect();
     let via = terminal::debug_containers(pod)
@@ -759,6 +767,7 @@ async fn reader(
             kind: FileReaderKind::DebugContainer,
             via,
             can_add_debug_container: None,
+            reason: None,
         });
     }
     let right = Denied {
@@ -772,10 +781,14 @@ async fn reader(
         kind: FileReaderKind::None,
         via: None,
         can_add_debug_container: cluster.review_access(&right).await.ok(),
+        reason: None,
     })
 }
 
 /// A container's mounts and how its files are reached.
+///
+/// A container that is not running is no error: its mounts come from the pod's spec, so the
+/// ConfigMap or Secret that keeps it from starting can still be found and edited.
 ///
 /// Probes the container for `tar`. Without it, `reader` names a running debug container of
 /// Zeabur's that mounts the container's volumes, or says none does yet (`none`), and whether the
@@ -796,8 +809,15 @@ pub(crate) async fn get(
     let object = read_pod(cluster.as_ref(), &project, &pod).await?;
     let container = terminal::target_container(&object, query.container.as_deref())
         .map_err(crate::projects::writes::plan_problem)?;
-    pick_container(&object, &pod, Some(container.clone()))?;
-    let reader = reader(cluster.as_ref(), &object, &project, &pod, &container).await?;
+    let reader = match not_running(&object, &container) {
+        None => reader(cluster.as_ref(), &object, &project, &pod, &container).await?,
+        Some(stopped) => FileReader {
+            kind: FileReaderKind::NotRunning,
+            via: None,
+            can_add_debug_container: None,
+            reason: stopped.reason,
+        },
+    };
     Ok(Json(Files {
         mounts: mounts_of(&object, &container),
         pod,
@@ -1246,6 +1266,8 @@ mod tests {
             kind("/logs"),
             (FileMountKind::Claim, true, Some("uploads".to_owned()))
         );
+        let logs = mounts.iter().find(|m| m.path == "/logs").unwrap();
+        assert_eq!(logs.sub_path.as_deref(), Some("logs"));
         assert_eq!(mounts.last().map(|m| m.kind), Some(FileMountKind::Image));
         assert!(is_secret(&mounts, &path("/run/secrets/db/..data/password")));
         assert!(is_secret(&mounts, &path("/run/secrets/db")));

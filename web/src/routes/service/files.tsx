@@ -115,8 +115,11 @@ export function FilesTab({
   onPodChange: (pod?: string) => void
 }) {
   const t = useT()
-  const running = service.pods.filter((p) => p.phase === "Running")
-  const pod = running.find((p) => p.name === asked) ?? running[0]
+  const pods = [
+    ...service.pods.filter((p) => p.phase === "Running"),
+    ...service.pods.filter((p) => p.phase !== "Running"),
+  ]
+  const pod = pods.find((p) => p.name === asked) ?? pods[0]
   const main = new Set(service.containers.filter((c) => !c.init).map((c) => c.name))
   const containers = (pod?.containers ?? []).filter((c) => main.size === 0 || main.has(c))
   const [chosen, setChosen] = useState<string>()
@@ -124,13 +127,13 @@ export function FilesTab({
   if (!pod || !container) return <NotRunning />
   return (
     <div className="flex flex-col gap-4">
-      {running.length > 1 || containers.length > 1 ? (
+      {pods.length > 1 || containers.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
-          {running.length > 1 ? (
+          {pods.length > 1 ? (
             <Select
               size="sm"
               value={pod.name}
-              items={running.map((p) => ({ value: p.name, label: p.name }))}
+              items={pods.map((p) => ({ value: p.name, label: p.name }))}
               onValueChange={(value) => onPodChange(value)}
               aria-label={t("files.replica")}
               translate="no"
@@ -171,9 +174,15 @@ function NotRunning() {
 function Browser({ project, pod, container }: { project: string; pod: string; container: string }) {
   const t = useT()
   const [waiting, setWaiting] = useState(false)
+  const [editor, setEditor] = useState<Source>()
   const files = useQuery({
     ...filesQuery(project, pod, container),
-    refetchInterval: (q) => (waiting && q.state.data?.reader.kind === "none" ? 1500 : false),
+    // A stopped container is read again until it runs; a starting debug container until it reads.
+    refetchInterval: (q) => {
+      const kind = q.state.data?.reader.kind
+      if (kind === "notRunning") return 3000
+      return waiting && kind === "none" ? 1500 : false
+    },
   })
   if (files.isPending) return <LoadingRows label={t("files.loading")} />
   if (files.isError) {
@@ -182,6 +191,8 @@ function Browser({ project, pod, container }: { project: string; pod: string; co
     return <Problem problem={problem} />
   }
   const data = files.data
+  if (data.reader.kind === "notRunning" || editor)
+    return <Stopped project={project} files={data} editor={editor} onEdit={setEditor} />
   const place: Place = { project, pod, container, via: data.reader.via ?? undefined }
   if (data.reader.kind === "none")
     return (
@@ -194,6 +205,81 @@ function Browser({ project, pod, container }: { project: string; pod: string; co
       </div>
     )
   return <Folders place={place} files={data} />
+}
+
+/** A ConfigMap or Secret behind a mount. */
+type Source = { kind: "ConfigMap" | "Secret"; name: string }
+
+/**
+ * A container that is not running: its mounts, and the ConfigMaps and Secrets behind them. The
+ * editor stays open over this view even when the container starts meanwhile.
+ */
+function Stopped({
+  project,
+  files,
+  editor,
+  onEdit,
+}: {
+  project: string
+  files: Files
+  editor?: Source
+  onEdit: (source?: Source) => void
+}) {
+  const t = useT()
+  const sources = [
+    ...new Map(
+      files.mounts.flatMap((m) =>
+        (m.kind === "configMap" || m.kind === "secret") && m.object
+          ? [[`${m.kind}/${m.object}`, { secret: m.kind === "secret", name: m.object }] as const]
+          : [],
+      ),
+    ).values(),
+  ]
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed px-4 py-3 text-sm">
+        <p className="font-medium">
+          {files.reader.reason
+            ? t("files.stoppedTitleWhy", files.container, files.reader.reason)
+            : t("files.stoppedTitle", files.container)}
+        </p>
+        <p className="max-w-prose text-muted-foreground">{t("files.stoppedBody")}</p>
+        {sources.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {sources.map(({ secret, name }) => (
+              <Button
+                key={`${secret}/${name}`}
+                variant="outline"
+                size="sm"
+                onClick={() => onEdit({ kind: secret ? "Secret" : "ConfigMap", name })}
+              >
+                {secret ? (
+                  <EyeIcon aria-hidden="true" data-icon="inline-start" />
+                ) : (
+                  <PencilSimpleIcon aria-hidden="true" data-icon="inline-start" />
+                )}
+                {secret ? t("files.reveal", name) : t("files.edit", name)}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <Card variant="list">
+        <FolderHeader mounts={files.mounts} onOpen={() => undefined} />
+        <MountTable files={files} onOpen={undefined} />
+      </Card>
+      {editor ? (
+        <Suspense fallback={null}>
+          <DataEditor
+            project={project}
+            kind={editor.kind}
+            name={editor.name}
+            onClose={() => onEdit(undefined)}
+          />
+        </Suspense>
+      ) : null}
+    </div>
+  )
 }
 
 function RefusedFiles({ project, problem }: { project: string; problem: ProblemBody }) {
@@ -340,13 +426,12 @@ function MountTable({ files, onOpen }: { files: Files; onOpen?: (path: string) =
                 <Tooltip content={t(`files.kindHint.${mount.kind}`)}>
                   <span className="cursor-help">{t(`files.kind.${mount.kind}`)}</span>
                 </Tooltip>
-                {mount.object ? (
+                {mount.object || mount.subPath ? (
                   <span className="font-mono" translate="no">
                     {" "}
-                    {mount.object}
+                    {[mount.object, mount.subPath].filter(Boolean).join("/")}
                   </span>
                 ) : null}
-                {mount.part ? <span> {t("files.part")}</span> : null}
               </td>
               <td
                 className={`${cell} sm:pr-4 text-right text-muted-foreground sm:whitespace-nowrap max-sm:text-left`}

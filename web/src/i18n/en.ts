@@ -4697,6 +4697,10 @@ export const en = {
   "files.notRunningTitle": "No replica is running.",
   "files.notRunningBody":
     "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",
+  "files.stoppedTitle": (c: string) => `Container ${c} is not running.`,
+  "files.stoppedTitleWhy": (c: string, why: string) => `Container ${c} is not running (${why}).`,
+  "files.stoppedBody":
+    "Its files can be browsed once it runs. The mounts below come from the replica spec; a ConfigMap or Secret that keeps it from starting can be fixed here.",
   "files.refusedWhat": "browse files",
   "files.refusedRbac":
     "Files are read and written through pods/exec, the same right as the terminal. A cluster administrator can grant it in this project alone:",
@@ -4715,7 +4719,6 @@ export const en = {
   "files.path": "Path",
   "files.what": "Kind",
   "files.keeps": "Kept",
-  "files.part": "(part)",
   "files.kind.claim": "Disk",
   "files.kind.configMap": "Config file",
   "files.kind.secret": "Secret",

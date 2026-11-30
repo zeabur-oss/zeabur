@@ -142,3 +142,32 @@ spec:
       containers:
         - name: noshell
           image: registry.k8s.io/pause:3.10
+---
+# Exits at once, so it crash-loops; the Files tab still shows what it mounts (#1082).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crashing
+  namespace: zeabur-e2e-files
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crashing
+  template:
+    metadata:
+      labels:
+        app: crashing
+    spec:
+      containers:
+        - name: crashing
+          image: busybox:1.37
+          command: ["sh", "-c", "exit 1"]
+          volumeMounts:
+            - name: secret
+              mountPath: /etc/app/token
+              subPath: token
+      volumes:
+        - name: secret
+          secret:
+            secretName: keeper-secret
