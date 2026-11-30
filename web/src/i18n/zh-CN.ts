@@ -836,6 +836,7 @@ export const zhCN: Messages = {
   "builds.emptyLog": "没有输出。",
   "overview.source": "来源",
   "overview.managedBy": "管理工具",
+  "overview.createdBy": "创建者",
   "overview.documentation": "文档",
   "overview.replicas": (ready, desired) => `副本 ${ready}/${desired}`,
   "overview.replicaSettings": "副本设置",

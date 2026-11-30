@@ -1,0 +1,115 @@
+import { expect, test } from "bun:test"
+
+import { groupRoots, ownerChain, projectRoots, type Owner } from "@/model/owners"
+import type { Role, Service } from "@/model/service"
+
+const controller = (owner: Owner) => [
+  {
+    apiVersion: owner.apiVersion,
+    kind: owner.kind,
+    name: owner.metadata.name,
+    uid: owner.metadata.uid,
+    controller: true,
+  },
+]
+
+const owner = (
+  apiVersion: string,
+  kind: string,
+  name: string,
+  created: string,
+  parent?: Owner,
+): Owner => ({
+  id: `projects/p/objects/${apiVersion}/${kind.toLowerCase()}s/${name}`,
+  apiVersion,
+  kind,
+  metadata: {
+    name,
+    uid: `uid-${kind}-${name}`,
+    creationTimestamp: created,
+    ...(parent ? { ownerReferences: controller(parent) } : {}),
+  },
+  rollup: "ok",
+})
+
+const service = (kind: string, name: string, role: Role, parent?: Owner) =>
+  ({
+    kind,
+    name,
+    role,
+    group: "",
+    status: { health: "ok", word: "ready" },
+    pods: [],
+    containers: [],
+    ownerReferences: parent ? controller(parent) : [],
+  }) as unknown as Service
+
+const schedule = owner("k8up.io/v1", "Schedule", "db-data", "2026-10-01T00:00:00Z")
+const newBackup = owner(
+  "k8up.io/v1",
+  "Backup",
+  "db-data-backup-b",
+  "2026-10-26T06:00:00Z",
+  schedule,
+)
+const oldBackup = owner(
+  "k8up.io/v1",
+  "Backup",
+  "db-data-backup-a",
+  "2026-10-25T06:00:00Z",
+  schedule,
+)
+const prune = owner("k8up.io/v1", "Prune", "db-data-prune-drhxr", "2026-10-26T07:00:00Z", schedule)
+const k8upJobs = [
+  service("Job", "backup-db-data-backup-b", "job", newBackup),
+  service("Job", "backup-db-data-backup-a", "job", oldBackup),
+  service("Job", "prune-db-data-prune-drhxr", "job", prune),
+]
+
+test("a schedule's runs fold under it, newest first, older runs of a kind marked", () => {
+  const [root] = projectRoots(k8upJobs, [schedule, newBackup, oldBackup, prune])
+  expect(root?.owner).toBe(schedule)
+  expect(root?.entries.map((e) => [e.run?.metadata.name, e.older])).toEqual([
+    ["db-data-prune-drhxr", false],
+    ["db-data-backup-b", false],
+    ["db-data-backup-a", true],
+  ])
+})
+
+test("a CronJob looks as it does today: its runs fold into it", () => {
+  const cron = owner("batch/v1", "CronJob", "invoice-run", "2026-10-01T00:00:00Z")
+  const services = [
+    service("CronJob", "invoice-run", "job"),
+    service("Job", "invoice-run-1", "job", cron),
+  ]
+  const roots = projectRoots(services, [cron])
+  expect(roots.map((r) => [r.owner, r.lead.name])).toEqual([[undefined, "invoice-run"]])
+})
+
+test("a Job whose owner the document lacks stays a root of its own", () => {
+  const roots = projectRoots(k8upJobs.slice(0, 1), [])
+  expect(roots.map((r) => r.lead.name)).toEqual(["backup-db-data-backup-b"])
+})
+
+test("builds are left out", () => {
+  const run = owner("builder.zeabur.com/v1alpha1", "BuildRun", "site-1", "2026-10-26T00:00:00Z")
+  expect(projectRoots([service("Job", "site-1", "job", run)], [run])).toEqual([])
+})
+
+test("a root goes to the group of its strongest workload", () => {
+  const app = owner("apps.example.com/v1", "App", "shop", "2026-10-01T00:00:00Z")
+  const services = [
+    service("Deployment", "shop-worker", "worker", app),
+    service("Deployment", "shop-web", "web", app),
+  ]
+  const groups = groupRoots(projectRoots(services, [app]))
+  expect(groups.map((g) => [g.role, g.roots.map((r) => r.owner?.kind)])).toEqual([["web", ["App"]]])
+})
+
+test("the chain names each owner up to the root", () => {
+  const chain = ownerChain(k8upJobs[2] as Service, [schedule, prune])
+  expect(chain.map((o) => `${o.kind} ${o.metadata.name}`)).toEqual([
+    "Prune db-data-prune-drhxr",
+    "Schedule db-data",
+  ])
+})
