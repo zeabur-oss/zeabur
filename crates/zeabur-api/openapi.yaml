@@ -16049,8 +16049,8 @@ components:
             $ref: "#/components/schemas/Owner"
           description: |-
             The objects that the project's objects name as their controller, up to the roots, sorted by
-            API group, kind and name. ReplicaSets, Pods, ControllerRevisions and EndpointSlices are
-            left out.
+            API group, kind and name. `ReplicaSet`, `Pod`, `ControllerRevision` and `EndpointSlice`
+            objects are left out.
         pageServer:
           oneOf:
           - $ref: "#/components/schemas/PageServer"

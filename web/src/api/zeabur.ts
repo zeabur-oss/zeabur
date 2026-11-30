@@ -9690,8 +9690,8 @@ export type Project = {
   namespace: string
   /**
    * The objects that the project's objects name as their controller, up to the roots, sorted by
-   * API group, kind and name. ReplicaSets, Pods, ControllerRevisions and EndpointSlices are
-   * left out.
+   * API group, kind and name. `ReplicaSet`, `Pod`, `ControllerRevision` and `EndpointSlice`
+   * objects are left out.
    */
   owners?: Owner[]
   pageServer?: PageServer | null
