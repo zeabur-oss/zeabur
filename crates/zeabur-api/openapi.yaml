@@ -17434,7 +17434,7 @@ components:
           description: "A ConfigMap or Secret of shared variables, labelled `zeabur.com/shared-variables: \"true\"`."
     ResourceKind:
       type: string
-      description: The kinds of resource attributed to workloads.
+      description: The kinds the project's resource list shows. Attribution covers every kind.
       enum:
       - ConfigMap
       - Ingress

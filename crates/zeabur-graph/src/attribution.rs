@@ -3,16 +3,22 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::StatefulSet;
-use k8s_openapi::api::core::v1::{PodTemplateSpec, Secret, Service as KubeService, Volume};
+use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
+use k8s_openapi::api::core::v1::{
+    ConfigMap, PersistentVolumeClaim, PodTemplateSpec, Secret, Service as KubeService, Volume,
+};
 use k8s_openapi::api::networking::v1::Ingress;
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_model::adapters::error_pages;
+use k8s_openapi::{Metadata, Resource};
 use zeabur_model::adapters::provenance::is_helm_release_secret;
+use zeabur_model::adapters::{api_group, error_pages, selector};
 use zeabur_model::{
-    Attribution, NamespaceAttribution, ObjectRef, Origin, Ownership, Relation, RelationKind,
+    Attribution, LocalObjectRef, NamespaceAttribution, Origin, Ownership, Relation, RelationKind,
     WorkloadRef,
 };
 
+use crate::ownership::{ObjectKey, OwnerGraph};
 use crate::snapshot::{Snapshot, name_of};
 use crate::workload::{ContainerView, Workload, containers, workloads};
 
@@ -46,16 +52,19 @@ pub fn is_machinery_secret(secret: &Secret) -> bool {
         .is_some_and(|kind| kind == SERVICE_ACCOUNT_TOKEN_TYPE || is_helm_release_secret(kind))
 }
 
-/// Every reference from a workload to a resource of the namespace, sorted, without duplicates.
+/// Every reference between a workload and an object of the namespace, of any kind, sorted,
+/// without duplicates.
 ///
-/// A reference counts whether or not the resource exists: a dangling reference is still what
+/// A reference counts whether or not the object exists: a dangling reference is still what
 /// the workload says. Covered: `env` `valueFrom` and `envFrom` of every container, volumes
 /// (also as projected volume sources), `imagePullSecrets`, the PVCs a StatefulSet's claim
-/// templates created, the Services whose selector matches a workload's pod labels, and the
-/// Ingresses routing to those Services.
+/// templates created, the Services and `PodDisruptionBudgets` whose selector matches a workload's
+/// pod labels, the Ingresses routing to those Services, the `HorizontalPodAutoscalers` whose
+/// `scaleTargetRef` names a workload, and every object whose owner references lead to a
+/// workload ([`OwnerGraph`]).
 #[must_use]
 pub fn relations(snapshot: &Snapshot) -> Vec<Relation> {
-    relations_of(snapshot, &workloads(snapshot))
+    relations_of(snapshot, &workloads(snapshot), &OwnerGraph::new(snapshot))
 }
 
 /// [`relations`] of the workloads `all`.
@@ -64,7 +73,11 @@ pub fn relations(snapshot: &Snapshot) -> Vec<Relation> {
 /// relations found: a Service's selector is tried on the workloads carrying its rarest label
 /// only, a claim template looks up the PVCs named after it, and an Ingress backend finds the
 /// workloads its Service selects by the Service's name.
-pub(crate) fn relations_of(snapshot: &Snapshot, all: &[Workload<'_>]) -> Vec<Relation> {
+pub(crate) fn relations_of(
+    snapshot: &Snapshot,
+    all: &[Workload<'_>],
+    graph: &OwnerGraph,
+) -> Vec<Relation> {
     let mut out = Vec::new();
     let claims = sorted_names(&snapshot.persistent_volume_claims, |claim| &claim.metadata);
     for &workload in all {
@@ -92,6 +105,13 @@ pub(crate) fn relations_of(snapshot: &Snapshot, all: &[Workload<'_>]) -> Vec<Rel
         route_relations(&selected, &snapshot.ingresses, ingress, &mut routes);
     }
     out.append(&mut routes);
+    for autoscaler in &snapshot.horizontal_pod_autoscalers {
+        scale_target_relations(all, autoscaler, &mut out);
+    }
+    for budget in &snapshot.pod_disruption_budgets {
+        budget_relations(all, budget, &mut out);
+    }
+    owner_relations(all, graph, &mut out);
     // Relations that compare equal are identical, so an unstable sort gives the same list.
     out.sort_unstable();
     out.dedup();
@@ -145,17 +165,16 @@ fn pod_labels(workload: Workload<'_>) -> Option<&BTreeMap<String, String>> {
         .and_then(|meta| meta.labels.as_ref())
 }
 
-/// One relation from `workload` to `kind`/`name`.
+/// One relation from `workload` to `object`.
 fn relation(
     workload: &WorkloadRef,
-    kind: &str,
-    name: &str,
+    object: LocalObjectRef,
     how: RelationKind,
     origin: Origin,
 ) -> Relation {
     Relation {
         workload: workload.clone(),
-        object: ObjectRef::new(kind, name),
+        object,
         kind: how,
         origin,
     }
@@ -180,8 +199,7 @@ fn pod_template_relations(
     out.extend(spec.image_pull_secrets.iter().flatten().map(|secret| {
         relation(
             &owner,
-            "Secret",
-            &secret.name,
+            LocalObjectRef::of::<Secret>(&secret.name),
             RelationKind::ImagePullSecret,
             workload.origin(format!("{base}.imagePullSecrets[name={}]", secret.name)),
         )
@@ -209,8 +227,7 @@ fn container_relations(
         if let Some(reference) = &from.secret_key_ref {
             out.push(relation(
                 owner,
-                "Secret",
-                &reference.name,
+                LocalObjectRef::of::<Secret>(&reference.name),
                 RelationKind::EnvReference,
                 at("secretKeyRef"),
             ));
@@ -218,8 +235,7 @@ fn container_relations(
         if let Some(reference) = &from.config_map_key_ref {
             out.push(relation(
                 owner,
-                "ConfigMap",
-                &reference.name,
+                LocalObjectRef::of::<ConfigMap>(&reference.name),
                 RelationKind::EnvReference,
                 at("configMapKeyRef"),
             ));
@@ -230,8 +246,7 @@ fn container_relations(
         if let Some(reference) = &import.secret_ref {
             out.push(relation(
                 owner,
-                "Secret",
-                &reference.name,
+                LocalObjectRef::of::<Secret>(&reference.name),
                 RelationKind::EnvImport,
                 at("secretRef"),
             ));
@@ -239,8 +254,7 @@ fn container_relations(
         if let Some(reference) = &import.config_map_ref {
             out.push(relation(
                 owner,
-                "ConfigMap",
-                &reference.name,
+                LocalObjectRef::of::<ConfigMap>(&reference.name),
                 RelationKind::EnvImport,
                 at("configMapRef"),
             ));
@@ -263,8 +277,7 @@ fn volume_relations(
     {
         out.push(relation(
             owner,
-            "Secret",
-            name,
+            LocalObjectRef::of::<Secret>(name),
             RelationKind::Volume,
             at("secret"),
         ));
@@ -272,8 +285,7 @@ fn volume_relations(
     if let Some(source) = &volume.config_map {
         out.push(relation(
             owner,
-            "ConfigMap",
-            &source.name,
+            LocalObjectRef::of::<ConfigMap>(&source.name),
             RelationKind::Volume,
             at("configMap"),
         ));
@@ -281,8 +293,7 @@ fn volume_relations(
     if let Some(source) = &volume.persistent_volume_claim {
         out.push(relation(
             owner,
-            "PersistentVolumeClaim",
-            &source.claim_name,
+            LocalObjectRef::of::<PersistentVolumeClaim>(&source.claim_name),
             RelationKind::Volume,
             at("persistentVolumeClaim"),
         ));
@@ -295,8 +306,7 @@ fn volume_relations(
         if let Some(secret) = &source.secret {
             out.push(relation(
                 owner,
-                "Secret",
-                &secret.name,
+                LocalObjectRef::of::<Secret>(&secret.name),
                 RelationKind::Volume,
                 at(&format!("projected.sources[{index}].secret")),
             ));
@@ -304,8 +314,7 @@ fn volume_relations(
         if let Some(config_map) = &source.config_map {
             out.push(relation(
                 owner,
-                "ConfigMap",
-                &config_map.name,
+                LocalObjectRef::of::<ConfigMap>(&config_map.name),
                 RelationKind::Volume,
                 at(&format!("projected.sources[{index}].configMap")),
             ));
@@ -344,8 +353,7 @@ fn claim_template_relations(
                 .map(|&claim_name| {
                     relation(
                         &owner,
-                        "PersistentVolumeClaim",
-                        claim_name,
+                        LocalObjectRef::of::<PersistentVolumeClaim>(claim_name),
                         RelationKind::ClaimTemplate,
                         workload.origin(format!("spec.volumeClaimTemplates[name={template_name}]")),
                     )
@@ -398,8 +406,7 @@ fn selector_relations(
         if matches {
             out.push(relation(
                 &workload.reference(),
-                "Service",
-                name,
+                LocalObjectRef::of::<KubeService>(name),
                 RelationKind::Selector,
                 Origin::field("Service", name, "spec.selector".to_owned()),
             ));
@@ -437,13 +444,91 @@ fn route_relations(
                 .map(|&workload| {
                     relation(
                         workload,
-                        "Ingress",
-                        name,
+                        LocalObjectRef::of::<Ingress>(name),
                         RelationKind::Route,
                         Origin::field("Ingress", name, path.clone()),
                     )
                 }),
         );
+    }
+}
+
+/// The workloads a `HorizontalPodAutoscaler`'s `scaleTargetRef` names.
+fn scale_target_relations(
+    all: &[Workload<'_>],
+    autoscaler: &HorizontalPodAutoscaler,
+    out: &mut Vec<Relation>,
+) {
+    let Some(target) = autoscaler.spec.as_ref().map(|spec| &spec.scale_target_ref) else {
+        return;
+    };
+    let name = name_of(&autoscaler.metadata);
+    let group = api_group(target.api_version.as_deref().unwrap_or_default());
+    out.extend(
+        all.iter()
+            .filter(|workload| {
+                let key = workload.key();
+                key.group == group && key.kind == target.kind && key.name == target.name
+            })
+            .map(|workload| {
+                relation(
+                    &workload.reference(),
+                    LocalObjectRef::of::<HorizontalPodAutoscaler>(name),
+                    RelationKind::ScaleTarget,
+                    Origin::field(
+                        HorizontalPodAutoscaler::KIND,
+                        name,
+                        "spec.scaleTargetRef".to_owned(),
+                    ),
+                )
+            }),
+    );
+}
+
+/// The workloads whose pod labels a `PodDisruptionBudget`'s selector matches. A budget without a
+/// selector selects no pods, one with an empty selector every pod of the namespace.
+fn budget_relations(all: &[Workload<'_>], budget: &PodDisruptionBudget, out: &mut Vec<Relation>) {
+    let Some(chosen) = budget.spec.as_ref().and_then(|spec| spec.selector.as_ref()) else {
+        return;
+    };
+    let name = name_of(&budget.metadata);
+    let none = BTreeMap::new();
+    out.extend(
+        all.iter()
+            .filter(|workload| selector::matches(chosen, pod_labels(**workload).unwrap_or(&none)))
+            .map(|workload| {
+                relation(
+                    &workload.reference(),
+                    LocalObjectRef::of::<PodDisruptionBudget>(name),
+                    RelationKind::Selector,
+                    Origin::field(PodDisruptionBudget::KIND, name, "spec.selector".to_owned()),
+                )
+            }),
+    );
+}
+
+/// Every object whose owner references lead to a workload belongs to the nearest one.
+fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relation>) {
+    let by_key: BTreeMap<ObjectKey, WorkloadRef> = all
+        .iter()
+        .map(|workload| (workload.key(), workload.reference()))
+        .collect();
+    for key in graph.dependents() {
+        if by_key.contains_key(key) {
+            continue;
+        }
+        if let Some(workload) = graph
+            .owners(key)
+            .into_iter()
+            .find_map(|owner| by_key.get(owner))
+        {
+            out.push(relation(
+                workload,
+                LocalObjectRef::new(&key.group, &key.kind, &key.name),
+                RelationKind::Owner,
+                Origin::field(&key.kind, &key.name, "metadata.ownerReferences".to_owned()),
+            ));
+        }
     }
 }
 
@@ -485,15 +570,13 @@ pub fn ingress_backends(ingress: &Ingress) -> Vec<(&str, String)> {
     default.into_iter().chain(rules).collect()
 }
 
-/// The attribution of every ConfigMap, Secret, PVC, Service and Ingress of the namespace.
-///
-/// It is decided by references alone ([`relations`]): ownerReferences say which controller
-/// garbage-collects an object, not which workload uses it, and a ConfigMap two Deployments
-/// import has no ownerReference to either.
+/// The attribution of every object of the namespace, of any kind, from its [`relations`]: the
+/// references between it and workloads, and the owner references that lead from it to one.
 #[must_use]
 pub fn attribution(snapshot: &Snapshot) -> NamespaceAttribution {
     let all = workloads(snapshot);
-    attribution_of(snapshot, &all, &relations_of(snapshot, &all))
+    let graph = OwnerGraph::new(snapshot);
+    attribution_of(snapshot, &all, &relations_of(snapshot, &all, &graph))
 }
 
 /// [`attribution`] from the workloads `all` and their [`relations`].
@@ -502,52 +585,71 @@ pub(crate) fn attribution_of(
     all: &[Workload<'_>],
     relations: &[Relation],
 ) -> NamespaceAttribution {
-    let mut owners: BTreeMap<(&str, &str), Vec<&WorkloadRef>> = BTreeMap::new();
+    let mut owners: BTreeMap<&LocalObjectRef, Vec<&WorkloadRef>> = BTreeMap::new();
     for relation in relations {
         owners
-            .entry((relation.object.kind.as_str(), relation.object.name.as_str()))
+            .entry(&relation.object)
             .or_default()
             .push(&relation.workload);
     }
-    let attribute_named = |kind: &str, name: &str| {
-        let mut found = owners.get(&(kind, name)).cloned().unwrap_or_default();
-        // A workload often reaches a resource more than one way; clone each owner once.
-        found.sort_unstable();
-        found.dedup();
-        (
-            name.to_owned(),
-            attribute(found.into_iter().cloned().collect()),
-        )
-    };
+    let objects = objects(snapshot)
+        .map(|object| {
+            let mut found = owners.get(&object).cloned().unwrap_or_default();
+            // A workload often reaches an object more than one way; clone each owner once.
+            found.sort_unstable();
+            found.dedup();
+            let attribution = attribute(found.into_iter().cloned().collect());
+            (object, attribution)
+        })
+        .collect();
     NamespaceAttribution {
-        config_maps: snapshot
-            .config_maps
-            .iter()
-            .map(|object| name_of(&object.metadata))
-            .filter(|name| *name != ROOT_CA_CONFIG_MAP)
-            .map(|name| attribute_named("ConfigMap", name))
-            .collect(),
-        secrets: snapshot
-            .secrets
-            .iter()
-            .filter(|secret| !is_machinery_secret(secret))
-            .map(|object| attribute_named("Secret", name_of(&object.metadata)))
-            .collect(),
-        persistent_volume_claims: snapshot
-            .persistent_volume_claims
-            .iter()
-            .map(|object| attribute_named("PersistentVolumeClaim", name_of(&object.metadata)))
-            .collect(),
-        services: snapshot
-            .services
-            .iter()
-            .map(|object| attribute_named("Service", name_of(&object.metadata)))
-            .collect(),
-        ingresses: snapshot
-            .ingresses
-            .iter()
-            .map(|object| attribute_named("Ingress", name_of(&object.metadata)))
-            .collect(),
+        objects,
         workloads: all.iter().map(|workload| workload.reference()).collect(),
     }
+}
+
+/// Every object of the snapshot other than workloads and pods, without the root CA ConfigMap
+/// and machinery Secrets.
+fn objects(snapshot: &Snapshot) -> impl Iterator<Item = LocalObjectRef> + '_ {
+    fn named<K: Resource + Metadata<Ty = ObjectMeta>>(
+        objects: &[K],
+    ) -> impl Iterator<Item = LocalObjectRef> {
+        objects
+            .iter()
+            .map(|object| LocalObjectRef::of::<K>(name_of(object.metadata())))
+    }
+    let config_maps = snapshot
+        .config_maps
+        .iter()
+        .map(|object| name_of(&object.metadata))
+        .filter(|name| *name != ROOT_CA_CONFIG_MAP)
+        .map(LocalObjectRef::of::<ConfigMap>);
+    let secrets = snapshot
+        .secrets
+        .iter()
+        .filter(|secret| !is_machinery_secret(secret))
+        .map(|object| LocalObjectRef::of::<Secret>(name_of(&object.metadata)));
+    let others = snapshot.others.iter().map(|object| {
+        LocalObjectRef::new(
+            api_group(&object.api_version),
+            &object.kind,
+            name_of(&object.metadata),
+        )
+    });
+    let owners = snapshot.owners.iter().map(|object| {
+        LocalObjectRef::new(
+            api_group(&object.api_version),
+            &object.kind,
+            name_of(&object.metadata),
+        )
+    });
+    config_maps
+        .chain(secrets)
+        .chain(named(&snapshot.persistent_volume_claims))
+        .chain(named(&snapshot.services))
+        .chain(named(&snapshot.ingresses))
+        .chain(named(&snapshot.horizontal_pod_autoscalers))
+        .chain(named(&snapshot.pod_disruption_budgets))
+        .chain(others)
+        .chain(owners)
 }

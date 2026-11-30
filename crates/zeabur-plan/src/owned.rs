@@ -18,13 +18,15 @@
 
 use std::collections::BTreeSet;
 
+use k8s_openapi::Resource as _;
+use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::Value;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{Snapshot, ingress_backends, is_machinery_secret, relations, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::adapters::{controller_of, label};
-use zeabur_model::{HttpRoute, RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{HttpRoute, Relation, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
@@ -61,6 +63,13 @@ fn resource(group: &str, version: &str, plural: &str) -> ResourceRef {
     }
 }
 
+/// Whether `relation` is a Kubernetes Service selecting the workload's pods.
+fn selects_pods(relation: &Relation) -> bool {
+    relation.kind == RelationKind::Selector
+        && relation.object.group == KubeService::GROUP
+        && relation.object.kind == KubeService::KIND
+}
+
 /// The workload `resource` `name` names, when `resource` is a workload kind.
 #[must_use]
 pub fn workload_of(resource: &ResourceRef, name: &str) -> Option<WorkloadRef> {
@@ -95,16 +104,20 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
     let uid = this.meta().uid.clone();
     let name = workload.name.as_str();
     let relations = relations(snapshot);
-    let users = |kind: &str, object: &str| -> BTreeSet<WorkloadRef> {
+    let users = |group: &str, kind: &str, object: &str| -> BTreeSet<WorkloadRef> {
         relations
             .iter()
-            .filter(|r| r.object.kind == kind && r.object.name == object)
+            .filter(|r| r.object.group == group && r.object.kind == kind && r.object.name == object)
             .map(|r| r.workload.clone())
             .collect()
     };
-    let decide = |out: &mut Owned, kind: &str, meta: &ObjectMeta, made: bool| -> Option<bool> {
+    let decide = |out: &mut Owned,
+                  (group, kind): (&str, &str),
+                  meta: &ObjectMeta,
+                  made: bool|
+     -> Option<bool> {
         let object = meta.name.as_deref().unwrap_or_default();
-        let mut using = users(kind, object);
+        let mut using = users(group, kind, object);
         let used = using.remove(workload);
         let labelled = label(meta.labels.as_ref(), SERVICE_LABEL) == Some(name);
         let made = made || (used && from_template(meta));
@@ -137,7 +150,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
 
     let mut services: BTreeSet<&str> = BTreeSet::new();
     for service in &snapshot.services {
-        if decide(&mut out, "Service", &service.metadata, false) == Some(true) {
+        if decide(&mut out, ("", "Service"), &service.metadata, false) == Some(true) {
             let object = service.metadata.name.as_deref().unwrap_or_default();
             services.insert(object);
         }
@@ -145,7 +158,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
     // The Services that stay but select this workload's pods: a route to one keeps working.
     let selecting: BTreeSet<&str> = relations
         .iter()
-        .filter(|r| &r.workload == workload && r.kind == RelationKind::Selector)
+        .filter(|r| &r.workload == workload && selects_pods(r))
         .map(|r| r.object.name.as_str())
         .collect();
 
@@ -176,7 +189,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
             .collect();
         let gone = match decide(
             &mut out,
-            "Ingress",
+            ("networking.k8s.io", "Ingress"),
             &ingress.metadata,
             (made || from_template(&ingress.metadata)) && leads_here,
         ) {
@@ -223,7 +236,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
         let others: BTreeSet<WorkloadRef> = relations
             .iter()
             .filter(|r| {
-                r.kind == RelationKind::Selector
+                selects_pods(r)
                     && backends.contains(r.object.name.as_str())
                     && &r.workload != workload
             })
@@ -261,7 +274,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
         if map.metadata.name.as_deref() == Some(ROOT_CA_CONFIG_MAP) {
             continue;
         }
-        if decide(&mut out, "ConfigMap", &map.metadata, false) == Some(true) {
+        if decide(&mut out, ("", "ConfigMap"), &map.metadata, false) == Some(true) {
             let object = map.metadata.name.clone().unwrap_or_default();
             out.deleted.push((resource("", "v1", "configmaps"), object));
         }
@@ -278,7 +291,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
         if certificates.contains(object) && issued {
             continue;
         }
-        if decide(&mut out, "Secret", &secret.metadata, certificate) == Some(true) {
+        if decide(&mut out, ("", "Secret"), &secret.metadata, certificate) == Some(true) {
             out.deleted
                 .push((resource("", "v1", "secrets"), object.to_owned()));
         }
@@ -291,7 +304,13 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
     for claim in &snapshot.persistent_volume_claims {
         let object = claim.metadata.name.as_deref().unwrap_or_default();
         let made = templated.contains(object);
-        if decide(&mut out, "PersistentVolumeClaim", &claim.metadata, made) == Some(true) {
+        if decide(
+            &mut out,
+            ("", "PersistentVolumeClaim"),
+            &claim.metadata,
+            made,
+        ) == Some(true)
+        {
             out.deleted.push((
                 resource("", "v1", "persistentvolumeclaims"),
                 object.to_owned(),

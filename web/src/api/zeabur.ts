@@ -9307,7 +9307,7 @@ export type PresetList = {
 }
 
 /**
- * The kinds of resource attributed to workloads.
+ * The kinds the project's resource list shows. Attribution covers every kind.
  */
 export type ResourceKind = (typeof ResourceKind)[keyof typeof ResourceKind]
 

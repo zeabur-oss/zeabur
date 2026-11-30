@@ -130,7 +130,7 @@ mod tests {
         );
         // The Secret is still attributed: references are read, values are not.
         assert_eq!(
-            attribution(&snapshot).secrets["db"].owners,
+            attribution(&snapshot).of::<Secret>("db").unwrap().owners,
             vec![WorkloadRef {
                 kind: zeabur_model::WorkloadKind::Deployment,
                 name: "api".to_owned()

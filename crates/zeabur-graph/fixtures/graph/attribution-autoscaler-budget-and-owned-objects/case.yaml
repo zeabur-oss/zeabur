@@ -1,0 +1,4 @@
+description: A HorizontalPodAutoscaler whose scaleTargetRef names a Deployment, a PodDisruptionBudget whose selector matches its pods, and a ConfigMap it controls belong to it; an autoscaler naming a Deployment that is not there and a budget selecting no pods are orphans.
+operation: graph.attribution
+params:
+  namespace: demo

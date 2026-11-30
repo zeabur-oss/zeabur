@@ -1,0 +1,45 @@
+{
+  "objects": {
+    "HorizontalPodAutoscaler.autoscaling/web": {
+      "ownership": "owned",
+      "owners": [
+        {
+          "kind": "Deployment",
+          "name": "web"
+        }
+      ]
+    },
+    "HorizontalPodAutoscaler.autoscaling/gone": {
+      "ownership": "orphan",
+      "owners": []
+    },
+    "PodDisruptionBudget.policy/web": {
+      "ownership": "owned",
+      "owners": [
+        {
+          "kind": "Deployment",
+          "name": "web"
+        }
+      ]
+    },
+    "PodDisruptionBudget.policy/worker": {
+      "ownership": "orphan",
+      "owners": []
+    },
+    "ConfigMap/web-cache": {
+      "ownership": "owned",
+      "owners": [
+        {
+          "kind": "Deployment",
+          "name": "web"
+        }
+      ]
+    }
+  },
+  "workloads": [
+    {
+      "kind": "Deployment",
+      "name": "web"
+    }
+  ]
+}

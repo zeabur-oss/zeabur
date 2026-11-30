@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::workload::WorkloadKind;
@@ -46,22 +47,53 @@ pub struct Attribution {
     pub owners: Vec<WorkloadRef>,
 }
 
-/// The attribution of every resource in one namespace, and the workloads it was computed from.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// An object of the namespace by API group, kind and name, as Kubernetes'
+/// `TypedLocalObjectReference` names one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
+pub struct LocalObjectRef {
+    /// Its API group, empty for the core group.
+    pub group: String,
+    /// Its kind.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+}
+
+impl LocalObjectRef {
+    /// The object `group`, `kind`, `name`.
+    #[must_use]
+    pub fn new(group: &str, kind: &str, name: &str) -> Self {
+        Self {
+            group: group.to_owned(),
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// The object `name` of kind `K`.
+    #[must_use]
+    pub fn of<K: Resource>(name: &str) -> Self {
+        Self::new(K::GROUP, K::KIND, name)
+    }
+}
+
+/// The attribution of every object in one namespace, and the workloads it was computed from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NamespaceAttribution {
-    /// ConfigMaps by name, except the `kube-root-ca.crt` kube-apiserver adds to every namespace.
-    pub config_maps: BTreeMap<String, Attribution>,
-    /// Secrets by name, except machinery Secrets (service account tokens, Helm release records).
-    pub secrets: BTreeMap<String, Attribution>,
-    /// Persistent volume claims by name.
-    pub persistent_volume_claims: BTreeMap<String, Attribution>,
-    /// Services by name.
-    pub services: BTreeMap<String, Attribution>,
-    /// Ingresses by name; they inherit the owners of the Services they route to.
-    pub ingresses: BTreeMap<String, Attribution>,
-    /// The workloads, sorted by kind then name. A Job a CronJob controls is one of its runs and
-    /// is not listed.
+    /// Every object other than workloads and the kinds controllers generate (ReplicaSets, Pods),
+    /// of any kind. Left out: the `kube-root-ca.crt` ConfigMap kube-apiserver adds to every
+    /// namespace, and machinery Secrets (service account tokens, Helm release records).
+    pub objects: BTreeMap<LocalObjectRef, Attribution>,
+    /// The workloads, sorted by kind then name.
     pub workloads: Vec<WorkloadRef>,
+}
+
+impl NamespaceAttribution {
+    /// The attribution of the object `name` of kind `K`.
+    #[must_use]
+    pub fn of<K: Resource>(&self, name: &str) -> Option<&Attribution> {
+        self.objects.get(&LocalObjectRef::of::<K>(name))
+    }
 }

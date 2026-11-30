@@ -1,0 +1,8 @@
+{
+  "impact": [{"kind": "Deployment", "name": "web"}],
+  "objects": [
+    {"target": {"kind": "Deployment", "name": "web"}, "write": {"type": "delete", "uid": "d-web", "resourceVersion": "1"}},
+    {"target": {"kind": "HTTPRoute", "name": "web"}, "write": {"type": "delete", "uid": "r-web", "resourceVersion": "5"}},
+    {"target": {"kind": "Service", "name": "web"}, "write": {"type": "delete", "uid": "s-web", "resourceVersion": "3"}}
+  ]
+}

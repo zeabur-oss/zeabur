@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
+use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, Pod, Secret, Service as KubeService,
 };
 use k8s_openapi::api::networking::v1::Ingress;
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::GenericStatus;
@@ -50,6 +52,12 @@ pub struct Snapshot {
     pub persistent_volume_claims: Vec<PersistentVolumeClaim>,
     /// The Ingresses.
     pub ingresses: Vec<Ingress>,
+    /// The `HorizontalPodAutoscalers`.
+    pub horizontal_pod_autoscalers: Vec<HorizontalPodAutoscaler>,
+    /// The `PodDisruptionBudgets`.
+    pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
+    /// Objects of other kinds, such as custom resources, by metadata alone.
+    pub others: Vec<OtherObject>,
     /// The owners of other kinds that the objects above name, and their owners in turn, as
     /// whoever builds the snapshot found them through discovery.
     pub owners: Vec<OwnerObject>,
@@ -72,6 +80,17 @@ pub struct OwnerObject {
     pub metadata: ObjectMeta,
     /// The fields of its `status` that kstatus reads; `None` when it could not be read.
     pub status: Option<GenericStatus>,
+}
+
+/// An object of a kind the snapshot has no list for.
+#[derive(Debug, Clone, Default)]
+pub struct OtherObject {
+    /// Its `apiVersion`.
+    pub api_version: String,
+    /// Its kind.
+    pub kind: String,
+    /// Its metadata.
+    pub metadata: ObjectMeta,
 }
 
 /// The name of an object, empty when it has none (kube-apiserver never returns such an
@@ -105,6 +124,8 @@ impl Snapshot {
             "ConfigMap" => self.config_maps.push(from_value(object)?),
             "PersistentVolumeClaim" => self.persistent_volume_claims.push(from_value(object)?),
             "Ingress" => self.ingresses.push(from_value(object)?),
+            "HorizontalPodAutoscaler" => self.horizontal_pod_autoscalers.push(from_value(object)?),
+            "PodDisruptionBudget" => self.pod_disruption_budgets.push(from_value(object)?),
             "Secret" => {
                 let mut secret: Secret = from_value(object)?;
                 let keys = secret.data.take().map_or(0, |data| data.len())

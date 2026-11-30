@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 
-use crate::attribution::{Attribution, WorkloadRef};
+use crate::attribution::{Attribution, LocalObjectRef, WorkloadRef};
 use crate::container::Container;
 use crate::health::Health;
 pub use crate::kernel::data_store::DataStore;
@@ -276,7 +276,7 @@ pub struct WorkloadSelector {
     pub expressions: bool,
 }
 
-/// The kinds of resource attributed to workloads.
+/// The kinds the project's resource list shows. Attribution covers every kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub enum ResourceKind {
@@ -332,10 +332,14 @@ pub enum RelationKind {
     ClaimTemplate,
     /// `imagePullSecrets`.
     ImagePullSecret,
-    /// A Service's selector matches the workload's pod labels.
+    /// A Service's or `PodDisruptionBudget`'s selector matches the workload's pod labels.
     Selector,
     /// An Ingress routes to a Service that selects the workload.
     Route,
+    /// A `HorizontalPodAutoscaler`'s `scaleTargetRef` names the workload.
+    ScaleTarget,
+    /// The workload is the object's controller, or its controller's, up the owner references.
+    Owner,
 }
 
 /// One reference between a workload and a resource.
@@ -346,11 +350,11 @@ pub struct Relation {
     /// The workload.
     pub workload: WorkloadRef,
     /// The resource.
-    pub object: ObjectRef,
+    pub object: LocalObjectRef,
     /// How the workload uses it.
     pub kind: RelationKind,
-    /// Where the reference is written: in the workload, or for `Selector` and `Route` in the
-    /// Service or Ingress.
+    /// Where the reference is written: in the workload, or for `Selector`, `Route`,
+    /// `ScaleTarget` and `Owner` in the resource.
     pub origin: Origin,
 }
 

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::core::v1::{Probe, ResourceRequirements, Service as KubeService};
+use k8s_openapi::api::core::v1::{
+    ConfigMap, PersistentVolumeClaim, Probe, ResourceRequirements, Secret, Service as KubeService,
+};
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -58,7 +60,8 @@ pub fn project(snapshot: &Snapshot) -> Project {
 #[must_use]
 pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
     let all = workloads(snapshot);
-    let attribution = attribution_of(snapshot, &all, &relations_of(snapshot, &all));
+    let graph = crate::OwnerGraph::new(snapshot);
+    let attribution = attribution_of(snapshot, &all, &relations_of(snapshot, &all, &graph));
     let index = Index::new(snapshot, &attribution);
     let services: Vec<Service> = all
         .into_iter()
@@ -68,7 +71,7 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
     let endpoints = snapshot
         .services
         .iter()
-        .filter(|o| owned(attribution.services.get(name_of(&o.metadata))))
+        .filter(|o| owned(attribution.of::<KubeService>(name_of(&o.metadata))))
         .map(endpoint);
     let mut maintained: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (owner, hosts) in snapshot
@@ -82,12 +85,12 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
         .ingresses
         .iter()
         .filter(|o| error_pages::maintenance_of(o).is_none())
-        .filter(|o| owned(attribution.ingresses.get(name_of(&o.metadata))))
+        .filter(|o| owned(attribution.of::<Ingress>(name_of(&o.metadata))))
         .map(|o| {
             let hosts = maintained.remove(name_of(&o.metadata));
             route(o, hosts.unwrap_or_default())
         });
-    let owners = crate::owners(snapshot, &crate::OwnerGraph::new(snapshot), &services);
+    let owners = crate::owners(snapshot, &graph, &services);
     Project {
         namespace: snapshot.namespace.clone(),
         connections: connections(&snapshot.namespace, &services),
@@ -148,7 +151,7 @@ impl<'a> Index<'a> {
         let mut endpoints: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for object in &snapshot.services {
             let name = name_of(&object.metadata);
-            if let Some(owners) = attribution.services.get(name) {
+            if let Some(owners) = attribution.of::<KubeService>(name) {
                 for owner in &owners.owners {
                     endpoints.entry(owner).or_default().push(name);
                 }
@@ -157,7 +160,7 @@ impl<'a> Index<'a> {
         let mut routes: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for object in &snapshot.ingresses {
             let name = name_of(&object.metadata);
-            if let Some(owners) = attribution.ingresses.get(name) {
+            if let Some(owners) = attribution.of::<Ingress>(name) {
                 for owner in &owners.owners {
                     routes.entry(owner).or_default().push(name);
                 }
@@ -695,7 +698,7 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
         });
     };
     for object in &snapshot.config_maps {
-        if let Some(owners) = attribution.config_maps.get(name_of(&object.metadata)) {
+        if let Some(owners) = attribution.of::<ConfigMap>(name_of(&object.metadata)) {
             let keys = key_count(object);
             push(
                 ResourceKind::ConfigMap,
@@ -707,16 +710,13 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
     }
     for object in &snapshot.secrets {
         let name = name_of(&object.metadata);
-        if let Some(owners) = attribution.secrets.get(name) {
+        if let Some(owners) = attribution.of::<Secret>(name) {
             let keys = snapshot.secret_key_counts.get(name).copied();
             push(ResourceKind::Secret, &object.metadata, owners, keys);
         }
     }
     for object in &snapshot.persistent_volume_claims {
-        if let Some(owners) = attribution
-            .persistent_volume_claims
-            .get(name_of(&object.metadata))
-        {
+        if let Some(owners) = attribution.of::<PersistentVolumeClaim>(name_of(&object.metadata)) {
             push(
                 ResourceKind::PersistentVolumeClaim,
                 &object.metadata,
@@ -726,12 +726,12 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
         }
     }
     for object in &snapshot.services {
-        if let Some(owners) = attribution.services.get(name_of(&object.metadata)) {
+        if let Some(owners) = attribution.of::<KubeService>(name_of(&object.metadata)) {
             push(ResourceKind::Service, &object.metadata, owners, None);
         }
     }
     for object in &snapshot.ingresses {
-        if let Some(owners) = attribution.ingresses.get(name_of(&object.metadata)) {
+        if let Some(owners) = attribution.of::<Ingress>(name_of(&object.metadata)) {
             push(ResourceKind::Ingress, &object.metadata, owners, None);
         }
     }
