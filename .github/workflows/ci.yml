@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
           # scripts/api-break.ts reads the commits since the base for a `BREAKING CHANGE:` footer.
           fetch-depth: 0
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
           # fallow audit compares HEAD with HEAD^.
           fetch-depth: 2
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -91,7 +91,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -120,7 +120,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
       # zhtw-mcp builds from source; main's scheduled run keeps it, keyed on the lock file.
       - id: zhtw-mcp
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -198,7 +198,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
@@ -213,7 +213,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@395adf27d31c77538ebf7c154946b52822387b96 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@524114afd5e6616c12966c3b54cc5ffdc5a44805 # main
         with:
           rust-cache: true
       - uses: ./.github/actions/catalog-release
