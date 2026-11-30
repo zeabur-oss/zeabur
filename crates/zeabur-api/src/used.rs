@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde::Deserialize;
 use zeabur_kube::Cluster;
 use zeabur_model::ImagePolicy;
 use zeabur_modules::{
@@ -86,7 +86,12 @@ fn read(changes: &[Change]) -> Found {
         } else if let Some(feature) = turned_on(change) {
             found.feature(feature);
         } else if let Some(Ok(object)) = created_object(change) {
-            created(&object, &mut found, &mut workloads, &mut builds);
+            created(
+                &Created::deserialize(&object).unwrap_or_default(),
+                &mut found,
+                &mut workloads,
+                &mut builds,
+            );
         }
     }
     // Each built service has one Build and one workload; a workload more is an image service.
@@ -126,12 +131,43 @@ fn turned_on(change: &Change) -> Option<Feature> {
     }
 }
 
+/// The fields of a created object that [`created`] reads.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Created {
+    #[serde(default)]
+    api_version: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    spec: CreatedSpec,
+}
+
+#[derive(Default, Deserialize)]
+struct CreatedSpec {
+    source: Option<CreatedSource>,
+    #[serde(default)]
+    rules: Vec<CreatedRule>,
+    #[serde(default)]
+    hostnames: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct CreatedSource {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CreatedRule {
+    host: Option<String>,
+}
+
 /// What one created object shows: a database, a volume restore, a build, a workload, or host
 /// names.
-fn created(object: &Value, found: &mut Found, workloads: &mut usize, builds: &mut usize) {
-    let api_version = text(object, "/apiVersion");
-    let kind = text(object, "/kind");
-    let group = api_version.split('/').next().unwrap_or_default();
+fn created(object: &Created, found: &mut Found, workloads: &mut usize, builds: &mut usize) {
+    let kind = object.kind.as_str();
+    let group = object.api_version.split('/').next().unwrap_or_default();
     for (read, database) in DATABASES {
         if read.group == group && read.kind == kind {
             found.feature(Feature::DatabaseCreated(database));
@@ -144,31 +180,28 @@ fn created(object: &Value, found: &mut Found, workloads: &mut usize, builds: &mu
         ("apps", "Deployment" | "StatefulSet") => *workloads += 1,
         (zeabur_plan::builds::BUILDER_GROUP, "Build") => {
             *builds += 1;
-            found.feature(Feature::ServiceCreated(
-                if object.pointer("/spec/source/type").and_then(Value::as_str) == Some("archive") {
-                    Source::Upload
-                } else {
-                    Source::Git
-                },
-            ));
+            let archive = object
+                .spec
+                .source
+                .as_ref()
+                .is_some_and(|source| source.kind.as_deref() == Some("archive"));
+            found.feature(Feature::ServiceCreated(if archive {
+                Source::Upload
+            } else {
+                Source::Git
+            }));
         }
         ("networking.k8s.io", "Ingress") => {
-            let rules = object.pointer("/spec/rules").and_then(Value::as_array);
             found.hosts.extend(
-                rules
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|rule| text_of(rule, "/host")),
+                object
+                    .spec
+                    .rules
+                    .iter()
+                    .filter_map(|rule| rule.host.clone()),
             );
         }
         ("gateway.networking.k8s.io", "HTTPRoute") => {
-            let names = object.pointer("/spec/hostnames").and_then(Value::as_array);
-            found.hosts.extend(
-                names
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|name| name.as_str().map(str::to_owned)),
-            );
+            found.hosts.extend(object.spec.hostnames.iter().cloned());
         }
         _ => {}
     }
@@ -181,20 +214,6 @@ const fn update_policy(policy: ImagePolicy) -> UpdatePolicy {
         ImagePolicy::Minor => UpdatePolicy::Minor,
         ImagePolicy::Major => UpdatePolicy::Major,
     }
-}
-
-fn text<'a>(object: &'a Value, pointer: &str) -> &'a str {
-    object
-        .pointer(pointer)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-}
-
-fn text_of(object: &Value, pointer: &str) -> Option<String> {
-    object
-        .pointer(pointer)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
 }
 
 fn is_under(host: &str, suffix: &str) -> bool {
@@ -242,7 +261,7 @@ pub(crate) async fn report(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 

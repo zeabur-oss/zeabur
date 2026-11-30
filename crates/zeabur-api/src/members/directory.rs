@@ -3,7 +3,6 @@
 use kube::Resource;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::credential::{Credential, CredentialKind};
@@ -11,6 +10,7 @@ use zeabur_identity_api::grant::Grant;
 use zeabur_identity_api::invitation::Invitation;
 use zeabur_identity_api::upstream::ExternalId;
 use zeabur_identity_api::user::{AccountType, User};
+use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
 use zeabur_model::Origin;
@@ -448,36 +448,34 @@ pub struct SetupLinks {
 
 /// The issuer and whether invitations are redeemed, from the Identity Deployment's container:
 /// `ZEABUR_IDENTITY_ISSUER`, and `--invitations` or `ZEABUR_IDENTITY_INVITATIONS`.
-pub(crate) fn from_deployment(deployment: &Value) -> (Option<String>, Option<bool>) {
+pub(crate) fn from_deployment(deployment: &Deployment) -> (Option<String>, Option<bool>) {
     let containers = deployment
-        .pointer("/spec/template/spec/containers")
-        .and_then(Value::as_array);
+        .spec
+        .as_ref()
+        .and_then(|spec| spec.template.spec.as_ref())
+        .map(|pod| &pod.containers);
     let Some(containers) = containers else {
         return (None, None);
     };
     let mut issuer = None;
     let mut accepted = false;
     for container in containers {
-        let args = container.get("args").and_then(Value::as_array);
-        if args
-            .into_iter()
+        if container
+            .args
+            .iter()
             .flatten()
-            .filter_map(Value::as_str)
             .any(|a| a == "--invitations" || a == "--invitations=true")
         {
             accepted = true;
         }
-        for env in container
-            .get("env")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let value = env.get("value").and_then(Value::as_str);
-            match env.get("name").and_then(Value::as_str) {
-                Some("ZEABUR_IDENTITY_ISSUER") => issuer = value.map(str::to_owned),
-                Some("ZEABUR_IDENTITY_INVITATIONS") => {
-                    accepted |= value.is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        for env in container.env.iter().flatten() {
+            match env.name.as_str() {
+                "ZEABUR_IDENTITY_ISSUER" => issuer.clone_from(&env.value),
+                "ZEABUR_IDENTITY_INVITATIONS" => {
+                    accepted |= env
+                        .value
+                        .as_deref()
+                        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
                 }
                 _ => {}
             }
@@ -494,7 +492,7 @@ pub(crate) async fn setup_links(cluster: &dyn Cluster, settings: &IdentitySettin
         .await
         .ok()
         .flatten()
-        .and_then(|d| serde_json::to_value(d).ok());
+        .and_then(|d| d.try_parse::<Deployment>().ok());
     let (issuer, accepted) = found.as_ref().map_or((None, None), from_deployment);
     SetupLinks {
         issuer: settings
@@ -720,7 +718,7 @@ pub struct MembersView {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
     use zeabur_identity_api::credential::{CredentialSpec, Password};
 
     use super::*;
@@ -919,7 +917,10 @@ mod tests {
 
     #[test]
     fn the_deployment_names_the_issuer_and_whether_it_redeems_invitations() {
-        let deployment = |args: Value, env: Value| json!({"spec": {"template": {"spec": {"containers": [{"args": args, "env": env}]}}}});
+        let deployment = |args: Value, env: Value| -> Deployment {
+            object(json!({"spec": {"selector": {}, "template": {"spec": {
+                "containers": [{"name": "identity", "args": args, "env": env}]}}}}))
+        };
         let issuer = json!([{"name": "ZEABUR_IDENTITY_ISSUER", "value": "https://id.example.com"}]);
         assert_eq!(
             from_deployment(&deployment(json!(["--invitations"]), issuer.clone())),
@@ -936,7 +937,7 @@ mod tests {
             )),
             (None, Some(true))
         );
-        assert_eq!(from_deployment(&json!({})), (None, None));
+        assert_eq!(from_deployment(&Deployment::default()), (None, None));
     }
 
     #[test]
