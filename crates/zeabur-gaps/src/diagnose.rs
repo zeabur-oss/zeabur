@@ -71,8 +71,8 @@ pub(crate) mod fault;
 mod job;
 pub(crate) mod traffic;
 
-pub use job::{Owner, failed_job_owners};
 use job::{JobFailure, Owners};
+pub use job::{Owner, failed_job_owners};
 
 /// How long after a failure it still counts, the kubelet's back-off reset window.
 pub const RECENT: SignedDuration = SignedDuration::from_mins(10);

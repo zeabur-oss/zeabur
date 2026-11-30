@@ -54,11 +54,13 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
             Some("HTTPRoute") => http_routes.push(object.clone()),
             Some(kind) => {
                 let status: GenericStatus =
-                    from_value(object["status"].clone()).map_err(|e| e.to_string())?;
+                    from_value(object.get("status").cloned().unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
                 owners.push(Owner {
                     kind: kind.to_owned(),
-                    name: object["metadata"]["name"]
-                        .as_str()
+                    name: object
+                        .pointer("/metadata/name")
+                        .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned(),
                     conditions: status.conditions,

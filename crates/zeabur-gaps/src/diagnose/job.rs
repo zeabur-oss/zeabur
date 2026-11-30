@@ -1,9 +1,9 @@
 //! Why a Job failed, from the objects' own status, which outlives the Events: kube-apiserver
 //! deletes an Event after `--event-ttl` (one hour by default) [k8s-event-ttl].
 //!
-//! A Job that stopped says so in its `Failed` condition (`reason` and `message`) [k8s-job-conditions].
-//! The object that controls the Job (a K8up `Prune`, an operator's backup) records the cause in its
-//! own `status.conditions`, often in more words than the Job has.
+//! A Job that stopped says so in its `Failed` condition (`reason` and `message`)
+//! [k8s-job-conditions]. The object that controls the Job (a K8up `Prune`, an operator's backup)
+//! records the cause in its own `status.conditions`, often in more words than the Job has.
 //!
 //! [k8s-event-ttl]: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
 //! [k8s-job-conditions]: https://kubernetes.io/docs/concepts/workloads/controllers/job/#terminal-job-conditions
@@ -13,9 +13,9 @@ use std::collections::BTreeMap;
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use k8s_openapi::jiff::Timestamp;
+use zeabur_graph::Snapshot;
 use zeabur_model::adapters::controller_of;
 use zeabur_model::readiness::Condition;
-use zeabur_graph::Snapshot;
 use zeabur_model::{Message, Origin};
 
 /// The object that controls a Job, as far as a diagnosis reads it: its `status.conditions`.
@@ -53,7 +53,12 @@ struct OwnerSays<'a> {
 /// `Available` one that is `False`.
 fn reports_failure(condition: &Condition) -> bool {
     let named = |word: &str| condition.type_.contains(word);
-    let says = |word: &str| condition.reason.as_deref().is_some_and(|r| r.contains(word));
+    let says = |word: &str| {
+        condition
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains(word))
+    };
     match condition.status.as_str() {
         "True" => ["Fail", "Stalled", "Degraded", "Error"]
             .iter()
@@ -141,12 +146,8 @@ impl<'a> JobFailure<'a> {
     /// The fields the sentences rest on.
     pub(super) fn evidence(&self) -> Vec<Origin> {
         let mut evidence = vec![
-            Origin::field(
-                "Job",
-                self.job,
-                "status.conditions[type=Failed]".to_owned(),
-            )
-            .with_value(self.reason),
+            Origin::field("Job", self.job, "status.conditions[type=Failed]".to_owned())
+                .with_value(self.reason),
         ];
         if let Some(owner) = &self.owner {
             evidence.push(
