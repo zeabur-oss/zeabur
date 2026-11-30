@@ -27,17 +27,31 @@ pub fn owners(snapshot: &Snapshot, graph: &OwnerGraph, services: &[Service]) -> 
         .into_iter()
         .filter_map(|key| Some((key, find(snapshot, key)?)))
         .collect();
+    let by_workload: BTreeMap<WorkloadRef, Health> = services
+        .iter()
+        .map(|s| {
+            let workload = WorkloadRef {
+                kind: s.workload.kind,
+                name: s.workload.name.clone(),
+            };
+            (workload, s.status.health)
+        })
+        .collect();
+    let keys = (snapshot.deployments.iter().map(ObjectKey::of))
+        .chain(snapshot.stateful_sets.iter().map(ObjectKey::of))
+        .chain(snapshot.daemon_sets.iter().map(ObjectKey::of))
+        .chain(snapshot.jobs.iter().map(ObjectKey::of))
+        .chain(snapshot.cron_jobs.iter().map(ObjectKey::of));
     let rollup = Rollup {
         graph,
         found: &found,
-        health: services
-            .iter()
-            .map(|s| {
+        health: keys
+            .filter_map(|key| {
                 let workload = WorkloadRef {
-                    kind: s.workload.kind,
-                    name: s.workload.name.clone(),
+                    kind: workload_kind(&key)?,
+                    name: key.name.clone(),
                 };
-                (workload, s.status.health)
+                Some((key, *by_workload.get(&workload)?))
             })
             .collect(),
         jobs: snapshot
@@ -97,7 +111,8 @@ fn created(meta: &ObjectMeta) -> Option<Timestamp> {
 struct Rollup<'a> {
     graph: &'a OwnerGraph,
     found: &'a BTreeMap<&'a ObjectKey, OwnerObject>,
-    health: BTreeMap<WorkloadRef, Health>,
+    /// The health of each workload's service, by the workload's key with its UID.
+    health: BTreeMap<ObjectKey, Health>,
     jobs: BTreeMap<ObjectKey, Option<Timestamp>>,
 }
 
@@ -175,13 +190,7 @@ impl<'a> Rollup<'a> {
     }
 
     fn workload_health(&self, key: &ObjectKey) -> Option<Health> {
-        let kind = workload_kind(key)?;
-        self.health
-            .get(&WorkloadRef {
-                kind,
-                name: key.name.clone(),
-            })
-            .copied()
+        self.health.get(key).copied()
     }
 }
 
@@ -437,5 +446,41 @@ mod tests {
         let rollups = rollups(&snapshot);
         assert!(rollups.contains(&("older-job".to_owned(), Health::Fail)));
         assert!(rollups.contains(&("nightly".to_owned(), Health::Ok)));
+    }
+
+    #[test]
+    fn a_job_replaced_under_the_same_name_lends_no_health_to_the_old_one() {
+        let mut snapshot = Snapshot {
+            namespace: "p".to_owned(),
+            ..Snapshot::default()
+        };
+        let prune = owner_ref("k8up.io/v1", "Prune", "nightly");
+        snapshot.owners = vec![
+            k8up("Prune", "nightly", "2026-11-01T00:00:00Z", None, true),
+            OwnerObject {
+                api_version: "batch/v1".to_owned(),
+                kind: "Job".to_owned(),
+                resource: "jobs".to_owned(),
+                metadata: serde_json::from_value(
+                    json!({"name": "run", "namespace": "p", "uid": "uid-old"}),
+                )
+                .unwrap(),
+                status: None,
+            },
+        ];
+        let mut job = job("run", "2026-11-02T00:00:00Z", &prune, "Failed");
+        job["metadata"]["uid"] = json!("uid-new");
+        snapshot.insert(job).unwrap();
+        let mut old_job = owner_ref("batch/v1", "Job", "run");
+        old_job[0]["uid"] = json!("uid-old");
+        snapshot
+            .insert(json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": meta("run-env", "2026-11-01T00:00:00Z", Some(&old_job))}))
+            .unwrap();
+        let rollups = rollups(&snapshot);
+        assert!(
+            rollups.contains(&("run".to_owned(), Health::Idle)),
+            "{rollups:?}"
+        );
     }
 }
