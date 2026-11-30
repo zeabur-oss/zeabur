@@ -1060,7 +1060,7 @@ impl<'a> Planner<'a> {
             if let Some(working) = self.objects.get_mut(index) {
                 working.current = edited;
             }
-            self.detach_s3_keys(index, merge.keys())?;
+            self.detach_s3_keys(index, merge.keys());
             self.merges.entry(index).or_default().data.extend(merge);
         }
         self.readers(kind, name);
@@ -1845,6 +1845,19 @@ impl<'a> Planner<'a> {
             if working.deleted {
                 objects.push(crate::delete::deletion(working)?);
                 continue;
+            }
+            if let Some(merge) = &merge
+                && merge.data.keys().any(|k| merge.string_data.contains_key(k))
+            {
+                return Err(error(
+                    ErrorKind::Invalid,
+                    "secret_key_written_twice",
+                    format!(
+                        "Secret {} gets a key from a copy and an edit of the same key; plan them \
+                         apart.",
+                        working.target.name
+                    ),
+                ));
             }
             let write = if let Some(merge) = merge {
                 Write::MergePatch { body: merge.body() }

@@ -457,20 +457,24 @@ mod tests {
         );
     }
 
-    /// Copying keys and typing into the same keys in one request is refused in either order:
-    /// the copy, filled in at apply, would replace what was typed.
+    /// Copying keys and typing into one of the keys the copy writes, in one request, is refused
+    /// in either order: the copy's `stringData` would replace what was typed.
     #[tokio::test]
     async fn copying_and_typing_the_same_keys_at_once_is_refused() {
         let cluster = cluster();
         let app = app(&cluster);
         register(&app).await;
         applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
-        let typed = json!({"op": "data", "kind": "Secret", "name": "db-backups-s3",
-            "changes": [{"op": "set", "key": "ACCESS_KEY_ID", "value": "mine"}]});
+        let typed = |key: &str| {
+            json!({"op": "data", "kind": "Secret", "name": "db-backups-s3",
+                "changes": [{"op": "set", "key": key, "value": "mine"}]})
+        };
         let copied = copy("db-backups-s3")["changes"][0].clone();
         for changes in [
-            json!([copied.clone(), typed.clone()]),
-            json!([typed, copied]),
+            json!([copied.clone(), typed("ACCESS_KEY_ID")]),
+            json!([typed("ACCESS_KEY_ID"), copied.clone()]),
+            json!([copied.clone(), typed("RESTIC_PASSWORD")]),
+            json!([typed("RESTIC_PASSWORD"), copied]),
         ] {
             let (status, problem) = send(
                 &app,

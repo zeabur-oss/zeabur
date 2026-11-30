@@ -73,13 +73,6 @@ impl Planner<'_> {
                 .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
                 .collect();
             values.extend(keys.map(|key| (key.to_owned(), FILLED_AT_APPLY.to_owned())));
-            let edited = self.merges.get(&at).map(|m| &m.data);
-            if values
-                .iter()
-                .any(|(key, _)| edited.is_some_and(|data| data.contains_key(key)))
-            {
-                return Err(copied_and_edited(name));
-            }
             for (key, _) in &values {
                 self.claim(
                     at,
@@ -127,18 +120,13 @@ impl Planner<'_> {
 
     /// Drops the marks of a copy at `index` when `edited` sets or removes a copied key: those
     /// keys are the person's own from now on, so a later rotation leaves them.
-    ///
-    /// # Errors
-    ///
-    /// When the request also copies keys into the Secret: the copy would overwrite the edit.
     pub(crate) fn detach_s3_keys<'k>(
         &mut self,
         index: usize,
         mut edited: impl Iterator<Item = &'k String>,
-    ) -> Result<(), PlanError> {
-        let copying = matches!(self.fills.get(&index), Some(Fill::S3Keys(_)));
+    ) {
         let Some(working) = self.objects.get_mut(index) else {
-            return Ok(());
+            return;
         };
         let copied = working
             .current
@@ -156,10 +144,7 @@ impl Planner<'_> {
             .pointer(&format!("/metadata/labels/{}", crate::json::escape(LABEL)))
             .is_some();
         if !marked || !edited.any(|key| copied.contains(key)) {
-            return Ok(());
-        }
-        if copying {
-            return Err(copied_and_edited(&working.target.name));
+            return;
         }
         for field in ["labels", "annotations"] {
             if let Some(map) = working
@@ -173,16 +158,7 @@ impl Planner<'_> {
         let merge = self.merges.entry(index).or_default();
         merge.labels.insert(LABEL.to_owned(), Value::Null);
         merge.annotations.insert(KEYS.to_owned(), Value::Null);
-        Ok(())
     }
-}
-
-fn copied_and_edited(name: &str) -> PlanError {
-    error(
-        ErrorKind::Invalid,
-        "s3_keys_copied_and_edited",
-        format!("Secret {name} gets an S3 destination's keys and edits to them; plan them apart."),
-    )
 }
 
 /// Labels `object` a copy of `destination` whose keys are `keys`.
