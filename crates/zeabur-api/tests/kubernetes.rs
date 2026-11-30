@@ -5,11 +5,15 @@
 //! writes through plan and apply (Helm's fields kept, one winner of 64 concurrent applies, a write
 //! outside the role refused before anything is written, one key of a Secret the person cannot
 //! read changed with its other keys kept, and the object stored being the one the plan showed),
-//! and usage and history read as a person with `view` (and, for history, `services/proxy`).
+//! usage and history read as a person with `view` (and, for history, `services/proxy`), and a
+//! database's members found by owner references.
 //!
 //! Needs a disposable cluster where the current kubeconfig context is cluster admin
 //! (CONTRIBUTING.md, "Tests"); the admin connection only prepares the namespace and the person.
 
+#[cfg(test)]
+#[path = "kubernetes/cnpg.rs"]
+mod cnpg;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
@@ -18,6 +22,9 @@ mod components;
 #[cfg(test)]
 #[path = "kubernetes/creations.rs"]
 mod creations;
+#[cfg(test)]
+#[path = "kubernetes/databases.rs"]
+mod databases;
 #[cfg(test)]
 #[path = "kubernetes/files.rs"]
 mod files;
@@ -162,8 +169,8 @@ mod tests {
 
         // Backups: discovery says Velero and K8up are not installed on a plain k3s, before any of
         // the person's rights matter (Velero's objects would be read cluster-wide). CloudNativePG
-        // may be served meanwhile: project_deletion makes a stand-in of its CRD, which this person
-        // cannot list.
+        // may be served meanwhile: project_deletion and databases make stand-ins of its CRDs,
+        // which this person cannot list.
         let (status, body) = call(&app, "GET", &format!("/api/v1/projects/{ns}/backups")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let backups: Value = serde_json::from_str(&body).unwrap();

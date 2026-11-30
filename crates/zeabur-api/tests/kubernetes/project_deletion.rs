@@ -4,9 +4,9 @@
 //! in that namespace.
 //!
 //! Where CloudNativePG is not installed (the bare profile), a stand-in for its `Cluster` CRD is
-//! made and deleted with the sandbox. A running pod the `Cluster` owns has CloudNativePG's grace
-//! period (1800s) and, like PostgreSQL, takes some seconds to stop, so a Namespace deleted while it
-//! is still there waits for the namespace controller's 5-minute resync.
+//! made and deleted with the sandbox (`cnpg.rs`). A running pod the `Cluster` owns has
+//! CloudNativePG's grace period (1800s) and, like PostgreSQL, takes some seconds to stop, so a
+//! Namespace deleted while it is still there waits for the namespace controller's 5-minute resync.
 //!
 //! A project held by a finalizer no controller removes is force deleted by a person whose rights
 //! come from a ClusterRole, since the namespace controller deletes the Roles inside the project.
@@ -15,67 +15,18 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use kube::api::{Api, DeleteParams, DynamicObject, Patch, PatchParams, PostParams};
-use kube::core::GroupVersionKind;
-use kube::discovery::ApiResource;
 use serde_json::json;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
 
+use crate::cnpg;
 use crate::common::{app, plan_and_apply};
 
-const CRD: &str = "clusters.postgresql.cnpg.io";
 /// Long enough for the namespace controller to empty a namespace.
 const WAIT: Duration = Duration::from_secs(180);
 /// Well below the namespace controller's 5-minute resync.
 const PROMPT: Duration = Duration::from_secs(90);
-
-fn api(group: &str, version: &str, kind: &str) -> ApiResource {
-    ApiResource::from_gvk(&GroupVersionKind::gvk(group, version, kind))
-}
-
-/// Makes the stand-in CRD when CloudNativePG's is not served.
-async fn database_kind(sandbox: &Sandbox) {
-    let admin = sandbox.admin().clone();
-    if admin
-        .list_api_group_resources("postgresql.cnpg.io/v1")
-        .await
-        .is_ok_and(|list| list.resources.iter().any(|r| r.name == "clusters"))
-    {
-        return;
-    }
-    let crds = Api::<DynamicObject>::all_with(
-        admin.clone(),
-        &api("apiextensions.k8s.io", "v1", "CustomResourceDefinition"),
-    );
-    let crd: DynamicObject = serde_json::from_value(json!({
-        "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
-        "metadata": {"name": CRD},
-        "spec": {"group": "postgresql.cnpg.io", "scope": "Namespaced",
-                 "names": {"plural": "clusters", "singular": "cluster", "kind": "Cluster"},
-                 "versions": [{"name": "v1", "served": true, "storage": true,
-                               "schema": {"openAPIV3Schema": {"type": "object",
-                                   "x-kubernetes-preserve-unknown-fields": true}}}]}
-    }))
-    .unwrap();
-    sandbox.delete_crd(CRD);
-    let _exists = crds.create(&PostParams::default(), &crd).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        let served = admin
-            .list_api_group_resources("postgresql.cnpg.io/v1")
-            .await
-            .is_ok_and(|list| list.resources.iter().any(|r| r.name == "clusters"));
-        if served {
-            return;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the stand-in CRD is not served"
-        );
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-}
 
 #[tokio::test]
 #[ignore = "needs a disposable cluster"]
@@ -103,12 +54,8 @@ async fn a_project_with_a_database_goes_away() {
         )
         .await
         .unwrap();
-    database_kind(&sandbox).await;
-    let clusters = Api::<DynamicObject>::namespaced_with(
-        admin.clone(),
-        &ns,
-        &api("postgresql.cnpg.io", "v1", "Cluster"),
-    );
+    cnpg::stand_ins(&sandbox, &["Cluster"]).await;
+    let clusters = cnpg::objects(&sandbox, "Cluster");
     let database: DynamicObject = serde_json::from_value(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
         "metadata": {"name": "db"},
