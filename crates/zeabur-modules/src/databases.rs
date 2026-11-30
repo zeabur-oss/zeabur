@@ -341,7 +341,7 @@ pub struct Database {
     /// default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
-    /// The PersistentVolumeClaims it owns, by name ([`zeabur_graph::OwnerGraph::members`]);
+    /// The PersistentVolumeClaims it owns, by name, along owner references;
     /// empty when they cannot be read.
     pub claims: Vec<String>,
     /// CPU and memory each member asks for and may use, as written.
@@ -363,7 +363,7 @@ pub struct Database {
     /// backups on) starts from, so the edit changes only what it adds.
     #[schema(value_type = Object)]
     pub object: serde_json::Value,
-    /// The pods it owns, by name ([`zeabur_graph::OwnerGraph::members`]); empty when they
+    /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
     /// The backup it was restored from, when Zeabur made it from one.

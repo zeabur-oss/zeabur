@@ -8774,7 +8774,7 @@ components:
           items:
             type: string
           description: |-
-            The PersistentVolumeClaims it owns, by name ([`zeabur_graph::OwnerGraph::members`]);
+            The PersistentVolumeClaims it owns, by name, along owner references;
             empty when they cannot be read.
         connection:
           $ref: "#/components/schemas/DatabaseConnection"
@@ -8826,7 +8826,7 @@ components:
           items:
             $ref: "#/components/schemas/PodSummary"
           description: |-
-            The pods it owns, by name ([`zeabur_graph::OwnerGraph::members`]); empty when they
+            The pods it owns, by name, along owner references; empty when they
             cannot be read.
         primary:
           type:
@@ -18473,7 +18473,7 @@ components:
           items:
             $ref: "#/components/schemas/PodSummary"
           description: |-
-            The pods it owns, by name ([`zeabur_graph::OwnerGraph::members`]); empty when they
+            The pods it owns, by name, along owner references; empty when they
             cannot be read.
         ready:
           type: integer

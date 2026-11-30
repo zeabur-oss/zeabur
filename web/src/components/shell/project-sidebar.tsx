@@ -1,31 +1,36 @@
-import { useQuery } from "@tanstack/react-query"
-import { Link, type LinkProps } from "@tanstack/react-router"
-import { useMemo } from "react"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
-import CubeIcon from "~icons/ph/cube"
-import DatabaseIcon from "~icons/ph/database"
-import FolderSimpleIcon from "~icons/ph/folder-simple"
-import GearSixIcon from "~icons/ph/gear-six"
-import HardDrivesIcon from "~icons/ph/hard-drives"
-import InfoIcon from "~icons/ph/info"
-import SquaresFourIcon from "~icons/ph/squares-four"
-import StackIcon from "~icons/ph/stack"
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { useMemo } from "react";
+import ArrowLeftIcon from "~icons/ph/arrow-left";
+import CubeIcon from "~icons/ph/cube";
+import DatabaseIcon from "~icons/ph/database";
+import FolderSimpleIcon from "~icons/ph/folder-simple";
+import GearSixIcon from "~icons/ph/gear-six";
+import HardDrivesIcon from "~icons/ph/hard-drives";
+import InfoIcon from "~icons/ph/info";
+import SquaresFourIcon from "~icons/ph/squares-four";
+import StackIcon from "~icons/ph/stack";
 
-import { databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
-import { AddMenu } from "@/components/add/menu"
-import { RoleIcon, ServiceIcon } from "@/components/service-icon"
-import { DockToggle } from "@/components/shell/dock-slot"
-import { GroupButton } from "@/components/shell/service-groups"
-import { ContextMenu } from "@/components/shell/user-menu"
-import { ProjectGlyph } from "@/components/shell/project-glyph"
-import { SearchRow } from "@/components/shell/search-row"
-import { ProjectSwitcher } from "@/components/shell/switchers"
-import { StatusDot, StatusPill, useStatusWord } from "@/components/status"
-import { useI18n, useT, type Translate } from "@/i18n"
-import { kindName } from "@/i18n/kind-name"
-import { formatAgo } from "@/lib/format"
-import type { Icon } from "@/lib/icon"
-import { addressOf, objectKey } from "@/lib/objects"
+import {
+  databasesQuery,
+  objectStorageQuery,
+  projectQuery,
+  withoutOwnedJobs,
+} from "@/api/queries";
+import { AddMenu } from "@/components/add/menu";
+import { RoleIcon, ServiceIcon } from "@/components/service-icon";
+import { DockToggle } from "@/components/shell/dock-slot";
+import { GroupButton } from "@/components/shell/service-groups";
+import { ContextMenu } from "@/components/shell/user-menu";
+import { ProjectGlyph } from "@/components/shell/project-glyph";
+import { SearchRow } from "@/components/shell/search-row";
+import { ProjectSwitcher } from "@/components/shell/switchers";
+import { StatusDot, StatusPill, useStatusWord } from "@/components/status";
+import { useI18n, useT, type Translate } from "@/i18n";
+import { kindName } from "@/i18n/kind-name";
+import { formatAgo } from "@/lib/format";
+import type { Icon } from "@/lib/icon";
+import { addressOf, objectKey } from "@/lib/objects";
 import {
   databaseKind,
   databaseLink,
@@ -33,12 +38,12 @@ import {
   serviceLink,
   usePlace,
   type ProjectEntry,
-} from "@/lib/place"
-import { useProjectSummary } from "@/lib/project-name"
-import { remembered } from "@/lib/stores"
-import { foldDatabases } from "@/model/database-parts"
-import { stateHealth } from "@/model/databases"
-import { projectTitle } from "@/model/project"
+} from "@/lib/place";
+import { useProjectSummary } from "@/lib/project-name";
+import { remembered } from "@/lib/stores";
+import { withoutDatabases } from "@/model/database-parts";
+import { stateHealth } from "@/model/databases";
+import { projectTitle } from "@/model/project";
 import {
   apiGroup,
   groupRoots,
@@ -49,8 +54,14 @@ import {
   type Entry,
   type Owner,
   type Root,
-} from "@/model/owners"
-import { serviceId, statusOf, type Health, type Project, type Service } from "@/model/service"
+} from "@/model/owners";
+import {
+  serviceId,
+  statusOf,
+  type Health,
+  type Project,
+  type Service,
+} from "@/model/service";
 import {
   Sidebar,
   SidebarContent,
@@ -59,9 +70,9 @@ import {
   SidebarItem,
   SidebarMenu,
   SidebarSection,
-} from "@zeabur-oss/design-system/components/sidebar"
-import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
+} from "@zeabur-oss/design-system/components/sidebar";
+import { Skeleton } from "@zeabur-oss/design-system/components/skeleton";
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip";
 
 const roleKube: Record<string, string> = {
   web: "Ingress",
@@ -69,28 +80,28 @@ const roleKube: Record<string, string> = {
   worker: "Deployment",
   job: "CronJob",
   data: "StatefulSet",
-}
+};
 
-type PageEntry = { entry: ProjectEntry; to: string; icon: Icon }
+type PageEntry = { entry: ProjectEntry; to: string; icon: Icon };
 
 const pages: PageEntry[] = [
   { entry: "overview", to: "/projects/$project", icon: SquaresFourIcon },
   { entry: "settings", to: "/projects/$project/settings", icon: GearSixIcon },
-]
+];
 
-const advancedSection = remembered("zeabur.column.advanced", false)
+const advancedSection = remembered("zeabur.column.advanced", false);
 
 /** Past this many services only the groups with a problem start open. */
-const OPEN_ALL = 12
+const OPEN_ALL = 12;
 
 export function ProjectSidebar({ project }: { project: string }) {
-  const place = usePlace()
-  if (place.entry === "settings") return <SettingsSidebar project={project} />
-  return <ProjectNav project={project} />
+  const place = usePlace();
+  if (place.entry === "settings") return <SettingsSidebar project={project} />;
+  return <ProjectNav project={project} />;
 }
 
 function SettingsSidebar({ project }: { project: string }) {
-  const t = useT()
+  const t = useT();
   return (
     <Sidebar aria-label={t("projectSettings.title")}>
       <SidebarItem
@@ -105,7 +116,9 @@ function SettingsSidebar({ project }: { project: string }) {
       >
         {t("projectSettings.back")}
       </SidebarItem>
-      <h2 className="shrink-0 truncate px-2 type-name">{t("projectSettings.title")}</h2>
+      <h2 className="shrink-0 truncate px-2 type-name">
+        {t("projectSettings.title")}
+      </h2>
       <SidebarContent>
         <SidebarGroup>
           <SidebarItem
@@ -128,43 +141,57 @@ function SettingsSidebar({ project }: { project: string }) {
         <ContextMenu />
       </SidebarFooter>
     </Sidebar>
-  )
+  );
 }
 
 function ProjectNav({ project }: { project: string }) {
-  const t = useT()
-  const place = usePlace()
+  const t = useT();
+  const place = usePlace();
   // Owned Jobs included: the sidebar folds them under their owners.
-  const view = useQuery({ ...projectQuery(project), select: undefined })
-  const data = useMemo(() => view.data && foldDatabases(view.data), [view.data])
-  const summary = useProjectSummary(project)
-  const advancedOpen = advancedSection.useValue()
-  const advancedHolds = place.entry === "objects"
+  const view = useQuery({ ...projectQuery(project), select: undefined });
+  const data = useMemo(
+    () => view.data && withoutDatabases(view.data),
+    [view.data],
+  );
+  const summary = useProjectSummary(project);
+  const advancedOpen = advancedSection.useValue();
+  const advancedHolds = place.entry === "objects";
 
   const pageRow = ({ entry, to, icon: EntryIcon }: PageEntry) => (
     <SidebarItem
       key={entry}
       render={
-        <Link to={to} params={{ project }} activeOptions={{ exact: true, includeSearch: false }} />
+        <Link
+          to={to}
+          params={{ project }}
+          activeOptions={{ exact: true, includeSearch: false }}
+        />
       }
       icon={<EntryIcon aria-hidden="true" />}
       current={place.entry === entry}
     >
       {t(`project.entry.${entry}`)}
     </SidebarItem>
-  )
+  );
 
   return (
     <Sidebar aria-label={t("project.sections")}>
       <SidebarItem
-        render={<Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} />}
+        render={
+          <Link
+            to="/projects"
+            activeOptions={{ exact: true, includeSearch: false }}
+          />
+        }
         icon={<ArrowLeftIcon aria-hidden="true" />}
       >
         {t("shell.projects")}
       </SidebarItem>
       <div className="flex shrink-0 flex-col gap-1 px-2">
         <div className="flex min-w-0 items-center gap-2">
-          {summary?.icon ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
+          {summary?.icon ? (
+            <ProjectGlyph icon={summary.icon} className="size-5" />
+          ) : null}
           <Link
             to="/projects/$project"
             params={{ project }}
@@ -178,7 +205,10 @@ function ProjectNav({ project }: { project: string }) {
           <ProjectSwitcher current={project} />
         </div>
         {summary?.description ? (
-          <p className="truncate text-xs text-tertiary" title={summary.description}>
+          <p
+            className="truncate text-xs text-tertiary"
+            title={summary.description}
+          >
             {summary.description}
           </p>
         ) : null}
@@ -207,7 +237,7 @@ function ProjectNav({ project }: { project: string }) {
           open={advancedOpen || advancedHolds}
           // Held open by the page shown, a click is not a choice to remember.
           onOpenChange={(open) => {
-            if (!advancedHolds) advancedSection.set(open)
+            if (!advancedHolds) advancedSection.set(open);
           }}
         >
           {pageRow({
@@ -225,32 +255,48 @@ function ProjectNav({ project }: { project: string }) {
         <ContextMenu />
       </SidebarFooter>
     </Sidebar>
-  )
+  );
 }
 
-function ServicesActions({ project, data }: { project: string; data?: Project }) {
+function ServicesActions({
+  project,
+  data,
+}: {
+  project: string;
+  data?: Project;
+}) {
   return (
     <>
       {data && data.services.length > 0 ? (
-        <GroupButton project={project} services={withoutOwnedJobs(data).services} />
+        <GroupButton
+          project={project}
+          services={withoutOwnedJobs(data).services}
+        />
       ) : null}
       <AddMenu project={project} compact />
     </>
-  )
+  );
 }
 
-const attention = (health: Health) => health === "fail" || health === "warn"
+const attention = (health: Health) => health === "fail" || health === "warn";
 
 function Services({ project, data }: { project: string; data: Project }) {
-  const t = useT()
-  const place = usePlace()
-  const roots = projectRoots(data.services, data.owners ?? [])
-  const groups = groupRoots(roots)
+  const t = useT();
+  const place = usePlace();
+  const roots = projectRoots(data.services, data.owners ?? []);
+  const groups = groupRoots(roots);
   if (groups.length === 0)
-    return <p className="px-2 py-1 text-xs text-tertiary">{t("project.noServices")}</p>
-  const isCurrent = (service: Service) => !place.entry && place.service === serviceId(service)
+    return (
+      <p className="px-2 py-1 text-xs text-tertiary">
+        {t("project.noServices")}
+      </p>
+    );
+  const isCurrent = (service: Service) =>
+    !place.entry && place.service === serviceId(service);
   const holds = (root: Root) =>
-    root.owner ? root.entries.some((e) => isCurrent(e.service)) : isCurrent(root.lead)
+    root.owner
+      ? root.entries.some((e) => isCurrent(e.service))
+      : isCurrent(root.lead);
   const node = (root: Root, child: boolean) =>
     root.owner ? (
       <OwnerRoot
@@ -269,16 +315,20 @@ function Services({ project, data }: { project: string; data: Project }) {
         child={child}
         current={isCurrent(root.lead)}
       />
-    )
+    );
   if (groups.length === 1 && groups[0]?.role)
-    return <>{groups[0].roots.map((root) => node(root, false))}</>
-  const many = roots.length > OPEN_ALL
+    return <>{groups[0].roots.map((root) => node(root, false))}</>;
+  const many = roots.length > OPEN_ALL;
   return (
     <>
       {groups.map((group) => {
-        const trouble = group.roots.filter((root) => attention(rootHealth(root)))
-        const failing = trouble.filter((root) => rootHealth(root) === "fail").length
-        const active = group.roots.some(holds)
+        const trouble = group.roots.filter((root) =>
+          attention(rootHealth(root)),
+        );
+        const failing = trouble.filter(
+          (root) => rootHealth(root) === "fail",
+        ).length;
+        const active = group.roots.some(holds);
         const label = group.role ? (
           <Tooltip content={roleKube[group.role]}>
             <span>{t(`role.${group.role}`)}</span>
@@ -287,12 +337,16 @@ function Services({ project, data }: { project: string; data: Project }) {
           <span translate="no">{group.name}</span>
         ) : (
           <span>{t("project.ungrouped")}</span>
-        )
+        );
         return (
           <SidebarMenu
             key={group.key}
             icon={
-              group.role ? <RoleIcon role={group.role} /> : <FolderSimpleIcon aria-hidden="true" />
+              group.role ? (
+                <RoleIcon role={group.role} />
+              ) : (
+                <FolderSimpleIcon aria-hidden="true" />
+              )
             }
             label={label}
             badge={
@@ -316,10 +370,10 @@ function Services({ project, data }: { project: string; data: Project }) {
           >
             {group.roots.map((root) => node(root, true))}
           </SidebarMenu>
-        )
+        );
       })}
     </>
-  )
+  );
 }
 
 const healthWord = (t: Translate, health: Health) =>
@@ -329,11 +383,11 @@ const healthWord = (t: Translate, health: Health) =>
     progress: t("home.inProgress"),
     ok: t("overview.healthy"),
     idle: t("status.unknown"),
-  })[health]
+  })[health];
 
 function HealthDot({ health }: { health: Health }) {
-  const t = useT()
-  const word = healthWord(t, health)
+  const t = useT();
+  const word = healthWord(t, health);
   return (
     <Tooltip content={word}>
       <span className="relative flex size-4 items-center justify-center">
@@ -341,19 +395,19 @@ function HealthDot({ health }: { health: Health }) {
         <span className="sr-only">{word}</span>
       </span>
     </Tooltip>
-  )
+  );
 }
 
 /** The kind and name; the tooltip says it as kubectl does, with the API group. */
 function OwnerLabel({ owner }: { owner: Owner }) {
-  const t = useT()
+  const t = useT();
   return (
     <Tooltip content={`${owner.kind}.${apiGroup(owner)}/${ownerName(owner)}`}>
       <span translate="no">
         {kindName(t, owner.kind)} {ownerName(owner)}
       </span>
     </Tooltip>
-  )
+  );
 }
 
 /** An object of another kind at the top of a chain, with the workloads under it. */
@@ -364,22 +418,24 @@ function OwnerRoot({
   child,
   isCurrent,
 }: {
-  project: string
-  owner: Owner
-  entries: Entry[]
-  child: boolean
-  isCurrent: (service: Service) => boolean
+  project: string;
+  owner: Owner;
+  entries: Entry[];
+  child: boolean;
+  isCurrent: (service: Service) => boolean;
 }) {
-  const t = useT()
-  const place = usePlace()
-  const only = entries.length === 1 ? entries[0] : undefined
+  const t = useT();
+  const place = usePlace();
+  const only = entries.length === 1 ? entries[0] : undefined;
   if (only)
     return (
       <SidebarItem
         tone={child ? "child" : "default"}
         render={
           <Link
-            {...serviceLink(project, only.service, { tab: place.entry ? undefined : place.tab })}
+            {...serviceLink(project, only.service, {
+              tab: place.entry ? undefined : place.tab,
+            })}
             activeOptions={{ exact: true, includeSearch: false }}
           />
         }
@@ -389,8 +445,8 @@ function OwnerRoot({
       >
         <OwnerLabel owner={owner} />
       </SidebarItem>
-    )
-  const active = entries.some((entry) => isCurrent(entry.service))
+    );
+  const active = entries.some((entry) => isCurrent(entry.service));
   const menu = (
     <SidebarMenu
       icon={<CubeIcon aria-hidden="true" />}
@@ -424,9 +480,9 @@ function OwnerRoot({
         ),
       )}
     </SidebarMenu>
-  )
+  );
   // Inside a role group the menu sits one rail further in, its icon over the rows' icons.
-  return child ? <div className="pl-4">{menu}</div> : menu
+  return child ? <div className="pl-4">{menu}</div> : menu;
 }
 
 /** A workload and the owner whose only workload it is, as one row: the owner's kind and age. */
@@ -436,25 +492,33 @@ function RunRow({
   run,
   current,
 }: {
-  project: string
-  entry: Entry
-  run: Owner
-  current: boolean
+  project: string;
+  entry: Entry;
+  run: Owner;
+  current: boolean;
 }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const place = usePlace()
-  const created = ownerCreatedAt(run)
+  const t = useT();
+  const { locale } = useI18n();
+  const place = usePlace();
+  const created = ownerCreatedAt(run);
   return (
     <SidebarItem
       tone="child"
       render={
         <Link
-          {...serviceLink(project, entry.service, { tab: place.entry ? undefined : place.tab })}
+          {...serviceLink(project, entry.service, {
+            tab: place.entry ? undefined : place.tab,
+          })}
           activeOptions={{ exact: true, includeSearch: false }}
         />
       }
-      icon={<ServiceIcon service={entry.service} size="sm" className="text-current" />}
+      icon={
+        <ServiceIcon
+          service={entry.service}
+          size="sm"
+          className="text-current"
+        />
+      }
       current={current}
       trailing={<HealthDot health={run.rollup} />}
     >
@@ -465,7 +529,7 @@ function RunRow({
         </span>
       </Tooltip>
     </SidebarItem>
-  )
+  );
 }
 
 function ServiceRow({
@@ -474,14 +538,14 @@ function ServiceRow({
   child,
   current,
 }: {
-  project: string
-  service: Service
-  child: boolean
-  current: boolean
+  project: string;
+  service: Service;
+  child: boolean;
+  current: boolean;
 }) {
-  const place = usePlace()
-  const word = useStatusWord()
-  const status = statusOf(service)
+  const place = usePlace();
+  const word = useStatusWord();
+  const status = statusOf(service);
   return (
     <SidebarItem
       tone={child ? "child" : "default"}
@@ -493,7 +557,9 @@ function ServiceRow({
           activeOptions={{ exact: true, includeSearch: false }}
         />
       }
-      icon={<ServiceIcon service={service} size="sm" className="text-current" />}
+      icon={
+        <ServiceIcon service={service} size="sm" className="text-current" />
+      }
       current={current}
       trailing={
         <Tooltip content={word(status)}>
@@ -504,16 +570,16 @@ function ServiceRow({
         </Tooltip>
       }
     >
-      <span translate="no">{service.displayName ?? service.name}</span>
+      <span translate="no">{service.name}</span>
     </SidebarItem>
-  )
+  );
 }
 
 function DatabaseSection({ project }: { project: string }) {
-  const t = useT()
-  const place = usePlace()
-  const items = useQuery(databasesQuery(project)).data?.items ?? []
-  if (items.length === 0) return null
+  const t = useT();
+  const place = usePlace();
+  const items = useQuery(databasesQuery(project)).data?.items ?? [];
+  if (items.length === 0) return null;
   return (
     <SidebarSection title={t("db.title")}>
       {items.map((database) => (
@@ -521,20 +587,22 @@ function DatabaseSection({ project }: { project: string }) {
           key={`${database.engine}/${database.name}`}
           link={databaseLink(project, database)}
           icon={DatabaseIcon}
-          current={place.database === `${databaseKind(database)}/${database.name}`}
+          current={
+            place.database === `${databaseKind(database)}/${database.name}`
+          }
           state={database.state}
           name={database.name}
         />
       ))}
     </SidebarSection>
-  )
+  );
 }
 
 function ObjectStorageSection({ project }: { project: string }) {
-  const t = useT()
-  const place = usePlace()
-  const items = useQuery(objectStorageQuery(project)).data?.items ?? []
-  if (items.length === 0) return null
+  const t = useT();
+  const place = usePlace();
+  const items = useQuery(objectStorageQuery(project)).data?.items ?? [];
+  if (items.length === 0) return null;
   return (
     <SidebarSection title={t("s3.title")}>
       {items.map((store) => (
@@ -548,7 +616,7 @@ function ObjectStorageSection({ project }: { project: string }) {
         />
       ))}
     </SidebarSection>
-  )
+  );
 }
 
 function StoreItem({
@@ -558,17 +626,19 @@ function StoreItem({
   state,
   name,
 }: {
-  link: LinkProps
-  icon: Icon
-  current: boolean
-  state: keyof typeof stateHealth
-  name: string
+  link: LinkProps;
+  icon: Icon;
+  current: boolean;
+  state: keyof typeof stateHealth;
+  name: string;
 }) {
-  const t = useT()
-  const word = t(`db.state.${state}`)
+  const t = useT();
+  const word = t(`db.state.${state}`);
   return (
     <SidebarItem
-      render={<Link {...link} activeOptions={{ exact: true, includeSearch: false }} />}
+      render={
+        <Link {...link} activeOptions={{ exact: true, includeSearch: false }} />
+      }
       icon={<ItemIcon aria-hidden="true" />}
       current={current}
       trailing={
@@ -582,12 +652,14 @@ function StoreItem({
     >
       <span translate="no">{name}</span>
     </SidebarItem>
-  )
+  );
 }
 
 function OtherObjects({ project, data }: { project: string; data: Project }) {
-  const t = useT()
-  const unused = data.resources.filter((r) => r.attribution.ownership === "orphan").length
+  const t = useT();
+  const unused = data.resources.filter(
+    (r) => r.attribution.ownership === "orphan",
+  ).length;
   return (
     <SidebarMenu
       icon={<StackIcon aria-hidden="true" />}
@@ -598,7 +670,9 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
           {unused > 0 ? (
             <span title={t("resource.unusedCount", unused)} className="flex">
               <StatusDot health="warn" />
-              <span className="sr-only">{t("resource.unusedCount", unused)}</span>
+              <span className="sr-only">
+                {t("resource.unusedCount", unused)}
+              </span>
             </span>
           ) : null}
         </span>
@@ -631,10 +705,10 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
         </SidebarItem>
       ))}
     </SidebarMenu>
-  )
+  );
 }
 
 function objectKeyOf(kind: string, name: string): string | undefined {
-  const address = addressOf(kind, name)
-  return address ? objectKey(address) : undefined
+  const address = addressOf(kind, name);
+  return address ? objectKey(address) : undefined;
 }

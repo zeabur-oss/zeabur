@@ -1,23 +1,23 @@
 // The page of something an operator runs, a database or object storage, with a service's tabs.
-import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
-import type { ReactNode } from "react"
-import { toast } from "sonner"
-import CopyIcon from "~icons/ph/copy"
-import DotsThreeIcon from "~icons/ph/dots-three"
-import TrashIcon from "~icons/ph/trash"
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { toast } from "sonner";
+import CopyIcon from "~icons/ph/copy";
+import DotsThreeIcon from "~icons/ph/dots-three";
+import TrashIcon from "~icons/ph/trash";
 
-import { useLogsReadable } from "@/api/logs-access"
-import { projectQuery } from "@/api/queries"
-import { GatedMenuItem, useGates } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useLogsReadable } from "@/api/logs-access";
+import { projectQuery } from "@/api/queries";
+import { GatedMenuItem, useGates } from "@/components/gate";
+import { usePlanner } from "@/components/plan/planner";
 
-import { Freshness } from "@/components/freshness"
-import { useI18n, useT } from "@/i18n"
-import type { Icon } from "@/lib/icon"
-import { formatDate } from "@/lib/format"
-import { cn } from "@/lib/utils"
-import type { Gate } from "@/model/rights"
+import { Freshness } from "@/components/freshness";
+import { useI18n, useT } from "@/i18n";
+import type { Icon } from "@/lib/icon";
+import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import type { Gate } from "@/model/rights";
 import {
   modeSearch,
   podSearch,
@@ -25,18 +25,22 @@ import {
   type DatabaseTab,
   type ObjectStorageTab,
   type ServiceMode,
-} from "@/routes/search"
-import { TabRow } from "@/routes/service/tab-row"
-import { Button } from "@zeabur-oss/design-system/components/button"
+} from "@/routes/search";
+import { TabRow } from "@/routes/service/tab-row";
+import { Button } from "@zeabur-oss/design-system/components/button";
 import {
   Menu,
   MenuContent,
   MenuItem,
   MenuSeparator,
   MenuTrigger,
-} from "@zeabur-oss/design-system/components/menu"
-import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+} from "@zeabur-oss/design-system/components/menu";
+import { PageColumn } from "@zeabur-oss/design-system/components/page-column";
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@zeabur-oss/design-system/components/tabs";
 
 export function StoreShell<Tab extends string>({
   project,
@@ -54,26 +58,26 @@ export function StoreShell<Tab extends string>({
   onTab,
   children,
 }: {
-  project: string
-  icon: Icon
-  name: string
-  state: ReactNode
+  project: string;
+  icon: Icon;
+  name: string;
+  state: ReactNode;
   /** The engine and version, under the name. */
-  kind: string
-  created?: string | null
-  updatedAt: number
-  failed: boolean
-  actions: ReactNode
-  tab: Tab
+  kind: string;
+  created?: string | null;
+  updatedAt: number;
+  failed: boolean;
+  actions: ReactNode;
+  tab: Tab;
   /** Each tab shown, with its icon and label. */
-  tabs: { value: Tab; icon: Icon; label: string }[]
-  tabsLabel: string
-  onTab: (tab: Tab) => void
-  children: ReactNode
+  tabs: { value: Tab; icon: Icon; label: string }[];
+  tabsLabel: string;
+  onTab: (tab: Tab) => void;
+  children: ReactNode;
 }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const wide = tab === "logs"
+  const t = useT();
+  const { locale } = useI18n();
+  const wide = tab === "logs";
   return (
     <Tabs
       value={tab}
@@ -101,7 +105,11 @@ export function StoreShell<Tab extends string>({
                     {t("service.created", formatDate(created, locale))}
                   </span>
                 ) : null}
-                <Freshness project={project} updatedAt={updatedAt} failed={failed} />
+                <Freshness
+                  project={project}
+                  updatedAt={updatedAt}
+                  failed={failed}
+                />
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:pl-13">
@@ -120,11 +128,14 @@ export function StoreShell<Tab extends string>({
           </TabRow>
         </PageColumn>
       </header>
-      <PageColumn width="content" className={cn("mt-3", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
+      <PageColumn
+        width="content"
+        className={cn("mt-3", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}
+      >
         {children}
       </PageColumn>
     </Tabs>
-  )
+  );
 }
 
 /** What both store pages read: the tab shown, who may read logs, the person's gates, unreadable
@@ -134,23 +145,36 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   asked: Tab | undefined,
   all: readonly Tab[],
 ) {
-  const leave = useNavigate()
-  const go = useNavigate()
-  const logs = useLogsReadable(project)
-  const shown = all.filter((value) => value !== "logs" || logs)
+  const leave = useNavigate();
+  const go = useNavigate();
+  const logs = useLogsReadable(project);
+  const shown = all.filter((value) => value !== "logs" || logs);
   return {
-    setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
-    setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
-    setMode: (mode?: ServiceMode) => void go({ to: ".", search: modeSearch(mode), hash: "" }),
-    tab: asked !== undefined && shown.includes(asked) ? asked : ("overview" as Tab),
+    setTab: (next: Tab) =>
+      void go({ to: ".", search: tabSearch(next), hash: "" }),
+    setPod: (pod?: string) =>
+      void go({ to: ".", search: podSearch(pod), replace: true }),
+    logsOf: (pod: string) =>
+      void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
+    setMode: (mode?: ServiceMode) =>
+      void go({ to: ".", search: modeSearch(mode), hash: "" }),
+    tab:
+      asked !== undefined && shown.includes(asked)
+        ? asked
+        : ("overview" as Tab),
     shown,
     gates: useGates(project),
     unreadable: useQuery(projectQuery(project)).data?.unreadable ?? [],
     deleter: usePlanner(
       project,
-      () => void leave({ to: "/projects/$project", params: { project }, search: {} }),
+      () =>
+        void leave({
+          to: "/projects/$project",
+          params: { project },
+          search: {},
+        }),
     ),
-  }
+  };
 }
 
 /** The ⋯ menu: copy the object's name, other items, then delete when `onDelete` is given. */
@@ -161,22 +185,28 @@ export function StoreMenu({
   onDelete,
   children,
 }: {
-  copy: string
-  deleteGate?: Gate
-  deleteLabel?: string
-  onDelete?: () => void
-  children?: ReactNode
+  copy: string;
+  deleteGate?: Gate;
+  deleteLabel?: string;
+  onDelete?: () => void;
+  children?: ReactNode;
 }) {
-  const t = useT()
+  const t = useT();
   const copyName = () =>
     navigator.clipboard.writeText(copy).then(
       () => toast.success(t("common.copied")),
       () => undefined,
-    )
+    );
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="outline" size="icon-sm" aria-label={t("service.more")} />}
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("service.more")}
+          />
+        }
       >
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
@@ -197,5 +227,5 @@ export function StoreMenu({
         ) : null}
       </MenuContent>
     </Menu>
-  )
+  );
 }

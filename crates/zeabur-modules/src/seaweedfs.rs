@@ -187,7 +187,7 @@ pub struct ObjectStorage {
     /// The object as written, without `status` and `managedFields`.
     #[schema(value_type = Object)]
     pub object: Value,
-    /// The pods it owns, by name ([`zeabur_graph::OwnerGraph::members`]); empty when they
+    /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
 }
