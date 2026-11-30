@@ -4422,9 +4422,7 @@ export type ComponentApplied = {
  * to `plan` and to every `apply`; an input left out keeps the value an earlier install
  * wrote, and an empty text is no value.
  */
-export type ComponentRequestValues = {
-  [key: string]: { [key: string]: InputValue }
-}
+export type ComponentRequestValues = { [key: string]: { [key: string]: InputValue } }
 
 /**
  * What to plan.
