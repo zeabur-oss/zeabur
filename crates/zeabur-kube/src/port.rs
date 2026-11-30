@@ -206,6 +206,16 @@ pub trait Cluster: Send + Sync {
         command: &'a [String],
     ) -> Answer<'a, ExecStream>;
 
+    /// A connection to `port` of `pod` through kube-apiserver (`pods/portforward` over a
+    /// WebSocket), as `kubectl port-forward` opens one with the person's rights. It ends when
+    /// either side closes it.
+    fn port_forward<'a>(
+        &'a self,
+        namespace: &'a str,
+        pod: &'a str,
+        port: u16,
+    ) -> Answer<'a, tokio::io::DuplexStream>;
+
     /// A Secret's values. Only on an explicit request from the person; never cached or logged.
     fn reveal_secret<'a>(
         &'a self,

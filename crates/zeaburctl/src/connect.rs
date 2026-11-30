@@ -71,7 +71,7 @@ async fn connect(args: &ConnectArgs) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let api = InProcess::with_client(client.clone(), zeabur_api::Settings::default());
     let (database, service) = target(&api, project, name, port).await?;
-    let local = forward::start(client.kube().clone(), &service, args.port).await?;
+    let local = forward::start(client.clone(), &service, args.port).await?;
     let Some(database) = database else {
         output::info(&format!(
             "Forwarding 127.0.0.1:{local} to {name}:{} in {project}. Press Ctrl-C to stop.",

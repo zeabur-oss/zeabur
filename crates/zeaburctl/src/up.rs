@@ -171,7 +171,7 @@ async fn local(client: UserClient, info: &ZeaburInfo) -> Result<Zeabur, String> 
     let mut settings = zeabur_api::Settings::default();
     settings.builds.registry.clone_from(&info.registry);
     if let Some(service) = info.registry.as_deref().and_then(ServiceAddress::parse) {
-        let port = forward::start(client.kube().clone(), &service, 0)
+        let port = forward::start(client.clone(), &service, 0)
             .await
             .map_err(|e| format!("{e} A Developer of any project has these rights. If you are one, ask an admin to save your access again."))?;
         settings.upload_address = Some(format!("https://127.0.0.1:{port}"));

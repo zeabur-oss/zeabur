@@ -124,6 +124,8 @@ pub struct State {
     pub uids: u64,
     /// Pods, as `namespace/pod`, in which running a command is refused with `403 Forbidden`.
     pub exec_refused: BTreeSet<String>,
+    /// Where a port-forward to a pod's port, as `namespace/pod:port`, connects on this machine.
+    pub forwards: BTreeMap<String, std::net::SocketAddr>,
     /// Pods, as `namespace/pod`, whose image has no shell, as a distroless image; their ephemeral
     /// containers have one.
     pub without_shell: BTreeSet<String>,
@@ -1004,6 +1006,35 @@ impl Cluster for MemoryCluster {
                     })
                 }),
             })
+        })
+    }
+
+    /// Refused with `403 Forbidden` where reads are refused or [`State::refused_rights`] holds
+    /// `create pods/portforward`; otherwise connects to the address in [`State::forwards`].
+    fn port_forward<'a>(
+        &'a self,
+        namespace: &'a str,
+        pod: &'a str,
+        port: u16,
+    ) -> Answer<'a, tokio::io::DuplexStream> {
+        Box::pin(async move {
+            let key = format!("{namespace}/{pod}:{port}");
+            let address = {
+                let state = self.allowed(Some(namespace))?;
+                if state.refused_rights.contains("create pods/portforward") {
+                    return Err(forbidden(&format!("pods/portforward {key}")));
+                }
+                state.forwards.get(&key).copied()
+            };
+            let address = address.ok_or_else(|| not_found(&key))?;
+            let mut socket = tokio::net::TcpStream::connect(address)
+                .await
+                .map_err(|e| ClusterError::Transport(e.to_string()))?;
+            let (stream, mut carried) = tokio::io::duplex(64 * 1024);
+            tokio::spawn(async move {
+                let _closed = tokio::io::copy_bidirectional(&mut carried, &mut socket).await;
+            });
+            Ok(stream)
         })
     }
 

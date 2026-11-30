@@ -701,6 +701,25 @@ impl Cluster for UserClient {
         })
     }
 
+    fn port_forward<'a>(
+        &'a self,
+        namespace: &'a str,
+        pod: &'a str,
+        port: u16,
+    ) -> Answer<'a, tokio::io::DuplexStream> {
+        Box::pin(async move {
+            names::namespace(namespace)?;
+            names::name(pod)?;
+            let mut forwarder = Api::<Pod>::namespaced(self.kube().clone(), namespace)
+                .portforward(pod, &[port])
+                .await?;
+            // kube's task carries the stream until either side closes it.
+            forwarder.take_stream(port).ok_or_else(|| {
+                ClusterError::Decode(format!("the port-forward has no stream for port {port}"))
+            })
+        })
+    }
+
     fn reveal_secret<'a>(
         &'a self,
         namespace: &'a str,
