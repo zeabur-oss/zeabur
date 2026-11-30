@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { queryClient, templatesQuery } from "@/api/queries"
+import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
 
 const applied: Schemas.ComponentRequest[] = []
 let answer: () => Promise<{ plan: Schemas.ComponentPlan }>
@@ -59,13 +59,16 @@ describe("installs", () => {
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
   })
 
-  test("a finished install makes the template list read again, so its requirements clear", async () => {
+  test("a finished install makes every query read again, so what needed the component clears", async () => {
+    const history = ["project", "shop", "history", "web", "7d"]
     queryClient.setQueryData(templatesQuery.queryKey, { items: [] })
-    expect(queryClient.getQueryState(templatesQuery.queryKey)?.isInvalidated).toBe(false)
+    queryClient.setQueryData(buildsQuery("shop").queryKey, { state: "not-installed" } as never)
+    queryClient.setQueryData(history, { available: false })
     answer = () => Promise.resolve({ plan: plan(true) })
     startInstall(job, "v1")
     await settled()
-    expect(queryClient.getQueryState(templatesQuery.queryKey)?.isInvalidated).toBe(true)
+    for (const key of [templatesQuery.queryKey, buildsQuery("shop").queryKey, history])
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
   })
 
   test("a failed step stops the install, and the person can dismiss it", async () => {
