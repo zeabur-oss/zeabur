@@ -1,9 +1,8 @@
 // The installs this tab runs while their dialog is closed. One install is one capsule; several are
 // one summary capsule that opens a list. A capsule fills as the install goes.
-import { useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import CaretUpIcon from "~icons/ph/caret-up"
 
-import { usePresence } from "@zeabur-oss/design-system/components/presence"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { type Install, installs, progressOf } from "@/lib/installs"
@@ -111,10 +110,25 @@ function One({ install, onOpen }: { install: Install; onOpen: () => void }) {
   )
 }
 
+/** The width of the capsule's face and the height of the list, kept current as either changes. */
+function useSizes() {
+  const face = useRef<HTMLSpanElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const [sizes, setSizes] = useState({ face: 0, list: 0 })
+  useLayoutEffect(() => {
+    const measure = () =>
+      setSizes({ face: face.current?.offsetWidth ?? 0, list: list.current?.offsetHeight ?? 0 })
+    const observer = new ResizeObserver(measure)
+    for (const element of [face.current, list.current]) if (element) observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return { face, list, sizes }
+}
+
 function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const list = usePresence<HTMLUListElement>(open)
+  const { face, list, sizes } = useSizes()
   const running = shown.filter((i) => i.running)
   const stopped = shown.some((i) => healthOf(i) === "fail")
   const health: Health = stopped ? "fail" : running.length ? "progress" : "ok"
@@ -124,61 +138,77 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
       : running.every((i) => i.action === "install")
         ? t("components.installingCount", running.length)
         : t("components.workingCount", running.length)
+  const share = shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length
   return (
-    <div className="relative">
-      {list.mounted ? (
-        <ul
-          {...list.props}
-          id="install-list"
-          className="pointer-events-auto absolute bottom-full left-1/2 -ml-40 mb-2 flex w-80 flex-col gap-1 rounded-2xl border border-main bg-card p-2 shadow-lg funnel-motion"
-        >
-          {shown.map((install) => (
-            <li key={install.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(install.id)}
-                className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted"
-              >
-                <span className="flex w-full items-center gap-2">
-                  <StatusDot health={healthOf(install)} />
-                  <span className="truncate font-medium" translate="no">
-                    {install.name}
-                  </span>
-                  <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                    {stateOf(t, install, true)}
-                  </span>
+    // The capsule's face and the list sit inside one surface that grows and shrinks between them;
+    // the 2px is the border.
+    <div
+      data-open={open ? "" : undefined}
+      className="pointer-events-auto relative overflow-hidden border border-main bg-card shadow-md not-data-open:hover:border-foreground/20 data-open:shadow-lg morph-motion"
+      style={{ "--closed-w": `${sizes.face + 2}px`, "--open-h": `${sizes.list + 36}px` }}
+    >
+      <ul
+        ref={list}
+        id="install-list"
+        inert={!open}
+        className="absolute bottom-8.5 left-1/2 flex w-80 -translate-x-1/2 flex-col gap-1 p-2 morph-content-motion"
+      >
+        {shown.map((install) => (
+          <li key={install.id}>
+            <button
+              type="button"
+              onClick={() => onOpen(install.id)}
+              className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted"
+            >
+              <span className="flex w-full items-center gap-2">
+                <StatusDot health={healthOf(install)} />
+                <span className="truncate font-medium" translate="no">
+                  {install.name}
                 </span>
-                <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
-                  <span
-                    className={cn(
-                      "block h-full rounded-full w-(--share) motion-safe:transition-all motion-safe:duration-500",
-                      bar[healthOf(install)],
-                    )}
-                    style={{ "--share": `${doneShare(install) * 100}%` }}
-                  />
+                <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+                  {stateOf(t, install, true)}
                 </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <Capsule
-        health={health}
-        share={shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length}
+              </span>
+              <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                <span
+                  className={cn(
+                    "block h-full rounded-full w-(--share) motion-safe:transition-all motion-safe:duration-500",
+                    bar[healthOf(install)],
+                  )}
+                  style={{ "--share": `${doneShare(install) * 100}%` }}
+                />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
         aria-expanded={open}
         aria-controls="install-list"
         onClick={() => setOpen(!open)}
-        className="group"
+        className="group absolute inset-x-0 bottom-0 flex h-8.5 justify-center text-sm whitespace-nowrap"
         data-open={open ? "" : undefined}
       >
-        <span className="relative font-medium" role="status">
-          {summary}
-        </span>
-        <CaretUpIcon
+        <span
           aria-hidden="true"
-          className="relative ml-auto size-3.5 text-muted-foreground group-data-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
+          className={cn(
+            "absolute inset-y-0 left-0 w-(--share) motion-safe:transition-all motion-safe:duration-500",
+            fill[health],
+          )}
+          style={{ "--share": `${share * 100}%` }}
         />
-      </Capsule>
+        <span ref={face} className="relative flex w-max items-center gap-2 px-3.5">
+          <StatusDot health={health} />
+          <span className="font-medium" role="status">
+            {summary}
+          </span>
+          <CaretUpIcon
+            aria-hidden="true"
+            className="size-3.5 text-muted-foreground group-data-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
+          />
+        </span>
+      </button>
     </div>
   )
 }
