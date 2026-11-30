@@ -1,9 +1,9 @@
 //! New objects, from a ready-made object or from a person's own YAML.
 //!
 //! - **Kinds.** Any namespaced kind the cluster serves, built in or custom, as discovery names it
-//!   ([`crate::ClusterFacts::kinds`]). Without discovery every create is refused: the planner does not
-//!   guess a kind's plural or scope. A cluster-scoped kind is refused: a project holds only what is
-//!   in its namespace.
+//!   ([`crate::ClusterFacts::kinds`]). Without discovery every create is refused: the planner does
+//!   not guess a kind's plural or scope. A cluster-scoped kind is refused: a project holds only
+//!   what is in its namespace.
 //! - **Namespace.** The object goes in the project's namespace. A `metadata.namespace` that names
 //!   another is refused, not rewritten.
 //! - **Never an update.** The write is a `POST` of the whole object, which kube-apiserver refuses
