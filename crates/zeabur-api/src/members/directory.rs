@@ -1,10 +1,16 @@
 //! Reading Zeabur Identity's people: the objects, and the views made from them.
 
-use serde::{Deserialize, Serialize};
+use kube::Resource;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_identity_api::credential::{Credential, CredentialKind};
+use zeabur_identity_api::grant::Grant;
+use zeabur_identity_api::invitation::Invitation;
+use zeabur_identity_api::upstream::ExternalId;
+use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
 use zeabur_model::Origin;
@@ -54,142 +60,44 @@ impl IdentityKind {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct UserSpec {
-    #[serde(default)]
-    pub(crate) display_name: Option<String>,
-    #[serde(default)]
-    pub(crate) groups: Vec<String>,
-    #[serde(default)]
-    pub(crate) disabled: bool,
-    #[serde(default)]
-    pub(crate) account_type: AccountType,
-}
-
-/// A `User`'s `spec.accountType`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-pub(crate) enum AccountType {
-    #[default]
-    Regular,
-    Admin,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CredentialSpec {
-    pub(crate) user: String,
-    #[serde(flatten)]
-    pub(crate) kind: CredentialKind,
-}
-
-/// What a `Credential` signs in with: the field that is set names the kind, as in Zeabur
-/// Identity's `CredentialKind`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum CredentialKind {
-    Passkey(PasskeySpec),
-    External(ExternalSpec),
-    Password(PasswordSpec),
-}
-
-impl CredentialKind {
-    pub(crate) const fn is_passkey(&self) -> bool {
-        matches!(self, Self::Passkey(_))
+/// The provider of an external credential: `GitHub` or `Google` for their issuers, else the
+/// issuer.
+fn provider(external: &ExternalId) -> String {
+    match external.issuer.as_str() {
+        "https://github.com" => "GitHub".to_owned(),
+        "https://accounts.google.com" => "Google".to_owned(),
+        issuer => issuer.to_owned(),
     }
 }
 
-/// An account at an upstream provider.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ExternalSpec {
-    pub(crate) issuer: String,
+/// The name and creation time of any Kubernetes object.
+pub(crate) trait Named {
+    fn name(&self) -> &str;
+    fn created(&self) -> Option<Timestamp>;
 }
 
-impl ExternalSpec {
-    /// `GitHub` or `Google` for their issuers, else the issuer.
-    fn provider(&self) -> String {
-        match self.issuer.as_str() {
-            "https://github.com" => "GitHub".to_owned(),
-            "https://accounts.google.com" => "Google".to_owned(),
-            issuer => issuer.to_owned(),
-        }
+impl<K: Resource> Named for K {
+    fn name(&self) -> &str {
+        self.meta().name.as_deref().unwrap_or_default()
+    }
+
+    fn created(&self) -> Option<Timestamp> {
+        self.meta().creation_timestamp.as_ref().map(|t| t.0)
     }
 }
 
-/// A password. Its hash and second-factor secret stay unread.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PasswordSpec {
-    #[serde(default)]
-    pub(crate) totp: Option<serde::de::IgnoredAny>,
-}
-
-/// What Zeabur Identity changes after enrolment.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CredentialStatus {
-    #[serde(default)]
-    pub(crate) label: Option<String>,
-    /// Unix seconds.
-    #[serde(default)]
-    pub(crate) last_used_at: Option<i64>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PasskeySpec {
-    #[serde(default)]
-    pub(crate) backup_eligible: bool,
-    #[serde(default)]
-    pub(crate) aaguid: Option<String>,
-    #[serde(default)]
-    pub(crate) label: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct InvitationSpec {
-    pub(crate) user: String,
-    pub(crate) expires_at: i64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct GrantSpec {
-    pub(crate) user: String,
-    pub(crate) auth_time: i64,
-}
-
-/// An object with its typed `spec` and, for kinds that need it, `status`.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct Object<S, T = serde::de::IgnoredAny> {
-    pub(crate) metadata: ObjectMeta,
-    pub(crate) spec: S,
-    #[serde(default)]
-    pub(crate) status: T,
-}
-
-/// A `Credential`.
-pub(crate) type CredentialObject = Object<CredentialSpec, CredentialStatus>;
-
-impl<S, T> Object<S, T> {
-    pub(crate) fn name(&self) -> &str {
-        self.metadata.name.as_deref().unwrap_or_default()
-    }
-
-    pub(crate) fn created(&self) -> Option<Timestamp> {
-        self.metadata.creation_timestamp.as_ref().map(|t| t.0)
-    }
+/// Whether the credential is a passkey.
+pub(crate) const fn is_passkey(credential: &Credential) -> bool {
+    matches!(credential.spec.kind, CredentialKind::Passkey(_))
 }
 
 /// What Zeabur Identity holds about its people, as far as the person may read it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Directory {
-    pub(crate) users: Vec<Object<UserSpec>>,
-    pub(crate) credentials: Vec<CredentialObject>,
-    pub(crate) invitations: Vec<Object<InvitationSpec>>,
-    pub(crate) grants: Vec<Object<GrantSpec>>,
+    pub(crate) users: Vec<User>,
+    pub(crate) credentials: Vec<Credential>,
+    pub(crate) invitations: Vec<Invitation>,
+    pub(crate) grants: Vec<Grant>,
     pub(crate) unreadable: Vec<UnreadableView>,
     /// Objects of a shape Zeabur does not know.
     pub(crate) undecoded: Vec<UndecodedView>,
@@ -204,7 +112,7 @@ pub(crate) struct Decoded<O> {
     pub(crate) undecoded: Vec<UndecodedView>,
 }
 
-fn decode<O: for<'de> Deserialize<'de>>(
+fn decode<O: Resource + DeserializeOwned>(
     objects: Vec<DynamicObject>,
     namespace: &str,
     kind: IdentityKind,
@@ -215,7 +123,7 @@ fn decode<O: for<'de> Deserialize<'de>>(
     };
     for object in objects {
         let name = object.metadata.name.clone().unwrap_or_default();
-        match serde_json::to_value(object).and_then(serde_json::from_value) {
+        match object.try_parse::<O>() {
             Ok(object) => decoded.objects.push(object),
             Err(error) => decoded.undecoded.push(UndecodedView {
                 origin: Origin::complete(API_VERSION, kind.kind(), Some(namespace), &name),
@@ -233,7 +141,7 @@ pub(crate) enum Read<O> {
     NotInstalled,
 }
 
-pub(crate) async fn read<O: for<'de> Deserialize<'de>>(
+pub(crate) async fn read<O: Resource + DeserializeOwned>(
     cluster: &dyn Cluster,
     namespace: &str,
     kind: IdentityKind,
@@ -286,10 +194,10 @@ impl Directory {
         namespace: &str,
     ) -> Result<Option<Self>, ApiError> {
         let (users, credentials, invitations, grants) = futures_util::join!(
-            read::<Object<UserSpec>>(cluster, namespace, IdentityKind::User),
-            read::<CredentialObject>(cluster, namespace, IdentityKind::Credential),
-            read::<Object<InvitationSpec>>(cluster, namespace, IdentityKind::Invitation),
-            read::<Object<GrantSpec>>(cluster, namespace, IdentityKind::Grant),
+            read::<User>(cluster, namespace, IdentityKind::User),
+            read::<Credential>(cluster, namespace, IdentityKind::Credential),
+            read::<Invitation>(cluster, namespace, IdentityKind::Invitation),
+            read::<Grant>(cluster, namespace, IdentityKind::Grant),
         );
         let Read::Objects(users) =
             users.map_err(|e| read_error(e, namespace, IdentityKind::User))?
@@ -324,7 +232,7 @@ impl Directory {
         }))
     }
 
-    pub(crate) fn user(&self, username: &str) -> Option<&Object<UserSpec>> {
+    pub(crate) fn user(&self, username: &str) -> Option<&User> {
         self.users.iter().find(|u| u.name() == username)
     }
 
@@ -332,7 +240,7 @@ impl Directory {
     pub(crate) fn passkeys_of(&self, username: &str) -> usize {
         self.credentials
             .iter()
-            .filter(|c| c.spec.user == username && c.spec.kind.is_passkey())
+            .filter(|c| c.spec.user == username && is_passkey(c))
             .count()
     }
 
@@ -341,7 +249,7 @@ impl Directory {
     /// gives roles per project.
     pub(crate) fn member(
         &self,
-        user: &Object<UserSpec>,
+        user: &User,
         namespace: &str,
         you: Option<&str>,
         projects: Option<Vec<ProjectGrant>>,
@@ -360,16 +268,14 @@ impl Directory {
                 Some(namespace),
                 credential.name(),
             );
-            let last_used_at = credential
-                .status
-                .last_used_at
+            let status = credential.status.as_ref();
+            let last_used_at = status
+                .and_then(|s| s.last_used_at)
                 .and_then(|secs| Timestamp::from_second(secs).ok());
             match &credential.spec.kind {
                 CredentialKind::Passkey(passkey) => {
-                    let label = credential
-                        .status
-                        .label
-                        .as_deref()
+                    let label = status
+                        .and_then(|s| s.label.as_deref())
                         .map(str::trim)
                         .filter(|l| !l.is_empty())
                         .map(str::to_owned)
@@ -387,18 +293,18 @@ impl Directory {
                 CredentialKind::External(external) => {
                     linked.push(LinkedAccountView {
                         id: credential.name().to_owned(),
-                        provider: external.provider(),
+                        provider: provider(external),
                         created_at: credential.created(),
                         last_used_at,
                         origin,
                     });
                 }
-                CredentialKind::Password(spec) => {
+                CredentialKind::Password(password_spec) => {
                     password = Some(PasswordView {
                         id: credential.name().to_owned(),
                         created_at: credential.created(),
                         last_used_at,
-                        second_factor: spec.totp.is_some(),
+                        second_factor: password_spec.totp.is_some(),
                         origin,
                     });
                 }
@@ -448,7 +354,7 @@ impl Directory {
 
     pub(crate) fn invitation(
         &self,
-        invitation: &Object<InvitationSpec>,
+        invitation: &Invitation,
         namespace: &str,
     ) -> Result<InvitationView, ApiError> {
         let username = &invitation.spec.user;
@@ -815,14 +721,15 @@ pub struct MembersView {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeabur_identity_api::credential::{CredentialSpec, Password};
 
     use super::*;
 
-    fn object<O: for<'de> Deserialize<'de>>(value: Value) -> O {
+    fn object<O: DeserializeOwned>(value: Value) -> O {
         serde_json::from_value(value).unwrap()
     }
 
-    fn user(name: &str, admin: bool) -> Object<UserSpec> {
+    fn user(name: &str, admin: bool) -> User {
         object(json!({
             "metadata": {"name": name},
             "spec": {"username": name, "groups": [],
@@ -830,7 +737,7 @@ mod tests {
         }))
     }
 
-    fn passkey(name: &str, user: &str, created: &str, status: &Value) -> CredentialObject {
+    fn passkey(name: &str, user: &str, created: &str, status: &Value) -> Credential {
         object(json!({
             "metadata": {"name": name, "creationTimestamp": created},
             "status": status,
@@ -858,12 +765,14 @@ mod tests {
             ],
             invitations: vec![
                 object(json!({"metadata": {"name": "inv-old"},
-                    "spec": {"user": "bob", "tokenHash": "sha256:00", "expiresAt": 100}})),
+                    "spec": {"user": "bob", "tokenHash": format!("sha256:{}", "0".repeat(64)), "expiresAt": 100}})),
                 object(json!({"metadata": {"name": "inv-new"},
-                    "spec": {"user": "cy", "tokenHash": "sha256:00", "expiresAt": 2_000_000_000}})),
+                    "spec": {"user": "cy", "tokenHash": format!("sha256:{}", "0".repeat(64)), "expiresAt": 2_000_000_000}})),
             ],
             grants: vec![object(json!({"metadata": {"name": "g-1"},
-                "spec": {"user": "ada", "authTime": 1_760_947_200, "expiresAt": 2_000_000_000}}))],
+                "spec": {"user": "ada", "client": "web", "audience": "zeabur", "authTime": 1_760_947_200,
+                    "expiresAt": 2_000_000_000, "initialIdleExpiresAt": 2_000_000_000,
+                    "initialHash": format!("sha256:{}", "0".repeat(64))}}))],
             unreadable: Vec::new(),
             undecoded: Vec::new(),
             projects: None,
@@ -935,7 +844,7 @@ mod tests {
         directory
             .invitations
             .push(object(json!({"metadata": {"name": "inv-far"},
-            "spec": {"user": "dee", "tokenHash": "sha256:00", "expiresAt": i64::MAX}})));
+            "spec": {"user": "dee", "tokenHash": format!("sha256:{}", "0".repeat(64)), "expiresAt": i64::MAX}})));
         let refused = directory.view(
             "zeabur-identity",
             None,
@@ -996,7 +905,7 @@ mod tests {
             object(json!({"user": "cy", "password": {"hash": "$p$i=1$s$h"}}));
         assert!(matches!(
             spec.kind,
-            CredentialKind::Password(PasswordSpec { totp: None })
+            CredentialKind::Password(Password { totp: None, .. })
         ));
     }
 
@@ -1040,9 +949,8 @@ mod tests {
              "metadata": {"name": "c-2"},
              "spec": {"user": "ada", "securityKey": {"credentialId": "abc"}}},
         ]));
-        let decoded =
-            decode::<CredentialObject>(objects, "zeabur-identity", IdentityKind::Credential);
-        let names: Vec<_> = decoded.objects.iter().map(Object::name).collect();
+        let decoded = decode::<Credential>(objects, "zeabur-identity", IdentityKind::Credential);
+        let names: Vec<_> = decoded.objects.iter().map(Named::name).collect();
         assert_eq!(names, ["c-1"]);
         let [undecoded] = decoded.undecoded.as_slice() else {
             panic!("one undecoded object, got {:?}", decoded.undecoded);
