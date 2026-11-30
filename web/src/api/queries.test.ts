@@ -51,7 +51,7 @@ test("the cached project keeps owned Jobs so their service page opens", async ()
     Response.json(document)) as unknown as typeof fetch)
   try {
     const query = projectQuery("p", { poll: false })
-    const cached = await new QueryClient().fetchQuery(query)
+    const cached = await new QueryClient().query({ ...query, select: undefined })
     expect(cached.services.map((s) => s.name)).toEqual(["migrate", "nightly-1"])
     expect(query.select?.(cached).services.map((s) => s.name)).toEqual(["migrate"])
   } finally {
