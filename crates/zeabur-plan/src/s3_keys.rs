@@ -2,9 +2,10 @@
 //!
 //! The plan writes the Secret with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that
 //! names the destination; the apply reads the destination's keys as the person and writes them.
-//! A new Secret is created; an existing one gets a merge patch of the two keys, so its other keys
-//! are not read. Either way the Secret is labelled [`LABEL`] with the destination and names its
-//! keys in [`KEYS`], so a plan that changes the destination's keys can update the copy.
+//! A new Secret is created; an existing one gets a merge patch of the two keys and the other
+//! `stringData` the change gives, so its other keys are not read. Either way the Secret is
+//! labelled [`LABEL`] with the destination and names its keys in [`KEYS`], so a plan that changes
+//! the destination's keys can update the copy.
 //!
 //! [`Change::CopyS3Keys`]: crate::Change::CopyS3Keys
 
@@ -56,14 +57,30 @@ impl Planner<'_> {
                 name: name.to_owned(),
             };
             let at = self.working(target, to_json(existing)?);
+            if self.fills.contains_key(&at) {
+                return Err(error(
+                    ErrorKind::Invalid,
+                    "s3_keys_copied_twice",
+                    format!("Secret {name} gets the keys of two copies; plan them apart."),
+                ));
+            }
+            let mut values: Vec<(String, String)> = object
+                .get("stringData")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(key, _)| !keys.contains(&key.as_str()))
+                .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                .collect();
+            values.extend(keys.map(|key| (key.to_owned(), FILLED_AT_APPLY.to_owned())));
             let edited = self.merges.get(&at).map(|m| &m.data);
-            if keys
+            if values
                 .iter()
-                .any(|key| edited.is_some_and(|data| data.contains_key(*key)))
+                .any(|(key, _)| edited.is_some_and(|data| data.contains_key(key)))
             {
                 return Err(copied_and_edited(name));
             }
-            for key in keys {
+            for (key, _) in &values {
                 self.claim(
                     at,
                     &[Step::field("data"), Step::field(key)],
@@ -72,22 +89,20 @@ impl Planner<'_> {
             }
             if let Some(working) = self.objects.get_mut(at) {
                 mark(&mut working.current, destination, &named);
-                for key in keys {
+                for (key, value) in &values {
                     set(
                         &mut working.current,
                         &["data", key],
-                        json!(BASE64.encode(FILLED_AT_APPLY)),
+                        json!(BASE64.encode(value)),
                     );
                 }
             }
             let merge = self.merges.entry(at).or_default();
             merge.labels.insert(LABEL.to_owned(), json!(destination));
             merge.annotations.insert(KEYS.to_owned(), json!(named));
-            for key in keys {
-                merge
-                    .string_data
-                    .insert(key.to_owned(), json!(FILLED_AT_APPLY));
-            }
+            merge
+                .string_data
+                .extend(values.into_iter().map(|(key, value)| (key, json!(value))));
             at
         } else {
             let mut object = object.clone();

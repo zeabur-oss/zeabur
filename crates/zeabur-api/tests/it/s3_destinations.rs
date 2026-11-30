@@ -146,14 +146,13 @@ mod tests {
             "stringData": {"ACCESS_KEY_ID": "old", "ACCESS_SECRET_KEY": "old-secret",
                            "REGION": "eu-west-1"}}}]});
         applied(&app, "/api/v1/projects/shop", &typed).await;
-        let mut request = copy("db-backups-s3");
-        request["changes"][0]["object"]["stringData"] = json!({});
-        let (planned, _) = applied(&app, "/api/v1/projects/shop", &request).await;
+        let (planned, _) = applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
         let patch = last_merge_patch(&cluster);
         assert_eq!(
             patch,
-            json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY},
+            json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
+                                  "RESTIC_PASSWORD": "pw"},
                    "metadata": {"labels": {"zeabur.com/s3-destination": "r2"},
                                 "annotations": {"zeabur.com/s3-destination-keys":
                                                 "ACCESS_KEY_ID,ACCESS_SECRET_KEY"}}})
@@ -453,7 +452,8 @@ mod tests {
         );
         assert_eq!(
             patch["stringData"],
-            json!({"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY})
+            json!({"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
+                   "RESTIC_PASSWORD": "pw"})
         );
     }
 
@@ -488,6 +488,31 @@ mod tests {
                 "{problem}"
             );
         }
+    }
+
+    /// Two copies into one Secret are refused: the apply fills in one copy per Secret.
+    #[tokio::test]
+    async fn copying_twice_into_one_secret_at_once_is_refused() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        register(&app).await;
+        applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
+        let first = copy("db-backups-s3")["changes"][0].clone();
+        let mut second = first.clone();
+        second["accessKeyId"] = json!("OTHER_KEY_ID");
+        second["secretAccessKey"] = json!("OTHER_SECRET_KEY");
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes": [first, second]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains("two copies"),
+            "{problem}"
+        );
     }
 
     #[tokio::test]
