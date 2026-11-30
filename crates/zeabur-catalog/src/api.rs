@@ -171,11 +171,11 @@ impl Listed for TemplateFile {
 }
 
 /// The ids of `listed` whose file in `kept` is missing or of another digest.
-fn stale<T: Listed>(listed: &[Entry], kept: &BTreeMap<String, T>) -> Vec<String> {
+fn stale<T: Listed>(listed: &[Entry], kept: Option<&BTreeMap<String, T>>) -> Vec<String> {
     listed
         .iter()
         .filter(|c| {
-            kept.get(&c.id)
+            kept.and_then(|k| k.get(&c.id))
                 .is_none_or(|f| f.digest() != c.source_digest)
         })
         .map(|c| c.id.clone())
@@ -216,18 +216,20 @@ fn assemble<T: Listed>(
 }
 
 impl Snapshot {
-    /// The files `index` lists whose digest differs from this snapshot's, or that did not
-    /// decode, which a refresh fetches: the component ids, then the template ids.
+    /// The files of `index` that a refresh fetches: the component ids, then the template ids.
+    /// Every file of another release, as `sourceDigest` does not cover a file's measurements;
+    /// in the same release, the files that are missing, of another digest, or did not decode.
     #[must_use]
     pub fn stale(&self, index: &Index) -> (Vec<String>, Vec<String>) {
+        let kept = (self.index.catalog == index.catalog).then_some(self);
         (
-            stale(&index.components, &self.components),
-            stale(&index.templates, &self.templates),
+            stale(&index.components, kept.map(|k| &k.components)),
+            stale(&index.templates, kept.map(|k| &k.templates)),
         )
     }
 
-    /// The snapshot `index` lists: each file from `fetched`, or from `previous` when its digest
-    /// is unchanged.
+    /// The snapshot `index` lists: each file from `fetched`, or from `previous` when it is of
+    /// the same release and its digest is unchanged.
     ///
     /// # Errors
     ///
@@ -238,6 +240,7 @@ impl Snapshot {
         previous: Option<&Self>,
         fetched_at: Timestamp,
     ) -> Result<Self, ApiError> {
+        let previous = previous.filter(|p| p.index.catalog == index.catalog);
         let (components, problems) = assemble(
             &index.components,
             "components",
@@ -413,6 +416,36 @@ mod tests {
         assert_eq!(first.stale(&changed).0, ["cert-manager"]);
         assert_eq!(
             Snapshot::assemble(changed, Fetched::default(), Some(&first), second(2)),
+            Err(ApiError::Mismatch(
+                "components/cert-manager.json".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_new_release_fetches_every_file_again_for_its_measurements() {
+        let listed = only_cert_manager();
+        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let fetched = Fetched {
+            components: BTreeMap::from([("cert-manager".to_owned(), file)]),
+            ..Fetched::default()
+        };
+        let first = Snapshot::assemble(listed.clone(), fetched, None, second(0)).unwrap();
+
+        // The same digest, as only `measurements/` changed.
+        let mut next = listed;
+        next.catalog.version = "9.9.9".to_owned();
+        assert_eq!(first.stale(&next).0, ["cert-manager"]);
+        let mut measured = first.components["cert-manager"].clone();
+        measured.measurements.clear();
+        let fetched = Fetched {
+            components: BTreeMap::from([("cert-manager".to_owned(), Ok(measured.clone()))]),
+            ..Fetched::default()
+        };
+        let again = Snapshot::assemble(next.clone(), fetched, Some(&first), second(1)).unwrap();
+        assert_eq!(again.components["cert-manager"], measured);
+        assert_eq!(
+            Snapshot::assemble(next, Fetched::default(), Some(&first), second(2)),
             Err(ApiError::Mismatch(
                 "components/cert-manager.json".to_owned()
             ))
