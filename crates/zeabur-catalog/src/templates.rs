@@ -1334,8 +1334,9 @@ mod tests {
         let read = |manifests: &'static str| {
             Source {
                 file: serde_saphyr::from_str(file).map_err(|e| e.to_string()),
-                manifests: Cow::Borrowed(manifests),
+                manifests: manifests.to_owned(),
                 revision: String::new(),
+                measurements: Vec::new(),
             }
             .read("miniflux")
             .unwrap()
