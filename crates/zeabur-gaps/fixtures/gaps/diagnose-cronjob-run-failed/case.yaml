@@ -2,3 +2,4 @@ description: A CronJob whose newest run exited with code 1 has a failed run; an 
 operation: gaps.diagnose
 params:
   now: "2026-10-15T12:00:00Z"
+  service: invoice-run
