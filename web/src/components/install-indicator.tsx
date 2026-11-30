@@ -1,4 +1,5 @@
 // The installs this tab runs while their dialog is closed: one line each, which opens the dialog.
+import { InstallIndicatorPrototype, prototypeVariant } from "@/components/install-indicator.prototype"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { type Install, installs, progressOf } from "@/lib/installs"
@@ -16,6 +17,7 @@ export function InstallIndicator({
   onOpen: (id: string) => void
 }) {
   const shown = installs.useValue().filter((i) => i.id !== opened)
+  if (prototypeVariant()) return <InstallIndicatorPrototype opened={opened} onOpen={onOpen} />
   if (shown.length === 0) return null
   return (
     <ul className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 flex-col gap-2">
