@@ -2,6 +2,84 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.4 (2026-11-30)
+
+### Features
+
+#### Build a repository without a Dockerfile with Zeabur Builder's agent
+
+When the cluster's Zeabur Builder has its agent set up, **Build with** offers **Agent**: a model reads the repository or folder and writes a Dockerfile, and later builds reuse it. The **Builds** tab shows the newest plan (where the Dockerfile came from, the language, port and variables the model found, the model tokens it used, or why it stopped) and **Plan again on every build**, which has each build ask the model again.
+
+An agent build of an uploaded folder with no Dockerfile starts with the **Strict** security profile, because Zeabur Builder v0.3.1 refuses a Dockerfile the model writes if its image runs as root. A folder with its own Dockerfile starts at **Compatible**, because the agent builds it as it is, and so do a Git repository and a `.tar.gz`, whose files the form cannot see. With Zeabur Builder v0.3.0, the model's image may run as root and not start under Strict: upgrade Zeabur Builder to v0.3.1 (Cluster → Components installs it), or choose **Compatible**. The pinned Zeabur Builder is now v0.3.1.
+
+#### Pick any backup time, in the browser's time zone
+
+Database, volume and cluster backup forms take any time of day, every day or on one day of the week, picked in the browser's time zone. The schedule is stored as cron in UTC, and the form and the Backups tabs show both times. A cluster schedule written another way stays as written until a time is picked.
+
+#### Component cards show the memory Zeabur Catalog measured
+
+A component card under **Cluster** → **Components** says how much memory the component uses when idle and, for Zeabur Builder, with one build running, from the figures Zeabur Catalog measured. The Git deploy docs say what a server needs to build from Git.
+
+#### Move replicas off and remove a node from its menu
+
+The node menu on Cluster → Overview has **Move replicas off** and **Remove node**. Move replicas off picks the common `kubectl drain` flags and types the command into the cluster's kubectl terminal; you check it and press Enter. Remove node deletes the Node after a plan that warns about the only node, the last control-plane node or fewer than three left, replicas still on the node, and replicas whose volume is only on it. On a K3s or RKE2 server, deleting the Node also removes it from etcd.
+
+#### `zeaburctl templates export` prints what deploying a template writes
+
+`zeaburctl templates export <id> --project <project>` prints the objects that deploying a Zeabur Catalog template into that project writes, the same ones the web interface writes, with Zeabur's labels, as YAML for `kubectl diff --server-side` and `kubectl apply --server-side`. Inputs that are not given show as `<name>` placeholders. When the cluster lacks a component the template needs, it says so and names the `zeaburctl components export` command. The template docs page has a prompt that has a coding agent deploy a template this way.
+
+#### Plans return what kube-apiserver warns about their dry runs
+
+A project plan's objects and a component plan's writes carry `warnings`: the text of the `Warning` headers kube-apiserver sent for the plan's dry run of the write, or of a Pod the write starts. They include Pod Security admission, deprecated APIs and `ValidatingAdmissionPolicy` warnings. A component plan dry-runs a change to the labels of a Namespace that exists, so Pod Security admission names the Pods in it that break a new `enforce` level.
+
+### Fixes
+
+#### Zeabur no longer predicts before apply whether new pods fit
+
+The template form, the Error pages review and the restore plan no longer say whether the cluster has room. `GET /api/v1/cluster/template-rooms` and the `room` field of a restore plan are removed. After apply, the service shows the scheduler's reason when a pod cannot be scheduled. The nodes page still shows the room each node has left.
+
+#### The project map marks a node that has a warning
+
+A service or database on the project map with a Warning-level suggestion, such as a database without a backup schedule, has a warning mark on its corner. The mark opens that node's warnings, each with its fix.
+
+#### The project list leaves out projects you cannot open
+
+A member's project list, Home, the project switcher and the command palette leave out the projects whose contents the member may not read, and the project list ends with how many there are. A project that could not be read for another reason, such as a timeout, still shows, marked as not read. The namespaces that are not projects yet, with Adopt, show only to people who may create projects. The project list in the API gives each adopted project `read`: `read`, `refused` when kube-apiserver refuses to list its workloads, or `failed` when the list fails for another reason.
+
+#### Plans show what Kubernetes warns about each write
+
+The plan views show the warnings kube-apiserver sent for each write in the plan's dry runs, such as Pod Security admission naming the Pods a stricter level breaks, next to that write.
+
+#### zeaburctl up can reach the build registry again
+
+The registry role now also grants `get` on `pods/portforward`. kube-apiserver checks a port-forward over WebSocket as `get`, so `zeaburctl up` from a Developer's computer was refused at the registry.
+
+#### Put a service in a sidebar group from its Settings
+
+A service's **Settings** has a **Group** field. It offers the project's groups, takes a new name, or takes the service out of its group when empty. The change sets or removes the `zeabur.com/group` label on the workload, so nothing restarts. The sidebar lists services by group as soon as one service has the label, with the others under **Ungrouped**. A chart's `app.kubernetes.io/component` label no longer makes a group. The service settings docs describe both the field and the label.
+
+#### Usage views show the replicas that ran out of memory, not the ones near the limit
+
+The **Usage** tab, the project's services table and **Cluster** → **Usage** no longer warn at 90% of a memory maximum, and a replica is no longer marked **At CPU max**. They mark a replica whose container last stopped with `OOMKilled`, as Kubernetes reports it, and say when it stopped. The API drops `nearLimit` from a project's usage and `nearMaximum` from the cluster usage.
+
+#### Service Settings warns when usage is above the request or memory ran out
+
+When the busiest replica of a container uses more than the reserved CPU or memory, the CPU and memory fields in a service's Settings now say that it may get less when the node is busy. The warning follows the fields as you type, and nothing shows without usage data. When a container last stopped because it went over its memory maximum (`OOMKilled`), the memory fields say when, and suggest raising the maximum.
+
+#### Cluster backups trust the CA of a self-hosted S3 store
+
+S3 destinations and the cluster backup location take the CA certificates of a store whose certificate a private CA signs, such as a self-hosted MinIO. Velero trusts that CA through the Secret `zeabur-backup-ca` instead of the deprecated inline `caCert`, and writing the location no longer drops a CA reference set by hand.
+
+#### zeaburctl acts through kube-apiserver only, and Developers can run `zeaburctl up`
+
+`zeaburctl up` no longer has a server mode: it always acts with your kubeconfig through the Kubernetes API, as `zeaburctl ui` and `zeaburctl connect` do, and pushes the folder from your computer. `--server` and `ZEABUR_SERVER` are removed. The Zeabur server no longer accepts a Zeabur Identity token in `Authorization: Bearer`, which only the server mode sent: the API signs people in with the session cookie only.
+
+A Developer in any project now gets a RoleBinding in the build registry's namespace to the new `zeabur-registry-client` ClusterRole, so `zeaburctl up` works with a Developer's kubeconfig or API token. The binding is made when an admin saves the member's or token's access: save each Developer's access once to give existing Developers this right. Images in the build registry are not separated by project, and a Developer can list their repository names. Uploaded folders stay unreadable.
+
+`zeaburctl connect` takes `<name>` with `--project`, and `<project>/<name>` still works. Without a project, `connect` and `up` use the namespace of the kubeconfig context, which an API token's kubeconfig sets when the token has a role in one project only.
+
+A new guide, [Connect from your computer or CI](https://oss.zeabur.com/docs/zeabur/deploy/from-outside/), covers signing in from your computer with Zeabur Identity, `zeaburctl connect` with psql or DBeaver, `zeaburctl up`, and an API token for GitHub Actions.
+
 ## 0.3.3 (2026-11-27)
 
 ### Features
