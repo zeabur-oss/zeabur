@@ -1,7 +1,7 @@
 // The server's `title`, `detail` and `fix` are English (RFC 9457, for other clients); `detail` is
 // folded unless it is the only place that says what went wrong.
 import type { Problem, Schemas } from "@/api/client"
-import { writeSentence, type Locale, type Translate } from "@/i18n"
+import { inServerLanguage, writeSentence, type Locale, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 
 type Kind = Schemas.Kind
@@ -62,7 +62,7 @@ export function problemText(t: Translate, locale: Locale, problem: Problem): Pro
         (problem.type === "about:blank" ? writeSentence(t, problem.summary) : undefined) ??
         problem.title,
       why: problem.detail,
-      whyInEnglish: locale !== "en",
+      whyInEnglish: !inServerLanguage(locale),
       fix: (problem.fixKey ? writeSentence(t, problem.fixKey) : undefined) ?? problem.fix,
       folded: [],
     }
@@ -75,17 +75,18 @@ export function problemText(t: Translate, locale: Locale, problem: Problem): Pro
   // An unkeyed fix is English only: shown in English, else folded.
   const ownFix = !problem.fixKey && problem.fix !== en[`problem.fix.${kind}`]
   const keyedFix = problem.fixKey ? writeSentence(t, problem.fixKey) : undefined
-  const fix = keyedFix ?? (ownFix && locale === "en" ? problem.fix : t(`problem.fix.${kind}`))
+  const fix =
+    keyedFix ?? (ownFix && inServerLanguage(locale) ? problem.fix : t(`problem.fix.${kind}`))
   const quote = kind === "policy-denied" ? problem.why?.params?.message : undefined
   return {
     headline: headline ?? t(`problem.title.${kind}`),
     why: keyedWhy ?? (detailShown ? problem.detail : undefined),
-    whyInEnglish: !keyedWhy && detailShown && locale !== "en",
+    whyInEnglish: !keyedWhy && detailShown && !inServerLanguage(locale),
     quote: quote || undefined,
     fix,
     folded: [
       ...(detailShown ? [] : [problem.detail]),
-      ...(ownFix && locale !== "en" ? [problem.fix] : []),
+      ...(ownFix && !inServerLanguage(locale) ? [problem.fix] : []),
     ].filter(Boolean),
   }
 }

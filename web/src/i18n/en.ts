@@ -1,12 +1,12 @@
 // English: the source of every message key. The other locales are typed as `Messages`, so a key
 // missing there (or added there only) is a TypeScript error.
-import type { P } from "@/i18n/sentence-parts"
+import { weekdayName, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { serverEn } from "@/i18n/server/en"
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const listEn = (items: string[]) => new Intl.ListFormat("en").format(items)
-const weekdayEn = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const weekdayEn = (day: number) => weekdayName("en", day, "long")
 type ImagePolicyKey = "patch" | "minor" | "major" | "sameTag"
 const imageTakeEn: Record<ImagePolicyKey, string> = {
   patch: "new patch releases",
@@ -698,9 +698,9 @@ export const en = {
     minute === 0 ? `Every ${n} hours` : `Every ${n} hours at minute ${minute}`,
   "cron.day": (times: string[]) => `Every day at ${listEn(times)}`,
   "cron.week": (days: number[], times: string[]) =>
-    `Every ${listEn(days.map((d) => weekdayEn[d] ?? ""))} at ${listEn(times)}`,
+    `Every ${listEn(days.map((d) => weekdayEn(d)))} at ${listEn(times)}`,
   "cron.weekRange": (from: number, to: number, times: string[]) =>
-    `${weekdayEn[from]} to ${weekdayEn[to]} at ${listEn(times)}`,
+    `${weekdayEn(from)} to ${weekdayEn(to)} at ${listEn(times)}`,
   "cron.month": (days: number[], times: string[]) =>
     `On day ${listEn(days.map(String))} of every month at ${listEn(times)}`,
   "cron.zone": (words: string, zone: string) => `${words} (${zone})`,
@@ -859,7 +859,7 @@ export const en = {
   "imageUpdates.hour": "Time",
   "imageUpdates.hourlyHint": "Keel checks every hour.",
   "imageUpdates.utc": (when: string) => `Pick it in your time zone. Keel checks ${when}.`,
-  "imageUpdates.window.weekly": (day: number, time: string) => `${weekdayEn[day]}s at ${time} UTC`,
+  "imageUpdates.window.weekly": (day: number, time: string) => `${weekdayEn(day)}s at ${time} UTC`,
   "imageUpdates.window.daily": (time: string) => `every day at ${time} UTC`,
   "imageUpdates.keelMissing":
     "Automatic updates need the Keel component, which this cluster doesn't have.",
@@ -3402,9 +3402,9 @@ export const en = {
   "backupTime.everyDay": "Every day",
   "backupTime.everyWeek": "Every week",
   "backupTime.daily": (time: string) => `Every day at ${time}`,
-  "backupTime.weekly": (day: number, time: string) => `Every ${weekdayEn[day]} at ${time}`,
+  "backupTime.weekly": (day: number, time: string) => `Every ${weekdayEn(day)} at ${time}`,
   "backupTime.utc": (day: number | undefined, time: string) =>
-    `${day === undefined ? "" : `${weekdayEn[day]?.slice(0, 3)} `}${time} UTC`,
+    `${day === undefined ? "" : `${weekdayName("en", day)} `}${time} UTC`,
   "backupTime.both": (words: string, utc: string) => `${words} (${utc})`,
   "backupTime.inUtc": (words: string) => `${words} (UTC)`,
   "backupTime.hint": (zone: string, utc: string) =>

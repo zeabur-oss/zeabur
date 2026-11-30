@@ -31,7 +31,7 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
-import { localeNames, locales, useI18n, useT } from "@/i18n"
+import { localeName, locales, useI18n, useT } from "@/i18n"
 import { nameSourceOf } from "@/lib/cluster-name"
 import { UpgradeButton, useNewer } from "@/routes/cluster/zeabur-version"
 import { setTheme, useTheme, type ThemeChoice } from "@/theme"
@@ -66,7 +66,7 @@ export function SettingsPage() {
                 className="w-64"
                 items={locales.map((value) => ({
                   value,
-                  label: localeNames[value],
+                  label: localeName(value),
                   lang: value,
                 }))}
               />

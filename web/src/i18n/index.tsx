@@ -1,27 +1,58 @@
 import { createContext, use, useState, type ReactNode } from "react"
-import * as z from "zod/mini"
 
 import { core } from "@/i18n/en-core"
 import type { Messages } from "@/i18n/en"
 
-export const locales = ["en", "zh-TW", "zh-CN"] as const
-export type Locale = (typeof locales)[number]
-
-export const localeNames: Record<Locale, string> = {
-  en: "English",
-  "zh-TW": "繁體中文（台灣）",
-  "zh-CN": "简体中文",
-}
-
 type Loader = () => Promise<Messages>
 
-// Every catalogue loads before the first render (`prepareI18n`); only the shell's words come with
-// the first script.
-const loaders: Record<Locale, Loader> = {
-  en: () => import("@/i18n/en").then((m) => m.en),
-  "zh-TW": () => import("@/i18n/zh-TW").then((m) => m.zhTW),
-  "zh-CN": () => import("@/i18n/zh-CN").then((m) => m.zhCN),
+interface LocaleEntry {
+  name: string
+  /** Every catalogue loads before the first render (`prepareI18n`); only the shell's words come
+   * with the first script. */
+  loader: Loader
+  /** Whether a lower-cased BCP 47 tag asks for this locale; the first entry that matches wins. */
+  match: (tag: string) => boolean
+  /** Where this language's docs sit on oss.zeabur.com. */
+  docsPrefix: string
+  /** The language the server writes its own text in. */
+  serverLanguage?: true
 }
+
+const table = {
+  en: {
+    name: "English",
+    loader: () => import("@/i18n/en").then((m) => m.en),
+    match: (tag) => tag === "en" || tag.startsWith("en-"),
+    docsPrefix: "",
+    serverLanguage: true,
+  },
+  "zh-TW": {
+    name: "繁體中文（台灣）",
+    loader: () => import("@/i18n/zh-TW").then((m) => m.zhTW),
+    match: (tag) => ["zh-tw", "zh-hk", "zh-mo"].includes(tag) || tag.startsWith("zh-hant"),
+    docsPrefix: "/zh-TW",
+  },
+  "zh-CN": {
+    name: "简体中文",
+    loader: () => import("@/i18n/zh-CN").then((m) => m.zhCN),
+    match: (tag) => tag === "zh" || tag.startsWith("zh-"),
+    docsPrefix: "/zh-CN",
+  },
+} satisfies Record<string, LocaleEntry>
+
+export type Locale = keyof typeof table
+export const locales = Object.keys(table) as Locale[]
+const entries = locales.map((locale) => [locale, table[locale] as LocaleEntry] as const)
+const entry = (locale: Locale): LocaleEntry => table[locale]
+
+export const localeName = (locale: Locale) => entry(locale).name
+export const docsPrefix = (locale: Locale) => entry(locale).docsPrefix
+export const inServerLanguage = (locale: Locale) => entry(locale).serverLanguage === true
+
+const loaders = Object.fromEntries(entries.map(([locale, e]) => [locale, e.loader])) as Record<
+  Locale,
+  Loader
+>
 
 /** The shell's English, all there is when no catalogue could load; other keys show as themselves. */
 const fallback = core as Partial<Messages> as Messages
@@ -84,16 +115,13 @@ const storageKey = "zeabur.locale"
 /** Maps a BCP 47 tag to a supported locale, or `undefined`. */
 function matchLocale(tag: string): Locale | undefined {
   const lower = tag.toLowerCase()
-  if (lower === "zh-tw" || lower === "zh-hk" || lower === "zh-mo" || lower.startsWith("zh-hant"))
-    return "zh-TW"
-  if (lower === "zh" || lower.startsWith("zh-")) return "zh-CN"
-  if (lower === "en" || lower.startsWith("en-")) return "en"
-  return undefined
+  return entries.find(([, e]) => e.match(lower))?.[0]
 }
 
 function savedLocale(): Locale | undefined {
   try {
-    return z.enum(locales).safeParse(window.localStorage.getItem(storageKey)).data
+    const saved = window.localStorage.getItem(storageKey)
+    return locales.find((locale) => locale === saved)
   } catch {
     return undefined
   }

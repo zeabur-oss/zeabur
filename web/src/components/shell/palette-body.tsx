@@ -31,7 +31,7 @@ import {
   type Group,
   type Item,
 } from "@/components/shell/palette-items"
-import { localeNames, locales, useI18n, useT } from "@/i18n"
+import { localeName, locales, useI18n, useT } from "@/i18n"
 import { openAdd } from "@/lib/adding"
 import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
 import { serviceLink, usePlace } from "@/lib/place"
@@ -253,7 +253,7 @@ export function PaletteBody() {
       items.push({
         id: `action:locale:${value}`,
         group: g.actions,
-        label: `${t("settings.language")}${t("common.colon")}${localeNames[value]}`,
+        label: `${t("settings.language")}${t("common.colon")}${localeName(value)}`,
         icon: TranslateIcon,
         run: () => setLocale(value),
       })
