@@ -480,7 +480,10 @@ mod tests {
             ..zeabur_graph::Snapshot::default()
         };
         let input = zeabur_plan::Input {
-            kinds: &kinds,
+            cluster: zeabur_plan::ClusterFacts {
+                kinds: &kinds,
+                ..zeabur_plan::ClusterFacts::default()
+            },
             ..zeabur_plan::Input::new(&snapshot, "2026-11-27T00:00:00Z")
         };
         let plan = zeabur_plan::plan(input, &opened).unwrap();

@@ -760,7 +760,7 @@ impl Planner<'_> {
         index: usize,
     ) -> Result<(), PlanError> {
         check(change)?;
-        for object in image_objects(change, self.input.cluster_issuer, None)? {
+        for object in image_objects(change, self.input.settings.cluster_issuer, None)? {
             self.create_object(&object, index)?;
         }
         Ok(())

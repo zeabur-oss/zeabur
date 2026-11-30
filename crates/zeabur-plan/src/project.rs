@@ -122,7 +122,7 @@ fn new_namespace(
 impl Planner<'_> {
     /// The working copy of the Namespace, and its name.
     fn namespace_object(&mut self) -> Result<(usize, String), PlanError> {
-        let object = self.input.namespace.ok_or_else(|| {
+        let object = self.input.reads.namespace.ok_or_else(|| {
             error(
                 ErrorKind::NotFound,
                 "unknown_namespace",
@@ -174,7 +174,7 @@ impl Planner<'_> {
         if let Some(holds) = admin_only_namespace(&name) {
             return Err(admin_namespace(&name, holds));
         }
-        if self.input.namespace.is_some() {
+        if self.input.reads.namespace.is_some() {
             return Err(error(
                 ErrorKind::Conflict,
                 "namespace_exists",
@@ -221,7 +221,7 @@ impl Planner<'_> {
             deleted: false,
             foreground: false,
         });
-        if self.input.platform_namespaces {
+        if self.input.cluster.platform_namespaces {
             self.objects.push(Working {
                 target: Target::of::<NetworkPolicy>(PROJECT_POLICY),
                 original: None,
@@ -366,7 +366,7 @@ impl Planner<'_> {
                 ));
             }
         }
-        let capacity = self.input.node_capacity;
+        let capacity = self.input.cluster.node_capacity;
         if memory.is_some() || cpu.is_some() {
             match capacity {
                 Some(capacity) => {

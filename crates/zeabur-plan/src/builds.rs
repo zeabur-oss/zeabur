@@ -172,6 +172,7 @@ impl Planner<'_> {
         let resource = builds();
         let Some(object) = self
             .input
+            .reads
             .objects
             .iter()
             .find(|f| f.resource == resource && f.name == name)

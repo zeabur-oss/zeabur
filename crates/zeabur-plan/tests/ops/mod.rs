@@ -14,8 +14,8 @@ use zeabur_plan::checks::{
 };
 use zeabur_plan::rules::{EnvEdit, diff, route_name, validate_env, validate_hostname};
 use zeabur_plan::{
-    Attachable, CheckedCertificate, Fetched, Input, IssuerRead, PlanRequest, Release, ServedKind,
-    StorageClassInfo, plan,
+    Attachable, CheckedCertificate, ClusterFacts, Fetched, Input, IssuerRead, PlanRequest,
+    PlanSettings, Reads, Release, ServedKind, StorageClassInfo, plan,
 };
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, NoParams, Strict, run_op};
 
@@ -505,25 +505,31 @@ impl FixtureOp for Plan {
             Input {
                 snapshot: &snapshot,
                 http_routes: &routes,
-                gateways: gateways.as_deref(),
-                secret_values: &secret_values,
                 now: &params.now,
-                releases: &releases,
-                storage_classes: storage_classes.as_deref(),
-                objects: &objects,
-                replica_sets: &replica_sets,
-                reclaim_policies: &params.reclaim_policies,
-                namespace: None,
-                reloader: params.reloader,
-                kinds: &kinds,
-                deletion: None,
-                cluster_issuer: params.cluster_issuer.as_deref(),
-                issuers: &issuers,
-                certificates: &certificates,
-                platform_namespaces: false,
-                build_registry: params.build_registry.as_deref(),
-                public_url: None,
-                node_capacity: None,
+                reads: Reads {
+                    secret_values: &secret_values,
+                    releases: &releases,
+                    objects: &objects,
+                    replica_sets: &replica_sets,
+                    reclaim_policies: &params.reclaim_policies,
+                    namespace: None,
+                    deletion: None,
+                    issuers: &issuers,
+                    certificates: &certificates,
+                },
+                cluster: ClusterFacts {
+                    gateways: gateways.as_deref(),
+                    storage_classes: storage_classes.as_deref(),
+                    reloader: params.reloader,
+                    kinds: &kinds,
+                    platform_namespaces: false,
+                    node_capacity: None,
+                },
+                settings: PlanSettings {
+                    cluster_issuer: params.cluster_issuer.as_deref(),
+                    build_registry: params.build_registry.as_deref(),
+                    public_url: None,
+                },
             },
             &params.request.0,
         );

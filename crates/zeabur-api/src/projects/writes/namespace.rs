@@ -5,7 +5,7 @@ use zeabur_core::isolation::PLATFORM_LABEL;
 use zeabur_core::quantity::{bytes, millicores};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_plan::{Change, Input, NodeCapacity, Plan, PlanRequest};
+use zeabur_plan::{Change, ClusterFacts, Input, NodeCapacity, Plan, PlanRequest, Reads};
 
 use super::plan_problem;
 use crate::error::{ApiError, get_read, read_problem};
@@ -49,9 +49,15 @@ pub(super) async fn compute_namespace(
     };
     zeabur_plan::plan(
         Input {
-            namespace: namespace.as_ref(),
-            platform_namespaces,
-            node_capacity,
+            reads: Reads {
+                namespace: namespace.as_ref(),
+                ..Reads::default()
+            },
+            cluster: ClusterFacts {
+                platform_namespaces,
+                node_capacity,
+                ..ClusterFacts::default()
+            },
             ..Input::new(&snapshot, now)
         },
         request,

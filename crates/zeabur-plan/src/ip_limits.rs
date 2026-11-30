@@ -69,6 +69,7 @@ pub(crate) fn owned_policy(planner: &Planner<'_>, workload: &str) -> Option<Stri
     let name = egress_limit_name(workload);
     planner
         .input
+        .reads
         .objects
         .iter()
         .any(|f| f.resource == policy_resource() && f.name == name)
@@ -309,6 +310,7 @@ impl Planner<'_> {
         let name = egress_limit_name(&reference.name);
         let existing = self
             .input
+            .reads
             .objects
             .iter()
             .find(|f| f.resource == policy_resource() && f.name == name)

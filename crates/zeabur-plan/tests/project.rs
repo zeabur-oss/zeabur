@@ -9,8 +9,8 @@ mod tests {
     use zeabur_model::{ProjectIcon, Tool, WorkloadKind, WorkloadRef};
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::{
-        Change, Conventions, ErrorKind, Input, NodeCapacity, Plan, PlanError, PlanRequest, Warning,
-        Write, plan, plan_with,
+        Change, ClusterFacts, Conventions, ErrorKind, Input, NodeCapacity, Plan, PlanError,
+        PlanRequest, Reads, Warning, Write, plan, plan_with,
     };
 
     const LABEL: &str = "zeabur.com/project";
@@ -40,8 +40,14 @@ mod tests {
         let snapshot = Snapshot::default();
         plan(
             Input {
-                storage_classes: None,
-                namespace,
+                reads: Reads {
+                    namespace,
+                    ..Reads::default()
+                },
+                cluster: ClusterFacts {
+                    storage_classes: None,
+                    ..ClusterFacts::default()
+                },
                 ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
             },
             &PlanRequest { changes },
@@ -352,8 +358,14 @@ mod tests {
         let snapshot = Snapshot::default();
         plan(
             Input {
-                namespace: Some(namespace),
-                node_capacity: capacity,
+                reads: Reads {
+                    namespace: Some(namespace),
+                    ..Reads::default()
+                },
+                cluster: ClusterFacts {
+                    node_capacity: capacity,
+                    ..ClusterFacts::default()
+                },
                 ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
             },
             &PlanRequest { changes },
@@ -425,8 +437,14 @@ mod tests {
             changes: vec![change],
         };
         let input = Input {
-            storage_classes: None,
-            namespace: Some(&stored),
+            reads: Reads {
+                namespace: Some(&stored),
+                ..Reads::default()
+            },
+            cluster: ClusterFacts {
+                storage_classes: None,
+                ..ClusterFacts::default()
+            },
             ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
         };
         let adopted = plan_with(input, &request(Change::Adopt), &conventions).unwrap();
@@ -435,7 +453,10 @@ mod tests {
         assert!(after["metadata"]["labels"].get(LABEL).is_none());
 
         let named = Input {
-            namespace: Some(&after),
+            reads: Reads {
+                namespace: Some(&after),
+                ..input.reads
+            },
             ..input
         };
         let change = details(Some("Shop"), None, None);
@@ -455,7 +476,10 @@ mod tests {
         );
         let zeaburs = shop(true);
         let theirs = Input {
-            namespace: Some(&zeaburs),
+            reads: Reads {
+                namespace: Some(&zeaburs),
+                ..input.reads
+            },
             ..input
         };
         assert_eq!(
@@ -481,7 +505,10 @@ mod tests {
         };
         plan(
             Input {
-                namespace: existing,
+                reads: Reads {
+                    namespace: existing,
+                    ..Reads::default()
+                },
                 ..Input::new(&snapshot, "2026-10-23T00:00:00Z")
             },
             &PlanRequest {
@@ -541,7 +568,10 @@ mod tests {
         };
         let plan = plan(
             Input {
-                platform_namespaces: true,
+                cluster: ClusterFacts {
+                    platform_namespaces: true,
+                    ..ClusterFacts::default()
+                },
                 ..Input::new(&snapshot, "2026-10-26T00:00:00Z")
             },
             &PlanRequest {

@@ -37,8 +37,8 @@ mod tests {
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::rules::EnvEdit;
     use zeabur_plan::{
-        Change, DataEdit, DataKind, ErrorKind, Fetched, Input, Plan, PlanError, PlanRequest,
-        ProbeKind, Release, ReleasePods, RouteKind, RouteRef, Write, plan,
+        Change, ClusterFacts, DataEdit, DataKind, ErrorKind, Fetched, Input, Plan, PlanError,
+        PlanRequest, ProbeKind, Reads, Release, ReleasePods, RouteKind, RouteRef, Write, plan,
     };
 
     /// The managers that reapply what they own: Helm [helm], Flux's controllers [flux] and Argo
@@ -686,10 +686,16 @@ mod tests {
         plan(
             Input {
                 http_routes: &routes,
-                secret_values: &secret_values,
-                releases: &releases,
-                storage_classes: None,
-                objects: &fetched,
+                reads: Reads {
+                    secret_values: &secret_values,
+                    releases: &releases,
+                    objects: &fetched,
+                    ..Reads::default()
+                },
+                cluster: ClusterFacts {
+                    storage_classes: None,
+                    ..ClusterFacts::default()
+                },
                 ..Input::new(&snapshot, NOW)
             },
             &PlanRequest { changes },

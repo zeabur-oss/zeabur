@@ -218,14 +218,15 @@ impl Planner<'_> {
         let api_version = required("/apiVersion", "apiVersion")?;
         let kind = required("/kind", "kind")?;
         let name = required("/metadata/name", "metadata.name")?;
-        if self.input.kinds.is_empty() {
+        if self.input.cluster.kinds.is_empty() {
             return Err(error(
                 ErrorKind::Unavailable,
                 "kinds_unread",
                 "Zeabur could not read which kinds the cluster serves, so it cannot create objects.",
             ));
         }
-        let Some((plural, namespaced)) = resolve(self.input.kinds, api_version, kind) else {
+        let Some((plural, namespaced)) = resolve(self.input.cluster.kinds, api_version, kind)
+        else {
             let mut refused = error(
                 ErrorKind::Invalid,
                 "not_creatable",

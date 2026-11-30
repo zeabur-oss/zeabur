@@ -91,9 +91,12 @@ mod tests {
         let reclaim = BTreeMap::from([("pv-cache".to_owned(), "Retain".to_owned())]);
         plan(
             zeabur_plan::Input {
-                namespace: Some(namespace),
-                deletion: Some(deletion),
-                reclaim_policies: &reclaim,
+                reads: zeabur_plan::Reads {
+                    namespace: Some(namespace),
+                    deletion: Some(deletion),
+                    reclaim_policies: &reclaim,
+                    ..zeabur_plan::Reads::default()
+                },
                 ..zeabur_plan::Input::new(snapshot, "2026-10-26T00:00:00Z")
             },
             &PlanRequest {
@@ -444,8 +447,11 @@ mod tests {
         let ns = shop();
         let error = plan(
             zeabur_plan::Input {
-                namespace: Some(&ns),
-                deletion: Some(&input),
+                reads: zeabur_plan::Reads {
+                    namespace: Some(&ns),
+                    deletion: Some(&input),
+                    ..zeabur_plan::Reads::default()
+                },
                 ..zeabur_plan::Input::new(&snapshot, "2026-10-26T00:00:00Z")
             },
             &PlanRequest {
@@ -491,8 +497,11 @@ mod tests {
         };
         plan(
             zeabur_plan::Input {
-                namespace: Some(namespace),
-                deletion: Some(&input),
+                reads: zeabur_plan::Reads {
+                    namespace: Some(namespace),
+                    deletion: Some(&input),
+                    ..zeabur_plan::Reads::default()
+                },
                 ..zeabur_plan::Input::new(&Snapshot::default(), "2026-10-26T00:00:00Z")
             },
             &PlanRequest {

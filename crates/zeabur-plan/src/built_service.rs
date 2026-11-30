@@ -714,7 +714,7 @@ impl BuildInput {
 impl<'a> Planner<'a> {
     /// The repository Zeabur Builder pushes the `Build` `name` to.
     fn repository(&self, name: &str) -> Result<String, PlanError> {
-        let registry = self.input.build_registry.filter(|r| !r.is_empty()).ok_or_else(|| {
+        let registry = self.input.settings.build_registry.filter(|r| !r.is_empty()).ok_or_else(|| {
             error(
                 ErrorKind::Invalid,
                 "no_registry",
@@ -730,7 +730,7 @@ impl<'a> Planner<'a> {
 
     /// The Builds tab of the service `kind`/`name` in the project, when Zeabur has a public URL.
     fn builds_tab(&self, kind: WorkloadKind, name: &str) -> Option<String> {
-        self.input.public_url.map(|base| {
+        self.input.settings.public_url.map(|base| {
             format!(
                 "{}/projects/{}/services/{}/{name}?tab=builds",
                 base.trim_end_matches('/'),
@@ -808,7 +808,7 @@ impl<'a> Planner<'a> {
             wait_for: None,
         };
         let keel = BTreeMap::from([(KEEL_POLICY.to_owned(), KEEL_FORCE.to_owned())]);
-        for object in image_objects(&service, self.input.cluster_issuer, Some(keel))? {
+        for object in image_objects(&service, self.input.settings.cluster_issuer, Some(keel))? {
             self.create_object(&object, index)?;
         }
         let details = self.builds_tab(WorkloadKind::Deployment, name);
@@ -1088,6 +1088,7 @@ impl<'a> Planner<'a> {
     fn builds_read(&self) -> Result<Vec<(String, BuildRead)>, PlanError> {
         let resource = builds();
         self.input
+            .reads
             .objects
             .iter()
             .filter(|f| f.resource == resource)

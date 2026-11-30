@@ -33,7 +33,7 @@ use zeabur_modules::{
 use zeabur_plan::terminal::{self as plans, ToolsScope};
 use zeabur_plan::{
     BackupKind, BackupStore, DeletionInput, Input, Plan, PlanRequest, ProjectBackup, ProjectObject,
-    Warning,
+    Reads, Warning,
 };
 
 use super::terminal::{self, Planner};
@@ -120,9 +120,12 @@ pub(super) async fn compute(
     };
     let mut plan = zeabur_plan::plan(
         Input {
-            namespace: namespace.as_ref(),
-            deletion: Some(&deletion),
-            reclaim_policies: &reclaim_policies,
+            reads: Reads {
+                namespace: namespace.as_ref(),
+                deletion: Some(&deletion),
+                reclaim_policies: &reclaim_policies,
+                ..Reads::default()
+            },
             ..Input::new(&snapshot, now)
         },
         request,
@@ -215,8 +218,11 @@ pub(super) async fn compute_force(
     let snapshot = zeabur_graph::Snapshot::default();
     let mut plan = zeabur_plan::plan(
         Input {
-            namespace: Some(&namespace),
-            deletion: Some(&deletion),
+            reads: Reads {
+                namespace: Some(&namespace),
+                deletion: Some(&deletion),
+                ..Reads::default()
+            },
             ..Input::new(&snapshot, now)
         },
         request,

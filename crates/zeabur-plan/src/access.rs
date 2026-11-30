@@ -296,6 +296,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let served = self
             .input
+            .cluster
             .kinds
             .iter()
             .any(|k| k.group == TRAEFIK_GROUP && k.kind == "Middleware");
@@ -489,6 +490,7 @@ impl Planner<'_> {
     pub(crate) fn fetched_middleware(&self, name: &str) -> Option<Value> {
         let resource = middleware_resource();
         self.input
+            .reads
             .objects
             .iter()
             .find(|f| f.resource == resource && f.name == name)

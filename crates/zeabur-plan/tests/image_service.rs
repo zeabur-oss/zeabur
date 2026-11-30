@@ -8,9 +8,9 @@ mod tests {
     use zeabur_graph::pod_security::level;
     use zeabur_model::PodSecurityLevel;
     use zeabur_plan::{
-        Change, EnvValueFrom, HostPort, ImageServiceChange, Input, Plan, PlanError, PlanRequest,
-        RegistryLogin, ServedKind, ServiceSize, ServiceVariable, ServiceVolume, WaitFor, Write,
-        plan,
+        Change, ClusterFacts, EnvValueFrom, HostPort, ImageServiceChange, Input, Plan, PlanError,
+        PlanRequest, PlanSettings, RegistryLogin, ServedKind, ServiceSize, ServiceVariable,
+        ServiceVolume, WaitFor, Write, plan,
     };
 
     fn kind(group: &str, kind: &str, plural: &str) -> ServedKind {
@@ -56,8 +56,14 @@ mod tests {
         ];
         plan(
             Input {
-                kinds: &kinds,
-                cluster_issuer: issuer,
+                cluster: ClusterFacts {
+                    kinds: &kinds,
+                    ..ClusterFacts::default()
+                },
+                settings: PlanSettings {
+                    cluster_issuer: issuer,
+                    ..PlanSettings::default()
+                },
                 ..Input::new(&snapshot, "2026-11-20T00:00:00Z")
             },
             &PlanRequest {
