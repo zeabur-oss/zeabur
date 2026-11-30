@@ -99,3 +99,32 @@ html [data-sonner-toaster] {
 html [data-sonner-toast][data-styled="true"] [data-description] {
   color: var(--muted-foreground);
 }
+
+/* A list that rises out of the control below it and sinks back in: its bottom edge narrows towards
+   the control as it fades. The open polygon leaves room for the shadow. */
+@utility funnel-motion {
+  transform-origin: bottom center;
+  clip-path: polygon(
+    -1rem -1rem,
+    calc(100% + 1rem) -1rem,
+    calc(100% + 1rem) calc(100% + 2rem),
+    -1rem calc(100% + 2rem)
+  );
+  transition-property: opacity, translate, scale, clip-path;
+  transition-duration: var(--transition-duration-fast);
+  transition-timing-function: var(--ease-site);
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    translate: 0 0.75rem;
+    scale: 0.96 0.9;
+    clip-path: polygon(0 0, 100% 0, 78% 100%, 22% 100%);
+  }
+  /* On the way out the fade lags the shape, so the narrowing shows before the list is gone. */
+  &[data-ending-style] {
+    transition-timing-function: ease-in, var(--ease-site), var(--ease-site), var(--ease-site);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}

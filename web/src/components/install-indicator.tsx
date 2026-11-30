@@ -3,11 +3,7 @@
 import { useState } from "react"
 import CaretUpIcon from "~icons/ph/caret-up"
 
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
+import { usePresence } from "@zeabur-oss/design-system/components/presence"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { type Install, installs, progressOf } from "@/lib/installs"
@@ -118,12 +114,7 @@ function One({ install, onOpen }: { install: Install; onOpen: () => void }) {
 function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  // Wide while the list shows: it narrows once the list has closed, so their edges stay lined up.
-  const [wide, setWide] = useState(false)
-  const toggle = (next: boolean) => {
-    setOpen(next)
-    if (next || matchMedia("(prefers-reduced-motion: reduce)").matches) setWide(next)
-  }
+  const list = usePresence<HTMLUListElement>(open)
   const running = shown.filter((i) => i.running)
   const stopped = shown.some((i) => healthOf(i) === "fail")
   const health: Health = stopped ? "fail" : running.length ? "progress" : "ok"
@@ -134,15 +125,13 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
         ? t("components.installingCount", running.length)
         : t("components.workingCount", running.length)
   return (
-    <Collapsible open={open} onOpenChange={toggle} className="flex w-80 flex-col items-center">
-      <CollapsibleContent
-        keepMounted
-        className="w-full"
-        onTransitionEnd={(e) => {
-          if (!open && e.propertyName === "height") setWide(false)
-        }}
-      >
-        <ul className="pointer-events-auto mb-2 flex flex-col gap-1 rounded-2xl border border-main bg-card p-2 shadow-lg">
+    <div className="relative">
+      {list.mounted ? (
+        <ul
+          {...list.props}
+          id="install-list"
+          className="pointer-events-auto absolute bottom-full left-1/2 -ml-40 mb-2 flex w-80 flex-col gap-1 rounded-2xl border border-main bg-card p-2 shadow-lg funnel-motion"
+        >
           {shown.map((install) => (
             <li key={install.id}>
               <button
@@ -172,24 +161,24 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
             </li>
           ))}
         </ul>
-      </CollapsibleContent>
-      <CollapsibleTrigger
-        render={
-          <Capsule
-            health={health}
-            share={shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length}
-            className={cn("group", wide ? "min-w-full" : "min-w-0")}
-          />
-        }
+      ) : null}
+      <Capsule
+        health={health}
+        share={shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length}
+        aria-expanded={open}
+        aria-controls="install-list"
+        onClick={() => setOpen(!open)}
+        className="group"
+        data-open={open ? "" : undefined}
       >
         <span className="relative font-medium" role="status">
           {summary}
         </span>
         <CaretUpIcon
           aria-hidden="true"
-          className="relative ml-auto size-3.5 text-muted-foreground group-data-panel-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
+          className="relative ml-auto size-3.5 text-muted-foreground group-data-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
         />
-      </CollapsibleTrigger>
-    </Collapsible>
+      </Capsule>
+    </div>
   )
 }
