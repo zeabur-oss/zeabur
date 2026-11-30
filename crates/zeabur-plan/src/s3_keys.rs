@@ -100,6 +100,7 @@ impl Planner<'_> {
                 &format!("data.{key}"),
             )?;
         }
+        self.claim_marks(at)?;
         if let Some(working) = self.objects.get_mut(at) {
             for (key, value) in &values {
                 let encoded = BASE64.encode(value.as_str().unwrap_or_default());
@@ -141,9 +142,9 @@ impl Planner<'_> {
         &mut self,
         index: usize,
         mut edited: impl Iterator<Item = &'k String>,
-    ) {
-        let Some(working) = self.objects.get_mut(index) else {
-            return;
+    ) -> Result<(), PlanError> {
+        let Some(working) = self.objects.get(index) else {
+            return Ok(());
         };
         let copied = working
             .current
@@ -161,8 +162,12 @@ impl Planner<'_> {
             .pointer(&format!("/metadata/labels/{}", crate::json::escape(LABEL)))
             .is_some();
         if !marked || !edited.any(|key| copied.contains(key)) {
-            return;
+            return Ok(());
         }
+        self.claim_marks(index)?;
+        let Some(working) = self.objects.get_mut(index) else {
+            return Ok(());
+        };
         for field in ["labels", "annotations"] {
             if let Some(map) = working
                 .current
@@ -175,6 +180,23 @@ impl Planner<'_> {
         let merge = self.merges.entry(index).or_default();
         merge.labels.insert(LABEL.to_owned(), Value::Null);
         merge.annotations.insert(KEYS.to_owned(), Value::Null);
+        Ok(())
+    }
+
+    /// Claims the marks of the Secret at `index`, which a copy sets and a detach removes.
+    fn claim_marks(&mut self, index: usize) -> Result<(), PlanError> {
+        for (field, key) in [("labels", LABEL), ("annotations", KEYS)] {
+            self.claim(
+                index,
+                &[
+                    Step::field("metadata"),
+                    Step::field(field),
+                    Step::field(key),
+                ],
+                &format!("metadata.{field}.{key}"),
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -311,6 +333,48 @@ mod tests {
             Some(zeabur_model::adapters::provenance::Tool::Helm),
             "{refused:?}"
         );
+    }
+
+    /// The marks of a copy that Helm owns on the Secret are claimed, so the copy is refused:
+    /// Helm would put them back.
+    #[test]
+    fn a_mark_a_tool_owns_is_refused() {
+        let mut secret = existing();
+        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
+            "apiVersion": "v1", "fieldsType": "FieldsV1",
+            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/s3-destination": {}}}}}]);
+        let refused = copy_into(&secret, backups()).unwrap_err();
+        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
+    }
+
+    /// Typing into a copied key drops the marks; when Helm owns one, the edit is refused.
+    #[test]
+    fn a_detach_of_a_mark_a_tool_owns_is_refused() {
+        let mut secret = existing();
+        secret["metadata"]["labels"] = json!({"zeabur.com/s3-destination": "r2"});
+        secret["metadata"]["annotations"] =
+            json!({"zeabur.com/s3-destination-keys": "ACCESS_KEY_ID,ACCESS_SECRET_KEY"});
+        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
+            "apiVersion": "v1", "fieldsType": "FieldsV1",
+            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/s3-destination": {}}}}}]);
+        let snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            secrets: vec![serde_json::from_value(secret).unwrap_or_default()],
+            ..Snapshot::default()
+        };
+        let typed = PlanRequest {
+            changes: vec![Change::Data {
+                kind: crate::DataKind::Secret,
+                name: "backups".to_owned(),
+                changes: vec![crate::DataEdit {
+                    op: "set".to_owned(),
+                    key: "ACCESS_KEY_ID".to_owned(),
+                    value: Some("mine".to_owned()),
+                }],
+            }],
+        };
+        let refused = plan(Input::new(&snapshot, "2026-12-01T00:00:00Z"), &typed).unwrap_err();
+        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
     }
 
     /// The plan answer hides the values of the merge patch, `stringData` included.

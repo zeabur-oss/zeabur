@@ -1061,7 +1061,7 @@ impl<'a> Planner<'a> {
             if let Some(working) = self.objects.get_mut(index) {
                 working.current = edited;
             }
-            self.detach_s3_keys(index, merge.keys());
+            self.detach_s3_keys(index, merge.keys())?;
             self.merges.entry(index).or_default().data.extend(merge);
         }
         self.readers(kind, name);
