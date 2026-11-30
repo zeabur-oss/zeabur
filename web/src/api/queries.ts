@@ -113,7 +113,7 @@ export const projectsQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.listProjects({ signal }),
 })
 
-/** A Job another object controls (a CronJob's run, a build) belongs to that object, not the list of services. */
+/** A Job another object controls (a CronJob's run, a build) belongs to that object, not the list of services. The cached document keeps it, so its service page still opens. */
 export function withoutOwnedJobs(document: Schemas.ProjectDocument): Schemas.ProjectDocument {
   const owned = (service: Schemas.Service) =>
     service.kind === "Job" &&
@@ -124,7 +124,8 @@ export function withoutOwnedJobs(document: Schemas.ProjectDocument): Schemas.Pro
 export const projectQuery = (project: string, { poll = true }: PollOptions = {}) =>
   queryOptions({
     queryKey: ["project", project],
-    queryFn: async ({ signal }) => withoutOwnedJobs(await zeabur.getProject(project, { signal })),
+    queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
+    select: withoutOwnedJobs,
     refetchInterval: poll ? POLL : false,
     refetchIntervalInBackground: false,
   })
