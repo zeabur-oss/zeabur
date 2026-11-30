@@ -111,11 +111,20 @@ struct Child<'a> {
 
 impl<'a> Rollup<'a> {
     fn of(&self, key: &'a ObjectKey, path: &mut Vec<&'a ObjectKey>) -> Health {
-        let own = health_of(self.found.get(key).and_then(readiness_of));
         let children = self.children(key, path);
+        self.combine(key, &children)
+    }
+
+    /// The worst of `key`'s own health and its `children`'s. A workload's own health is also its
+    /// service's.
+    fn combine(&self, key: &ObjectKey, children: &[Child<'_>]) -> Health {
+        let mut own = health_of(self.found.get(key).and_then(readiness_of));
+        if let Some(health) = self.workload_health(key) {
+            own = own.min(health);
+        }
         let mut newest: BTreeMap<&str, &Child<'_>> = BTreeMap::new();
         let mut worst = own;
-        for child in &children {
+        for child in children {
             if child.completes {
                 let slot = newest.entry(child.key.kind.as_str()).or_insert(child);
                 if (child.created, &child.key.name) > (slot.created, &slot.key.name) {
@@ -149,22 +158,27 @@ impl<'a> Rollup<'a> {
             let below = self.children(key, path);
             return Some(Child {
                 key,
-                health: self.of(key, path),
+                health: self.combine(key, &below),
                 completes: !below.is_empty() && below.iter().all(|child| child.completes),
                 created: created(&object.metadata),
             });
         }
-        let kind = workload_kind(key)?;
-        let health = *self.health.get(&WorkloadRef {
-            kind,
-            name: key.name.clone(),
-        })?;
         Some(Child {
             key,
-            health,
-            completes: kind == WorkloadKind::Job,
+            health: self.workload_health(key)?,
+            completes: workload_kind(key) == Some(WorkloadKind::Job),
             created: self.jobs.get(key).copied().flatten(),
         })
+    }
+
+    fn workload_health(&self, key: &ObjectKey) -> Option<Health> {
+        let kind = workload_kind(key)?;
+        self.health
+            .get(&WorkloadRef {
+                kind,
+                name: key.name.clone(),
+            })
+            .copied()
     }
 }
 
@@ -214,8 +228,7 @@ where
         .find(|object| ObjectKey::of(*object) == *key)?;
     let status = serde_json::to_value(object)
         .and_then(serde_json::from_value::<WithStatus>)
-        .map(|with| with.status)
-        .unwrap_or_default();
+        .map_or_else(|_| GenericStatus::default(), |with| with.status);
     Some(OwnerObject {
         api_version: K::API_VERSION.to_owned(),
         kind: K::KIND.to_owned(),
@@ -223,4 +236,158 @@ where
         metadata: object.metadata().clone(),
         status: Some(status),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn owner_ref(api_version: &str, kind: &str, name: &str) -> Value {
+        json!([{"apiVersion": api_version, "kind": kind, "name": name, "uid": format!("uid-{name}"),
+                "controller": true}])
+    }
+
+    fn meta(name: &str, created: &str, owner: Option<&Value>) -> Value {
+        json!({"name": name, "namespace": "p", "uid": format!("uid-{name}"),
+               "creationTimestamp": created, "ownerReferences": owner})
+    }
+
+    fn k8up(
+        kind: &str,
+        name: &str,
+        created: &str,
+        owner: Option<&Value>,
+        read: bool,
+    ) -> OwnerObject {
+        OwnerObject {
+            api_version: "k8up.io/v1".to_owned(),
+            kind: kind.to_owned(),
+            resource: format!("{}s", kind.to_lowercase()),
+            metadata: serde_json::from_value(meta(name, created, owner)).unwrap(),
+            status: read.then(GenericStatus::default),
+        }
+    }
+
+    fn job(name: &str, created: &str, owner: &Value, condition: &str) -> Value {
+        json!({"apiVersion": "batch/v1", "kind": "Job", "metadata": meta(name, created, Some(owner)),
+               "status": {"startTime": created,
+                          "conditions": [{"type": condition, "status": "True"}]}})
+    }
+
+    /// A Schedule with two Prunes, each with its Job: `older` ends as `older_ends`, the newer one
+    /// as `newer_ends`.
+    fn schedule(older_ends: &str, newer_ends: &str) -> Snapshot {
+        let mut snapshot = Snapshot {
+            namespace: "p".to_owned(),
+            ..Snapshot::default()
+        };
+        let schedule = owner_ref("k8up.io/v1", "Schedule", "nightly");
+        snapshot.owners = vec![
+            k8up("Schedule", "nightly", "2026-11-01T00:00:00Z", None, true),
+            k8up(
+                "Prune",
+                "older",
+                "2026-11-02T00:00:00Z",
+                Some(&schedule),
+                true,
+            ),
+            k8up(
+                "Prune",
+                "newer",
+                "2026-11-03T00:00:00Z",
+                Some(&schedule),
+                true,
+            ),
+        ];
+        for (prune, created, ends) in [
+            ("older", "2026-11-02T00:00:00Z", older_ends),
+            ("newer", "2026-11-03T00:00:00Z", newer_ends),
+        ] {
+            let owner = owner_ref("k8up.io/v1", "Prune", prune);
+            snapshot
+                .insert(job(&format!("{prune}-job"), created, &owner, ends))
+                .unwrap();
+        }
+        snapshot
+    }
+
+    fn rollups(snapshot: &Snapshot) -> Vec<(String, Health)> {
+        crate::project(snapshot)
+            .owners
+            .into_iter()
+            .map(|owner| (owner.metadata.name.unwrap_or_default(), owner.rollup))
+            .collect()
+    }
+
+    #[test]
+    fn a_schedule_rolls_up_its_newest_prune() {
+        let failed = rollups(&schedule("Complete", "Failed"));
+        assert!(failed.contains(&("nightly".to_owned(), Health::Fail)));
+        assert!(failed.contains(&("newer".to_owned(), Health::Fail)));
+        assert!(failed.contains(&("older".to_owned(), Health::Ok)));
+        let healthy = rollups(&schedule("Failed", "Complete"));
+        assert!(healthy.contains(&("nightly".to_owned(), Health::Ok)));
+        assert!(healthy.contains(&("older".to_owned(), Health::Fail)));
+    }
+
+    #[test]
+    fn an_owner_that_was_not_read_has_no_readiness_and_its_jobs_still_list() {
+        let mut snapshot = Snapshot {
+            namespace: "p".to_owned(),
+            ..Snapshot::default()
+        };
+        snapshot.owners = vec![k8up("Backup", "b", "2026-11-01T00:00:00Z", None, false)];
+        let owner = owner_ref("k8up.io/v1", "Backup", "b");
+        snapshot
+            .insert(job("b-job", "2026-11-01T00:00:00Z", &owner, "Complete"))
+            .unwrap();
+        let project = crate::project(&snapshot);
+        let [backup] = project.owners.as_slice() else {
+            panic!("one owner: {:?}", project.owners);
+        };
+        assert_eq!(backup.readiness, None);
+        assert_eq!(backup.id, "projects/p/objects/k8up.io/v1/backups/b");
+        let [service] = project.services.as_slice() else {
+            panic!("one service");
+        };
+        assert!(service.workload.is_owned_job());
+        assert_eq!(service.workload.owner_references[0].kind, "Backup");
+    }
+
+    #[test]
+    fn a_cron_job_owns_its_runs_and_a_replica_set_is_no_owner() {
+        let mut snapshot = Snapshot {
+            namespace: "p".to_owned(),
+            ..Snapshot::default()
+        };
+        snapshot
+            .insert(json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                "metadata": meta("nightly", "2026-11-01T00:00:00Z", None),
+                "spec": {"schedule": "@daily",
+                         "jobTemplate": {"spec": {"template": {"spec": {"containers": []}}}}}}))
+            .unwrap();
+        let cron_job = owner_ref("batch/v1", "CronJob", "nightly");
+        snapshot
+            .insert(job(
+                "nightly-1",
+                "2026-11-01T00:00:00Z",
+                &cron_job,
+                "Failed",
+            ))
+            .unwrap();
+        snapshot
+            .insert(json!({"apiVersion": "v1", "kind": "Pod",
+                "metadata": meta("web-1", "2026-11-01T00:00:00Z",
+                                 Some(&owner_ref("apps/v1", "ReplicaSet", "web"))),
+                "spec": {"containers": []}}))
+            .unwrap();
+        let owners = crate::project(&snapshot).owners;
+        let [owner] = owners.as_slice() else {
+            panic!("one owner: {owners:?}");
+        };
+        assert_eq!(owner.id, "projects/p/objects/batch/v1/cronjobs/nightly");
+        assert_eq!(owner.rollup, Health::Fail);
+    }
 }

@@ -148,7 +148,7 @@ impl OwnerGraph {
     }
 
     /// The owners that objects other than pods name, and the owners of those, without the kinds
-    /// controllers generate (ReplicaSets, Pods, ControllerRevisions, EndpointSlices).
+    /// controllers generate (`ReplicaSet`, `Pod`, `ControllerRevision`, `EndpointSlice`).
     #[must_use]
     pub fn named_owners(&self) -> BTreeSet<&ObjectKey> {
         self.parents

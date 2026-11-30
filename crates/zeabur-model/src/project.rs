@@ -38,8 +38,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_server: Option<PageServer>,
     /// The objects that the project's objects name as their controller, up to the roots, sorted by
-    /// API group, kind and name. ReplicaSets, Pods, ControllerRevisions and EndpointSlices are
-    /// left out.
+    /// API group, kind and name. `ReplicaSet`, `Pod`, `ControllerRevision` and `EndpointSlice`
+    /// objects are left out.
     #[serde(default)]
     pub owners: Vec<Owner>,
 }
