@@ -1,0 +1,162 @@
+import type { Schemas } from "@/api/client"
+import {
+  groupServices,
+  serviceId,
+  statusOf,
+  type Health,
+  type Role,
+  type Service,
+  type ServiceGroup,
+} from "@/model/service"
+
+export type Owner = Schemas.Owner
+
+interface Reference {
+  uid?: string
+  controller?: boolean
+}
+
+type References = readonly Record<string, unknown>[] | null | undefined
+
+const controllerOf = (references: References) =>
+  (references as readonly Reference[] | null | undefined)?.find((r) => r.controller === true)
+
+const uidOf = (owner: Owner) => owner.metadata.uid as string | undefined
+
+export const ownerName = (owner: Owner) => (owner.metadata.name as string | undefined) ?? ""
+
+export const ownerCreatedAt = (owner: Owner) =>
+  owner.metadata.creationTimestamp as string | undefined
+
+/** `k8up.io` of `k8up.io/v1`; `core` for `v1`. */
+export const apiGroup = (owner: Owner) =>
+  owner.apiVersion.includes("/") ? owner.apiVersion.split("/")[0] : "core"
+
+type Chain = (references: References) => Owner[]
+
+/** The owners above an object, nearest first, along its controller references. */
+function chains(owners: readonly Owner[]): Chain {
+  const byUid = new Map(owners.flatMap((owner) => (uidOf(owner) ? [[uidOf(owner), owner]] : [])))
+  return (references) => {
+    const chain: Owner[] = []
+    let next = controllerOf(references)
+    while (next?.uid) {
+      const owner = byUid.get(next.uid)
+      if (!owner || chain.includes(owner)) break
+      chain.push(owner)
+      next = controllerOf(owner.metadata.ownerReferences as References)
+    }
+    return chain
+  }
+}
+
+export const ownerChain = (service: Service, owners: readonly Owner[]): Owner[] =>
+  chains(owners)(service.ownerReferences)
+
+export interface Entry {
+  service: Service
+  /** The owner whose only workload this is: they share one row. */
+  run?: Owner
+  /** A run older than the newest of its kind. */
+  older?: boolean
+}
+
+export interface Root {
+  /** Absent for a workload that no object in the document controls. */
+  owner?: Owner
+  /** The workload whose role places the root in a group. */
+  lead: Service
+  /** The workloads under the owner, newest run first. */
+  entries: Entry[]
+}
+
+export const rootHealth = (root: Root): Health =>
+  root.owner ? root.owner.rollup : statusOf(root.lead).health
+
+const rootName = (root: Root) => (root.owner ? ownerName(root.owner) : root.lead.name)
+
+const strength: Role[] = ["web", "data", "internal", "worker", "job"]
+
+const byStrength = (a: Service, b: Service) =>
+  strength.indexOf(a.role) - strength.indexOf(b.role) || a.name.localeCompare(b.name)
+
+const workloadApi = /^(apps|batch)\/v1$/
+
+/** A Zeabur Builder build, which its service's Deployments tab shows. */
+const isBuild = (owner: Owner) =>
+  owner.kind === "BuildRun" && owner.apiVersion.startsWith("builder.zeabur.com/")
+
+function entriesOf(listed: Entry[]): Entry[] {
+  const newest = new Map<string, string>()
+  for (const { run } of listed) {
+    const created = run && ownerCreatedAt(run)
+    if (run && created && created > (newest.get(run.kind) ?? "")) newest.set(run.kind, created)
+  }
+  return listed
+    .map((entry) =>
+      entry.run
+        ? { ...entry, older: ownerCreatedAt(entry.run) !== newest.get(entry.run.kind) }
+        : entry,
+    )
+    .toSorted(
+      (a, b) =>
+        Number(!a.run) - Number(!b.run) ||
+        (b.run ? (ownerCreatedAt(b.run) ?? "") : "").localeCompare(
+          a.run ? (ownerCreatedAt(a.run) ?? "") : "",
+        ) ||
+        a.service.name.localeCompare(b.service.name),
+    )
+}
+
+/**
+ * The objects at the top of the project's controller chains that hold a workload. A workload
+ * another workload controls (a CronJob's run) folds into it, and builds are left out.
+ */
+export function projectRoots(services: Service[], owners: readonly Owner[]): Root[] {
+  const chainOf = chains(owners)
+  const workloads = new Set(services.map(serviceId))
+  const isWorkload = (owner: Owner) =>
+    workloadApi.test(owner.apiVersion) &&
+    workloads.has(serviceId({ kind: owner.kind, name: ownerName(owner) }))
+  const children = new Map<string, number>()
+  for (const service of services) {
+    const uid = controllerOf(service.ownerReferences)?.uid
+    if (uid) children.set(uid, (children.get(uid) ?? 0) + 1)
+  }
+  /** The owner whose only workload this is, when it is not the root. */
+  const runOf = ([near, ...above]: Owner[]): { run?: Owner } =>
+    near && above.length > 0 && children.get(uidOf(near) ?? "") === 1 ? { run: near } : {}
+  const plain: Root[] = []
+  const under = new Map<Owner, Entry[]>()
+  for (const service of services) {
+    const chain = chainOf(service.ownerReferences)
+    if (chain.some((owner) => isWorkload(owner) || isBuild(owner))) continue
+    const top = chain.at(-1)
+    if (!top) {
+      plain.push({ lead: service, entries: [] })
+      continue
+    }
+    under.set(top, [...(under.get(top) ?? []), { service, ...runOf(chain) }])
+  }
+  const owned = [...under].map(([owner, listed]) => ({
+    owner,
+    lead: listed.map((entry) => entry.service).toSorted(byStrength)[0] as Service,
+    entries: entriesOf(listed),
+  }))
+  return [...plain, ...owned]
+}
+
+export interface RootGroup extends Omit<ServiceGroup, "services"> {
+  roots: Root[]
+}
+
+/** The role groups of `groupServices`, each root placed by its lead workload. */
+export function groupRoots(roots: Root[]): RootGroup[] {
+  const byLead = new Map(roots.map((root) => [root.lead, root]))
+  return groupServices(roots.map((root) => root.lead)).map(({ services, ...group }) => ({
+    ...group,
+    roots: services
+      .flatMap((lead) => byLead.get(lead) ?? [])
+      .toSorted((a, b) => rootName(a).localeCompare(rootName(b))),
+  }))
+}

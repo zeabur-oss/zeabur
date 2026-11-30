@@ -12,7 +12,7 @@ import GlobeIcon from "~icons/ph/globe"
 import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
 import { useLogsReadable } from "@/api/logs-access"
-import { projectAlertsQuery, rolloutQuery, traceQuery } from "@/api/queries"
+import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Ago, CopyButton } from "@/components/bits"
 import { Diagnoses } from "@/components/diagnoses"
@@ -55,6 +55,9 @@ import { podObjectLink, serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Schemas } from "@/api/client"
 import { alertsFor, folded } from "@/model/alerts"
+import { ownerChain, ownerName, type Owner } from "@/model/owners"
+import { objectKey, parseObjectKey } from "@/lib/objects"
+import { kindName } from "@/i18n/kind-name"
 import { failureText, runsOf, type Build, type BuildRun } from "@/model/builds"
 import { neighboursOf, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
@@ -504,7 +507,7 @@ function Summary({
             <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
           </p>
         ) : null}
-        <Facts service={service} />
+        <Facts project={project} service={service} />
       </SummaryCardMain>
       {isTask(service.kind) ? null : (
         <UsageGlance
@@ -518,10 +521,25 @@ function Summary({
 }
 
 /** What the service runs, which tool manages it and where its documentation is. */
-function Facts({ service }: { service: Service }) {
+function Facts({ project, service }: { project: string; service: Service }) {
   const t = useT()
+  const owners = useQuery({ ...projectQuery(project), select: (d) => d.owners ?? [] }).data ?? []
+  const chain = ownerChain(service, owners)
   return (
     <SummaryCardFacts>
+      {chain.length > 0 ? (
+        <SummaryCardFact label={t("overview.createdBy")}>
+          <CubeIcon aria-hidden="true" />
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+            {chain.map((owner, i) => (
+              <span key={owner.id} className="flex min-w-0 items-baseline gap-1.5">
+                {i > 0 ? <span aria-hidden="true">←</span> : null}
+                <OwnerLink project={project} owner={owner} />
+              </span>
+            ))}
+          </span>
+        </SummaryCardFact>
+      ) : null}
       {service.image ? (
         <SummaryCardFact label={t("overview.source")}>
           <CubeIcon aria-hidden="true" />
@@ -555,6 +573,23 @@ function Facts({ service }: { service: Service }) {
         </SummaryCardFact>
       ) : null}
     </SummaryCardFacts>
+  )
+}
+
+/** Opens the owner on the objects page, where its description and YAML are. */
+function OwnerLink({ project, owner }: { project: string; owner: Owner }) {
+  const t = useT()
+  const address = parseObjectKey(owner.id)
+  return (
+    <Link
+      to="/projects/$project/objects"
+      params={{ project }}
+      search={{ object: address ? objectKey(address) : undefined }}
+      className="truncate hover:underline"
+      translate="no"
+    >
+      {kindName(t, owner.kind)} {ownerName(owner)}
+    </Link>
   )
 }
 

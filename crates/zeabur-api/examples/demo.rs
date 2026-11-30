@@ -40,8 +40,10 @@
 //! `ZEABUR_DEMO_DELETING=1` adds a project, `archive`, that a database's finalizer keeps from
 //! being deleted.
 //!
-//! K8up backs up shop's Redis volume nightly to R2; the newest run failed. `ZEABUR_DEMO_K8UP=none`
-//! leaves it uninstalled. The cluster lists one S3 destination, `r2-backups`.
+//! K8up backs up shop's Redis volume nightly to R2; the newest run failed. It also backs up
+//! billing's `db-data` with a `Schedule` whose Backup and Prune runs each own a Job.
+//! `ZEABUR_DEMO_K8UP=none` leaves it uninstalled. The cluster lists one S3 destination,
+//! `r2-backups`.
 //!
 //! Alerting sends shop's deploy failures to Slack and the cluster's node alerts to Telegram; a
 //! second shop channel was rejected by Alertmanager. `ZEABUR_DEMO_ALERTING=none` leaves it
@@ -1572,6 +1574,7 @@ fn k8up_served() -> Vec<ServedResource> {
     [
         ("schedules", "Schedule"),
         ("backups", "Backup"),
+        ("prunes", "Prune"),
         ("snapshots", "Snapshot"),
         ("restores", "Restore"),
     ]
@@ -1649,6 +1652,58 @@ fn k8up() -> Vec<DynamicObject> {
             "status": {"conditions": [{"type": "Completed", "status": "True",
                 "reason": "Succeeded", "lastTransitionTime": minutes_ago(88)}]}
         })),
+    ]
+    .into_iter()
+    .chain(billing_k8up())
+    .collect()
+}
+
+/// billing's `db-data` schedule and the runs it made, each with the Job in `billing.yaml`: the
+/// newest backup and prune succeeded, the backup before failed.
+fn billing_k8up() -> Vec<DynamicObject> {
+    let schedule_uid = "10000000-0000-0000-0000-000000000001";
+    let run = |kind: &str, name: &str, uid: &str, minutes: i64, reason: &str| {
+        from(json!({
+            "apiVersion": "k8up.io/v1", "kind": kind,
+            "metadata": {"name": name, "namespace": "billing", "uid": uid, "resourceVersion": "52",
+                "creationTimestamp": minutes_ago(minutes),
+                "ownerReferences": [{"apiVersion": "k8up.io/v1", "kind": "Schedule",
+                    "name": "db-data", "uid": schedule_uid, "controller": true,
+                    "blockOwnerDeletion": true}]},
+            "spec": {},
+            "status": {"conditions": [{"type": "Completed", "status": "True", "reason": reason,
+                "lastTransitionTime": minutes_ago(minutes - 2)}]}
+        }))
+    };
+    vec![
+        from(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Schedule",
+            "metadata": {"name": "db-data", "namespace": "billing", "uid": schedule_uid,
+                "resourceVersion": "51", "creationTimestamp": minutes_ago(60 * 24 * 30)},
+            "spec": {"backup": {"schedule": "0 3 * * *"}, "prune": {"schedule": "0 5 * * *",
+                "retention": {"keepDaily": 7}}}
+        })),
+        run(
+            "Backup",
+            "db-data-backup-k7m2p",
+            "10000000-0000-0000-0000-000000000002",
+            180,
+            "Succeeded",
+        ),
+        run(
+            "Backup",
+            "db-data-backup-q9x4t",
+            "10000000-0000-0000-0000-000000000003",
+            60 * 27,
+            "Failed",
+        ),
+        run(
+            "Prune",
+            "db-data-prune-drhxr",
+            "10000000-0000-0000-0000-000000000004",
+            120,
+            "Succeeded",
+        ),
     ]
 }
 

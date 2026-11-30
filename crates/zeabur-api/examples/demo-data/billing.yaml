@@ -186,6 +186,100 @@ spec:
 status:
   lastScheduleTime: now-12d7h
 ---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  creationTimestamp: now-3h
+  name: backup-db-data-backup-k7m2p
+  namespace: billing
+  ownerReferences:
+    - apiVersion: k8up.io/v1
+      blockOwnerDeletion: true
+      controller: true
+      kind: Backup
+      name: db-data-backup-k7m2p
+      uid: 10000000-0000-0000-0000-000000000002
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      containers:
+        - args:
+            - -backup
+          image: ghcr.io/k8up-io/k8up:v2.13.1
+          name: backup
+      restartPolicy: Never
+status:
+  completionTime: now-2h58m
+  conditions:
+    - status: "True"
+      type: Complete
+  startTime: now-3h
+  succeeded: 1
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  creationTimestamp: now-1d3h
+  name: backup-db-data-backup-q9x4t
+  namespace: billing
+  ownerReferences:
+    - apiVersion: k8up.io/v1
+      blockOwnerDeletion: true
+      controller: true
+      kind: Backup
+      name: db-data-backup-q9x4t
+      uid: 10000000-0000-0000-0000-000000000003
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      containers:
+        - args:
+            - -backup
+          image: ghcr.io/k8up-io/k8up:v2.13.1
+          name: backup
+      restartPolicy: Never
+status:
+  conditions:
+    - message: Job has reached the specified backoff limit
+      reason: BackoffLimitExceeded
+      status: "True"
+      type: Failed
+  failed: 1
+  startTime: now-1d3h
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  creationTimestamp: now-2h
+  name: prune-db-data-prune-drhxr
+  namespace: billing
+  ownerReferences:
+    - apiVersion: k8up.io/v1
+      blockOwnerDeletion: true
+      controller: true
+      kind: Prune
+      name: db-data-prune-drhxr
+      uid: 10000000-0000-0000-0000-000000000004
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      containers:
+        - args:
+            - -prune
+          image: ghcr.io/k8up-io/k8up:v2.13.1
+          name: prune
+      restartPolicy: Never
+status:
+  completionTime: now-1h59m
+  conditions:
+    - status: "True"
+      type: Complete
+  startTime: now-2h
+  succeeded: 1
+---
 apiVersion: v1
 kind: Pod
 metadata:
