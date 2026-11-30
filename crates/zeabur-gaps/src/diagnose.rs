@@ -68,7 +68,11 @@ use zeabur_model::{
 use crate::event::Event;
 
 pub(crate) mod fault;
+mod job;
 pub(crate) mod traffic;
+
+use job::{JobFailure, Owners};
+pub use job::{Owner, failed_job_owners};
 
 /// How long after a failure it still counts, the kubelet's back-off reset window.
 pub const RECENT: SignedDuration = SignedDuration::from_mins(10);
@@ -114,6 +118,8 @@ pub struct Namespace<'a> {
     jobs: BTreeMap<&'a str, &'a Job>,
     /// The events by the kind and name of the object they are about, in the order given.
     events: BTreeMap<&'a str, BTreeMap<&'a str, Vec<&'a Event>>>,
+    /// The objects that control Jobs, by API group, kind and name.
+    owners: Owners<'a>,
     traffic: traffic::Traffic<'a>,
 }
 
@@ -160,7 +166,24 @@ impl<'a> Namespace<'a> {
             pods,
             jobs,
             events: by_object,
+            owners: BTreeMap::new(),
         }
+    }
+
+    /// Gives the objects that control the namespace's Jobs, so a failed Job's diagnosis can say
+    /// what its owner recorded.
+    #[must_use]
+    pub fn owners(mut self, owners: &'a [Owner]) -> Self {
+        for owner in owners {
+            self.owners
+                .entry((
+                    owner.group.as_str(),
+                    owner.kind.as_str(),
+                    owner.name.as_str(),
+                ))
+                .or_insert(owner);
+        }
+        self
     }
 
     /// Says whether the namespace's Services could be listed; [`Namespace::new`] assumes they
@@ -213,7 +236,9 @@ impl<'a> Namespace<'a> {
                 runs_as_root(&mut found, pod, status);
                 missing.extend(config_missing(&mut found, pod, status));
                 if runs {
-                    run_failed(&mut found, pod, status, self.job_of(&pod.name));
+                    let job = self.job_of(&pod.name);
+                    let failure = job.and_then(|job| JobFailure::of(job, &self.owners));
+                    run_failed(&mut found, pod, status, job, failure.as_ref());
                 } else {
                     crash_loop(&mut found, service, pod, status, now);
                 }
@@ -240,9 +265,14 @@ impl<'a> Namespace<'a> {
                     .and_then(|p| p.spec.as_ref())
                     .or_else(|| workload.and_then(Workload::pod_spec))
             };
+            let failure = (service.workload.kind == WorkloadKind::Job)
+                .then(|| self.jobs.get(service.workload.name.as_str()))
+                .flatten()
+                .and_then(|job| JobFailure::of(job, &self.owners));
             diagnoses.push(unexplained(
                 service,
                 stuck,
+                failure.as_ref(),
                 |pod| self.events_about("Pod", pod),
                 spec,
             ));
@@ -682,6 +712,7 @@ fn run_failed(
     pod: &PodSummary,
     status: &ContainerStatusSummary,
     job: Option<&Job>,
+    failure: Option<&JobFailure<'_>>,
 ) {
     let (field, termination) = match (&status.terminated, &status.last_termination) {
         (Some(t), _) => ("state.terminated", t),
@@ -715,10 +746,17 @@ fn run_failed(
     })
     .with("container", &status.name)
     .with("exitCode", termination.exit_code.to_string());
+    if let Some(output) = termination.message.as_deref().filter(|m| !m.is_empty()) {
+        why = why.with("output", truncate(output));
+    }
     let mut evidence = vec![
         status_field(pod, status, &format!("{field}.exitCode"))
             .with_value(termination.exit_code.to_string()),
     ];
+    if let Some(failure) = failure {
+        why = failure.says(why);
+        evidence.extend(failure.evidence());
+    }
     if let Some(job) = job {
         let name = job.metadata.name.as_deref().unwrap_or_default();
         if let Some(limit) = job.spec.as_ref().and_then(|s| s.backoff_limit) {
@@ -1327,6 +1365,7 @@ fn readiness(spec: &PodSpec, container: &str) -> Option<String> {
 fn unexplained<'e, 's>(
     service: &Service,
     stuck: bool,
+    failure: Option<&JobFailure<'_>>,
     events: impl Fn(&str) -> &'e [&'e Event],
     spec: impl Fn(&str) -> Option<&'s PodSpec>,
 ) -> Diagnosis {
@@ -1368,16 +1407,28 @@ fn unexplained<'e, 's>(
         {
             cause = cause.with("check", check);
         }
-        let newest = events(&pod.name)
+    }
+    let newest = first.and_then(|pod| {
+        events(&pod.name)
             .iter()
-            .max_by_key(|e| (e.kind == "Warning", e.last_seen));
+            .max_by_key(|e| (e.kind == "Warning", e.last_seen))
+    });
+    if let Some(failure) = failure {
+        why = failure.why("diagnosis.unexplained.why.jobFailed");
+        evidence.extend(failure.evidence());
+        last_seen = failure.since();
         if let Some(event) = newest {
-            why = Message::new("diagnosis.unexplained.why.event")
+            why = why
                 .with("event", &event.reason)
                 .with("note", truncate(&event.note));
             evidence.push(event.origin.clone());
-            last_seen = event.last_seen;
         }
+    } else if let Some(event) = newest {
+        why = Message::new("diagnosis.unexplained.why.event")
+            .with("event", &event.reason)
+            .with("note", truncate(&event.note));
+        evidence.push(event.origin.clone());
+        last_seen = event.last_seen;
     }
     if let Some(container) = container {
         cause = cause.with("container", container);
@@ -1388,7 +1439,11 @@ fn unexplained<'e, 's>(
     if stuck {
         why = why.with("serving", serving.to_string());
     }
-    let fix = concrete_fix(&why, state, name).unwrap_or(fix);
+    let fix = if failure.is_some() {
+        Message::new("diagnosis.unexplained.fix.jobFailed")
+    } else {
+        concrete_fix(&why, state, name).unwrap_or(fix)
+    };
     Diagnosis {
         kind: DiagnosisKind::Unexplained,
         container: container.unwrap_or_default().to_owned(),

@@ -5,15 +5,18 @@ const minutes = (n: number) => `${n} 分鐘`
 const words = (list: string[]) => joinWords(list, "、", "、")
 const duration = (value: string | undefined) => durationOf(value, seconds, minutes)
 
+const runTail = (p: P) =>
+  `${p.output ? `結束時印出：「${p.output}」。` : ""}${p.ownerMessage ? `負責執行它的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}`
+
 export const serverZhTw = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
     `容器已重新啟動 ${p.restarts ?? ""} 次。叢集每次都會再次啟動，兩次之間等得越來越久，預設最多等 5 分鐘。`,
   "sentence.diagnosis.crashLoop.why.exitsZero": (p: P) =>
     `服務應該持續執行，所以程式一結束，即使是正常結束，叢集也會再次啟動（目前 ${p.restarts ?? ""} 次）。`,
   "sentence.diagnosis.runFailed.why.exitCode": (p: P) =>
-    `程式的結束碼不是 0，就算執行失敗。這次的結束碼是 ${p.exitCode ?? ""}。`,
+    `程式的結束碼不是 0，就算執行失敗。這次的結束碼是 ${p.exitCode ?? ""}。${runTail(p)}`,
   "sentence.diagnosis.runFailed.why.gaveUp": (p: P) =>
-    `${!p.backoffLimit || p.backoffLimit === "none" ? `這項工作重試後已放棄，最後一次的結束碼是 ${p.exitCode ?? ""}。` : `${p.backoffLimit === "0" ? `這項工作失敗後不會重試，這次的結束碼是 ${p.exitCode ?? ""}。` : `這項工作已放棄：執行失敗時會重試 ${p.backoffLimit ?? ""} 次，最後一次的結束碼也是 ${p.exitCode ?? ""}。`}`}`,
+    `${!p.backoffLimit || p.backoffLimit === "none" ? `這項工作重試後已放棄，最後一次的結束碼是 ${p.exitCode ?? ""}。` : `${p.backoffLimit === "0" ? `這項工作失敗後不會重試，這次的結束碼是 ${p.exitCode ?? ""}。` : `這項工作已放棄：執行失敗時會重試 ${p.backoffLimit ?? ""} 次，最後一次的結束碼也是 ${p.exitCode ?? ""}。`}`}${runTail(p)}`,
   "sentence.diagnosis.outOfMemory.why.limit": (p: P) =>
     `每個副本最多只能用 ${p.limit ?? ""} 記憶體，用到上限時系統會直接終止程式，程式來不及處理。`,
   "sentence.diagnosis.outOfMemory.why.noLimit": () =>
@@ -135,6 +138,8 @@ export const serverZhTw = {
     `最新的事件：${p.event ?? ""}，「${p.note ?? ""}」。${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : `上一個版本的 ${p.serving ?? ""} 個副本仍在提供服務。`}`,
   "sentence.diagnosis.unexplained.why.noEvent": (p: P) =>
     `叢集沒有相關的事件。${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : `上一個版本的 ${p.serving ?? ""} 個副本仍在提供服務。`}`,
+  "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
+    `這項工作已失敗：${p.reason ?? ""}${p.message ? `，「${p.message}」` : ""}。${p.ownerMessage ? `負責執行它的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}${p.event ? `最新的事件：${p.event}，「${p.note ?? ""}」。` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
     `舊副本還占著磁碟區，而磁碟區一次只能掛在一個節點上。在 YAML 把 ${p.service || "服務"} 的 strategy.type 設為 Recreate，讓舊副本先停止。代價是每次部署時，新副本啟動的那幾秒服務會中斷。`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
@@ -155,6 +160,8 @@ export const serverZhTw = {
     `確認應用程式回應就緒檢查探測的位置，再看 ${p.pod ?? ""} 的日誌。`,
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `開啟 ${p.pod ?? ""} 的事件和日誌。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `開啟 ${p.service ?? ""} 的事件。`,
+  "sentence.diagnosis.unexplained.fix.jobFailed": () =>
+    "照上面的訊息處理原因，再重新執行這項工作。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) =>
     `${p.container ?? ""} 反覆崩潰、重新啟動。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>

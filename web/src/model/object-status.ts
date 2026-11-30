@@ -66,8 +66,18 @@ export function statusParts(status: Record<string, unknown> | null | undefined):
 /** Conditions whose `True` is the bad news. */
 const negative = /(Failure|Failed|Pressure|Unavailable|Stalled|Degraded|Error|Limited)$/
 
-export function conditionHealth({ type, status }: Condition): Health {
+/** A reason that says it failed. K8up's `Completed` is `True` with reason `Failed`. */
+const failedReason = /Fail|Error/
+
+/**
+ * What a condition says, as kstatus reads the ones it knows (`Stalled` fails, `Reconciling` is
+ * in progress, a `Ready` that is not `True` is not there yet) and, for the rest, by the
+ * condition's name and, when it is `True`, by its reason.
+ */
+export function conditionHealth({ type, status, reason }: Condition): Health {
   if (status !== "True" && status !== "False") return "idle"
+  if (type === "Reconciling") return status === "True" ? "progress" : "ok"
+  if (status === "True" && failedReason.test(reason ?? "")) return "warn"
   return (status === "True") !== negative.test(type) ? "ok" : "warn"
 }
 

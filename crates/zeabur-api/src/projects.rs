@@ -308,6 +308,44 @@ pub(crate) struct ProjectRead {
     pub(crate) events: Vec<zeabur_gaps::Event>,
 }
 
+/// What the controllers of the failed Jobs record in `status.conditions`. A controller that is
+/// gone, not served or not readable says nothing; the Job's own conditions still do.
+async fn job_owners(cluster: &dyn Cluster, snapshot: &Snapshot) -> Vec<zeabur_gaps::Owner> {
+    let wanted = zeabur_gaps::failed_job_owners(snapshot);
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let Ok(served) = cluster.served_resources().await else {
+        return Vec::new();
+    };
+    let reads = wanted.into_iter().filter_map(|owner| {
+        let group = zeabur_model::adapters::api_group(&owner.api_version);
+        let resource = served
+            .iter()
+            .find(|s| s.namespaced && s.group == group && s.kind == owner.kind)?
+            .as_ref();
+        Some(async move {
+            let found = cluster
+                .find_object(&resource, Some(&snapshot.namespace), &owner.name)
+                .await
+                .ok()??;
+            let status: zeabur_model::readiness::GenericStatus =
+                serde_json::from_value(found.data.get("status")?.clone()).ok()?;
+            Some(zeabur_gaps::Owner {
+                group: group.to_owned(),
+                kind: owner.kind.clone(),
+                name: owner.name.clone(),
+                conditions: status.conditions,
+            })
+        })
+    });
+    futures_util::future::join_all(reads)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     project: &str,
@@ -340,8 +378,10 @@ pub(crate) async fn read(
     };
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource == "services");
+    let owners = job_owners(cluster, &snapshot).await;
     let namespace = zeabur_gaps::Namespace::new(&snapshot, &events, &http_routes)
-        .services_readable(services_readable);
+        .services_readable(services_readable)
+        .owners(&owners);
     for service in &mut projection.services {
         service.diagnoses = namespace.diagnose(service);
     }
