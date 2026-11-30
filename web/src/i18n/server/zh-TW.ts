@@ -160,7 +160,8 @@ export const serverZhTw = {
     `確認應用程式回應就緒檢查探測的位置，再看 ${p.pod ?? ""} 的日誌。`,
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `開啟 ${p.pod ?? ""} 的事件和日誌。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `開啟 ${p.service ?? ""} 的事件。`,
-  "sentence.diagnosis.unexplained.fix.jobFailed": () => "照上面的訊息處理原因，再重新執行這項工作。",
+  "sentence.diagnosis.unexplained.fix.jobFailed": () =>
+    "照上面的訊息處理原因，再重新執行這項工作。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) =>
     `${p.container ?? ""} 反覆崩潰、重新啟動。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>

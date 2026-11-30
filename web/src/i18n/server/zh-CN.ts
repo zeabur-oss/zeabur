@@ -159,7 +159,8 @@ export const serverZhCn = {
     `确认应用在就绪检查查看的位置有响应，再看 ${p.pod ?? ""} 的日志。`,
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `查看 ${p.pod ?? ""} 的事件和日志。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `查看 ${p.service ?? ""} 的事件。`,
-  "sentence.diagnosis.unexplained.fix.jobFailed": () => "按上面的信息处理原因，再重新运行这项任务。",
+  "sentence.diagnosis.unexplained.fix.jobFailed": () =>
+    "按上面的信息处理原因，再重新运行这项任务。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) => `${p.container ?? ""} 反复崩溃、重启。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
     `${p.container ?? ""} 反复正常退出后又重启。`,
