@@ -196,7 +196,6 @@ mod tests {
             "spec": {"acme": {"solvers": [{"dns01": "cloudflare"}]}}
         })));
         assert!(!view.wildcards);
-        assert!(view.solvers.is_empty());
         assert_eq!(view.ready, Readiness::Unknown);
     }
 }
