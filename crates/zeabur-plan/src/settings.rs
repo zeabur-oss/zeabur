@@ -203,6 +203,7 @@ impl<'a> Planner<'a> {
         Self::refuse_managed(found.meta(), reference.kind.as_str(), &reference.name)?;
         let release = self
             .input
+            .reads
             .releases
             .get(reference)
             .and_then(|list| list.iter().find(|r| r.revision == revision))
@@ -282,7 +283,7 @@ impl<'a> Planner<'a> {
             .spec
             .as_ref()
             .and_then(|s| s.storage_class_name.clone());
-        match self.input.storage_classes {
+        match self.input.cluster.storage_classes {
             Some(classes) => {
                 let class = class_name.as_ref().map_or_else(
                     || classes.iter().find(|c| c.default),
@@ -507,7 +508,8 @@ impl<'a> Planner<'a> {
                 format!("A PersistentVolumeClaim named {claim_name} already exists."),
             ));
         }
-        if let (Some(class), Some(classes)) = (&volume.storage_class, self.input.storage_classes)
+        if let (Some(class), Some(classes)) =
+            (&volume.storage_class, self.input.cluster.storage_classes)
             && !classes.iter().any(|c| &c.name == class)
         {
             return Err(error(
@@ -1030,6 +1032,7 @@ impl<'a> Planner<'a> {
         };
         let fetched = self
             .input
+            .reads
             .objects
             .iter()
             .find(|f| &f.resource == resource && f.name == name)

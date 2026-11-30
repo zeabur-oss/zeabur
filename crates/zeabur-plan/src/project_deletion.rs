@@ -263,7 +263,7 @@ fn refusal(code: &str, detail: String) -> PlanError {
 impl<'a> Planner<'a> {
     pub(crate) fn delete_project(&mut self) -> Result<(), PlanError> {
         let empty = DeletionInput::default();
-        let deletion = self.input.deletion.unwrap_or(&empty);
+        let deletion = self.input.reads.deletion.unwrap_or(&empty);
         let (object, meta) = self.project_namespace(deletion)?;
         let name = meta.name.clone().unwrap_or_default();
         if meta.deletion_timestamp.is_some() {
@@ -302,7 +302,7 @@ impl<'a> Planner<'a> {
                     .or_else(|| deletion.default_class.clone());
                 let reclaim_policy = volume
                     .as_ref()
-                    .and_then(|v| self.input.reclaim_policies.get(v).cloned())
+                    .and_then(|v| self.input.reads.reclaim_policies.get(v).cloned())
                     .or_else(|| {
                         storage_class
                             .as_ref()
@@ -358,7 +358,7 @@ impl<'a> Planner<'a> {
 
     pub(crate) fn force_delete_project(&mut self) -> Result<(), PlanError> {
         let empty = DeletionInput::default();
-        let deletion = self.input.deletion.unwrap_or(&empty);
+        let deletion = self.input.reads.deletion.unwrap_or(&empty);
         let (_, meta) = self.project_namespace(deletion)?;
         let name = meta.name.clone().unwrap_or_default();
         if meta.deletion_timestamp.is_none() {
@@ -415,7 +415,7 @@ impl<'a> Planner<'a> {
         &self,
         deletion: &DeletionInput,
     ) -> Result<(&'a Value, ObjectMeta), PlanError> {
-        let object = self.input.namespace.ok_or_else(|| {
+        let object = self.input.reads.namespace.ok_or_else(|| {
             error(
                 ErrorKind::NotFound,
                 "unknown_namespace",

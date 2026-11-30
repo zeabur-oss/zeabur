@@ -58,8 +58,8 @@ pub use image_service::{
 pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, SERVICE_LABEL, owned, workload_of};
 pub use plan::{
-    ErrorKind, Fetched, Input, NodeCapacity, PlanError, RESTARTED_AT, StorageClassInfo, Words,
-    plan, plan_with, versions,
+    ClusterFacts, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
+    Reads, StorageClassInfo, Words, plan, plan_with, versions,
 };
 pub use project::{DEFAULT_ACCOUNT, project_namespace};
 pub use project_deletion::{

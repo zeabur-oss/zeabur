@@ -19,8 +19,8 @@ mod tests {
     use zeabur_plan::builds::builds;
     use zeabur_plan::{
         BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, Change,
-        DeployKeySecret, Fetched, GitAccess, Input, NameValue, Plan, PlanError, PlanRequest,
-        ServedKind, ServiceSize, SetBuildChange, Write, plan,
+        ClusterFacts, DeployKeySecret, Fetched, GitAccess, Input, NameValue, Plan, PlanError,
+        PlanRequest, PlanSettings, Reads, ServedKind, ServiceSize, SetBuildChange, Write, plan,
     };
 
     /// The CRDs of the pinned Zeabur Builder, with the release they come from on the first line.
@@ -145,8 +145,14 @@ mod tests {
         let kinds = [kind("builder.zeabur.com", "Build", "builds")];
         let planned = plan(
             Input {
-                kinds: &kinds,
-                objects: &objects,
+                reads: Reads {
+                    objects: &objects,
+                    ..Reads::default()
+                },
+                cluster: ClusterFacts {
+                    kinds: &kinds,
+                    ..ClusterFacts::default()
+                },
                 ..Input::new(&snapshot, "2026-10-23T00:00:00Z")
             },
             &PlanRequest {
@@ -332,10 +338,15 @@ mod tests {
         ];
         plan(
             Input {
-                kinds: &kinds,
-                build_registry: registry,
-                cluster_issuer: issuer,
-                public_url,
+                cluster: ClusterFacts {
+                    kinds: &kinds,
+                    ..ClusterFacts::default()
+                },
+                settings: PlanSettings {
+                    build_registry: registry,
+                    cluster_issuer: issuer,
+                    public_url,
+                },
                 ..Input::new(&snapshot, "2026-10-23T00:00:00Z")
             },
             &PlanRequest {
@@ -884,10 +895,19 @@ mod tests {
         ];
         plan(
             Input {
-                kinds: &kinds,
-                objects: &objects,
-                build_registry: Some("zot:5000"),
-                public_url,
+                reads: Reads {
+                    objects: &objects,
+                    ..Reads::default()
+                },
+                cluster: ClusterFacts {
+                    kinds: &kinds,
+                    ..ClusterFacts::default()
+                },
+                settings: PlanSettings {
+                    build_registry: Some("zot:5000"),
+                    public_url,
+                    ..PlanSettings::default()
+                },
                 ..Input::new(&snapshot, "2026-11-26T00:00:00Z")
             },
             &PlanRequest {

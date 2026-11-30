@@ -60,7 +60,10 @@ use zeabur_core::problem::{AppliedObject, Kind, MEDIA_TYPE as PROBLEM, Problem, 
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, Preconditions, WriteBody, WriteRequest};
-use zeabur_plan::{Change, ErrorKind, Input, Plan, PlanError, PlanRequest, Write};
+use zeabur_plan::{
+    Change, ClusterFacts, ErrorKind, Input, Plan, PlanError, PlanRequest, PlanSettings, Reads,
+    Write,
+};
 
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, project_read, read_problem};
@@ -231,25 +234,31 @@ async fn compute(
         Input {
             snapshot: &snapshot,
             http_routes: &routes,
-            gateways: gateways.as_deref(),
-            secret_values: &secret_values,
             now,
-            releases: &releases,
-            storage_classes: storage_classes.as_deref(),
-            objects: &objects,
-            replica_sets: &replica_sets,
-            reclaim_policies: &reclaim_policies,
-            namespace: None,
-            reloader,
-            kinds: &kinds,
-            deletion: None,
-            cluster_issuer,
-            issuers: &issuers,
-            certificates: &certificates,
-            platform_namespaces: false,
-            node_capacity: None,
-            build_registry: settings.builds.registry.as_deref(),
-            public_url: settings.public_url.as_deref(),
+            reads: Reads {
+                secret_values: &secret_values,
+                releases: &releases,
+                objects: &objects,
+                replica_sets: &replica_sets,
+                reclaim_policies: &reclaim_policies,
+                namespace: None,
+                deletion: None,
+                issuers: &issuers,
+                certificates: &certificates,
+            },
+            cluster: ClusterFacts {
+                gateways: gateways.as_deref(),
+                storage_classes: storage_classes.as_deref(),
+                reloader,
+                kinds: &kinds,
+                platform_namespaces: false,
+                node_capacity: None,
+            },
+            settings: PlanSettings {
+                cluster_issuer,
+                build_registry: settings.builds.registry.as_deref(),
+                public_url: settings.public_url.as_deref(),
+            },
         },
         request,
     )

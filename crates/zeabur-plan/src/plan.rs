@@ -79,20 +79,26 @@ pub struct Input<'a> {
     pub snapshot: &'a Snapshot,
     /// The project's `HTTPRoute` objects, as JSON.
     pub http_routes: &'a [Value],
-    /// The Gateways with listeners that accept an `HTTPRoute` from the project's namespace;
-    /// `None` when they could not be read.
-    pub gateways: Option<&'a [Attachable]>,
+    /// The time the plan is made, RFC 3339; the restart annotation's value.
+    pub now: &'a str,
+    /// What the API read or checked for the request's changes.
+    pub reads: Reads<'a>,
+    /// What the API knows of the cluster.
+    pub cluster: ClusterFacts<'a>,
+    /// Zeabur's settings a plan writes into objects.
+    pub settings: PlanSettings<'a>,
+}
+
+/// What the API read or checked for the request's changes.
+#[derive(Debug, Clone, Copy)]
+pub struct Reads<'a> {
+    /// The objects the request edits as YAML or deletes, as read.
+    pub objects: &'a [Fetched],
     /// The values of the Secrets the request edits as YAML, by name, where the person could read
     /// them.
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
-    /// The time the plan is made, RFC 3339; the restart annotation's value.
-    pub now: &'a str,
     /// The releases of the workloads the request rolls back.
     pub releases: &'a BTreeMap<WorkloadRef, Vec<Release>>,
-    /// The cluster's `StorageClasses`; `None` when they could not be listed.
-    pub storage_classes: Option<&'a [StorageClassInfo]>,
-    /// The objects the request edits as YAML or deletes, as read.
-    pub objects: &'a [Fetched],
     /// The project's ReplicaSets, when the request deletes a Deployment: what it owns besides
     /// its pods.
     pub replica_sets: &'a [ReplicaSet],
@@ -102,34 +108,85 @@ pub struct Input<'a> {
     /// The project's Namespace, as read, with `managedFields`: needed to adopt it, let it go
     /// or change its details; `None` when the request does none of these.
     pub namespace: Option<&'a Value>,
-    /// Whether Stakater Reloader runs in the cluster; `None` when that could not be read.
-    pub reloader: Option<bool>,
-    /// The kinds the cluster serves, from discovery: what a `create` may make. Empty: discovery
-    /// was not read, and every `create` is refused.
-    pub kinds: &'a [ServedKind],
     /// What deleting the project reads besides its objects; `None` when the request does not
     /// delete it.
     pub deletion: Option<&'a crate::project_deletion::DeletionInput>,
-    /// The `ClusterIssuer` the chart names for new hostnames (`domains.clusterIssuer`); `None`:
-    /// a new hostname gets HTTPS only where its Ingress already asks cert-manager for it.
-    pub cluster_issuer: Option<&'a str>,
     /// The `ClusterIssuers` the request names or a wildcard hostname would use, by name, as
     /// read (see the `certificates` module).
     pub issuers: &'a BTreeMap<String, IssuerRead>,
     /// The person's own certificates the request sets, checked, by hostname.
     pub certificates: &'a BTreeMap<String, CheckedCertificate>,
+}
+
+impl Default for Reads<'_> {
+    /// Nothing read.
+    fn default() -> Self {
+        static NO_SECRET_VALUES: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+        static NO_RELEASES: BTreeMap<WorkloadRef, Vec<Release>> = BTreeMap::new();
+        static NO_RECLAIM_POLICIES: BTreeMap<String, String> = BTreeMap::new();
+        static NO_ISSUERS: BTreeMap<String, IssuerRead> = BTreeMap::new();
+        static NO_CERTIFICATES: BTreeMap<String, CheckedCertificate> = BTreeMap::new();
+        Self {
+            objects: &[],
+            secret_values: &NO_SECRET_VALUES,
+            releases: &NO_RELEASES,
+            replica_sets: &[],
+            reclaim_policies: &NO_RECLAIM_POLICIES,
+            namespace: None,
+            deletion: None,
+            issuers: &NO_ISSUERS,
+            certificates: &NO_CERTIFICATES,
+        }
+    }
+}
+
+/// What the API knows of the cluster.
+#[derive(Debug, Clone, Copy)]
+pub struct ClusterFacts<'a> {
+    /// The Gateways with listeners that accept an `HTTPRoute` from the project's namespace;
+    /// `None` when they could not be read.
+    pub gateways: Option<&'a [Attachable]>,
+    /// The cluster's `StorageClasses`; `None` when they could not be listed.
+    pub storage_classes: Option<&'a [StorageClassInfo]>,
+    /// Whether Stakater Reloader runs in the cluster; `None` when that could not be read.
+    pub reloader: Option<bool>,
+    /// The kinds the cluster serves, from discovery: what a `create` may make. Empty: discovery
+    /// was not read, and every `create` is refused.
+    pub kinds: &'a [ServedKind],
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
     /// gets its `NetworkPolicy`.
     pub platform_namespaces: bool,
+    /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
+    /// `None` when the nodes could not be read.
+    pub node_capacity: Option<NodeCapacity>,
+}
+
+impl Default for ClusterFacts<'_> {
+    /// No Gateways or `StorageClasses`, no served kinds, and nothing else known.
+    fn default() -> Self {
+        Self {
+            gateways: Some(&[]),
+            storage_classes: Some(&[]),
+            reloader: None,
+            kinds: &[],
+            platform_namespaces: false,
+            node_capacity: None,
+        }
+    }
+}
+
+/// Zeabur's settings a plan writes into objects.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlanSettings<'a> {
+    /// The `ClusterIssuer` the chart names for new hostnames (`domains.clusterIssuer`); `None`:
+    /// a new hostname gets HTTPS only where its Ingress already asks cert-manager for it.
+    pub cluster_issuer: Option<&'a str>,
     /// The registry Zeabur Builder pushes to and nodes pull from (`builds.registry`); `None`:
     /// services are not built in this cluster.
     pub build_registry: Option<&'a str>,
     /// The URL people open Zeabur at (`--public-url`), without a trailing slash; `None`: a
     /// `Build` Zeabur writes gets no link to its service's Builds tab.
     pub public_url: Option<&'a str>,
-    /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
-    /// `None` when the nodes could not be read.
-    pub node_capacity: Option<NodeCapacity>,
 }
 
 /// The most one node can give a pod.
@@ -142,38 +199,17 @@ pub struct NodeCapacity {
 }
 
 impl<'a> Input<'a> {
-    /// An input of `snapshot` at `now` and nothing else: no `HTTPRoutes`, Gateways, Secret
-    /// values, releases, `StorageClasses`, objects, ReplicaSets, reclaim policies or Namespace.
-    /// The rest is set with struct update syntax.
+    /// An input of `snapshot` at `now` and nothing else. The rest is set with struct update
+    /// syntax.
     #[must_use]
     pub fn new(snapshot: &'a Snapshot, now: &'a str) -> Self {
-        static NO_SECRET_VALUES: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
-        static NO_RELEASES: BTreeMap<WorkloadRef, Vec<Release>> = BTreeMap::new();
-        static NO_RECLAIM_POLICIES: BTreeMap<String, String> = BTreeMap::new();
-        static NO_ISSUERS: BTreeMap<String, IssuerRead> = BTreeMap::new();
-        static NO_CERTIFICATES: BTreeMap<String, CheckedCertificate> = BTreeMap::new();
         Self {
             snapshot,
             http_routes: &[],
-            gateways: Some(&[]),
-            secret_values: &NO_SECRET_VALUES,
             now,
-            releases: &NO_RELEASES,
-            storage_classes: Some(&[]),
-            objects: &[],
-            replica_sets: &[],
-            reclaim_policies: &NO_RECLAIM_POLICIES,
-            namespace: None,
-            reloader: None,
-            kinds: &[],
-            deletion: None,
-            cluster_issuer: None,
-            issuers: &NO_ISSUERS,
-            certificates: &NO_CERTIFICATES,
-            platform_namespaces: false,
-            build_registry: None,
-            public_url: None,
-            node_capacity: None,
+            reads: Reads::default(),
+            cluster: ClusterFacts::default(),
+            settings: PlanSettings::default(),
         }
     }
 }
@@ -806,7 +842,7 @@ impl<'a> Planner<'a> {
         name: &str,
         object: &mut Value,
     ) -> Result<(), PlanError> {
-        let Some(values) = self.input.secret_values.get(name) else {
+        let Some(values) = self.input.reads.secret_values.get(name) else {
             return Err(error(
                 ErrorKind::BadRequest,
                 "secret_not_read",
@@ -1025,7 +1061,7 @@ impl<'a> Planner<'a> {
             }
             // Reloader replaces the pods of every workload that follows the object and refers to
             // it, by environment or by volume; one Zeabur saw is not running restarts nothing.
-            let follows = self.input.reloader != Some(false)
+            let follows = self.input.cluster.reloader != Some(false)
                 && service
                     .config_reload
                     .as_ref()
@@ -1039,7 +1075,7 @@ impl<'a> Planner<'a> {
         if !reloaded.is_empty() {
             self.warnings.push(Warning::ReloaderRestarts {
                 workloads: reloaded.into_iter().collect(),
-                confirmed: self.input.reloader == Some(true),
+                confirmed: self.input.cluster.reloader == Some(true),
             });
         }
         if !env_readers.is_empty() {
@@ -1263,7 +1299,7 @@ impl<'a> Planner<'a> {
     /// Refuses `parent` when the Gateways could be read and none of its listeners accepts a
     /// route from the project for `hostname`.
     fn check_parent(&self, parent: &GatewayParent, hostname: &str) -> Result<(), PlanError> {
-        let Some(gateways) = self.input.gateways else {
+        let Some(gateways) = self.input.cluster.gateways else {
             return Ok(());
         };
         let shown = format!("{}/{}", parent.namespace, parent.name);
@@ -1333,7 +1369,7 @@ impl<'a> Planner<'a> {
     /// Whether a Gateway listener of `route` may serve `hostname`: false only when every Gateway
     /// parent is known and none of its listeners serves it.
     fn listeners_serve(&self, route: &HttpRoute, hostname: &str) -> bool {
-        let Some(gateways) = self.input.gateways else {
+        let Some(gateways) = self.input.cluster.gateways else {
             return true;
         };
         let namespace = self.input.snapshot.namespace.as_str();
@@ -1504,7 +1540,7 @@ impl<'a> Planner<'a> {
         let mut operations = Vec::new();
         let unfit = named
             .as_deref()
-            .or(self.input.cluster_issuer)
+            .or(self.input.settings.cluster_issuer)
             .filter(|issuer| !self.issuer_fits(issuer, hostname));
         if unfit.is_some() {
             self.warnings.push(Warning::HttpOnly {
@@ -1514,7 +1550,7 @@ impl<'a> Planner<'a> {
             });
             return Ok(operations);
         }
-        let issuer = match (named, self.input.cluster_issuer) {
+        let issuer = match (named, self.input.settings.cluster_issuer) {
             (Some(issuer), _) => issuer,
             (None, _) if !tls.is_empty() => {
                 self.warnings.push(Warning::HttpOnly {

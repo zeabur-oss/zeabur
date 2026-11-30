@@ -16,7 +16,7 @@ mod tests {
     use zeabur_graph::{Snapshot, project};
     use zeabur_model::{Project, Resource, Service, WorkloadKind, WorkloadRef};
     use zeabur_plan::rules::EnvEdit;
-    use zeabur_plan::{Change, Input, Plan, PlanRequest, ResourceRef, plan};
+    use zeabur_plan::{Change, Input, Plan, PlanRequest, Reads, ResourceRef, plan};
 
     /// One generated workload.
     #[derive(Debug, Clone)]
@@ -192,8 +192,11 @@ mod tests {
             .collect();
         plan(
             Input {
-                secret_values: &secrets,
-                objects: &objects,
+                reads: Reads {
+                    secret_values: &secrets,
+                    objects: &objects,
+                    ..Reads::default()
+                },
                 ..Input::new(snapshot, "2026-10-15T00:00:00Z")
             },
             &PlanRequest { changes },

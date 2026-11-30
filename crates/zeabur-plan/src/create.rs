@@ -1,9 +1,9 @@
 //! New objects, from a ready-made object or from a person's own YAML.
 //!
 //! - **Kinds.** Any namespaced kind the cluster serves, built in or custom, as discovery names it
-//!   ([`crate::Input::kinds`]). Without discovery every create is refused: the planner does not
-//!   guess a kind's plural or scope. A cluster-scoped kind is refused: a project holds only what is
-//!   in its namespace.
+//!   ([`crate::ClusterFacts::kinds`]). Without discovery every create is refused: the planner does
+//!   not guess a kind's plural or scope. A cluster-scoped kind is refused: a project holds only
+//!   what is in its namespace.
 //! - **Namespace.** The object goes in the project's namespace. A `metadata.namespace` that names
 //!   another is refused, not rewritten.
 //! - **Never an update.** The write is a `POST` of the whole object, which kube-apiserver refuses
@@ -218,14 +218,15 @@ impl Planner<'_> {
         let api_version = required("/apiVersion", "apiVersion")?;
         let kind = required("/kind", "kind")?;
         let name = required("/metadata/name", "metadata.name")?;
-        if self.input.kinds.is_empty() {
+        if self.input.cluster.kinds.is_empty() {
             return Err(error(
                 ErrorKind::Unavailable,
                 "kinds_unread",
                 "Zeabur could not read which kinds the cluster serves, so it cannot create objects.",
             ));
         }
-        let Some((plural, namespaced)) = resolve(self.input.kinds, api_version, kind) else {
+        let Some((plural, namespaced)) = resolve(self.input.cluster.kinds, api_version, kind)
+        else {
             let mut refused = error(
                 ErrorKind::Invalid,
                 "not_creatable",

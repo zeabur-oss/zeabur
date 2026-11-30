@@ -455,7 +455,7 @@ impl Planner<'_> {
             .or_else(|| object_text(&self.objects, claim, "/spec/volumeName").map(str::to_owned));
         let reclaim_policy = volume
             .as_ref()
-            .and_then(|v| self.input.reclaim_policies.get(v))
+            .and_then(|v| self.input.reads.reclaim_policies.get(v))
             .cloned();
         self.warnings.push(Warning::ClaimDataMayBeLost {
             claim: claim.name.clone(),
@@ -506,6 +506,7 @@ impl Planner<'_> {
     fn deletable_object(&self, resource: &ResourceRef, name: &str) -> Result<Value, PlanError> {
         let fetched = self
             .input
+            .reads
             .objects
             .iter()
             .find(|f| &f.resource == resource && f.name == name)
@@ -577,7 +578,7 @@ impl Planner<'_> {
         for o in &snapshot.deployments {
             add("Deployment", &o.metadata);
         }
-        for o in self.input.replica_sets {
+        for o in self.input.reads.replica_sets {
             add("ReplicaSet", &o.metadata);
         }
         for o in &snapshot.stateful_sets {

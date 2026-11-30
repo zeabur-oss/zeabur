@@ -294,7 +294,7 @@ impl Planner<'_> {
         issuer: &str,
         hostname: &str,
     ) -> Result<(), PlanError> {
-        match self.input.issuers.get(issuer) {
+        match self.input.reads.issuers.get(issuer) {
             Some(IssuerRead::Found { wildcards }) => {
                 if hostname.starts_with("*.") && !wildcards {
                     return Err(error(
@@ -324,12 +324,13 @@ impl Planner<'_> {
     /// Whether `issuer`, which nobody chose in this request, can issue for `hostname`.
     pub(crate) fn issuer_fits(&self, issuer: &str, hostname: &str) -> bool {
         !hostname.starts_with("*.")
-            || self.input.issuers.get(issuer) == Some(&IssuerRead::Found { wildcards: true })
+            || self.input.reads.issuers.get(issuer) == Some(&IssuerRead::Found { wildcards: true })
     }
 
     /// The checked own certificate for `hostname`.
     pub(crate) fn checked(&self, hostname: &str) -> Result<CheckedCertificate, PlanError> {
         self.input
+            .reads
             .certificates
             .get(hostname)
             .cloned()
@@ -639,7 +640,7 @@ impl Planner<'_> {
     /// Ingress owns it; the Ingress no longer names an issuer, so nothing makes it again.
     fn delete_issued(&mut self, secret: &str, ingress: &str) {
         let resource = certificates();
-        let issued = self.input.objects.iter().find(|f| {
+        let issued = self.input.reads.objects.iter().find(|f| {
             f.resource == resource
                 && f.name == secret
                 && meta_of(&f.object)

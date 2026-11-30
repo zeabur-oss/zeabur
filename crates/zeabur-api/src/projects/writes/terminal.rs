@@ -49,6 +49,10 @@ impl<'a> Planner<'a> {
 }
 
 /// The plan for a request with a terminal change, which must be its only change.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a terminal plans its two changes and refuses every other"
+)]
 pub(crate) async fn compute(
     planner: &Planner<'_>,
     cluster: &dyn Cluster,
@@ -75,62 +79,7 @@ pub(crate) async fn compute(
             .await
         }
         Change::ClusterTools => tools(planner, cluster, project, made_at).await,
-        Change::Env { .. }
-        | Change::Data { .. }
-        | Change::AddDomain(_)
-        | Change::Certificate(_)
-        | Change::RenameDomain { .. }
-        | Change::RemoveDomain { .. }
-        | Change::Redirect(_)
-        | Change::EnvImport(_)
-        | Change::PublicPort(_)
-        | Change::BasicAuth(_)
-        | Change::ErrorPageHtml(_)
-        | Change::PageServer(_)
-        | Change::Template(_)
-        | Change::ErrorPages(_)
-        | Change::IpAllow(_)
-        | Change::EgressLimit(_)
-        | Change::Maintenance(_)
-        | Change::Restart { .. }
-        | Change::Rollback { .. }
-        | Change::ExpandVolume { .. }
-        | Change::LabelVolume(_)
-        | Change::AddVolume { .. }
-        | Change::EditMount { .. }
-        | Change::RemoveVolume { .. }
-        | Change::SwapClaim { .. }
-        | Change::Probe { .. }
-        | Change::Port { .. }
-        | Change::Image { .. }
-        | Change::Rebuild { .. }
-        | Change::UploadToken { .. }
-        | Change::ArchiveDigest { .. }
-        | Change::BuildOptions(_)
-        | Change::AutoUpdate { .. }
-        | Change::Group { .. }
-        | Change::Scale { .. }
-        | Change::ConfigReload { .. }
-        | Change::SecurityProfile { .. }
-        | Change::Resources { .. }
-        | Change::Edit { .. }
-        | Change::Create { .. }
-        | Change::CreateBuiltService(_)
-        | Change::SetBuild(_)
-        | Change::RemoveBuild { .. }
-        | Change::CreateImageService(_)
-        | Change::CopyS3Keys(_)
-        | Change::Delete { .. }
-        | Change::CreateProject { .. }
-        | Change::Adopt
-        | Change::Unadopt
-        | Change::DeleteProject
-        | Change::ForceDeleteProject
-        | Change::Details { .. }
-        | Change::BuildLimits { .. }
-        | Change::ScheduleTask { .. }
-        | Change::RunTask { .. }
-        | Change::EditTask { .. } => Err(ApiError::from(Problem::new(
+        _ => Err(ApiError::from(Problem::new(
             Kind::BadRequest,
             "This change is not a terminal's.",
         ))),
