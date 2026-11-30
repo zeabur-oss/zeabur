@@ -5,15 +5,18 @@ const minutes = (n: number) => `${n} 分钟`
 const words = (list: string[]) => joinWords(list, "、", "、")
 const duration = (value: string | undefined) => durationOf(value, seconds, minutes)
 
+const runTail = (p: P) =>
+  `${p.output ? `结束时输出：“${p.output}”。` : ""}${p.ownerMessage ? `负责运行它的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}`
+
 export const serverZhCn = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
     `容器已重启 ${p.restarts ?? ""} 次。集群每次都会再次启动，两次之间等得越来越久，默认最多等 5 分钟。`,
   "sentence.diagnosis.crashLoop.why.exitsZero": (p: P) =>
     `服务应该持续运行，所以程序一结束，即使是正常结束，集群也会再次启动（目前 ${p.restarts ?? ""} 次）。`,
   "sentence.diagnosis.runFailed.why.exitCode": (p: P) =>
-    `程序的退出码不是 0，就算运行失败。这次的退出码是 ${p.exitCode ?? ""}。`,
+    `程序的退出码不是 0，就算运行失败。这次的退出码是 ${p.exitCode ?? ""}。${runTail(p)}`,
   "sentence.diagnosis.runFailed.why.gaveUp": (p: P) =>
-    `${!p.backoffLimit || p.backoffLimit === "none" ? `这项任务重试后已放弃，最后一次的退出码是 ${p.exitCode ?? ""}。` : `${p.backoffLimit === "0" ? `这项任务失败后不会重试，这次的退出码是 ${p.exitCode ?? ""}。` : `这项任务已放弃：运行失败时会重试 ${p.backoffLimit ?? ""} 次，最后一次的退出码也是 ${p.exitCode ?? ""}。`}`}`,
+    `${!p.backoffLimit || p.backoffLimit === "none" ? `这项任务重试后已放弃，最后一次的退出码是 ${p.exitCode ?? ""}。` : `${p.backoffLimit === "0" ? `这项任务失败后不会重试，这次的退出码是 ${p.exitCode ?? ""}。` : `这项任务已放弃：运行失败时会重试 ${p.backoffLimit ?? ""} 次，最后一次的退出码也是 ${p.exitCode ?? ""}。`}`}${runTail(p)}`,
   "sentence.diagnosis.outOfMemory.why.limit": (p: P) =>
     `每个副本最多只能用 ${p.limit ?? ""} 内存，用到上限时系统会直接终止程序，程序来不及处理。`,
   "sentence.diagnosis.outOfMemory.why.noLimit": () =>
@@ -134,6 +137,8 @@ export const serverZhCn = {
     `最新的事件：${p.event ?? ""}，“${p.note ?? ""}”。${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : `上一个版本的 ${p.serving ?? ""} 个副本仍在提供服务。`}`,
   "sentence.diagnosis.unexplained.why.noEvent": (p: P) =>
     `集群没有相关的事件。${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : `上一个版本的 ${p.serving ?? ""} 个副本仍在提供服务。`}`,
+  "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
+    `这项任务已失败：${p.reason ?? ""}${p.message ? `，“${p.message}”` : ""}。${p.ownerMessage ? `负责运行它的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}${p.event ? `最新的事件：${p.event}，“${p.note ?? ""}”。` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
     `旧副本还占着卷，而卷一次只能挂载到一个节点上。在 YAML 中把 ${p.service || "服务"} 的 strategy.type 设为 Recreate，让旧副本先停止。代价是每次部署时，新副本启动的那几秒服务会中断。`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
@@ -154,6 +159,7 @@ export const serverZhCn = {
     `确认应用在就绪检查查看的位置有响应，再看 ${p.pod ?? ""} 的日志。`,
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `查看 ${p.pod ?? ""} 的事件和日志。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `查看 ${p.service ?? ""} 的事件。`,
+  "sentence.diagnosis.unexplained.fix.jobFailed": () => "按上面的信息处理原因，再重新运行这项任务。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) => `${p.container ?? ""} 反复崩溃、重启。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
     `${p.container ?? ""} 反复正常退出后又重启。`,

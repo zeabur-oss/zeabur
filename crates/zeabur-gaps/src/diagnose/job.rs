@@ -11,9 +11,11 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::batch::v1::Job;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_model::adapters::controller_of;
 use zeabur_model::readiness::Condition;
+use zeabur_graph::Snapshot;
 use zeabur_model::{Message, Origin};
 
 /// The object that controls a Job, as far as a diagnosis reads it: its `status.conditions`.
@@ -61,16 +63,36 @@ fn reports_failure(condition: &Condition) -> bool {
     }
 }
 
+/// A Job's `Failed` condition, when it is `True`.
+fn failed(job: &Job) -> Option<&k8s_openapi::api::batch::v1::JobCondition> {
+    job.status
+        .as_ref()?
+        .conditions
+        .iter()
+        .flatten()
+        .find(|c| c.type_ == "Failed" && c.status == "True")
+}
+
+/// The controllers of the snapshot's failed Jobs, once each, for the caller to read and pass to
+/// [`super::Namespace::owners`]. A CronJob is left out: the snapshot holds it.
+#[must_use]
+pub fn failed_job_owners(snapshot: &Snapshot) -> Vec<&OwnerReference> {
+    let mut owners: Vec<&OwnerReference> = snapshot
+        .jobs
+        .iter()
+        .filter(|job| failed(job).is_some())
+        .filter_map(|job| controller_of(&job.metadata))
+        .filter(|owner| owner.kind != "CronJob")
+        .collect();
+    owners.sort_by_key(|o| (&o.api_version, &o.kind, &o.name));
+    owners.dedup_by_key(|o| (&o.api_version, &o.kind, &o.name));
+    owners
+}
+
 impl<'a> JobFailure<'a> {
     /// The failure of `job`, when its `Failed` condition is `True`.
     pub(super) fn of(job: &'a Job, owners: &Owners<'a>) -> Option<Self> {
-        let failed = job
-            .status
-            .as_ref()?
-            .conditions
-            .iter()
-            .flatten()
-            .find(|c| c.type_ == "Failed" && c.status == "True")?;
+        let failed = failed(job)?;
         let owner = controller_of(&job.metadata)
             .and_then(|r| owners.get(&(r.kind.as_str(), r.name.as_str())))
             .and_then(|owner| {

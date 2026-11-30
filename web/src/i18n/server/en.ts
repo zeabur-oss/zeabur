@@ -5,15 +5,18 @@ const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`
 const words = (list: string[], and = false) => joinWords(list, ", ", and ? " and " : ", ")
 const duration = (value: string | undefined) => durationOf(value, seconds, minutes)
 
+const runTail = (p: P) =>
+  `${p.output ? ` It printed: “${p.output}”.` : ""}${p.ownerMessage ? ` The ${p.ownerKind ?? "controller"} that runs it says: “${p.ownerMessage}”.` : ""}`
+
 export const serverEn = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
     `It has restarted ${p.restarts ?? ""} times; the cluster starts it again each time, waiting longer between tries, up to 5 minutes by default.`,
   "sentence.diagnosis.crashLoop.why.exitsZero": (p: P) =>
     `A service is meant to keep running, so the cluster starts it again whenever its program ends, even cleanly (${p.restarts ?? ""} times so far).`,
   "sentence.diagnosis.runFailed.why.exitCode": (p: P) =>
-    `A run counts as failed when its program ends with an exit code other than 0; this one ended with ${p.exitCode ?? ""}.`,
+    `A run counts as failed when its program ends with an exit code other than 0; this one ended with ${p.exitCode ?? ""}.${runTail(p)}`,
   "sentence.diagnosis.runFailed.why.gaveUp": (p: P) =>
-    `${!p.backoffLimit || p.backoffLimit === "none" ? `The task gave up after its retries; the last run ended with exit code ${p.exitCode ?? ""}.` : `${p.backoffLimit === "0" ? `The task doesn't retry a failed run; this one ended with exit code ${p.exitCode ?? ""}.` : `The task gave up: it retries a failed run ${p.backoffLimit ?? ""} times, and the last one ended with exit code ${p.exitCode ?? ""} too.`}`}`,
+    `${!p.backoffLimit || p.backoffLimit === "none" ? `The task gave up after its retries; the last run ended with exit code ${p.exitCode ?? ""}.` : `${p.backoffLimit === "0" ? `The task doesn't retry a failed run; this one ended with exit code ${p.exitCode ?? ""}.` : `The task gave up: it retries a failed run ${p.backoffLimit ?? ""} times, and the last one ended with exit code ${p.exitCode ?? ""} too.`}`}${runTail(p)}`,
   "sentence.diagnosis.outOfMemory.why.limit": (p: P) =>
     `Each replica may use at most ${p.limit ?? ""} of memory; at that point the system stops it at once, and the program can't catch it.`,
   "sentence.diagnosis.outOfMemory.why.noLimit": () =>
@@ -138,6 +141,8 @@ export const serverEn = {
     `The newest event about it: ${p.event ?? ""}, “${p.note ?? ""}”.${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : p.serving === "1" ? ` The replica of the previous release still serves traffic.` : ` ${p.serving ?? ""} replicas of the previous release still serve traffic.`}`,
   "sentence.diagnosis.unexplained.why.noEvent": (p: P) =>
     `The cluster has recorded no event about it.${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : p.serving === "1" ? ` The replica of the previous release still serves traffic.` : ` ${p.serving ?? ""} replicas of the previous release still serve traffic.`}`,
+  "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
+    `The task failed: ${p.reason ?? ""}${p.message ? `, “${p.message}”` : ""}.${p.ownerMessage ? ` The ${p.ownerKind ?? "controller"} that runs it says: “${p.ownerMessage}”.` : ""}${p.event ? ` The newest event about it: ${p.event}, “${p.note ?? ""}”.` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
     `The old replica still holds its volume, and a volume attaches to one node at a time. In YAML, set ${p.service || "the service"}'s strategy.type to Recreate so the old replica stops first; each release then takes it offline for the seconds the new one needs to start.`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
@@ -158,6 +163,8 @@ export const serverEn = {
     `Make sure the app answers where its traffic check looks, and read ${p.pod ?? ""}'s logs.`,
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `Open ${p.pod ?? ""}'s events and logs.`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `Open ${p.service ?? ""}'s events.`,
+  "sentence.diagnosis.unexplained.fix.jobFailed": () =>
+    "Fix what the message says, then run the task again.",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) =>
     `${p.container ?? ""} keeps crashing and restarting.`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
