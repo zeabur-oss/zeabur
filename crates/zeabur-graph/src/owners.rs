@@ -116,10 +116,12 @@ impl<'a> Rollup<'a> {
     }
 
     /// The worst of `key`'s own health and its `children`'s. A workload's own health is also its
-    /// service's.
+    /// service's, except a CronJob's: its service holds every kept run, and its runs are children.
     fn combine(&self, key: &ObjectKey, children: &[Child<'_>]) -> Health {
         let mut own = health_of(self.found.get(key).and_then(readiness_of));
-        if let Some(health) = self.workload_health(key) {
+        if workload_kind(key) != Some(WorkloadKind::CronJob)
+            && let Some(health) = self.workload_health(key)
+        {
             own = own.min(health);
         }
         let mut newest: BTreeMap<&str, &Child<'_>> = BTreeMap::new();
@@ -159,7 +161,8 @@ impl<'a> Rollup<'a> {
             return Some(Child {
                 key,
                 health: self.combine(key, &below),
-                completes: !below.is_empty() && below.iter().all(|child| child.completes),
+                completes: workload_kind(key) == Some(WorkloadKind::Job)
+                    || (!below.is_empty() && below.iter().all(|child| child.completes)),
                 created: created(&object.metadata),
             });
         }
@@ -389,5 +392,50 @@ mod tests {
         };
         assert_eq!(owner.id, "projects/p/objects/batch/v1/cronjobs/nightly");
         assert_eq!(owner.rollup, Health::Fail);
+    }
+
+    #[test]
+    fn a_cron_job_whose_newest_run_completes_is_ok_with_an_older_failed_pod_kept() {
+        let mut snapshot = Snapshot {
+            namespace: "p".to_owned(),
+            ..Snapshot::default()
+        };
+        snapshot
+            .insert(json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                "metadata": meta("nightly", "2026-11-01T00:00:00Z", None),
+                "spec": {"schedule": "@daily",
+                         "jobTemplate": {"spec": {"template": {"spec": {"containers": []}}}}}}))
+            .unwrap();
+        let cron_job = owner_ref("batch/v1", "CronJob", "nightly");
+        for (run, created, ends) in [
+            ("nightly-1", "2026-11-01T00:00:00Z", "Failed"),
+            ("nightly-2", "2026-11-02T00:00:00Z", "Complete"),
+        ] {
+            snapshot.insert(job(run, created, &cron_job, ends)).unwrap();
+        }
+        snapshot
+            .insert(json!({"apiVersion": "v1", "kind": "Pod",
+                "metadata": meta("nightly-1-x", "2026-11-01T00:00:00Z",
+                                 Some(&owner_ref("batch/v1", "Job", "nightly-1"))),
+                "spec": {"containers": []}, "status": {"phase": "Failed"}}))
+            .unwrap();
+        let owners = crate::project(&snapshot).owners;
+        let [owner] = owners.as_slice() else {
+            panic!("one owner: {owners:?}");
+        };
+        assert_eq!(owner.rollup, Health::Ok);
+    }
+
+    #[test]
+    fn a_failed_job_that_owns_a_config_map_is_still_an_older_run() {
+        let mut snapshot = schedule("Failed", "Complete");
+        snapshot
+            .insert(json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": meta("older-job-env", "2026-11-02T00:00:00Z",
+                                 Some(&owner_ref("batch/v1", "Job", "older-job")))}))
+            .unwrap();
+        let rollups = rollups(&snapshot);
+        assert!(rollups.contains(&("older-job".to_owned(), Health::Fail)));
+        assert!(rollups.contains(&("nightly".to_owned(), Health::Ok)));
     }
 }
