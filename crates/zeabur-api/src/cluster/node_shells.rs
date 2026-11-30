@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
+use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ExecRequest, ExecSession, Identity,

@@ -47,7 +47,7 @@ use kube::api::{Api, DynamicObject, GetParams, ListParams};
 use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _};
 use kube::discovery::{Discovery, Scope};
 
-use crate::port::{ClusterError, RawList};
+use crate::port::{ClusterError, ObjectTarget, RawList};
 use crate::secrets;
 use crate::wide::serves;
 
@@ -597,6 +597,24 @@ async fn request_object(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_target_takes_its_resource_from_the_type() {
+        let target =
+            ResourceRef::of::<k8s_openapi::api::networking::v1::Ingress>().target("shop", "web");
+        assert_eq!(
+            (
+                target.api_version.as_str(),
+                target.kind.as_str(),
+                target.plural.as_str()
+            ),
+            ("networking.k8s.io/v1", "Ingress", "ingresses")
+        );
+        assert_eq!(
+            (target.namespace.as_str(), target.name.as_str()),
+            ("shop", "web")
+        );
+    }
 
     fn served(version: &str, resource: &str, kind: &str) -> ServedResource {
         ServedResource {

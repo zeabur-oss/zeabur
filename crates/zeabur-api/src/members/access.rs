@@ -35,7 +35,7 @@ use utoipa::ToSchema;
 use zeabur_core::names::{API_TOKENS_NAMESPACE, admin_only_namespace};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterError, DynamicObject, ObjectTarget, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
 
 use super::USER_PREFIX;
 use crate::error::{ApiError, list_read, read_problem};
@@ -50,7 +50,6 @@ pub const BASELINE_ROLE: &str = "zeabur-member";
 /// namespace only.
 pub const REGISTRY_ROLE: &str = "zeabur-registry-client";
 pub(crate) const RBAC_GROUP: &str = "rbac.authorization.k8s.io";
-const RBAC_VERSION: &str = "rbac.authorization.k8s.io/v1";
 const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
 
 /// What a member may do in one project.
@@ -463,7 +462,7 @@ pub(crate) mod tests {
     fn only_bindings_named_and_labelled_as_zeabur_makes_them_are_read() {
         let object = |name: &str, label: &str, role: &str| -> DynamicObject {
             serde_json::from_value(json!({
-                "apiVersion": RBAC_VERSION, "kind": "RoleBinding",
+                "apiVersion": ResourceRef::of::<RoleBinding>().api_version(), "kind": "RoleBinding",
                 "metadata": {"name": name, "namespace": "shop", "labels": {MEMBER_LABEL: label}},
                 "roleRef": {"apiGroup": RBAC_GROUP, "kind": "ClusterRole", "name": role},
                 "subjects": [],

@@ -323,10 +323,7 @@ fn destination(object: &DynamicObject) -> Option<S3Destination> {
 pub(crate) async fn get(Person(cluster): Person) -> Result<Json<S3Destinations>, ApiError> {
     let cluster = cluster.as_ref();
     let mut unreadable = Vec::new();
-    let mut items = match cluster
-        .list_kind(&config_maps(), Some(NAMESPACE))
-        .await
-    {
+    let mut items = match cluster.list_kind(&config_maps(), Some(NAMESPACE)).await {
         Ok(objects) => objects.iter().filter_map(destination).collect(),
         Err(error) => {
             let refusal = error
@@ -843,7 +840,14 @@ struct Planned {
 }
 
 fn own(resource: &ResourceRef, name: &str) -> ObjectTarget {
-    resource.target(if *resource == namespaces() { "" } else { NAMESPACE }, name)
+    resource.target(
+        if *resource == namespaces() {
+            ""
+        } else {
+            NAMESPACE
+        },
+        name,
+    )
 }
 
 fn version(object: Option<&Value>) -> String {
@@ -864,7 +868,13 @@ fn create(resource: &ResourceRef, name: &str, body: Value, shown: Value) -> Plan
     }
 }
 
-fn patch(resource: &ResourceRef, before: &Value, path: &str, value: &Value, shown: Value) -> Planned {
+fn patch(
+    resource: &ResourceRef,
+    before: &Value,
+    path: &str,
+    value: &Value,
+    shown: Value,
+) -> Planned {
     let name = before
         .pointer("/metadata/name")
         .and_then(Value::as_str)
@@ -916,10 +926,7 @@ struct Copy {
 /// The copies of a destination's keys; `None` when the person may not list Secrets in every
 /// namespace.
 async fn copies(cluster: &dyn Cluster, name: &str) -> Result<Option<Vec<Copy>>, ApiError> {
-    let found = match cluster
-        .list_labelled(&secrets(), None, LABEL, name)
-        .await
-    {
+    let found = match cluster.list_labelled(&secrets(), None, LABEL, name).await {
         Ok(found) => found,
         Err(error) if error.is_refused() => return Ok(None),
         Err(error) => {
@@ -1075,7 +1082,12 @@ impl Current {
                 },
                 ..Namespace::default()
             })?;
-            writes.push(create(&namespaces(), NAMESPACE, namespace.clone(), namespace));
+            writes.push(create(
+                &namespaces(),
+                NAMESPACE,
+                namespace.clone(),
+                namespace,
+            ));
         }
         let after = to_json(&config_map(fields))?;
         match &self.config_map {

@@ -324,10 +324,8 @@ impl Computed {
             .into_iter()
             .partition(|step| matches!(step, Step::Delete(_)));
         let registry = registry.map(|registry| {
-            let target = ResourceRef::of::<RoleBinding>().target(
-                &registry.namespace,
-                &holder.registry_binding_name(),
-            );
+            let target = ResourceRef::of::<RoleBinding>()
+                .target(&registry.namespace, &holder.registry_binding_name());
             (registry, target)
         });
         if let Some((registry, target)) = &registry

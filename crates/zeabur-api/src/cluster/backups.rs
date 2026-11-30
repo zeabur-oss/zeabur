@@ -966,7 +966,8 @@ async fn location_writes(
         &v::location_object(namespace, current.as_ref(), request, keys.is_some())
             .map_err(|e| unreadable(&e))?,
     )?;
-    writes.extend(change(&v::LOCATIONS.resource(),
+    writes.extend(change(
+        &v::LOCATIONS.resource(),
         namespace,
         &name,
         current,
@@ -1219,14 +1220,21 @@ async fn restore_writes(
                 )));
             }
             versions.insert(format!("Namespace/{into}"), String::new());
-            writes.extend(change(&ResourceRef::of::<Namespace>(),
+            writes.extend(change(
+                &ResourceRef::of::<Namespace>(),
                 "",
                 into,
                 None,
                 copy_namespace(into, original),
             ));
             let modifier = value(&v::paused_cron_jobs(namespace, name, source))?;
-            writes.extend(change(&ResourceRef::of::<ConfigMap>(), namespace, name, None, modifier));
+            writes.extend(change(
+                &ResourceRef::of::<ConfigMap>(),
+                namespace,
+                name,
+                None,
+                modifier,
+            ));
             computed.modifier = Some(ResourceRef::of::<ConfigMap>().target(namespace, name));
             Some(into)
         }
@@ -1239,7 +1247,13 @@ async fn restore_writes(
         unread: None,
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
-    writes.extend(change(&v::RESTORES.resource(), namespace, name, None, object));
+    writes.extend(change(
+        &v::RESTORES.resource(),
+        namespace,
+        name,
+        None,
+        object,
+    ));
     Ok(writes)
 }
 
@@ -1324,9 +1338,11 @@ async fn attach_writes(
     }
     let name = made.unwrap_or_default();
     let object = value(&v::domains_restore(namespace, name, backup, source, to))?;
-    Ok(change(&v::RESTORES.resource(), namespace, name, None, object)
-        .into_iter()
-        .collect())
+    Ok(
+        change(&v::RESTORES.resource(), namespace, name, None, object)
+            .into_iter()
+            .collect(),
+    )
 }
 
 /// The move of every route of `from` to `to`; each is deleted from `from`, then created in `to`.
@@ -1529,17 +1545,29 @@ async fn compute(
                 )
                 .map_err(|e| unreadable(&e))?,
             )?;
-            change(&velero::SCHEDULES.resource(), namespace, v::SCHEDULE, schedule, after)
-                .into_iter()
-                .collect()
+            change(
+                &velero::SCHEDULES.resource(),
+                namespace,
+                v::SCHEDULE,
+                schedule,
+                after,
+            )
+            .into_iter()
+            .collect()
         }
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(&current)));
             let after = value(&v::paused(&current, *paused).map_err(|e| unreadable(&e))?)?;
-            change(&velero::SCHEDULES.resource(), namespace, v::SCHEDULE, Some(current), after)
-                .into_iter()
-                .collect()
+            change(
+                &velero::SCHEDULES.resource(),
+                namespace,
+                v::SCHEDULE,
+                Some(current),
+                after,
+            )
+            .into_iter()
+            .collect()
         }
         BackupsPlanRequest::BackupNow => {
             let current = schedule.ok_or_else(no_schedule)?;

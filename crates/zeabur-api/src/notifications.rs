@@ -534,7 +534,12 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     })
 }
 
-fn delete(resource: &ResourceRef, namespace: &str, object: &Value, before: Option<Value>) -> Planned {
+fn delete(
+    resource: &ResourceRef,
+    namespace: &str,
+    object: &Value,
+    before: Option<Value>,
+) -> Planned {
     let field = |pointer: &str| {
         object
             .pointer(pointer)
@@ -555,7 +560,13 @@ fn delete(resource: &ResourceRef, namespace: &str, object: &Value, before: Optio
     }
 }
 
-fn create(resource: &ResourceRef, namespace: &str, name: &str, body: Value, shown: Value) -> Planned {
+fn create(
+    resource: &ResourceRef,
+    namespace: &str,
+    name: &str,
+    body: Value,
+    shown: Value,
+) -> Planned {
     Planned {
         target: resource.target(namespace, name),
         body: WriteBody::Create(body),
@@ -883,7 +894,13 @@ async fn compute(
             );
             let job = job.unwrap_or_default();
             let made = value(&am::test_job(namespace, name, job))?;
-            vec![create(&ResourceRef::of::<Job>(), namespace, job, made.clone(), made)]
+            vec![create(
+                &ResourceRef::of::<Job>(),
+                namespace,
+                job,
+                made.clone(),
+                made,
+            )]
         }
     };
     Ok(Computed { versions, writes })
