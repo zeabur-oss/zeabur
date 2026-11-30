@@ -42,7 +42,8 @@
 //!
 //! K8up backs up shop's Redis volume nightly to R2; the newest run failed. It also backs up
 //! billing's `db-data` with a `Schedule` whose Backup and Prune runs each own a Job.
-//! `ZEABUR_DEMO_K8UP=none` leaves it uninstalled. The cluster lists one S3 destination, `r2-backups`.
+//! `ZEABUR_DEMO_K8UP=none` leaves it uninstalled. The cluster lists one S3 destination,
+//! `r2-backups`.
 //!
 //! Alerting sends shop's deploy failures to Slack and the cluster's node alerts to Telegram; a
 //! second shop channel was rejected by Alertmanager. `ZEABUR_DEMO_ALERTING=none` leaves it
@@ -1682,9 +1683,27 @@ fn billing_k8up() -> Vec<DynamicObject> {
             "spec": {"backup": {"schedule": "0 3 * * *"}, "prune": {"schedule": "0 5 * * *",
                 "retention": {"keepDaily": 7}}}
         })),
-        run("Backup", "db-data-backup-k7m2p", "10000000-0000-0000-0000-000000000002", 180, "Succeeded"),
-        run("Backup", "db-data-backup-q9x4t", "10000000-0000-0000-0000-000000000003", 60 * 27, "Failed"),
-        run("Prune", "db-data-prune-drhxr", "10000000-0000-0000-0000-000000000004", 120, "Succeeded"),
+        run(
+            "Backup",
+            "db-data-backup-k7m2p",
+            "10000000-0000-0000-0000-000000000002",
+            180,
+            "Succeeded",
+        ),
+        run(
+            "Backup",
+            "db-data-backup-q9x4t",
+            "10000000-0000-0000-0000-000000000003",
+            60 * 27,
+            "Failed",
+        ),
+        run(
+            "Prune",
+            "db-data-prune-drhxr",
+            "10000000-0000-0000-0000-000000000004",
+            120,
+            "Succeeded",
+        ),
     ]
 }
 
