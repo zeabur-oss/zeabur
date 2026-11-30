@@ -8807,6 +8807,106 @@ export type ObjectList = {
 }
 
 /**
+ * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
+ * `Current` result are Zeabur's names for the kstatus messages.
+ */
+export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
+
+export const ReadinessReason = {
+  latestGenerationNotObserved: "latestGenerationNotObserved",
+  noGeneration: "noGeneration",
+  noObservedGeneration: "noObservedGeneration",
+  lessReplicas: "lessReplicas",
+  lessReady: "lessReady",
+  lessUpdated: "lessUpdated",
+  lessAvailable: "lessAvailable",
+  lessCurrent: "lessCurrent",
+  extraPods: "extraPods",
+  partitionRollout: "partitionRollout",
+  revisionMismatch: "revisionMismatch",
+  replicaSetNotAvailable: "replicaSetNotAvailable",
+  deploymentNotAvailable: "deploymentNotAvailable",
+  noDesiredNumber: "noDesiredNumber",
+  progressDeadlineExceeded: "progressDeadlineExceeded",
+  podNotScheduled: "podNotScheduled",
+  podUnschedulable: "podUnschedulable",
+  podPending: "podPending",
+  podRunningNotReady: "podRunningNotReady",
+  podNotObserved: "podNotObserved",
+  podPhaseUnknown: "podPhaseUnknown",
+  containerCrashLooping: "containerCrashLooping",
+  jobNotStarted: "jobNotStarted",
+  jobFailed: "jobFailed",
+  available: "available",
+  onDelete: "onDelete",
+  partitionRolledOut: "partitionRolledOut",
+  podReady: "podReady",
+  podCompleted: "podCompleted",
+  jobComplete: "jobComplete",
+  jobRunning: "jobRunning",
+  terminating: "terminating",
+  reconciling: "reconciling",
+  stalled: "stalled",
+  notReady: "notReady",
+  ready: "ready",
+  noReadyCondition: "noReadyCondition",
+  namesNotAccepted: "namesNotAccepted",
+  notEstablished: "notEstablished",
+  installing: "installing",
+  established: "established",
+} as const
+
+/**
+ * The kstatus status of an object.
+ */
+export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
+
+export const ReadinessStatus = {
+  current: "current",
+  inProgress: "inProgress",
+  failed: "failed",
+} as const
+
+/**
+ * The [`Status`] of an object and why.
+ */
+export type ObjectReadiness = {
+  /** Why. */
+  reason: ReadinessReason
+  /** The status. */
+  status: ReadinessStatus
+}
+
+/**
+ * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
+ * cannot read, only what its dependents' owner reference says: name and UID.
+ */
+export type OwnerMetadata = { [key: string]: unknown }
+
+/**
+ * An object that controls other objects of the project, of any kind.
+ */
+export type Owner = {
+  /** Its `apiVersion` (`k8up.io/v1`). */
+  apiVersion: string
+  /** `projects/<p>/objects/<group>/<version>/<resource>/<name>`; see [`crate::id::object`]. */
+  id: string
+  /** Its kind (`Prune`). */
+  kind: string
+  /**
+   * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
+   * cannot read, only what its dependents' owner reference says: name and UID.
+   */
+  metadata: OwnerMetadata
+  readiness?: ObjectReadiness | null
+  /**
+   * The worst health of the owner and the objects below it. Of the children that run to
+   * completion (Jobs, and owners with only such children), only the newest of each kind counts.
+   */
+  rollup: Health
+}
+
+/**
  * The page server Zeabur Catalog's `error-pages` template deploys: the Service and the ConfigMap
  * with the label `zeabur.com/page-server: "true"`.
  */
@@ -9418,6 +9518,8 @@ export type TaskSchedule = {
   timeZone?: string | null
 }
 
+export type WorkloadSummaryOwnerReferencesItem = { [key: string]: unknown }
+
 /**
  * A workload as lists show it.
  */
@@ -9446,6 +9548,8 @@ export type WorkloadSummary = Classification & {
   namespace: string
   /** The workload object. */
   origin: Origin
+  /** Its `metadata.ownerReferences`. */
+  ownerReferences?: WorkloadSummaryOwnerReferencesItem[]
   /** The status badge. */
   phase: Phase
   /** The tool that manages the workload, if any. */
@@ -9584,6 +9688,12 @@ export type Project = {
   endpoints: Endpoint[]
   /** The namespace. */
   namespace: string
+  /**
+   * The objects that the project's objects name as their controller, up to the roots, sorted by
+   * API group, kind and name. ReplicaSets, Pods, ControllerRevisions and EndpointSlices are
+   * left out.
+   */
+  owners?: Owner[]
   pageServer?: PageServer | null
   /** The ConfigMaps, Secrets, PVCs, Services and Ingresses, sorted by kind then name. */
   resources: Resource[]
@@ -10024,7 +10134,7 @@ export type ProjectHealth = {
    */
   progressing: number
   /**
-   * Services (workloads, without the Jobs a CronJob runs).
+   * Services (workloads, without the Jobs another object controls).
    * @minimum 0
    */
   services: number

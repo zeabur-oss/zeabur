@@ -113,10 +113,18 @@ export const projectsQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.listProjects({ signal }),
 })
 
+/** A Job another object controls (a CronJob's run, a build) belongs to that object, not the list of services. */
+export function withoutOwnedJobs(document: Schemas.ProjectDocument): Schemas.ProjectDocument {
+  const owned = (service: Schemas.Service) =>
+    service.kind === "Job" &&
+    (service.ownerReferences ?? []).some((owner) => owner.controller === true)
+  return { ...document, services: document.services.filter((service) => !owned(service)) }
+}
+
 export const projectQuery = (project: string, { poll = true }: PollOptions = {}) =>
   queryOptions({
     queryKey: ["project", project],
-    queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
+    queryFn: async ({ signal }) => withoutOwnedJobs(await zeabur.getProject(project, { signal })),
     refetchInterval: poll ? POLL : false,
     refetchIntervalInBackground: false,
   })
