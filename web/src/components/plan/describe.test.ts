@@ -420,6 +420,12 @@ group("a group change", () => {
 })
 
 group("actionOf", () => {
+  test("a port change has a button", () => {
+    expect(actionOf(t, { changes: [{ op: "port", workload: api, from: 80, to: 8080 }] })).toBe(
+      "action.save",
+    )
+  })
+
   test("several kinds apply, counted, whether a draft or a form asked", () => {
     expect(
       actionOf(t, {
