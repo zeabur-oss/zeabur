@@ -332,6 +332,7 @@ async fn job_owners(cluster: &dyn Cluster, snapshot: &Snapshot) -> Vec<zeabur_ga
             let status: zeabur_model::readiness::GenericStatus =
                 serde_json::from_value(found.data.get("status")?.clone()).ok()?;
             Some(zeabur_gaps::Owner {
+                group: group.to_owned(),
                 kind: owner.kind.clone(),
                 name: owner.name.clone(),
                 conditions: status.conditions,

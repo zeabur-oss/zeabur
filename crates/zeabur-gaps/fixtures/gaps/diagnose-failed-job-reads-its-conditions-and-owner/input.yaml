@@ -26,6 +26,18 @@ status:
       message: Job has reached the specified backoff limit
       lastTransitionTime: "2026-10-14T22:00:00Z"
 ---
+apiVersion: other.example/v1
+kind: Prune
+metadata:
+  name: weekly
+  namespace: demo
+status:
+  conditions:
+    - type: Completed
+      status: "True"
+      reason: Failed
+      message: "another group's Prune of the same name"
+---
 apiVersion: k8up.io/v1
 kind: Prune
 metadata:

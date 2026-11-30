@@ -118,7 +118,7 @@ pub struct Namespace<'a> {
     jobs: BTreeMap<&'a str, &'a Job>,
     /// The events by the kind and name of the object they are about, in the order given.
     events: BTreeMap<&'a str, BTreeMap<&'a str, Vec<&'a Event>>>,
-    /// The objects that control Jobs, by kind and name.
+    /// The objects that control Jobs, by API group, kind and name.
     owners: Owners<'a>,
     traffic: traffic::Traffic<'a>,
 }
@@ -176,7 +176,11 @@ impl<'a> Namespace<'a> {
     pub fn owners(mut self, owners: &'a [Owner]) -> Self {
         for owner in owners {
             self.owners
-                .entry((owner.kind.as_str(), owner.name.as_str()))
+                .entry((
+                    owner.group.as_str(),
+                    owner.kind.as_str(),
+                    owner.name.as_str(),
+                ))
                 .or_insert(owner);
         }
         self

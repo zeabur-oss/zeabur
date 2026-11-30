@@ -14,13 +14,15 @@ use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
-use zeabur_model::adapters::controller_of;
+use zeabur_model::adapters::{api_group, controller_of};
 use zeabur_model::readiness::Condition;
 use zeabur_model::{Message, Origin};
 
 /// The object that controls a Job, as far as a diagnosis reads it: its `status.conditions`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owner {
+    /// Its API group, empty for the core group.
+    pub group: String,
     /// Its kind, as the Job's controller reference names it.
     pub kind: String,
     /// Its name.
@@ -29,8 +31,8 @@ pub struct Owner {
     pub conditions: Vec<Condition>,
 }
 
-/// The owners by kind and name.
-pub(super) type Owners<'a> = BTreeMap<(&'a str, &'a str), &'a Owner>;
+/// The owners by API group, kind and name.
+pub(super) type Owners<'a> = BTreeMap<(&'a str, &'a str, &'a str), &'a Owner>;
 
 /// What a failed Job and its owner say about the failure.
 pub(super) struct JobFailure<'a> {
@@ -99,7 +101,10 @@ impl<'a> JobFailure<'a> {
     pub(super) fn of(job: &'a Job, owners: &Owners<'a>) -> Option<Self> {
         let failed = failed(job)?;
         let owner = controller_of(&job.metadata)
-            .and_then(|r| owners.get(&(r.kind.as_str(), r.name.as_str())))
+            .and_then(|r| {
+                let group = api_group(&r.api_version);
+                owners.get(&(group, r.kind.as_str(), r.name.as_str()))
+            })
             .and_then(|owner| {
                 let condition = owner.conditions.iter().find(|c| reports_failure(c))?;
                 let message = condition.message.as_deref().filter(|m| !m.is_empty())?;

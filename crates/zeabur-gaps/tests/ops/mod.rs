@@ -8,6 +8,7 @@ use zeabur_gaps::{
 };
 use zeabur_graph::{Snapshot, project};
 use zeabur_model::HttpRoute;
+use zeabur_model::adapters::api_group;
 use zeabur_model::readiness::GenericStatus;
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 
@@ -57,6 +58,11 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
                     from_value(object.get("status").cloned().unwrap_or_default())
                         .map_err(|e| e.to_string())?;
                 owners.push(Owner {
+                    group: object
+                        .get("apiVersion")
+                        .and_then(Value::as_str)
+                        .map_or("", api_group)
+                        .to_owned(),
                     kind: kind.to_owned(),
                     name: object
                         .pointer("/metadata/name")
