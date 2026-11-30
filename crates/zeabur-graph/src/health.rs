@@ -218,7 +218,7 @@ mod tests {
                 replicas: replicas.map(|(ready, desired)| Replicas { ready, desired }),
                 image: None,
                 created_at: None,
-                template: None,
+                documentation: None,
                 schedule: None,
                 provenance: Provenance {
                     tool: None,

@@ -1,17 +1,16 @@
-import { useQuery } from "@tanstack/react-query"
-import { useId, useState } from "react"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
-import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import CaretRightIcon from "~icons/ph/caret-right"
+import { useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import ArrowLeftIcon from "~icons/ph/arrow-left";
+import ArrowSquareOutIcon from "~icons/ph/arrow-square-out";
+import CaretRightIcon from "~icons/ph/caret-right";
 
-import { clusterQuery, templatesQuery } from "@/api/queries"
-import { FormField, TrimmedInput } from "@/components/form-field"
-import { InstallAlert } from "@/components/lazy-installer-sheet"
-import { PlanDrawer } from "@/components/plan/plan-drawer"
-import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
-import { useI18n, useT, type Translate } from "@/i18n"
-import { templateUrl } from "@/lib/docs"
-import { useQuantityFormat } from "@/lib/quantity"
+import { clusterQuery, templatesQuery } from "@/api/queries";
+import { FormField, TrimmedInput } from "@/components/form-field";
+import { InstallAlert } from "@/components/lazy-installer-sheet";
+import { PlanDrawer } from "@/components/plan/plan-drawer";
+import { usePlanStep, type PlanStepState } from "@/components/plan/planner";
+import { useI18n, useT, type Translate } from "@/i18n";
+import { useQuantityFormat } from "@/lib/quantity";
 import {
   deployProblems,
   filterTemplates,
@@ -29,31 +28,45 @@ import {
   type AppTemplate,
   type TemplateInput,
   licenseNames,
-} from "@/model/app-templates"
-import { suggestedHost } from "@/model/image-service"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
+} from "@/model/app-templates";
+import { suggestedHost } from "@/model/image-service";
+import {
+  Alert,
+  AlertDescription,
+} from "@zeabur-oss/design-system/components/alert";
+import { Button } from "@zeabur-oss/design-system/components/button";
+import { Card } from "@zeabur-oss/design-system/components/card";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
-import { Input } from "@zeabur-oss/design-system/components/input"
+} from "@zeabur-oss/design-system/components/collapsible";
+import { Input } from "@zeabur-oss/design-system/components/input";
 
 /** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
-export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const list = useQuery(templatesQuery).data
-  const [pickedId, setPickedId] = useState<string>()
-  const picked = list?.items.find((item) => item.id === pickedId)
-  const formId = useId()
-  const planner = usePlanStep(project, onClose)
+export function TemplateDrawer({
+  project,
+  onClose,
+}: {
+  project: string;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const { locale } = useI18n();
+  const list = useQuery(templatesQuery).data;
+  const [pickedId, setPickedId] = useState<string>();
+  const picked = list?.items.find((item) => item.id === pickedId);
+  const formId = useId();
+  const planner = usePlanStep(project, onClose);
   const footer = (
     <div className="flex w-full flex-wrap items-center gap-2">
       {picked ? (
-        <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setPickedId(undefined)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-3"
+          onClick={() => setPickedId(undefined)}
+        >
           <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
           {t("add.templateBack")}
         </Button>
@@ -69,13 +82,17 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
         ) : null}
       </div>
     </div>
-  )
+  );
   return (
     <PlanDrawer
       step={planner}
       onClose={onClose}
-      title={picked ? t("add.templateDeploy", picked.name) : t("add.templatesTitle")}
-      description={picked ? taglineWords(picked, locale) : t("add.templatesBody", project)}
+      title={
+        picked ? t("add.templateDeploy", picked.name) : t("add.templatesTitle")
+      }
+      description={
+        picked ? taglineWords(picked, locale) : t("add.templatesBody", project)
+      }
       footer={footer}
     >
       {picked ? (
@@ -90,14 +107,20 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
         <TemplateList items={listed(list.items)} onPick={setPickedId} />
       ) : null}
     </PlanDrawer>
-  )
+  );
 }
 
-function TemplateList({ items, onPick }: { items: AppTemplate[]; onPick: (id: string) => void }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const [query, setQuery] = useState("")
-  const shown = filterTemplates(items, query, locale)
+function TemplateList({
+  items,
+  onPick,
+}: {
+  items: AppTemplate[];
+  onPick: (id: string) => void;
+}) {
+  const t = useT();
+  const { locale } = useI18n();
+  const [query, setQuery] = useState("");
+  const shown = filterTemplates(items, query, locale);
   return (
     <div className="flex flex-col gap-3">
       <Input
@@ -111,29 +134,35 @@ function TemplateList({ items, onPick }: { items: AppTemplate[]; onPick: (id: st
         onChange={(event) => setQuery(event.target.value)}
       />
       {shown.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("add.templateNoMatch", query.trim())}</p>
+        <p className="type-meta text-muted-foreground">
+          {t("add.templateNoMatch", query.trim())}
+        </p>
       ) : (
         <Card variant="list">
           {shown.map((template) => (
-            <TemplateRow key={template.id} template={template} onPick={onPick} />
+            <TemplateRow
+              key={template.id}
+              template={template}
+              onPick={onPick}
+            />
           ))}
         </Card>
       )}
     </div>
-  )
+  );
 }
 
 function TemplateRow({
   template,
   onPick,
 }: {
-  template: AppTemplate
-  onPick: (id: string) => void
+  template: AppTemplate;
+  onPick: (id: string) => void;
 }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const q = useQuantityFormat()
-  const absent = missing(template)
+  const t = useT();
+  const { locale } = useI18n();
+  const q = useQuantityFormat();
+  const absent = missing(template);
   return (
     <button
       type="button"
@@ -145,7 +174,9 @@ function TemplateRow({
         <span className="text-sm font-medium text-main" translate="no">
           {template.name}
         </span>
-        <span className="type-body text-secondary">{taglineWords(template, locale)}</span>
+        <span className="type-body text-secondary">
+          {taglineWords(template, locale)}
+        </span>
         <span className="type-meta text-muted-foreground">
           {t(
             "add.templateNeeds",
@@ -165,9 +196,12 @@ function TemplateRow({
           </span>
         ) : null}
       </span>
-      <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <CaretRightIcon
+        className="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     </button>
-  )
+  );
 }
 
 function DeployForm({
@@ -176,38 +210,44 @@ function DeployForm({
   template,
   planner,
 }: {
-  id: string
-  project: string
-  template: AppTemplate
-  planner: PlanStepState
+  id: string;
+  project: string;
+  template: AppTemplate;
+  planner: PlanStepState;
 }) {
-  const t = useT()
-  const domains = useQuery(clusterQuery).data?.domains ?? {}
-  const [values, setValues] = useState(() => startValues(template))
-  const [generated] = useState(() => generateAll(template))
-  const [typedHost, setTypedHost] = useState<string>()
-  const [tried, setTried] = useState(false)
-  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
-  const problems = deployProblems(template, values, host, domains.clusterIssuer)
-  const shown = tried ? problems : undefined
+  const t = useT();
+  const domains = useQuery(clusterQuery).data?.domains ?? {};
+  const [values, setValues] = useState(() => startValues(template));
+  const [generated] = useState(() => generateAll(template));
+  const [typedHost, setTypedHost] = useState<string>();
+  const [tried, setTried] = useState(false);
+  const host =
+    typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0]);
+  const problems = deployProblems(
+    template,
+    values,
+    host,
+    domains.clusterIssuer,
+  );
+  const shown = tried ? problems : undefined;
 
   const review = () => {
-    setTried(true)
-    if (problems.blocked) return
+    setTried(true);
+    if (problems.blocked) return;
     planner.plan({
       title: t("add.templateDeploy", template.name),
       changes: templateChanges(template, values, generated, host.trim()),
       notes: generatedNote(t, template),
-    })
-  }
+    });
+  };
 
   return (
     <form
       id={id}
       className="flex flex-col gap-4"
       onSubmit={(event) => {
-        event.preventDefault()
-        review()
+        event.preventDefault();
+        review();
       }}
     >
       <About template={template} />
@@ -227,7 +267,9 @@ function DeployForm({
           input={input}
           value={values[input.name] ?? ""}
           problem={shown?.inputs[input.name]}
-          onChange={(value) => setValues((v) => ({ ...v, [input.name]: value }))}
+          onChange={(value) =>
+            setValues((v) => ({ ...v, [input.name]: value }))
+          }
         />
       ))}
       {generatedNote(t, template).map((note) => (
@@ -236,19 +278,27 @@ function DeployForm({
         </p>
       ))}
     </form>
-  )
+  );
 }
 
 /** Where the generated values go, when the template has any. */
 function generatedNote(t: Translate, template: AppTemplate) {
-  const secrets = generatedSecrets(template)
-  return secrets.length > 0 ? [t("add.templateGenerated", t("common.list", secrets))] : []
+  const secrets = generatedSecrets(template);
+  return secrets.length > 0
+    ? [t("add.templateGenerated", t("common.list", secrets))]
+    : [];
 }
 
 /** The components the cluster lacks, a missing issuer, and the components Zeabur cannot see. */
-function Requirements({ template, issuer }: { template: AppTemplate; issuer?: string | null }) {
-  const t = useT()
-  const unknown = template.requires.filter((r) => r.state === "unknown")
+function Requirements({
+  template,
+  issuer,
+}: {
+  template: AppTemplate;
+  issuer?: string | null;
+}) {
+  const t = useT();
+  const unknown = template.requires.filter((r) => r.state === "unknown");
   return (
     <>
       {missing(template).length > 0 ? <Missing template={template} /> : null}
@@ -269,7 +319,7 @@ function Requirements({ template, issuer }: { template: AppTemplate; issuer?: st
         </p>
       ) : null}
     </>
-  )
+  );
 }
 
 function DomainField({
@@ -278,13 +328,13 @@ function DomainField({
   problem,
   onChange,
 }: {
-  host: string
-  domains: { suffixes?: string[] | null; clusterIssuer?: string | null }
-  problem?: "empty" | "invalid"
-  onChange: (host: string) => void
+  host: string;
+  domains: { suffixes?: string[] | null; clusterIssuer?: string | null };
+  problem?: "empty" | "invalid";
+  onChange: (host: string) => void;
 }) {
-  const t = useT()
-  const suffixed = !!domains.suffixes?.length
+  const t = useT();
+  const suffixed = !!domains.suffixes?.length;
   return (
     <FormField
       label={t("add.publicUrl")}
@@ -292,7 +342,9 @@ function DomainField({
         <>
           {suffixed ? null : <span className="block">{t("add.hostHint")}</span>}
           {domains.clusterIssuer ? (
-            <span className="block">{t("add.https", domains.clusterIssuer)}</span>
+            <span className="block">
+              {t("add.https", domains.clusterIssuer)}
+            </span>
           ) : null}
         </>
       }
@@ -309,28 +361,35 @@ function DomainField({
         onValue={onChange}
       />
     </FormField>
-  )
+  );
 }
 
 function About({ template }: { template: AppTemplate }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const { names, joined, text } = licenseNames(template.license)
+  const t = useT();
+  const { names, joined, text } = licenseNames(template.license);
   const licenses =
-    joined === "mixed" ? text : joined === "or" ? names.join(" / ") : t("common.list", names)
+    joined === "mixed"
+      ? text
+      : joined === "or"
+        ? names.join(" / ")
+        : t("common.list", names);
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="type-meta text-muted-foreground" translate="no">
         {licenses}
       </span>
-      <OutLink href={templateUrl(locale, template.id)}>{t("add.templateGuide")}</OutLink>
+      {template.documentation ? (
+        <OutLink href={template.documentation}>
+          {t("add.templateGuide")}
+        </OutLink>
+      ) : null}
       <OutLink href={template.homepage}>{t("settings.homepage")}</OutLink>
     </div>
-  )
+  );
 }
 
 function OutLink({ href, children }: { href: string; children: string }) {
-  const t = useT()
+  const t = useT();
   return (
     <a
       href={href}
@@ -342,15 +401,15 @@ function OutLink({ href, children }: { href: string; children: string }) {
       <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
       <span className="sr-only">{t("settings.opensInNewTab")}</span>
     </a>
-  )
+  );
 }
 
 function Missing({ template }: { template: AppTemplate }) {
-  const t = useT()
+  const t = useT();
   const absent = missing(template).map((r) => ({
     id: r.component ?? r.capability,
     name: r.name,
-  }))
+  }));
   return (
     <InstallAlert
       variant="warn"
@@ -364,15 +423,15 @@ function Missing({ template }: { template: AppTemplate }) {
       text={t("add.templateMissingBody", absent.length > 1)}
       components={absent}
     />
-  )
+  );
 }
 
 /** What the template's author says to know before deploying it; the conclusion, then the notes. */
 function Risks({ template }: { template: AppTemplate }) {
-  const t = useT()
-  const { locale } = useI18n()
-  if (template.risks.length === 0) return null
-  const summary = summaryWords(template, locale)
+  const t = useT();
+  const { locale } = useI18n();
+  if (template.risks.length === 0) return null;
+  const summary = summaryWords(template, locale);
   return (
     <Collapsible>
       <CollapsibleTrigger variant="disclosure">
@@ -380,15 +439,20 @@ function Risks({ template }: { template: AppTemplate }) {
         {t("add.templateRisks", template.risks.length)}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <p className="pt-1 type-meta text-muted-foreground">{t("add.templateRisksBody")}</p>
+        <p className="pt-1 type-meta text-muted-foreground">
+          {t("add.templateRisksBody")}
+        </p>
         {summary ? (
-          <p className="pt-2 type-body text-main" lang={summary.english ? "en" : undefined}>
+          <p
+            className="pt-2 type-body text-main"
+            lang={summary.english ? "en" : undefined}
+          >
             {summary.text}
           </p>
         ) : null}
         <ul className="flex flex-col gap-3 pt-2">
           {template.risks.map((r) => {
-            const words = riskWords(r, locale)
+            const words = riskWords(r, locale);
             return (
               <li
                 key={r.risk}
@@ -398,15 +462,18 @@ function Risks({ template }: { template: AppTemplate }) {
               >
                 <span className="type-body text-main">{words.risk}</span>
                 <span className="type-meta text-secondary">
-                  <span className="font-medium">{t("add.templateRiskFix")}</span> {words.mitigation}
+                  <span className="font-medium">
+                    {t("add.templateRiskFix")}
+                  </span>{" "}
+                  {words.mitigation}
                 </span>
               </li>
-            )
+            );
           })}
         </ul>
       </CollapsibleContent>
     </Collapsible>
-  )
+  );
 }
 
 function InputField({
@@ -415,22 +482,24 @@ function InputField({
   problem,
   onChange,
 }: {
-  input: TemplateInput
-  value: string
-  problem?: "empty" | "invalid"
-  onChange: (value: string) => void
+  input: TemplateInput;
+  value: string;
+  problem?: "empty" | "invalid";
+  onChange: (value: string) => void;
 }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const words = inputWords(input, locale)
+  const t = useT();
+  const { locale } = useI18n();
+  const words = inputWords(input, locale);
   const label = (
     <span className="flex items-center gap-2">
       <span>{words.label}</span>
       {input.required ? null : (
-        <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
+        <span className="font-normal text-muted-foreground">
+          {t("add.templateOptional")}
+        </span>
       )}
     </span>
-  )
+  );
   return (
     <FormField
       label={label}
@@ -457,5 +526,5 @@ function InputField({
         onValue={onChange}
       />
     </FormField>
-  )
+  );
 }

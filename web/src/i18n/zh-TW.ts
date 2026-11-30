@@ -837,7 +837,7 @@ export const zhTW: Messages = {
   "builds.emptyLog": "沒有輸出。",
   "overview.source": "來源",
   "overview.managedBy": "管理工具",
-  "overview.template": "範本",
+  "overview.documentation": "說明文件",
   "overview.replicas": (ready, desired) => `副本 ${ready}/${desired}`,
   "overview.replicaSettings": "副本設定",
   "overview.noneReady": "沒有就緒的副本",

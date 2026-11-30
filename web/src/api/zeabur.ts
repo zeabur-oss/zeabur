@@ -9418,6 +9418,12 @@ export type WorkloadSummary = Classification & {
    */
   createdAt?: string | null
   /**
+   * Its documentation, from its `org.opencontainers.image.documentation` annotation, when that
+   * is an https URL.
+   * @nullable
+   */
+  documentation?: string | null
+  /**
    * The first container's image, as a quick identifier.
    * @nullable
    */
@@ -9436,12 +9442,6 @@ export type WorkloadSummary = Classification & {
   provenance: Provenance
   replicas?: Replicas | null
   schedule?: TaskSchedule | null
-  /**
-   * The Zeabur Catalog template it was added from, by id, from its
-   * `templates.zeabur.com/template` label.
-   * @nullable
-   */
-  template?: string | null
 }
 
 /**
@@ -11280,6 +11280,12 @@ export type TemplateViewTaglineLocales = { [key: string]: string }
  * A template of Zeabur Catalog.
  */
 export type TemplateView = {
+  /**
+   * The template's documentation, from the `org.opencontainers.image.documentation`
+   * annotation of its objects, when that is an https URL.
+   * @nullable
+   */
+  documentation?: string | null
   /** The application's home page. */
   homepage: string
   /** Its id (`miniflux`). */

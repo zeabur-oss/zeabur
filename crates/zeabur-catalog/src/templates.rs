@@ -20,13 +20,14 @@ use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Entry, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
 use zeabur_catalog_format::template;
-use zeabur_model::adapters::provenance::TEMPLATE_LABEL;
+use zeabur_model::adapters::documentation as documentation_of;
 use zeabur_model::kernel::dns::{is_dns_label, is_hostname};
 
 use crate::bundle;
 
 /// The labels the catalogue's renderer adds to every object of an install.
 const INSTANCE_LABEL: &str = "app.kubernetes.io/instance";
+const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 const VERSION_LABEL: &str = "app.kubernetes.io/version";
 
 /// A template of Zeabur Catalog.
@@ -55,6 +56,10 @@ pub struct Template {
     pub license: String,
     /// The application's home page.
     pub homepage: String,
+    /// The template's documentation: the first `org.opencontainers.image.documentation`
+    /// annotation of its objects that is an https URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
     /// The components it needs.
     pub requires: Vec<Reference>,
     /// Its services, with what each one requests.
@@ -552,7 +557,7 @@ fn read(
         detail,
     };
     let file = file.as_ref().map_err(|e| broken(e.clone()))?.clone();
-    parse(manifests).map_err(broken)?;
+    let documentation = documentation(&parse(manifests).map_err(broken)?);
     let inputs = file
         .inputs
         .into_iter()
@@ -635,6 +640,7 @@ fn read(
             .collect(),
         license: file.metadata.license,
         homepage: file.metadata.homepage,
+        documentation,
         requires: file
             .requires
             .into_iter()
@@ -685,6 +691,33 @@ fn read(
         needs_domain: routes_domain,
         needs_cluster_issuer: routes_domain,
     })
+}
+
+/// The first documentation URL among the objects of `nodes`, read with each field as a
+/// placeholder, since a URL does not depend on what a deploy gives.
+fn documentation(nodes: &[Node]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Object {
+        #[serde(default)]
+        metadata: Metadata,
+    }
+    #[derive(Default, Deserialize)]
+    struct Metadata {
+        annotations: Option<BTreeMap<String, String>>,
+    }
+    let text: String = nodes
+        .iter()
+        .map(|node| match node {
+            Node::Text(text) => text.as_str(),
+            Node::Field(_) => "field",
+        })
+        .collect();
+    let objects: Vec<Option<Object>> = serde_saphyr::from_multiple(&text).ok()?;
+    objects
+        .iter()
+        .flatten()
+        .find_map(|o| documentation_of(o.metadata.annotations.as_ref()))
+        .map(str::to_owned)
 }
 
 /// One Secret for each name the generated inputs share, with a new value for each, as the web
@@ -1360,6 +1393,44 @@ mod tests {
                 assert!(tagline.is_some_and(|t| !t.is_empty()), "{id} {lang}");
             }
         }
+    }
+
+    #[test]
+    fn a_template_links_the_first_https_documentation_of_its_objects() {
+        let file = include_str!("../tests/catalog-api/miniflux/template.yaml");
+        let read = |manifests: &'static str| {
+            Source {
+                file: serde_saphyr::from_str(file).map_err(|e| e.to_string()),
+                manifests: Cow::Borrowed(manifests),
+                revision: String::new(),
+            }
+            .read("miniflux")
+            .unwrap()
+            .documentation
+        };
+        let documented = "apiVersion: v1
+kind: Service
+metadata:
+  name: plain
+  namespace: {{ .Namespace }}
+  annotations: {org.opencontainers.image.documentation: 'http://example.test/'}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: miniflux
+  namespace: {{ .Namespace }}
+  annotations:
+    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/miniflux/
+";
+        assert_eq!(
+            read(documented).as_deref(),
+            Some("https://oss.zeabur.com/catalog/templates/miniflux/")
+        );
+        assert_eq!(
+            read("apiVersion: v1\nkind: Service\nmetadata: {name: plain}\n"),
+            None
+        );
     }
 
     #[test]

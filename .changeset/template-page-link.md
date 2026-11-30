@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# Templates link to their setup guide
+# Templates and services link to their documentation
 
-The template drawer links to the template's page on oss.zeabur.com, in the reader's language, where its README says how to sign in for the first time and what to set. A service added from a template shows the template on its overview, linked to the same page. The API names that template in a service's `template`.
+A workload or template object with the annotation `org.opencontainers.image.documentation`, set to an https URL, now links to that page. The service overview shows it as Documentation, and the template drawer as Setup guide. The API names it in a service's and a template's `documentation`.

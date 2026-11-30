@@ -900,7 +900,7 @@ export const en = {
   "builds.emptyLog": "Nothing logged.",
   "overview.source": "Source",
   "overview.managedBy": "Managed by",
-  "overview.template": "Template",
+  "overview.documentation": "Documentation",
   "overview.replicas": (ready: number, desired: number) => `Replicas ${ready}/${desired}`,
   "overview.replicaSettings": "Replica settings",
   "overview.noneReady": "No replica is ready",

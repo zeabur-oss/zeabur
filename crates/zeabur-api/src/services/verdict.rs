@@ -154,7 +154,7 @@ mod tests {
                 replicas: Some(Replicas { ready: 0, desired }),
                 image: None,
                 created_at: None,
-                template: None,
+                documentation: None,
                 schedule: None,
                 provenance: Provenance {
                     tool: None,

@@ -103,17 +103,22 @@ mod tests {
     }
 
     #[test]
-    fn a_service_names_the_template_it_was_added_from() {
-        let mut from_template = deployment(&json!([]));
-        from_template["metadata"]["labels"] = json!({"templates.zeabur.com/template": "ghost"});
-        let added = snapshot(from_template, &json!({}));
-        assert_eq!(
-            project(&added).services[0].workload.template.as_deref(),
-            Some("ghost")
-        );
+    fn a_service_links_the_documentation_its_workload_names() {
+        let documented = |url: &str| {
+            let mut workload = deployment(&json!([]));
+            workload["metadata"]["annotations"] =
+                json!({"org.opencontainers.image.documentation": url});
+            project(&snapshot(workload, &json!({}))).services[0]
+                .workload
+                .documentation
+                .clone()
+        };
+        let ghost = "https://oss.zeabur.com/catalog/templates/ghost/";
+        assert_eq!(documented(ghost).as_deref(), Some(ghost));
+        assert_eq!(documented("javascript:alert(1)"), None);
 
         let own = snapshot(deployment(&json!([])), &json!({}));
-        assert_eq!(project(&own).services[0].workload.template, None);
+        assert_eq!(project(&own).services[0].workload.documentation, None);
     }
 
     #[test]

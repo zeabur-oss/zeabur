@@ -11,8 +11,7 @@ use zeabur_model::adapters::group::{
     DATABASES_GROUP, OPERATORS_GROUP, explicit_group_with, resolve_group_with,
 };
 use zeabur_model::adapters::operators::{database_cluster, is_operator};
-use zeabur_model::adapters::provenance::TEMPLATE_LABEL;
-use zeabur_model::adapters::{Conventions, label};
+use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
     Classification, ManagedBy, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule,
@@ -582,7 +581,7 @@ pub fn summarise_with(
             .as_ref()
             .map(|time| time.0),
         provenance: provenance(workload.meta()),
-        template: label(workload.meta().labels.as_ref(), TEMPLATE_LABEL).map(str::to_owned),
+        documentation: documentation(workload.meta().annotations.as_ref()).map(str::to_owned),
         schedule: schedule(workload),
         origin: Origin::object(workload.kind().as_str(), workload.name()),
     }

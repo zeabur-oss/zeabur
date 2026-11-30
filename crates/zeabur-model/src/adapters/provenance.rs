@@ -7,10 +7,6 @@ use crate::adapters::label;
 /// The recommended label naming the tool that manages an object, read verbatim.
 pub const MANAGED_BY_LABEL: &str = "app.kubernetes.io/managed-by";
 
-/// The label a template's install puts on every object it creates: the id of the Zeabur Catalog
-/// template.
-pub const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
-
 /// Argo CD's annotation-based resource tracking.
 pub const ARGO_CD_TRACKING_ID_ANNOTATION: &str = "argocd.argoproj.io/tracking-id";
 /// Argo CD's label-based resource tracking.
