@@ -27,6 +27,8 @@
     reason = "utoipa's `path` macro expands `params(…)` to a qualified path"
 )]
 
+use std::sync::Arc;
+
 use axum::body::{Body, Bytes};
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
@@ -42,14 +44,16 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::Cluster;
+use zeabur_kube::forward::{NoPod, ready_pod};
 use zeabur_modules::seaweedfs;
 
-use crate::cluster::s3::{Failed, Gateway, Keys, MAX_ANSWER, Said, Signed};
+use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER, Route, Said, Signed};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::pods::files::disposition;
 use crate::projects::backups::read_all;
+use crate::settings::ServiceAddress;
 
 /// The most keys a listing returns at once; the rest follow with `after`.
 pub const MAX_KEYS: usize = 1000;
@@ -303,10 +307,11 @@ impl Place {
 /// asks kube-apiserver whether the person may update the `Bucket`.
 async fn place(
     state: &AppState,
-    cluster: &dyn Cluster,
+    person: &Arc<dyn Cluster>,
     (project, store, bucket): (&str, &str, &str),
     change: bool,
 ) -> Result<Place, ApiError> {
+    let cluster = person.as_ref();
     let failed = |e: zeabur_kube::ClusterError| {
         ApiError::from(e.into_problem(&format!("object storage of {project}")))
     };
@@ -372,9 +377,13 @@ async fn place(
     }
     let keys = read_keys(cluster, project, store, &connection).await?;
     let endpoint = state.gateways.endpoint(&connection.host, connection.port);
+    let forward = match state.gateways.route() {
+        Route::Direct => None,
+        Route::PortForward => Some(forward_to(person, &connection).await?),
+    };
     let gateway = state
         .gateways
-        .bucket(&endpoint, bucket, keys)
+        .bucket(&endpoint, bucket, keys, forward)
         .map_err(|e| {
             ApiError::from(Problem::new(
                 Kind::Unavailable,
@@ -385,6 +394,60 @@ async fn place(
         gateway,
         bucket: bucket.to_owned(),
     })
+}
+
+/// A port-forward, as the person, to a ready pod of the gateway Service `connection` names.
+async fn forward_to(
+    person: &Arc<dyn Cluster>,
+    connection: &zeabur_modules::databases::Connection,
+) -> Result<Forward, ApiError> {
+    let address = format!("{}:{}", connection.host, connection.port);
+    let service = ServiceAddress::parse(&address).ok_or_else(|| {
+        ApiError::from(Problem::new(
+            Kind::Unavailable,
+            format!("The store's S3 gateway {address} is not a Service of the cluster, so Zeabur cannot forward a port to it."),
+        ))
+    })?;
+    let (namespace, name) = (service.namespace.as_str(), service.name.as_str());
+    let what = format!("the S3 gateway {name}");
+    let target = ready_pod(person.as_ref(), namespace, name, service.port)
+        .await
+        .map_err(|e| match e {
+            NoPod::Service(e) => {
+                read_problem(e, &what, get_read("", "services", Some(namespace), name))
+            }
+            NoPod::Slices(e) => read_problem(
+                e,
+                &what,
+                list_read("discovery.k8s.io", "endpointslices", Some(namespace)),
+            ),
+            other => ApiError::from(Problem::new(
+                Kind::Unavailable,
+                format!("The store's S3 gateway {name} cannot be reached: {other}."),
+            )),
+        })?;
+    let right = target.right();
+    match person.review_access(&right).await {
+        Ok(true) => Ok(Forward {
+            cluster: Arc::clone(person),
+            target,
+        }),
+        Ok(false) => {
+            let mut problem = Problem::new(
+                Kind::Forbidden,
+                format!(
+                    "The cluster does not let you forward a port to the S3 gateway {name}, which Zeabur on this computer needs to open the store's files."
+                ),
+            );
+            problem.deny(right);
+            Err(problem.into())
+        }
+        Err(error) => Err(read_problem(
+            error,
+            &format!("whether you may forward a port to the S3 gateway {name}"),
+            right,
+        )),
+    }
 }
 
 /// Refused unless kube-apiserver says the person may update the `Bucket` object `name`, which
@@ -554,7 +617,7 @@ pub(crate) async fn list(
 ) -> Result<Json<BucketListing>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = query.prefix()?;
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
     let page = place
         .page(prefix, query.after.as_deref(), true)
         .await
@@ -602,7 +665,7 @@ pub(crate) async fn count(
 ) -> Result<Json<BucketCount>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = folder_prefix(&query)?;
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
     let mut count = BucketCount {
         objects: 0,
         bytes: 0,
@@ -656,7 +719,7 @@ pub(crate) async fn download(
 ) -> Result<Response, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
     let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
     let (parts, bytes) = place
         .gateway
@@ -705,7 +768,7 @@ pub(crate) async fn preview(
 ) -> Result<Json<BucketPreview>, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), false).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
     let refused = place.refused(&format!("object {key}"));
     let (size, content_type) = place.head(key).await.map_err(&refused)?;
     let too_large = size > MAX_PREVIEW;
@@ -761,7 +824,7 @@ pub(crate) async fn upload(
 ) -> Result<StatusCode, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
     let refused = place.refused(&format!("the upload of {key}"));
     let mut upload = Upload {
         gateway: place.gateway,
@@ -996,7 +1059,7 @@ pub(crate) async fn make_folder(
     if request.prefix.is_empty() || !prefix_valid(&request.prefix) {
         return Err(bad("`prefix` must name a folder and end in `/`."));
     }
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
     let put = PutObject::new(
         &place.gateway.bucket,
         Some(&place.gateway.keys),
@@ -1030,7 +1093,7 @@ pub(crate) async fn rename(
     if request.from == request.to {
         return Err(bad("`to` is the object's own key."));
     }
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
     match place.head(&request.to).await {
         Ok(_) => {
             return Err(Problem::new(
@@ -1091,7 +1154,7 @@ pub(crate) async fn delete(
     let query = Query::parse(query.as_deref());
     if query.key.is_some() {
         let key = query.key()?;
-        let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+        let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
         let delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
         place
             .gateway
@@ -1101,7 +1164,7 @@ pub(crate) async fn delete(
         return Ok(Json(BucketDeleted { objects: 1 }));
     }
     let prefix = folder_prefix(&query)?;
-    let place = place(&state, cluster.as_ref(), (&project, &store, &bucket), true).await?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
     let mut objects = 0;
     let mut token = None;
     loop {

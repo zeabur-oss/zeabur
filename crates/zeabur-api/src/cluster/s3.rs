@@ -1,8 +1,11 @@
 //! Object stores' S3 gateways.
 //!
-//! rusty-s3 [rusty-s3] signs each request with the store's key, and the pooled client of
-//! `zeabur_http` sends it, so the reach rules and TLS trust are the same as for every other
-//! request Zeabur sends. The key never reaches the page.
+//! rusty-s3 [rusty-s3] signs each request with the store's key. The key never reaches the page.
+//! In the cluster ([`Route::Direct`]) the pooled client of `zeabur_http` sends it, so the reach
+//! rules and TLS trust are the same as for every other request Zeabur sends. On the person's
+//! computer ([`Route::PortForward`]) each connection is a port-forward to a ready pod of the
+//! gateway's Service, as the person. The request still names the Service's address, which is
+//! what the gateway receives and what the signature covers.
 //!
 //! rusty-s3 only builds and signs requests and parses answers; it sends nothing and reads no
 //! environment variable, file or instance metadata. The signature is in the query string
@@ -16,6 +19,7 @@
 
 use std::convert::Infallible;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -26,9 +30,13 @@ use http_body::{Frame, SizeHint};
 use http_body_util::BodyExt as _;
 use hyper::body::Incoming;
 use hyper_util::client::legacy::Client;
+use hyper_util::client::legacy::connect::{Connected, Connection};
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use instant_xml::FromXml;
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled, refuse_named};
+use zeabur_kube::forward::PodPort;
+use zeabur_kube::{Cluster, ClusterError};
 
 /// How long the gateway may take to start answering once the request is sent.
 pub(crate) const FIRST_BYTE: Duration = Duration::from_secs(30);
@@ -62,27 +70,47 @@ impl std::fmt::Debug for Keys {
     }
 }
 
+/// How Zeabur connects to a store's gateway.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Route {
+    /// To its Service's address, which resolves where Zeabur runs in the cluster.
+    #[default]
+    Direct,
+    /// Through a port-forward to a ready pod of its Service, as the person: Zeabur runs on the
+    /// person's computer (Zeabur Desktop, `zeaburctl ui`), where the Service's address does not
+    /// resolve.
+    PortForward,
+}
+
 /// The client for stores' gateways.
 #[derive(Clone)]
 pub struct Gateways {
     client: Result<Client<Connector, Body>, String>,
     reach: zeabur_http::Reach,
     endpoint: Option<String>,
+    route: Route,
 }
 
 impl std::fmt::Debug for Gateways {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Gateways")
             .field("endpoint", &self.endpoint)
+            .field("route", &self.route)
             .finish_non_exhaustive()
     }
 }
 
 impl Gateways {
-    /// A client that connects where `reach` allows and trusts what `tls` trusts; `endpoint`, when
-    /// given, is where every store's gateway is reached instead of its Service (for tests).
+    /// A client that connects by `route`, where `reach` allows, and trusts what `tls` trusts;
+    /// `endpoint`, when given, is where every store's gateway is reached instead of its Service
+    /// (for tests).
     #[must_use]
-    pub fn new(reach: zeabur_http::Reach, tls: &Tls, endpoint: Option<String>) -> Self {
+    pub fn new(
+        reach: zeabur_http::Reach,
+        tls: &Tls,
+        endpoint: Option<String>,
+        route: Route,
+    ) -> Self {
         let client = tls
             .as_ref()
             .map(|tls| pooled(connector(reach, tls), IDLE))
@@ -91,7 +119,13 @@ impl Gateways {
             client,
             reach,
             endpoint,
+            route,
         }
+    }
+
+    /// How a store's gateway is connected to.
+    pub(crate) const fn route(&self) -> Route {
+        self.route
     }
 
     /// The address of the gateway at `host:port`.
@@ -101,31 +135,127 @@ impl Gateways {
             .unwrap_or_else(|| format!("http://{host}:{port}"))
     }
 
-    /// `bucket` at the gateway `endpoint`, signed with `keys` only.
+    /// `bucket` at the gateway `endpoint`, signed with `keys` only. With `forward`, each
+    /// connection is a port-forward to its pod as its person.
     pub(crate) fn bucket(
         &self,
         endpoint: &str,
         bucket: &str,
         keys: Keys,
+        forward: Option<Forward>,
     ) -> Result<Gateway, String> {
-        let client = self.client.clone()?;
+        let client = match forward {
+            None => Via::Pooled(self.client.clone()?, self.reach),
+            Some(forward) => Via::Forward(Client::builder(TokioExecutor::new()).build(forward)),
+        };
         let endpoint = endpoint.parse().map_err(|e| format!("{endpoint}: {e}"))?;
         let bucket = Bucket::new(endpoint, UrlStyle::Path, bucket.to_owned(), REGION)
             .map_err(|e| e.to_string())?;
         Ok(Gateway {
             client,
-            reach: self.reach,
             bucket,
             keys: Credentials::new(keys.id, keys.secret),
         })
     }
 }
 
+/// How a gateway's requests are sent.
+#[derive(Clone)]
+enum Via {
+    /// The pooled client of `zeabur_http`, which connects where `reach` allows.
+    Pooled(Client<Connector, Body>, zeabur_http::Reach),
+    /// A client whose every connection is a [`Forward`].
+    Forward(Client<Forward, Body>),
+}
+
+impl Via {
+    /// Refused when the pooled client may not connect to `uri`.
+    fn refuse(&self, uri: &Uri) -> Result<(), String> {
+        match self {
+            Self::Pooled(_, reach) => refuse_named(*reach, uri),
+            Self::Forward(_) => Ok(()),
+        }
+    }
+
+    async fn request(
+        &self,
+        request: Request<Body>,
+    ) -> Result<Response<Incoming>, hyper_util::client::legacy::Error> {
+        match self {
+            Self::Pooled(client, _) => client.request(request).await,
+            Self::Forward(client) => client.request(request).await,
+        }
+    }
+}
+
+/// Opens each connection to a gateway as a port-forward to `target`, as the person of `cluster`.
+#[derive(Clone)]
+pub(crate) struct Forward {
+    pub(crate) cluster: Arc<dyn Cluster>,
+    pub(crate) target: PodPort,
+}
+
+impl tower::Service<Uri> for Forward {
+    type Response = TokioIo<Forwarded>;
+    type Error = ClusterError;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, ClusterError>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), ClusterError>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _uri: Uri) -> Self::Future {
+        let Self { cluster, target } = self.clone();
+        Box::pin(async move {
+            let stream = cluster
+                .port_forward(&target.namespace, &target.pod, target.port)
+                .await?;
+            Ok(TokioIo::new(Forwarded(stream)))
+        })
+    }
+}
+
+/// A port-forward's stream, as a connection of the HTTP client.
+pub(crate) struct Forwarded(tokio::io::DuplexStream);
+
+impl Connection for Forwarded {
+    fn connected(&self) -> Connected {
+        Connected::new()
+    }
+}
+
+impl tokio::io::AsyncRead for Forwarded {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().0).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for Forwarded {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.get_mut().0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().0).poll_shutdown(cx)
+    }
+}
+
 /// One bucket at a gateway, and the key that signs its requests.
 #[derive(Clone)]
 pub(crate) struct Gateway {
-    client: Client<Connector, Body>,
-    reach: zeabur_http::Reach,
+    client: Via,
     pub(crate) bucket: Bucket,
     pub(crate) keys: Credentials,
 }
@@ -173,7 +303,7 @@ impl Gateway {
             .as_str()
             .parse()
             .map_err(|e: axum::http::uri::InvalidUri| Failed::Unreached(e.to_string()))?;
-        refuse_named(self.reach, &uri).map_err(Failed::Unreached)?;
+        self.client.refuse(&uri).map_err(Failed::Unreached)?;
         let mut request = Request::builder().method(signed.method.to_str()).uri(uri);
         for (name, value) in signed.headers {
             request = request.header(name, value);

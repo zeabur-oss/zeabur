@@ -162,6 +162,7 @@ fn app(cluster: Arc<dyn Cluster>, settings: Settings, telemetry: &Local) -> Rout
         zeabur_api::Options {
             settings,
             used: telemetry.used(),
+            gateway_route: zeabur_api::cluster::s3::Route::PortForward,
             ..zeabur_api::Options::default()
         },
     );

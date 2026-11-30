@@ -38,9 +38,12 @@ impl PodPort {
 /// Why a Service has no pod to forward to.
 #[derive(Debug, thiserror::Error)]
 pub enum NoPod {
-    /// The Service or its `EndpointSlices` could not be read.
-    #[error(transparent)]
-    Unread(#[from] ClusterError),
+    /// The Service could not be read (`get services`).
+    #[error("{0}")]
+    Service(ClusterError),
+    /// Its `EndpointSlices` could not be read (`list endpointslices`).
+    #[error("{0}")]
+    Slices(ClusterError),
     /// The Service has no such port.
     #[error("the Service has no port {0}")]
     NoPort(u16),
@@ -63,10 +66,14 @@ pub async fn ready_pod(
 ) -> Result<PodPort, NoPod> {
     let service: Service = cluster
         .get_object(&ResourceRef::of::<Service>(), Some(namespace), name)
-        .await?
-        .ok_or_else(|| ClusterError::Decode("the Service API is not served".to_owned()))?
-        .try_parse()
-        .map_err(|e| ClusterError::Decode(e.to_string()))?;
+        .await
+        .and_then(|found| {
+            found
+                .ok_or_else(|| ClusterError::Decode("the Service API is not served".to_owned()))?
+                .try_parse()
+                .map_err(|e| ClusterError::Decode(e.to_string()))
+        })
+        .map_err(NoPod::Service)?;
     let entry = service
         .spec
         .and_then(|s| s.ports)
@@ -74,7 +81,7 @@ pub async fn ready_pod(
         .into_iter()
         .find(|p| i32::from(port) == p.port)
         .ok_or(NoPod::NoPort(port))?;
-    let slices: Vec<EndpointSlice> = cluster.list(Some(namespace)).await?;
+    let slices: Vec<EndpointSlice> = cluster.list(Some(namespace)).await.map_err(NoPod::Slices)?;
     slices
         .into_iter()
         .filter(|slice| {
