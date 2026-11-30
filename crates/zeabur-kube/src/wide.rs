@@ -48,12 +48,14 @@ struct PageMeta {
 }
 
 /// Reads `path` (a collection) page by page until the end or until `limit` items; `true` when
-/// the limit stopped it.
-async fn paged<T: DeserializeOwned>(
+/// the limit stopped it. `deadline` bounds each page request, not the whole list, so a large
+/// cluster whose pages keep arriving is read to the end.
+pub(crate) async fn paged<T: DeserializeOwned>(
     client: &kube::Client,
     path: &str,
     fields: Option<&str>,
     limit: usize,
+    deadline: std::time::Duration,
 ) -> Result<(Vec<T>, bool), ClusterError> {
     let request = kube::core::Request::new(path);
     let mut items = Vec::new();
@@ -69,7 +71,8 @@ async fn paged<T: DeserializeOwned>(
         let http = request
             .list(&params)
             .map_err(|e| ClusterError::Transport(e.to_string()))?;
-        let page: Page<T> = client.request(http).await?;
+        let page: Page<T> =
+            crate::adapter::within(deadline, async { Ok(client.request(http).await?) }).await?;
         items.extend(page.items);
         next = page.metadata.next.filter(|t| !t.is_empty());
         // A page can hold more than the limit (pages are `PAGE` long), so cut it here too.
@@ -265,12 +268,14 @@ pub(crate) fn slim_pod(value: serde_json::Value) -> Result<ClusterPod, ClusterEr
 pub(crate) async fn cluster_pods(
     client: &kube::Client,
     limit: usize,
+    deadline: std::time::Duration,
 ) -> Result<ClusterPods, ClusterError> {
     let (pods, truncated) = paged::<RawPod>(
         client,
         "/api/v1/pods",
         Some("status.phase!=Succeeded,status.phase!=Failed"),
         limit,
+        deadline,
     )
     .await?;
     Ok(ClusterPods {
@@ -282,9 +287,16 @@ pub(crate) async fn cluster_pods(
 pub(crate) async fn cluster_events(
     client: &kube::Client,
     limit: usize,
+    deadline: std::time::Duration,
 ) -> Result<ClusterEvents, ClusterError> {
-    let (events, truncated) =
-        paged::<Event>(client, "/apis/events.k8s.io/v1/events", None, limit).await?;
+    let (events, truncated) = paged::<Event>(
+        client,
+        "/apis/events.k8s.io/v1/events",
+        None,
+        limit,
+        deadline,
+    )
+    .await?;
     Ok(ClusterEvents { events, truncated })
 }
 

@@ -814,6 +814,50 @@ contexts:
         server.abort();
     }
 
+    #[tokio::test]
+    async fn a_list_is_bound_per_page_not_in_total() {
+        use tokio::io::AsyncWriteExt as _;
+
+        use crate::port::Cluster as _;
+        let (listener, url) = listen().await;
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    while let Some(request) = request(&mut socket).await {
+                        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                        let token = if request.contains("continue=b") {
+                            ""
+                        } else if request.contains("continue=a") {
+                            "b"
+                        } else {
+                            "a"
+                        };
+                        let body = format!(r#"{{"metadata":{{"continue":"{token}"}},"items":[]}}"#);
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                            body.len()
+                        );
+                        socket.write_all(response.as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        let mut client = own_pool(kube::Config::new(url), POOL_IDLE);
+        client.deadline = std::time::Duration::from_millis(100);
+        let started = std::time::Instant::now();
+        let pods = tokio::time::timeout(PATIENCE, client.cluster_pods(100))
+            .await
+            .expect("the list hung")
+            .unwrap();
+        assert!(!pods.truncated);
+        assert!(
+            started.elapsed() > client.deadline,
+            "the pages were not slow"
+        );
+        server.abort();
+    }
+
     fn token(token: &str) -> UserToken {
         UserToken::new(SecretString::from(token)).unwrap()
     }

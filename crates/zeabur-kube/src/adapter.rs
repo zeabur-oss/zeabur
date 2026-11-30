@@ -399,19 +399,24 @@ fn all_refused(
 }
 
 /// `call`, failed as unreachable when it takes longer than `deadline`.
+pub(crate) async fn within<T>(
+    deadline: std::time::Duration,
+    call: impl Future<Output = Result<T, ClusterError>> + Send,
+) -> Result<T, ClusterError> {
+    tokio::time::timeout(deadline, call)
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(ClusterError::Transport(format!(
+                "kube-apiserver did not answer within {deadline:?}"
+            )))
+        })
+}
+
 fn bounded<'a, T: Send + 'a>(
     deadline: std::time::Duration,
     call: impl Future<Output = Result<T, ClusterError>> + Send + 'a,
 ) -> Answer<'a, T> {
-    Box::pin(async move {
-        tokio::time::timeout(deadline, call)
-            .await
-            .unwrap_or_else(|_elapsed| {
-                Err(ClusterError::Transport(format!(
-                    "kube-apiserver did not answer within {deadline:?}"
-                )))
-            })
-    })
+    Box::pin(within(deadline, call))
 }
 
 impl Cluster for UserClient {
@@ -793,15 +798,11 @@ impl Cluster for UserClient {
     }
 
     fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
-        bounded(self.deadline, async move {
-            wide::cluster_pods(self.kube(), limit).await
-        })
+        Box::pin(async move { wide::cluster_pods(self.kube(), limit, self.deadline).await })
     }
 
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
-        bounded(self.deadline, async move {
-            wide::cluster_events(self.kube(), limit).await
-        })
+        Box::pin(async move { wide::cluster_events(self.kube(), limit, self.deadline).await })
     }
 
     fn serves<'a>(&'a self, group_version: &'a str) -> Answer<'a, Option<bool>> {
