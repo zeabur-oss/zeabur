@@ -16,22 +16,13 @@ test.beforeAll(() => {
   if (!namespace) throw new Error("ZEABUR_E2E_NAMESPACE is not set")
 })
 
-interface Frame {
-  present: boolean
-  top: number
-  height: number
-  opacity: number
-  animations: { property: string; duration: number; easing: string }[]
-}
-
 /** What `selector` looks like on each frame from just before `act` until `ms` after it. */
 async function frames(page: Page, selector: string, act: () => Promise<void>, ms = 600) {
   await page.evaluate(
     ({ selector, ms }) => {
       const seen: Frame[] = []
-      const w = window as unknown as { motionFrames: Frame[]; motionDone: boolean }
-      w.motionFrames = seen
-      w.motionDone = false
+      window.motionFrames = seen
+      window.motionDone = false
       const start = performance.now()
       const tick = () => {
         const element = document.querySelector(selector)
@@ -51,15 +42,15 @@ async function frames(page: Page, selector: string, act: () => Promise<void>, ms
           })),
         })
         if (performance.now() - start < ms) requestAnimationFrame(tick)
-        else w.motionDone = true
+        else window.motionDone = true
       }
       requestAnimationFrame(tick)
     },
     { selector, ms },
   )
   await act()
-  await page.waitForFunction(() => (window as unknown as { motionDone: boolean }).motionDone)
-  return page.evaluate(() => (window as unknown as { motionFrames: Frame[] }).motionFrames)
+  await page.waitForFunction(() => window.motionDone)
+  return page.evaluate(() => window.motionFrames)
 }
 
 /** Every distinct animation seen, as `property duration easing`. */
@@ -82,9 +73,8 @@ async function documentAnimations(page: Page, act: () => Promise<void>, ms = 700
   await page.evaluate(
     ({ ms, quiet }) => {
       const seen = new Set<string>()
-      const w = window as unknown as { documentSeen: Set<string>; documentDone: boolean }
-      w.documentSeen = seen
-      w.documentDone = false
+      window.documentSeen = seen
+      window.documentDone = false
       const start = performance.now()
       let first: number | undefined
       const tick = () => {
@@ -98,7 +88,7 @@ async function documentAnimations(page: Page, act: () => Promise<void>, ms = 700
         }
         const now = performance.now()
         const done = first === undefined ? now - start >= quiet : now - first >= ms
-        if (done) w.documentDone = true
+        if (done) window.documentDone = true
         else requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
@@ -106,8 +96,8 @@ async function documentAnimations(page: Page, act: () => Promise<void>, ms = 700
     { ms, quiet },
   )
   await act()
-  await page.waitForFunction(() => (window as unknown as { documentDone: boolean }).documentDone)
-  return page.evaluate(() => [...(window as unknown as { documentSeen: Set<string> }).documentSeen])
+  await page.waitForFunction(() => window.documentDone)
+  return page.evaluate(() => [...window.documentSeen])
 }
 
 async function openService(page: Page) {
@@ -283,11 +273,9 @@ test("a tab swaps its panel with a quick fade, not a page move", async ({ page }
 
 test("Home does not shift as it loads", async ({ page }) => {
   await page.addInitScript(() => {
-    const w = window as unknown as { shifted: number }
-    w.shifted = 0
+    window.shifted = 0
     new PerformanceObserver((list) => {
-      for (const entry of list.getEntries())
-        w.shifted += (entry as unknown as { value: number }).value
+      for (const entry of list.getEntries()) window.shifted += (entry as LayoutShift).value
     }).observe({ type: "layout-shift", buffered: true })
   })
   await page.goto("/")
@@ -299,9 +287,7 @@ test("Home does not shift as it loads", async ({ page }) => {
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   })
   // The web font swapping in moves a line of text by a pixel or two, and nothing more.
-  expect(
-    await page.evaluate(() => (window as unknown as { shifted: number }).shifted),
-  ).toBeLessThan(0.001)
+  expect(await page.evaluate(() => window.shifted)).toBeLessThan(0.001)
 })
 
 for (const scheme of ["dark", "light"] as const) {
@@ -313,17 +299,16 @@ for (const scheme of ["dark", "light"] as const) {
     const cdp = await page.context().newCDPSession(page)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
     await page.addInitScript(() => {
-      const w = window as unknown as { backgrounds: string[]; transitions: number }
-      w.backgrounds = []
-      w.transitions = 0
+      window.backgrounds = []
+      window.transitions = 0
       const start = document.startViewTransition?.bind(document)
       if (start)
-        document.startViewTransition = ((update: never) => {
-          w.transitions++
+        document.startViewTransition = ((update?: ViewTransitionUpdateCallback) => {
+          window.transitions++
           return start(update)
         }) as typeof document.startViewTransition
       const tick = () => {
-        if (document.body) w.backgrounds.push(getComputedStyle(document.body).backgroundColor)
+        if (document.body) window.backgrounds.push(getComputedStyle(document.body).backgroundColor)
         if (performance.now() < 3000) requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
@@ -332,8 +317,7 @@ for (const scheme of ["dark", "light"] as const) {
     await expect(page.getByRole("list", { name: "Projects" })).toBeVisible()
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 })
     const { backgrounds, transitions } = await page.evaluate(() => {
-      const w = window as unknown as { backgrounds: string[]; transitions: number }
-      return { backgrounds: w.backgrounds, transitions: w.transitions }
+      return { backgrounds: window.backgrounds, transitions: window.transitions }
     })
     const light = (color: string) => {
       const [r, g, b] = color.match(/\d+/g)!.map(Number)

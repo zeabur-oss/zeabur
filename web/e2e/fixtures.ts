@@ -11,8 +11,7 @@ export const test = base.extend<{ cspViolations: string[] }>({
       await page.exposeFunction("reportCspViolation", (text: string) => seen.push(text))
       await page.addInitScript(() => {
         document.addEventListener("securitypolicyviolation", (event) => {
-          const report = (window as unknown as { reportCspViolation: (text: string) => void })
-            .reportCspViolation
+          const report = window.reportCspViolation
           report(`${event.effectiveDirective} ${event.blockedURI} ${event.sample}`)
         })
       })
