@@ -711,6 +711,20 @@ function ImagePortOffer({
   )
 }
 
+function PrivateHint({ made }: { made: Schemas.PrivateAddress | undefined }) {
+  const t = useT()
+  return (
+    <p className="type-meta text-muted-foreground">
+      {made
+        ? t("common.sentences", [
+            t("net.privateWillBe", made.address),
+            made.also.length > 0 ? t("net.privateAlso", t("common.list", made.also)) : undefined,
+          ])
+        : t("net.privatePortHint")}
+    </p>
+  )
+}
+
 function PrivateAddressFields({
   project,
   service,
@@ -770,18 +784,9 @@ function PrivateAddressFields({
             </Button>
           </Managed>
         </div>
-        <p className="type-meta text-muted-foreground">
-          {valid && made
-            ? t("common.sentences", [
-                t("net.privateWillBe", made.address),
-                made.also.length > 0
-                  ? t("net.privateAlso", t("common.list", made.also))
-                  : undefined,
-              ])
-            : t("net.privatePortHint")}
-        </p>
+        <PrivateHint made={made} />
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
-        {valid && made ? <KubectlInstead command={made.command} /> : null}
+        {made ? <KubectlInstead command={made.command} /> : null}
       </form>
       {planner.dialog}
     </>
