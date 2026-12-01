@@ -13,7 +13,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::{Snapshot, workloads};
-use zeabur_kube::{Cluster, DynamicObject};
+use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_model::{HttpRouteExt, Project, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{self, Preset, Reachability, Workload};
@@ -41,7 +42,7 @@ pub(crate) fn services(snapshot: &Snapshot) -> Vec<Workload> {
 /// What reachability is computed from, as read for one project.
 pub(crate) struct Facts {
     pub(crate) namespace: String,
-    pub(crate) policies: Vec<DynamicObject>,
+    pub(crate) policies: Vec<NetworkPolicy>,
     pub(crate) workloads: Vec<Workload>,
     pub(crate) connections: Vec<(String, String)>,
 }
@@ -114,7 +115,10 @@ pub(crate) async fn read(
         .collect();
     Ok(Some(Facts {
         namespace: snapshot.namespace.clone(),
-        policies: objects,
+        policies: objects
+            .into_iter()
+            .filter_map(|object| object.try_parse().ok())
+            .collect(),
         workloads,
         connections,
     }))

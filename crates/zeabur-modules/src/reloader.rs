@@ -13,7 +13,7 @@
 //!
 //! [reloader]: https://github.com/stakater/Reloader
 
-use zeabur_kube::DynamicObject;
+use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 use crate::{Module, Read};
@@ -49,12 +49,12 @@ pub fn is_reloader(meta: &ObjectMeta) -> bool {
 
 /// Whether Reloader runs, from its Deployments: one with an available replica.
 #[must_use]
-pub fn running(deployments: &[DynamicObject]) -> bool {
+pub fn running(deployments: &[Deployment]) -> bool {
     deployments.iter().any(|deployment| {
         deployment
-            .data
-            .pointer("/status/availableReplicas")
-            .and_then(serde_json::Value::as_i64)
+            .status
+            .as_ref()
+            .and_then(|status| status.available_replicas)
             .is_some_and(|n| n > 0)
     })
 }
@@ -65,7 +65,7 @@ mod tests {
 
     use super::*;
 
-    fn deployment(status: &serde_json::Value) -> DynamicObject {
+    fn deployment(status: &serde_json::Value) -> Deployment {
         serde_json::from_value(json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
             "metadata": {"name": "reloader-reloader", "namespace": "reloader",
