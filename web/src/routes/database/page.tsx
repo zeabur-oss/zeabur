@@ -73,6 +73,7 @@ import {
   engineName,
   eventsOf,
   asksForBackups,
+  backupFieldsUnknown,
   backupNames,
   exportTool,
   exportUrl,
@@ -744,7 +745,7 @@ function Backups({
   operator?: Schemas.ComponentRef
 }) {
   const t = useT()
-  const unknown = (database.backups.unread?.length ?? 0) > 0
+  const unknown = backupFieldsUnknown(database)
   const pluginMissing = database.engine === "postgresql" && !readable && operator
   if (database.unmanaged)
     return (
@@ -786,7 +787,7 @@ function BackupSetup({
   pluginMissing: boolean
 }) {
   const t = useT()
-  if ((database.backups.unread?.length ?? 0) > 0)
+  if (backupFieldsUnknown(database))
     return (
       <Alert variant="warn">
         <WarningIcon aria-hidden="true" />

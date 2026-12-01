@@ -11,6 +11,7 @@ import {
   backUpNowSummary,
   backupKeys,
   backupName,
+  backupFieldsUnknown,
   backupUnreadable,
   backupsNotes,
   backupsSummary,
@@ -1470,5 +1471,18 @@ describe("backupUnreadable", () => {
     } as Database
     expect(writeBackups(unknown, newBackupTarget())).toEqual([])
     expect(turnOffBackups(unknown)).toEqual([])
+  })
+
+  test("a run that does not read does not stop a change to the backups", () => {
+    const odd = {
+      ...postgres,
+      backups: {
+        ...postgres.backups,
+        runs: [{ ...postgres.backups.runs[0], unreadable: "invalid type" }],
+      },
+    } as Database
+    expect(backupFieldsUnknown(odd)).toBe(false)
+    expect(backupUnreadable(odd)).toBe(true)
+    expect(writeBackups(odd, newBackupTarget()).length).toBeGreaterThan(0)
   })
 })

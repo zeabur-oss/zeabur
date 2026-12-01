@@ -1208,7 +1208,7 @@ export function writeBackups(
   keysExist = false,
   regionSaved = keysExist,
 ): Change[] {
-  if (backupUnreadable(database)) return []
+  if (backupFieldsUnknown(database)) return []
   const current = ownBackups(database) ? currentTarget(database) : undefined
   return madeFor(
     database.name,
@@ -1253,7 +1253,7 @@ const TURN_OFF: Record<BackupEngine, (database: Database, current: BackupTarget)
  * MariaDB's schedule pauses, MongoDB's storage and tasks, which keep the schedule and retention
  * for turning backups on again, and MOCO's BackupPolicy stay. */
 export const turnOffBackups = (database: Database): Change[] =>
-  backupUnreadable(database)
+  backupFieldsUnknown(database)
     ? []
     : TURN_OFF[backupEngine(database)](database, currentTarget(database))
 
@@ -1466,12 +1466,17 @@ export const backupsOn = (database: Database) => database.backups.store?.inUse =
 /** The newest run that read, if any. */
 export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.unreadable)
 
+/** Whether a field of the database or its store that says how backups are set up does not read,
+ * so no backup change is made over it. */
+export const backupFieldsUnknown = (database: Database) =>
+  (database.backups.unread?.length ?? 0) > 0
+
 /**
  * Whether a schedule, a run or a field of the database or its store does not read, so what it last
  * backed up is unknown.
  */
 export const backupUnreadable = (database: Database) =>
-  (database.backups.unread?.length ?? 0) > 0 ||
+  backupFieldsUnknown(database) ||
   database.backups.runs.some((r) => r.unreadable) ||
   database.backups.schedules.some((s) => s.unreadable)
 
