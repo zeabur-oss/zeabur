@@ -452,6 +452,7 @@ mod tests {
             pods: Vec::new(),
             restored: None,
             unmanaged: false,
+            unread: Vec::new(),
             unreadable: None,
         }
     }

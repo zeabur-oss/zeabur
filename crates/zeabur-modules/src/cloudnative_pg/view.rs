@@ -14,8 +14,7 @@ use std::collections::BTreeMap;
 use k8s_openapi::api::core::v1::ResourceRequirements;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use serde::Deserialize;
-
-use crate::view::Field;
+use zeabur_model::Field;
 
 /// The CloudNativePG release the views are of.
 pub(super) const OPERATOR: &str = "CloudNativePG v1.30.1";

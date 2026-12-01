@@ -511,6 +511,7 @@ function Overview({
           </SummaryCardAside>
         ) : null}
       </SummaryCard>
+      <Gaps gaps={[...(database.unread ?? []), ...(database.backups.unread ?? [])]} />
       <Cautions project={project} database={database} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} database={database} />
@@ -1111,5 +1112,28 @@ function FormNotes({ project, database }: { project: string; database: Database 
         <p className="type-meta text-muted-foreground">{t("db.backup.keepsEverything")}</p>
       ) : null}
     </>
+  )
+}
+
+/** The fields of the operator's objects Zeabur could not use, so what needs them is not known. */
+function Gaps({ gaps }: { gaps: Schemas.ViewGap[] }) {
+  const t = useT()
+  if (gaps.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1 border-t border-rule py-2.5">
+      <p className="type-meta text-muted-foreground">{t("db.gap.title")}</p>
+      <ul className="flex flex-col gap-0.5 text-sm wrap-anywhere">
+        {gaps.map((gap) => {
+          const field = gap.object ? `${gap.object} ${gap.path}` : gap.path
+          return (
+            <li key={`${field}|${gap.version}|${gap.reason.type}`}>
+              {gap.reason.type === "unset"
+                ? t("db.gap.unset", field, gap.version)
+                : t("db.gap.unread", field, gap.version, gap.reason.error)}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }

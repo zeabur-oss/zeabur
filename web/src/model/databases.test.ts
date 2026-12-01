@@ -1439,7 +1439,16 @@ describe("backupUnreadable", () => {
     expect(
       backupUnreadable({
         ...base,
-        backups: { ...base.backups, unread: "spec.plugins (CloudNativePG v1.30.1): invalid type" },
+        backups: {
+          ...base.backups,
+          unread: [
+            {
+              path: "spec.plugins",
+              version: "CloudNativePG v1.30.1",
+              reason: { type: "unread", error: "invalid type" },
+            },
+          ],
+        },
       }),
     ).toBe(true)
   })

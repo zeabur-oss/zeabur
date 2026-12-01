@@ -16,10 +16,13 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::{Field, Unread};
+use crate::{Field, ViewGap};
 
 /// The Gateway API group.
 pub const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
+
+/// The release of the Gateway API the view follows.
+const GATEWAY_API: &str = "Gateway API v1.4";
 
 /// An `HTTPRoute`, read through the fields Zeabur uses (`gateway.networking.k8s.io/v1`, Gateway API
 /// 1.4 [gateway-spec]).
@@ -39,7 +42,7 @@ pub struct HttpRoute {
     /// The fields that are set and do not read, each with why. The view leaves them out, so a
     /// conclusion drawn from this route may miss them: a plan that could change what the route
     /// does stops.
-    pub unread: Vec<Unread>,
+    pub unread: Vec<ViewGap>,
     /// The object as listed, with every field it has. A plan writes on it.
     pub raw: Value,
 }
@@ -97,17 +100,17 @@ impl HttpRoute {
             Field::Read(metadata) => metadata,
             Field::Absent => ObjectMeta::default(),
         };
-        let spec = fields.spec.read("spec", &mut unread).unwrap_or_default();
-        let status = fields.status.read("status", &mut unread);
+        let spec = fields.spec.read("spec", GATEWAY_API, &mut unread).unwrap_or_default();
+        let status = fields.status.read("status", GATEWAY_API, &mut unread);
         Ok(Self {
             metadata,
             spec: HttpRouteSpec {
-                hostnames: spec.hostnames.read("spec.hostnames", &mut unread),
-                parent_refs: spec.parent_refs.read("spec.parentRefs", &mut unread),
-                rules: spec.rules.read("spec.rules", &mut unread),
+                hostnames: spec.hostnames.read("spec.hostnames", GATEWAY_API, &mut unread),
+                parent_refs: spec.parent_refs.read("spec.parentRefs", GATEWAY_API, &mut unread),
+                rules: spec.rules.read("spec.rules", GATEWAY_API, &mut unread),
             },
             status: status.map(|status| HttpRouteStatus {
-                parents: status.parents.read("status.parents", &mut unread),
+                parents: status.parents.read("status.parents", GATEWAY_API, &mut unread),
             }),
             unread,
             raw: object,

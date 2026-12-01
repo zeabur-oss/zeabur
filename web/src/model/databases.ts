@@ -1458,7 +1458,7 @@ export const lastRun = (database: Database) => database.backups.runs.find((r) =>
  * backed up is unknown.
  */
 export const backupUnreadable = (database: Database) =>
-  Boolean(database.backups.unread) ||
+  (database.backups.unread?.length ?? 0) > 0 ||
   database.backups.runs.some((r) => r.unreadable) ||
   database.backups.schedules.some((s) => s.unreadable)
 

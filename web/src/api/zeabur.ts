@@ -5572,6 +5572,37 @@ export type DatabaseBackupStore = {
 }
 
 /**
+ * Why a field could not be used.
+ */
+export type ViewGapReason =
+  | {
+      type: "unset"
+    }
+  | {
+      /** What the reader said. */
+      error: string
+      type: "unread"
+    }
+
+/**
+ * A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
+ * not known. The page words it.
+ */
+export type ViewGap = {
+  /**
+   * The object it is a field of, when it is not the database itself (an `ObjectStore`).
+   * @nullable
+   */
+  object?: string | null
+  /** The field's path in the operator's CRD, such as `spec.instances`. */
+  path: string
+  /** Why it could not be used. */
+  reason: ViewGapReason
+  /** The operator release the path is of, such as `CloudNativePG v1.30.1`. */
+  version: string
+}
+
+/**
  * A database's backups.
  */
 export type DatabaseBackups = {
@@ -5588,11 +5619,10 @@ export type DatabaseBackups = {
   schedules: BackupSchedule[]
   store?: DatabaseBackupStore | null
   /**
-   * Why what backups can do is not known: a field of the database or of its store does not
-   * read, named with the operator version. The answers above that need it are then empty.
-   * @nullable
+   * The fields of the database or of its store that do not read, so what backups can do is not
+   * known. The answers above that need them are then empty.
    */
-  unread?: string | null
+  unread?: ViewGap[]
 }
 
 /**
@@ -5842,6 +5872,11 @@ export type Database = {
    * export it.
    */
   unmanaged?: boolean
+  /**
+   * The fields that do not read, each leaving out only what needs it: the state without the
+   * instance count, the connection without the bootstrap, a shown value without its field.
+   */
+  unread?: ViewGap[]
   /**
    * Why it could not be read, when it does not match its definition. Everything else is then
    * empty: the row stands for an object that is there, not for a healthy one.

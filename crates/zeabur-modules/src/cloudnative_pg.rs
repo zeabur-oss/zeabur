@@ -59,6 +59,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
+use zeabur_model::{Field, ViewGap};
 
 use self::view::{OPERATOR, PLUGIN};
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
@@ -66,7 +67,7 @@ use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::view::{Field, read};
+use crate::view::read;
 use crate::{Module, NotReadable, Read, filled};
 
 /// The module.
@@ -152,18 +153,27 @@ const HIBERNATION: &str = "cnpg.io/hibernation";
 #[derive(Default)]
 struct Gaps {
     /// The instance count and the conditions: without them the state is not known.
-    state: Vec<String>,
+    state: Vec<ViewGap>,
     /// The application user and the Service: without them there is no connection to give.
-    connection: Vec<String>,
+    connection: Vec<ViewGap>,
     /// Shown values: the phase, the image, the storage and the resources.
-    shown: Vec<String>,
+    shown: Vec<ViewGap>,
     /// Whether a backup can start, what is stored and the times to recover to.
-    backups: Vec<String>,
+    backups: Vec<ViewGap>,
+}
+
+/// `gaps` worded, without repeats.
+fn join(gaps: &[ViewGap]) -> String {
+    unique(gaps)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// `gaps` without repeats, in order.
-fn unique(gaps: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+fn unique(gaps: &[ViewGap]) -> Vec<ViewGap> {
+    let mut out: Vec<ViewGap> = Vec::new();
     for gap in gaps {
         if !out.contains(gap) {
             out.push(gap.clone());
@@ -208,8 +218,10 @@ fn conditions(status: &view::ClusterStatus, gaps: &mut Gaps) -> Vec<Cond> {
             .and_then(|t| match t.parse() {
                 Ok(time) => Some(time),
                 Err(e) => {
-                    seen.push(format!(
-                        "status.conditions[].lastTransitionTime ({OPERATOR}): {e}"
+                    seen.push(ViewGap::unread(
+                        "status.conditions[].lastTransitionTime",
+                        OPERATOR,
+                        &e,
                     ));
                     None
                 }
@@ -281,7 +293,7 @@ struct Barman {
 }
 
 /// The Barman Cloud plugin's entry of this `Cluster`'s `spec.plugins`, when it is enabled.
-fn barman(spec: &view::ClusterSpec, gaps: &mut Vec<String>) -> Option<Barman> {
+fn barman(spec: &view::ClusterSpec, gaps: &mut Vec<ViewGap>) -> Option<Barman> {
     let plugins = spec.plugins.get("spec.plugins", OPERATOR, gaps)?;
     let plugin = plugins.iter().find(|p| {
         p.name
@@ -330,7 +342,7 @@ impl StoreRead<'_> {
     }
 
     /// The recovery window of `server`, from the plugin's `status.serverRecoveryWindow`.
-    fn window(&self, server: &str, gaps: &mut Vec<String>) -> Option<&view::RecoveryWindow> {
+    fn window(&self, server: &str, gaps: &mut Vec<ViewGap>) -> Option<&view::RecoveryWindow> {
         self.view
             .status
             .as_ref()?
@@ -346,7 +358,7 @@ fn recovery_window(
     conditions: &[Cond],
     server: &str,
     store: Option<&StoreRead<'_>>,
-    gaps: &mut Vec<String>,
+    gaps: &mut Vec<ViewGap>,
 ) -> Option<RecoveryWindow> {
     true_since(conditions, "ContinuousArchiving")?;
     let first = store?
@@ -360,8 +372,10 @@ fn recovery_window(
     let first = match first.parse() {
         Ok(time) => time,
         Err(e) => {
-            gaps.push(format!(
-                "status.serverRecoveryWindow.<server>.firstRecoverabilityPoint ({PLUGIN}): {e}"
+            gaps.push(ViewGap::unread(
+                "status.serverRecoveryWindow.<server>.firstRecoverabilityPoint",
+                PLUGIN,
+                &e,
             ));
             return None;
         }
@@ -378,8 +392,10 @@ fn recovery_window(
         .map_or(Some(300), |setting| {
             let lag = seconds(&setting);
             if lag.is_none() {
-                gaps.push(format!(
-                    "spec.postgresql.parameters.archive_timeout ({OPERATOR}): {setting:?} is not a time"
+                gaps.push(ViewGap::unread(
+                    "spec.postgresql.parameters.archive_timeout",
+                    OPERATOR,
+                    &format!("{setting:?} is not a time"),
                 ));
             }
             lag
@@ -393,7 +409,7 @@ fn recovery_window(
 
 /// The store holds a backup of the `Cluster`: its recovery window has a first point or a last
 /// successful backup [barman-cloud-api].
-fn store_holds_backup(server: &str, store: &StoreRead<'_>, gaps: &mut Vec<String>) -> bool {
+fn store_holds_backup(server: &str, store: &StoreRead<'_>, gaps: &mut Vec<ViewGap>) -> bool {
     store.window(server, gaps).is_some_and(|w| {
         w.first_recoverability_point.value().is_some()
             || w.last_successful_backup_time.value().is_some()
@@ -441,12 +457,12 @@ fn backups_ready(conditions: &[Cond], store_created: Option<Timestamp>, runs: &[
 
 /// The store as the page shows it. A field of the `ObjectStore` that does not read leaves its
 /// value out, and is a gap of the backups.
-fn store(read: &StoreRead<'_>, in_use: bool, gaps: &mut Vec<String>) -> Store {
+fn store(read: &StoreRead<'_>, in_use: bool, gaps: &mut Vec<ViewGap>) -> Store {
     let mut own = Vec::new();
     let spec = read.view.spec.as_ref();
     let configuration =
         spec.and_then(|s| s.configuration.get("spec.configuration", PLUGIN, &mut own));
-    let text = |field: Option<&Field<String>>, path: &str, own: &mut Vec<String>| {
+    let text = |field: Option<&Field<String>>, path: &str, own: &mut Vec<ViewGap>| {
         filled(field.and_then(|f| f.get(path, PLUGIN, own)))
     };
     let destination = text(
@@ -484,10 +500,7 @@ fn store(read: &StoreRead<'_>, in_use: bool, gaps: &mut Vec<String>) -> Store {
         &mut own,
     );
     let name = read.name();
-    gaps.extend(
-        own.into_iter()
-            .map(|gap| format!("ObjectStore {name}: {gap}")),
-    );
+    gaps.extend(own.into_iter().map(|gap| gap.of(name)));
     Store {
         name: name.to_owned(),
         destination,
@@ -524,10 +537,10 @@ struct Application {
 }
 
 /// The `initdb` bootstrap of `spec`; the user and the database are `app` unless it says otherwise.
-fn application(spec: &view::ClusterSpec, gaps: &mut Vec<String>) -> Application {
+fn application(spec: &view::ClusterSpec, gaps: &mut Vec<ViewGap>) -> Application {
     let bootstrap = spec.bootstrap.get("spec.bootstrap", OPERATOR, gaps);
     let initdb = bootstrap.and_then(|b| b.initdb.get("spec.bootstrap.initdb", OPERATOR, gaps));
-    let text = |field: Option<&Field<String>>, path: &str, gaps: &mut Vec<String>| {
+    let text = |field: Option<&Field<String>>, path: &str, gaps: &mut Vec<ViewGap>| {
         filled(field.and_then(|f| f.get(path, OPERATOR, gaps)))
     };
     let database = text(
@@ -686,7 +699,8 @@ pub fn database(
         .and_then(|r| match serde_json::to_value(r) {
             Ok(value) => Some(value),
             Err(e) => {
-                gaps.shown.push(format!("spec.resources ({OPERATOR}): {e}"));
+                gaps.shown
+                    .push(ViewGap::unread("spec.resources", OPERATOR, &e));
                 None
             }
         });
@@ -708,22 +722,7 @@ pub fn database(
     let recovery_window = recovery_window(&spec, &conditions, &server, in_use, &mut gaps.backups);
     let archive_failure = archive_failure(&conditions, store.as_ref());
     let backups_unread = unique(&gaps.backups);
-    let cannot_tell: Vec<String> = unique(
-        &[
-            gaps.state.clone(),
-            gaps.connection.clone(),
-            gaps.shown.clone(),
-        ]
-        .concat(),
-    );
-    let message = match (filled(status.phase_reason.value()), cannot_tell.is_empty()) {
-        (message, true) => message,
-        (None, false) => Some(format!("Cannot tell: {}", cannot_tell.join("; "))),
-        (Some(message), false) => Some(format!(
-            "{message} (Cannot tell: {})",
-            cannot_tell.join("; ")
-        )),
-    };
+    let unread = unique(&[gaps.state, gaps.shown, gaps.connection.clone()].concat());
     let connected = gaps.connection.is_empty();
     Ok(Database {
         origin: zeabur_model::Origin::complete(
@@ -740,7 +739,7 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
-        message,
+        message: filled(status.phase_reason.value()),
         phase,
         members: members.unwrap_or(0),
         ready,
@@ -790,13 +789,14 @@ pub fn database(
             stored: has_backup,
             recovery_window: recovery_window.filter(|_| backups_unread.is_empty()),
             archive_failure,
-            unread: (!backups_unread.is_empty()).then(|| backups_unread.join("; ")),
+            unread: backups_unread,
         },
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
+        unread,
         unreadable: None,
         name,
     })
@@ -828,14 +828,14 @@ fn cluster_of(object: &DynamicObject) -> Option<&str> {
 }
 
 /// Why `object` does not read, as one message.
-fn not_readable(object: &DynamicObject, gaps: &[String]) -> String {
+fn not_readable(object: &DynamicObject, gaps: &[ViewGap]) -> String {
     NotReadable {
         kind: object
             .types
             .as_ref()
             .map_or_else(String::new, |t| t.kind.clone()),
         name: object.metadata.name.clone().unwrap_or_default(),
-        error: unique(gaps).join("; "),
+        error: join(gaps),
     }
     .to_string()
 }
@@ -881,9 +881,6 @@ fn all_findings(
             (schedule, cluster, suspend)
         });
         let (Some((schedule, cluster, paused)), true) = (fields, gaps.is_empty()) else {
-            if let Err(error) = &object_view {
-                gaps.push(error.error.clone());
-            }
             out.schedules.push(Schedule {
                 object: link,
                 name: format!("{namespace}/{object_name}"),
@@ -892,7 +889,12 @@ fn all_findings(
                     .and_then(target_named)
                     .into_iter()
                     .collect(),
-                unreadable: Some(not_readable(object, &gaps)),
+                unreadable: Some(
+                    object_view
+                        .as_ref()
+                        .err()
+                        .map_or_else(|| not_readable(object, &gaps), ToString::to_string),
+                ),
                 ..Schedule::default()
             });
             continue;
@@ -931,9 +933,6 @@ fn all_findings(
                 .cloned()
         });
         let (Ok(view), true) = (&object_view, gaps.is_empty()) else {
-            if let Err(error) = &object_view {
-                gaps.push(error.error.clone());
-            }
             out.runs.push(Run {
                 name: object_name,
                 provider: MODULE.id.to_owned(),
@@ -947,7 +946,12 @@ fn all_findings(
                 message: None,
                 restore_from: None,
                 object: link,
-                unreadable: Some(not_readable(object, &gaps)),
+                unreadable: Some(
+                    object_view
+                        .as_ref()
+                        .err()
+                        .map_or_else(|| not_readable(object, &gaps), ToString::to_string),
+                ),
             });
             continue;
         };
@@ -972,20 +976,19 @@ fn all_findings(
             Some("pending" | "started" | "running" | "finalizing") => Outcome::Running,
             _ => Outcome::Unknown,
         };
-        let time = |value: Option<String>, path: &str, unread: &mut Vec<String>| {
+        let time = |value: Option<String>, path: &str, unread: &mut Vec<ViewGap>| {
             value.and_then(|t| match t.parse() {
                 Ok(time) => Some(time),
                 Err(e) => {
-                    unread.push(format!("{path} ({OPERATOR}): {e}"));
+                    unread.push(ViewGap::unread(path, OPERATOR, &e));
                     None
                 }
             })
         };
         let started_at = time(started, "status.startedAt", &mut unread);
         let finished_at = time(stopped, "status.stoppedAt", &mut unread);
-        let message = filled(error.as_ref()).or_else(|| {
-            (!unread.is_empty()).then(|| format!("Cannot tell: {}", unique(&unread).join("; ")))
-        });
+        let message = filled(error.as_ref())
+            .or_else(|| (!unread.is_empty()).then(|| format!("Cannot tell: {}", join(&unread))));
         out.runs.push(Run {
             name: object_name,
             provider: MODULE.id.to_owned(),
@@ -1006,6 +1009,8 @@ fn all_findings(
 
 #[cfg(test)]
 mod tests {
+    use zeabur_model::ViewGapReason;
+
     use super::*;
 
     fn database(
@@ -1558,7 +1563,7 @@ mod tests {
         assert_eq!(db.storage_class.as_deref(), Some("standard"));
         assert_eq!(db.connection.secret, "cluster-example-app-user");
         assert!(db.resources.is_some());
-        assert_eq!(db.backups.unread, None);
+        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
         assert_eq!(found.schedules[0].unreadable, None);
@@ -1621,20 +1626,25 @@ mod tests {
         let db = database("shop", &cluster, &[], &[], &[]);
         assert_eq!(db.unreadable, None);
         assert_eq!(db.state, State::Unknown);
-        let message = db.message.unwrap();
         assert!(
-            message.contains("spec.instances (CloudNativePG v1.30.1)"),
-            "{message}"
+            db.unread.iter().any(|gap| gap.path == "spec.instances"
+                && matches!(gap.reason, ViewGapReason::Unread { .. })),
+            "{:?}",
+            db.unread
         );
         assert_eq!(db.storage.as_deref(), Some("5Gi"));
         assert_eq!(db.storage_class.as_deref(), Some("longhorn"));
         assert_eq!(db.primary.as_deref(), Some("pg-1"));
         assert_eq!(db.version.as_deref(), Some("18"));
         assert_eq!(db.connection.host, "pg-rw.shop.svc");
-        let unread = db.backups.unread.unwrap();
         assert!(
-            unread.contains("spec.plugins (CloudNativePG v1.30.1)"),
-            "{unread}"
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path == "spec.plugins"
+                    && matches!(gap.reason, ViewGapReason::Unread { .. })),
+            "{:?}",
+            db.backups.unread
         );
         assert!(!db.backups.ready);
     }
@@ -1651,9 +1661,11 @@ mod tests {
         assert_eq!(db.connection.secret, "");
         assert!(db.app.is_none());
         assert!(
-            db.message
-                .unwrap()
-                .contains("spec.bootstrap.initdb.owner (CloudNativePG v1.30.1)")
+            db.unread
+                .iter()
+                .any(|gap| gap.path == "spec.bootstrap.initdb.owner"),
+            "{:?}",
+            db.unread
         );
     }
 

@@ -38,7 +38,7 @@ pub use diagnosis::{
     AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident,
     IncidentKind, Message,
 };
-pub use field::{Field, Unread};
+pub use field::{Field, ViewGap, ViewGapReason};
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
 pub use health::{Health, ProjectHealth, ServiceStatus, StatusCause, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
