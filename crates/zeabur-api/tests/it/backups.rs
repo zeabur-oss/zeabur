@@ -1142,6 +1142,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_schedule_that_does_not_match_velero_s_crd_plans_no_write_from_it() {
+        let mut broken = schedule();
+        broken.data["spec"]["template"]["ttl"] = json!(7);
+        let cluster = velero(vec![location(), broken]);
+        let app = app(&cluster);
+        for request in [
+            json!({"op": "pause", "paused": true}),
+            json!({"op": "backupNow"}),
+            json!({"op": "schedule", "cron": "0 3 * * *", "keepDays": 7, "namespaces": []}),
+        ] {
+            let (status, planned) = plan(&app, &request).await;
+            assert_eq!(
+                status,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{request}: {planned}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_project_restore_is_sent_after_it_is_written() {
         let cluster = velero(vec![
             location(),

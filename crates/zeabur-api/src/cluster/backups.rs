@@ -1445,7 +1445,6 @@ async fn compute(
         modifier: None,
     };
     let schedule = zeabur_schedule(&objects.schedules);
-    let current_schedule: Option<VeleroSchedule> = schedule.map(typed).transpose()?;
     let writes = match request {
         BackupsPlanRequest::Location {
             bucket,
@@ -1526,9 +1525,10 @@ async fn compute(
                 return Err(invalid(problem));
             }
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(schedule));
+            let current: Option<VeleroSchedule> = schedule.map(typed).transpose()?;
             let after = value(&v::schedule_object(
                 namespace,
-                current_schedule.as_ref(),
+                current.as_ref(),
                 &request,
                 node_agent(cluster, namespace).await,
             ))?;
@@ -1545,8 +1545,7 @@ async fn compute(
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
-            let typed_current = current_schedule.as_ref().ok_or_else(no_schedule)?;
-            let after = value(&v::paused(typed_current, *paused))?;
+            let after = value(&v::paused(&typed::<VeleroSchedule>(current)?, *paused))?;
             change(
                 &velero::SCHEDULES.resource(),
                 namespace,
@@ -1561,10 +1560,13 @@ async fn compute(
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let name = made.unwrap_or_default();
-            let typed_current = current_schedule.as_ref().ok_or_else(no_schedule)?;
             let made = value(
-                &v::backup_now(typed_current, name, node_agent(cluster, namespace).await)
-                    .map_err(|e| unreadable(&e))?,
+                &v::backup_now(
+                    &typed::<VeleroSchedule>(current)?,
+                    name,
+                    node_agent(cluster, namespace).await,
+                )
+                .map_err(|e| unreadable(&e))?,
             )?;
             change(&velero::BACKUPS.resource(), namespace, name, None, made)?
                 .into_iter()
