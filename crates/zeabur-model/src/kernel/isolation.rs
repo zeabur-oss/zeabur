@@ -23,7 +23,8 @@ pub const PLATFORM_LABEL: &str = "zeabur.com/platform";
 /// The namespace label the API server sets to the namespace's name.
 pub const NAMESPACE_NAME_LABEL: &str = "kubernetes.io/metadata.name";
 
-/// The project's own policy in `namespace`.
+/// The project's own policy in `namespace`, as the JSON body a plan creates and a fix carries: an
+/// edge.
 #[must_use]
 pub fn project_policy(namespace: &str) -> Value {
     json!({

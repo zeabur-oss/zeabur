@@ -9,6 +9,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::Path;
 
+    use gateway_api::httproutes::HttpRoute;
     use serde_json::{Value, from_value};
     use zeabur_gaps::diagnose;
     use zeabur_graph::{Snapshot, Workload, project, workloads};
@@ -62,10 +63,10 @@ mod tests {
             }
             for (namespace, objects) in by_namespace {
                 let snapshot = snapshot(&namespace, &objects);
-                let http_routes: Vec<Value> = objects
+                let http_routes: Vec<HttpRoute> = objects
                     .iter()
                     .filter(|o| o["kind"] == "HTTPRoute")
-                    .cloned()
+                    .filter_map(|o| from_value(o.clone()).ok())
                     .collect();
                 for service in &project(&snapshot).services {
                     services += 1;

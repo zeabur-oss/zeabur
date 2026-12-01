@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use gateway_api::gateways::Gateway;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::{Cluster, ResourceRef};
@@ -64,9 +65,9 @@ pub(crate) async fn attachable<C: Cluster + ?Sized>(
     if listed.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    let gateways: Vec<serde_json::Value> = listed
+    let gateways: Vec<Gateway> = listed
         .iter()
-        .filter_map(|g| serde_json::to_value(g).ok())
+        .filter_map(|g| serde_json::from_value(serde_json::to_value(g).ok()?).ok())
         .collect();
     // A listener that selects namespaces by label needs the namespace's labels; without them it
     // does not match.

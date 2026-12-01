@@ -370,7 +370,11 @@ pub(crate) async fn read(
     let (mut snapshot, mut unreadable) = snapshot(objects, now);
     owners::read(cluster, &mut snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
-    zeabur_graph::with_http_routes(&mut projection, &http_routes);
+    let typed_routes: Vec<gateway_api::httproutes::HttpRoute> = http_routes
+        .iter()
+        .filter_map(|route| serde_json::from_value(route.clone()).ok())
+        .collect();
+    zeabur_graph::with_http_routes(&mut projection, &typed_routes);
     node_addresses(cluster, &snapshot, &mut projection, &mut unreadable).await;
     // Diagnoses read the namespace's events too. Without them (refused, or the read failed) the
     // pods' status still tells most of it, so the document is served and the refusal is named.
@@ -388,7 +392,7 @@ pub(crate) async fn read(
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource == "services");
     let owners = job_owners(cluster, &snapshot).await;
-    let namespace = zeabur_gaps::Namespace::new(&snapshot, &events, &http_routes)
+    let namespace = zeabur_gaps::Namespace::new(&snapshot, &events, &typed_routes)
         .services_readable(services_readable)
         .owners(&owners);
     for service in &mut projection.services {

@@ -103,6 +103,7 @@ impl Snapshot {
     /// Adds `object` to the list of its `kind`, as a cluster reader would: a Secret without its
     /// values, keeping only how many keys it holds. `Ok(false)` for a kind a snapshot does not
     /// hold (an `Event`, an `HTTPRoute`), which is left to the caller.
+    /// `object` is a wire object of any kind, the cluster reader's answer: an edge.
     ///
     /// # Errors
     ///

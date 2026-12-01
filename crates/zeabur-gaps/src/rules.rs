@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gateway_api::httproutes::HttpRoute;
-use serde_json::Value;
 use zeabur_graph::{Snapshot, ingress_backends};
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
@@ -713,9 +712,11 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
                     message: Message::new("gap.projectWithoutNetworkPolicy")
                         .with("namespace", &namespace.name)
                         .with("policy", PROJECT_POLICY),
+                    // The fix param `objects` is a JSON array of the objects to create: a wire
+                    // edge.
                     fix: Fix::new(FixKind::Plan, "networkPolicy.isolateProject").with(
                         "objects",
-                        Value::Array(vec![project_policy(&namespace.name)]).to_string(),
+                        serde_json::json!([project_policy(&namespace.name)]).to_string(),
                     ),
                     citations: project_policy_citations(),
                 }),
@@ -727,7 +728,7 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 

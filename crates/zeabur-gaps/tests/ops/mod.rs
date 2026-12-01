@@ -30,7 +30,7 @@ pub(crate) fn run(fixture: &Fixture) -> Result<Value, String> {
 struct Read {
     snapshot: Snapshot,
     events: Vec<Event>,
-    http_routes: Vec<Value>,
+    http_routes: Vec<HttpRoute>,
     owners: Vec<Owner>,
 }
 
@@ -52,7 +52,9 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
                 let event = from_value(object.clone()).map_err(|e| e.to_string())?;
                 events.push(Event::from_kube(&event));
             }
-            Some("HTTPRoute") => http_routes.push(object.clone()),
+            Some("HTTPRoute") => {
+                http_routes.push(from_value(object.clone()).map_err(|e| e.to_string())?);
+            }
             Some(kind) => {
                 let status: GenericStatus =
                     from_value(object.get("status").cloned().unwrap_or_default())
@@ -197,16 +199,12 @@ impl FixtureOp for Rules {
             retired_ingress_classes: params.retired_ingress_classes.into_iter().collect(),
             gateways,
         };
-        let mut routes: Vec<HttpRoute> = Vec::new();
-        for route in &read.http_routes {
-            routes.push(from_value(route.clone()).map_err(|e| e.to_string())?);
-        }
         let gaps = evaluate(
             &rules,
             &Input {
                 project: &project,
                 snapshot: &read.snapshot,
-                http_routes: &routes,
+                http_routes: &read.http_routes,
                 services_readable: params.services_readable,
                 cluster: &cluster,
             },
