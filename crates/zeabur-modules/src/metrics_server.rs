@@ -16,10 +16,81 @@
 //! [ms-faq]: https://github.com/kubernetes-sigs/metrics-server/blob/master/FAQ.md
 //! [ms-pod-storage]: https://github.com/kubernetes-sigs/metrics-server/blob/master/pkg/storage/pod.go
 
-use k8s_openapi::jiff::Timestamp;
-use zeabur_kube::DynamicObject;
+use std::collections::BTreeMap;
 
-use crate::{Module, Read, text, time};
+use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Time};
+use k8s_openapi::jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::{Module, Read};
+
+/// `metrics.k8s.io/v1beta1` `NodeMetrics`, as `k8s.io/metrics` defines it [metrics-types].
+///
+/// The API is aggregated, with no CRD to generate from, so the fields Zeabur reads are written
+/// out here.
+///
+/// [metrics-types]: https://github.com/kubernetes/metrics/blob/v0.34.0/pkg/apis/metrics/v1beta1/types.go
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NodeMetrics {
+    /// The node's name.
+    #[serde(default)]
+    pub metadata: ObjectMeta,
+    /// What the node uses, by resource name.
+    #[serde(default)]
+    pub usage: BTreeMap<String, Quantity>,
+}
+
+/// `metrics.k8s.io/v1beta1` `PodMetrics` [metrics-types].
+///
+/// [metrics-types]: https://github.com/kubernetes/metrics/blob/v0.34.0/pkg/apis/metrics/v1beta1/types.go
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PodMetrics {
+    /// The pod's name and namespace.
+    #[serde(default)]
+    pub metadata: ObjectMeta,
+    /// When the sample was taken.
+    #[serde(default)]
+    pub timestamp: Option<Time>,
+    /// The window CPU was averaged over.
+    #[serde(default)]
+    pub window: Option<String>,
+    /// What each container uses.
+    #[serde(default)]
+    pub containers: Vec<ContainerMetrics>,
+}
+
+/// One container of a [`PodMetrics`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContainerMetrics {
+    /// The container's name.
+    #[serde(default)]
+    pub name: String,
+    /// What the container uses, by resource name.
+    #[serde(default)]
+    pub usage: BTreeMap<String, Quantity>,
+}
+
+plain_resource!(
+    NodeMetrics,
+    "metrics.k8s.io",
+    "v1beta1",
+    "NodeMetrics",
+    "nodes",
+    kube::core::ClusterResourceScope
+);
+plain_resource!(
+    PodMetrics,
+    "metrics.k8s.io",
+    "v1beta1",
+    "PodMetrics",
+    "pods",
+    kube::core::NamespaceResourceScope
+);
+
+fn quantity(usage: &BTreeMap<String, Quantity>, resource: &str) -> String {
+    usage.get(resource).map_or_else(String::new, |q| q.0.clone())
+}
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -59,13 +130,13 @@ pub struct NodeUsage {
 
 /// Each node's usage from its `NodeMetrics` object.
 #[must_use]
-pub fn node_usage(objects: &[DynamicObject]) -> Vec<NodeUsage> {
+pub fn node_usage(objects: &[NodeMetrics]) -> Vec<NodeUsage> {
     objects
         .iter()
         .map(|object| NodeUsage {
             node: object.metadata.name.clone().unwrap_or_default(),
-            cpu: text(object, "/usage/cpu").unwrap_or_default(),
-            memory: text(object, "/usage/memory").unwrap_or_default(),
+            cpu: quantity(&object.usage, "cpu"),
+            memory: quantity(&object.usage, "memory"),
         })
         .collect()
 }
@@ -98,24 +169,21 @@ pub struct PodUsage {
 
 /// Each pod's usage from its `PodMetrics` object, by namespace and name.
 #[must_use]
-pub fn pod_usage(objects: &[DynamicObject]) -> Vec<PodUsage> {
+pub fn pod_usage(objects: &[PodMetrics]) -> Vec<PodUsage> {
     let mut pods: Vec<PodUsage> = objects
         .iter()
         .map(|object| PodUsage {
             namespace: object.metadata.namespace.clone().unwrap_or_default(),
             pod: object.metadata.name.clone().unwrap_or_default(),
-            sampled_at: time(object, "/timestamp"),
-            window: text(object, "/window"),
+            sampled_at: object.timestamp.as_ref().map(|t| t.0),
+            window: object.window.clone().filter(|w| !w.is_empty()),
             containers: object
-                .data
-                .pointer("/containers")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
+                .containers
+                .iter()
                 .map(|container| ContainerUsage {
-                    name: string(container, "/name"),
-                    cpu: string(container, "/usage/cpu"),
-                    memory: string(container, "/usage/memory"),
+                    name: container.name.clone(),
+                    cpu: quantity(&container.usage, "cpu"),
+                    memory: quantity(&container.usage, "memory"),
                 })
                 .collect(),
         })
@@ -124,19 +192,11 @@ pub fn pod_usage(objects: &[DynamicObject]) -> Vec<PodUsage> {
     pods
 }
 
-fn string(value: &serde_json::Value, pointer: &str) -> String {
-    value
-        .pointer(pointer)
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn object(value: serde_json::Value) -> DynamicObject {
+    fn object<K: serde::de::DeserializeOwned>(value: serde_json::Value) -> K {
         serde_json::from_value(value).unwrap()
     }
 

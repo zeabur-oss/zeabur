@@ -339,7 +339,9 @@ async fn backups(
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
-        Reading::Objects(backups) if velero::stored(project, &backups) => {
+        Reading::Objects(backups)
+            if velero::stored(project, &zeabur_modules::parsed_all(&backups)) =>
+        {
             out.push(ProjectBackup {
                 kind: BackupKind::Project,
                 name: project.to_owned(),

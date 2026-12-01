@@ -1446,7 +1446,7 @@ async fn move_writes(
             before: Some(value(&before)?),
             shown: Value::Null,
         });
-        let moved = value(&v::moved_route(&before, to))?;
+        let moved = value(&v::moved_route(&route, to))?;
         writes.push(create(&resource, to, &name, moved));
     }
     hosts.sort();
