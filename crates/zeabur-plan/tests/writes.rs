@@ -605,7 +605,7 @@ mod tests {
         objects: &BTreeMap<&'static str, Value>,
     ) -> (
         Snapshot,
-        Vec<gateway_api::httproutes::HttpRoute>,
+        Vec<zeabur_model::http_route::HttpRoute>,
         BTreeMap<String, Vec<u8>>,
     ) {
         let object = |name: &str| objects.get(name).cloned().unwrap_or_default();

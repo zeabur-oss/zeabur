@@ -30,7 +30,6 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::httproutes::{HttpRoute, HttpRouteRulesBackendRefs};
 use k8s_openapi::api::core::v1::{ConfigMap, Service};
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -42,6 +41,7 @@ use zeabur_model::adapters::error_pages::{
     page_server,
 };
 use zeabur_model::adapters::traefik;
+use zeabur_model::http_route::{HttpRoute, HttpRouteRulesBackendRefs};
 
 use crate::access::{middleware_resource, owner_of, redirect_rule};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
@@ -638,7 +638,10 @@ fn page_refs(refs: &[HttpRouteRulesBackendRefs], server: Option<&PageServer>) ->
                             .enumerate()
                             .all(|(o, other)| o == *b || weight(other) == 0)
                 },
-                |server| backend.name == server.name && backend.port == Some(server.maintenance),
+                |server| {
+                    backend.name.as_deref() == Some(server.name.as_str())
+                        && backend.port == Some(server.maintenance)
+                },
             )
         })
         .map(|(b, _)| b)

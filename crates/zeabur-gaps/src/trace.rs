@@ -39,7 +39,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -48,6 +47,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zeabur_graph::Snapshot;
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
     AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
     DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
@@ -862,24 +862,24 @@ fn accepted(route: &HttpRoute) -> Hop {
     let evidence = Origin::field("HTTPRoute", name, "status.parents".to_owned());
     let conditions: Vec<_> = route
         .gateway_parent_statuses()
-        .flat_map(|p| &p.conditions)
+        .flat_map(|p| p.conditions.iter().flatten())
         .collect();
     if let Some(refused) = conditions
         .iter()
-        .find(|c| matches!(c.type_.as_str(), "Accepted" | "ResolvedRefs") && c.status == "False")
+        .find(|c| c.refuses(&["Accepted", "ResolvedRefs"]))
     {
         return hop(HopStep::Route, HopStatus::Failed, "notAccepted")
             .with("route", name)
-            .with("condition", &refused.type_)
-            .with("reason", &refused.reason)
+            .with("condition", refused.r#type.as_deref().unwrap_or_default())
+            .with("reason", refused.reason.as_deref().unwrap_or_default())
             .expected("True")
-            .saw(format!("False: {}", refused.message))
+            .saw(format!(
+                "False: {}",
+                refused.message.as_deref().unwrap_or_default()
+            ))
             .evidence(evidence);
     }
-    if conditions
-        .iter()
-        .any(|c| c.type_ == "Accepted" && c.status == "True")
-    {
+    if conditions.iter().any(|c| c.is("Accepted", "True")) {
         hop(HopStep::Route, HopStatus::Ok, "accepted").with("route", name)
     } else {
         hop(HopStep::Route, HopStatus::Unknown, "noStatus")

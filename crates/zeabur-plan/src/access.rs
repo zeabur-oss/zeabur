@@ -22,10 +22,6 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::httproutes::{
-    HttpRoute, HttpRouteRulesFiltersType, HttpRouteRulesMatches, HttpRouteRulesMatchesPath,
-    HttpRouteRulesMatchesPathType,
-};
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::api::networking::v1::IngressTLS;
@@ -34,6 +30,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_model::adapters::traefik::{self, MIDDLEWARES_ANNOTATION};
+use zeabur_model::http_route::HttpRoute;
 
 use crate::change::{BasicAuthUser, Change, ObjectName, RouteKind, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
@@ -382,7 +379,6 @@ impl Planner<'_> {
         permanent: bool,
     ) -> Result<(), PlanError> {
         let route = read_http_route(object)?;
-        let typed = route.spec.rules.as_deref().unwrap_or_default();
         // Edge: the rules as read, which a `test` operation pins and a copy carries over.
         let rules = list_at::<Value>(object, "/spec/rules");
         let found = redirect_rule(&route);
@@ -415,20 +411,20 @@ impl Planner<'_> {
             return self.patch(index, vec![test(&path, before), replace(&path, filters)]);
         }
         // A rule without matches matches every path, as a `PathPrefix` of `/`.
-        let every = HttpRouteRulesMatches {
-            path: Some(HttpRouteRulesMatchesPath {
-                r#type: Some(HttpRouteRulesMatchesPathType::PathPrefix),
-                value: Some("/".to_owned()),
-            }),
-            ..HttpRouteRulesMatches::default()
+        let every = json!({"path": {"type": "PathPrefix", "value": "/"}});
+        let own_matches = |rule: &Value| -> Vec<Value> {
+            rule.get("matches")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
         };
-        let mut matches: Vec<HttpRouteRulesMatches> = Vec::new();
-        for rule in typed {
-            let own = rule.matches.as_deref().unwrap_or_default();
+        let mut matches: Vec<Value> = Vec::new();
+        for rule in &rules {
+            let own = own_matches(rule);
             let entries = if own.is_empty() {
                 std::slice::from_ref(&every)
             } else {
-                own
+                own.as_slice()
             };
             for entry in entries {
                 if !matches.contains(entry) {
@@ -436,12 +432,12 @@ impl Planner<'_> {
                 }
             }
         }
-        let total: usize = typed
+        let total: usize = rules
             .iter()
-            .map(|r| r.matches.as_deref().unwrap_or_default().len().max(1))
+            .map(|r| own_matches(r).len().max(1))
             .sum::<usize>()
             + matches.len();
-        if typed.len() >= RULES_MAX || matches.len() > RULE_MATCHES_MAX || total > MATCHES_MAX {
+        if rules.len() >= RULES_MAX || matches.len() > RULE_MATCHES_MAX || total > MATCHES_MAX {
             return Err(error(
                 ErrorKind::Invalid,
                 "too_many_rules",
@@ -692,7 +688,7 @@ pub(crate) fn redirect_rule(route: &HttpRoute) -> Option<usize> {
                 .filters
                 .iter()
                 .flatten()
-                .any(|f| f.r#type == HttpRouteRulesFiltersType::RequestRedirect)
+                .any(|f| f.r#type.as_deref() == Some("RequestRedirect"))
     })
 }
 

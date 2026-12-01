@@ -17,6 +17,7 @@ memory = []
 
 [dependencies]
 zeabur-core.workspace = true
+zeabur-model.workspace = true
 futures-util.workspace = true
 gateway-api.workspace = true
 http.workspace = true

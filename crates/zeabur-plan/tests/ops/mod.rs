@@ -476,11 +476,15 @@ impl FixtureOp for Plan {
             ..Snapshot::default()
         };
         let mut routes = Vec::new();
+        let mut unreadable_routes = Vec::new();
         for object in input {
             // Other kinds are read only for YAML edits (`Fetched`).
             let inserted = snapshot.insert(object.clone()).map_err(|e| e.to_string())?;
             if !inserted && object["kind"] == "HTTPRoute" {
-                routes.push(from_value(object.clone()).map_err(|e| e.to_string())?);
+                match zeabur_model::http_route::HttpRoute::from_value(object.clone()) {
+                    Ok(route) => routes.push(route),
+                    Err(error) => unreadable_routes.push(error.into()),
+                }
             }
         }
         // Gateway objects, of which the plan sees those that accept a route from the namespace
@@ -540,6 +544,7 @@ impl FixtureOp for Plan {
             Input {
                 snapshot: &snapshot,
                 http_routes: &routes,
+                unreadable_routes: &unreadable_routes,
                 now: &params.now,
                 reads: Reads {
                     secret_values: &secret_values,

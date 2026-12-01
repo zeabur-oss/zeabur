@@ -1,0 +1,8 @@
+description: "A hostname cannot be added while an HTTPRoute of the project does not read, as its hostnames are unknown; the error names no other route."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: addDomain
+        workload: {kind: Deployment, name: web}
+        hostname: new.example.test

@@ -18,7 +18,6 @@
 
 use std::collections::BTreeSet;
 
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::Resource as _;
 use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -26,6 +25,7 @@ use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{Snapshot, ingress_backends, is_machinery_secret, relations, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::adapters::{controller_of, label};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{HttpRouteExt, Relation, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{KeptReason, ObjectName, Warning};

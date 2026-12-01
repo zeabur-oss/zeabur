@@ -9,7 +9,7 @@ mod details;
 mod diagnosis;
 mod gap;
 mod health;
-mod http_route;
+pub mod http_route;
 pub mod id;
 mod image_updates;
 /// Names, quantities, JSON Patch and the values every layer shares.

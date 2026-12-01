@@ -70,7 +70,7 @@ mod tests {
             }))
             .unwrap(),
         ];
-        let routes: Vec<gateway_api::httproutes::HttpRoute> = [
+        let routes: Vec<zeabur_model::http_route::HttpRoute> = [
             json!({
                 "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
                 "metadata": {"name": "down", "namespace": "demo"},

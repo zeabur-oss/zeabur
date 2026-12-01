@@ -6,13 +6,13 @@
 
 use std::collections::BTreeSet;
 
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::networking::v1::Ingress;
 use serde_json::{Value, json};
+use zeabur_model::http_route::HttpRoute;
 
 use crate::change::{RouteKind, Target};
 use crate::checks::ResourceRef;
-use crate::json::{meta_of, remove, replace, test};
+use crate::json::{remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, error, http_route_target, ingress_target};
 
 impl RouteKind {
@@ -78,7 +78,7 @@ impl RouteKind {
                 .into_iter()
                 .flatten()
                 .flat_map(|r| r.backend_refs.into_iter().flatten())
-                .map(|b| b.name)
+                .filter_map(|b| b.name)
                 .filter(|name| !name.is_empty())
                 .collect()),
         }
@@ -260,21 +260,19 @@ pub(crate) fn ingress_services(object: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-/// `object` as an `HTTPRoute` of the Gateway API standard channel. The plan's working object is
-/// a `serde_json::Value` (see [`crate::json`]).
+/// `object` as an `HTTPRoute`, through the fields Zeabur reads. The plan's working object is a
+/// `serde_json::Value` (see [`crate::json`]): a filter or a field outside the standard channel
+/// reads, and stays in the object.
 ///
 /// # Errors
 ///
-/// When `object` does not read as one, such as a filter type outside the standard channel. The
-/// error names the route and says why. Reading it as a route without rules would let a plan miss
-/// its hostnames and backends.
+/// When a field Zeabur reads has the wrong type. The error names the route and the field.
+/// Reading it as a route without rules would let a plan miss its hostnames and backends.
 pub(crate) fn read_http_route(object: &Value) -> Result<HttpRoute, PlanError> {
-    serde_json::from_value(object.clone()).map_err(|e| {
-        let name = meta_of(object).name.unwrap_or_default();
-        error(
-            ErrorKind::Invalid,
-            "unreadable_route",
-            format!("HTTPRoute {name} does not read as a Gateway API standard-channel route: {e}"),
-        )
-    })
+    HttpRoute::from_value(object.clone()).map_err(|e| unreadable_route(&e.to_string()))
+}
+
+/// A refusal that names an `HTTPRoute` that does not read.
+pub(crate) fn unreadable_route(message: &str) -> PlanError {
+    error(ErrorKind::Invalid, "unreadable_route", message.to_owned())
 }

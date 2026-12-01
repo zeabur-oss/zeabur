@@ -3631,7 +3631,6 @@ name = "zeabur-gaps"
 version = "0.3.4"
 dependencies = [
  "datatest-stable",
- "gateway-api",
  "k8s-openapi",
  "serde",
  "serde-saphyr",
@@ -3646,7 +3645,6 @@ name = "zeabur-graph"
 version = "0.3.4"
 dependencies = [
  "datatest-stable",
- "gateway-api",
  "k8s-openapi",
  "proptest",
  "serde",
@@ -3715,6 +3713,7 @@ dependencies = [
  "tracing",
  "zeabur-core",
  "zeabur-kube",
+ "zeabur-model",
  "zeabur-test-support",
 ]
 
@@ -3746,6 +3745,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "sha2",
  "utoipa",
 ]
@@ -3755,7 +3755,6 @@ name = "zeabur-modules"
 version = "0.3.4"
 dependencies = [
  "datatest-stable",
- "gateway-api",
  "k8s-openapi",
  "kube",
  "serde",
@@ -3776,7 +3775,6 @@ dependencies = [
  "base64 0.23.1",
  "bcrypt",
  "datatest-stable",
- "gateway-api",
  "json-patch 5.0.0",
  "k8s-openapi",
  "proptest",

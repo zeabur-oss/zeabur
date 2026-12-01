@@ -56,7 +56,6 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -65,6 +64,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
 
@@ -1253,25 +1253,11 @@ pub enum Route {
 }
 
 impl Serialize for Route {
-    /// The object as the cluster takes it, with the `apiVersion` and `kind` that a Gateway API
-    /// type leaves out when it serialises.
+    /// The object as the cluster takes it: an `HTTPRoute` as read, with every field it has.
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Typed<'a> {
-            api_version: &'static str,
-            kind: &'static str,
-            #[serde(flatten)]
-            route: &'a HttpRoute,
-        }
         match self {
             Self::Ingress(ingress) => ingress.serialize(serializer),
-            Self::HttpRoute(route) => Typed {
-                api_version: "gateway.networking.k8s.io/v1",
-                kind: "HTTPRoute",
-                route,
-            }
-            .serialize(serializer),
+            Self::HttpRoute(route) => route.serialize(serializer),
         }
     }
 }
@@ -1287,9 +1273,9 @@ impl TryFrom<DynamicObject> for Route {
             ("networking.k8s.io/v1", "Ingress") => {
                 Ingress::deserialize(parse(object)?).map(Self::Ingress)
             }
-            ("gateway.networking.k8s.io/v1", "HTTPRoute") => {
-                HttpRoute::deserialize(parse(object)?).map(Self::HttpRoute)
-            }
+            ("gateway.networking.k8s.io/v1", "HTTPRoute") => HttpRoute::from_value(parse(object)?)
+                .map(Self::HttpRoute)
+                .map_err(serde::de::Error::custom),
             (api_version, kind) => Err(serde::de::Error::custom(format!(
                 "{api_version} {kind} is not an Ingress or an HTTPRoute"
             ))),
@@ -1356,11 +1342,8 @@ pub fn moved_route(route: &Route, into: &str) -> Route {
             spec: ingress.spec.clone(),
             status: None,
         }),
-        Route::HttpRoute(route) => Route::HttpRoute(HttpRoute {
-            metadata,
-            spec: route.spec.clone(),
-            status: None,
-        }),
+        // The spec is copied as read, so a field outside the standard channel moves too.
+        Route::HttpRoute(route) => Route::HttpRoute(route.with_metadata(metadata)),
     }
 }
 

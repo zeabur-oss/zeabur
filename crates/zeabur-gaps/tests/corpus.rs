@@ -9,11 +9,11 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::Path;
 
-    use gateway_api::httproutes::HttpRoute;
     use serde_json::{Value, from_value};
     use zeabur_gaps::diagnose;
     use zeabur_graph::{Snapshot, Workload, project, workloads};
     use zeabur_model::WorkloadKind;
+    use zeabur_model::http_route::HttpRoute;
 
     fn snapshot(namespace: &str, objects: &[Value]) -> Snapshot {
         let mut snapshot = Snapshot {

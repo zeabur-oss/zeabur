@@ -16,7 +16,6 @@ zeabur-kube.workspace = true
 k8s-openapi.workspace = true
 # The `CustomResource` derive of the kopium-generated types (`velero::crd` and others).
 kube = { workspace = true, features = ["derive"] }
-gateway-api.workspace = true
 zeabur-builder-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true

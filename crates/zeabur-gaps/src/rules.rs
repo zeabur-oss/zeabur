@@ -6,8 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gateway_api::httproutes::HttpRoute;
 use zeabur_graph::{Snapshot, ingress_backends};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
@@ -597,8 +597,8 @@ impl DanglingRoute {
         };
         let refused: Vec<&str> = parents
             .iter()
-            .filter_map(|p| accepted(p).filter(|c| c.status == "False"))
-            .map(|c| c.reason.as_str())
+            .filter_map(|p| accepted(p).filter(|c| c.status.as_deref() == Some("False")))
+            .map(|c| c.reason.as_deref().unwrap_or_default())
             .collect();
         if !parents.is_empty() && refused.len() < parents.len() {
             return None;

@@ -13,7 +13,6 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
@@ -27,6 +26,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, KubernetesStatus, Problem};
+use zeabur_model::http_route::{HttpRoute, UnreadableRoute};
 
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 
@@ -815,8 +815,11 @@ pub struct NamespaceObjects {
     pub horizontal_pod_autoscalers: Vec<HorizontalPodAutoscaler>,
     /// `PodDisruptionBudgets` (`policy/v1`).
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
-    /// Gateway API HTTPRoutes (standard channel); empty when the CRD is not installed.
+    /// Gateway API HTTPRoutes; empty when the CRD is not installed.
     pub http_routes: Vec<HttpRoute>,
+    /// The HTTPRoutes that do not read: a plan names them and stops when it could change what
+    /// they do.
+    pub unreadable_routes: Vec<UnreadableRoute>,
     /// Kinds that could not be listed, with kube-apiserver's answer.
     pub unreadable: Vec<Unreadable>,
 }

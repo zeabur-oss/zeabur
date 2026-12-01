@@ -27,8 +27,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gateway_api::httproutes::HttpRoute;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
     DiagnosisKind, Endpoint, Health, HttpRouteExt, Message, Origin, Service, WorkloadKind,
 };
@@ -321,30 +321,30 @@ fn refused_route(
     let refused = route
         .status
         .iter()
-        .flat_map(|status| &status.parents)
-        .flat_map(|parent| &parent.conditions)
-        .find(|condition| {
-            matches!(condition.type_.as_str(), "Accepted" | "ResolvedRefs")
-                && condition.status == "False"
-        });
+        .flat_map(|status| status.parents.iter().flatten())
+        .flat_map(|parent| parent.conditions.iter().flatten())
+        .find(|condition| condition.refuses(&["Accepted", "ResolvedRefs"]));
     if let Some(condition) = refused {
         // The controller's message names what it could not resolve ("service port 8081 not
         // found"); some leave it empty.
-        let message = condition.message.as_str();
+        let message = condition.message.as_deref().unwrap_or_default();
         let origin = Origin::field("HTTPRoute", route_name, "status.parents".to_owned());
         add(
             "routeNotAccepted",
             &[
                 ("route", route_name.to_owned()),
-                ("condition", condition.type_.clone()),
-                ("reason", condition.reason.clone()),
+                ("condition", condition.r#type.clone().unwrap_or_default()),
+                ("reason", condition.reason.clone().unwrap_or_default()),
             ],
             vec![if message.is_empty() {
                 origin
             } else {
                 origin.with_value(truncate(message))
             }],
-            Some(condition.last_transition_time.0),
+            condition
+                .last_transition_time
+                .as_deref()
+                .and_then(|time| time.parse().ok()),
         );
     }
 }

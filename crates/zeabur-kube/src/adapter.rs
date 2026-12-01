@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
 use gateway_api::gatewayclasses::GatewayClass;
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -27,6 +26,7 @@ use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, FieldCause, KubernetesStatus, StatusDetails};
+use zeabur_model::http_route::{HttpRoute, UnreadableRoute};
 
 use crate::helm_controller::helmcharts::HelmChart;
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
@@ -103,38 +103,37 @@ where
     }
 }
 
-/// Lists the `HTTPRoutes`, each read once as a Gateway API standard-channel route.
+/// Lists the `HTTPRoutes`, each read through the fields Zeabur uses.
 ///
-/// A route that does not read, such as one with a filter outside the standard channel, fails the
-/// list and names the route: a plan that went on without it would miss its hostnames and
-/// backends.
+/// A route with a field outside the standard channel reads. A route that does not read goes into
+/// the second answer with its name, and the rest of the list goes on: a plan that could change
+/// what that route does stops there.
 async fn list_routes(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-) -> Result<Listed<HttpRoute>, ClusterError> {
+) -> Result<(Listed<HttpRoute>, Vec<UnreadableRoute>), ClusterError> {
     let list = match objects::list_raw(client, resource, Some(namespace)).await {
         Ok(list) => list,
-        Err(error) => return refused(error, name),
+        Err(error) => return Ok((refused(error, name)?, Vec::new())),
     };
-    read_routes(&list).map(Listed::Items)
+    let (routes, unreadable) = read_routes(&list)?;
+    Ok((Listed::Items(routes), unreadable))
 }
 
-fn read_routes(list: &RawList) -> Result<Vec<HttpRoute>, ClusterError> {
-    list.objects()?
-        .into_iter()
-        .map(|object| {
-            let route = object.metadata.name.clone().unwrap_or_default();
-            serde_json::to_value(object)
-                .and_then(serde_json::from_value)
-                .map_err(|e| {
-                    ClusterError::Decode(format!(
-                        "HTTPRoute {route} does not read as a Gateway API standard-channel route: {e}"
-                    ))
-                })
-        })
-        .collect()
+fn read_routes(list: &RawList) -> Result<(Vec<HttpRoute>, Vec<UnreadableRoute>), ClusterError> {
+    let mut routes = Vec::new();
+    let mut unreadable = Vec::new();
+    for object in list.objects()? {
+        let value =
+            serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
+        match HttpRoute::from_value(value) {
+            Ok(route) => routes.push(route),
+            Err(error) => unreadable.push(error.into()),
+        }
+    }
+    Ok((routes, unreadable))
 }
 
 /// Lists only the metadata of one kind, for counting and labels.
@@ -462,7 +461,7 @@ impl Cluster for UserClient {
                 ingresses,
                 autoscalers,
                 budgets,
-                routes,
+                (routes, unreadable_routes),
             ) = futures_util::try_join!(
                 workloads(client, namespace),
                 list_kind(
@@ -508,6 +507,7 @@ impl Cluster for UserClient {
             readable += take(autoscalers, &mut objects.horizontal_pod_autoscalers, u);
             readable += take(budgets, &mut objects.pod_disruption_budgets, u);
             readable += take(routes, &mut objects.http_routes, u);
+            objects.unreadable_routes = unreadable_routes;
             all_refused(objects, readable)
         })
     }
@@ -1131,10 +1131,11 @@ mod tests {
         assert_eq!(read, b"kubeconfig");
     }
 
-    /// Given a route with a filter type outside the standard channel, when the list is read, then
-    /// the read fails and names the route.
+    /// Given a route with a filter type outside the standard channel and one with a field of the
+    /// wrong type, when the list is read, then the first reads and the second is named without
+    /// failing the list.
     #[test]
-    fn a_route_outside_the_standard_channel_fails_the_read() {
+    fn a_route_that_does_not_read_is_named_and_the_list_goes_on() {
         let resource =
             ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
         let body = serde_json::json!({"items": [
@@ -1143,10 +1144,18 @@ mod tests {
             {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
              "metadata": {"name": "odd"},
              "spec": {"rules": [{"filters": [{"type": "UnknownFilter"}]}]}},
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+             "metadata": {"name": "broken"}, "spec": {"hostnames": "a.example.test"}},
         ]});
         let list = RawList::new(&resource, serde_json::to_vec(&body).unwrap());
-        let error = read_routes(&list).unwrap_err().to_string();
-        assert!(error.contains("HTTPRoute odd"), "{error}");
+        let (routes, unreadable) = read_routes(&list).unwrap();
+        let names: Vec<_> = routes.iter().map(|r| r.metadata.name.as_deref()).collect();
+        assert_eq!(names, [Some("fine"), Some("odd")]);
+        let [broken] = unreadable.as_slice() else {
+            panic!("one unreadable route, got {unreadable:?}");
+        };
+        assert_eq!(broken.name, "broken");
+        assert!(broken.error.contains("spec.hostnames"), "{}", broken.error);
     }
 
     #[test]

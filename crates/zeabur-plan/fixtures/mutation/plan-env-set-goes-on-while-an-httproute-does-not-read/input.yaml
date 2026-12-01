@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+  resourceVersion: "41"
+spec:
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: app
+          image: example/web:1.0
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: MODE
+              value: production
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: broken
+  namespace: demo
+  resourceVersion: "5"
+spec:
+  parentRefs: [{name: public, namespace: gateway}]
+  hostnames: shop.example.test
+  rules:
+    - backendRefs: [{name: web, port: 8080}]
