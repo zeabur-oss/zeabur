@@ -1079,7 +1079,6 @@ export const zhTW: Messages = {
   "net.kubectlInstead": "改用 kubectl",
   "net.privateExpressions":
     "它用 matchExpressions 挑選副本，Kubernetes Service 沒辦法這樣挑。要新增私有位址，請自己套用一個 selector 對得上副本標籤的 Service。",
-  "net.exposePort": (placeholder) => `把 ${placeholder} 換成應用程式監聽的連接埠。`,
   "net.noneTitle": (name) => `${name} 無法接收連線`,
   "net.noneBody":
     "這個服務沒有私有位址，也沒有公開網域。只會主動往外連的背景服務兩者都不需要，仍然可以連到其他服務和網際網路。",

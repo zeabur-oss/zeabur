@@ -3741,6 +3741,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/private-address":
+    get:
+      tags:
+      - services
+      summary: |-
+        The ClusterIP Service that gives a workload a private address on one port, to plan as a new
+        object (`create`), with the same Service as YAML and a `kubectl apply` command. Nothing is
+        written.
+      operationId: getPrivateAddress
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: deployment, statefulset or daemonset; any case
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: port
+        in: query
+        description: The port the app answers on, 1 to 65535.
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrivateAddress"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/releases":
     get:
       tags:
@@ -15859,6 +15908,35 @@ components:
           items:
             $ref: "#/components/schemas/Rollout"
           description: The workloads whose pods change, sorted.
+    PrivateAddress:
+      type: object
+      description: The Service that gives a workload a private address.
+      required:
+      - address
+      - object
+      - yaml
+      - command
+      - also
+      properties:
+        address:
+          type: string
+          description: "The address inside the cluster: `<service>.<namespace>.svc:<port>`."
+        also:
+          type: array
+          items:
+            type: string
+          description: |-
+            The other ports the containers declare, which the Service also has, as `8080` or
+            `53/UDP`.
+        command:
+          type: string
+          description: A `kubectl apply` command that makes the same Service from `yaml`.
+        object:
+          type: object
+          description: The Service to create.
+        yaml:
+          type: string
+          description: The Service as YAML.
     ProbeHandler:
       type: string
       description: How a probe checks the container.

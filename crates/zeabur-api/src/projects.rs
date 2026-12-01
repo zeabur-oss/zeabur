@@ -53,6 +53,7 @@ pub mod network_policy;
 pub mod object_storage;
 pub mod oci_push;
 mod owners;
+pub mod private_address;
 pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;
