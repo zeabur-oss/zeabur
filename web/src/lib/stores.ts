@@ -21,7 +21,7 @@ export function store<T>(initial: T) {
   }
 }
 
-export function load(key: string): string | null {
+function load(key: string): string | null {
   try {
     return window.localStorage.getItem(key)
   } catch {
@@ -29,7 +29,7 @@ export function load(key: string): string | null {
   }
 }
 
-export function save(key: string, value: string) {
+function save(key: string, value: string) {
   try {
     window.localStorage.setItem(key, value)
   } catch {
@@ -37,32 +37,53 @@ export function save(key: string, value: string) {
   }
 }
 
-export const palette = store(false)
-export const mobileNav = store(false)
-
-/** `initial` until the person opens or closes it. */
-export function remembered(key: string, initial: boolean) {
-  const value = store(load(key) === null ? initial : load(key) === "open")
+/** A store kept in `localStorage` as JSON; `initial` when nothing is saved or it does not parse. */
+export function persisted<T>(key: string, schema: z.ZodMiniType<T>, initial: T) {
+  const read = (): T => {
+    try {
+      const saved = load(key)
+      if (saved === null) return initial
+      const parsed = schema.safeParse(JSON.parse(saved))
+      return parsed.success ? parsed.data : initial
+    } catch {
+      return initial
+    }
+  }
+  const value = store(read())
   return {
     ...value,
-    set: (open: boolean) => {
-      value.set(open)
-      save(key, open ? "open" : "closed")
+    set: (next: T) => {
+      value.set(next)
+      save(key, JSON.stringify(next))
     },
   }
 }
 
+export const palette = store(false)
+export const mobileNav = store(false)
+
+/** `initial` until the person opens or closes it. */
+export const remembered = (key: string, initial: boolean) => persisted(key, z.boolean(), initial)
+
 export const projectsAsList = remembered("zeabur.projects.list", true)
 
-const viewKey = (project: string) => `zeabur.project.view.${project}`
+const projectViews = new Map<string, ReturnType<typeof viewStore>>()
+const viewStore = (project: string) =>
+  persisted(`zeabur.project.view.${project}`, z.optional(z.enum(["map", "list"])), undefined)
 
 /** The view last chosen for a project, map or list; absent until the person picks one there. */
 export const projectView = {
-  get: (project: string): "map" | "list" | undefined => {
-    const saved = load(viewKey(project))
-    return saved === "map" || saved === "list" ? saved : undefined
-  },
-  set: (project: string, view: "map" | "list") => save(viewKey(project), view),
+  get: (project: string) => projectViewStore(project).get(),
+  set: (project: string, view: "map" | "list") => projectViewStore(project).set(view),
+}
+
+function projectViewStore(project: string) {
+  let found = projectViews.get(project)
+  if (!found) {
+    found = viewStore(project)
+    projectViews.set(project, found)
+  }
+  return found
 }
 
 const recents = z.array(
@@ -71,43 +92,18 @@ const recents = z.array(
 
 export type Recent = z.output<typeof recents>[number]
 
-const recentKey = "zeabur.recent"
-
-function loadRecent(): Recent[] {
-  try {
-    return (recents.safeParse(JSON.parse(load(recentKey) ?? "[]")).data ?? []).slice(0, 5)
-  } catch {
-    return []
-  }
-}
-
-export const recent = store<Recent[]>(loadRecent())
+export const recent = persisted<Recent[]>("zeabur.recent", recents, [])
 
 export function remember(item: Recent) {
-  const next = [item, ...recent.get().filter((r) => r.id !== item.id)].slice(0, 5)
-  recent.set(next)
-  save(recentKey, JSON.stringify(next))
+  recent.set([item, ...recent.get().filter((r) => r.id !== item.id)].slice(0, 5))
 }
 
 // Pinned kinds, as `<group>/<resource>`.
-const pinnedKey = "zeabur.objects.pinned"
-
-function loadPinned(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(load(pinnedKey) ?? "[]")
-    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === "string") : []
-  } catch {
-    return []
-  }
-}
-
-export const pinnedKinds = store<string[]>(loadPinned())
+export const pinnedKinds = persisted<string[]>("zeabur.objects.pinned", z.array(z.string()), [])
 
 export function togglePinnedKind(key: string) {
   const current = pinnedKinds.get()
-  const next = current.includes(key) ? current.filter((k) => k !== key) : [...current, key]
-  pinnedKinds.set(next)
-  save(pinnedKey, JSON.stringify(next))
+  pinnedKinds.set(current.includes(key) ? current.filter((k) => k !== key) : [...current, key])
 }
 
 export interface Viewport {

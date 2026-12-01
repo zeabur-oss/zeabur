@@ -15,7 +15,7 @@ export const localeNames: Record<Locale, string> = {
 
 const catalogues: Record<Locale, Messages> = { en, "zh-TW": zhTW, "zh-CN": zhCN }
 
-// The same key as the web interface, so a cluster window opens in the chooser's language.
+// The same key and JSON format as the web interface, so a cluster window opens in the chooser's language.
 const storageKey = "zeabur.locale"
 
 /** Maps a BCP 47 tag to a supported locale, or `undefined`. */
@@ -30,7 +30,7 @@ function matchLocale(tag: string): Locale | undefined {
 
 function savedLocale(): Locale | undefined {
   try {
-    const saved = window.localStorage.getItem(storageKey)
+    const saved: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? "null")
     return locales.find((locale) => locale === saved)
   } catch {
     return undefined
@@ -39,7 +39,7 @@ function savedLocale(): Locale | undefined {
 
 function saveLocale(locale: Locale) {
   try {
-    window.localStorage.setItem(storageKey, locale)
+    window.localStorage.setItem(storageKey, JSON.stringify(locale))
   } catch {
     // Storage may be unavailable; the choice lasts until the window closes.
   }
