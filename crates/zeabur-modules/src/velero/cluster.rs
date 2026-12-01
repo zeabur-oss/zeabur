@@ -1280,8 +1280,10 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn object<K: kube::Resource + Default + serde::de::DeserializeOwned>(value: Value) -> K {
-        crate::parsed(&dynamic(value))
+    fn object<K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned>(
+        value: Value,
+    ) -> K {
+        crate::try_parsed(&dynamic(value)).unwrap()
     }
 
     fn json_of(object: impl Serialize) -> Value {

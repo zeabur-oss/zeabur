@@ -7458,6 +7458,7 @@ components:
       - canChange
       - canRestore
       - unreadable
+      - undecoded
       - providers
       - verdict
       properties:
@@ -7507,6 +7508,13 @@ components:
           type: integer
           description: How many backups there are.
           minimum: 0
+        undecoded:
+          type: array
+          items:
+            $ref: "#/components/schemas/UndecodedView"
+          description: >-
+            Velero objects that do not match their definition. They are left out of the
+            lists above.
         unreadable:
           type: array
           items:

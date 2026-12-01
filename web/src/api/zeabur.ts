@@ -3258,6 +3258,16 @@ export type VeleroSchedule = {
 }
 
 /**
+ * An object of another product that Zeabur read but does not know the shape of.
+ */
+export type UndecodedView = {
+  /** Why it does not decode. */
+  error: string
+  /** The object. */
+  origin: Origin
+}
+
+/**
  * The answer kube-apiserver gave, unchanged.
  */
 export type KubernetesStatus = {
@@ -3321,6 +3331,8 @@ export type ClusterBackups = {
    * @minimum 0
    */
   totalBackups: number
+  /** Velero objects that do not match their definition. They are left out of the lists above. */
+  undecoded: UndecodedView[]
   /** What could not be read. */
   unreadable: UnreadableView[]
   /** What the Backups tab says first. */
@@ -8027,16 +8039,6 @@ export type SetupLinks = {
    * @nullable
    */
   issuer?: string | null
-}
-
-/**
- * An object of another product that Zeabur read but does not know the shape of.
- */
-export type UndecodedView = {
-  /** Why it does not decode. */
-  error: string
-  /** The object. */
-  origin: Origin
 }
 
 /**

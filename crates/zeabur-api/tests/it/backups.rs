@@ -520,6 +520,43 @@ mod tests {
         assert_eq!(found["canRestore"], "denied");
     }
 
+    #[tokio::test]
+    async fn a_backup_that_does_not_match_its_definition_is_named_and_left_out() {
+        let mut broken = backup("bad", "Completed");
+        broken.data["spec"]["includedNamespaces"] = json!("shop");
+        let (status, found) = send(
+            &app(&velero(vec![
+                location(),
+                schedule(),
+                backup("good", "Completed"),
+                broken,
+            ])),
+            "GET",
+            "/api/v1/cluster/backups",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let names: Vec<&str> = found["backups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|b| b["name"].as_str())
+            .collect();
+        assert_eq!(names, ["good"]);
+        let [undecoded] = found["undecoded"].as_array().unwrap().as_slice() else {
+            panic!("one undecoded object, got {}", found["undecoded"]);
+        };
+        assert_eq!(undecoded["origin"]["kind"], "Backup");
+        assert_eq!(undecoded["origin"]["name"], "bad");
+        assert!(
+            undecoded["error"]
+                .as_str()
+                .unwrap()
+                .contains("invalid type")
+        );
+    }
+
     fn backup(name: &str, phase: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Backup",
