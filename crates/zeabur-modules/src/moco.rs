@@ -288,6 +288,7 @@ fn backups_of(
         stored,
         recovery_window: None,
         archive_failure: None,
+        unread: None,
     }
 }
 

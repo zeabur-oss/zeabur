@@ -5587,6 +5587,12 @@ export type DatabaseBackups = {
   /** The schedules that back it up. */
   schedules: BackupSchedule[]
   store?: DatabaseBackupStore | null
+  /**
+   * Why what backups can do is not known: a field of the database or of its store does not
+   * read, named with the operator version. The answers above that need it are then empty.
+   * @nullable
+   */
+  unread?: string | null
 }
 
 /**

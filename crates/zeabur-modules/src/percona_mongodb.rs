@@ -353,6 +353,7 @@ fn backups_of(
         ready,
         recovery_window: None,
         archive_failure: None,
+        unread: None,
     }
 }
 

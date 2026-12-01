@@ -368,6 +368,10 @@ pub struct Backups {
     /// `ready` is false then, and this tells it apart from a database that is still starting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_failure: Option<ArchiveFailure>,
+    /// Why what backups can do is not known: a field of the database or of its store does not
+    /// read, named with the operator version. The answers above that need it are then empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
 }
 
 /// Why a database cannot archive its write-ahead log.

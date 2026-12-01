@@ -5,6 +5,7 @@ use zeabur_kube::{DynamicObject, ResourceRef};
 
 #[macro_use]
 mod plain_resource;
+mod view;
 
 pub mod alertmanager;
 pub mod backups;
@@ -144,20 +145,6 @@ pub fn modules() -> Vec<&'static Module> {
 /// as the default.
 pub(crate) fn read_as<T: Default + serde::de::DeserializeOwned>(object: &DynamicObject) -> T {
     T::deserialize(&object.data).unwrap_or_default()
-}
-
-/// `object` as the typed kind `K`; an object that does not parse keeps only its metadata. This is
-/// where a `DynamicObject`, as the cluster port answers a custom resource, becomes typed.
-#[must_use]
-pub fn parsed<K>(object: &DynamicObject) -> K
-where
-    K: kube::Resource + Default + serde::de::DeserializeOwned,
-{
-    object.clone().try_parse().unwrap_or_else(|_| {
-        let mut empty = K::default();
-        object.metadata.clone_into(empty.meta_mut());
-        empty
-    })
 }
 
 /// An object that does not read as the kind its module expects, and why.

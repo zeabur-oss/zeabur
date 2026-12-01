@@ -1,6 +1,6 @@
 //! Kinds that no CRD describes, such as the aggregated `metrics.k8s.io` API or the policy
 //! reports, whose CRD has no `spec` for kopium to build a root from. `plain_resource!` gives
-//! such a hand-written root the identity [`parsed`](crate::parsed) needs.
+//! such a hand-written root the identity [`try_parsed`](crate::try_parsed) needs.
 
 /// Implements `kube::Resource` for `$type`, a struct with a `metadata` field.
 macro_rules! plain_resource {

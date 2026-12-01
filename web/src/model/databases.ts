@@ -1453,8 +1453,12 @@ export const backupsOn = (database: Database) => database.backups.store?.inUse =
 /** The newest run that read, if any. */
 export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.unreadable)
 
-/** Whether a schedule or run of the database does not read, so what it last backed up is unknown. */
+/**
+ * Whether a schedule, a run or a field of the database or its store does not read, so what it last
+ * backed up is unknown.
+ */
 export const backupUnreadable = (database: Database) =>
+  Boolean(database.backups.unread) ||
   database.backups.runs.some((r) => r.unreadable) ||
   database.backups.schedules.some((s) => s.unreadable)
 

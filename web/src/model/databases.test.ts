@@ -11,6 +11,7 @@ import {
   backUpNowSummary,
   backupKeys,
   backupName,
+  backupUnreadable,
   backupsNotes,
   backupsSummary,
   currentTarget,
@@ -1428,5 +1429,18 @@ describe("changing backups", () => {
     const resumed = edits(writeBackups(paused, { ...kept, keepDays: 3 }, true))["db-scheduled"].spec
     expect(resumed.schedule).toEqual({ suspend: null })
     expect(resumed.maxRetention).toBe("72h")
+  })
+})
+
+describe("backupUnreadable", () => {
+  test("a field of the database that does not read means its backups cannot be told", () => {
+    const base = postgres
+    expect(backupUnreadable(base)).toBe(false)
+    expect(
+      backupUnreadable({
+        ...base,
+        backups: { ...base.backups, unread: "spec.plugins (CloudNativePG v1.30.1): invalid type" },
+      }),
+    ).toBe(true)
   })
 })

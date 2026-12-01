@@ -9477,6 +9477,13 @@ components:
           - $ref: "#/components/schemas/DatabaseBackupStore"
             description: Where they go, when set up.
           - type: "null"
+        unread:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why what backups can do is not known: a field of the database or of its store does not
+            read, named with the operator version. The answers above that need it are then empty.
     DatabaseConnection:
       type: object
       description: Where and as whom to connect, inside the cluster.
