@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn a_database_that_does_not_read_as_its_definition_is_an_error() {
         let mut broken = object("moco.cybozu.com/v1beta2", "MySQLCluster", "db", create());
-        broken.raw_after = json!({ "spec": { "replicas": 2 } });
+        broken.raw_after = json!({ "spec": "two" });
         let error = databases(&plan_of(vec![broken])).unwrap_err();
         assert_eq!(
             (error.kind.as_str(), error.name.as_str()),

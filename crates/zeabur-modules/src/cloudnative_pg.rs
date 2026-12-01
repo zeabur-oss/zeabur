@@ -67,7 +67,7 @@ use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::view::read;
+use crate::view::{read, unique};
 use crate::{Module, NotReadable, Read, filled};
 
 /// The module.
@@ -169,17 +169,6 @@ fn join(gaps: &[ViewGap]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("; ")
-}
-
-/// `gaps` without repeats, in order.
-fn unique(gaps: &[ViewGap]) -> Vec<ViewGap> {
-    let mut out: Vec<ViewGap> = Vec::new();
-    for gap in gaps {
-        if !out.contains(gap) {
-            out.push(gap.clone());
-        }
-    }
-    out
 }
 
 /// A condition of a `Cluster` that read.

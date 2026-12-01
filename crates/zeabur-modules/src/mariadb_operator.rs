@@ -23,17 +23,22 @@
 //! [mdb-backup]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/logical_backup.md
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
-pub mod crd;
+mod view;
 
 use k8s_openapi::api::batch::v1::Job;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::DynamicObject;
+use zeabur_model::ViewGap;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
-use self::crd::backups::{Backup, BackupStorageS3};
-use self::crd::mariadbs::{MariaDb, MariaDbStatusConditionsStatus};
+use self::view::{Backup, S3, Server, StatusCondition};
 use crate::backups::{Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
+use crate::view::{read, unique};
+use crate::{Module, NotReadable, Read, filled};
+
+/// The mariadb-operator release the views follow, named in a gap.
+const VERSION: &str = "mariadb-operator 26.10.2";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -68,27 +73,132 @@ pub const RESTORES: Read = Read {
     kind: "Restore",
 };
 
+/// What a `MariaDB` or a `Backup` says that Zeabur could not read, by what it would have decided.
+#[derive(Default)]
+struct Gaps {
+    /// `spec.suspend`, `spec.replicas` and the conditions: without them the state is not known.
+    state: Vec<ViewGap>,
+    /// The Service, the port and the user: without them there is no connection to give.
+    connection: Vec<ViewGap>,
+    /// Shown values: the image, the storage, the resources and the primary.
+    shown: Vec<ViewGap>,
+    /// The `Backup` objects: without them what backups can do is not known.
+    backups: Vec<ViewGap>,
+}
+
+/// What Zeabur concludes from a `MariaDB`, each field read or named as a gap.
+struct Facts {
+    suspend: bool,
+    replicas: Option<i64>,
+    replication: bool,
+    image: Option<String>,
+    port: Option<i64>,
+    database: Option<String>,
+    username: Option<String>,
+    password_secret: Option<String>,
+    password_key: Option<String>,
+    root_secret: Option<String>,
+    storage: Option<String>,
+    storage_class: Option<String>,
+    resources: Option<serde_json::Value>,
+    conditions: Vec<StatusCondition>,
+    current_primary: Option<String>,
+    default_version: Option<String>,
+}
+
+fn facts(view: &Server, gaps: &mut Gaps) -> Facts {
+    let spec = &view.spec;
+    let password = spec.password_secret_key_ref.get(
+        "spec.passwordSecretKeyRef",
+        VERSION,
+        &mut gaps.connection,
+    );
+    let storage = spec.storage.get("spec.storage", VERSION, &mut gaps.shown);
+    let status = view.status.as_ref();
+    Facts {
+        suspend: spec.suspend.get("spec.suspend", VERSION, &mut gaps.state) == Some(&true),
+        replicas: spec
+            .replicas
+            .get("spec.replicas", VERSION, &mut gaps.state)
+            .copied(),
+        replication: spec
+            .replication
+            .get("spec.replication", VERSION, &mut gaps.connection)
+            .and_then(|r| r.enabled)
+            == Some(true),
+        image: spec
+            .image
+            .get("spec.image", VERSION, &mut gaps.shown)
+            .and_then(|i| filled(Some(i))),
+        port: spec
+            .port
+            .get("spec.port", VERSION, &mut gaps.connection)
+            .copied(),
+        database: spec
+            .database
+            .get("spec.database", VERSION, &mut gaps.connection)
+            .and_then(|d| filled(Some(d))),
+        username: spec
+            .username
+            .get("spec.username", VERSION, &mut gaps.connection)
+            .and_then(|u| filled(Some(u))),
+        password_secret: password.and_then(|r| filled(r.name.as_ref())),
+        password_key: password.and_then(|r| filled(r.key.as_ref())),
+        root_secret: spec
+            .root_password_secret_key_ref
+            .get(
+                "spec.rootPasswordSecretKeyRef",
+                VERSION,
+                &mut gaps.connection,
+            )
+            .and_then(|r| filled(r.name.as_ref())),
+        storage: storage
+            .and_then(|s| s.size.as_ref())
+            .and_then(databases::quantity),
+        storage_class: storage.and_then(|s| filled(s.storage_class_name.as_ref())),
+        resources: spec.resources.clone(),
+        conditions: status
+            .and_then(|s| {
+                s.conditions
+                    .get("status.conditions", VERSION, &mut gaps.state)
+            })
+            .cloned()
+            .unwrap_or_default(),
+        current_primary: status
+            .and_then(|s| {
+                s.current_primary
+                    .get("status.currentPrimary", VERSION, &mut gaps.shown)
+            })
+            .and_then(|p| filled(Some(p))),
+        default_version: status
+            .and_then(|s| {
+                s.default_version
+                    .get("status.defaultVersion", VERSION, &mut gaps.shown)
+            })
+            .and_then(|v| filled(Some(v))),
+    }
+}
+
 /// The state of a `MariaDB`: paused while `spec.suspend` holds, else by the kstatus generic rule
 /// over its conditions [kstatus-generic].
-fn state(server: &MariaDb) -> State {
-    if server.spec.suspend == Some(true) {
+fn state(meta: &ObjectMeta, facts: &Facts) -> State {
+    if facts.suspend {
         return State::Paused;
     }
     let status = GenericStatus {
         observed_generation: None,
-        conditions: server
-            .status
+        conditions: facts
+            .conditions
             .iter()
-            .flat_map(|s| s.conditions.iter().flatten())
             .map(|c| Condition {
-                type_: c.r#type.clone(),
-                status: wire_name(&c.status).unwrap_or_default(),
-                reason: Some(c.reason.clone()),
-                message: Some(c.message.clone()),
+                type_: c.r#type.clone().unwrap_or_default(),
+                status: c.status.clone().unwrap_or_default(),
+                reason: c.reason.clone(),
+                message: c.message.clone(),
             })
             .collect(),
     };
-    let readiness = readiness::generic(&server.metadata, &status).readiness;
+    let readiness = readiness::generic(meta, &status).readiness;
     match readiness.status {
         Status::Failed => State::Failed,
         Status::InProgress => State::Progressing,
@@ -97,17 +207,50 @@ fn state(server: &MariaDb) -> State {
     }
 }
 
+/// A `Backup`, read.
+struct BackupRead {
+    name: String,
+    max_retention: Option<String>,
+    schedule: Option<(Option<String>, bool)>,
+    s3: Option<S3>,
+    /// The fields that do not read, of this `Backup`.
+    gaps: Vec<ViewGap>,
+}
+
+fn read_backup(object: &DynamicObject) -> Result<BackupRead, NotReadable> {
+    let view: Backup = read(object, VERSION)?;
+    let mut gaps = Vec::new();
+    let name = object.metadata.name.clone().unwrap_or_default();
+    let schedule = view.spec.schedule.get("spec.schedule", VERSION, &mut gaps);
+    let max_retention = view
+        .spec
+        .max_retention
+        .get("spec.maxRetention", VERSION, &mut gaps)
+        .and_then(|r| filled(Some(r)));
+    let s3 = view
+        .spec
+        .storage
+        .get("spec.storage", VERSION, &mut gaps)
+        .and_then(|s| s.s3.as_ref())
+        .cloned();
+    Ok(BackupRead {
+        schedule: schedule.map(|s| (s.cron.clone(), s.suspend == Some(true))),
+        max_retention,
+        s3,
+        gaps: gaps.into_iter().map(|gap| gap.of(&name)).collect(),
+        name,
+    })
+}
+
 fn backups_of(
     namespace: &str,
     name: &str,
     state: State,
-    backups: &[Backup],
+    backups: &[BackupRead],
     jobs: &[Job],
+    unread: Vec<ViewGap>,
 ) -> Backups {
-    let mine: Vec<&Backup> = backups
-        .iter()
-        .filter(|b| b.spec.maria_db_ref.name.as_deref() == Some(name))
-        .collect();
+    let mine: Vec<&BackupRead> = backups.iter().collect();
     let target = Target {
         kind: TargetKind::Database,
         name: name.to_owned(),
@@ -115,15 +258,12 @@ fn backups_of(
     let mut schedules: Vec<Schedule> = mine
         .iter()
         .filter_map(|b| {
-            let schedule = b.spec.schedule.as_ref()?;
+            let (cron, suspended) = b.schedule.as_ref()?;
             Some(Schedule {
-                name: format!(
-                    "{namespace}/{}",
-                    b.metadata.name.as_deref().unwrap_or_default()
-                ),
+                name: format!("{namespace}/{}", b.name),
                 provider: MODULE.id.to_owned(),
-                cron: filled(Some(&schedule.cron))?,
-                paused: schedule.suspend == Some(true),
+                cron: filled(cron.as_ref())?,
+                paused: *suspended,
                 targets: vec![target.clone()],
                 note: None,
                 ..Schedule::default()
@@ -131,15 +271,15 @@ fn backups_of(
         })
         .collect();
     schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    let store_of = |b: &Backup, s3: &BackupStorageS3| Store {
-        name: b.metadata.name.clone().unwrap_or_default(),
-        destination: filled(Some(&s3.bucket)).map(|bucket| {
+    let store_of = |b: &BackupRead, s3: &S3| Store {
+        name: b.name.clone(),
+        destination: filled(s3.bucket.as_ref()).map(|bucket| {
             filled(s3.prefix.as_ref()).map_or_else(
                 || format!("s3://{bucket}"),
                 |prefix| format!("s3://{bucket}/{prefix}"),
             )
         }),
-        endpoint: filled(Some(&s3.endpoint)).map(|host| {
+        endpoint: filled(s3.endpoint.as_ref()).map(|host| {
             let tls = s3.tls.as_ref().and_then(|t| t.enabled) == Some(true);
             format!("{}://{host}", if tls { "https" } else { "http" })
         }),
@@ -148,31 +288,30 @@ fn backups_of(
             .as_ref()
             .and_then(|r| filled(r.name.as_ref())),
         region: filled(s3.region.as_ref()),
-        retention: filled(b.spec.max_retention.as_ref()),
-        in_use: b.spec.schedule.as_ref().and_then(|s| s.suspend) != Some(true),
+        retention: b.max_retention.clone(),
+        in_use: !b.schedule.as_ref().is_some_and(|(_, suspended)| *suspended),
     };
-    let with_s3: Vec<(&Backup, &BackupStorageS3)> = mine
+    let with_s3: Vec<(&BackupRead, &S3)> = mine
         .iter()
-        .filter_map(|b| Some((*b, b.spec.storage.s3.as_ref()?)))
+        .filter_map(|b| Some((*b, b.s3.as_ref()?)))
         .collect();
     let store = mine
         .iter()
-        .find(|b| b.spec.schedule.is_some())
+        .find(|b| b.schedule.is_some())
         .or_else(|| mine.first())
-        .and_then(|b| Some(store_of(b, b.spec.storage.s3.as_ref()?)));
+        .and_then(|b| Some(store_of(b, b.s3.as_ref()?)));
     let endpoints = with_s3
         .iter()
         .map(|(b, s3)| store_of(b, s3).endpoint)
         .collect();
-    let owners: Vec<String> = mine
-        .iter()
-        .filter_map(|b| b.metadata.name.clone())
-        .collect();
+    let owners: Vec<String> = mine.iter().map(|b| b.name.clone()).collect();
     let mut runs = databases::job_runs(MODULE.id, name, jobs, &owners);
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
     Backups {
-        ready: store.as_ref().is_some_and(|s| s.in_use) && state == State::Ready,
+        ready: unread.is_empty()
+            && store.as_ref().is_some_and(|s| s.in_use)
+            && state == State::Ready,
         endpoints,
         store,
         schedules,
@@ -180,34 +319,28 @@ fn backups_of(
         stored,
         recovery_window: None,
         archive_failure: None,
-        unread: Vec::new(),
+        unread,
     }
 }
 
 /// How to connect, and the app user when the server names one.
-fn connection(namespace: &str, name: &str, server: &MariaDb) -> (Connection, Option<AppUser>) {
-    let spec = &server.spec;
-    let replication = spec.replication.as_ref().and_then(|r| r.enabled) == Some(true);
-    let service = if replication {
+fn connection(namespace: &str, name: &str, facts: &Facts) -> (Connection, Option<AppUser>) {
+    let service = if facts.replication {
         format!("{name}-primary")
     } else {
         name.to_owned()
     };
-    let username = filled(spec.username.as_ref());
-    let database = filled(spec.database.as_ref());
     let password = (
-        spec.password_secret_key_ref
-            .as_ref()
-            .and_then(|r| filled(r.name.as_ref())),
-        spec.password_secret_key_ref
-            .as_ref()
-            .and_then(|r| filled(Some(&r.key)))
+        facts.password_secret.clone(),
+        facts
+            .password_key
+            .clone()
             .unwrap_or_else(|| "password".to_owned()),
     );
-    let app = match (&username, &password.0) {
+    let app = match (&facts.username, &password.0) {
         (Some(user), Some(secret)) => Some(AppUser {
             username: user.clone(),
-            database: database.clone(),
+            database: facts.database.clone(),
             secret: secret.clone(),
             password_key: password.1.clone(),
         }),
@@ -215,19 +348,15 @@ fn connection(namespace: &str, name: &str, server: &MariaDb) -> (Connection, Opt
     };
     let connection = Connection {
         host: format!("{service}.{namespace}.svc"),
-        port: spec
+        port: facts
             .port
             .and_then(|p| u16::try_from(p).ok())
             .unwrap_or(3306),
-        database,
-        username,
+        database: facts.database.clone(),
+        username: facts.username.clone(),
         secret: password
             .0
-            .or_else(|| {
-                spec.root_password_secret_key_ref
-                    .as_ref()
-                    .and_then(|r| filled(r.name.as_ref()))
-            })
+            .or_else(|| facts.root_secret.clone())
             .unwrap_or_else(|| format!("{name}-root")),
         username_key: None,
         password_key: password.1,
@@ -238,19 +367,27 @@ fn connection(namespace: &str, name: &str, server: &MariaDb) -> (Connection, Opt
 
 /// One `MariaDB` as a database, with its `Backup`s and the newest twenty backup Jobs.
 ///
-/// The objects are the cluster port's answers, which become typed here; the `MariaDB` also stays
-/// as read for [`Database::object`], so an edit starts from every field the server has.
+/// The objects are the cluster port's answers, which are read through views of the fields
+/// Zeabur uses; the `MariaDB` also stays as read for [`Database::object`], so an edit starts
+/// from every field the server has.
+///
+/// A field that does not read leaves out only what needs it: without `spec.suspend`,
+/// `spec.replicas` or the conditions the state is unknown, without the user or the port there is no
+/// connection, without a `Backup`'s fields what backups can do is not known. `Database::unread` and
+/// `Backups::unread` say which field.
 ///
 /// # Errors
 ///
-/// When one of the objects does not read as its kind.
+/// When one of the objects is not the shape of its kind at all.
 pub fn database(
     namespace: &str,
     object: &DynamicObject,
     backups: &[DynamicObject],
     jobs: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
-    let server: MariaDb = try_parsed(object)?;
+    let view: Server = read(object, VERSION)?;
+    let mut gaps = Gaps::default();
+    let facts = facts(&view, &mut gaps);
     let name = object.metadata.name.clone().unwrap_or_default();
     // Only this server's own backups, so another server's unreadable one does not hide this one.
     let backups = backups
@@ -261,22 +398,40 @@ pub fn database(
                 .and_then(serde_json::Value::as_str)
                 == Some(name.as_str())
         })
-        .map(try_parsed)
-        .collect::<Result<Vec<Backup>, _>>()?;
+        .map(read_backup)
+        .collect::<Result<Vec<_>, _>>()?;
     let jobs = jobs
         .iter()
-        .map(try_parsed)
+        .map(crate::try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
-    let spec = &server.spec;
-    let status = server.status.as_ref();
-    let members = spec.replicas.map_or(1, i64::from);
-    let state = state(&server);
+    gaps.backups
+        .extend(backups.iter().flat_map(|b| b.gaps.iter().cloned()));
+    let members = facts.replicas.unwrap_or(1);
+    let state = if gaps.state.is_empty() {
+        state(&object.metadata, &facts)
+    } else {
+        State::Unknown
+    };
     let ready = if state == State::Ready { members } else { 0 };
-    let condition = status
-        .and_then(|s| s.conditions.as_ref())
-        .and_then(|all| all.iter().find(|c| c.r#type == "Ready"));
-    let image = filled(spec.image.as_ref());
-    let (connection, app) = connection(namespace, &name, &server);
+    let condition = facts
+        .conditions
+        .iter()
+        .find(|c| c.r#type.as_deref() == Some("Ready"));
+    let (connection, app) = if gaps.connection.is_empty() {
+        connection(namespace, &name, &facts)
+    } else {
+        let blank = Connection {
+            host: String::new(),
+            port: 0,
+            database: None,
+            username: None,
+            secret: String::new(),
+            username_key: None,
+            password_key: String::new(),
+            options: None,
+        };
+        (blank, None)
+    };
     Ok(Database {
         origin: zeabur_model::Origin::complete(
             "k8s.mariadb.com/v1alpha1",
@@ -292,42 +447,40 @@ pub fn database(
         kind: SERVERS.kind.to_owned(),
         resource: SERVERS.resource.to_owned(),
         state,
-        phase: condition.map(|c| c.reason.clone()),
+        phase: condition.and_then(|c| c.reason.clone()),
         message: condition
-            .filter(|c| c.status != MariaDbStatusConditionsStatus::True)
-            .and_then(|c| filled(Some(&c.message))),
+            .filter(|c| c.status.as_deref() != Some("True"))
+            .and_then(|c| filled(c.message.as_ref())),
         members,
         ready,
-        primary: filled(status.and_then(|s| s.current_primary.as_ref())),
-        version: image
+        primary: facts.current_primary.clone(),
+        version: facts
+            .image
             .as_deref()
             .and_then(databases::tag)
             .map(str::to_owned)
-            .or_else(|| filled(status.and_then(|s| s.default_version.as_ref()))),
-        image,
-        storage: spec
-            .storage
-            .as_ref()
-            .and_then(|s| s.size.as_ref())
-            .and_then(databases::quantity),
-        storage_class: spec
-            .storage
-            .as_ref()
-            .and_then(|s| filled(s.storage_class_name.as_ref())),
+            .or_else(|| facts.default_version.clone()),
+        image: facts.image.clone(),
+        storage: facts.storage.clone(),
+        storage_class: facts.storage_class.clone(),
         claims: Vec::new(),
-        resources: spec
-            .resources
-            .as_ref()
-            .and_then(|r| serde_json::to_value(r).ok()),
+        resources: facts.resources.clone(),
         connection,
         app,
-        backups: backups_of(namespace, &name, state, &backups, &jobs),
-        created_at: server.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        backups: backups_of(
+            namespace,
+            &name,
+            state,
+            &backups,
+            &jobs,
+            unique(&gaps.backups),
+        ),
+        created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
-        unread: Vec::new(),
+        unread: unique(&[gaps.state, gaps.shown, gaps.connection].concat()),
         unreadable: None,
         name,
     })
@@ -462,21 +615,62 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_that_does_not_match_its_definition_makes_the_server_not_readable() {
+    fn a_backup_field_of_another_shape_still_lists_the_server_and_leaves_out_its_backups() {
         let server = object(serde_json::json!({
             "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
-            "metadata": {"name": "maria", "namespace": "shop"}, "spec": {}
+            "metadata": {"name": "maria", "namespace": "shop"},
+            "spec": {"image": "mariadb:11.8.3", "username": "app"}
         }));
         let backup = object(serde_json::json!({
             "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
             "metadata": {"name": "nightly", "namespace": "shop"},
-            "spec": {"mariaDbRef": {"name": "maria"}}
+            "spec": {"mariaDbRef": {"name": "maria"}, "schedule": "0 3 * * *"}
         }));
-        let error = super::database("shop", &server, &[backup], &[]).unwrap_err();
-        assert_eq!(
-            (error.kind.as_str(), error.name.as_str()),
-            ("Backup", "nightly")
-        );
+        let db = database("shop", &server, &[backup], &[]);
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.version.as_deref(), Some("11.8.3"));
+        assert_eq!(db.unread, Vec::<ViewGap>::new());
+        assert!(!db.backups.ready);
+        assert_eq!(db.backups.unread.len(), 1);
+        let gap = &db.backups.unread[0];
+        assert_eq!(gap.object.as_deref(), Some("nightly"));
+        assert_eq!(gap.path, "spec.schedule");
+        assert_eq!(gap.version, "mariadb-operator 26.10.2");
+    }
+
+    #[test]
+    fn a_server_field_of_another_shape_leaves_out_only_what_needs_it() {
+        let server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+            "metadata": {"name": "maria", "namespace": "shop"},
+            "spec": {"image": "mariadb:11.8.3", "port": "3306", "replicas": 1},
+            "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready", "message": ""}]}
+        }));
+        let db = database("shop", &server, &[], &[]);
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.version.as_deref(), Some("11.8.3"));
+        assert_eq!(db.connection.port, 0);
+        assert_eq!(db.connection.host, "");
+        assert_eq!(db.app, None);
+        assert_eq!(db.unread.len(), 1);
+        assert_eq!(db.unread[0].path, "spec.port");
+    }
+
+    #[test]
+    fn a_newer_operator_with_extra_fields_and_a_new_condition_status_still_reads() {
+        let server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+            "metadata": {"name": "maria", "namespace": "shop"},
+            "spec": {"image": "mariadb:11.8.3", "futureSpec": {"a": 1},
+                     "storage": {"size": "5Gi", "futureStorage": true}},
+            "status": {"conditions": [{"type": "Ready", "status": "Maybe", "reason": "R",
+                                       "message": "", "futureField": 1}],
+                       "futureStatus": 1}
+        }));
+        let db = database("shop", &server, &[], &[]);
+        assert_eq!(db.version.as_deref(), Some("11.8.3"));
+        assert_eq!(db.storage.as_deref(), Some("5Gi"));
     }
 
     #[test]
