@@ -8,13 +8,13 @@
 //! known; clients say it depends on the plugin.
 
 use axum::extract::{RawQuery, State};
-use gateway_api::httproutes::HttpRoute;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::{Snapshot, workloads};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{HttpRouteExt, Project, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{self, Preset, Reachability, Workload};

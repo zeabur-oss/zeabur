@@ -318,7 +318,7 @@ pub(crate) async fn document_of(
 pub(crate) struct ProjectRead {
     pub(crate) document: ProjectDocument,
     pub(crate) snapshot: Snapshot,
-    pub(crate) http_routes: Vec<gateway_api::httproutes::HttpRoute>,
+    pub(crate) http_routes: Vec<zeabur_model::http_route::HttpRoute>,
     pub(crate) events: Vec<zeabur_gaps::Event>,
 }
 

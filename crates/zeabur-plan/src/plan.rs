@@ -32,7 +32,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine as _;
-use gateway_api::httproutes;
 use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::core::v1::EnvVar;
 use k8s_openapi::api::networking::v1::{
@@ -47,7 +46,8 @@ use zeabur_model::adapters::gateway::Attachable;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::Conventions;
 use zeabur_model::{
-    GATEWAY_GROUP, HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind, WorkloadRef,
+    GATEWAY_GROUP, HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind,
+    WorkloadRef, http_route as httproutes,
 };
 
 use crate::access::redirect_rule;
@@ -78,7 +78,9 @@ pub const RESTARTED_AT: &str = "kubectl.kubernetes.io/restartedAt";
 pub struct Input<'a> {
     /// The project's objects, as read with the person's credential.
     pub snapshot: &'a Snapshot,
-    /// The project's `HTTPRoute` objects (Gateway API standard channel).
+    /// The project's `HTTPRoute` objects. A plan that could change what a route that does not
+    /// read ([`httproutes::HttpRoute::spec_reads`]) does stops, naming it: a hostname, or a
+    /// Service it sends to, is unknown.
     pub http_routes: &'a [httproutes::HttpRoute],
     /// The time the plan is made, RFC 3339; the restart annotation's value.
     pub now: &'a str,
@@ -1174,6 +1176,33 @@ impl<'a> Planner<'a> {
 
     // ── Domains ──────────────────────────────────────────────────────────────────────────────
 
+    /// Stops a plan that needs what the `HTTPRoutes` that do not read would say: `what` it could
+    /// not tell about them.
+    ///
+    /// # Errors
+    ///
+    /// When a route of the project does not read; the error names each.
+    pub(crate) fn refuse_unreadable_routes(&self, what: &str) -> Result<(), PlanError> {
+        let names: Vec<&str> = self
+            .input
+            .http_routes
+            .iter()
+            .filter(|r| !r.spec_reads())
+            .map(HttpRouteExt::route_name)
+            .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        Err(error(
+            ErrorKind::Invalid,
+            "unreadable_route",
+            format!(
+                "HTTPRoute {} does not read, so Zeabur cannot tell {what}. Fix the route with kubectl first.",
+                names.join(", ")
+            ),
+        ))
+    }
+
     fn hostname_in_use(&self, hostname: &str) -> bool {
         let ingress = self.input.snapshot.ingresses.iter().any(|i| {
             i.spec
@@ -1282,6 +1311,7 @@ impl<'a> Planner<'a> {
                 ),
             ));
         };
+        self.refuse_unreadable_routes("which hostnames it routes")?;
         if self.hostname_in_use(&hostname) {
             return Err(error(
                 ErrorKind::Conflict,
@@ -1503,7 +1533,7 @@ impl<'a> Planner<'a> {
                 ),
             ));
         }
-        let index = self.working(http_route_target(&name), route_json(route)?);
+        let index = self.working(http_route_target(&name), route_json(route));
         self.claim(
             index,
             &[Step::field("spec"), Step::field("hostnames")],
@@ -1543,31 +1573,22 @@ impl<'a> Planner<'a> {
         }
         let namespace = self.input.snapshot.namespace.clone();
         if let Some(parent) = parent {
-            let route = httproutes::HttpRoute {
-                metadata: ObjectMeta {
-                    name: Some(name.clone()),
-                    namespace: Some(namespace),
-                    ..ObjectMeta::default()
+            let mut parent_ref = json!({"name": parent.name, "namespace": parent.namespace});
+            if let (Some(fields), Some(section)) =
+                (parent_ref.as_object_mut(), &parent.section_name)
+            {
+                fields.insert("sectionName".to_owned(), json!(section));
+            }
+            let route = json!({
+                "apiVersion": format!("{GATEWAY_GROUP}/v1"),
+                "kind": "HTTPRoute",
+                "metadata": {"name": name, "namespace": namespace},
+                "spec": {
+                    "parentRefs": [parent_ref],
+                    "hostnames": [hostname],
+                    "rules": [{"backendRefs": [{"name": service, "port": port}]}],
                 },
-                spec: httproutes::HttpRouteSpec {
-                    parent_refs: Some(vec![httproutes::HttpRouteParentRefs {
-                        name: parent.name.clone(),
-                        namespace: Some(parent.namespace.clone()),
-                        section_name: parent.section_name.clone(),
-                        ..httproutes::HttpRouteParentRefs::default()
-                    }]),
-                    hostnames: Some(vec![hostname.to_owned()]),
-                    rules: Some(vec![httproutes::HttpRouteRules {
-                        backend_refs: Some(vec![httproutes::HttpRouteRulesBackendRefs {
-                            name: service.to_owned(),
-                            port: Some(port),
-                            ..httproutes::HttpRouteRulesBackendRefs::default()
-                        }]),
-                        ..httproutes::HttpRouteRules::default()
-                    }]),
-                },
-                status: None,
-            };
+            });
             return self.created(http_route_target(&name), &route);
         }
         let ingress = Ingress {
@@ -1728,13 +1749,26 @@ impl<'a> Planner<'a> {
                 .find(|i| named(&i.metadata))
                 .map(to_json)
                 .transpose()?,
-            RouteKind::HttpRoute => self
-                .input
-                .http_routes
-                .iter()
-                .find(|r| named(&r.metadata))
-                .map(route_json)
-                .transpose()?,
+            RouteKind::HttpRoute => {
+                let found = self.input.http_routes.iter().find(|r| named(&r.metadata));
+                if let Some(unread) = found.filter(|r| !r.spec_reads()) {
+                    return Err(error(
+                        ErrorKind::Invalid,
+                        "unreadable_route",
+                        format!(
+                            "HTTPRoute {} does not read ({}), so Zeabur cannot change it. Fix the route with kubectl first.",
+                            route.name,
+                            unread
+                                .unread
+                                .iter()
+                                .map(|u| u.path.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    ));
+                }
+                found.map(route_json)
+            }
         }
         .ok_or_else(|| {
             error(
@@ -1768,6 +1802,7 @@ impl<'a> Planner<'a> {
                 format!("{to:?} is not a hostname."),
             )
         })?;
+        self.refuse_unreadable_routes("which hostnames it routes")?;
         if self.hostname_in_use(&to) {
             return Err(error(
                 ErrorKind::Conflict,
@@ -1969,10 +2004,10 @@ pub(crate) fn yaml(object: Option<&Value>) -> Option<String> {
     object.and_then(|o| zeabur_graph::manifest::to_yaml(o).ok())
 }
 
-/// `route` as the plan's working object: the typed route, with the `apiVersion` and `kind` that
-/// a Gateway API type leaves out when it serialises.
-pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Result<Value, PlanError> {
-    let mut object = to_json(route)?;
+/// `route` as the plan's working object: the object as listed, with the `apiVersion` and `kind`
+/// that a list leaves out of its items, and every field Zeabur does not read.
+pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Value {
+    let mut object = route.raw.clone();
     if let Some(fields) = object.as_object_mut() {
         fields.insert(
             "apiVersion".to_owned(),
@@ -1980,7 +2015,7 @@ pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Result<Value, PlanErr
         );
         fields.insert("kind".to_owned(), json!("HTTPRoute"));
     }
-    Ok(object)
+    object
 }
 
 pub(crate) fn to_json<T: serde::Serialize>(object: &T) -> Result<Value, PlanError> {

@@ -15,7 +15,6 @@ exclude = ["tests/coverage.rs"]
 workspace = true
 
 [dependencies]
-gateway-api.workspace = true
 zeabur-model.workspace = true
 k8s-openapi.workspace = true
 serde.workspace = true

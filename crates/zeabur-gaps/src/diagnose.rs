@@ -55,11 +55,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{Pod, PodSpec, Probe};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_graph::{Snapshot, Workload, workloads};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind, Health,
     Message, Origin, PodSummary, Service, StatusWord, WorkloadKind,

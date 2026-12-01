@@ -70,7 +70,7 @@ mod tests {
             }))
             .unwrap(),
         ];
-        let routes: Vec<gateway_api::httproutes::HttpRoute> = [
+        let routes: Vec<zeabur_model::http_route::HttpRoute> = [
             json!({
                 "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
                 "metadata": {"name": "down", "namespace": "demo"},
@@ -109,6 +109,21 @@ mod tests {
         assert_eq!(moved.rules[0].service, "web");
         assert_eq!(moved.redirects[0].to.as_deref(), Some("example.test"));
         assert_eq!(moved.redirects[0].permanent, Some(true));
+    }
+
+    #[test]
+    fn a_route_that_does_not_read_is_still_a_row_with_the_fields_it_lacks() {
+        let route: zeabur_model::http_route::HttpRoute = from_value(json!({
+            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "odd", "namespace": "demo"},
+            "spec": {"hostnames": "odd.example.test"}
+        }))
+        .unwrap();
+        let mut project = project(&snapshot(deployment(&json!([])), &json!({})));
+        with_http_routes(&mut project, &[route]);
+        let odd = project.route("odd").unwrap();
+        assert_eq!(odd.unread.len(), 1);
+        assert_eq!(odd.unread[0].path, "spec.hostnames");
     }
 
     #[test]

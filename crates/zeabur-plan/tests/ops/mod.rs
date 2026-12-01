@@ -9,6 +9,7 @@ use serde_json::{Value, from_value, json, to_value};
 use zeabur_graph::Snapshot;
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::operators::database_engine;
+use zeabur_model::http_route::HttpRoute;
 use zeabur_plan::checks::{
     ProbeRequest, ResourceRef, VolumeRequest, probe_config, reconcile_identity, resource_allowed,
     validate_storage,
@@ -466,6 +467,20 @@ fn made_reads(objects: &[Fetched], unlisted: Vec<ResourceRef>) -> MadeReads {
     }
 }
 
+/// Puts the objects of `input` in `snapshot`, and returns the `HTTPRoutes` among the others, as
+/// the API reads them.
+fn read_routes(snapshot: &mut Snapshot, input: &[Value]) -> Result<Vec<HttpRoute>, String> {
+    let mut routes = Vec::new();
+    for object in input {
+        // Other kinds are read only for YAML edits (`Fetched`).
+        let inserted = snapshot.insert(object.clone()).map_err(|e| e.to_string())?;
+        if !inserted && object["kind"] == "HTTPRoute" {
+            routes.push(HttpRoute::from_value(object.clone()).map_err(|e| e.to_string())?);
+        }
+    }
+    Ok(routes)
+}
+
 impl FixtureOp for Plan {
     const NAME: &'static str = "mutation.plan";
     type Params = PlanParams;
@@ -475,14 +490,7 @@ impl FixtureOp for Plan {
             namespace: params.namespace.clone(),
             ..Snapshot::default()
         };
-        let mut routes = Vec::new();
-        for object in input {
-            // Other kinds are read only for YAML edits (`Fetched`).
-            let inserted = snapshot.insert(object.clone()).map_err(|e| e.to_string())?;
-            if !inserted && object["kind"] == "HTTPRoute" {
-                routes.push(from_value(object.clone()).map_err(|e| e.to_string())?);
-            }
-        }
+        let routes = read_routes(&mut snapshot, input)?;
         // Gateway objects, of which the plan sees those that accept a route from the namespace
         // (labelled `namespaceLabels`); none when they cannot be listed.
         let gateways: Option<Vec<Attachable>> = match &params.gateways {

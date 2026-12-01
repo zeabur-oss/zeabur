@@ -23,6 +23,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zeabur_core::problem::{Denied, KubernetesStatus};
+use zeabur_model::http_route::HttpRoute;
 
 mod files;
 
@@ -444,7 +445,12 @@ impl State {
                 .find(|s| s.secret.metadata.name.as_deref() == Some(name))
                 .map(|s| json(&s.secret))
                 .transpose(),
-            "HTTPRoute" => find(&objects.http_routes, name),
+            "HTTPRoute" => objects
+                .http_routes
+                .iter()
+                .find(|r| r.metadata.name.as_deref() == Some(name))
+                .map(json)
+                .transpose(),
             _ => Ok(None),
         }
     }
@@ -504,7 +510,19 @@ impl State {
                 }
                 Ok(())
             }
-            "HTTPRoute" => put(&mut objects.http_routes, name, object),
+            "HTTPRoute" => {
+                let route = HttpRoute::from_value(object)
+                    .map_err(|e| ClusterError::Decode(e.to_string()))?;
+                match objects
+                    .http_routes
+                    .iter_mut()
+                    .find(|r| r.metadata.name.as_deref() == Some(name))
+                {
+                    Some(slot) => *slot = route,
+                    None => objects.http_routes.push(route),
+                }
+                Ok(())
+            }
             _ => {
                 self.dynamic.push(decode(object)?);
                 Ok(())
@@ -551,7 +569,9 @@ impl State {
             "Secret" => objects
                 .secrets
                 .retain(|s| s.secret.metadata.name.as_deref() != Some(name)),
-            "HTTPRoute" => named(&mut objects.http_routes, name),
+            "HTTPRoute" => objects
+                .http_routes
+                .retain(|r| r.metadata.name.as_deref() != Some(name)),
             _ => {}
         }
     }

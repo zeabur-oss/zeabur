@@ -53,7 +53,7 @@ pub(super) async fn reclaim_policies(
     cluster: &dyn Cluster,
     request: &PlanRequest,
     snapshot: &zeabur_graph::Snapshot,
-    http_routes: &[gateway_api::httproutes::HttpRoute],
+    http_routes: &[zeabur_model::http_route::HttpRoute],
     objects: &[Fetched],
 ) -> Result<BTreeMap<String, String>, ApiError> {
     let volumes = zeabur_kube::ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");

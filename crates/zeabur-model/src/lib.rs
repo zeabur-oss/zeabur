@@ -7,9 +7,10 @@ mod build_limits;
 mod container;
 mod details;
 mod diagnosis;
+mod field;
 mod gap;
 mod health;
-mod http_route;
+pub mod http_route;
 pub mod id;
 mod image_updates;
 /// Names, quantities, JSON Patch and the values every layer shares.
@@ -37,6 +38,7 @@ pub use diagnosis::{
     AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident,
     IncidentKind, Message,
 };
+pub use field::{Field, Unread};
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
 pub use health::{Health, ProjectHealth, ServiceStatus, StatusCause, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};

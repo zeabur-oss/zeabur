@@ -15,7 +15,6 @@ exclude = ["tests/corpus.rs"]
 workspace = true
 
 [dependencies]
-gateway-api.workspace = true
 zeabur-graph.workspace = true
 zeabur-model.workspace = true
 k8s-openapi.workspace = true

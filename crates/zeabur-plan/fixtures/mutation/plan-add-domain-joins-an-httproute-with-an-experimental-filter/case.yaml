@@ -1,0 +1,27 @@
+description: "A route with a filter of the experimental channel still reads, so a new hostname joins it and the patch leaves the filter alone."
+operation: mutation.plan
+params:
+  gateways:
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata: {namespace: gateway, name: public}
+      spec:
+        gatewayClassName: traefik
+        listeners:
+          - name: https
+            port: 443
+            protocol: HTTPS
+            hostname: "*.example.test"
+            allowedRoutes: {namespaces: {from: All}}
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata: {namespace: gateway, name: internal}
+      spec:
+        gatewayClassName: traefik
+        listeners:
+          - {name: http, port: 80, protocol: HTTP}
+  request:
+    changes:
+      - op: addDomain
+        workload: {kind: Deployment, name: web}
+        hostname: b.example.test

@@ -2,9 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::httproutes::{
-    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, HttpRouteRulesMatchesPathType,
-};
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, Probe, ResourceRequirements, Secret, Service as KubeService,
 };
@@ -14,6 +11,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
 use zeabur_model::adapters::{Conventions, LABEL_SHARED_VARIABLES, error_pages, traefik};
+use zeabur_model::http_route::{HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs};
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, OpenedPort, Origin,
@@ -313,6 +311,7 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         },
         issuer,
         tls,
+        unread: Vec::new(),
         provenance: provenance(&object.metadata),
         origin: Origin::object("Ingress", name),
     }
@@ -381,6 +380,7 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         error_pages: None,
         issuer: None,
         tls: Vec::new(),
+        unread: object.unread.clone(),
         provenance: provenance(meta),
         origin: Origin::object("HTTPRoute", &name),
         name,
@@ -403,7 +403,11 @@ fn page_refs<'v>(
                 _ => Vec::new(),
             }
         },
-        |page| refs.iter().filter(|b| b.name == page).collect(),
+        |page| {
+            refs.iter()
+                .filter(|b| b.name.as_deref() == Some(page))
+                .collect()
+        },
     )
 }
 
@@ -429,7 +433,7 @@ fn http_route_rules(
             .filter_map(|m| m.path.as_ref())
             .map(|p| {
                 let value = p.value.as_deref().unwrap_or("/");
-                (value.to_owned(), path_type(p.r#type.as_ref()).to_owned())
+                (value.to_owned(), path_type(p.r#type.as_deref()).to_owned())
             })
             .collect();
         let paths = if paths.is_empty() {
@@ -438,8 +442,10 @@ fn http_route_rules(
             paths
         };
         for (b, backend) in rule.backend_refs.iter().flatten().enumerate() {
+            let Some(service) = backend.name.as_deref().filter(|n| !n.is_empty()) else {
+                continue;
+            };
             let local = !skipped(backend)
-                && !backend.name.is_empty()
                 && backend.namespace.is_none()
                 && backend.group.as_deref().unwrap_or_default().is_empty()
                 && backend.kind.as_deref().unwrap_or("Service") == "Service";
@@ -452,7 +458,7 @@ fn http_route_rules(
                         host: host.clone(),
                         path: Some(path.clone()),
                         path_type: Some(kind.clone()),
-                        service: backend.name.clone(),
+                        service: service.to_owned(),
                         port: backend.port.map(|p| p.to_string()),
                         origin: Origin::field(
                             "HTTPRoute",
@@ -490,12 +496,13 @@ fn http_route_redirects(
     })
 }
 
-/// The Ingress `pathType` for a Gateway API path match type.
-const fn path_type(kind: Option<&HttpRouteRulesMatchesPathType>) -> &'static str {
+/// The Ingress `pathType` for a Gateway API path match type. An absent type is `PathPrefix`; a
+/// type Zeabur does not know is left to the implementation, as `ImplementationSpecific` is.
+fn path_type(kind: Option<&str>) -> &'static str {
     match kind {
-        Some(HttpRouteRulesMatchesPathType::Exact) => "Exact",
-        None | Some(HttpRouteRulesMatchesPathType::PathPrefix) => "Prefix",
-        Some(HttpRouteRulesMatchesPathType::RegularExpression) => "ImplementationSpecific",
+        Some("Exact") => "Exact",
+        None | Some("PathPrefix") => "Prefix",
+        Some(_) => "ImplementationSpecific",
     }
 }
 

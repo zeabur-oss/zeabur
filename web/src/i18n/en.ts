@@ -675,6 +675,8 @@ export const en = {
   "events.warningsCount": (n: number) => plural(n, "warning", "warnings"),
   "domains.withoutHttps": (n: number) => `${n} without HTTPS`,
   "domains.filter": "Filter domains",
+  "domains.unreadable": (route: string, fields: string) =>
+    `Cannot tell which domains ${route} serves: ${fields} does not read`,
   "domains.noMatch": "No domains match.",
   "storage.onVolumes": (size: string, n: number) => `${size} on ${plural(n, "volume", "volumes")}`,
   "storage.other": "Other volumes",

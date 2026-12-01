@@ -1,0 +1,8 @@
+description: "A hostname cannot be removed from an HTTPRoute that does not read, and the error names the route."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: removeDomain
+        route: {kind: HTTPRoute, name: web}
+        hostname: old.example.test

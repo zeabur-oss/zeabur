@@ -227,6 +227,9 @@ impl Planner<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        if kind == "Service" {
+            self.refuse_unreadable_routes("whether it sends to this Service")?;
+        }
         let namespace = &self.input.snapshot.namespace;
         if meta.namespace.as_deref() != Some(namespace.as_str()) {
             return Err(error(
@@ -370,6 +373,7 @@ impl Planner<'_> {
         let Some(workload) = crate::owned::workload_of(resource, name) else {
             return self.delete_made(resource, name);
         };
+        self.refuse_unreadable_routes("which Services it sends to")?;
         let owned = crate::owned::owned(self.input.snapshot, self.input.http_routes, &workload);
         let at = self.warnings.len();
         let mut objects = Vec::new();
@@ -593,8 +597,7 @@ impl Planner<'_> {
                 .http_routes
                 .iter()
                 .find(|r| r.metadata.name.as_deref() == Some(name))
-                .map(crate::plan::route_json)
-                .transpose()?,
+                .map(crate::plan::route_json),
             _ => None,
         };
         let made = || {
