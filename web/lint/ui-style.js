@@ -53,6 +53,17 @@ function textNodesIn(node) {
   return [...(isText(node) ? [node] : []), ...childNodes(node).flatMap(textNodesIn)]
 }
 
+// The initialiser of the `const` an identifier refers to, found through its scope.
+function definitionOf(context, node) {
+  let scope = context.sourceCode.getScope(node)
+  while (scope) {
+    const variable = scope.set.get(node.name)
+    if (variable) return variable.defs[0]?.node.init
+    scope = scope.upper
+  }
+  return undefined
+}
+
 function attributeName(node) {
   return node.name.type === "JSXIdentifier" ? node.name.name : null
 }
@@ -79,7 +90,6 @@ const noBannedClass = {
 
     // A class string declared apart (`const triggerClass = "..."`) is checked where a class
     // position names it.
-    const declared = new Map()
     const named = new Set()
     const reported = new Set()
 
@@ -112,18 +122,15 @@ const noBannedClass = {
       Property(node) {
         if (propertyName(node) === "weight" && isDuotone(node.value)) duotone(node)
       },
-      VariableDeclarator(node) {
-        if (node.id.type === "Identifier" && node.init) declared.set(node.id.name, node.init)
-      },
       Identifier(node) {
-        if (inClasses > 0) named.add(node.name)
+        if (inClasses > 0) named.add(definitionOf(context, node))
       },
       Literal(node) {
         if (typeof node.value === "string") checkText(node)
       },
       TemplateElement: checkText,
       "Program:exit"() {
-        for (const name of named) textNodesIn(declared.get(name)).forEach(report)
+        for (const init of named) textNodesIn(init).forEach(report)
       },
     }
   },

@@ -43,6 +43,10 @@ describe("ui/no-banned-class", () => {
     ['<div className="focus-visible:ring-2" />', "focus-visible:ring-2"],
     ['<div className="focus:outline-none" />', "focus:outline-none"],
     ['<Icon weight="duotone" />', "duotone"],
+    [
+      '[() => { const c = "uppercase"; return <div className={c} /> }, () => { const c = "flex"; return <div className={c} /> }]',
+      "uppercase",
+    ],
     ['(() => { const c = "uppercase"; return <div className={c} /> })()', "uppercase"],
     [
       '(() => { const c = { a: "backdrop-blur" }; return <div className={cn(c.a)} /> })()',
@@ -57,6 +61,13 @@ describe("ui/no-banned-class", () => {
         `export const x = ${source.startsWith("cn") || source.startsWith("cva") ? source : `(${source})`}`,
       ),
     ).toContain(token)
+  })
+
+  test("does not read another scope's constant", async () => {
+    const out = await lint(
+      'export const x = [() => { const c = "uppercase"; return c }, () => { const c = "flex"; return <div className={c} /> }]',
+    )
+    expect(out).not.toContain("banned style")
   })
 
   test("passes a clean tree and unrelated strings", async () => {
