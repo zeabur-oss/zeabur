@@ -37,7 +37,7 @@ mod tests {
     fn rules() -> serde_json::Value {
         json!([
             {"apiGroups": [""], "resources": ["configmaps"],
-             "verbs": ["get", "list", "create", "patch", "delete"]},
+             "verbs": ["get", "list", "watch", "create", "patch", "delete"]},
             {"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]},
             {"apiGroups": ["apps"], "resources": ["deployments"],
              "verbs": ["get", "create", "patch"]}
@@ -803,6 +803,77 @@ mod tests {
             sandbox.namespace(),
         )
         .await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn contract_a_watch_follows_an_object_until_it_is_deleted() {
+        let sandbox = Sandbox::new("zeabur-contract", rules()).await;
+        contract::a_watch_follows_an_object_until_it_is_deleted(
+            sandbox.user(),
+            sandbox.namespace(),
+        )
+        .await;
+    }
+
+    /// Given a person who may list ConfigMaps but not watch them, a watch gives the ConfigMap
+    /// from the list, then `403` and nothing more; without `list`, the first state is `403`.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn a_watch_the_person_may_not_make_ends_with_the_refusal() {
+        use futures_util::StreamExt as _;
+
+        for (verbs, listed) in [
+            (json!(["get", "list", "create"]), true),
+            (json!(["create"]), false),
+        ] {
+            let rules = json!([{"apiGroups": [""], "resources": ["configmaps"], "verbs": verbs}]);
+            let sandbox = Sandbox::new("zeabur-watch-refused", rules).await;
+            let settings = ObjectTarget {
+                api_version: "v1".to_owned(),
+                kind: "ConfigMap".to_owned(),
+                plural: "configmaps".to_owned(),
+                namespace: sandbox.namespace().to_owned(),
+                name: "settings".to_owned(),
+            };
+            let body = json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": "settings"}});
+            sandbox
+                .user()
+                .write(&WriteRequest {
+                    target: settings.clone(),
+                    body: WriteBody::Create(body),
+                    dry_run: false,
+                })
+                .await
+                .expect("create the ConfigMap");
+            let resource = settings.resource();
+            let states: Vec<_> = sandbox
+                .user()
+                .watch_object(
+                    &resource,
+                    settings.namespace(),
+                    &settings.name,
+                    Duration::from_secs(30),
+                )
+                .collect()
+                .await;
+            let codes: Vec<_> = states
+                .iter()
+                .map(|state| {
+                    state
+                        .as_ref()
+                        .map(Option::is_some)
+                        .map_err(ClusterError::code)
+                })
+                .collect();
+            let expected = if listed {
+                vec![Ok(true), Err(Some(403))]
+            } else {
+                vec![Err(Some(403))]
+            };
+            assert_eq!(codes, expected, "{states:?}");
+        }
     }
 
     #[tokio::test]
