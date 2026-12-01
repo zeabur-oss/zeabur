@@ -1,7 +1,7 @@
 //! The fields of a Gateway API `HTTPRoute` that Zeabur reads.
 //!
-//! k8s-openapi has no Gateway API types and the `gateway-api` crate builds on another kube and
-//! k8s-openapi release, so this view declares only what is read and ignores everything else.
+//! The view declares only what is read and ignores everything else. Zeabur writes routes with the
+//! `gateway-api` crate; reads move to it in #1181.
 //! Routes are read as JSON values; deserialise one into this view to ask where it sends, which
 //! Gateways it asks to attach to and which of them accepted it. Field defaults follow the
 //! Gateway API reference [gateway-spec].

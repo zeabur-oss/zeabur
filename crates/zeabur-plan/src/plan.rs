@@ -32,6 +32,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine as _;
+use gateway_api::httproutes;
 use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -61,9 +62,6 @@ use crate::edit::edit_operations;
 use crate::error_pages::shows_maintenance;
 use crate::fields::{Step, owners, reapplying_tool};
 use crate::json::{add, apply_patch, pointer, remove, replace, test};
-use crate::objects::{
-    HttpRouteObject, NewBackendRef, NewHttpRouteRule, NewHttpRouteSpec, ParentRef,
-};
 use crate::releases::Release;
 use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
@@ -1489,27 +1487,31 @@ impl<'a> Planner<'a> {
         }
         let namespace = self.input.snapshot.namespace.clone();
         if let Some(parent) = parent {
-            let route = HttpRouteObject::new(
-                ObjectMeta {
+            let route = httproutes::HttpRoute {
+                metadata: ObjectMeta {
                     name: Some(name.clone()),
                     namespace: Some(namespace),
                     ..ObjectMeta::default()
                 },
-                NewHttpRouteSpec {
-                    parent_refs: vec![ParentRef {
+                spec: httproutes::HttpRouteSpec {
+                    parent_refs: Some(vec![httproutes::HttpRouteParentRefs {
                         name: parent.name.clone(),
-                        namespace: parent.namespace.clone(),
+                        namespace: Some(parent.namespace.clone()),
                         section_name: parent.section_name.clone(),
-                    }],
-                    hostnames: vec![hostname.to_owned()],
-                    rules: vec![NewHttpRouteRule {
-                        backend_refs: vec![NewBackendRef {
+                        ..httproutes::HttpRouteParentRefs::default()
+                    }]),
+                    hostnames: Some(vec![hostname.to_owned()]),
+                    rules: Some(vec![httproutes::HttpRouteRules {
+                        backend_refs: Some(vec![httproutes::HttpRouteRulesBackendRefs {
                             name: service.to_owned(),
-                            port,
-                        }],
-                    }],
+                            port: Some(port),
+                            ..httproutes::HttpRouteRulesBackendRefs::default()
+                        }]),
+                        ..httproutes::HttpRouteRules::default()
+                    }]),
                 },
-            );
+                status: None,
+            };
             return self.created(http_route_target(&name), &route);
         }
         let ingress = Ingress {

@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 
+use gateway_api::httproutes;
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
@@ -35,7 +36,7 @@ use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::fields::Step;
 use crate::json::{add, pointer, remove, replace, test};
-use crate::objects::{HttpRouteObject, Middleware, MiddlewareSpec};
+use crate::objects::{Middleware, MiddlewareSpec};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, array, error, http_route_target, ingress_target,
     to_json,
@@ -458,21 +459,25 @@ impl Planner<'_> {
         }
         let services = RouteKind::HttpRoute.services(&object);
         let own = self.own_route_name(&services, name, hostname)?;
-        let meta = meta_of(&object);
-        let mut annotations = meta.annotations.clone().unwrap_or_default();
+        let read: httproutes::HttpRoute = serde_json::from_value(object)
+            .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
+        let mut annotations = read.metadata.annotations.unwrap_or_default();
         annotations.remove(LAST_APPLIED);
         let metadata = ObjectMeta {
             name: Some(own.clone()),
             namespace: Some(self.input.snapshot.namespace.clone()),
-            labels: meta.labels,
+            labels: read.metadata.labels,
             annotations: (!annotations.is_empty()).then_some(annotations),
             ..ObjectMeta::default()
         };
-        let mut spec = object.get("spec").cloned().unwrap_or_default();
-        if let Some(map) = spec.as_object_mut() {
-            map.insert("hostnames".to_owned(), json!([hostname]));
-        }
-        let body = to_json(&HttpRouteObject::new(metadata, spec))?;
+        let body = to_json(&httproutes::HttpRoute {
+            metadata,
+            spec: httproutes::HttpRouteSpec {
+                hostnames: Some(vec![hostname.to_owned()]),
+                ..read.spec
+            },
+            status: None,
+        })?;
         let route = RouteRef {
             kind: RouteKind::HttpRoute,
             name: name.to_owned(),

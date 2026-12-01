@@ -3772,6 +3772,7 @@ dependencies = [
  "base64 0.23.1",
  "bcrypt",
  "datatest-stable",
+ "gateway-api",
  "json-patch 5.0.0",
  "k8s-openapi",
  "proptest",
