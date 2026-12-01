@@ -130,6 +130,26 @@ pub(crate) fn read_as<T: Default + serde::de::DeserializeOwned>(object: &Dynamic
     T::deserialize(&object.data).unwrap_or_default()
 }
 
+/// `object` as the typed kind `K`; an object that does not parse keeps only its metadata.
+pub(crate) fn parsed<K>(object: &DynamicObject) -> K
+where
+    K: kube::Resource + Default + serde::de::DeserializeOwned,
+{
+    object.clone().try_parse().unwrap_or_else(|_| {
+        let mut empty = K::default();
+        object.metadata.clone_into(empty.meta_mut());
+        empty
+    })
+}
+
+/// The name Velero or another controller writes for `value`, a variant of a generated enum.
+pub(crate) fn wire_name(value: &impl Serialize) -> Option<String> {
+    serde_json::to_value(value)
+        .ok()?
+        .as_str()
+        .map(str::to_owned)
+}
+
 /// `value` unless it is empty, as [`text`] reads a string.
 pub(crate) fn filled(value: Option<&String>) -> Option<String> {
     value.filter(|s| !s.is_empty()).cloned()

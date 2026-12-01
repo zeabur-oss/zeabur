@@ -480,6 +480,8 @@ mod tests {
                 "apiVersion": "velero.io/v1", "kind": "PodVolumeBackup",
                 "metadata": {"name": "pvb-1", "namespace": "velero",
                              "labels": {"velero.io/backup-name": "zeabur-20261022030000"}},
+                "spec": {"backupStorageLocation": "default", "node": "node-1", "volume": "data",
+                         "pod": {"name": "api-0", "namespace": "shop"}, "repoIdentifier": ""},
                 "status": {"progress": {"bytesDone": 2048}}
             })),
         ]);

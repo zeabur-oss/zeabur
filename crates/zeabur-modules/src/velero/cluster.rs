@@ -56,18 +56,33 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::core::v1::{ConfigMap, Secret, SecretKeySelector, TypedLocalObjectReference};
+use gateway_api::httproutes::HttpRoute;
+use k8s_openapi::api::core::v1::{ConfigMap, Secret};
+use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
 
+use super::crd::backups::{Backup, BackupSpec, BackupStatusPhase};
+use super::crd::backupstoragelocations::{
+    BackupStorageLocation, BackupStorageLocationCredential,
+    BackupStorageLocationObjectStorageCaCertRef, BackupStorageLocationSpec,
+    BackupStorageLocationStatusPhase,
+};
+pub use super::crd::downloadrequests::DownloadRequestTargetKind as Download;
+use super::crd::downloadrequests::{
+    DownloadRequest, DownloadRequestSpec, DownloadRequestStatusPhase, DownloadRequestTarget,
+};
+use super::crd::podvolumebackups::PodVolumeBackup;
+use super::crd::restores::{Restore, RestoreResourceModifier, RestoreSpec, RestoreStatusPhase};
+use super::crd::schedules::Schedule;
 use crate::backups::Outcome;
-use crate::{Read, strings, text, time};
+use crate::{Read, filled, filled_time, parsed, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
 pub const LOCATIONS: Read = Read {
@@ -335,36 +350,38 @@ fn name(object: &DynamicObject) -> String {
     object.metadata.name.clone().unwrap_or_default()
 }
 
-fn number(object: &DynamicObject, pointer: &str) -> Option<u64> {
-    object.data.pointer(pointer).and_then(Value::as_u64)
-}
-
-fn flag(object: &DynamicObject, pointer: &str) -> bool {
-    object.data.pointer(pointer).and_then(Value::as_bool) == Some(true)
+/// A count Velero writes, as a `u64`; `None` when absent or negative.
+fn count(value: Option<i64>) -> Option<u64> {
+    value.and_then(|n| u64::try_from(n).ok())
 }
 
 /// A location as the interface shows it.
 #[must_use]
 pub fn location(object: &DynamicObject) -> Location {
-    let phase = match text(object, "/status/phase").as_deref() {
-        Some("Available") => LocationPhase::Available,
-        Some("Unavailable") => LocationPhase::Unavailable,
-        _ => LocationPhase::Unknown,
+    let read: BackupStorageLocation = parsed(object);
+    let status = read.status.unwrap_or_default();
+    let phase = match status.phase {
+        Some(BackupStorageLocationStatusPhase::Available) => LocationPhase::Available,
+        Some(BackupStorageLocationStatusPhase::Unavailable) => LocationPhase::Unavailable,
+        None => LocationPhase::Unknown,
     };
+    let spec = read.spec;
+    let config = spec.config.unwrap_or_default();
+    let storage = spec.object_storage;
     Location {
         name: name(object),
         namespace: namespace(object),
-        default: flag(object, "/spec/default"),
-        provider: text(object, "/spec/provider").unwrap_or_default(),
-        bucket: text(object, "/spec/objectStorage/bucket").unwrap_or_default(),
-        prefix: text(object, "/spec/objectStorage/prefix"),
-        region: text(object, "/spec/config/region"),
-        endpoint: text(object, "/spec/config/s3Url"),
-        credential: text(object, "/spec/credential/name"),
-        ca_cert_ref: text(object, "/spec/objectStorage/caCertRef/name"),
+        default: spec.default == Some(true),
+        provider: spec.provider,
+        bucket: storage.bucket,
+        prefix: filled(storage.prefix.as_ref()),
+        region: filled(config.get("region")),
+        endpoint: filled(config.get("s3Url")),
+        credential: filled(spec.credential.and_then(|c| c.name).as_ref()),
+        ca_cert_ref: filled(storage.ca_cert_ref.and_then(|r| r.name).as_ref()),
         phase,
-        last_validated_at: time(object, "/status/lastValidationTime"),
-        message: text(object, "/status/message"),
+        last_validated_at: filled_time(status.last_validation_time.as_ref()),
+        message: filled(status.message.as_ref()),
     }
 }
 
@@ -385,9 +402,9 @@ pub fn ttl(days: u32) -> String {
     format!("{}h0m0s", u64::from(days) * 24)
 }
 
-/// The namespaces a backup spec at `pointer` covers; empty for every namespace.
-fn covered(object: &DynamicObject, pointer: &str) -> Vec<String> {
-    let included = strings(object, &format!("{pointer}/includedNamespaces"));
+/// The namespaces a backup spec's `includedNamespaces` covers; empty for every namespace.
+fn covered(included: Option<Vec<String>>) -> Vec<String> {
+    let included = included.unwrap_or_default();
     if included.iter().any(|n| n == "*") {
         Vec::new()
     } else {
@@ -398,19 +415,22 @@ fn covered(object: &DynamicObject, pointer: &str) -> Vec<String> {
 /// A schedule as the interface shows it.
 #[must_use]
 pub fn schedule(object: &DynamicObject) -> ScheduleView {
-    let ttl = text(object, "/spec/template/ttl");
+    let read: Schedule = parsed(object);
+    let status = read.status.unwrap_or_default();
+    let template = read.spec.template;
+    let ttl = filled(template.ttl.as_ref());
     ScheduleView {
         name: name(object),
         namespace: namespace(object),
-        cron: text(object, "/spec/schedule").unwrap_or_default(),
-        paused: flag(object, "/spec/paused"),
+        cron: read.spec.schedule,
+        paused: read.spec.paused == Some(true),
         keep_days: ttl.as_deref().and_then(keep_days),
         ttl,
-        namespaces: covered(object, "/spec/template"),
-        excluded: strings(object, "/spec/template/excludedNamespaces"),
-        fs_backup: flag(object, "/spec/template/defaultVolumesToFsBackup"),
-        last_backup: time(object, "/status/lastBackup"),
-        validation_errors: strings(object, "/status/validationErrors"),
+        namespaces: covered(template.included_namespaces),
+        excluded: template.excluded_namespaces.unwrap_or_default(),
+        fs_backup: template.default_volumes_to_fs_backup == Some(true),
+        last_backup: filled_time(status.last_backup.as_ref()),
+        validation_errors: status.validation_errors.unwrap_or_default(),
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
     }
 }
@@ -419,7 +439,8 @@ pub fn schedule(object: &DynamicObject) -> ScheduleView {
 #[must_use]
 pub fn volume_bytes(pod_volume_backups: &[DynamicObject]) -> BTreeMap<String, u64> {
     let mut out = BTreeMap::new();
-    for pvb in pod_volume_backups {
+    for object in pod_volume_backups {
+        let pvb: PodVolumeBackup = parsed(object);
         let Some(backup) = pvb
             .metadata
             .labels
@@ -428,29 +449,55 @@ pub fn volume_bytes(pod_volume_backups: &[DynamicObject]) -> BTreeMap<String, u6
         else {
             continue;
         };
-        let bytes = number(pvb, "/status/progress/bytesDone").unwrap_or(0);
+        let done = pvb
+            .status
+            .and_then(|s| s.progress)
+            .and_then(|p| count(p.bytes_done));
         let total: &mut u64 = out.entry(backup.clone()).or_default();
-        *total = total.saturating_add(bytes);
+        *total = total.saturating_add(done.unwrap_or(0));
     }
     out
 }
 
 /// What went wrong, from the phase and the phase of the location the backup goes to. Velero's
 /// own words are only shown, as `reason`.
-fn failure(phase: Option<&str>, location: Option<LocationPhase>, errors: u64) -> Option<Failure> {
-    let unreachable = location == Some(LocationPhase::Unavailable);
+const fn failure(
+    phase: Option<&BackupStatusPhase>,
+    location: Option<LocationPhase>,
+    errors: u64,
+) -> Option<Failure> {
+    let unreachable = matches!(location, Some(LocationPhase::Unavailable));
     match phase {
-        Some("FailedValidation" | "Failed") if unreachable => Some(Failure::LocationUnavailable),
-        Some("FailedValidation") => Some(Failure::Invalid),
-        Some("Failed") => Some(Failure::Other),
+        Some(BackupStatusPhase::FailedValidation | BackupStatusPhase::Failed) if unreachable => {
+            Some(Failure::LocationUnavailable)
+        }
+        Some(BackupStatusPhase::FailedValidation) => Some(Failure::Invalid),
+        Some(BackupStatusPhase::Failed) => Some(Failure::Other),
         Some(
-            "PartiallyFailed"
-            | "WaitingForPluginOperationsPartiallyFailed"
-            | "FinalizingPartiallyFailed",
+            BackupStatusPhase::PartiallyFailed
+            | BackupStatusPhase::WaitingForPluginOperationsPartiallyFailed
+            | BackupStatusPhase::FinalizingPartiallyFailed,
         ) => Some(Failure::ItemsFailed),
-        Some("Completed") if errors > 0 => Some(Failure::ItemsFailed),
-        _ => None,
+        Some(BackupStatusPhase::Completed) if errors > 0 => Some(Failure::ItemsFailed),
+        Some(
+            BackupStatusPhase::New
+            | BackupStatusPhase::Queued
+            | BackupStatusPhase::ReadyToStart
+            | BackupStatusPhase::InProgress
+            | BackupStatusPhase::WaitingForPluginOperations
+            | BackupStatusPhase::Finalizing
+            | BackupStatusPhase::Completed
+            | BackupStatusPhase::Deleting,
+        )
+        | None => None,
     }
+}
+
+/// Velero's own words for why a backup or restore failed: `failureReason`, else its
+/// `validationErrors`.
+fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Option<String> {
+    let validation = validation.unwrap_or_default();
+    filled(failure_reason).or_else(|| (!validation.is_empty()).then(|| validation.join("; ")))
 }
 
 /// A backup as the interface shows it; `bytes` from [`volume_bytes`]. Its location is the one
@@ -461,30 +508,16 @@ pub fn backup(
     bytes: &BTreeMap<String, u64>,
     locations: &[Location],
 ) -> BackupView {
-    let phase = text(object, "/status/phase");
-    let outcome = match phase.as_deref() {
-        Some("Completed") => Outcome::Succeeded,
-        Some("PartiallyFailed") => Outcome::PartiallyFailed,
-        Some("Failed" | "FailedValidation") => Outcome::Failed,
-        Some(
-            "New"
-            | "InProgress"
-            | "WaitingForPluginOperations"
-            | "WaitingForPluginOperationsPartiallyFailed"
-            | "Finalizing"
-            | "FinalizingPartiallyFailed",
-        ) => Outcome::Running,
-        _ => Outcome::Unknown,
-    };
-    let validation = strings(object, "/status/validationErrors");
-    let reason = text(object, "/status/failureReason")
-        .or_else(|| (!validation.is_empty()).then(|| validation.join("; ")));
-    let errors = number(object, "/status/errors").unwrap_or(0);
-    let named = text(object, "/spec/storageLocation").filter(|n| !n.is_empty());
+    let read: Backup = parsed(object);
+    let status = read.status.unwrap_or_default();
+    let phase = status.phase.as_ref();
+    let errors = count(status.errors).unwrap_or(0);
+    let named = filled(read.spec.storage_location.as_ref());
     let location = locations
         .iter()
         .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name))
         .map(|l| l.phase);
+    let progress = status.progress.unwrap_or_default();
     let name = name(object);
     BackupView {
         schedule: object
@@ -493,19 +526,22 @@ pub fn backup(
             .as_ref()
             .and_then(|l| l.get(SCHEDULE_LABEL))
             .cloned(),
-        namespaces: covered(object, "/spec"),
-        failure: failure(phase.as_deref(), location, errors),
-        phase,
-        outcome,
-        started_at: time(object, "/status/startTimestamp"),
-        finished_at: time(object, "/status/completionTimestamp"),
-        expires_at: time(object, "/status/expiration"),
-        items: number(object, "/status/progress/itemsBackedUp"),
-        total_items: number(object, "/status/progress/totalItems"),
+        namespaces: covered(read.spec.included_namespaces),
+        failure: failure(phase, location, errors),
+        phase: phase.and_then(wire_name),
+        outcome: super::outcome(phase),
+        started_at: filled_time(status.start_timestamp.as_ref()),
+        finished_at: filled_time(status.completion_timestamp.as_ref()),
+        expires_at: filled_time(status.expiration.as_ref()),
+        items: count(progress.items_backed_up),
+        total_items: count(progress.total_items),
         errors,
-        warnings: number(object, "/status/warnings").unwrap_or(0),
+        warnings: count(status.warnings).unwrap_or(0),
         bytes: bytes.get(&name).copied(),
-        reason,
+        reason: reason(
+            status.failure_reason.as_ref(),
+            status.validation_errors.as_deref(),
+        ),
         name,
     }
 }
@@ -513,45 +549,44 @@ pub fn backup(
 /// A restore as the interface shows it; one without a phase is new, not yet taken up.
 #[must_use]
 pub fn restore(object: &DynamicObject) -> RestoreView {
-    let phase = text(object, "/status/phase");
-    let outcome = match phase.as_deref() {
-        Some("Completed") => Outcome::Succeeded,
-        Some("PartiallyFailed") => Outcome::PartiallyFailed,
-        Some("Failed" | "FailedValidation") => Outcome::Failed,
+    let read: Restore = parsed(object);
+    let status = read.status.unwrap_or_default();
+    let outcome = match status.phase {
+        Some(RestoreStatusPhase::Completed) => Outcome::Succeeded,
+        Some(RestoreStatusPhase::PartiallyFailed) => Outcome::PartiallyFailed,
+        Some(RestoreStatusPhase::Failed | RestoreStatusPhase::FailedValidation) => Outcome::Failed,
         Some(
-            "New"
-            | "InProgress"
-            | "WaitingForPluginOperations"
-            | "WaitingForPluginOperationsPartiallyFailed"
-            | "Finalizing"
-            | "FinalizingPartiallyFailed",
+            RestoreStatusPhase::New
+            | RestoreStatusPhase::InProgress
+            | RestoreStatusPhase::WaitingForPluginOperations
+            | RestoreStatusPhase::WaitingForPluginOperationsPartiallyFailed
+            | RestoreStatusPhase::Finalizing
+            | RestoreStatusPhase::FinalizingPartiallyFailed,
         )
         | None => Outcome::Running,
-        _ => Outcome::Unknown,
     };
-    let validation = strings(object, "/status/validationErrors");
+    let spec = read.spec;
     RestoreView {
         name: name(object),
-        backup: text(object, "/spec/backupName").unwrap_or_default(),
-        into: object
-            .data
-            .pointer("/spec/namespaceMapping")
-            .and_then(Value::as_object)
-            .and_then(|m| m.values().find_map(Value::as_str))
-            .map(str::to_owned),
-        namespaces: covered(object, "/spec"),
+        backup: spec.backup_name.unwrap_or_default(),
+        into: spec.namespace_mapping.and_then(|m| m.into_values().next()),
+        namespaces: covered(spec.included_namespaces),
         outcome,
-        started_at: time(object, "/status/startTimestamp"),
-        finished_at: time(object, "/status/completionTimestamp"),
-        errors: number(object, "/status/errors").unwrap_or(0),
-        warnings: number(object, "/status/warnings").unwrap_or(0),
-        reason: text(object, "/status/failureReason")
-            .or_else(|| (!validation.is_empty()).then(|| validation.join("; "))),
-        resources: strings(object, "/spec/includedResources")
+        started_at: filled_time(status.start_timestamp.as_ref()),
+        finished_at: filled_time(status.completion_timestamp.as_ref()),
+        errors: count(status.errors).unwrap_or(0),
+        warnings: count(status.warnings).unwrap_or(0),
+        resources: spec
+            .included_resources
+            .unwrap_or_default()
             .into_iter()
             .filter(|r| r != "*")
             .collect(),
-        phase,
+        phase: status.phase.as_ref().and_then(wire_name),
+        reason: reason(
+            status.failure_reason.as_ref(),
+            status.validation_errors.as_deref(),
+        ),
     }
 }
 
@@ -660,232 +695,85 @@ pub fn schedule_problem(request: &ScheduleRequest) -> Option<String> {
     None
 }
 
-/// A `velero.io/v1` object with the spec `S`. Top-level fields Zeabur does not set (`status`)
-/// stay as read.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VeleroObject<S> {
-    /// `velero.io/v1`.
-    #[serde(default)]
-    pub api_version: String,
-    /// The kind.
-    #[serde(default)]
-    pub kind: String,
-    /// Its metadata.
-    #[serde(default)]
-    pub metadata: ObjectMeta,
-    /// Its spec.
-    pub spec: S,
-    /// The other top-level fields.
-    #[serde(flatten)]
-    pub rest: Map<String, Value>,
-}
-
-impl<S> VeleroObject<S> {
-    fn new(kind: &str, namespace: &str, name: &str, spec: S) -> Self {
-        Self {
-            api_version: API_VERSION.to_owned(),
-            kind: kind.to_owned(),
-            metadata: ObjectMeta {
-                name: Some(name.to_owned()),
-                namespace: Some(namespace.to_owned()),
-                ..ObjectMeta::default()
-            },
-            spec,
-            rest: Map::new(),
-        }
+fn meta(namespace: &str, name: &str) -> ObjectMeta {
+    ObjectMeta {
+        name: Some(name.to_owned()),
+        namespace: Some(namespace.to_owned()),
+        ..ObjectMeta::default()
     }
 }
 
-/// The fields of a `BackupStorageLocation` spec Zeabur sets [velero-bsl]; the others stay.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LocationSpec {
-    /// The object store plugin.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    /// Backups that name no location go here.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default: Option<bool>,
-    /// The bucket and the folder in it.
-    #[serde(default)]
-    pub object_storage: ObjectStorage,
-    /// The plugin's settings.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub config: BTreeMap<String, String>,
-    /// The Secret key with the plugin's keys.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<SecretKeySelector>,
-    /// The other fields.
-    #[serde(flatten)]
-    pub rest: Map<String, Value>,
-}
-
-/// A location's `objectStorage`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ObjectStorage {
-    /// The bucket.
-    #[serde(default)]
-    pub bucket: String,
-    /// The folder in the bucket.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prefix: Option<String>,
-    /// The other fields.
-    #[serde(flatten)]
-    pub rest: Map<String, Value>,
-}
-
-/// The fields of a `Schedule` spec Zeabur sets [velero-schedule]; the others stay.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScheduleSpec {
-    /// The cron.
-    #[serde(default)]
-    pub schedule: String,
-    /// Whether it makes no backups.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paused: Option<bool>,
-    /// The spec of each backup.
-    #[serde(default)]
-    pub template: BackupSpec,
-    /// The other fields.
-    #[serde(flatten)]
-    pub rest: Map<String, Value>,
-}
-
-/// The fields of a `Backup` spec Zeabur sets [velero-backup]; the others stay.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupSpec {
-    /// The namespaces, `*` for all.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub included_namespaces: Option<Vec<String>>,
-    /// How long Velero keeps the backup.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ttl: Option<String>,
-    /// File-system backup of every volume.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_volumes_to_fs_backup: Option<bool>,
-    /// The other fields.
-    #[serde(flatten)]
-    pub rest: Map<String, Value>,
-}
-
-/// The fields of a `Restore` spec Zeabur sets [velero-restore].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RestoreSpec {
-    /// The backup.
-    pub backup_name: String,
-    /// The namespaces of the backup it restores.
-    pub included_namespaces: Vec<String>,
-    /// Each namespace of the backup and the one it goes into.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace_mapping: Option<BTreeMap<String, String>>,
-    /// The kinds it leaves out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub excluded_resources: Option<Vec<String>>,
-    /// The only kinds it restores.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub included_resources: Option<Vec<String>>,
-    /// The resource modifier ConfigMap.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resource_modifier: Option<TypedLocalObjectReference>,
-}
-
-/// A `DownloadRequest` spec [velero-download].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DownloadRequestSpec {
-    /// What it asks for.
-    pub target: DownloadTarget,
-}
-
-/// What a `DownloadRequest` asks for, of which backup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DownloadTarget {
-    /// What.
-    pub kind: Download,
-    /// The backup.
-    pub name: String,
-}
-
 /// The location as it will be: `current` with the request's fields, or a new default location.
+/// Whatever else `current` sets stays.
 ///
 /// `credential` names the Secret with its keys, or keeps the one it names (none: Velero's own).
 /// A new location has the store encrypt every object with the key in [`BACKUP_KEY`] (SSE-C).
 /// A current location keeps its encryption: a key added later makes older objects unreadable
 /// on stores that refuse SSE-C headers for objects written without them.
-///
-/// # Errors
-///
-/// When `current` is not a `BackupStorageLocation`.
+#[must_use]
 pub fn location_object(
     namespace: &str,
-    current: Option<&Value>,
+    current: Option<&BackupStorageLocation>,
     request: &LocationRequest,
     credential: bool,
-) -> Result<VeleroObject<LocationSpec>, serde_json::Error> {
-    let mut object = match current {
-        Some(current) => VeleroObject::deserialize(current)?,
-        None => VeleroObject::new(
-            "BackupStorageLocation",
-            namespace,
-            LOCATION,
-            LocationSpec {
-                provider: Some("aws".to_owned()),
-                default: Some(true),
-                config: BTreeMap::from([(
-                    "customerKeyEncryptionSecret".to_owned(),
-                    format!("{BACKUP_KEY}/{BACKUP_KEY_KEY}"),
-                )]),
-                ..LocationSpec::default()
-            },
-        ),
-    };
+) -> BackupStorageLocation {
+    let mut object = current.cloned().unwrap_or_else(|| BackupStorageLocation {
+        metadata: meta(namespace, LOCATION),
+        spec: BackupStorageLocationSpec {
+            provider: "aws".to_owned(),
+            default: Some(true),
+            config: Some(BTreeMap::from([(
+                "customerKeyEncryptionSecret".to_owned(),
+                format!("{BACKUP_KEY}/{BACKUP_KEY_KEY}"),
+            )])),
+            ..BackupStorageLocationSpec::default()
+        },
+        status: None,
+    });
     let region = match request.region.trim() {
         "" => DEFAULT_REGION,
         region => region,
     };
     let prefix = request.prefix.trim().trim_matches('/');
     let spec = &mut object.spec;
-    request
-        .bucket
-        .trim()
-        .clone_into(&mut spec.object_storage.bucket);
-    spec.object_storage.prefix = (!prefix.is_empty()).then(|| prefix.to_owned());
-    spec.config.insert("region".to_owned(), region.to_owned());
-    let endpoint = request.endpoint.trim().trim_end_matches('/');
-    if endpoint.is_empty() {
-        spec.config.remove("s3Url");
-        spec.config.remove("s3ForcePathStyle");
-    } else {
-        spec.config.insert("s3Url".to_owned(), endpoint.to_owned());
-        spec.config
-            .insert("s3ForcePathStyle".to_owned(), "true".to_owned());
-    }
-    if credential {
-        spec.credential = Some(SecretKeySelector {
-            name: CREDENTIALS.to_owned(),
-            key: CREDENTIALS_KEY.to_owned(),
-            optional: None,
-        });
-    }
-    let storage = &mut spec.object_storage.rest;
+    let storage = &mut spec.object_storage;
+    request.bucket.trim().clone_into(&mut storage.bucket);
+    storage.prefix = (!prefix.is_empty()).then(|| prefix.to_owned());
     match request.ca {
         Some(true) => {
             // Velero refuses a location with both.
-            storage.remove("caCert");
-            storage.insert("caCertRef".to_owned(), json!({"name": CA, "key": CA_KEY}));
+            storage.ca_cert = None;
+            storage.ca_cert_ref = Some(BackupStorageLocationObjectStorageCaCertRef {
+                name: Some(CA.to_owned()),
+                key: CA_KEY.to_owned(),
+                optional: None,
+            });
         }
         Some(false) => {
-            if storage.get("caCertRef").and_then(|r| r.get("name")) == Some(&json!(CA)) {
-                storage.remove("caCertRef");
+            if storage.ca_cert_ref.as_ref().and_then(|r| r.name.as_deref()) == Some(CA) {
+                storage.ca_cert_ref = None;
             }
         }
         None => {}
     }
-    Ok(object)
+    let config = spec.config.get_or_insert_default();
+    config.insert("region".to_owned(), region.to_owned());
+    let endpoint = request.endpoint.trim().trim_end_matches('/');
+    if endpoint.is_empty() {
+        config.remove("s3Url");
+        config.remove("s3ForcePathStyle");
+    } else {
+        config.insert("s3Url".to_owned(), endpoint.to_owned());
+        config.insert("s3ForcePathStyle".to_owned(), "true".to_owned());
+    }
+    if credential {
+        spec.credential = Some(BackupStorageLocationCredential {
+            name: Some(CREDENTIALS.to_owned()),
+            key: CREDENTIALS_KEY.to_owned(),
+            optional: None,
+        });
+    }
+    object
 }
 
 /// The Secret with the CA certificates `pem` of the location's store.
@@ -937,20 +825,17 @@ pub const NODE_AGENT: &str = "node-agent";
 ///
 /// `node_agent` is whether the node agent runs; `None` when that is not known, which keeps the
 /// file-system backup setting of `current` and turns it off in a new schedule.
-///
-/// # Errors
-///
-/// When `current` is not a `Schedule`.
+#[must_use]
 pub fn schedule_object(
     namespace: &str,
-    current: Option<&Value>,
+    current: Option<&Schedule>,
     request: &ScheduleRequest,
     node_agent: Option<bool>,
-) -> Result<VeleroObject<ScheduleSpec>, serde_json::Error> {
-    let mut object = match current {
-        Some(current) => VeleroObject::deserialize(current)?,
-        None => VeleroObject::new("Schedule", namespace, SCHEDULE, ScheduleSpec::default()),
-    };
+) -> Schedule {
+    let mut object = current.cloned().unwrap_or_else(|| Schedule {
+        metadata: meta(namespace, SCHEDULE),
+        ..Schedule::default()
+    });
     object.spec.schedule = request
         .cron
         .split_whitespace()
@@ -967,21 +852,15 @@ pub fn schedule_object(
     if let Some(files) = node_agent.or_else(|| current.is_none().then_some(false)) {
         template.default_volumes_to_fs_backup = Some(files);
     }
-    Ok(object)
+    object
 }
 
 /// The schedule paused or resumed.
-///
-/// # Errors
-///
-/// When `current` is not a `Schedule`.
-pub fn paused(
-    current: &Value,
-    paused: bool,
-) -> Result<VeleroObject<ScheduleSpec>, serde_json::Error> {
-    let mut object: VeleroObject<ScheduleSpec> = VeleroObject::deserialize(current)?;
+#[must_use]
+pub fn paused(current: &Schedule, paused: bool) -> Schedule {
+    let mut object = current.clone();
     object.spec.paused = Some(paused);
-    Ok(object)
+    object
 }
 
 /// The name of a backup made now from `schedule`, as `velero backup create --from-schedule`
@@ -994,35 +873,35 @@ pub fn backup_name(schedule: &str, compact_time: &str) -> String {
 /// A backup now with `schedule`'s template, labelled as the schedule's. Without the node agent
 /// (`node_agent` is `Some(false)`) it does not ask for file-system backup.
 ///
+/// Velero's `Schedule.spec.template` is a `BackupSpec` [velero-schedule]; kopium gives the two
+/// their own types, so the template is copied through its JSON form.
+///
 /// # Errors
 ///
-/// When `schedule` is not a `Schedule`.
+/// When the template does not read as a `Backup` spec.
 pub fn backup_now(
-    schedule: &Value,
+    schedule: &Schedule,
     name: &str,
     node_agent: Option<bool>,
-) -> Result<VeleroObject<BackupSpec>, serde_json::Error> {
-    let schedule: VeleroObject<ScheduleSpec> = VeleroObject::deserialize(schedule)?;
-    let mut labels = schedule.metadata.labels.unwrap_or_default();
+) -> Result<Backup, serde_json::Error> {
+    let mut labels = schedule.metadata.labels.clone().unwrap_or_default();
     labels.insert(
         SCHEDULE_LABEL.to_owned(),
-        schedule.metadata.name.unwrap_or_default(),
+        schedule.metadata.name.clone().unwrap_or_default(),
     );
-    let mut spec = schedule.spec.template;
+    let mut spec = BackupSpec::deserialize(serde_json::to_value(&schedule.spec.template)?)?;
     if node_agent == Some(false) && spec.default_volumes_to_fs_backup == Some(true) {
         spec.default_volumes_to_fs_backup = Some(false);
     }
-    Ok(VeleroObject {
-        api_version: API_VERSION.to_owned(),
-        kind: "Backup".to_owned(),
+    Ok(Backup {
         metadata: ObjectMeta {
             name: Some(name.to_owned()),
-            namespace: schedule.metadata.namespace,
+            namespace: schedule.metadata.namespace.clone(),
             labels: Some(labels),
             ..ObjectMeta::default()
         },
         spec,
-        rest: Map::new(),
+        status: None,
     })
 }
 
@@ -1079,8 +958,8 @@ pub const HELD_BACK: [&str; 6] = [
 
 fn restore_spec(backup: &str, source: &str, into: &str) -> RestoreSpec {
     RestoreSpec {
-        backup_name: backup.to_owned(),
-        included_namespaces: vec![source.to_owned()],
+        backup_name: Some(backup.to_owned()),
+        included_namespaces: Some(vec![source.to_owned()]),
         namespace_mapping: (into != source)
             .then(|| BTreeMap::from([(source.to_owned(), into.to_owned())])),
         ..RestoreSpec::default()
@@ -1103,17 +982,21 @@ pub fn restore_object(
     backup: &str,
     source: &str,
     into: Option<&str>,
-) -> VeleroObject<RestoreSpec> {
+) -> Restore {
     let mut spec = restore_spec(backup, source, into.unwrap_or(source));
     spec.excluded_resources = Some(kinds(&HELD_BACK));
     if into.is_some() {
-        spec.resource_modifier = Some(TypedLocalObjectReference {
+        spec.resource_modifier = Some(RestoreResourceModifier {
             api_group: None,
             kind: "ConfigMap".to_owned(),
             name: name.to_owned(),
         });
     }
-    VeleroObject::new("Restore", namespace, name, spec)
+    Restore {
+        metadata: meta(namespace, name),
+        spec,
+        status: None,
+    }
 }
 
 /// The resource modifier `name` in Velero's namespace `namespace`: Velero sets `spec.suspend` on
@@ -1130,11 +1013,7 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
          patches:\n  - operation: add\n    path: /spec/suspend\n    value: \"true\"\n"
     );
     ConfigMap {
-        metadata: ObjectMeta {
-            name: Some(name.to_owned()),
-            namespace: Some(namespace.to_owned()),
-            ..ObjectMeta::default()
-        },
+        metadata: meta(namespace, name),
         data: Some(BTreeMap::from([("cronjobs.yaml".to_owned(), rules)])),
         ..ConfigMap::default()
     }
@@ -1162,10 +1041,14 @@ pub fn domains_restore(
     backup: &str,
     source: &str,
     into: &str,
-) -> VeleroObject<RestoreSpec> {
+) -> Restore {
     let mut spec = restore_spec(backup, source, into);
     spec.included_resources = Some(kinds(&ROUTES));
-    VeleroObject::new("Restore", namespace, name, spec)
+    Restore {
+        metadata: meta(namespace, name),
+        spec,
+        status: None,
+    }
 }
 
 /// What a backup holds of one namespace, from Velero's list of the backup's objects.
@@ -1228,92 +1111,101 @@ pub fn inventory(list: &BTreeMap<String, Vec<String>>, namespace: &str) -> Inven
     out
 }
 
-/// An Ingress or an HTTPRoute with its spec as read.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Route {
-    /// `networking.k8s.io/v1` or `gateway.networking.k8s.io/v1`.
-    #[serde(default)]
-    pub api_version: String,
-    /// `Ingress` or `HTTPRoute`.
-    #[serde(default)]
-    pub kind: String,
-    /// Its metadata.
-    #[serde(default)]
-    pub metadata: ObjectMeta,
-    /// Its spec, the same for the copy.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spec: Option<Value>,
+/// An object of one of the [`ROUTES`] kinds, with its spec as read.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Route {
+    /// A `networking.k8s.io/v1` `Ingress`.
+    Ingress(Ingress),
+    /// A `gateway.networking.k8s.io/v1` `HTTPRoute`.
+    HttpRoute(HttpRoute),
 }
 
-/// The copy of the route `route` that `into` gets when its hostnames move there: the same spec,
-/// labels and annotations, without what the server or `kubectl` set.
-///
-/// # Errors
-///
-/// When `route` has no object metadata.
-pub fn moved_route(route: &Value, into: &str) -> Result<Route, serde_json::Error> {
-    let route = Route::deserialize(route)?;
-    let annotations = route.metadata.annotations.and_then(|mut annotations| {
-        annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
-        (!annotations.is_empty()).then_some(annotations)
-    });
-    Ok(Route {
-        metadata: ObjectMeta {
-            name: route.metadata.name,
+impl TryFrom<DynamicObject> for Route {
+    type Error = serde_json::Error;
+
+    /// The route `object` is, by its `apiVersion` and `kind`.
+    fn try_from(object: DynamicObject) -> Result<Self, Self::Error> {
+        let types = object.types.clone().unwrap_or_default();
+        let parse = |object: DynamicObject| serde_json::to_value(object);
+        match (types.api_version.as_str(), types.kind.as_str()) {
+            ("networking.k8s.io/v1", "Ingress") => {
+                Ingress::deserialize(parse(object)?).map(Self::Ingress)
+            }
+            ("gateway.networking.k8s.io/v1", "HTTPRoute") => {
+                HttpRoute::deserialize(parse(object)?).map(Self::HttpRoute)
+            }
+            (api_version, kind) => Err(serde::de::Error::custom(format!(
+                "{api_version} {kind} is not an Ingress or an HTTPRoute"
+            ))),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Route {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let object = DynamicObject::deserialize(deserializer)?;
+        Self::try_from(object).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Route {
+    /// The route's metadata.
+    #[must_use]
+    pub const fn metadata(&self) -> &ObjectMeta {
+        match self {
+            Self::Ingress(ingress) => &ingress.metadata,
+            Self::HttpRoute(route) => &route.metadata,
+        }
+    }
+
+    /// The hostnames of an Ingress (`spec.rules[].host`) or an HTTPRoute (`spec.hostnames`),
+    /// sorted, each once.
+    #[must_use]
+    pub fn hosts(&self) -> Vec<String> {
+        let mut out: Vec<String> = match self {
+            Self::Ingress(ingress) => ingress
+                .spec
+                .iter()
+                .flat_map(|s| s.rules.iter().flatten())
+                .filter_map(|r| r.host.clone())
+                .collect(),
+            Self::HttpRoute(route) => route.spec.hostnames.clone().unwrap_or_default(),
+        };
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The copy of the route that `into` gets when its hostnames move there: the same spec,
+    /// labels and annotations, without its status and what the server or `kubectl` set.
+    #[must_use]
+    pub fn moved(&self, into: &str) -> Self {
+        let source = self.metadata();
+        let annotations = source.annotations.clone().and_then(|mut annotations| {
+            annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
+            (!annotations.is_empty()).then_some(annotations)
+        });
+        let metadata = ObjectMeta {
+            name: source.name.clone(),
             namespace: Some(into.to_owned()),
-            labels: route.metadata.labels,
+            labels: source.labels.clone(),
             annotations,
             ..ObjectMeta::default()
-        },
-        ..route
-    })
-}
-
-#[derive(Deserialize)]
-struct HostsView {
-    #[serde(default)]
-    spec: HostsSpec,
-}
-
-#[derive(Default, Deserialize)]
-struct HostsSpec {
-    #[serde(default)]
-    rules: Vec<HostRule>,
-    #[serde(default)]
-    hostnames: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct HostRule {
-    host: Option<String>,
-}
-
-/// The hostnames of an Ingress (`spec.rules[].host`) or an HTTPRoute (`spec.hostnames`).
-///
-/// # Errors
-///
-/// When `route` is neither.
-pub fn route_hosts(route: &Value) -> Result<Vec<String>, serde_json::Error> {
-    let HostsView { spec } = HostsView::deserialize(route)?;
-    let mut out: Vec<String> = spec
-        .rules
-        .into_iter()
-        .filter_map(|r| r.host)
-        .chain(spec.hostnames)
-        .collect();
-    out.sort();
-    out.dedup();
-    Ok(out)
-}
-
-/// What a `DownloadRequest` asks for [velero-download].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Download {
-    /// The archive of the backup's objects, `.tar.gz`.
-    BackupContents,
-    /// The list of the backup's objects, gzipped JSON.
-    BackupResourceList,
+        };
+        match self {
+            Self::Ingress(ingress) => Self::Ingress(Ingress {
+                metadata,
+                spec: ingress.spec.clone(),
+                status: None,
+            }),
+            Self::HttpRoute(route) => Self::HttpRoute(HttpRoute {
+                metadata,
+                spec: route.spec.clone(),
+                status: None,
+            }),
+        }
+    }
 }
 
 /// A `DownloadRequest` for `what` of `backup` [velero-download].
@@ -1323,27 +1215,26 @@ pub fn download_request(
     name: &str,
     backup: &str,
     what: Download,
-) -> VeleroObject<DownloadRequestSpec> {
-    VeleroObject::new(
-        "DownloadRequest",
-        namespace,
-        name,
-        DownloadRequestSpec {
-            target: DownloadTarget {
+) -> DownloadRequest {
+    DownloadRequest {
+        metadata: meta(namespace, name),
+        spec: DownloadRequestSpec {
+            target: DownloadRequestTarget {
                 kind: what,
                 name: backup.to_owned(),
             },
         },
-    )
+        status: None,
+    }
 }
 
 /// The signed URL a `DownloadRequest` holds once Velero processed it, and when it expires.
 #[must_use]
 pub fn download_url(object: &DynamicObject) -> Option<(String, Option<Timestamp>)> {
-    (text(object, "/status/phase").as_deref() == Some("Processed"))
-        .then(|| text(object, "/status/downloadURL"))
-        .flatten()
-        .map(|url| (url, time(object, "/status/expiration")))
+    let status = object.clone().try_parse::<DownloadRequest>().ok()?.status?;
+    let url = filled(status.download_url.as_ref())?;
+    (status.phase == Some(DownloadRequestStatusPhase::Processed))
+        .then(|| (url, filled_time(status.expiration.as_ref())))
 }
 
 #[cfg(test)]
@@ -1356,6 +1247,10 @@ mod tests {
 
     fn json_of(object: impl Serialize) -> Value {
         serde_json::to_value(object).unwrap()
+    }
+
+    fn typed<K: serde::de::DeserializeOwned>(value: Value) -> K {
+        serde_json::from_value(value).unwrap()
     }
 
     #[test]
@@ -1387,7 +1282,7 @@ mod tests {
             endpoint: "https://minio.example.com/".into(),
             ca: None,
         };
-        let written = json_of(location_object("velero", None, &request, true).unwrap());
+        let written = json_of(location_object("velero", None, &request, true));
         assert_eq!(
             written["spec"],
             json!({"provider": "aws", "default": true,
@@ -1401,14 +1296,14 @@ mod tests {
 
     #[test]
     fn editing_a_location_keeps_what_it_does_not_set_and_its_keys_when_none_are_given() {
-        let current = json!({
+        let current: BackupStorageLocation = typed(json!({
             "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
             "metadata": {"name": "default", "namespace": "velero", "resourceVersion": "4"},
             "spec": {"provider": "aws", "default": true, "accessMode": "ReadWrite",
                      "objectStorage": {"bucket": "old", "prefix": "x"},
                      "config": {"region": "us-east-1", "s3Url": "http://minio:9000",
                                 "s3ForcePathStyle": "true", "checksumAlgorithm": ""}}
-        });
+        }));
         let request = LocationRequest {
             bucket: "new".into(),
             prefix: String::new(),
@@ -1416,7 +1311,7 @@ mod tests {
             endpoint: String::new(),
             ca: None,
         };
-        let written = json_of(location_object("velero", Some(&current), &request, false).unwrap());
+        let written = json_of(location_object("velero", Some(&current), &request, false));
         assert_eq!(written["spec"]["accessMode"], "ReadWrite");
         assert_eq!(written["spec"]["objectStorage"], json!({"bucket": "new"}));
         assert_eq!(
@@ -1443,8 +1338,12 @@ mod tests {
             ca,
         };
         let storage = |current: &Value, ca| {
-            json_of(location_object("velero", Some(current), &request(ca), false).unwrap())["spec"]
-                ["objectStorage"]
+            json_of(location_object(
+                "velero",
+                Some(&typed(current.clone())),
+                &request(ca),
+                false,
+            ))["spec"]["objectStorage"]
                 .clone()
         };
         let inline = with(json!({"bucket": "b", "caCert": "LS0t"}));
@@ -1466,19 +1365,16 @@ mod tests {
 
     #[test]
     fn a_schedule_backs_up_every_namespace_or_the_chosen_ones_with_their_volumes() {
-        let all = json_of(
-            schedule_object(
-                "velero",
-                None,
-                &ScheduleRequest {
-                    cron: "0  3 * * *".into(),
-                    keep_days: 7,
-                    namespaces: vec![],
-                },
-                Some(true),
-            )
-            .unwrap(),
-        );
+        let all = json_of(schedule_object(
+            "velero",
+            None,
+            &ScheduleRequest {
+                cron: "0  3 * * *".into(),
+                keep_days: 7,
+                namespaces: vec![],
+            },
+            Some(true),
+        ));
         assert_eq!(all["spec"]["schedule"], "0 3 * * *");
         assert_eq!(
             all["spec"]["template"],
@@ -1490,24 +1386,21 @@ mod tests {
         assert_eq!(view.keep_days, Some(7));
         assert!(view.fs_backup && view.zeabur);
 
-        let current = json!({"apiVersion": API_VERSION, "kind": "Schedule",
+        let current: Schedule = typed(json!({"apiVersion": API_VERSION, "kind": "Schedule",
             "metadata": {"name": "zeabur", "namespace": "velero"},
             "spec": {"schedule": "0 3 * * *", "paused": true,
                      "template": {"includedNamespaces": ["*"], "storageLocation": "default",
-                                  "hooks": {}}}});
-        let some = json_of(
-            schedule_object(
-                "velero",
-                Some(&current),
-                &ScheduleRequest {
-                    cron: "0 1 * * *".into(),
-                    keep_days: 30,
-                    namespaces: vec!["shop".into(), "blog".into()],
-                },
-                None,
-            )
-            .unwrap(),
-        );
+                                  "hooks": {}}}}));
+        let some = json_of(schedule_object(
+            "velero",
+            Some(&current),
+            &ScheduleRequest {
+                cron: "0 1 * * *".into(),
+                keep_days: 30,
+                namespaces: vec!["shop".into(), "blog".into()],
+            },
+            None,
+        ));
         assert_eq!(some["spec"]["paused"], true);
         assert_eq!(some["spec"]["template"]["storageLocation"], "default");
         assert_eq!(
@@ -1526,28 +1419,35 @@ mod tests {
         };
         let files = |object: &Value| object["spec"]["template"]["defaultVolumesToFsBackup"].clone();
         assert_eq!(
-            files(&json_of(
-                schedule_object("velero", None, &request, Some(false)).unwrap()
-            )),
+            files(&json_of(schedule_object(
+                "velero",
+                None,
+                &request,
+                Some(false)
+            ))),
             json!(false)
         );
         assert_eq!(
-            files(&json_of(
-                schedule_object("velero", None, &request, None).unwrap()
-            )),
+            files(&json_of(schedule_object("velero", None, &request, None))),
             json!(false)
         );
-        let current = json_of(schedule_object("velero", None, &request, Some(true)).unwrap());
+        let current = schedule_object("velero", None, &request, Some(true));
         assert_eq!(
-            files(&json_of(
-                schedule_object("velero", Some(&current), &request, Some(false)).unwrap()
-            )),
+            files(&json_of(schedule_object(
+                "velero",
+                Some(&current),
+                &request,
+                Some(false)
+            ))),
             json!(false)
         );
         assert_eq!(
-            files(&json_of(
-                schedule_object("velero", Some(&current), &request, None).unwrap()
-            )),
+            files(&json_of(schedule_object(
+                "velero",
+                Some(&current),
+                &request,
+                None
+            ))),
             json!(true)
         );
         let now = json_of(backup_now(&current, "zeabur-20261026000000", Some(false)).unwrap());
@@ -1579,19 +1479,19 @@ mod tests {
 
     #[test]
     fn a_backup_now_copies_the_schedules_template_and_carries_its_label() {
-        let current = json!({"apiVersion": API_VERSION, "kind": "Schedule",
+        let raw = json!({"apiVersion": API_VERSION, "kind": "Schedule",
             "metadata": {"name": "zeabur", "namespace": "velero", "labels": {"team": "ops"}},
             "spec": {"schedule": "0 3 * * *",
                      "template": {"includedNamespaces": ["*"], "ttl": "168h0m0s",
                                   "defaultVolumesToFsBackup": true}}});
         let name = backup_name("zeabur", "20261023101500");
-        let made = json_of(backup_now(&current, &name, None).unwrap());
+        let made = json_of(backup_now(&typed(raw.clone()), &name, None).unwrap());
         assert_eq!(made["metadata"]["name"], "zeabur-20261023101500");
         assert_eq!(
             made["metadata"]["labels"],
             json!({"team": "ops", SCHEDULE_LABEL: "zeabur"})
         );
-        assert_eq!(made["spec"], current["spec"]["template"]);
+        assert_eq!(made["spec"], raw["spec"]["template"]);
     }
 
     #[test]
@@ -1607,9 +1507,13 @@ mod tests {
         let pvbs = [
             object(json!({"apiVersion": API_VERSION, "kind": "PodVolumeBackup",
                 "metadata": {"name": "a", "namespace": "velero", "labels": {BACKUP_LABEL: "zeabur-1"}},
+                "spec": {"backupStorageLocation": "default", "node": "node-1", "volume": "data",
+                         "pod": {"name": "api-0", "namespace": "shop"}, "repoIdentifier": ""},
                 "status": {"progress": {"bytesDone": 1000, "totalBytes": 1000}}})),
             object(json!({"apiVersion": API_VERSION, "kind": "PodVolumeBackup",
                 "metadata": {"name": "b", "namespace": "velero", "labels": {BACKUP_LABEL: "zeabur-1"}},
+                "spec": {"backupStorageLocation": "default", "node": "node-1", "volume": "data",
+                         "pod": {"name": "api-0", "namespace": "shop"}, "repoIdentifier": ""},
                 "status": {"progress": {"bytesDone": 24}}})),
         ];
         let bytes = volume_bytes(&pvbs);
@@ -1792,7 +1696,8 @@ mod tests {
             "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]},
             "status": {"loadBalancer": {}}
         });
-        let moved = json_of(moved_route(&ingress, "shop-2").unwrap());
+        let ingress: Route = typed(ingress);
+        let moved = json_of(ingress.moved("shop-2"));
         assert_eq!(
             moved,
             json!({
@@ -1802,15 +1707,17 @@ mod tests {
                 "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]}
             })
         );
-        assert_eq!(
-            route_hosts(&ingress).unwrap(),
-            ["shop.example.com", "www.example.com"]
-        );
-        let route = json!({"spec": {"hostnames": ["b.example.com", "a.example.com"]}});
-        assert_eq!(
-            route_hosts(&route).unwrap(),
-            ["a.example.com", "b.example.com"]
-        );
+        assert_eq!(ingress.hosts(), ["shop.example.com", "www.example.com"]);
+        let route: Route = typed(json!({
+            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"hostnames": ["b.example.com", "a.example.com", "b.example.com"]}
+        }));
+        assert_eq!(route.hosts(), ["a.example.com", "b.example.com"]);
+        let other = serde_json::from_value::<Route>(json!({
+            "apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"}
+        }));
+        assert!(other.is_err());
     }
 
     #[test]

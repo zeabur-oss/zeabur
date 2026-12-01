@@ -40,6 +40,7 @@ use zeabur_kube::{
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{Health, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
+use zeabur_modules::velero::crd::schedules::Schedule as VeleroSchedule;
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
 
@@ -786,7 +787,16 @@ pub(crate) fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     serde_json::to_value(object).map_err(|e| unreadable(&e))
 }
 
-fn unreadable(e: &serde_json::Error) -> ApiError {
+/// `object` as the Velero kind `K`; a problem when it does not parse, so no write is planned
+/// from a misread object.
+pub(crate) fn typed<K>(object: &DynamicObject) -> Result<K, ApiError>
+where
+    K: kube::Resource + serde::de::DeserializeOwned,
+{
+    object.clone().try_parse().map_err(|e| unreadable(&e))
+}
+
+fn unreadable(e: &impl std::fmt::Display) -> ApiError {
     ApiError::from(Problem::new(
         Kind::Internal,
         format!("Zeabur could not read a Velero object: {e}"),
@@ -953,11 +963,13 @@ async fn location_writes(
     if current.is_none() {
         writes.extend(backup_key_write(cluster, namespace, versions).await?);
     }
-    let before = current.map(value).transpose()?;
-    let after = value(
-        &v::location_object(namespace, before.as_ref(), request, keys.is_some())
-            .map_err(|e| unreadable(&e))?,
-    )?;
+    let before = current.map(typed).transpose()?;
+    let after = value(&v::location_object(
+        namespace,
+        before.as_ref(),
+        request,
+        keys.is_some(),
+    ))?;
     writes.extend(change(
         &v::LOCATIONS.resource(),
         namespace,
@@ -1264,9 +1276,10 @@ async fn held_elsewhere(
             if project == to {
                 continue;
             }
-            let route_hosts = v::route_hosts(&value(&route)?).map_err(|e| unreadable(&e))?;
+            let route = v::Route::try_from(route).map_err(|e| unreadable(&e))?;
             held.extend(
-                route_hosts
+                route
+                    .hosts()
                     .into_iter()
                     .filter(|host| hosts.contains(host))
                     .map(|host| Held {
@@ -1308,7 +1321,7 @@ async fn attach_writes(
     versions.insert(format!("Namespace/{to}"), version(Some(&project)));
     let mut hosts = Vec::new();
     for route in backup_download::routes(state, cluster, backup, source).await? {
-        hosts.extend(v::route_hosts(&route).map_err(|e| unreadable(&e))?);
+        hosts.extend(route.hosts());
     }
     hosts.sort();
     hosts.dedup();
@@ -1379,8 +1392,8 @@ async fn move_writes(
             )));
         }
         versions.insert(format!("{kind}/{from}/{name}"), version(Some(&before)));
-        let route = value(&before)?;
-        hosts.extend(v::route_hosts(&route).map_err(|e| unreadable(&e))?);
+        let route = v::Route::try_from(before.clone()).map_err(|e| unreadable(&e))?;
+        hosts.extend(route.hosts());
         writes.push(Planned {
             target: resource.target(from, &name),
             body: WriteBody::Delete(zeabur_kube::Preconditions {
@@ -1390,10 +1403,10 @@ async fn move_writes(
                 foreground: false,
             }),
             action: BackupWriteAction::Delete,
-            before: Some(route.clone()),
+            before: Some(value(&before)?),
             shown: Value::Null,
         });
-        let moved = value(&v::moved_route(&route, to).map_err(|e| unreadable(&e))?)?;
+        let moved = value(&route.moved(to))?;
         writes.extend(change(&resource, to, &name, None, moved)?);
     }
     hosts.sort();
@@ -1432,7 +1445,7 @@ async fn compute(
         modifier: None,
     };
     let schedule = zeabur_schedule(&objects.schedules);
-    let schedule_json = schedule.map(value).transpose()?;
+    let current_schedule: Option<VeleroSchedule> = schedule.map(typed).transpose()?;
     let writes = match request {
         BackupsPlanRequest::Location {
             bucket,
@@ -1513,15 +1526,12 @@ async fn compute(
                 return Err(invalid(problem));
             }
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(schedule));
-            let after = value(
-                &v::schedule_object(
-                    namespace,
-                    schedule_json.as_ref(),
-                    &request,
-                    node_agent(cluster, namespace).await,
-                )
-                .map_err(|e| unreadable(&e))?,
-            )?;
+            let after = value(&v::schedule_object(
+                namespace,
+                current_schedule.as_ref(),
+                &request,
+                node_agent(cluster, namespace).await,
+            ))?;
             change(
                 &velero::SCHEDULES.resource(),
                 namespace,
@@ -1535,7 +1545,8 @@ async fn compute(
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
-            let after = value(&v::paused(&value(current)?, *paused).map_err(|e| unreadable(&e))?)?;
+            let typed_current = current_schedule.as_ref().ok_or_else(no_schedule)?;
+            let after = value(&v::paused(typed_current, *paused))?;
             change(
                 &velero::SCHEDULES.resource(),
                 namespace,
@@ -1550,8 +1561,9 @@ async fn compute(
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let name = made.unwrap_or_default();
+            let typed_current = current_schedule.as_ref().ok_or_else(no_schedule)?;
             let made = value(
-                &v::backup_now(&value(current)?, name, node_agent(cluster, namespace).await)
+                &v::backup_now(typed_current, name, node_agent(cluster, namespace).await)
                     .map_err(|e| unreadable(&e))?,
             )?;
             change(&velero::BACKUPS.resource(), namespace, name, None, made)?
