@@ -210,6 +210,7 @@ impl FixtureOp for Rules {
                 services_readable: params.services_readable,
                 cluster: &cluster,
             },
+            Vec::new(),
         );
         to_value(gaps).map_err(|e| e.to_string())
     }

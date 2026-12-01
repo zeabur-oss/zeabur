@@ -61,7 +61,7 @@ use zeabur_model::adapters::selector::{is_empty, matches};
 use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
 use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, WorkloadKind};
 
-use crate::{Finding, Module, Read};
+use crate::{Module, Read};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -850,7 +850,7 @@ pub const BLOCKED_CONNECTION: &str = "blocked-connection";
 ///
 /// [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 #[must_use]
-pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]) -> Vec<Finding> {
+pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]) -> Vec<Gap> {
     let find = |id: &str| workloads.iter().find(|w| w.id == id);
     blocked_connections(reachability)
         .into_iter()
@@ -896,20 +896,19 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
                     .with("to", to.id.clone())
                     .with("object", serde_json::to_string(&preset.object).ok()?)
             };
-            Some(Finding {
-                gap: Gap {
-                    rule: BLOCKED_CONNECTION.to_owned(),
-                    severity: Severity::Warning,
-                    subject: Origin::object(to_kind, to_name),
-                    service: Some(to.id.clone()),
-                    message,
-                    fix,
-                    citations: vec![Citation {
-                        title: "Network Policies".to_owned(),
-                        url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+            Some(Gap {
+                rule: BLOCKED_CONNECTION.to_owned(),
+                severity: Severity::Warning,
+                subject: Origin::object(to_kind, to_name),
+                service: Some(to.id.clone()),
+                message,
+                fix,
+                citations: vec![Citation {
+                    title: "Network Policies".to_owned(),
+                    url:
+                        "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
                             .to_owned(),
-                    }],
-                },
+                }],
             })
         })
         .collect()
@@ -939,7 +938,7 @@ pub const NO_NETWORK_POLICY: &str = "no-network-policy";
 ///
 /// [k8s-isolation]: https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation
 #[must_use]
-pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Finding> {
+pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
     let before = reachability(input);
     let open: Vec<&Workload> = input
         .workloads
@@ -967,8 +966,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Finding> {
         .iter()
         .filter_map(|w| w.id.rsplit('/').next())
         .collect();
-    Some(Finding {
-        gap: Gap {
+    Some(Gap {
             rule: NO_NETWORK_POLICY.to_owned(),
             severity: Severity::Advice,
             subject: Origin::object("Namespace", input.namespace),
@@ -993,8 +991,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Finding> {
                         .to_owned(),
                 },
             ],
-        },
-    })
+        })
 }
 
 /// What isolating `open` cuts off that is open today, `before` and `after` the plan:
@@ -1387,7 +1384,7 @@ mod tests {
     fn a_project_without_policies_is_one_finding_whose_plan_keeps_what_works() {
         let workloads = [workload("web", "web"), workload("api", "api")];
         let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];
-        let finding = unprotected(
+        let gap = unprotected(
             input(&workloads, &[], &connections),
             Exposed {
                 routed: std::slice::from_ref(&workloads[0].id),
@@ -1395,7 +1392,6 @@ mod tests {
             },
         )
         .unwrap();
-        let gap = &finding.gap;
         assert_eq!(gap.rule, NO_NETWORK_POLICY);
         assert_eq!(gap.severity, Severity::Advice);
         assert_eq!(gap.subject, Origin::object("Namespace", "shop"));
@@ -1433,9 +1429,9 @@ mod tests {
     fn a_policy_selecting_some_pods_names_only_the_others() {
         let workloads = [workload("web", "web"), workload("api", "api")];
         let policies = [deny("deny-web", &json!({"matchLabels": {"app": "web"}}))];
-        let finding = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
-        assert_eq!(finding.gap.message.params["services"], "api");
-        let objects: Vec<Value> = serde_json::from_str(&finding.gap.fix.params["objects"]).unwrap();
+        let gap = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
+        assert_eq!(gap.message.params["services"], "api");
+        let objects: Vec<Value> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
         assert_eq!(objects, [project_policy("shop")]);
     }
 
@@ -1486,8 +1482,8 @@ mod tests {
             "metadata": {"name": "egress", "namespace": "shop"},
             "spec": {"podSelector": {}, "policyTypes": ["Egress"]}
         }))];
-        let finding = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
-        assert_eq!(finding.gap.message.params["services"], "api");
+        let gap = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
+        assert_eq!(gap.message.params["services"], "api");
     }
 
     #[test]

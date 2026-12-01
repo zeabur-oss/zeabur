@@ -252,47 +252,43 @@ pub fn gaps(
     coverage: &[Coverage],
     installed: Installed,
     owner: impl Fn(&str) -> Option<WorkloadRef>,
-) -> Vec<crate::Finding> {
+) -> Vec<Gap> {
     unscheduled(coverage)
         .into_iter()
         .map(|c| {
             let name = c.target.name.as_str();
             if c.target.kind == TargetKind::Database {
-                crate::Finding {
-                    gap: Gap {
-                        rule: DATABASE_WITHOUT_BACKUP.to_owned(),
-                        severity: Severity::Warning,
-                        subject: Origin::object("Cluster", name),
-                        service: None,
-                        message: Message::new("gap.databaseWithoutBackup").with("database", name),
-                        fix: form_fix("backups.scheduledBackup", "database", name),
-                        citations: vec![cite(
-                            "CloudNativePG: Backup",
-                            "https://cloudnative-pg.io/documentation/current/backup/",
-                        )],
-                    },
+                Gap {
+                    rule: DATABASE_WITHOUT_BACKUP.to_owned(),
+                    severity: Severity::Warning,
+                    subject: Origin::object("Cluster", name),
+                    service: None,
+                    message: Message::new("gap.databaseWithoutBackup").with("database", name),
+                    fix: form_fix("backups.scheduledBackup", "database", name),
+                    citations: vec![cite(
+                        "CloudNativePG: Backup",
+                        "https://cloudnative-pg.io/documentation/current/backup/",
+                    )],
                 }
             } else {
                 let fix = volume_fix(name, owner(name).as_ref(), installed);
-                crate::Finding {
-                    gap: Gap {
-                        rule: VOLUME_WITHOUT_BACKUP.to_owned(),
-                        severity: Severity::Advice,
-                        subject: Origin::object("PersistentVolumeClaim", name),
-                        service: None,
-                        message: Message::new("gap.volumeWithoutBackup").with("claim", name),
-                        fix,
-                        citations: vec![
-                            cite(
-                                "K8up: Schedule",
-                                "https://docs.k8up.io/k8up/references/schedule-specification.html",
-                            ),
-                            cite(
-                                "Velero: File System Backup",
-                                "https://velero.io/docs/main/file-system-backup/",
-                            ),
-                        ],
-                    },
+                Gap {
+                    rule: VOLUME_WITHOUT_BACKUP.to_owned(),
+                    severity: Severity::Advice,
+                    subject: Origin::object("PersistentVolumeClaim", name),
+                    service: None,
+                    message: Message::new("gap.volumeWithoutBackup").with("claim", name),
+                    fix,
+                    citations: vec![
+                        cite(
+                            "K8up: Schedule",
+                            "https://docs.k8up.io/k8up/references/schedule-specification.html",
+                        ),
+                        cite(
+                            "Velero: File System Backup",
+                            "https://velero.io/docs/main/file-system-backup/",
+                        ),
+                    ],
                 }
             }
         })
@@ -382,9 +378,9 @@ mod tests {
         let found = gaps(&coverage, k8up, |claim| {
             (claim == "data-db-0").then(|| db.clone())
         });
-        assert_eq!(found[0].gap.fix.id, "backups.k8upSchedule");
-        assert_eq!(found[0].gap.fix.workload, Some(db));
+        assert_eq!(found[0].fix.id, "backups.k8upSchedule");
+        assert_eq!(found[0].fix.workload, Some(db));
         let unowned = gaps(&coverage, k8up, |_| None);
-        assert_eq!(unowned[0].gap.fix.workload, None);
+        assert_eq!(unowned[0].fix.workload, None);
     }
 }

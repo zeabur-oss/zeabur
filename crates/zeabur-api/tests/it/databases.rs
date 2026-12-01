@@ -301,6 +301,46 @@ mod tests {
         assert!(named(&answer, "mysql").get("unmanaged").is_none());
     }
 
+    /// A refused read of the backup Jobs leaves the databases listed, and says their backups
+    /// could not be read.
+    #[tokio::test]
+    async fn refused_backup_jobs_leave_the_databases_and_mark_their_backups() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("jobs.batch".to_owned());
+        });
+        let (status, answer) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let moco = answer["operators"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["module"] == "moco")
+            .unwrap();
+        assert_eq!(moco["state"], "installed");
+        assert_eq!(moco["backups"], "refused");
+        let mysql = named(&answer, "mysql");
+        assert_eq!(mysql["backups"]["runs"], json!([]));
+        assert_eq!(
+            mysql["backups"]["schedules"][0]["name"],
+            "shop/mysql-backups"
+        );
+        assert!(
+            answer["unreadable"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|u| u["resource"] == "jobs.batch"),
+            "{answer}"
+        );
+    }
+
     #[tokio::test]
     async fn a_refused_read_of_mongodb_community_is_named_not_left_out() {
         let cluster = cluster();
@@ -384,8 +424,9 @@ mod tests {
         let app = app(&cluster());
         assert_eq!(
             export(&app, "dragonfly/cache").await.0,
-            StatusCode::NOT_FOUND
+            StatusCode::CONFLICT
         );
+        assert_eq!(export(&app, "redis/cache").await.0, StatusCode::BAD_REQUEST);
         assert_eq!(export(&app, "mysql/missing").await.0, StatusCode::NOT_FOUND);
     }
 

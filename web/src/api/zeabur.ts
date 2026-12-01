@@ -5654,8 +5654,9 @@ export type DatabaseName = string
  */
 export type DatabaseOperator = {
   /**
-   * Whether what backups need could be read: the Barman Cloud plugin's `ObjectStore`s for
-   * PostgreSQL; the operator itself for MongoDB.
+   * Whether what its databases' backups are read from could be read: the Barman Cloud
+   * plugin's `ObjectStore`s and the operator's backups for PostgreSQL, the backup objects and
+   * Jobs for the others. With no database here, nothing is read and it is `state`.
    */
   backups: ProviderState
   component?: ComponentRef | null

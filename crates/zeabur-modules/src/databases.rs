@@ -9,6 +9,9 @@
 //! takes writes, which version, where to connect and as whom, and whether it is backed up. The rest
 //! (replication settings, extensions, sharding) stays with each provider's objects.
 //!
+//! [`PROVIDERS`] describes each provider as data: the object it runs a database as, the other
+//! objects its databases are read with, and the function that turns them into a [`Database`].
+//!
 //! Connection details are read from the objects' spec and status, not from a Secret: a viewer
 //! may not read Secrets, and the host, port, database and user are not secret. The Secret that
 //! holds the password is named, so the interface can reveal it as the person when asked.
@@ -20,7 +23,7 @@ use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::GenericStatus;
 
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind};
-use crate::{Read, text, time};
+use crate::{Module, Read, text, time};
 
 /// `batch/v1` `Job`, in the project's namespace: MOCO and mariadb-operator take each backup in a
 /// Job.
@@ -55,72 +58,134 @@ pub enum Engine {
     Dragonfly,
 }
 
-/// The object an operator runs a database as, and where that object asks for its members.
-#[derive(Debug, Clone, Copy)]
-pub struct Operator {
-    /// The engine it runs.
-    pub engine: Engine,
-    /// The object.
-    pub read: Read,
-    /// The JSON pointer of the member count in the object.
-    pub members: &'static str,
-    /// The member count when the object leaves it out.
-    pub default_members: i64,
+/// The objects of a project a provider's databases are read with, by the resource read.
+#[derive(Debug, Default)]
+pub struct Objects(Vec<(Read, Vec<DynamicObject>)>);
+
+impl Objects {
+    /// Adds the objects `read` gave.
+    pub fn insert(&mut self, read: Read, objects: Vec<DynamicObject>) {
+        self.0.push((read, objects));
+    }
+
+    /// The objects `read` gave; none when it was not read.
+    #[must_use]
+    pub fn of(&self, read: &Read) -> &[DynamicObject] {
+        self.0
+            .iter()
+            .find(|(r, _)| r == read)
+            .map_or(&[], |(_, objects)| objects)
+    }
 }
 
-/// The operators Zeabur adds databases through, one per engine.
-pub const OPERATORS: [Operator; 5] = [
-    Operator {
+/// An operator Zeabur reads databases from.
+#[derive(Debug, Clone, Copy)]
+pub struct DatabaseProvider {
+    /// Its module.
+    pub module: &'static Module,
+    /// The engine it runs.
+    pub engine: Engine,
+    /// The object it runs a database as.
+    pub clusters: Read,
+    /// The other objects of the project its databases are read with: their backups, backup
+    /// policies and the Jobs that take backups.
+    pub with: &'static [Read],
+    /// One of its databases, in a namespace, from its object and the objects of `with`.
+    pub database: fn(&str, &DynamicObject, &Objects) -> Database,
+    /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
+    /// restore or export them.
+    pub unmanaged: bool,
+}
+
+/// Every database provider, in a fixed order.
+pub static PROVIDERS: [DatabaseProvider; 6] = [
+    DatabaseProvider {
+        module: &crate::cloudnative_pg::MODULE,
         engine: Engine::Postgresql,
-        read: crate::cloudnative_pg::CLUSTERS,
-        members: "/spec/instances",
-        default_members: 1,
+        clusters: crate::cloudnative_pg::CLUSTERS,
+        with: &[
+            crate::cloudnative_pg::OBJECT_STORES,
+            crate::cloudnative_pg::SCHEDULED_BACKUPS,
+            crate::cloudnative_pg::BACKUPS,
+        ],
+        database: |namespace, cluster, with| {
+            use crate::cloudnative_pg::{BACKUPS, OBJECT_STORES, SCHEDULED_BACKUPS, database};
+            database(
+                namespace,
+                cluster,
+                with.of(&OBJECT_STORES),
+                with.of(&SCHEDULED_BACKUPS),
+                with.of(&BACKUPS),
+            )
+        },
+        unmanaged: false,
     },
-    Operator {
+    DatabaseProvider {
+        module: &crate::percona_mongodb::MODULE,
         engine: Engine::Mongodb,
-        read: crate::percona_mongodb::CLUSTERS,
-        members: "/spec/replsets/0/size",
-        default_members: 3,
+        clusters: crate::percona_mongodb::CLUSTERS,
+        with: &[crate::percona_mongodb::BACKUPS],
+        database: |namespace, cluster, with| {
+            use crate::percona_mongodb::{BACKUPS, database};
+            database(namespace, cluster, with.of(&BACKUPS))
+        },
+        unmanaged: false,
     },
-    Operator {
+    DatabaseProvider {
+        module: &crate::mongodb_kubernetes::MODULE,
+        engine: Engine::Mongodb,
+        clusters: crate::mongodb_kubernetes::CLUSTERS,
+        with: &[],
+        database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
+        unmanaged: true,
+    },
+    DatabaseProvider {
+        module: &crate::moco::MODULE,
         engine: Engine::Mysql,
-        read: crate::moco::CLUSTERS,
-        members: "/spec/replicas",
-        default_members: 1,
+        clusters: crate::moco::CLUSTERS,
+        with: &[crate::moco::BACKUP_POLICIES, JOBS],
+        database: |namespace, cluster, with| {
+            use crate::moco::{BACKUP_POLICIES, database};
+            database(
+                namespace,
+                cluster,
+                with.of(&BACKUP_POLICIES),
+                with.of(&JOBS),
+            )
+        },
+        unmanaged: false,
     },
-    Operator {
+    DatabaseProvider {
+        module: &crate::mariadb_operator::MODULE,
         engine: Engine::Mariadb,
-        read: crate::mariadb_operator::SERVERS,
-        members: "/spec/replicas",
-        default_members: 1,
+        clusters: crate::mariadb_operator::SERVERS,
+        with: &[crate::mariadb_operator::BACKUPS, JOBS],
+        database: |namespace, server, with| {
+            use crate::mariadb_operator::{BACKUPS, database};
+            database(namespace, server, with.of(&BACKUPS), with.of(&JOBS))
+        },
+        unmanaged: false,
     },
-    Operator {
+    DatabaseProvider {
+        module: &crate::dragonfly::MODULE,
         engine: Engine::Dragonfly,
-        read: crate::dragonfly::STORES,
-        members: "/spec/replicas",
-        default_members: 1,
+        clusters: crate::dragonfly::STORES,
+        with: &[],
+        database: |namespace, store, _| crate::dragonfly::database(namespace, store),
+        unmanaged: false,
     },
 ];
 
-impl Operator {
-    /// The operator whose database object `api_version` and `kind` name.
+impl DatabaseProvider {
+    /// The provider whose database object `api_version` and `kind` name.
     #[must_use]
     pub fn of(api_version: &str, kind: &str) -> Option<&'static Self> {
-        OPERATORS.iter().find(|o| {
-            o.read.kind == kind
+        PROVIDERS.iter().find(|p| {
+            p.clusters.kind == kind
                 && api_version
-                    .strip_prefix(o.read.group)
+                    .strip_prefix(p.clusters.group)
                     .is_some_and(|rest| rest.starts_with('/'))
         })
-    }
-
-    /// How many members `object` asks for.
-    #[must_use]
-    pub fn members(&self, object: &serde_json::Value) -> i64 {
-        object
-            .pointer(self.members)
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(self.default_members)
     }
 }
 
@@ -518,6 +583,30 @@ mod tests {
         );
         assert_eq!(tag("registry:5000/pg"), None);
         assert_eq!(tag("pg@sha256:abc"), None);
+    }
+
+    #[test]
+    fn each_engine_has_one_provider_zeabur_manages() {
+        let engines = [
+            Engine::Postgresql,
+            Engine::Mongodb,
+            Engine::Mysql,
+            Engine::Mariadb,
+            Engine::Dragonfly,
+        ];
+        for engine in engines {
+            let managed = PROVIDERS
+                .iter()
+                .filter(|p| p.engine == engine && !p.unmanaged);
+            assert_eq!(managed.count(), 1, "{engine:?}");
+        }
+    }
+
+    #[test]
+    fn a_provider_is_found_by_the_group_of_its_object() {
+        let found = DatabaseProvider::of("moco.cybozu.com/v1beta2", "MySQLCluster");
+        assert_eq!(found.map(|p| p.module.id), Some("moco"));
+        assert!(DatabaseProvider::of("moco.cybozu.com.example/v1", "MySQLCluster").is_none());
     }
 
     #[test]

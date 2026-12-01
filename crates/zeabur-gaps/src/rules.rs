@@ -1,9 +1,8 @@
 //! Gap rules: what a project is missing, each finding citing the guidance it rests on.
 //!
 //! A rule is a [`Rule`]: an id, its citations, and a check over an [`Input`]. The built-in rules
-//! are [`BUILTIN`]; a module adds its own by passing them to [`evaluate`] next to these, so the
-//! list stays explicit and the core never depends on a module (a module's rule keeps the facts
-//! it needs in its own value).
+//! are [`BUILTIN`]. A module finds its gaps from its own reads and passes them to [`evaluate`],
+//! so the core never depends on a module.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,10 +62,15 @@ pub static BUILTIN: [&dyn Rule; 5] = [
     &DanglingRoute,
 ];
 
-/// Every finding of `rules` in `input`: warnings first, then by rule, subject and service.
+/// Every finding of `rules` in `input`, and the gaps the modules `found` from their own reads:
+/// warnings first, then by rule, subject and service.
 #[must_use]
-pub fn evaluate(rules: &[&dyn Rule], input: &Input<'_>) -> Vec<Gap> {
-    let mut gaps: Vec<Gap> = rules.iter().flat_map(|rule| rule.check(input)).collect();
+pub fn evaluate(rules: &[&dyn Rule], input: &Input<'_>, found: Vec<Gap>) -> Vec<Gap> {
+    let mut gaps: Vec<Gap> = rules
+        .iter()
+        .flat_map(|rule| rule.check(input))
+        .chain(found)
+        .collect();
     gaps.sort_by(|a, b| {
         (a.severity, &a.rule, &a.subject, &a.service)
             .cmp(&(b.severity, &b.rule, &b.subject, &b.service))
@@ -790,29 +794,18 @@ mod tests {
         }
     }
 
-    /// A module's rule joins the built-in ones through `evaluate`, carrying its own facts.
+    /// A module's gaps reach the list as they are, whatever their rule id.
     #[test]
-    fn a_module_rule_runs_beside_the_builtin_ones() {
-        struct Always(&'static str);
-        impl Rule for Always {
-            fn id(&self) -> &'static str {
-                "module-rule"
-            }
-            fn citations(&self) -> Vec<Citation> {
-                vec![cite("x", "https://example.test")]
-            }
-            fn check(&self, _: &Input<'_>) -> Vec<Gap> {
-                vec![Gap {
-                    rule: self.id().to_owned(),
-                    severity: Severity::Advice,
-                    subject: Origin::object("PersistentVolumeClaim", self.0),
-                    service: None,
-                    message: Message::new("gap.module"),
-                    fix: Fix::new(FixKind::Install, "k8up"),
-                    citations: self.citations(),
-                }]
-            }
-        }
+    fn a_module_gap_is_listed_beside_the_builtin_ones() {
+        let found = Gap {
+            rule: "rule-no-list-names".to_owned(),
+            severity: Severity::Advice,
+            subject: Origin::object("PersistentVolumeClaim", "data"),
+            service: None,
+            message: Message::new("gap.module"),
+            fix: Fix::new(FixKind::Install, "k8up"),
+            citations: vec![cite("x", "https://example.test")],
+        };
         let project = Project {
             namespace: "demo".to_owned(),
             services: Vec::new(),
@@ -824,11 +817,8 @@ mod tests {
             owners: Vec::new(),
         };
         let cluster = ClusterTraits::default();
-        let module = Always("data");
-        let mut rules: Vec<&dyn Rule> = BUILTIN.to_vec();
-        rules.push(&module);
         let gaps = evaluate(
-            &rules,
+            &BUILTIN,
             &Input {
                 project: &project,
                 snapshot: &Snapshot::default(),
@@ -836,9 +826,9 @@ mod tests {
                 services_readable: true,
                 cluster: &cluster,
             },
+            vec![found.clone()],
         );
-        assert_eq!(gaps.len(), 1);
-        assert_eq!(gaps[0].rule, "module-rule");
+        assert_eq!(gaps, [found]);
     }
 
     /// The gaps `rule` finds in a Deployment `api` with one container `app` set as `container`,

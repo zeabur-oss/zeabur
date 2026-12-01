@@ -23,12 +23,11 @@ use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY};
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_gaps::{
-    BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, Rule, cluster_gaps,
+    BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, cluster_gaps,
     evaluate, retired_classes,
 };
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
-use zeabur_model::{Citation, Gap, HttpRoute};
-use zeabur_modules::Finding;
+use zeabur_model::{Gap, HttpRoute};
 
 use crate::error::{ApiError, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -144,11 +143,8 @@ pub(crate) async fn project(
         retired_ingress_classes: retired_classes(&facts.classes),
         gateways: facts.gateways,
     };
-    let modules: Vec<ModuleRule> = ModuleRule::group(&found);
-    let mut rules: Vec<&dyn Rule> = BUILTIN.to_vec();
-    rules.extend(modules.iter().map(|rule| -> &dyn Rule { rule }));
     let gaps = evaluate(
-        &rules,
+        &BUILTIN,
         &Input {
             project: &projection,
             snapshot: &snapshot,
@@ -156,6 +152,7 @@ pub(crate) async fn project(
             services_readable,
             cluster: &traits,
         },
+        found,
     );
     unreadable.extend(facts.unreadable);
     Ok(Json(GapList {
@@ -163,57 +160,6 @@ pub(crate) async fn project(
         unreadable,
     }))
 }
-
-/// A module's findings, wrapped as a rule so they sort and show with the built-in ones. The
-/// module computed them from its own reads; the rule only hands them over.
-struct ModuleRule {
-    id: &'static str,
-    citations: Vec<Citation>,
-    gaps: Vec<Gap>,
-}
-
-impl ModuleRule {
-    /// One rule per rule id among `found`.
-    fn group(found: &[Finding]) -> Vec<Self> {
-        let mut rules: Vec<Self> = Vec::new();
-        for finding in found {
-            let Some(id) = MODULE_RULES.iter().find(|id| **id == finding.gap.rule) else {
-                continue;
-            };
-            match rules.iter_mut().find(|r| r.id == *id) {
-                Some(rule) => rule.gaps.push(finding.gap.clone()),
-                None => rules.push(Self {
-                    id,
-                    citations: finding.gap.citations.clone(),
-                    gaps: vec![finding.gap.clone()],
-                }),
-            }
-        }
-        rules
-    }
-}
-
-impl Rule for ModuleRule {
-    fn id(&self) -> &'static str {
-        self.id
-    }
-
-    fn citations(&self) -> Vec<Citation> {
-        self.citations.clone()
-    }
-
-    fn check(&self, _input: &Input<'_>) -> Vec<Gap> {
-        self.gaps.clone()
-    }
-}
-
-/// The rule ids modules may report.
-const MODULE_RULES: &[&str] = &[
-    zeabur_modules::network_policy::BLOCKED_CONNECTION,
-    zeabur_modules::network_policy::NO_NETWORK_POLICY,
-    zeabur_modules::backups::VOLUME_WITHOUT_BACKUP,
-    zeabur_modules::backups::DATABASE_WITHOUT_BACKUP,
-];
 
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
 /// project's variables imply, services no NetworkPolicy protects, and claims or databases no
@@ -227,7 +173,7 @@ async fn module_findings(
     projection: &zeabur_model::Project,
     http_routes: &[serde_json::Value],
     unreadable: &mut Vec<UnreadableView>,
-) -> Result<Vec<Finding>, ApiError> {
+) -> Result<Vec<Gap>, ApiError> {
     let mut found = Vec::new();
     if let Some(facts) =
         crate::projects::network_policy::read(cluster, snapshot, projection, unreadable).await?

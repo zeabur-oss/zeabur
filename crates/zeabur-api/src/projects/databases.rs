@@ -6,14 +6,17 @@
 //! `zeabur_modules::databases`), with their state, where to connect and their backups. Zeabur
 //! does not create the databases of MongoDB Controllers for Kubernetes and edits only their YAML.
 //!
-//! MOCO and mariadb-operator take each backup in a Job. The project's Jobs are read once, and only
-//! when one of their databases is there.
+//! Each provider is data (`zeabur_modules::databases::PROVIDERS`): its database objects, and the
+//! other objects its databases are read with (backups, backup policies, the Jobs MOCO and
+//! mariadb-operator take each backup in). Those are read once each, and only when one of the
+//! provider's databases is there.
 //!
 //! Each operator's objects are read as the person, in the project's namespace. An operator whose
 //! API is not served is "not installed"; a refused read is named in `unreadable` and its engine
-//! is "refused". The rest of the answer stands either way. No Secret is read: the connection
-//! details come from the objects, and the interface reveals the password, as the person, only
-//! when asked (`POST /projects/{p}/secrets/{name}/reveal`).
+//! is "refused". A refused or missing read of what the databases are read with leaves them
+//! without it, and the operator's `backups` says so. The rest of the answer stands either way. No
+//! Secret is read: the connection details come from the objects, and the interface reveals the
+//! password, as the person, only when asked (`POST /projects/{p}/secrets/{name}/reveal`).
 //!
 //! Each database carries the pods and claims it owns (`members.rs`), which its logs, events and
 //! terminal are read from; a refused read leaves them empty.
@@ -27,10 +30,8 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject};
-use zeabur_modules::databases::{self, Database, Engine};
-use zeabur_modules::{
-    Module, cloudnative_pg, dragonfly, mariadb_operator, moco, mongodb_kubernetes, percona_mongodb,
-};
+use zeabur_modules::Read;
+use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
 
 use crate::error::ApiError;
 use crate::extract::{Json, Path};
@@ -49,8 +50,9 @@ pub struct DatabaseOperator {
     pub module: String,
     /// Whether its objects could be read.
     pub state: ProviderState,
-    /// Whether what backups need could be read: the Barman Cloud plugin's `ObjectStore`s for
-    /// PostgreSQL; the operator itself for MongoDB.
+    /// Whether what its databases' backups are read from could be read: the Barman Cloud
+    /// plugin's `ObjectStore`s and the operator's backups for PostgreSQL, the backup objects and
+    /// Jobs for the others. With no database here, nothing is read and it is `state`.
     pub backups: ProviderState,
     /// The catalogue component that installs the operator.
     pub component: Option<zeabur_catalog::ComponentRef>,
@@ -94,23 +96,6 @@ pub(crate) async fn get(
     .map(Json)
 }
 
-/// An operator whose backups are read with the database objects.
-fn operator(
-    catalogue: &[zeabur_catalog::Component],
-    engine: Engine,
-    module: &Module,
-    state: ProviderState,
-) -> DatabaseOperator {
-    DatabaseOperator {
-        engine,
-        module: module.id.to_owned(),
-        state,
-        backups: state,
-        component: crate::cluster::modules::component(catalogue, module),
-        unmanaged: false,
-    }
-}
-
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
@@ -121,73 +106,66 @@ pub(crate) async fn read(
         ApiError::from(e.into_problem(&format!("databases of {project}")))
     };
     let mut unreadable = Vec::new();
+    let mut found = Vec::new();
+    for provider in &PROVIDERS {
+        let clusters = read_one(cluster, &provider.clusters, project, &mut unreadable)
+            .await
+            .map_err(failed)?;
+        found.push((provider, clusters));
+    }
+    // What the databases are read with, once each, and only for a provider with a database here.
+    let mut with = Objects::default();
+    let mut with_states: Vec<(Read, ProviderState)> = Vec::new();
+    let needed = found
+        .iter()
+        .filter(|(_, clusters)| clusters.as_ref().is_ok_and(|c| !c.is_empty()))
+        .flat_map(|(provider, _)| provider.with);
+    for read in needed {
+        if with_states.iter().any(|(r, _)| r == read) {
+            continue;
+        }
+        let state = match read_one(cluster, read, project, &mut unreadable)
+            .await
+            .map_err(failed)?
+        {
+            Ok(objects) => {
+                with.insert(*read, objects);
+                ProviderState::Installed
+            }
+            Err(state) => state,
+        };
+        with_states.push((*read, state));
+    }
+
     let mut items = Vec::new();
     let mut operators = Vec::new();
-
-    let postgres = read_all(
-        cluster,
-        [
-            &cloudnative_pg::CLUSTERS,
-            &cloudnative_pg::SCHEDULED_BACKUPS,
-            &cloudnative_pg::BACKUPS,
-        ],
-        Some(project),
-        &mut unreadable,
-    )
-    .await
-    .map_err(failed)?;
-    let stores = read_all(
-        cluster,
-        [&cloudnative_pg::OBJECT_STORES],
-        Some(project),
-        &mut unreadable,
-    )
-    .await
-    .map_err(failed)?;
-    let (stores, store_state) = match stores {
-        Ok([stores]) => (stores, ProviderState::Installed),
-        Err(state) => (Vec::new(), state),
-    };
-    let state = match postgres {
-        Ok([clusters, scheduled, backups]) => {
-            items.extend(
-                clusters
+    for (provider, clusters) in found {
+        let (state, backups) = match clusters {
+            Ok(clusters) => {
+                items.extend(
+                    clusters
+                        .iter()
+                        .map(|c| (provider.database)(project, c, &with)),
+                );
+                let backups = with_states
                     .iter()
-                    .map(|c| cloudnative_pg::database(project, c, &stores, &scheduled, &backups)),
-            );
-            ProviderState::Installed
-        }
-        Err(state) => state,
-    };
-    operators.push(DatabaseOperator {
-        engine: Engine::Postgresql,
-        module: cloudnative_pg::MODULE.id.to_owned(),
-        state,
-        backups: store_state,
-        component: crate::cluster::modules::component(catalogue, &cloudnative_pg::MODULE),
-        unmanaged: false,
-    });
-
-    read_mongodb(
-        cluster,
-        catalogue,
-        project,
-        &mut items,
-        &mut operators,
-        &mut unreadable,
-    )
-    .await
-    .map_err(failed)?;
-    read_moco_mariadb_dragonfly(
-        cluster,
-        catalogue,
-        project,
-        &mut items,
-        &mut operators,
-        &mut unreadable,
-    )
-    .await
-    .map_err(failed)?;
+                    .filter(|(read, _)| provider.with.contains(read))
+                    .map(|(_, state)| *state)
+                    .find(|state| *state != ProviderState::Installed)
+                    .unwrap_or(ProviderState::Installed);
+                (ProviderState::Installed, backups)
+            }
+            Err(state) => (state, state),
+        };
+        operators.push(DatabaseOperator {
+            engine: provider.engine,
+            module: provider.module.id.to_owned(),
+            state,
+            backups,
+            component: crate::cluster::modules::component(catalogue, provider.module),
+            unmanaged: provider.unmanaged,
+        });
+    }
 
     if !items.is_empty() {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
@@ -201,6 +179,18 @@ pub(crate) async fn read(
         items,
         unreadable,
     })
+}
+
+/// The objects `read` lists in `project`, or the state that stopped it.
+async fn read_one(
+    cluster: &dyn Cluster,
+    read: &Read,
+    project: &str,
+    unreadable: &mut Vec<UnreadableView>,
+) -> Result<Result<Vec<DynamicObject>, ProviderState>, zeabur_kube::ClusterError> {
+    Ok(read_all(cluster, [read], Some(project), unreadable)
+        .await?
+        .map(|[objects]| objects))
 }
 
 /// Gives a database the pods and claims it owns, and Dragonfly its master.
@@ -220,149 +210,4 @@ fn add_members(database: &mut Database, members: &Members) {
             })
             .map(|pod| pod.name.clone());
     }
-}
-
-/// The MongoDB databases of the Percona Operator, with their backups, and of MongoDB Controllers
-/// for Kubernetes, which Zeabur does not create.
-async fn read_mongodb(
-    cluster: &dyn Cluster,
-    catalogue: &[zeabur_catalog::Component],
-    project: &str,
-    items: &mut Vec<Database>,
-    operators: &mut Vec<DatabaseOperator>,
-    unreadable: &mut Vec<UnreadableView>,
-) -> Result<(), zeabur_kube::ClusterError> {
-    let percona = read_all(
-        cluster,
-        [&percona_mongodb::CLUSTERS, &percona_mongodb::BACKUPS],
-        Some(project),
-        unreadable,
-    )
-    .await?;
-    let state = match percona {
-        Ok([clusters, backups]) => {
-            items.extend(
-                clusters
-                    .iter()
-                    .map(|c| percona_mongodb::database(project, c, &backups)),
-            );
-            ProviderState::Installed
-        }
-        Err(state) => state,
-    };
-    operators.push(operator(
-        catalogue,
-        Engine::Mongodb,
-        &percona_mongodb::MODULE,
-        state,
-    ));
-    let state = match read_all(
-        cluster,
-        [&mongodb_kubernetes::CLUSTERS],
-        Some(project),
-        unreadable,
-    )
-    .await?
-    {
-        Ok([clusters]) => {
-            items.extend(
-                clusters
-                    .iter()
-                    .map(|c| mongodb_kubernetes::database(project, c)),
-            );
-            ProviderState::Installed
-        }
-        Err(state) => state,
-    };
-    operators.push(DatabaseOperator {
-        unmanaged: true,
-        ..operator(
-            catalogue,
-            Engine::Mongodb,
-            &mongodb_kubernetes::MODULE,
-            state,
-        )
-    });
-    Ok(())
-}
-
-/// The databases of MOCO, mariadb-operator and the Dragonfly Operator. The project's Jobs are
-/// read only when MOCO or mariadb-operator has a database there.
-async fn read_moco_mariadb_dragonfly(
-    cluster: &dyn Cluster,
-    catalogue: &[zeabur_catalog::Component],
-    project: &str,
-    items: &mut Vec<Database>,
-    operators: &mut Vec<DatabaseOperator>,
-    unreadable: &mut Vec<UnreadableView>,
-) -> Result<(), zeabur_kube::ClusterError> {
-    let mysql = read_all(
-        cluster,
-        [&moco::CLUSTERS, &moco::BACKUP_POLICIES],
-        Some(project),
-        unreadable,
-    )
-    .await?;
-    let mariadb = read_all(
-        cluster,
-        [&mariadb_operator::SERVERS, &mariadb_operator::BACKUPS],
-        Some(project),
-        unreadable,
-    )
-    .await?;
-    let has = |read: &Result<[Vec<DynamicObject>; 2], ProviderState>| {
-        read.as_ref().is_ok_and(|[objects, _]| !objects.is_empty())
-    };
-    let jobs = if has(&mysql) || has(&mariadb) {
-        match read_all(cluster, [&databases::JOBS], Some(project), unreadable).await? {
-            Ok([jobs]) => jobs,
-            Err(_) => Vec::new(),
-        }
-    } else {
-        Vec::new()
-    };
-    let state = match mysql {
-        Ok([clusters, policies]) => {
-            items.extend(
-                clusters
-                    .iter()
-                    .map(|c| moco::database(project, c, &policies, &jobs)),
-            );
-            ProviderState::Installed
-        }
-        Err(state) => state,
-    };
-    operators.push(operator(catalogue, Engine::Mysql, &moco::MODULE, state));
-    let state = match mariadb {
-        Ok([servers, backups]) => {
-            items.extend(
-                servers
-                    .iter()
-                    .map(|s| mariadb_operator::database(project, s, &backups, &jobs)),
-            );
-            ProviderState::Installed
-        }
-        Err(state) => state,
-    };
-    operators.push(operator(
-        catalogue,
-        Engine::Mariadb,
-        &mariadb_operator::MODULE,
-        state,
-    ));
-    let state = match read_all(cluster, [&dragonfly::STORES], Some(project), unreadable).await? {
-        Ok([stores]) => {
-            items.extend(stores.iter().map(|s| dragonfly::database(project, s)));
-            ProviderState::Installed
-        }
-        Err(state) => state,
-    };
-    operators.push(operator(
-        catalogue,
-        Engine::Dragonfly,
-        &dragonfly::MODULE,
-        state,
-    ));
-
-    Ok(())
 }

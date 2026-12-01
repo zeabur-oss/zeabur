@@ -27,9 +27,8 @@ use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef, WriteRequest};
-use zeabur_modules::{
-    Reading, cloudnative_pg, dragonfly, k8up, mariadb_operator, moco, percona_mongodb, velero,
-};
+use zeabur_modules::databases::PROVIDERS;
+use zeabur_modules::{Reading, k8up, velero};
 use zeabur_plan::terminal::{self as plans, ToolsScope};
 use zeabur_plan::{
     BackupKind, BackupStore, DeletionInput, Input, Plan, PlanRequest, ProjectBackup, ProjectObject,
@@ -46,15 +45,6 @@ use crate::settings::Settings;
 /// The longest the apply waits for the database objects to go before it deletes the Namespace.
 const DATABASE_WAIT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_secs(1);
-
-/// The database objects a project can hold, one read per operator.
-const DATABASES: [&zeabur_modules::Read; 5] = [
-    &cloudnative_pg::CLUSTERS,
-    &percona_mongodb::CLUSTERS,
-    &moco::CLUSTERS,
-    &mariadb_operator::SERVERS,
-    &dragonfly::STORES,
-];
 
 /// Zeabur's own namespaces, which are never deleted as a project: its own, its members', its
 /// terminals'.
@@ -244,7 +234,12 @@ async fn databases(
     unreadable: &mut Vec<Denied>,
 ) -> Result<Vec<ProjectObject>, ApiError> {
     let mut out = Vec::new();
-    for read in DATABASES {
+    // Zeabur deletes the databases it manages; it leaves the others to their owners.
+    for read in PROVIDERS
+        .iter()
+        .filter(|p| !p.unmanaged)
+        .map(|p| &p.clusters)
+    {
         let objects = match crate::cluster::modules::read_in(cluster, read, Some(project))
             .await
             .map_err(|e| ApiError::from(e.into_problem(&format!("databases of {project}"))))?
