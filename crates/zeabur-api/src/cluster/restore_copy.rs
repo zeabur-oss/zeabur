@@ -16,7 +16,6 @@ use std::collections::BTreeSet;
 
 use axum::extract::State;
 use serde::Serialize;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
@@ -106,14 +105,14 @@ pub(crate) async fn deleted_projects(
     }
     let mut items: Vec<String> = backup_download::namespaces(&state, cluster, &backup, gone)
         .await?
-        .iter()
+        .into_iter()
         .filter(|n| {
-            n.pointer("/metadata/labels")
-                .and_then(Value::as_object)
+            n.metadata
+                .labels
+                .as_ref()
                 .is_some_and(|l| l.contains_key(LABEL_PROJECT))
         })
-        .filter_map(|n| n.pointer("/metadata/name").and_then(Value::as_str))
-        .map(str::to_owned)
+        .filter_map(|n| n.metadata.name)
         .collect();
     items.sort();
     Ok(Json(DeletedProjects { items }))
