@@ -280,36 +280,29 @@ pub fn namespace_body() -> Value {
 /// The JSON Patch that lets privileged pods into `namespace`, and the namespace as it will be;
 /// `None` when they are let in already.
 #[must_use]
-pub fn namespace_patch(namespace: &Value) -> Option<(Vec<Value>, Value)> {
-    let labels = namespace.pointer("/metadata/labels");
-    if labels.and_then(|l| l.get(ENFORCE)).and_then(Value::as_str) == Some(PRIVILEGED) {
+pub fn namespace_patch(namespace: &Namespace) -> Option<(Vec<Value>, Value)> {
+    let labels = namespace.metadata.labels.as_ref();
+    if labels.and_then(|l| l.get(ENFORCE)).map(String::as_str) == Some(PRIVILEGED) {
         return None;
     }
     let mut operations = Vec::new();
-    if let Some(version) = namespace
-        .pointer("/metadata/resourceVersion")
-        .and_then(Value::as_str)
-    {
+    if let Some(version) = &namespace.metadata.resource_version {
         operations
             .push(json!({"op": "test", "path": "/metadata/resourceVersion", "value": version}));
     }
-    let mut after = namespace.clone();
-    if labels.and_then(Value::as_object).is_some() {
+    if labels.is_some() {
         operations.push(json!({"op": "add", "path": "/metadata/labels/pod-security.kubernetes.io~1enforce", "value": PRIVILEGED}));
-        if let Some(labels) = after
-            .pointer_mut("/metadata/labels")
-            .and_then(Value::as_object_mut)
-        {
-            labels.insert(ENFORCE.to_owned(), json!(PRIVILEGED));
-        }
     } else {
         let labels = json!({ENFORCE: PRIVILEGED});
         operations.push(json!({"op": "add", "path": "/metadata/labels", "value": labels}));
-        if let Some(metadata) = after.get_mut("metadata").and_then(Value::as_object_mut) {
-            metadata.insert("labels".to_owned(), labels);
-        }
     }
-    Some((operations, after))
+    let mut after = namespace.clone();
+    after
+        .metadata
+        .labels
+        .get_or_insert_default()
+        .insert(ENFORCE.to_owned(), PRIVILEGED.to_owned());
+    Some((operations, value_of(&after)))
 }
 
 /// The Event that records `request`'s shell on its node, opened `at` (RFC 3339). An `at` that is
@@ -602,10 +595,13 @@ mod tests {
         let body = namespace_body();
         assert_eq!(body["metadata"]["name"], NAMESPACE);
         assert_eq!(body["metadata"]["labels"][ENFORCE], "privileged");
-        assert!(namespace_patch(&body).is_none());
+        let created: Namespace = serde_json::from_value(body).unwrap();
+        assert!(namespace_patch(&created).is_none());
 
-        let restricted = json!({"metadata": {"name": NAMESPACE, "resourceVersion": "4",
-            "labels": {ENFORCE: "baseline", "keep": "me"}}});
+        let restricted: Namespace = serde_json::from_value(json!({"metadata": {
+            "name": NAMESPACE, "resourceVersion": "4",
+            "labels": {ENFORCE: "baseline", "keep": "me"}}}))
+        .unwrap();
         let (operations, after) = namespace_patch(&restricted).unwrap();
         assert_eq!(
             operations[0],
@@ -614,7 +610,8 @@ mod tests {
         assert_eq!(after["metadata"]["labels"][ENFORCE], "privileged");
         assert_eq!(after["metadata"]["labels"]["keep"], "me");
 
-        let bare = json!({"metadata": {"name": NAMESPACE}});
+        let bare: Namespace =
+            serde_json::from_value(json!({"metadata": {"name": NAMESPACE}})).unwrap();
         let (operations, after) = namespace_patch(&bare).unwrap();
         assert_eq!(operations[0]["path"], "/metadata/labels");
         assert_eq!(after["metadata"]["labels"][ENFORCE], "privileged");

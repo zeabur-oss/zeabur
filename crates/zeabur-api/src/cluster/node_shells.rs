@@ -211,17 +211,7 @@ fn pods() -> ResourceRef {
     ResourceRef::new("", "v1", "pods", "Pod")
 }
 
-fn value(object: DynamicObject) -> Value {
-    serde_json::to_value(object).unwrap_or(Value::Null)
-}
-
-fn text(object: &Value, path: &str) -> Option<String> {
-    object
-        .pointer(path)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
+/// The YAML of an object the plan shows, which is JSON until it is shown.
 pub(crate) fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
@@ -312,10 +302,10 @@ pub(crate) async fn list(Person(cluster): Person) -> Result<Json<NodeShells>, Ap
 /// What opening a shell writes, worked out against the cluster as it is.
 struct Opening {
     node_uid: Option<String>,
-    namespace: Option<Value>,
+    namespace: Option<Namespace>,
 }
 
-async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<Value, ApiError> {
+async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<DynamicObject, ApiError> {
     let nodes = ResourceRef::new("", "v1", "nodes", "Node");
     cluster
         .find_object(&nodes, None, node)
@@ -327,7 +317,6 @@ async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<Value, ApiError>
                 get_read("", "nodes", None, node),
             )
         })?
-        .map(value)
         .ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::NotFound,
@@ -349,9 +338,11 @@ async fn opening(cluster: &dyn Cluster, node: &str) -> Result<Opening, ApiError>
                 get_read("", "namespaces", None, NAMESPACE),
             )
         })?
-        .map(value);
+        .map(DynamicObject::try_parse::<Namespace>)
+        .transpose()
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
     Ok(Opening {
-        node_uid: text(&found, "/metadata/uid"),
+        node_uid: found.metadata.uid,
         namespace,
     })
 }
@@ -369,7 +360,7 @@ fn event_target(name: &str) -> ObjectTarget {
 }
 
 /// The namespace write, if one is needed, with the object as it will be.
-fn namespace_write(namespace: Option<&Value>) -> Option<(WriteBody, ShellWriteAction, Value)> {
+fn namespace_write(namespace: Option<&Namespace>) -> Option<(WriteBody, ShellWriteAction, Value)> {
     namespace.map_or_else(
         || {
             let body = shell::namespace_body();
@@ -707,8 +698,12 @@ async fn apply_remove(cluster: &dyn Cluster, claims: Claims) -> Result<NodeShell
 }
 
 /// Empty for a namespace without a version, so it still differs from no namespace.
-fn namespace_version(namespace: &Value) -> String {
-    text(namespace, "/metadata/resourceVersion").unwrap_or_default()
+fn namespace_version(namespace: &Namespace) -> String {
+    namespace
+        .metadata
+        .resource_version
+        .clone()
+        .unwrap_or_default()
 }
 
 async fn apply_open(
@@ -937,9 +932,13 @@ mod tests {
             after["metadata"]["labels"]["pod-security.kubernetes.io/enforce"],
             "privileged"
         );
-        let bare = serde_json::json!({"metadata": {"name": NAMESPACE, "resourceVersion": "3"}});
+        let bare: Namespace = serde_json::from_value(
+            serde_json::json!({"metadata": {"name": NAMESPACE, "resourceVersion": "3"}}),
+        )
+        .unwrap();
         let (_, action, _) = namespace_write(Some(&bare)).unwrap();
         assert_eq!(action, ShellWriteAction::Patch);
-        assert!(namespace_write(Some(&shell::namespace_body())).is_none());
+        let created: Namespace = serde_json::from_value(shell::namespace_body()).unwrap();
+        assert!(namespace_write(Some(&created)).is_none());
     }
 }

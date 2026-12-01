@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody,
@@ -127,10 +127,6 @@ struct Claims {
     expires_at: i64,
 }
 
-fn text<'a>(object: &'a Value, path: &str) -> &'a str {
-    object.pointer(path).and_then(Value::as_str).unwrap_or("")
-}
-
 fn is_cordoned(node: &Node) -> bool {
     node.spec
         .as_ref()
@@ -151,28 +147,23 @@ fn hostname(node: &Node) -> String {
 
 /// Whether a PersistentVolume can only be used on the node called `host`: every term of its
 /// required node affinity asks for that hostname and no other.
-fn kept_on(volume: &Value, host: &str) -> bool {
+fn kept_on(volume: &PersistentVolume, host: &str) -> bool {
     let terms = volume
-        .pointer("/spec/nodeAffinity/required/nodeSelectorTerms")
-        .and_then(Value::as_array);
-    let Some(terms) = terms.filter(|t| !t.is_empty()) else {
+        .spec
+        .as_ref()
+        .and_then(|s| s.node_affinity.as_ref())
+        .and_then(|a| a.required.as_ref())
+        .map(|r| r.node_selector_terms.as_slice())
+        .filter(|t| !t.is_empty());
+    let Some(terms) = terms else {
         return false;
     };
     terms.iter().all(|term| {
-        term.get("matchExpressions")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .any(|e| {
-                let values: Vec<&str> = e
-                    .get("values")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect();
-                text(e, "/key") == HOSTNAME && text(e, "/operator") == "In" && values == [host]
-            })
+        term.match_expressions.iter().flatten().any(|e| {
+            e.key == HOSTNAME
+                && e.operator == "In"
+                && matches!(e.values.as_deref(), Some([only]) if only == host)
+        })
     })
 }
 
@@ -235,14 +226,6 @@ async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<Removal
     removal_warnings(name, &nodes, pods)
 }
 
-fn values(objects: Option<Vec<zeabur_kube::DynamicObject>>) -> Vec<Value> {
-    objects
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|o| serde_json::to_value(o).ok())
-        .collect()
-}
-
 async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> {
     let resource = ResourceRef::new("", "v1", "nodes", "Node");
     let object = cluster
@@ -261,8 +244,8 @@ async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> 
                 format!("There is no node {name}."),
             ))
         })?;
-    serde_json::to_value(object)
-        .and_then(serde_json::from_value)
+    object
+        .try_parse::<Node>()
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem("a node")))
 }
 
@@ -330,7 +313,7 @@ fn node_target(name: &str) -> ObjectTarget {
 }
 
 /// The JSON Patch that sets the node's `spec.unschedulable` to `cordon`, refused when the node
-/// was replaced; `None` when it already is.
+/// was replaced; `None` when it already is. The patch is the request body, so it stays a `Value`.
 fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Value> {
     if is_cordoned(node) == cordon {
         return None;
@@ -524,22 +507,27 @@ pub(crate) fn movable(pod: &zeabur_kube::ClusterPod) -> bool {
 /// The cluster's PersistentVolumes by the claim bound to them (`namespace/name`, from
 /// `spec.claimRef`), in one list; empty when the person may not list them, so no pod counts as
 /// pinned.
-async fn bound_volumes(cluster: &dyn Cluster) -> BTreeMap<String, Value> {
-    let resource = ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
-    let listed = cluster.list_objects(&resource, None).await.ok().flatten();
-    values(listed)
+async fn bound_volumes(cluster: &dyn Cluster) -> BTreeMap<String, PersistentVolume> {
+    cluster
+        .list::<PersistentVolume>(None)
+        .await
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|volume| {
-            let namespace = volume.pointer("/spec/claimRef/namespace")?.as_str()?;
-            let claim = volume.pointer("/spec/claimRef/name")?.as_str()?;
-            Some((format!("{namespace}/{claim}"), volume))
+            let claim = volume.spec.as_ref()?.claim_ref.as_ref()?;
+            let key = format!("{}/{}", claim.namespace.as_ref()?, claim.name.as_ref()?);
+            Some((key, volume))
         })
         .collect()
 }
 
 /// Whether a pod listed across the cluster has a claim bound to a volume only the node called
 /// `host` can use: maintenance leaves it there unless the person opts in.
-fn pinned(pod: &zeabur_kube::ClusterPod, host: &str, volumes: &BTreeMap<String, Value>) -> bool {
+fn pinned(
+    pod: &zeabur_kube::ClusterPod,
+    host: &str,
+    volumes: &BTreeMap<String, PersistentVolume>,
+) -> bool {
     pod.claims.iter().any(|claim| {
         volumes
             .get(&format!("{}/{claim}", pod.namespace))
@@ -564,13 +552,14 @@ mod tests {
         .unwrap()
     }
 
-    fn local_volume(name: &str, host: &str) -> Value {
-        json!({"apiVersion": "v1", "kind": "PersistentVolume",
+    fn local_volume(name: &str, host: &str) -> PersistentVolume {
+        serde_json::from_value(json!({"apiVersion": "v1", "kind": "PersistentVolume",
                "metadata": {"name": name},
                "spec": {"hostPath": {"path": "/opt/local-path"},
                         "nodeAffinity": {"required": {"nodeSelectorTerms": [
                             {"matchExpressions": [{"key": HOSTNAME, "operator": "In",
-                                                   "values": [host]}]}]}}}})
+                                                   "values": [host]}]}]}}}}))
+        .unwrap()
     }
 
     #[test]
@@ -578,10 +567,20 @@ mod tests {
         assert!(kept_on(&local_volume("a", "vps-3"), "vps-3"));
         assert!(!kept_on(&local_volume("a", "vps-1"), "vps-3"));
         let mut two = local_volume("a", "vps-3");
-        two["spec"]["nodeAffinity"]["required"]["nodeSelectorTerms"][0]["matchExpressions"][0]["values"] =
-            json!(["vps-3", "vps-1"]);
+        let expressions = two
+            .spec
+            .as_mut()
+            .and_then(|s| s.node_affinity.as_mut())
+            .and_then(|a| a.required.as_mut())
+            .and_then(|r| r.node_selector_terms.first_mut())
+            .and_then(|t| t.match_expressions.as_mut())
+            .unwrap();
+        expressions[0].values = Some(vec!["vps-3".to_owned(), "vps-1".to_owned()]);
         assert!(!kept_on(&two, "vps-3"));
-        assert!(!kept_on(&json!({"spec": {"csi": {}}}), "vps-3"));
+        let csi: PersistentVolume = serde_json::from_value(json!({"spec": {"csi": {
+            "driver": "d", "volumeHandle": "h"}}}))
+        .unwrap();
+        assert!(!kept_on(&csi, "vps-3"));
     }
 
     fn server(name: &str) -> Node {
