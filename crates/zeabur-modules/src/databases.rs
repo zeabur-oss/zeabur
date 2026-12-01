@@ -488,6 +488,7 @@ pub(crate) fn job_runs(
                 message: failed.then(|| condition_message(job, "Failed")).flatten(),
                 restore_from: finished.clone(),
                 finished_at: finished.and_then(|t| t.parse().ok()),
+                object: None,
             }
         })
         .collect()

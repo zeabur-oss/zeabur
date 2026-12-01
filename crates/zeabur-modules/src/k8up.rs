@@ -260,11 +260,10 @@ pub fn findings(
         let Some(cron) = text(schedule, "/spec/backup/schedule") else {
             continue;
         };
+        let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            name: format!(
-                "{namespace}/{}",
-                schedule.metadata.name.as_deref().unwrap_or_default()
-            ),
+            object: Some(SCHEDULES.object(namespace, object_name)),
+            name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
             cron,
             paused: false,
@@ -300,6 +299,10 @@ pub fn findings(
                 .filter(|_| outcome == Outcome::Failed)
                 .and_then(|c| c.2),
             restore_from: None,
+            object: Some(BACKUPS.object(
+                namespace,
+                backup.metadata.name.as_deref().unwrap_or_default(),
+            )),
         });
     }
     newest(&mut out.runs, 10);
@@ -594,6 +597,42 @@ mod tests {
         assert_eq!(
             found.runs[0].finished_at.map(|t| t.to_string()).as_deref(),
             Some("2026-10-14T02:01:00Z")
+        );
+    }
+
+    #[test]
+    fn each_schedule_and_run_names_its_own_object() {
+        use crate::backups::ObjectLink;
+        let schedule = object(serde_json::json!({
+            "apiVersion": "k8up.io/v1", "kind": "Schedule",
+            "metadata": {"name": "nightly", "namespace": "shop"},
+            "spec": {"backup": {"schedule": "0 3 * * *"}}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-1", "namespace": "shop"},
+            "spec": {}
+        }));
+        let found = findings("shop", &[schedule], &[backup], &[]);
+        assert_eq!(
+            found.schedules[0].object,
+            Some(ObjectLink {
+                namespace: "shop".to_owned(),
+                group: "k8up.io".to_owned(),
+                version: "v1".to_owned(),
+                resource: "schedules".to_owned(),
+                name: "nightly".to_owned(),
+            })
+        );
+        assert_eq!(
+            found.runs[0].object,
+            Some(ObjectLink {
+                namespace: "shop".to_owned(),
+                group: "k8up.io".to_owned(),
+                version: "v1".to_owned(),
+                resource: "backups".to_owned(),
+                name: "nightly-1".to_owned(),
+            })
         );
     }
 

@@ -483,11 +483,10 @@ fn all_findings(
         else {
             continue;
         };
+        let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            name: format!(
-                "{namespace}/{}",
-                schedule.metadata.name.as_deref().unwrap_or_default()
-            ),
+            object: Some(SCHEDULED_BACKUPS.object(namespace, object_name)),
+            name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
             cron,
             paused: schedule
@@ -522,6 +521,10 @@ fn all_findings(
             restore_from: (outcome == Outcome::Succeeded)
                 .then(|| text(backup, "/status/backupId"))
                 .flatten(),
+            object: Some(BACKUPS.object(
+                namespace,
+                backup.metadata.name.as_deref().unwrap_or_default(),
+            )),
         });
     }
     out
@@ -533,6 +536,42 @@ mod tests {
 
     fn object(value: serde_json::Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn each_schedule_and_run_names_its_own_object() {
+        use crate::backups::ObjectLink;
+        let schedule = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+            "metadata": {"name": "nightly", "namespace": "shop"},
+            "spec": {"schedule": "0 0 3 * * *", "cluster": {"name": "db"}}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-1", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}}
+        }));
+        let found = findings("shop", &[schedule], &[backup]);
+        assert_eq!(
+            found.schedules[0].object,
+            Some(ObjectLink {
+                namespace: "shop".to_owned(),
+                group: "postgresql.cnpg.io".to_owned(),
+                version: "v1".to_owned(),
+                resource: "scheduledbackups".to_owned(),
+                name: "nightly".to_owned(),
+            })
+        );
+        assert_eq!(
+            found.runs[0].object,
+            Some(ObjectLink {
+                namespace: "shop".to_owned(),
+                group: "postgresql.cnpg.io".to_owned(),
+                version: "v1".to_owned(),
+                resource: "backups".to_owned(),
+                name: "nightly-1".to_owned(),
+            })
+        );
     }
 
     #[test]

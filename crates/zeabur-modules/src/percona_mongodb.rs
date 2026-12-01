@@ -315,6 +315,7 @@ fn backups_of(
                 restore_from: (outcome == Outcome::Succeeded)
                     .then(|| filled(status.destination.as_ref()))
                     .flatten(),
+                object: None,
             }
         })
         .collect();

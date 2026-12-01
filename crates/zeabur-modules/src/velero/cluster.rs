@@ -81,7 +81,7 @@ use super::crd::downloadrequests::{
 use super::crd::podvolumebackups::PodVolumeBackup;
 use super::crd::restores::{Restore, RestoreResourceModifier, RestoreSpec, RestoreStatusPhase};
 use super::crd::schedules::Schedule;
-use crate::backups::Outcome;
+use crate::backups::{ObjectLink, Outcome};
 use crate::{Read, filled, filled_time, parsed, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
@@ -233,6 +233,8 @@ pub struct ScheduleView {
     pub validation_errors: Vec<String>,
     /// It is the schedule Zeabur sets up ([`SCHEDULE`]).
     pub zeabur: bool,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 /// Why a backup did not finish well, in the words the interface explains.
@@ -295,6 +297,8 @@ pub struct BackupView {
     /// Velero's own words for it (`failureReason`, `validationErrors`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 impl BackupView {
@@ -340,6 +344,8 @@ pub struct RestoreView {
     /// The only kinds it restores (`includedResources`), as `resource.group`; empty for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 fn namespace(object: &DynamicObject) -> String {
@@ -432,6 +438,7 @@ pub fn schedule(object: &DynamicObject) -> ScheduleView {
         last_backup: filled_time(status.last_backup.as_ref()),
         validation_errors: status.validation_errors.unwrap_or_default(),
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
+        object: super::SCHEDULES.object(&namespace(object), &name(object)),
     }
 }
 
@@ -542,6 +549,7 @@ pub fn backup(
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
+        object: super::BACKUPS.object(&namespace(object), &name),
         name,
     }
 }
@@ -587,6 +595,7 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
+        object: RESTORES.object(&namespace(object), &name(object)),
     }
 }
 

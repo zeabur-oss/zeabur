@@ -534,6 +534,23 @@ export type Attribution = {
 }
 
 /**
+ * Where one object is on the Objects page: the project (its namespace) and the object's API
+ * resource and name. The server names it, so the interface does not rebuild it from a kind.
+ */
+export type ObjectLink = {
+  /** The API group; empty for the core group. */
+  group: string
+  /** The object's name. */
+  name: string
+  /** The object's namespace, the project it opens in. */
+  namespace: string
+  /** The plural resource name. */
+  resource: string
+  /** The version. */
+  version: string
+}
+
+/**
  * How a backup run went.
  */
 export type BackupOutcome = (typeof BackupOutcome)[keyof typeof BackupOutcome]
@@ -583,6 +600,7 @@ export type BackupRun = {
   message?: string | null
   /** The provider's object name. */
   name: string
+  object?: ObjectLink | null
   /** How it went. */
   outcome: BackupOutcome
   /** The provider (module id). */
@@ -724,6 +742,7 @@ export type BackupSchedule = {
    * @nullable
    */
   note?: string | null
+  object?: ObjectLink | null
   /** The schedule is paused or suspended. */
   paused: boolean
   /** The provider (module id). */
@@ -3010,6 +3029,8 @@ export type VeleroBackup = {
   name: string
   /** The namespaces it covers; empty for every namespace. */
   namespaces: string[]
+  /** Where its object is on the Objects page. */
+  object: ObjectLink
   /** How it went. */
   outcome: BackupOutcome
   /**
@@ -3135,6 +3156,8 @@ export type VeleroRestore = {
   name: string
   /** The namespaces it restores; empty for every namespace of the backup. */
   namespaces: string[]
+  /** Where its object is on the Objects page. */
+  object: ObjectLink
   /** How it went. */
   outcome: BackupOutcome
   /**
@@ -3188,6 +3211,8 @@ export type VeleroSchedule = {
   namespace: string
   /** The namespaces it covers; empty for every namespace. */
   namespaces: string[]
+  /** Where its object is on the Objects page. */
+  object: ObjectLink
   /** No backups run while paused. */
   paused: boolean
   /**

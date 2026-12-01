@@ -172,12 +172,11 @@ pub fn findings(
         }
         let targets = scope.targets(namespace, volumes);
         let fs_backup = targets.iter().any(|t| t.kind == TargetKind::Volume);
+        let object_namespace = object.metadata.namespace.as_deref().unwrap_or_default();
+        let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            name: format!(
-                "{}/{}",
-                object.metadata.namespace.as_deref().unwrap_or_default(),
-                object.metadata.name.as_deref().unwrap_or_default()
-            ),
+            object: Some(SCHEDULES.object(object_namespace, object_name)),
+            name: format!("{object_namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
             cron: schedule.spec.schedule.clone(),
             paused: schedule.spec.paused.unwrap_or(false),
@@ -204,6 +203,10 @@ pub fn findings(
             finished_at: filled_time(status.completion_timestamp.as_ref()),
             message: errors.map(|n| format!("{n} errors")),
             restore_from: None,
+            object: Some(BACKUPS.object(
+                object.metadata.namespace.as_deref().unwrap_or_default(),
+                object.metadata.name.as_deref().unwrap_or_default(),
+            )),
         });
     }
     newest(&mut out.runs, 10);
@@ -262,6 +265,42 @@ mod tests {
         let found = findings("shop", &[], &[backup], &[]);
         assert_eq!(found.runs[0].outcome, Outcome::PartiallyFailed);
         assert_eq!(found.runs[0].message.as_deref(), Some("2 errors"));
+    }
+
+    #[test]
+    fn each_schedule_and_run_names_its_own_object() {
+        use crate::backups::ObjectLink;
+        let schedule = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Schedule",
+            "metadata": {"name": "nightly", "namespace": "velero"},
+            "spec": {"schedule": "0 3 * * *", "template": {"includedNamespaces": ["shop"]}}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-1", "namespace": "velero"},
+            "spec": {"includedNamespaces": ["shop"]}
+        }));
+        let found = findings("shop", &[schedule], &[backup], &[]);
+        assert_eq!(
+            found.schedules[0].object,
+            Some(ObjectLink {
+                namespace: "velero".to_owned(),
+                group: "velero.io".to_owned(),
+                version: "v1".to_owned(),
+                resource: "schedules".to_owned(),
+                name: "nightly".to_owned(),
+            })
+        );
+        assert_eq!(
+            found.runs[0].object,
+            Some(ObjectLink {
+                namespace: "velero".to_owned(),
+                group: "velero.io".to_owned(),
+                version: "v1".to_owned(),
+                resource: "backups".to_owned(),
+                name: "nightly-1".to_owned(),
+            })
+        );
     }
 
     #[test]
