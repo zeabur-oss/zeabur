@@ -354,6 +354,13 @@ kind = "unsafe"
 reason = "Build time only"
 approved = "2026-10-28"
 
+# delegate (via gateway-api) is a proc macro; its one line with `unsafe` parses the `unsafe` token.
+[[crate]]
+name = "delegate"
+kind = "unsafe"
+reason = "Build time only"
+approved = "pending"
+
 # --- Kubernetes client (kube-rs, k8s-openapi) and its runtime dependencies. k8s-openapi is flagged native only because it declares `links` for version detection; it has no C code
 [[crate]]
 name = "aho-corasick"
