@@ -66,6 +66,7 @@ use crate::error_pages::shows_maintenance;
 use crate::fields::{Step, owners, reapplying_tool};
 use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
+use crate::route::read_http_route;
 use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
 };
@@ -1437,8 +1438,8 @@ impl<'a> Planner<'a> {
                     meta_of(object).name.unwrap_or_default().as_str(),
                 ) && route.routes_to(|name| names.contains(name))
             })
-            .filter(|(object, _)| {
-                redirect_rule(object).is_none() && !shows_maintenance(object, server.as_ref())
+            .filter(|(_, route)| {
+                redirect_rule(route).is_none() && !shows_maintenance(route, server.as_ref())
             })
             .filter(|(_, route)| {
                 parent.is_none_or(|p| {
@@ -1483,10 +1484,11 @@ impl<'a> Planner<'a> {
     }
 
     fn join_http_route(&mut self, object: &Value, hostname: &str) -> Result<(), PlanError> {
-        let meta = metadata(object);
+        let route = read_http_route(object);
+        let meta = route.metadata;
         let name = meta.name.clone().unwrap_or_default();
         Self::refuse_managed(&meta, "HTTPRoute", &name)?;
-        if array(object, "/spec/hostnames").is_empty() {
+        if route.spec.hostnames.unwrap_or_default().is_empty() {
             return Err(error(
                 ErrorKind::Invalid,
                 "route_matches_every_host",
@@ -1720,7 +1722,7 @@ impl<'a> Planner<'a> {
                 .input
                 .http_routes
                 .iter()
-                .find(|o| named(&metadata(o)))
+                .find(|o| named(&meta_of(o)))
                 .cloned(),
         }
         .ok_or_else(|| {
@@ -1731,7 +1733,7 @@ impl<'a> Planner<'a> {
             )
         })?;
         let services = route.kind.services(&object);
-        let meta = metadata(&object);
+        let meta = meta_of(&object);
         Ok((object, meta, services))
     }
 
@@ -1956,14 +1958,6 @@ pub(crate) fn yaml(object: Option<&Value>) -> Option<String> {
     object.and_then(|o| zeabur_graph::manifest::to_yaml(o).ok())
 }
 
-pub(crate) fn array(object: &Value, path: &str) -> Vec<Value> {
-    object
-        .pointer(path)
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-}
-
 pub(crate) fn to_json<T: serde::Serialize>(object: &T) -> Result<Value, PlanError> {
     serde_json::to_value(object)
         .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
@@ -2022,15 +2016,6 @@ pub(crate) fn workload_target(workload: Workload<'_>) -> Target {
         WorkloadKind::Deployment => Target::of::<Deployment>(name),
         WorkloadKind::StatefulSet => Target::of::<StatefulSet>(name),
     }
-}
-
-/// The metadata of an object read as JSON; empty when it has none that reads.
-fn metadata(object: &Value) -> ObjectMeta {
-    object
-        .get("metadata")
-        .cloned()
-        .and_then(|m| serde_json::from_value(m).ok())
-        .unwrap_or_default()
 }
 
 pub(crate) fn ingress_target(name: &str) -> Target {

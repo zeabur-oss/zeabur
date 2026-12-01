@@ -384,9 +384,7 @@ fn serving(objects: &NamespaceObjects) -> BTreeSet<String> {
     let routes = objects
         .http_routes
         .iter()
-        .filter_map(|r| r.pointer("/spec/hostnames")?.as_array())
-        .flatten()
-        .filter_map(|h| h.as_str().map(str::to_owned));
+        .flat_map(|r| list_at::<String>(r, "/spec/hostnames"));
     ingresses.chain(routes).collect()
 }
 

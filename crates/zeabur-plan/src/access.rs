@@ -22,6 +22,10 @@
 
 use std::collections::BTreeMap;
 
+use gateway_api::httproutes::{
+    HttpRoute, HttpRouteRulesFiltersType, HttpRouteRulesMatches, HttpRouteRulesMatchesPath,
+    HttpRouteRulesMatchesPathType,
+};
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::api::networking::v1::IngressTLS;
@@ -38,9 +42,9 @@ use crate::fields::Step;
 use crate::json::{add, list_at, meta_of, pointer, read_at, remove, replace, test};
 use crate::objects::{Middleware, MiddlewareSpec};
 use crate::plan::{
-    ErrorKind, PlanError, Planner, Working, array, error, http_route_target, ingress_target,
-    to_json,
+    ErrorKind, PlanError, Planner, Working, error, http_route_target, ingress_target, to_json,
 };
+use crate::route::read_http_route;
 use crate::rules::validate_hostname;
 
 const TRAEFIK_GROUP: &str = "traefik.io";
@@ -377,8 +381,11 @@ impl Planner<'_> {
         to: Option<&str>,
         permanent: bool,
     ) -> Result<(), PlanError> {
-        let rules = array(object, "/spec/rules");
-        let found = redirect_rule(object);
+        let route = read_http_route(object);
+        let typed = route.spec.rules.as_deref().unwrap_or_default();
+        // Edge: the rules as read, which a `test` operation pins and a copy carries over.
+        let rules = list_at::<Value>(object, "/spec/rules");
+        let found = redirect_rule(&route);
         let index = self.working(http_route_target(name), object.clone());
         self.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
         let Some(to) = to else {
@@ -408,26 +415,33 @@ impl Planner<'_> {
             return self.patch(index, vec![test(&path, before), replace(&path, filters)]);
         }
         // A rule without matches matches every path, as a `PathPrefix` of `/`.
-        let every = json!({"path": {"type": "PathPrefix", "value": "/"}});
-        let mut matches: Vec<Value> = Vec::new();
-        for rule in &rules {
-            let own = array(rule, "/matches");
-            for entry in if own.is_empty() {
-                vec![every.clone()]
+        let every = HttpRouteRulesMatches {
+            path: Some(HttpRouteRulesMatchesPath {
+                r#type: Some(HttpRouteRulesMatchesPathType::PathPrefix),
+                value: Some("/".to_owned()),
+            }),
+            ..HttpRouteRulesMatches::default()
+        };
+        let mut matches: Vec<HttpRouteRulesMatches> = Vec::new();
+        for rule in typed {
+            let own = rule.matches.as_deref().unwrap_or_default();
+            let entries = if own.is_empty() {
+                std::slice::from_ref(&every)
             } else {
                 own
-            } {
-                if !matches.contains(&entry) {
-                    matches.push(entry);
+            };
+            for entry in entries {
+                if !matches.contains(entry) {
+                    matches.push(entry.clone());
                 }
             }
         }
-        let total: usize = rules
+        let total: usize = typed
             .iter()
-            .map(|r| array(r, "/matches").len().max(1))
+            .map(|r| r.matches.as_deref().unwrap_or_default().len().max(1))
             .sum::<usize>()
             + matches.len();
-        if rules.len() >= RULES_MAX || matches.len() > RULE_MATCHES_MAX || total > MATCHES_MAX {
+        if typed.len() >= RULES_MAX || matches.len() > RULE_MATCHES_MAX || total > MATCHES_MAX {
             return Err(error(
                 ErrorKind::Invalid,
                 "too_many_rules",
@@ -437,7 +451,7 @@ impl Planner<'_> {
             ));
         }
         let rule = json!({"matches": matches, "filters": filters});
-        let operation = if object.pointer("/spec/rules").is_some() {
+        let operation = if route.spec.rules.is_some() {
             add("/spec/rules/0", rule)
         } else {
             add("/spec/rules", json!([rule]))
@@ -454,7 +468,13 @@ impl Planner<'_> {
         object: Value,
         hostname: &str,
     ) -> Result<(String, Value), PlanError> {
-        if array(&object, "/spec/hostnames").len() <= 1 {
+        if read_http_route(&object)
+            .spec
+            .hostnames
+            .unwrap_or_default()
+            .len()
+            <= 1
+        {
             return Ok((name.to_owned(), object));
         }
         let services = RouteKind::HttpRoute.services(&object);
@@ -663,14 +683,16 @@ fn htpasswd(user: &BasicAuthUser, salt: &[u8; 16]) -> Result<String, PlanError> 
     ))
 }
 
-/// The index of the redirect rule of `HTTPRoute` `object`: a rule with a `RequestRedirect`
+/// The index of the redirect rule of `HTTPRoute` `route`: a rule with a `RequestRedirect`
 /// filter and no `backendRefs`.
-pub(crate) fn redirect_rule(object: &Value) -> Option<usize> {
-    array(object, "/spec/rules").iter().position(|rule| {
-        array(rule, "/backendRefs").is_empty()
-            && array(rule, "/filters")
+pub(crate) fn redirect_rule(route: &HttpRoute) -> Option<usize> {
+    route.spec.rules.iter().flatten().position(|rule| {
+        rule.backend_refs.as_deref().unwrap_or_default().is_empty()
+            && rule
+                .filters
                 .iter()
-                .any(|f| f.get("type").and_then(Value::as_str) == Some("RequestRedirect"))
+                .flatten()
+                .any(|f| f.r#type == HttpRouteRulesFiltersType::RequestRedirect)
     })
 }
 
