@@ -89,7 +89,9 @@ plain_resource!(
 );
 
 fn quantity(usage: &BTreeMap<String, Quantity>, resource: &str) -> String {
-    usage.get(resource).map_or_else(String::new, |q| q.0.clone())
+    usage
+        .get(resource)
+        .map_or_else(String::new, |q| q.0.clone())
 }
 
 /// The module.

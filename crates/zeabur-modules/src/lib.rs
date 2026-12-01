@@ -169,6 +169,18 @@ where
     objects.iter().map(parsed).collect()
 }
 
+/// The objects of `objects` that parse as the typed kind `K`; one that does not is left out.
+#[must_use]
+pub fn parsed_valid<K>(objects: &[DynamicObject]) -> Vec<K>
+where
+    K: kube::Resource + serde::de::DeserializeOwned,
+{
+    objects
+        .iter()
+        .filter_map(|object| object.clone().try_parse().ok())
+        .collect()
+}
+
 /// The name Velero or another controller writes for `value`, a variant of a generated enum.
 pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
     serde_json::to_value(value)

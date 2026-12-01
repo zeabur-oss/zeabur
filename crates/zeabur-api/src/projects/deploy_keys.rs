@@ -202,7 +202,13 @@ pub(crate) async fn public(
         })?;
     let name = found
         .as_ref()
-        .and_then(|object| zeabur_builder::builds(std::slice::from_ref(object), None).pop())
+        .and_then(|object| {
+            zeabur_builder::builds(
+                &zeabur_modules::parsed_valid(std::slice::from_ref(object)),
+                None,
+            )
+            .pop()
+        })
         .and_then(|b| b.credentials)
         .map(|c| c.name)
         .ok_or_else(|| {
