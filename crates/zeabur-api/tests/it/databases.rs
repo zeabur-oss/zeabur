@@ -12,6 +12,7 @@ mod tests {
     use http_body_util::BodyExt as _;
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
+    use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
@@ -30,6 +31,24 @@ mod tests {
         "MongoDBCommunity",
         "events",
     );
+
+    const PROXY: (&str, &str, &str) = ("apps/v1", "Deployment", "maria-proxy");
+    const PROXY_SET: (&str, &str, &str) = ("apps/v1", "ReplicaSet", "maria-proxy-6d");
+
+    /// A `Deployment` or `ReplicaSet` called `name` that `owner` controls, with the uid `pod`
+    /// gives its owner.
+    fn owned<K: serde::de::DeserializeOwned>(
+        (api_version, kind, owner): (&str, &str, &str),
+        name: &str,
+    ) -> K {
+        serde_json::from_value(json!({
+            "metadata": {"name": name, "namespace": "shop", "uid": format!("uid-{name}"),
+                         "ownerReferences": [{"apiVersion": api_version, "kind": kind,
+                                              "name": owner, "uid": format!("uid-{owner}"),
+                                              "controller": true}]}
+        }))
+        .unwrap()
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -157,6 +176,7 @@ mod tests {
                 CACHE,
             ),
             pod("events-0", &json!({"app": "events-svc"}), EVENTS),
+            pod("maria-proxy-6d-x", &json!({}), PROXY_SET),
             pod(
                 "cache-1",
                 &json!({"app.kubernetes.io/name": "dragonfly",
@@ -171,9 +191,14 @@ mod tests {
                 "shop".to_owned(),
                 NamespaceObjects {
                     namespace: "shop".to_owned(),
+                    deployments: vec![owned::<Deployment>(MARIA, "maria-proxy")],
                     pods,
                     ..NamespaceObjects::default()
                 },
+            )]),
+            replica_sets: BTreeMap::from([(
+                "shop".to_owned(),
+                vec![owned::<ReplicaSet>(PROXY, "maria-proxy-6d")],
             )]),
             secret_values: BTreeMap::from([(
                 "shop/moco-mysql".to_owned(),
@@ -231,7 +256,13 @@ mod tests {
         let mysql = named(&answer, "mysql");
         assert_eq!(mysql["backups"]["runs"][0]["name"], "moco-backup-mysql-1");
         assert_eq!(mysql["pods"][0]["name"], "moco-mysql-0");
-        assert_eq!(named(&answer, "maria")["pods"][0]["name"], "maria-0");
+        let maria: Vec<&str> = named(&answer, "maria")["pods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|pod| pod["name"].as_str())
+            .collect();
+        assert_eq!(maria, ["maria-0", "maria-proxy-6d-x"]);
         assert_eq!(named(&answer, "cache")["primary"], "cache-1");
         for database in answer["items"].as_array().unwrap() {
             assert_eq!(

@@ -1,17 +1,20 @@
 //! What a database or object store owns: the pods and claims whose owner references lead up to
 //! its object ([`OwnerGraph::members`]), whatever their labels.
 //!
-//! The project's workloads, pods and claims are read once, as the person. A refused read leaves
-//! what it would have given out.
+//! The project's workloads, ReplicaSets, pods and claims are read once, as the person: a pod of a
+//! Deployment an operator owns names its ReplicaSet, not the Deployment. A refused read leaves what
+//! it would have given out.
 
 use std::collections::BTreeSet;
 
 use serde::Deserialize;
-use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
+use zeabur_graph::{ObjectKey, OtherObject, OwnerGraph, Snapshot};
+use zeabur_kube::k8s_openapi::Resource as _;
+use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt, NamespaceObjects};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt};
 use zeabur_model::PodSummary;
 
 /// The project's objects that an operator's object can own.
@@ -35,20 +38,20 @@ impl Members {
         project: &str,
         now: Timestamp,
     ) -> Result<Self, ClusterError> {
-        let (workloads, claims) = futures_util::join!(
+        let (workloads, replica_sets, claims) = futures_util::join!(
             cluster.namespace_workloads(project),
+            cluster.list::<ReplicaSet>(Some(project)),
             cluster.list::<PersistentVolumeClaim>(Some(project)),
         );
-        let workloads = match workloads {
-            Ok(workloads) => workloads,
-            Err(error) if error.is_refused() => NamespaceObjects::default(),
-            Err(error) => return Err(error),
-        };
-        let claims = match claims {
-            Ok(claims) => claims,
-            Err(error) if error.is_refused() => Vec::new(),
-            Err(error) => return Err(error),
-        };
+        let workloads = unless_refused(workloads)?;
+        let others = unless_refused(replica_sets)?
+            .into_iter()
+            .map(|set| OtherObject {
+                api_version: ReplicaSet::API_VERSION.to_owned(),
+                kind: ReplicaSet::KIND.to_owned(),
+                metadata: set.metadata,
+            })
+            .collect();
         let snapshot = Snapshot {
             namespace: project.to_owned(),
             deployments: workloads.deployments,
@@ -57,7 +60,8 @@ impl Members {
             jobs: workloads.jobs,
             cron_jobs: workloads.cron_jobs,
             pods: workloads.pods,
-            persistent_volume_claims: claims,
+            persistent_volume_claims: unless_refused(claims)?,
+            others,
             now: Some(now),
             ..Snapshot::default()
         };
@@ -98,5 +102,13 @@ impl Members {
             .pods
             .iter()
             .find(|pod| pod.metadata.name.as_deref() == Some(name))
+    }
+}
+
+/// What a read gave, or nothing when it was refused.
+fn unless_refused<T: Default>(read: Result<T, ClusterError>) -> Result<T, ClusterError> {
+    match read {
+        Err(error) if error.is_refused() => Ok(T::default()),
+        read => read,
     }
 }
