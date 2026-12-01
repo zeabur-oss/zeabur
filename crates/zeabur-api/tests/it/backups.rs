@@ -520,6 +520,90 @@ mod tests {
         assert_eq!(found["canRestore"], "denied");
     }
 
+    #[tokio::test]
+    async fn an_object_that_does_not_match_its_definition_is_a_marked_row_that_counts_for_nothing()
+    {
+        let mut broken = backup("bad", "Failed");
+        broken.data["spec"]["includedNamespaces"] = json!("shop");
+        let (status, found) = send(
+            &app(&velero(vec![
+                location(),
+                schedule(),
+                backup("good", "Completed"),
+                broken,
+            ])),
+            "GET",
+            "/api/v1/cluster/backups",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let rows = found["backups"].as_array().unwrap();
+        let row = |name: &str| rows.iter().find(|b| b["name"] == name).unwrap();
+        assert!(
+            row("bad")["unreadable"]
+                .as_str()
+                .unwrap()
+                .contains("invalid type")
+        );
+        assert_eq!(row("bad")["outcome"], "unknown");
+        assert!(row("good").get("unreadable").is_none());
+        assert_eq!(found["totalBackups"], 1);
+        assert_eq!(found["verdict"]["state"], "unreadable");
+        assert!(found["verdict"].get("backup").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_size_with_an_unreadable_volume_backup_is_unknown_not_the_readable_half() {
+        let volume = |name: &str, bytes: i64| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "PodVolumeBackup",
+                "metadata": {"name": name, "namespace": "velero",
+                    "labels": {"velero.io/backup-name": "good"}},
+                "spec": {"node": "n", "pod": {"name": "p", "namespace": "shop"},
+                    "volume": "data", "backupStorageLocation": "default",
+                    "repoIdentifier": "r", "tags": {}},
+                "status": {"progress": {"bytesDone": bytes, "totalBytes": bytes}}
+            }))
+        };
+        let mut broken = volume("pvb-2", 7);
+        broken.data["status"]["progress"]["bytesDone"] = json!("seven");
+        let cluster = velero(vec![
+            location(),
+            schedule(),
+            backup("good", "Completed"),
+            volume("pvb-1", 5),
+            broken,
+        ]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let row = &found["backups"][0];
+        assert_eq!(row["name"], "good");
+        assert!(row.get("bytes").is_none(), "{row}");
+        assert!(row["bytesUnreadable"].as_str().unwrap().contains("pvb-2"));
+    }
+
+    #[tokio::test]
+    async fn velero_in_another_namespace_is_found_even_when_its_objects_do_not_read() {
+        let mut location = location();
+        location.metadata.namespace = Some("backup-tools".to_owned());
+        location.data["spec"]["objectStorage"] = json!("bucket");
+        let mut schedule = schedule();
+        schedule.metadata.namespace = Some("backup-tools".to_owned());
+        schedule.data["spec"]["schedule"] = json!(5);
+        let (status, found) = send(
+            &app(&velero(vec![location, schedule])),
+            "GET",
+            "/api/v1/cluster/backups",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["namespace"], "backup-tools");
+        assert!(found["schedules"][0]["unreadable"].is_string(), "{found}");
+        assert_eq!(found["schedules"][0]["zeabur"], true);
+    }
+
     fn backup(name: &str, phase: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Backup",

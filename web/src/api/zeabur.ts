@@ -809,6 +809,7 @@ export const VerdictState = {
   failed: "failed",
   running: "running",
   ok: "ok",
+  unreadable: "unreadable",
 } as const
 
 /**
@@ -3053,6 +3054,12 @@ export type VeleroBackup = {
    */
   bytes?: number | null
   /**
+   * Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
+   * of the others would be too small.
+   * @nullable
+   */
+  bytesUnreadable?: string | null
+  /**
    * Errors Velero counted.
    * @minimum 0
    */
@@ -3108,6 +3115,12 @@ export type VeleroBackup = {
    * @nullable
    */
   totalItems?: number | null
+  /**
+   * Why the object could not be read, when it does not match its definition. Every other field
+   * is then empty or unknown, and the row counts for nothing.
+   * @nullable
+   */
+  unreadable?: string | null
   /**
    * Warnings Velero counted.
    * @minimum 0
@@ -3178,6 +3191,12 @@ export type VeleroLocation = {
    * @nullable
    */
   region?: string | null
+  /**
+   * Why the object could not be read, when it does not match its definition. Every other field
+   * is then empty or unknown, and the row counts for nothing.
+   * @nullable
+   */
+  unreadable?: string | null
 }
 
 /**
@@ -3227,6 +3246,12 @@ export type VeleroRestore = {
    */
   startedAt?: string | null
   /**
+   * Why the object could not be read, when it does not match its definition. Every other field
+   * is then empty or unknown, and the row counts for nothing.
+   * @nullable
+   */
+  unreadable?: string | null
+  /**
    * Warnings Velero counted, such as objects that were already there.
    * @minimum 0
    */
@@ -3269,6 +3294,12 @@ export type VeleroSchedule = {
    * @nullable
    */
   ttl?: string | null
+  /**
+   * Why the object could not be read, when it does not match its definition. Every other field
+   * is then empty or unknown, and the row counts for nothing.
+   * @nullable
+   */
+  unreadable?: string | null
   /** Why Velero refused it (`status.validationErrors`). */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */

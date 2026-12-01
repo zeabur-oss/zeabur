@@ -472,13 +472,21 @@ export function RestoreList({
                 <span className="shrink-0 sm:w-24" />
               )}
             </div>
+            {r.unreadable ? (
+              <p className="type-meta text-fail-strong" translate="no">
+                {r.unreadable}
+              </p>
+            ) : null}
             <span className="type-meta text-muted-foreground">
-              {[
-                t("clusterBackups.restoredFrom", r.backup),
-                restoredWhat(t, r),
-                r.errors > 0 ? t("clusterBackups.errors", r.errors) : "",
-                r.warnings > 0 ? t("clusterBackups.warnings", r.warnings) : "",
-              ]
+              {(r.unreadable
+                ? []
+                : [
+                    t("clusterBackups.restoredFrom", r.backup),
+                    restoredWhat(t, r),
+                    r.errors > 0 ? t("clusterBackups.errors", r.errors) : "",
+                    r.warnings > 0 ? t("clusterBackups.warnings", r.warnings) : "",
+                  ]
+              )
                 .filter(Boolean)
                 .join(t("common.sep"))}
             </span>

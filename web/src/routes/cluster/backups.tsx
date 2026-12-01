@@ -44,6 +44,7 @@ import {
   scheduleProblems,
   scheduleRequest,
   takenAt,
+  unreadableObjects,
   providerOf,
   type LocationForm,
   type LocationProblem,
@@ -188,6 +189,7 @@ function Installed({ data }: { data: Data }) {
 function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const good = lastGood(data.backups)
+  const unreadable = unreadableObjects(data)
   const ready = mainLocation(data) !== undefined && mainSchedule(data) !== undefined
   return (
     <div className="flex flex-col gap-2">
@@ -200,6 +202,11 @@ function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPla
           {good ? (
             <p className="pl-4 type-meta text-muted-foreground">
               {t("clusterBackups.lastGood")} <Ago iso={takenAt(good)} />
+            </p>
+          ) : null}
+          {unreadable.length > 0 ? (
+            <p className="pl-4 type-meta text-muted-foreground" translate="no">
+              {t("clusterBackups.unreadable", unreadable.map((o) => o.name).join(", "))}
             </p>
           ) : null}
         </div>
@@ -259,6 +266,14 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
         ) : null
       }
     >
+      {data.locations
+        .filter((l) => l.unreadable)
+        .map((l) => (
+          <p key={l.name} className="type-meta" translate="no">
+            <span className="type-mono text-foreground">{l.name}</span>{" "}
+            <span className="text-fail-strong">{l.unreadable}</span>
+          </p>
+        ))}
       {location && !editing ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
       {form ? (
         <LocationEditor
@@ -492,7 +507,7 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
   const t = useT()
   const scope = useScope()
   const schedule = mainSchedule(data)
-  const others = data.schedules.filter((s) => !s.zeabur)
+  const others = data.schedules.filter((s) => !s.zeabur || s.unreadable)
   const [editing, setEditing] = useState(false)
   const hasLocation = mainLocation(data) !== undefined
   return (
@@ -582,10 +597,20 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
               className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-rule py-2.5 type-meta text-muted-foreground"
             >
               <span className="type-mono text-foreground" translate="no">
-                <ObjectName link={s.object}>{t("clusterBackups.other", s.name)}</ObjectName>
+                <ObjectName link={s.object}>
+                  {s.zeabur ? s.name : t("clusterBackups.other", s.name)}
+                </ObjectName>
               </span>
-              <Schedule cron={s.cron} />
-              <span>{scope(s.namespaces)}</span>
+              {s.unreadable ? (
+                <span className="text-fail-strong" translate="no">
+                  {s.unreadable}
+                </span>
+              ) : (
+                <>
+                  <Schedule cron={s.cron} />
+                  <span>{scope(s.namespaces)}</span>
+                </>
+              )}
               {s.paused ? (
                 <StatusPill health="idle" size="sm" dot={false}>
                   {t("backups.paused")}
@@ -790,7 +815,13 @@ function BackupRow({
           className="shrink-0 text-right type-meta text-muted-foreground sm:w-24"
         />
       </div>
-      <span className="type-meta text-muted-foreground">{facts.join(t("common.sep"))}</span>
+      {backup.unreadable ? (
+        <p className="type-meta text-fail-strong" translate="no">
+          {backup.unreadable}
+        </p>
+      ) : (
+        <span className="type-meta text-muted-foreground">{facts.join(t("common.sep"))}</span>
+      )}
       <BackupFailure backup={backup} />
       {restorable ? (
         <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -854,7 +885,11 @@ function useBackupFacts(backup: Schemas.VeleroBackup) {
   return [
     scope(backup.namespaces),
     backup.items != null ? t("clusterBackups.items", backup.items, backup.totalItems) : "",
-    backup.bytes ? memory(backup.bytes) : "",
+    backup.bytesUnreadable
+      ? t("clusterBackups.sizeUnknown")
+      : backup.bytes
+        ? memory(backup.bytes)
+        : "",
     backup.errors > 0 ? t("clusterBackups.errors", backup.errors) : "",
     backup.warnings > 0 ? t("clusterBackups.warnings", backup.warnings) : "",
     backup.expiresAt ? t("clusterBackups.keptUntil", formatDate(backup.expiresAt, locale)) : "",
