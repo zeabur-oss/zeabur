@@ -61,6 +61,16 @@ const deployment: Schemas.CreatableKind = {
   access: "unknown",
 }
 
+/** The documents in the order the server creates them; the last answer stays while a new one loads. */
+function useOrdered(project: string, docs: ReturnType<typeof documentsOf>) {
+  const order = useQuery({
+    ...createOrderQuery(project, docs),
+    enabled: docs.length > 0,
+    placeholderData: (previous) => previous,
+  }).data?.order
+  return inOrder(docs, order)
+}
+
 export function CreatePage() {
   const { project } = route.useParams()
   const t = useT()
@@ -72,12 +82,7 @@ export function CreatePage() {
   const [text, setText] = useState(initial)
   const docs = useMemo(() => documentsOf(text), [text])
   const found = check(docs, creatable.data)
-  const order = useQuery({
-    ...createOrderQuery(project, docs),
-    enabled: docs.length > 0,
-    placeholderData: (previous) => previous,
-  }).data?.order
-  const ordered = inOrder(docs, order)
+  const ordered = useOrdered(project, docs)
 
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
   const jump = (line: number) => editor.current?.jump(line)
