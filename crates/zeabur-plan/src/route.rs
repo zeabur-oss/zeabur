@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 use crate::change::{RouteKind, Target};
 use crate::checks::ResourceRef;
-use crate::json::{remove, replace, test};
-use crate::plan::{http_route_target, ingress_target};
+use crate::json::{meta_of, remove, replace, test};
+use crate::plan::{ErrorKind, PlanError, error, http_route_target, ingress_target};
 
 impl RouteKind {
     /// The kind as Kubernetes names it.
@@ -53,29 +53,26 @@ impl RouteKind {
     }
 
     /// The hostnames of `object`, in order.
-    pub(crate) fn hosts(self, object: &Value) -> Vec<String> {
+    ///
+    /// # Errors
+    ///
+    /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    pub(crate) fn hosts(self, object: &Value) -> Result<Vec<String>, PlanError> {
         match self {
-            Self::Ingress => read_ingress(object)
-                .spec
-                .into_iter()
-                .flat_map(|s| s.rules.into_iter().flatten())
-                .filter_map(|r| r.host)
-                .collect(),
-            Self::HttpRoute => read_http_route(object).spec.hostnames.unwrap_or_default(),
+            Self::Ingress => Ok(ingress_hosts(object)),
+            Self::HttpRoute => Ok(read_http_route(object)?.spec.hostnames.unwrap_or_default()),
         }
     }
 
     /// The names of the Services `object` sends to.
-    pub(crate) fn services(self, object: &Value) -> BTreeSet<String> {
+    ///
+    /// # Errors
+    ///
+    /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    pub(crate) fn services(self, object: &Value) -> Result<BTreeSet<String>, PlanError> {
         match self {
-            Self::Ingress => read_ingress(object)
-                .spec
-                .into_iter()
-                .flat_map(|s| s.rules.into_iter().flatten())
-                .flat_map(|r| r.http.into_iter().flat_map(|h| h.paths))
-                .filter_map(|p| p.backend.service.map(|s| s.name))
-                .collect(),
-            Self::HttpRoute => read_http_route(object)
+            Self::Ingress => Ok(ingress_services(object)),
+            Self::HttpRoute => Ok(read_http_route(object)?
                 .spec
                 .rules
                 .into_iter()
@@ -83,15 +80,19 @@ impl RouteKind {
                 .flat_map(|r| r.backend_refs.into_iter().flatten())
                 .map(|b| b.name)
                 .filter(|name| !name.is_empty())
-                .collect(),
+                .collect()),
         }
     }
 
     /// Whether `hostname` is all that `object` routes: an Ingress whose every rule is for it and
     /// that has no default backend, or an `HTTPRoute` with only this hostname. Without it the
     /// Ingress would be invalid and the `HTTPRoute` would answer every host.
-    pub(crate) fn is_last_host(self, object: &Value, hostname: &str) -> bool {
-        match self {
+    ///
+    /// # Errors
+    ///
+    /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    pub(crate) fn is_last_host(self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
+        Ok(match self {
             Self::Ingress => {
                 let spec = read_ingress(object).spec.unwrap_or_default();
                 let rules = spec.rules.unwrap_or_default();
@@ -100,13 +101,22 @@ impl RouteKind {
                     && spec.default_backend.is_none()
             }
             Self::HttpRoute => {
-                matches!(read_http_route(object).spec.hostnames.unwrap_or_default().as_slice(), [only] if only == hostname)
+                matches!(read_http_route(object)?.spec.hostnames.unwrap_or_default().as_slice(), [only] if only == hostname)
             }
-        }
+        })
     }
 
     /// The patch that renames `from` to `to` in `object`, and whether a `tls` entry changed.
-    pub(crate) fn rename_host(self, object: &Value, from: &str, to: &str) -> (Vec<Value>, bool) {
+    ///
+    /// # Errors
+    ///
+    /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    pub(crate) fn rename_host(
+        self,
+        object: &Value,
+        from: &str,
+        to: &str,
+    ) -> Result<(Vec<Value>, bool), PlanError> {
         let mut operations = Vec::new();
         let mut tls_changed = false;
         let field = match self {
@@ -120,7 +130,7 @@ impl RouteKind {
                 .flat_map(|s| s.rules.into_iter().flatten())
                 .map(|r| r.host)
                 .collect(),
-            Self::HttpRoute => read_http_route(object)
+            Self::HttpRoute => read_http_route(object)?
                 .spec
                 .hostnames
                 .into_iter()
@@ -149,11 +159,19 @@ impl RouteKind {
                     .map(|(at, h, _)| replace(&format!("/spec/tls/{at}/hosts/{h}"), json!(to))),
             );
         }
-        (operations, tls_changed)
+        Ok((operations, tls_changed))
     }
 
     /// The patch that removes `hostname` from `object`; empty when it does not route it.
-    pub(crate) fn remove_host(self, object: &Value, hostname: &str) -> Vec<Value> {
+    ///
+    /// # Errors
+    ///
+    /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    pub(crate) fn remove_host(
+        self,
+        object: &Value,
+        hostname: &str,
+    ) -> Result<Vec<Value>, PlanError> {
         let mut operations = Vec::new();
         match self {
             Self::Ingress => {
@@ -176,7 +194,7 @@ impl RouteKind {
                         }),
                 );
                 if operations.is_empty() {
-                    return operations;
+                    return Ok(operations);
                 }
                 operations.extend(tls_hosts(object, hostname).into_iter().rev().map(
                     |(at, h, alone)| {
@@ -189,14 +207,14 @@ impl RouteKind {
                 ));
             }
             Self::HttpRoute => {
-                let hostnames = read_http_route(object).spec.hostnames.unwrap_or_default();
+                let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
                 if let Some(at) = hostnames.iter().position(|v| v == hostname) {
                     operations.push(test(&format!("/spec/hostnames/{at}"), json!(hostname)));
                     operations.push(remove(&format!("/spec/hostnames/{at}")));
                 }
             }
         }
-        operations
+        Ok(operations)
     }
 }
 
@@ -221,6 +239,42 @@ pub(crate) fn read_ingress(object: &Value) -> Ingress {
     serde_json::from_value(object.clone()).unwrap_or_default()
 }
 
-pub(crate) fn read_http_route(object: &Value) -> HttpRoute {
-    serde_json::from_value(object.clone()).unwrap_or_default()
+/// The hostnames of Ingress `object`, in order.
+pub(crate) fn ingress_hosts(object: &Value) -> Vec<String> {
+    read_ingress(object)
+        .spec
+        .into_iter()
+        .flat_map(|s| s.rules.into_iter().flatten())
+        .filter_map(|r| r.host)
+        .collect()
+}
+
+/// The names of the Services Ingress `object` sends to.
+pub(crate) fn ingress_services(object: &Value) -> BTreeSet<String> {
+    read_ingress(object)
+        .spec
+        .into_iter()
+        .flat_map(|s| s.rules.into_iter().flatten())
+        .flat_map(|r| r.http.into_iter().flat_map(|h| h.paths))
+        .filter_map(|p| p.backend.service.map(|s| s.name))
+        .collect()
+}
+
+/// `object` as an `HTTPRoute` of the Gateway API standard channel. The plan's working object is
+/// a `serde_json::Value` (see [`crate::json`]).
+///
+/// # Errors
+///
+/// When `object` does not read as one, such as a filter type outside the standard channel. The
+/// error names the route and says why. Reading it as a route without rules would let a plan miss
+/// its hostnames and backends.
+pub(crate) fn read_http_route(object: &Value) -> Result<HttpRoute, PlanError> {
+    serde_json::from_value(object.clone()).map_err(|e| {
+        let name = meta_of(object).name.unwrap_or_default();
+        error(
+            ErrorKind::Invalid,
+            "unreadable_route",
+            format!("HTTPRoute {name} does not read as a Gateway API standard-channel route: {e}"),
+        )
+    })
 }

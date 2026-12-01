@@ -279,7 +279,7 @@ fn listed_secret(object: &Value, hostname: &str) -> Option<String> {
 }
 
 fn rule_hosts(object: &Value) -> Vec<String> {
-    RouteKind::Ingress.hosts(object)
+    crate::route::ingress_hosts(object)
 }
 
 #[expect(
