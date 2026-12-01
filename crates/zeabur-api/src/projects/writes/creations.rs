@@ -6,6 +6,7 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ServedResource, WriteRequest};
 use zeabur_model::Gap;
+use zeabur_plan::json::{meta_of, read_at};
 use zeabur_plan::{
     Change, Plan, PlanRequest, RouteKind, ServedKind, Write, created_object, resolve,
 };
@@ -84,12 +85,14 @@ pub(super) async fn refuse_existing(
         let Some(Ok(object)) = created_object(change) else {
             continue;
         };
-        let text = |path: &str| object.pointer(path).and_then(Value::as_str);
-        let (Some(api_version), Some(kind), Some(name)) =
-            (text("/apiVersion"), text("/kind"), text("/metadata/name"))
-        else {
+        let (Some(api_version), Some(kind), Some(name)) = (
+            read_at::<String>(&object, "/apiVersion"),
+            read_at::<String>(&object, "/kind"),
+            meta_of(&object).name,
+        ) else {
             continue;
         };
+        let (api_version, kind, name) = (api_version.as_str(), kind.as_str(), name.as_str());
         // The planner refuses kinds it does not create; nothing to look up for them.
         let Some((plural, true)) = resolve(kinds, api_version, kind) else {
             continue;
@@ -220,6 +223,7 @@ fn secret_values(plan: &Plan) -> Vec<String> {
             Write::Create { body } | Write::MergePatch { body } => Some(body),
             Write::Patch { .. } | Write::Delete { .. } | Write::EphemeralContainers { .. } => None,
         };
+        // Edge: the bodies as the plan carries and sends them, any shape.
         for (body, key) in std::iter::once(&object.raw_after)
             .chain(written)
             .flat_map(|body| [(body, "data"), (body, "stringData")])

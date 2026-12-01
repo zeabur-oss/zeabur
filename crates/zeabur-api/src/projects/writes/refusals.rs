@@ -88,6 +88,8 @@ async fn ephemeral_containers_off(
 /// Whether every `test` operation of a JSON Patch holds on `object`: the value at its path equals
 /// the one it names [rfc6902-test].
 ///
+/// Edge: the patch and the object stay `serde_json::Value`, as the plan carries them.
+///
 /// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
 pub(super) fn tests_hold(operations: &serde_json::Value, object: &serde_json::Value) -> bool {
     operations.as_array().is_none_or(|operations| {

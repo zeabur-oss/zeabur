@@ -31,19 +31,19 @@ use serde_json::{Value, json};
 /// and shows the patch (see the module docs); a read of what an object means goes through this
 /// and [`read_at`], not through a pointer.
 #[must_use]
-pub(crate) fn meta_of(object: &Value) -> ObjectMeta {
+pub fn meta_of(object: &Value) -> ObjectMeta {
     read_at(object, "/metadata").unwrap_or_default()
 }
 
 /// The list of `T` at `pointer` in `object`; empty when it is absent or not a list of `T`.
 #[must_use]
-pub(crate) fn list_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Vec<T> {
+pub fn list_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Vec<T> {
     read_at(object, pointer).unwrap_or_default()
 }
 
 /// The part of `object` at `pointer`, read as `T`; `None` when it is absent or not a `T`.
 #[must_use]
-pub(crate) fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Option<T> {
+pub fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Option<T> {
     serde_json::from_value(object.pointer(pointer)?.clone()).ok()
 }
 
