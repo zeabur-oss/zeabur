@@ -3,7 +3,7 @@
 import * as z from "zod/mini"
 
 import type { Schemas } from "@/api/client"
-import { load, save } from "@/lib/stores"
+import { persisted } from "@/lib/stores"
 
 const key = "zeabur.lastKnown"
 
@@ -16,15 +16,11 @@ const stored = z.object({
 
 export type LastKnown = z.output<typeof stored>
 
-export function lastKnown(): LastKnown {
-  try {
-    return stored.safeParse(JSON.parse(load(key) ?? "{}")).data ?? {}
-  } catch {
-    return {}
-  }
-}
+const known = persisted(key, stored, {})
+
+export const lastKnown = known.get
 
 export function rememberKnown(patch: LastKnown) {
-  const next = { ...lastKnown(), ...patch }
-  if (JSON.stringify(next) !== load(key)) save(key, JSON.stringify(next))
+  const next = { ...known.get(), ...patch }
+  if (JSON.stringify(next) !== JSON.stringify(known.get())) known.set(next)
 }

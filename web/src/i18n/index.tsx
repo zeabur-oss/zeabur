@@ -1,7 +1,10 @@
 import { createContext, use, useState, type ReactNode } from "react"
 
+import * as z from "zod/mini"
+
 import { core } from "@/i18n/en-core"
 import type { Messages } from "@/i18n/en"
+import { persisted } from "@/lib/stores"
 
 type Loader = () => Promise<Messages>
 
@@ -110,7 +113,11 @@ function showLang(locale: Locale) {
   document.documentElement.lang = locale
 }
 
-const storageKey = "zeabur.locale"
+const savedLocale = persisted(
+  "zeabur.locale",
+  z.optional(z.custom<Locale>((value) => locales.some((locale) => locale === value))),
+  undefined,
+)
 
 /** Maps a BCP 47 tag to a supported locale, or `undefined`. */
 function matchLocale(tag: string): Locale | undefined {
@@ -118,25 +125,8 @@ function matchLocale(tag: string): Locale | undefined {
   return entries.find(([, e]) => e.match(lower))?.[0]
 }
 
-function savedLocale(): Locale | undefined {
-  try {
-    const saved = window.localStorage.getItem(storageKey)
-    return locales.find((locale) => locale === saved)
-  } catch {
-    return undefined
-  }
-}
-
-function saveLocale(locale: Locale) {
-  try {
-    window.localStorage.setItem(storageKey, locale)
-  } catch {
-    // Storage may be unavailable (private mode, blocked site data); the choice lasts this visit.
-  }
-}
-
 function initialLocale(): Locale {
-  const saved = savedLocale()
+  const saved = savedLocale.get()
   if (saved) return saved
   for (const tag of navigator.languages ?? [navigator.language]) {
     const match = matchLocale(tag)
@@ -178,7 +168,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   )
 
   const setLocale = (next: Locale) => {
-    saveLocale(next)
+    savedLocale.set(next)
     void catalogues.choose(next).then((chosen) => {
       if (!chosen) return
       showLang(chosen.locale)

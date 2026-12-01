@@ -1,6 +1,8 @@
 // The terminals docked under every page: which are open and which is shown. Kept here, outside the
 // pages, so a terminal lives on while the person moves between pages and services.
-import { load, save, store } from "@/lib/stores"
+import * as z from "zod/mini"
+
+import { persisted, store } from "@/lib/stores"
 import { databaseKind } from "@/lib/place"
 
 export interface ServiceRef {
@@ -56,21 +58,12 @@ export interface DockState {
 
 export const dock = store<DockState>({ open: false, tabs: [], focus: 0 })
 
-const heightKey = "zeabur.dock.height"
 export const dockMinHeight = 160
-const dockDefaultHeight = 320
-
-export const dockHeight = (() => {
-  const saved = Number(load(heightKey))
-  const value = store(Number.isFinite(saved) && saved >= dockMinHeight ? saved : dockDefaultHeight)
-  return {
-    ...value,
-    set: (height: number) => {
-      value.set(height)
-      save(heightKey, String(height))
-    },
-  }
-})()
+export const dockHeight = persisted(
+  "zeabur.dock.height",
+  z.number().check(z.gte(dockMinHeight)),
+  320,
+)
 
 const update = (patch: Partial<DockState>) => dock.set({ ...dock.get(), ...patch })
 
