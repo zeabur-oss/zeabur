@@ -128,6 +128,7 @@ export function parseRepository(url: string): Repository | undefined {
     }
     if (!SCHEME.test(parsed.protocol.replace(/:$/, ""))) return undefined
     if (parsed.protocol !== "ssh:" && (parsed.username || parsed.password)) return undefined
+    if (parsed.search || parsed.hash) return undefined
     host = parsed.host
     path = parsed.pathname.replace(/^\/+/, "")
   }

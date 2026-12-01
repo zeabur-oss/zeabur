@@ -69,6 +69,8 @@ describe("repository addresses", () => {
     expect(urlProblem("github.com/acme/site")).toBe("invalid")
     expect(urlProblem("https://github.com/acme")).toBe("invalid")
     expect(urlProblem("ftp://example.com/a/b")).toBe("invalid")
+    expect(urlProblem("https://github.com/acme/site#readme")).toBe("invalid")
+    expect(urlProblem("https://github.com/acme/site?tab=readme-ov-file")).toBe("invalid")
     expect(urlProblem("https://me:ghp_secret@github.com/acme/site")).toBe("invalid")
   })
 
