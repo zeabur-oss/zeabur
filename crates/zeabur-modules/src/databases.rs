@@ -22,7 +22,6 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::readiness::GenericStatus;
 
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind};
 use crate::{Module, Read};
@@ -636,19 +635,6 @@ pub(crate) fn quantity(value: &IntOrString) -> Option<String> {
     }
 }
 
-/// The message of the condition `kind`, when it has one.
-pub(crate) fn condition_message(object: &DynamicObject, kind: &str) -> Option<String> {
-    object
-        .data
-        .pointer("/status/conditions")?
-        .as_array()?
-        .iter()
-        .find(|c| c["type"] == kind)
-        .and_then(|c| c["message"].as_str())
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned)
-}
-
 /// `object` without `status` and `managedFields`.
 pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
     let mut value = serde_json::to_value(object).unwrap_or_default();
@@ -679,16 +665,6 @@ pub(crate) fn tag(image: &str) -> Option<&str> {
         return None;
     }
     last.split_once(':').map(|(_, tag)| tag)
-}
-
-/// An operator object's `status` as the kstatus generic rule reads it: `observedGeneration` and
-/// the conditions. A status of another shape reads as empty.
-pub(crate) fn generic_status(object: &DynamicObject) -> GenericStatus {
-    object
-        .data
-        .get("status")
-        .and_then(|status| GenericStatus::deserialize(status).ok())
-        .unwrap_or_default()
 }
 
 /// The state of a database from what members are ready, once the operator says it is serving.
