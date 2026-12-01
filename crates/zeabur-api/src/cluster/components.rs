@@ -49,14 +49,15 @@ use utoipa::ToSchema;
 use zeabur_catalog::InstallSource;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::engine::{
-    self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, HelmChart, HelmChartConfig, INPUTS,
-    InputKind, InputState, Inputs, MANAGED_BY, MANAGED_BY_ZEABUR, Manifests, Progress, Refusal,
-    Target, Values,
+    self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, INPUTS, InputKind, InputState,
+    Inputs, MANAGED_BY, MANAGED_BY_ZEABUR, Manifests, Progress, Refusal, Target, Values,
 };
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, InputValue, Release};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
+use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node, PersistentVolume, Secret};
 use zeabur_kube::k8s_openapi::api::networking::v1::{IPAddress, ServiceCIDR};
@@ -1720,9 +1721,7 @@ fn view(
 
 /// An object Zeabur wrote for `component`, typed; `None` when there is none.
 async fn find<
-    K: zeabur_kube::k8s_openapi::Resource
-        + zeabur_kube::k8s_openapi::Metadata<Ty = ObjectMeta>
-        + serde::de::DeserializeOwned,
+    K: zeabur_kube::k8s_openapi::Resource + kube::Resource + serde::de::DeserializeOwned,
 >(
     cluster: &dyn Cluster,
     namespace: Option<&str>,

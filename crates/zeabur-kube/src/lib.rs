@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 mod adapter;
 pub mod files;
+pub mod helm_controller;
 mod logs;
 #[cfg(feature = "memory")]
 pub mod memory;

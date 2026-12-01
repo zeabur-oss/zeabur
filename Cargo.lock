@@ -3692,6 +3692,7 @@ version = "0.3.4"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
+ "gateway-api",
  "http",
  "hyper",
  "hyper-rustls",

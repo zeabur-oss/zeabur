@@ -43,11 +43,13 @@ use zeabur_catalog_format::common::{Encoding, Generate, Mode, PodSecurity, Refer
 use zeabur_catalog_format::component::{
     Component, Health, HealthKind, HelmRelease, Input, InputValue, Release,
 };
+use zeabur_kube::helm_controller::helmchartconfigs::{HelmChartConfig, HelmChartConfigSpec};
+use zeabur_kube::helm_controller::helmcharts::{HelmChart, HelmChartFailurePolicy, HelmChartSpec};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::k8s_openapi::{ByteString, Metadata, NamespaceResourceScope, Resource};
+use zeabur_kube::k8s_openapi::{ByteString, Resource};
 use zeabur_kube::{ClusterFacts, DynamicObject, ServedResource};
 use zeabur_model::PodSecurityLevel;
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
@@ -913,6 +915,7 @@ fn rewrite(
                     .map_err(broken(component))?
                     .unwrap_or_default(),
             ),
+            ..HelmChartConfigSpec::default()
         },
     };
     label_release(&mut config.metadata, component, release);
@@ -1336,12 +1339,13 @@ pub(crate) fn chart_object(chart: &ChartRelease<'_>, values: &Value) -> Result<H
             ..ObjectMeta::default()
         },
         spec: HelmChartSpec {
-            chart: chart.chart.to_owned(),
+            chart: Some(chart.chart.to_owned()),
             repo: chart.repo.map(str::to_owned),
             version: Some(chart.version.to_owned()),
             target_namespace: Some(chart.namespace.to_owned()),
-            failure_policy: Some(FailurePolicy::Abort),
+            failure_policy: Some(HelmChartFailurePolicy::Abort),
             values_content,
+            ..HelmChartSpec::default()
         },
         status: None,
     })
@@ -1480,147 +1484,6 @@ pub enum Progress {
     Failed(String),
 }
 
-/// A K3s/RKE2 `HelmChart`, with the fields Zeabur writes and the status readiness reads
-/// [helm-controller-types].
-///
-/// [helm-controller-types]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HelmChart {
-    /// Its metadata; `managedFields` tells when Zeabur last wrote it.
-    #[serde(default)]
-    pub metadata: ObjectMeta,
-    /// What to install.
-    #[serde(default)]
-    pub spec: HelmChartSpec,
-    /// Its status.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<HelmChartStatus>,
-}
-
-impl Resource for HelmChart {
-    const API_VERSION: &'static str = "helm.cattle.io/v1";
-    const GROUP: &'static str = "helm.cattle.io";
-    const KIND: &'static str = "HelmChart";
-    const VERSION: &'static str = "v1";
-    const URL_PATH_SEGMENT: &'static str = "helmcharts";
-    type Scope = NamespaceResourceScope;
-}
-
-impl Metadata for HelmChart {
-    type Ty = ObjectMeta;
-
-    fn metadata(&self) -> &ObjectMeta {
-        &self.metadata
-    }
-
-    fn metadata_mut(&mut self) -> &mut ObjectMeta {
-        &mut self.metadata
-    }
-}
-
-/// `HelmChart.spec`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HelmChartSpec {
-    /// The chart's name in `repo`, or an OCI reference.
-    #[serde(default)]
-    pub chart: String,
-    /// The chart repository.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repo: Option<String>,
-    /// The chart version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// The namespace of the release.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_namespace: Option<String>,
-    /// What helm-controller does when an install or upgrade fails.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure_policy: Option<FailurePolicy>,
-    /// The values, as YAML.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub values_content: Option<String>,
-}
-
-/// `HelmChart.spec.failurePolicy`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FailurePolicy {
-    /// Uninstall and install again, helm-controller's default.
-    Reinstall,
-    /// Keep the failed release as it is.
-    Abort,
-}
-
-/// A K3s/RKE2 `HelmChartConfig`, which changes the values of the `HelmChart` of the same name
-/// [helm-controller-types].
-///
-/// [helm-controller-types]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HelmChartConfig {
-    /// Its metadata; `managedFields` tells when Zeabur last wrote it.
-    #[serde(default)]
-    pub metadata: ObjectMeta,
-    /// The values.
-    #[serde(default)]
-    pub spec: HelmChartConfigSpec,
-}
-
-impl Resource for HelmChartConfig {
-    const API_VERSION: &'static str = "helm.cattle.io/v1";
-    const GROUP: &'static str = "helm.cattle.io";
-    const KIND: &'static str = "HelmChartConfig";
-    const VERSION: &'static str = "v1";
-    const URL_PATH_SEGMENT: &'static str = "helmchartconfigs";
-    type Scope = NamespaceResourceScope;
-}
-
-impl Metadata for HelmChartConfig {
-    type Ty = ObjectMeta;
-
-    fn metadata(&self) -> &ObjectMeta {
-        &self.metadata
-    }
-
-    fn metadata_mut(&mut self) -> &mut ObjectMeta {
-        &mut self.metadata
-    }
-}
-
-/// `HelmChartConfig.spec`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HelmChartConfigSpec {
-    /// The values merged over the chart's, as YAML.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub values_content: Option<String>,
-}
-
-/// `HelmChart.status`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HelmChartStatus {
-    /// The Job that installs or upgrades it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub job_name: Option<String>,
-    /// `JobCreated` and `Failed`.
-    #[serde(default)]
-    pub conditions: Vec<Condition>,
-}
-
-/// A status condition.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Condition {
-    /// Its type.
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// `True`, `False` or `Unknown`.
-    pub status: String,
-    /// Why, in words.
-    #[serde(default)]
-    pub message: Option<String>,
-}
-
 /// When Zeabur last wrote the object.
 fn written_at(metadata: &ObjectMeta) -> Option<Timestamp> {
     metadata
@@ -1653,7 +1516,8 @@ fn progress_since(written: Option<Timestamp>, chart: &HelmChart, job: Option<&Jo
     let conditions = chart
         .status
         .as_ref()
-        .map_or(&[][..], |s| s.conditions.as_slice());
+        .and_then(|s| s.conditions.as_deref())
+        .unwrap_or_default();
     let current = job.map(|job| {
         let created = job.metadata.creation_timestamp.as_ref().map(|t| t.0);
         match (written, created) {
@@ -1665,7 +1529,7 @@ fn progress_since(written: Option<Timestamp>, chart: &HelmChart, job: Option<&Jo
     if current != Some(false)
         && let Some(failed) = conditions
             .iter()
-            .find(|c| c.kind == "Failed" && c.status == "True")
+            .find(|c| c.r#type == "Failed" && c.status == "True")
     {
         return Progress::Failed(failed.message.clone().unwrap_or_default());
     }
@@ -2527,12 +2391,15 @@ mod tests {
         assert_eq!(kind(&chart[1].object), HelmChart::KIND);
         assert_eq!(helm.metadata.namespace.as_deref(), Some(CHART_NAMESPACE));
         assert_eq!(
-            helm.spec.chart,
-            "oci://quay.io/jetstack/charts/cert-manager"
+            helm.spec.chart.as_deref(),
+            Some("oci://quay.io/jetstack/charts/cert-manager")
         );
         assert_eq!(helm.spec.version.as_deref(), Some("v1.21.3"));
         assert_eq!(helm.spec.target_namespace.as_deref(), Some("cert-manager"));
-        assert_eq!(helm.spec.failure_policy, Some(FailurePolicy::Abort));
+        assert_eq!(
+            helm.spec.failure_policy,
+            Some(HelmChartFailurePolicy::Abort)
+        );
         assert_eq!(label(&chart[1].object, COMPONENT), Some("cert-manager"));
         assert_eq!(label(&chart[1].object, MANAGED_BY), Some(MANAGED_BY_ZEABUR));
         assert_eq!(
@@ -2827,6 +2694,7 @@ mod tests {
                     {"manager": "helm-controller", "operation": "Update", "time": "2030-01-01T00:00:00Z"},
                 ],
             },
+            "spec": {"chart": "cert-manager"},
             "status": {"jobName": "helm-install-cert-manager", "conditions": conditions},
         }))
         .unwrap()
