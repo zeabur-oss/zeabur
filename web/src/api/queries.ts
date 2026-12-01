@@ -798,7 +798,7 @@ export const gitRepositoryQuery = (project: string, url: string) =>
     queryKey: ["project", project, "git-repository", url],
     queryFn: async ({ signal }) => await zeabur.inspectGitRepository(project, { url }, { signal }),
     staleTime: Infinity,
-    retry: false,
+    retry: 3,
   })
 
 export const objectStorageQuery = (project: string) =>
