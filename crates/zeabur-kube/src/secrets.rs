@@ -45,6 +45,8 @@ impl<'de> Deserialize<'de> for Keys {
 }
 
 impl Keys {
+    /// The `data` of a Secret read without values: its keys with empty values, as wire JSON (an
+    /// edge).
     fn emptied(self) -> serde_json::Value {
         serde_json::Value::Object(
             self.0

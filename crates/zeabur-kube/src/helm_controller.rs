@@ -6,6 +6,9 @@
 //! [helm-controller-crds], the release that K3s v1.37.2+k3s1 bundles, and each file names its
 //! command. To move to another release, run the commands again on that release's CRDs.
 //!
+//! A chart's `values` stay `serde_json::Value` there: they are the free-form values of any Helm
+//! chart, an edge.
+//!
 //! [helm-controller-crds]: https://github.com/k3s-io/helm-controller/tree/v0.17.9/pkg/crds/yaml/generated
 #![expect(
     missing_docs,

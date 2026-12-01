@@ -208,7 +208,12 @@ async fn compute(
         .namespace_objects(project)
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
-    let routes = objects.http_routes.clone();
+    // The plan reads the routes as JSON.
+    let routes: Vec<Value> = objects
+        .http_routes
+        .iter()
+        .filter_map(|route| serde_json::to_value(route).ok())
+        .collect();
     let (snapshot, unreadable) = snapshot(objects, read_at);
     let wants_gateways = request
         .changes

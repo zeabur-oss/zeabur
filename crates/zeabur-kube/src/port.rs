@@ -13,6 +13,7 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
@@ -322,7 +323,7 @@ pub trait Cluster: Send + Sync {
     /// `GET path_and_query` of `service` through kube-apiserver's service proxy [k8s-proxy], as the
     /// person: it needs `get` on `services/proxy` for that Service. The answer must be JSON.
     /// `path_and_query` is Zeabur's own (it starts with `/` and is already encoded), never a
-    /// person's.
+    /// person's. The JSON is the Service's own answer, of no kind Zeabur knows: an edge.
     ///
     /// The Service cannot tell people apart, as kube-apiserver removes `Authorization` and the
     /// impersonation headers before proxying [k8s-authn-filter].
@@ -626,7 +627,8 @@ impl ObjectTarget {
     }
 }
 
-/// How a write changes its object.
+/// How a write changes its object. Each body is the JSON that goes on the wire (an object, a
+/// patch), an edge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteBody {
     /// A new object, `apiVersion`, `kind` and `metadata` included, created with `POST` to its
@@ -719,8 +721,8 @@ pub struct Written {
     pub generation: Option<i64>,
     /// The object's `metadata.uid` after the write.
     pub uid: Option<String>,
-    /// The object as kube-apiserver answered, with its defaults and admission's changes; `None`
-    /// for a delete.
+    /// The object as kube-apiserver answered (wire JSON, an edge), with its defaults and
+    /// admission's changes; `None` for a delete.
     pub object: Option<serde_json::Value>,
     /// The text of each `Warning` header of the answer, a dry run's too: what Pod Security
     /// admission, a deprecated API or a `ValidatingAdmissionPolicy` says about a write it allows.
@@ -793,9 +795,8 @@ pub struct NamespaceObjects {
     pub horizontal_pod_autoscalers: Vec<HorizontalPodAutoscaler>,
     /// `PodDisruptionBudgets` (`policy/v1`).
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
-    /// Gateway API HTTPRoutes, as JSON (no typed bindings ship with k8s-openapi); empty when
-    /// the CRD is not installed.
-    pub http_routes: Vec<serde_json::Value>,
+    /// Gateway API HTTPRoutes (standard channel); empty when the CRD is not installed.
+    pub http_routes: Vec<HttpRoute>,
     /// Kinds that could not be listed, with kube-apiserver's answer.
     pub unreadable: Vec<Unreadable>,
 }

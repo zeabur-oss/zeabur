@@ -8,7 +8,6 @@
 //! port of the containers, when the containers declare exactly one, is pointed at it.
 
 use axum::extract::State;
-use gateway_api::httproutes::HttpRoute;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_gaps::{Certificates, TraceInput};
@@ -188,14 +187,9 @@ pub(crate) async fn of_service(
             .iter()
             .any(|u| u.resource == resource)
     };
-    let http_routes: Vec<HttpRoute> = read
-        .http_routes
-        .iter()
-        .filter_map(|route| serde_json::from_value(route.clone()).ok())
-        .collect();
     let mut input = TraceInput {
         snapshot: &read.snapshot,
-        http_routes: &http_routes,
+        http_routes: &read.http_routes,
         classes: classes_readable.then_some(classes.as_slice()),
         components: components.as_deref(),
         certificates,

@@ -2,6 +2,7 @@
 //!
 //! Discovery, metadata-only lists, whole lists and single objects, for kinds Zeabur has no typed
 //! binding for (custom resources, and the built-in kinds when a page shows an object as it is).
+//! The [`DynamicObject`]s and values here are the edge: the object as it is on the wire.
 //!
 //! # Not installed is not forbidden
 //!

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
 use gateway_api::gatewayclasses::GatewayClass;
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -102,13 +103,14 @@ where
     }
 }
 
-/// Lists one kind as the JSON values the objects are, read straight from the answer.
-async fn list_values(
+/// Lists one kind that may not be installed, decoded from the answer; the discovery that
+/// tells a missing API from a refusal is [`Cluster::list_raw`]'s.
+async fn list_custom<K: DeserializeOwned>(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-) -> Result<Listed<serde_json::Value>, ClusterError> {
+) -> Result<Listed<K>, ClusterError> {
     match objects::list_raw(client, resource, Some(namespace)).await {
         Ok(list) => list.typed().map(Listed::Items),
         Err(error) => refused(error, name),
@@ -259,6 +261,7 @@ struct TableColumn {
     name: String,
 }
 
+/// A row of a `meta.k8s.io` Table; its cells are whatever the printer columns hold, an edge.
 #[derive(serde::Deserialize)]
 struct TableRow {
     cells: Option<Vec<serde_json::Value>>,
@@ -467,7 +470,7 @@ impl Cluster for UserClient {
                     Api::<PodDisruptionBudget>::namespaced(ns(client), namespace),
                     "poddisruptionbudgets.policy"
                 ),
-                list_values(
+                list_custom::<HttpRoute>(
                     client,
                     &http_routes,
                     namespace,
