@@ -16,16 +16,17 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_identity_api::user::{AccountType, User};
-use zeabur_kube::k8s_openapi::api::core::v1::ServiceAccount;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
-    Cluster, DynamicObject, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
+    Cluster, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
 use zeabur_plan::api_token;
 
@@ -210,7 +211,8 @@ struct Claims {
     expires_at: i64,
 }
 
-/// One write, before it is sent.
+/// One write, before it is sent. The bodies, patches and the objects shown in the plan are raw
+/// JSON: they are what the write sends and what the plan shows as YAML.
 #[derive(Debug, Clone)]
 enum Op {
     Create {
@@ -364,30 +366,31 @@ impl Computed {
     }
 
     /// The patch that makes the member's `User` an admin or not, when it is not already.
-    fn patch_admin(&mut self, namespace: &str, user: &Value, typed: &User, admin: bool) {
-        let Some(operations) = admin_patch(typed, admin) else {
+    fn patch_admin(&mut self, namespace: &str, user: &User, admin: bool) {
+        let Some(operations) = admin_patch(user, admin) else {
             return;
         };
-        let target = super::writes::target(IdentityKind::User, namespace, typed.name());
-        let mut after = user.clone();
+        let target = super::writes::target(IdentityKind::User, namespace, user.name());
+        let before = plain(user);
+        let mut after = before.clone();
         if let Ok(patch) = json_patch::Patch::deserialize(&operations) {
             // A failed patch leaves `after` as it was.
             json_patch::patch(&mut after, &patch).unwrap_or_default();
         }
         self.versions.insert(
             key(&target),
-            typed.metadata.resource_version.clone().unwrap_or_default(),
+            user.metadata.resource_version.clone().unwrap_or_default(),
         );
         self.ops.push(Op::Patch {
             target,
             operations,
-            before: user.clone(),
+            before,
             after,
         });
     }
 }
 
-/// A typed object as the plan holds it.
+/// A typed object as the plan holds it: a raw `Value`, as [`Op`] carries it.
 fn plain(object: impl Serialize) -> Value {
     serde_json::to_value(object).unwrap_or_default()
 }
@@ -403,19 +406,18 @@ async fn baseline_of(
         "clusterrolebindings",
         "ClusterRoleBinding",
     );
-    let found = get(cluster, &resource, None, &holder.binding_name()).await?;
-    Ok(found.and_then(|o| o.try_parse().ok()))
+    get(cluster, &resource, None, &holder.binding_name()).await
 }
 
-/// The object `name`, `None` when it is missing.
-async fn get(
+/// The object `name` as a `K`, `None` when it is missing or is not a `K`.
+async fn get<K: kube::Resource + DeserializeOwned>(
     cluster: &dyn Cluster,
     resource: &ResourceRef,
     namespace: Option<&str>,
     name: &str,
-) -> Result<Option<DynamicObject>, ApiError> {
+) -> Result<Option<K>, ApiError> {
     match cluster.get_object(resource, namespace, name).await {
-        Ok(found) => Ok(found),
+        Ok(found) => Ok(found.and_then(|o| o.try_parse().ok())),
         Err(error) if error.code() == Some(404) => Ok(None),
         Err(error) => Err(read_problem(
             error,
@@ -447,8 +449,8 @@ async fn registry_namespace(
     let Some(service) = registry.and_then(ServiceAddress::parse) else {
         return Ok(None);
     };
-    let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
-    let found = get(cluster, &namespaces, None, &service.namespace).await?;
+    let namespaces = ResourceRef::of::<Namespace>();
+    let found = get::<Namespace>(cluster, &namespaces, None, &service.namespace).await?;
     Ok(found.map(|_| service.namespace))
 }
 
@@ -468,21 +470,11 @@ async fn registry_of(
         Some(namespace),
         &holder.registry_binding_name(),
     )
-    .await?
-    .and_then(|o| o.try_parse().ok());
+    .await?;
     Ok(Some(Registry {
         namespace: namespace.to_owned(),
         held,
     }))
-}
-
-fn typed_user(user: &Value) -> Result<User, ApiError> {
-    serde_json::from_value(user.clone()).map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("The member's User could not be read: {e}."),
-        ))
-    })
 }
 
 fn is_admin(user: &User) -> bool {
@@ -712,13 +704,8 @@ async fn invite(
     let mut computed = Computed::default();
     let user_target = super::writes::target(IdentityKind::User, namespace, username);
     if let Some(user) = user_object(cluster, namespace, username).await? {
-        let version = user
-            .pointer("/metadata/resourceVersion")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        computed
-            .versions
-            .insert(key(&user_target), version.to_owned());
+        let version = user.metadata.resource_version.clone().unwrap_or_default();
+        computed.versions.insert(key(&user_target), version);
         let directory = directory(cluster, namespace).await?;
         for invitation in directory
             .invitations
@@ -764,8 +751,7 @@ async fn access_change(
     let Some(user) = user_object(cluster, namespace, username).await? else {
         return Err(no_member(username));
     };
-    let typed = typed_user(&user)?;
-    if is_admin(&typed) && !admin && me == format!("{USER_PREFIX}{username}") {
+    if is_admin(&user) && !admin && me == format!("{USER_PREFIX}{username}") {
         return Err(refuse(
             "You cannot take away your own admin rights.",
             "Ask another admin to change your access.",
@@ -775,7 +761,7 @@ async fn access_change(
     let mut computed = Computed::default();
     // What is taken away goes first, so a failure half-way never leaves more than was asked.
     if !admin {
-        computed.patch_admin(namespace, &user, &typed, false);
+        computed.patch_admin(namespace, &user, false);
     }
     if identity.project_roles {
         let holder = Holder::member(username);
@@ -786,7 +772,7 @@ async fn access_change(
         computed.bindings(&holder, &current, projects, registry.as_ref());
     }
     if admin {
-        computed.patch_admin(namespace, &user, &typed, true);
+        computed.patch_admin(namespace, &user, true);
     }
     Ok(computed)
 }
@@ -845,7 +831,9 @@ async fn remove(
             None,
         );
     }
-    let before = user_object(cluster, namespace, username).await?;
+    let before = user_object(cluster, namespace, username)
+        .await?
+        .map(plain);
     computed.delete(
         super::writes::target(IdentityKind::User, namespace, user.name()),
         user.metadata.uid.clone(),
@@ -854,6 +842,7 @@ async fn remove(
     Ok(computed)
 }
 
+/// The YAML view of a raw object the plan shows.
 fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
@@ -922,6 +911,8 @@ fn writes_of(computed: &Computed, namespace: &str, username: &str, now: i64) -> 
             }
             Op::Invite => {
                 let target = super::writes::target(IdentityKind::Invitation, namespace, "inv-");
+                // A YAML view only: the invitation does not exist yet, so its token hash is a
+                // placeholder.
                 let body = json!({
                     "apiVersion": target.api_version,
                     "kind": "Invitation",
@@ -1391,10 +1382,10 @@ mod tests {
             "metadata": {"name": "bob", "namespace": "ns", "uid": "u", "resourceVersion": "7"},
             "spec": {"username": "bob", "groups": []}
         });
-        let typed = typed_user(&user).unwrap();
+        let user: User = serde_json::from_value(user).unwrap();
         let mut computed = Computed::default();
-        computed.patch_admin("ns", &user, &typed, true);
-        computed.patch_admin("ns", &user, &typed, false);
+        computed.patch_admin("ns", &user, true);
+        computed.patch_admin("ns", &user, false);
         assert_eq!(listed(&computed), ["patch User/ns/bob"]);
         assert_eq!(computed.versions["User/ns/bob"], "7");
         let writes = writes_of(&computed, "ns", "bob", 0);

@@ -281,7 +281,7 @@ pub(crate) async fn issue(
     cluster: &dyn Cluster,
     namespace: &str,
     issuer: &str,
-    user: &Value,
+    user: &User,
     now: Timestamp,
     seconds: i64,
 ) -> Result<(String, String, Timestamp), ApiError> {
@@ -293,10 +293,7 @@ pub(crate) async fn issue(
     })?;
     let name = format!("inv-{}", hex::encode(suffix));
     let token = token(&name)?;
-    let user = user
-        .get("metadata")
-        .and_then(|m| ObjectMeta::deserialize(m).ok())
-        .unwrap_or_default();
+    let user = &user.metadata;
     let expires_at = now
         .checked_add(SignedDuration::from_secs(seconds))
         .map_err(|_overflow| {
@@ -336,18 +333,18 @@ pub(crate) async fn issue(
     Ok((link(issuer, &token), name, expires_at))
 }
 
-/// Reads `username`'s `User` as JSON, for its `uid`; `None` when there is none.
+/// Reads `username`'s `User`; `None` when there is none.
 pub(crate) async fn user_object(
     cluster: &dyn Cluster,
     namespace: &str,
     username: &str,
-) -> Result<Option<Value>, ApiError> {
+) -> Result<Option<User>, ApiError> {
     let resource = IdentityKind::User.resource();
     match cluster
         .get_object(&resource, Some(namespace), username)
         .await
     {
-        Ok(found) => Ok(found.and_then(|o| serde_json::to_value(o).ok())),
+        Ok(found) => Ok(found.and_then(|o| o.try_parse().ok())),
         Err(error) if error.code() == Some(404) => Ok(None),
         Err(error) => Err(read_problem(
             error,
