@@ -67,7 +67,7 @@ use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::view::{read, unique};
+use crate::view::{read, read_or_gap, unique};
 use crate::{Module, NotReadable, Read, filled};
 
 /// The module.
@@ -846,17 +846,13 @@ fn cluster_of(object: &DynamicObject) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
-/// Why `object` does not read, as one message.
-fn not_readable(object: &DynamicObject, gaps: &[ViewGap]) -> String {
-    NotReadable {
-        kind: object
-            .types
-            .as_ref()
-            .map_or_else(String::new, |t| t.kind.clone()),
-        name: object.metadata.name.clone().unwrap_or_default(),
-        error: join(gaps),
+/// The gaps of an object: the one at the root path when the view fails as a whole, else the
+/// gaps of its fields, by its name.
+fn unreadable(view: &Result<impl Sized, ViewGap>, gaps: Vec<ViewGap>, name: &str) -> Vec<ViewGap> {
+    match view {
+        Err(gap) => vec![gap.clone()],
+        Ok(_) => gaps.into_iter().map(|gap| gap.of(name)).collect(),
     }
-    .to_string()
 }
 
 /// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that names
@@ -883,7 +879,7 @@ fn all_findings(
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         let link = Some(SCHEDULED_BACKUPS.object(namespace, object_name));
         let mut gaps = Vec::new();
-        let object_view = read::<view::ScheduledBackup>(object, OPERATOR);
+        let object_view = read_or_gap::<view::ScheduledBackup>(object, OPERATOR);
         let fields = object_view.as_ref().ok().map(|view| {
             let spec = view.spec.as_ref();
             if spec.is_none() {
@@ -911,12 +907,7 @@ fn all_findings(
                     .and_then(target_named)
                     .into_iter()
                     .collect(),
-                unreadable: Some(
-                    object_view
-                        .as_ref()
-                        .err()
-                        .map_or_else(|| not_readable(object, &gaps), ToString::to_string),
-                ),
+                unreadable: unreadable(&object_view, gaps, object_name),
                 ..Schedule::default()
             });
             continue;
@@ -946,7 +937,7 @@ fn all_findings(
         let object_name = object.metadata.name.clone().unwrap_or_default();
         let link = Some(BACKUPS.object(namespace, &object_name));
         let mut gaps = Vec::new();
-        let object_view = read::<view::Backup>(object, OPERATOR);
+        let object_view = read_or_gap::<view::Backup>(object, OPERATOR);
         let cluster = object_view.as_ref().ok().and_then(|view| {
             if view.spec.is_none() {
                 gaps.push(ViewGap::unset("spec", OPERATOR));
@@ -964,7 +955,7 @@ fn all_findings(
         });
         let (Ok(view), true) = (&object_view, gaps.is_empty()) else {
             out.runs.push(Run {
-                name: object_name,
+                name: object_name.clone(),
                 provider: MODULE.id.to_owned(),
                 targets: cluster_of(object)
                     .and_then(target_named)
@@ -976,12 +967,7 @@ fn all_findings(
                 message: None,
                 restore_from: None,
                 object: link,
-                unreadable: Some(
-                    object_view
-                        .as_ref()
-                        .err()
-                        .map_or_else(|| not_readable(object, &gaps), ToString::to_string),
-                ),
+                unreadable: unreadable(&object_view, gaps, &object_name),
             });
             continue;
         };
@@ -1031,7 +1017,7 @@ fn all_findings(
                 .then(|| filled(backup_id.as_ref()))
                 .flatten(),
             object: link,
-            unreadable: None,
+            unreadable: Vec::new(),
         });
     }
     out
@@ -1475,7 +1461,7 @@ mod tests {
         }));
         let found = findings("shop", &[], &[broken, good]);
         let odd = found.runs.iter().find(|r| r.name == "odd").unwrap();
-        assert!(odd.unreadable.is_some());
+        assert_ne!(odd.unreadable, Vec::new());
         assert_eq!(odd.targets, vec![target_named("db").unwrap()]);
         assert!(!odd.stored());
         assert_eq!(found.runs.iter().filter(|r| r.stored()).count(), 1);
@@ -1528,7 +1514,7 @@ mod tests {
         }));
         let found = all_findings("shop", &[], std::slice::from_ref(&nameless), Some("db"));
         assert_eq!(found.runs.len(), 1);
-        assert!(found.runs[0].unreadable.is_some());
+        assert_ne!(found.runs[0].unreadable, Vec::new());
         let covered = crate::backups::coverage(
             &[target_named("db").unwrap()],
             &[findings("shop", &[], &[nameless])],
@@ -1596,12 +1582,12 @@ mod tests {
         assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
-        assert_eq!(found.schedules[0].unreadable, None);
+        assert_eq!(found.schedules[0].unreadable, Vec::new());
         assert_eq!(
             found.runs[0].targets,
             vec![target_named("pg-backup").unwrap()]
         );
-        assert_eq!(found.runs[0].unreadable, None);
+        assert_eq!(found.runs[0].unreadable, Vec::new());
     }
 
     #[test]
@@ -1627,7 +1613,7 @@ mod tests {
         assert_eq!(db.storage.as_deref(), Some("5Gi"));
         assert_eq!(db.message, None);
         let found = findings("shop", &[], &[backup]);
-        assert_eq!(found.runs[0].unreadable, None);
+        assert_eq!(found.runs[0].unreadable, Vec::new());
         assert_eq!(found.runs[0].outcome, Outcome::Unknown);
     }
 
@@ -1714,13 +1700,12 @@ mod tests {
                        "backupId": "20261201T100000"}
         }));
         let found = findings("shop", &[schedule], &[backup]);
-        let error = found.schedules[0].unreadable.as_deref().unwrap();
-        assert!(
-            error.contains("spec.suspend (CloudNativePG v1.30.1)"),
-            "{error}"
-        );
+        let gap = &found.schedules[0].unreadable[0];
+        assert_eq!(gap.path, "spec.suspend");
+        assert_eq!(gap.object.as_deref(), Some("nightly"));
+        assert!(matches!(gap.reason, ViewGapReason::Unread { .. }));
         let run = &found.runs[0];
-        assert_eq!(run.unreadable, None);
+        assert_eq!(run.unreadable, Vec::new());
         assert_eq!(run.outcome, Outcome::Succeeded);
         assert!(run.finished_at.is_some());
         assert_eq!(run.restore_from.as_deref(), Some("20261201T100000"));
@@ -1739,9 +1724,9 @@ mod tests {
         }));
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules.len(), 1);
-        assert!(found.schedules[0].unreadable.is_some());
+        assert_ne!(found.schedules[0].unreadable, Vec::new());
         assert_eq!(found.runs.len(), 1);
-        assert!(found.runs[0].unreadable.is_some());
+        assert_ne!(found.runs[0].unreadable, Vec::new());
     }
 
     #[test]
@@ -1895,7 +1880,7 @@ mod tests {
             "spec": {"cluster": {"name": "pg"}}, "status": {"phase": 7}
         }));
         let found = findings("shop", &[], &[backup]);
-        assert!(found.runs[0].unreadable.is_some());
+        assert_ne!(found.runs[0].unreadable, Vec::new());
         let cluster = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "pg", "namespace": "shop"},

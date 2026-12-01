@@ -6,8 +6,8 @@
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, DynamicObject};
+use zeabur_model::ViewGap;
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
 
 use super::backups::{ProviderState, read_all};
@@ -34,6 +34,9 @@ pub struct VolumeRestores {
     pub template: Option<Value>,
     /// What could not be read.
     pub unreadable: Vec<UnreadableView>,
+    /// The fields of K8up's objects that do not read. What they decide is not known: the
+    /// schedule, snapshots, restores or template left out may be there.
+    pub unread: Vec<ViewGap>,
 }
 
 async fn k8up_objects(
@@ -71,28 +74,18 @@ pub(crate) async fn get(
         restores: Vec::new(),
         template: None,
         unreadable,
+        unread: Vec::new(),
     };
     match found {
         Ok([schedules, snapshots, restores]) => {
-            let unreadable = |e: zeabur_kube::ClusterError| {
-                ApiError::from(e.into_problem(&format!("volume restores of {project}")))
-            };
-            let schedules = zeabur_modules::try_parsed_all(&schedules).map_err(unreadable)?;
-            let snapshots = zeabur_modules::try_parsed_all(&snapshots).map_err(unreadable)?;
-            out.restores = k8up::restores(
-                &zeabur_modules::try_parsed_all(&restores).map_err(unreadable)?,
-                &claim,
-            );
-            if let Some(schedule) = k8up::schedule_of(&schedules, &claim) {
+            let mut gaps = Vec::new();
+            out.restores = k8up::restores(&restores, &claim, &mut gaps);
+            if let Some(schedule) = k8up::schedule_of(&schedules, &claim, &mut gaps) {
                 out.schedule.clone_from(&schedule.metadata.name);
-                out.snapshots = k8up::snapshots(&snapshots, schedule, &claim);
-                out.template = Some(k8up::restore_template(schedule, &claim).map_err(|e| {
-                    ApiError::from(Problem::new(
-                        Kind::Internal,
-                        format!("Zeabur could not read the K8up schedule: {e}"),
-                    ))
-                })?);
+                out.snapshots = k8up::snapshots(&snapshots, schedule, &claim, &mut gaps);
+                out.template = Some(k8up::restore_template(schedule, &claim));
             }
+            out.unread = gaps;
         }
         Err(state) => out.state = state,
     }

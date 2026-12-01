@@ -190,7 +190,7 @@ pub fn findings(
         let status = backup.status.clone().unwrap_or_default();
         let errors = status.errors.filter(|n| *n > 0);
         out.runs.push(Run {
-            unreadable: None,
+            unreadable: Vec::new(),
             name: backup.metadata.name.clone().unwrap_or_default(),
             provider: MODULE.id.to_owned(),
             targets: scope.targets(namespace, volumes),

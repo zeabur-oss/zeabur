@@ -454,7 +454,7 @@ fn backups_of(
         gaps.extend(own.into_iter().map(|gap| gap.of(backup_name)));
         let outcome = outcome(status.state.as_deref());
         runs.push(Run {
-            unreadable: None,
+            unread: Vec::new(),
             name: b.metadata.name.clone().unwrap_or_default(),
             provider: MODULE.id.to_owned(),
             targets: vec![target.clone()],

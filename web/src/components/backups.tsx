@@ -14,6 +14,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
+import { gapsText, hasGaps } from "@/lib/gap"
 import { objectPlace } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
@@ -160,7 +161,7 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
                 <span className="truncate type-meta text-muted-foreground">
                   {s.provider}
                   {t("common.sep")}
-                  {s.unreadable ?? <Schedule cron={s.cron} />}
+                  {hasGaps(s.unreadable) ? gapsText(t, s.unreadable) : <Schedule cron={s.cron} />}
                   {s.note
                     ? `${t("common.sep")}${t(s.note as "backups.veleroVolumesNeedSnapshots")}`
                     : ""}
@@ -185,20 +186,16 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
 /** One backup run: its object, the provider and its message, and how it went. */
 export function RunRow({ run }: { run: Schemas.BackupRun }) {
   const t = useT()
+  const detail = hasGaps(run.unreadable) ? gapsText(t, run.unreadable) : (run.message ?? undefined)
   return (
     <li className={row}>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate type-mono" translate="no">
           <ObjectName link={run.object}>{run.name}</ObjectName>
         </span>
-        <span
-          className="truncate type-meta text-muted-foreground"
-          title={run.unreadable ?? run.message ?? undefined}
-        >
+        <span className="truncate type-meta text-muted-foreground" title={detail}>
           {run.provider}
-          {(run.unreadable ?? run.message)
-            ? `${t("common.sep")}${run.unreadable ?? run.message}`
-            : ""}
+          {detail ? `${t("common.sep")}${detail}` : ""}
         </span>
       </div>
       <StatusPill health={outcomeHealth[run.outcome]} size="sm">

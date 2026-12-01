@@ -26,6 +26,7 @@ import type { ObjectAddress } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { getExportDatabaseUrl } from "@/api/zeabur"
 import type { Translate } from "@/i18n"
+import { hasGaps } from "@/lib/gap"
 import {
   type BackupTime,
   backupCron,
@@ -1464,7 +1465,8 @@ export const stateHealth: Record<Schemas.DatabaseState, Health> = {
 export const backupsOn = (database: Database) => database.backups.store?.inUse === true
 
 /** The newest run that read, if any. */
-export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.unreadable)
+export const lastRun = (database: Database) =>
+  database.backups.runs.find((r) => !hasGaps(r.unreadable))
 
 /** Whether a field of the database or its store that says how backups are set up does not read,
  * so no backup change is made over it. */
@@ -1477,8 +1479,8 @@ export const backupFieldsUnknown = (database: Database) =>
  */
 export const backupUnreadable = (database: Database) =>
   backupFieldsUnknown(database) ||
-  database.backups.runs.some((r) => r.unreadable) ||
-  database.backups.schedules.some((s) => s.unreadable)
+  database.backups.runs.some((r) => hasGaps(r.unreadable)) ||
+  database.backups.schedules.some((s) => hasGaps(s.unreadable))
 
 const SCHEMES: Record<Engine, string> = {
   postgresql: "postgresql",

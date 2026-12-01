@@ -42,3 +42,14 @@ pub(crate) fn unique(gaps: &[ViewGap]) -> Vec<ViewGap> {
     }
     out
 }
+
+/// `object`'s fields as the view `V`, or the one gap at the root path that says the view fails
+/// as a whole.
+pub(crate) fn read_or_gap<V: DeserializeOwned>(
+    object: &DynamicObject,
+    version: &str,
+) -> Result<V, ViewGap> {
+    serde_json::from_value(object.data.clone()).map_err(|e| {
+        ViewGap::unread("", version, &e).of(object.metadata.name.as_deref().unwrap_or_default())
+    })
+}

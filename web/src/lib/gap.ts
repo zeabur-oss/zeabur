@@ -8,3 +8,11 @@ export function gapText(t: Translate, gap: Schemas.ViewGap): string {
     ? t("db.gap.unset", field, gap.version)
     : t("db.gap.unread", field, gap.version, gap.reason.error)
 }
+
+/** Whether a list of gaps, absent when the server found none, has one. */
+export const hasGaps = (gaps: Schemas.ViewGap[] | undefined): gaps is Schemas.ViewGap[] =>
+  (gaps?.length ?? 0) > 0
+
+/** Gaps in one line. */
+export const gapsText = (t: Translate, gaps: Schemas.ViewGap[]): string =>
+  gaps.map((gap) => gapText(t, gap)).join("; ")
