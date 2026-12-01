@@ -267,31 +267,6 @@ mod tests {
         }
     }
 
-    /// A typed URL is read on the server: its repository and deploy key host, or nothing.
-    #[tokio::test]
-    async fn a_typed_repository_url_is_read_on_the_server() {
-        let app = git_app(&cluster());
-        let (status, reading) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/git-repository",
-            Some(&json!({"url": "git@github.com:acme/site.git"})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{reading}");
-        assert_eq!(reading["repository"]["path"], "acme/site");
-        assert_eq!(reading["repository"]["pinned"], true);
-        let (status, reading) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/git-repository",
-            Some(&json!({"url": "https://me:secret@github.com/acme/site"})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{reading}");
-        assert_eq!(reading["repository"], Value::Null);
-    }
-
     /// The cluster answer names the registry builds push to, from the settings.
     #[tokio::test]
     async fn the_cluster_names_the_build_registry() {

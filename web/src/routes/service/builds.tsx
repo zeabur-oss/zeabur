@@ -9,7 +9,7 @@ import GitBranchIcon from "~icons/ph/git-branch"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { toProblem } from "@/api/client"
 import { cn } from "@/lib/utils"
 import * as zeabur from "@/api/zeabur"
 import { buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
@@ -64,8 +64,7 @@ import {
   type Builds,
   type Built,
 } from "@/model/builds"
-import { useGitRepository } from "@/components/add/git-repository"
-import { missingKeel } from "@/model/git-service"
+import { deployKeyPage, missingKeel, parseRepository } from "@/model/git-service"
 import { imageTag, isTask, type Health, type Service } from "@/model/service"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -225,6 +224,25 @@ function phaseWord(t: ReturnType<typeof useT>, run?: BuildRun) {
 /** A run's dot: the timeline names idle `neutral`. */
 const dotTone = (health: Health) => (health === "idle" ? "neutral" : health)
 
+/** Where the Git host takes a deploy key for the repository, when Zeabur knows. */
+function DeployKeyPageLink({ url }: { url: string }) {
+  const t = useT()
+  const repo = parseRepository(url)
+  const page = repo ? deployKeyPage(repo) : undefined
+  if (!repo || !page) return null
+  return (
+    <a
+      href={page}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 self-start text-sm text-foreground hover:underline"
+    >
+      {t("add.deployKeyOpen", repo.host === "github.com" ? "GitHub" : "GitLab")}
+      <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+    </a>
+  )
+}
+
 /** What to do when the Git host refuses the Build's credentials; for a deploy key, the key to add
  * again, read from its Secret only when asked. */
 function Refused({
@@ -240,7 +258,6 @@ function Refused({
   const show = useMutation({
     mutationFn: async () => await zeabur.revealDeployKey(project, build.name),
   })
-  const repo = useGitRepository(project, build.gitUrl ?? "").repository
   return (
     <div className="mt-1 flex max-w-prose flex-col gap-2">
       <p className="text-sm text-fail-strong">{t(`builds.refused.${kind}`)}</p>
@@ -261,29 +278,13 @@ function Refused({
           </Button>
         )
       ) : null}
-      {kind === "deployKey" && repo ? <DeployKeyPageLink repo={repo} /> : null}
+      {kind === "deployKey" ? <DeployKeyPageLink url={build.gitUrl ?? ""} /> : null}
       {show.isError ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{toProblem(show.error).detail}</AlertDescription>
         </Alert>
       ) : null}
     </div>
-  )
-}
-
-function DeployKeyPageLink({ repo }: { repo: Schemas.GitRepository }) {
-  const t = useT()
-  if (!repo.deployKeyPage) return null
-  return (
-    <a
-      href={repo.deployKeyPage}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex items-center gap-1 self-start text-sm text-foreground hover:underline"
-    >
-      {t("add.deployKeyOpen", repo.host === "github.com" ? "GitHub" : "GitLab")}
-      <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-    </a>
   )
 }
 

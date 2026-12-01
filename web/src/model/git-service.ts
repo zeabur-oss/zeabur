@@ -24,6 +24,15 @@ export const offeredMethods = (agentReady: boolean, current?: BuildMethod): Buil
 /** `githubApp`: the cluster's GitHub App, through an installation granted to the project. */
 export type Access = "public" | "deployKey" | "token" | "githubApp"
 
+/** Hosts whose SSH host keys Zeabur pins; any other host takes the person's `known_hosts`. */
+const PINNED_HOST = new RegExp(rules.PinnedGitHost.pattern)
+
+export interface Repository {
+  host: string
+  /** `owner/repo`, or deeper for GitLab groups; no `.git`. */
+  path: string
+}
+
 export interface GitService extends Pick<
   ImageService,
   "name" | "port" | "publicUrl" | "host" | "size" | "security"
@@ -95,16 +104,75 @@ export const buildProfile = (method: BuildMethod, folderDockerfile: boolean | un
     ? "restricted"
     : "baseline"
 
+const SEGMENT = new RegExp(rules.GitRepositoryPathSegment.pattern)
 const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
+const HOST = new RegExp(rules.GitRepositoryHost.pattern)
+const SCHEME = new RegExp(rules.GitUrlScheme.pattern)
 
-/** What is wrong with the URL, as the server read it: `reading` until it answers. */
-function urlProblem(
-  url: string,
-  { repository, reading }: { repository?: Schemas.GitRepository; reading: boolean },
-): "empty" | "reading" | "invalid" | undefined {
+/** A URL of a scheme the Build takes, with no password, query or fragment. */
+const takenUrl = (u: URL) =>
+  SCHEME.test(u.protocol.replace(/:$/, "")) &&
+  (u.protocol === "ssh:" || !(u.username || u.password)) &&
+  !(u.search || u.hash)
+
+/** The host and path as typed, before they are checked; nothing for an address of another shape. */
+function splitAddress(value: string): { host: string; path: string } | undefined {
+  const scp = /^[A-Za-z0-9._-]+@([^:/]+):(?!\/)(.+)$/.exec(value)
+  if (scp) return { host: scp[1] ?? "", path: scp[2] ?? "" }
+  const parsed = URL.parse(value)
+  if (!parsed || !takenUrl(parsed)) return undefined
+  return { host: parsed.host, path: parsed.pathname.replace(/^\/+/, "") }
+}
+
+/** The host and path of `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+ * `ssh://git@host/owner/repo.git`; nothing for anything else. */
+export function parseRepository(url: string): Repository | undefined {
+  const address = splitAddress(url.trim())
+  if (!address) return undefined
+  const host = address.host.toLowerCase()
+  const path = address.path.replace(/\/+$/, "").replace(/\.git$/, "")
+  const segments = path.split("/")
+  if (!HOST.test(host) || segments.length < 2 || !segments.every((s) => SEGMENT.test(s)))
+    return undefined
+  return { host, path }
+}
+
+const overHttps = (url: string) => /^https?:/i.test(url.trim())
+
+/** The SSH host a deploy key for `url` is for, with `:port` from an `ssh://` URL. */
+export function deployKeyHost(url: string): string | undefined {
+  const repo = parseRepository(url)
+  if (!repo) return undefined
+  return overHttps(url) ? repo.host.replace(/:\d+$/, "") : repo.host
+}
+
+/** Zeabur knows the host key, so the person need not give it; the SSH port 22 is the default. */
+export const pinnedHost = (host: string) => PINNED_HOST.test(host.replace(/:22$/, ""))
+
+/** The command that prints `host`'s keys in the types Zeabur Builder takes. */
+export function keyscanCommand(host: string): string {
+  const [name, port] = host.split(":")
+  return `ssh-keyscan -t ed25519,ecdsa ${port ? `-p ${port} ` : ""}${name}`
+}
+
+/** Where the host takes a deploy key for the repository. */
+export function deployKeyPage(repo: Repository): string | undefined {
+  if (repo.host === "github.com") return `https://github.com/${repo.path}/settings/keys/new`
+  if (repo.host === "gitlab.com")
+    return `https://gitlab.com/${repo.path}/-/settings/repository#js-deploy-keys-settings`
+  return undefined
+}
+
+/** The user name a host takes with an access token as the password. */
+export function tokenUser(host: string | undefined): string {
+  if (host === "github.com") return "x-access-token"
+  if (host === "gitlab.com") return "oauth2"
+  return ""
+}
+
+export function urlProblem(url: string): "empty" | "invalid" | undefined {
   if (url.trim() === "") return "empty"
-  if (reading) return "reading"
-  return repository ? undefined : "invalid"
+  return parseRepository(url) ? undefined : "invalid"
 }
 
 export function branchProblem(branch: string): "invalid" | undefined {
@@ -145,15 +213,10 @@ export function builtProblems(
   }
 }
 
-/** What is wrong with how the form reads the repository, its access and user resolved. `reading`:
- * the server has not yet said what the URL names. */
-export function repositoryProblems(
-  form: GitSource,
-  hostChecked: boolean,
-  repository: { repository?: Schemas.GitRepository; reading: boolean },
-) {
+/** What is wrong with how the form reads the repository, its access and user resolved. */
+export function repositoryProblems(form: GitSource, hostChecked: boolean) {
   return {
-    url: urlProblem(form.url, repository),
+    url: urlProblem(form.url),
     branch: branchProblem(form.branch),
     hostKeys: form.access === "deployKey" && !hostChecked,
     token: form.access === "token" && (form.token.trim() === "" || form.username.trim() === ""),
@@ -195,13 +258,14 @@ export type GitSource = Pick<
 
 /** How Zeabur Builder reads the repository, as the form chose. */
 function accessOf(form: GitSource): Schemas.GitAccess {
+  const host = deployKeyHost(form.url)
   switch (form.access) {
     case "public":
       return { type: "public" }
     case "token":
       return { type: "token", username: form.username.trim(), token: form.token.trim() }
     case "deployKey":
-      return form.knownHosts.trim() === ""
+      return host && pinnedHost(host)
         ? { type: "deployKey" }
         : { type: "deployKey", knownHosts: form.knownHosts }
     case "githubApp":
