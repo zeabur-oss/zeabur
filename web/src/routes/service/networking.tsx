@@ -39,6 +39,7 @@ import { usePlanner, type PlanAsk } from "@/components/plan/planner"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
+import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -746,11 +747,14 @@ function PrivateAddressFields({
     ...privateAddressQuery(project, service, number),
     enabled: valid,
   }).data
-  const review = (chosen: number) =>
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const review = (chosen: number) => {
+    setFailure(undefined)
     void zeabur
       .getPrivateAddress(project, service.kind, service.name, { port: chosen })
       .then((answer) => planner.plan(privateAsk(t, service, answer)))
-      .catch(() => undefined)
+      .catch(setFailure)
+  }
   return (
     <>
       <ImagePortOffer
@@ -785,6 +789,7 @@ function PrivateAddressFields({
           </Managed>
         </div>
         <PrivateHint made={made} />
+        {failure ? <Problem error={failure} /> : null}
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
         {made ? <KubectlInstead command={made.command} /> : null}
       </form>
