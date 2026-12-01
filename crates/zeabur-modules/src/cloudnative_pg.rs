@@ -53,16 +53,24 @@
 //! [cnpg-hibernation]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/declarative_hibernation.md
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
+pub mod crd;
+
 use k8s_openapi::jiff::Timestamp;
 use zeabur_kube::DynamicObject;
-use zeabur_model::readiness::{self, Reason, Status};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
+use self::crd::backups::Backup;
+use self::crd::clusters::{
+    Cluster, ClusterPlugins, ClusterStatus, ClusterStatusConditions, ClusterStatusConditionsStatus,
+};
+use self::crd::objectstores::{ObjectStore, ObjectStoreStatusServerRecoveryWindow};
+use self::crd::scheduledbackups::ScheduledBackup;
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::{Module, Read, text, time};
+use crate::{Module, Read, filled, filled_time, parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -117,10 +125,11 @@ pub const BACKUPS: Read = Read {
     kind: "Backup",
 };
 
-fn target_of(object: &DynamicObject) -> Option<Target> {
-    text(object, "/spec/cluster/name").map(|name| Target {
+/// The cluster a `ScheduledBackup` or `Backup` is of, as a target.
+fn target_named(cluster: &str) -> Option<Target> {
+    (!cluster.is_empty()).then(|| Target {
         kind: TargetKind::Database,
-        name,
+        name: cluster.to_owned(),
     })
 }
 
@@ -141,10 +150,28 @@ pub fn databases(clusters: &[DynamicObject]) -> Vec<Target> {
 
 const HIBERNATION: &str = "cnpg.io/hibernation";
 
+/// The conditions of a `Cluster`, as the kstatus generic rule reads them.
+fn generic_status(status: Option<&ClusterStatus>) -> GenericStatus {
+    GenericStatus {
+        observed_generation: None,
+        conditions: status
+            .and_then(|s| s.conditions.as_ref())
+            .into_iter()
+            .flatten()
+            .map(|c| Condition {
+                type_: c.r#type.clone(),
+                status: wire_name(&c.status).unwrap_or_default(),
+                reason: Some(c.reason.clone()),
+                message: Some(c.message.clone()),
+            })
+            .collect(),
+    }
+}
+
 /// The state of a `Cluster` by the kstatus generic rule and its ready instances. A hibernated
 /// `Cluster` is paused, and one with a phase but no `Ready` condition yet is progressing.
-fn state(cluster: &DynamicObject, members: i64, ready: i64) -> State {
-    let status = databases::generic_status(cluster);
+fn state(cluster: &Cluster, members: i64, ready: i64) -> State {
+    let status = generic_status(cluster.status.as_ref());
     if status
         .conditions
         .iter()
@@ -159,27 +186,35 @@ fn state(cluster: &DynamicObject, members: i64, ready: i64) -> State {
         Status::Current if readiness.reason == Reason::Ready => {
             databases::by_members(members, ready)
         }
-        Status::Current if cluster.data.pointer("/status/phase").is_some() => State::Progressing,
+        Status::Current if cluster.status.as_ref().is_some_and(|s| s.phase.is_some()) => {
+            State::Progressing
+        }
         Status::Current => State::Unknown,
     }
 }
 
 /// The Barman Cloud plugin's entry of this `Cluster`'s `spec.plugins`, when it is enabled.
-fn plugin(cluster: &DynamicObject) -> Option<&serde_json::Value> {
+fn plugin(cluster: &Cluster) -> Option<&ClusterPlugins> {
     cluster
-        .data
-        .pointer("/spec/plugins")?
-        .as_array()?
+        .spec
+        .plugins
         .iter()
-        .find(|p| p["name"] == BARMAN_CLOUD_PLUGIN && p["enabled"] != false)
+        .flatten()
+        .find(|p| p.name == BARMAN_CLOUD_PLUGIN && p.enabled != Some(false))
+}
+
+/// A parameter of the Barman Cloud plugin's entry.
+fn plugin_parameter<'a>(cluster: &'a Cluster, key: &str) -> Option<&'a str> {
+    plugin(cluster)?
+        .parameters
+        .as_ref()?
+        .get(key)
+        .map(String::as_str)
 }
 
 /// The `ObjectStore` this `Cluster` archives to through the Barman Cloud plugin.
-fn plugin_store(cluster: &DynamicObject) -> Option<String> {
-    plugin(cluster)
-        .and_then(|p| p.pointer("/parameters/barmanObjectName"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
+fn plugin_store(cluster: &Cluster) -> Option<String> {
+    plugin_parameter(cluster, "barmanObjectName").map(str::to_owned)
 }
 
 /// A PostgreSQL time setting such as `5min` or `300` (seconds) in seconds.
@@ -202,17 +237,19 @@ fn seconds(setting: &str) -> Option<u64> {
 }
 
 /// The times a new database can start from: see the module's "Recovery window".
-fn recovery_window(
-    cluster: &DynamicObject,
-    store: Option<&DynamicObject>,
-) -> Option<RecoveryWindow> {
+fn recovery_window(cluster: &Cluster, store: Option<&ObjectStore>) -> Option<RecoveryWindow> {
     true_since(cluster, "ContinuousArchiving")?;
     let first = server_window(cluster, store?)?
-        .get("firstRecoverabilityPoint")?
-        .as_str()?
+        .first_recoverability_point
+        .as_ref()?
         .parse()
         .ok()?;
-    let lag_seconds = text(cluster, "/spec/postgresql/parameters/archive_timeout")
+    let lag_seconds = cluster
+        .spec
+        .postgresql
+        .as_ref()
+        .and_then(|p| p.parameters.as_ref())
+        .and_then(|p| filled(p.get("archive_timeout")))
         .map_or(Some(300), |t| seconds(&t))
         .filter(|s| *s > 0)?;
     Some(RecoveryWindow {
@@ -224,57 +261,62 @@ fn recovery_window(
 /// The `ObjectStore`'s recovery window of the `Cluster`'s server: the plugin's `serverName`, else
 /// the `Cluster`'s name.
 fn server_window<'a>(
-    cluster: &DynamicObject,
-    store: &'a DynamicObject,
-) -> Option<&'a serde_json::Value> {
-    let server = plugin(cluster)
-        .and_then(|p| p.pointer("/parameters/serverName"))
-        .and_then(serde_json::Value::as_str)
-        .or(cluster.metadata.name.as_deref())?;
+    cluster: &Cluster,
+    store: &'a ObjectStore,
+) -> Option<&'a ObjectStoreStatusServerRecoveryWindow> {
+    let server = plugin_parameter(cluster, "serverName").or(cluster.metadata.name.as_deref())?;
     store
-        .data
-        .pointer("/status/serverRecoveryWindow")?
+        .status
+        .as_ref()?
+        .server_recovery_window
+        .as_ref()?
         .get(server)
 }
 
 /// The store holds a backup of the `Cluster`: its recovery window has a first point or a last
 /// successful backup [barman-cloud-api].
-fn store_holds_backup(cluster: &DynamicObject, store: &DynamicObject) -> bool {
+fn store_holds_backup(cluster: &Cluster, store: &ObjectStore) -> bool {
     server_window(cluster, store).is_some_and(|w| {
-        ["firstRecoverabilityPoint", "lastSuccessfulBackupTime"]
-            .iter()
-            .any(|key| w.get(key).is_some_and(|t| !t.is_null()))
+        w.first_recoverability_point.is_some() || w.last_successful_backup_time.is_some()
     })
 }
 
-/// When the condition `kind` last turned true, if it is true.
-fn true_since(cluster: &DynamicObject, kind: &str) -> Option<Timestamp> {
+/// The condition `kind` of a `Cluster` with `status`.
+fn condition_of<'a>(
+    cluster: &'a Cluster,
+    kind: &str,
+    status: &ClusterStatusConditionsStatus,
+) -> Option<&'a ClusterStatusConditions> {
     cluster
-        .data
-        .pointer("/status/conditions")?
-        .as_array()?
+        .status
+        .as_ref()?
+        .conditions
         .iter()
-        .find(|c| c["type"] == kind && c["status"] == "True")
-        .and_then(|c| c["lastTransitionTime"].as_str())
-        .and_then(|t| t.parse().ok())
+        .flatten()
+        .find(|c| c.r#type == kind && c.status == *status)
+}
+
+/// When the condition `kind` last turned true, if it is true.
+fn true_since(cluster: &Cluster, kind: &str) -> Option<Timestamp> {
+    condition_of(cluster, kind, &ClusterStatusConditionsStatus::True)?
+        .last_transition_time
+        .parse()
+        .ok()
 }
 
 /// Archiving fails: `ContinuousArchiving` is `False`, with the operator's message and the
 /// destination the `Cluster` archives to. The message is the archiver's exit status; the S3 error
 /// itself is only in the plugin's log, which no Kubernetes object carries.
-fn archive_failure(cluster: &DynamicObject, store: Option<&Store>) -> Option<ArchiveFailure> {
-    let failing = cluster
-        .data
-        .pointer("/status/conditions")?
-        .as_array()?
-        .iter()
-        .find(|c| c["type"] == "ContinuousArchiving" && c["status"] == "False")?;
+fn archive_failure(cluster: &Cluster, store: Option<&Store>) -> Option<ArchiveFailure> {
+    let failing = condition_of(
+        cluster,
+        "ContinuousArchiving",
+        &ClusterStatusConditionsStatus::False,
+    )?;
     Some(ArchiveFailure {
-        message: databases::condition_message(cluster, "ContinuousArchiving"),
+        message: Some(failing.message.clone()).filter(|m| !m.is_empty()),
         destination: store.and_then(|s| s.destination.clone()),
-        since: failing["lastTransitionTime"]
-            .as_str()
-            .and_then(|t| t.parse().ok()),
+        since: failing.last_transition_time.parse().ok(),
     })
 }
 
@@ -282,7 +324,7 @@ fn archive_failure(cluster: &DynamicObject, store: Option<&Store>) -> Option<Arc
 /// true even without an archiver, so the cluster must also have become ready again after the
 /// store was made (the operator restarts the instances to add the sidecar), or have finished a
 /// backup since.
-fn backups_ready(cluster: &DynamicObject, store_created: Option<Timestamp>, runs: &[Run]) -> bool {
+fn backups_ready(cluster: &Cluster, store_created: Option<Timestamp>, runs: &[Run]) -> bool {
     let Some(created) = store_created else {
         return true_since(cluster, "ContinuousArchiving").is_some();
     };
@@ -293,17 +335,19 @@ fn backups_ready(cluster: &DynamicObject, store_created: Option<Timestamp>, runs
                 .any(|r| r.outcome == Outcome::Succeeded && r.time().is_some_and(|t| t > created)))
 }
 
-fn store(object: &DynamicObject, in_use: bool) -> Store {
+fn store(object: &ObjectStore, in_use: bool) -> Store {
+    let configuration = &object.spec.configuration;
     Store {
         name: object.metadata.name.clone().unwrap_or_default(),
-        destination: text(object, "/spec/configuration/destinationPath"),
-        endpoint: text(object, "/spec/configuration/endpointURL"),
-        secret: text(
-            object,
-            "/spec/configuration/s3Credentials/secretAccessKey/name",
-        ),
+        destination: filled(Some(&configuration.destination_path)),
+        endpoint: filled(configuration.endpoint_url.as_ref()),
+        secret: configuration
+            .s3_credentials
+            .as_ref()
+            .and_then(|c| c.secret_access_key.as_ref())
+            .and_then(|k| filled(Some(&k.name))),
         region: None,
-        retention: text(object, "/spec/retentionPolicy"),
+        retention: filled(object.spec.retention_policy.as_ref()),
         in_use,
     }
 }
@@ -329,6 +373,9 @@ fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Op
 ///
 /// The store is the `ObjectStore` the `Cluster` names; else the one Zeabur names for it
 /// ([`store_name`]), not yet in use, so a half-applied setup shows as such.
+///
+/// The objects are the cluster port's answers, which become typed here; the `Cluster` also stays
+/// as read for [`Database::object`], so an edit starts from every field the cluster has.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
@@ -336,36 +383,45 @@ fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Op
 )]
 pub fn database(
     namespace: &str,
-    cluster: &DynamicObject,
+    object: &DynamicObject,
     stores: &[DynamicObject],
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
 ) -> Database {
+    let cluster: Cluster = parsed(object);
+    let stores: Vec<ObjectStore> = stores.iter().map(parsed).collect();
     let name = cluster.metadata.name.clone().unwrap_or_default();
-    let members = databases::int(cluster, "/spec/instances").unwrap_or(1);
-    let ready = databases::int(cluster, "/status/readyInstances").unwrap_or(0);
-    let phase = text(cluster, "/status/phase");
-    let image = text(cluster, "/status/image").or_else(|| text(cluster, "/spec/imageName"));
+    let spec = &cluster.spec;
+    let status = cluster.status.as_ref();
+    let members = spec.instances;
+    let ready = status.and_then(|s| s.ready_instances).unwrap_or(0);
+    let phase = filled(status.and_then(|s| s.phase.as_ref()));
+    let image =
+        filled(status.and_then(|s| s.image.as_ref())).or_else(|| filled(spec.image_name.as_ref()));
     let version = image
         .as_deref()
         .and_then(databases::tag)
         .and_then(|t| t.split('-').next())
         .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
         .map(str::to_owned);
+    let initdb = spec.bootstrap.as_ref().and_then(|b| b.initdb.as_ref());
     let database =
-        text(cluster, "/spec/bootstrap/initdb/database").unwrap_or_else(|| "app".to_owned());
+        filled(initdb.and_then(|i| i.database.as_ref())).unwrap_or_else(|| "app".to_owned());
     let username =
-        text(cluster, "/spec/bootstrap/initdb/owner").unwrap_or_else(|| database.clone());
-    let own_secret = text(cluster, "/spec/bootstrap/initdb/secret/name");
+        filled(initdb.and_then(|i| i.owner.as_ref())).unwrap_or_else(|| database.clone());
+    let own_secret = initdb
+        .and_then(|i| i.secret.as_ref())
+        .and_then(|s| filled(Some(&s.name)));
     let app = app_user(&name, own_secret.as_deref(), &username, &database);
     let secret = own_secret.unwrap_or_else(|| format!("{name}-app"));
-    let service = text(cluster, "/status/writeService").unwrap_or_else(|| format!("{name}-rw"));
+    let service = filled(status.and_then(|s| s.write_service.as_ref()))
+        .unwrap_or_else(|| format!("{name}-rw"));
     let named = |wanted: &str| {
         stores
             .iter()
             .find(|s| s.metadata.name.as_deref() == Some(wanted))
     };
-    let store = plugin_store(cluster).map_or_else(
+    let store = plugin_store(&cluster).map_or_else(
         || named(&store_name(&name)).map(|s| store(s, false)),
         |wanted| {
             Some(named(&wanted).map_or_else(
@@ -382,20 +438,27 @@ pub fn database(
             ))
         },
     );
-    let mine = |o: &&DynamicObject| text(o, "/spec/cluster/name").as_deref() == Some(&name);
-    let scheduled: Vec<DynamicObject> = scheduled.iter().filter(mine).cloned().collect();
-    let backups: Vec<DynamicObject> = backups.iter().filter(mine).cloned().collect();
+    let scheduled: Vec<ScheduledBackup> = scheduled
+        .iter()
+        .map(parsed::<ScheduledBackup>)
+        .filter(|o| o.spec.cluster.name == name)
+        .collect();
+    let backups: Vec<Backup> = backups
+        .iter()
+        .map(parsed::<Backup>)
+        .filter(|o| o.spec.cluster.name == name)
+        .collect();
     let mut found = all_findings(namespace, &scheduled, &backups);
-    let in_use = plugin_store(cluster).and_then(|wanted| named(&wanted));
+    let in_use = plugin_store(&cluster).and_then(|wanted| named(&wanted));
     let has_backup = found.runs.iter().any(Run::stored)
-        || in_use.is_some_and(|s| store_holds_backup(cluster, s));
+        || in_use.is_some_and(|s| store_holds_backup(&cluster, s));
     newest(&mut found.runs, 20);
-    let state = state(cluster, members, ready);
+    let state = state(&cluster, members, ready);
     let store_created = in_use
         .and_then(|s| s.metadata.creation_timestamp.as_ref())
         .map(|t| t.0);
-    let recovery_window = recovery_window(cluster, in_use);
-    let archive_failure = archive_failure(cluster, store.as_ref());
+    let recovery_window = recovery_window(&cluster, in_use);
+    let archive_failure = archive_failure(&cluster, store.as_ref());
     Database {
         origin: zeabur_model::Origin::complete(
             "postgresql.cnpg.io/v1",
@@ -411,17 +474,20 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
-        message: text(cluster, "/status/phaseReason"),
+        message: filled(status.and_then(|s| s.phase_reason.as_ref())),
         phase,
         members,
         ready,
-        primary: text(cluster, "/status/currentPrimary"),
+        primary: filled(status.and_then(|s| s.current_primary.as_ref())),
         version,
         image,
-        storage: text(cluster, "/spec/storage/size"),
-        storage_class: text(cluster, "/spec/storage/storageClass"),
+        storage: filled(spec.storage.as_ref().and_then(|s| s.size.as_ref())),
+        storage_class: filled(spec.storage.as_ref().and_then(|s| s.storage_class.as_ref())),
         claims: Vec::new(),
-        resources: cluster.data.pointer("/spec/resources").cloned(),
+        resources: spec
+            .resources
+            .as_ref()
+            .and_then(|r| serde_json::to_value(r).ok()),
         connection: Connection {
             host: format!("{service}.{namespace}.svc"),
             port: 5432,
@@ -436,7 +502,7 @@ pub fn database(
         backups: Backups {
             ready: state == State::Ready
                 && store.as_ref().is_some_and(|s| s.in_use)
-                && backups_ready(cluster, store_created, &found.runs),
+                && backups_ready(&cluster, store_created, &found.runs),
             endpoints: store
                 .iter()
                 .filter(|s| s.destination.is_some())
@@ -450,9 +516,9 @@ pub fn database(
             archive_failure,
         },
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        object: databases::written(cluster),
+        object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(cluster),
+        restored: databases::restored(object),
         unmanaged: false,
         name,
     }
@@ -466,21 +532,21 @@ pub fn findings(
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
 ) -> Findings {
-    let mut out = all_findings(namespace, scheduled, backups);
+    let scheduled: Vec<ScheduledBackup> = scheduled.iter().map(parsed).collect();
+    let backups: Vec<Backup> = backups.iter().map(parsed).collect();
+    let mut out = all_findings(namespace, &scheduled, &backups);
     newest(&mut out.runs, 10);
     out
 }
 
 /// Every schedule and run; the runs unsorted.
-fn all_findings(
-    namespace: &str,
-    scheduled: &[DynamicObject],
-    backups: &[DynamicObject],
-) -> Findings {
+fn all_findings(namespace: &str, scheduled: &[ScheduledBackup], backups: &[Backup]) -> Findings {
     let mut out = Findings::default();
     for schedule in scheduled {
-        let (Some(cron), Some(target)) = (text(schedule, "/spec/schedule"), target_of(schedule))
-        else {
+        let (Some(cron), Some(target)) = (
+            filled(Some(&schedule.spec.schedule)),
+            target_named(&schedule.spec.cluster.name),
+        ) else {
             continue;
         };
         let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
@@ -489,11 +555,7 @@ fn all_findings(
             name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
             cron,
-            paused: schedule
-                .data
-                .pointer("/spec/suspend")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false),
+            paused: schedule.spec.suspend.unwrap_or(false),
             targets: vec![target],
             note: None,
             ..Schedule::default()
@@ -501,10 +563,11 @@ fn all_findings(
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     for backup in backups {
-        let Some(target) = target_of(backup) else {
+        let Some(target) = target_named(&backup.spec.cluster.name) else {
             continue;
         };
-        let outcome = match text(backup, "/status/phase").as_deref() {
+        let status = backup.status.as_ref();
+        let outcome = match status.and_then(|s| s.phase.as_deref()) {
             Some("completed") => Outcome::Succeeded,
             Some("failed" | "walArchivingFailing" | "invalid backup definition") => Outcome::Failed,
             Some("pending" | "started" | "running" | "finalizing") => Outcome::Running,
@@ -515,11 +578,11 @@ fn all_findings(
             provider: MODULE.id.to_owned(),
             targets: vec![target],
             outcome,
-            started_at: time(backup, "/status/startedAt"),
-            finished_at: time(backup, "/status/stoppedAt"),
-            message: text(backup, "/status/error"),
+            started_at: filled_time(status.and_then(|s| s.started_at.as_ref())),
+            finished_at: filled_time(status.and_then(|s| s.stopped_at.as_ref())),
+            message: filled(status.and_then(|s| s.error.as_ref())),
             restore_from: (outcome == Outcome::Succeeded)
-                .then(|| text(backup, "/status/backupId"))
+                .then(|| filled(status.and_then(|s| s.backup_id.as_ref())))
                 .flatten(),
             object: Some(BACKUPS.object(
                 namespace,
@@ -609,8 +672,8 @@ mod tests {
                 "image": "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie",
                 "instanceNames": ["pg-1", "pg-2"],
                 "conditions": [
-                    {"type": "ContinuousArchiving", "status": "True", "lastTransitionTime": "2026-10-22T16:02:32Z"},
-                    {"type": "Ready", "status": "True", "lastTransitionTime": "2026-10-22T16:02:41Z"}
+                    {"type": "ContinuousArchiving", "status": "True", "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:32Z"},
+                    {"type": "Ready", "status": "True", "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:41Z"}
                 ]
             },
         }));
@@ -668,7 +731,8 @@ mod tests {
         let store = object(serde_json::json!({
             "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
             "metadata": {"name": "pg-backups", "namespace": "shop",
-                         "creationTimestamp": "2026-10-22T16:02:24Z"}
+                         "creationTimestamp": "2026-10-22T16:02:24Z"},
+            "spec": {"configuration": {"destinationPath": "s3://b/p"}},
         }));
         let db = database("shop", &before, std::slice::from_ref(&store), &[], &[]);
         assert!(!db.backups.ready);
@@ -691,18 +755,19 @@ mod tests {
             object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "shop"},
-                "spec": {"postgresql": {"parameters": parameters},
+                "spec": {"instances": 1, "postgresql": {"parameters": parameters},
                          "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
                                       "parameters": {"barmanObjectName": "pg-backups",
                                                      "serverName": "pg-v2"}}]},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
-                           "conditions": [{"type": "ContinuousArchiving", "status": archiving,
-                                           "lastTransitionTime": "2026-10-22T16:02:32Z"}]}
+                           "conditions": [{"type": "ContinuousArchiving", "status": archiving, "message": "",
+                                           "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:32Z"}]}
             }))
         };
         let store = object(serde_json::json!({
             "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
             "metadata": {"name": "pg-backups", "namespace": "shop"},
+            "spec": {"configuration": {"destinationPath": "s3://b/p"}},
             "status": {"serverRecoveryWindow": {
                 "pg": {"firstRecoverabilityPoint": "2026-10-01T03:00:00Z"},
                 "pg-v2": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z",
@@ -753,12 +818,12 @@ mod tests {
             object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "shop"},
-                "spec": {"plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                "spec": {"instances": 1, "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
                                       "parameters": {"barmanObjectName": "pg-backups"}}]},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
                            "conditions": [condition,
-                                          {"type": "Ready", "status": "True",
-                                           "lastTransitionTime": "2026-10-22T16:02:41Z"}]}
+                                          {"type": "Ready", "status": "True", "message": "",
+                                           "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:41Z"}]}
             }))
         };
         let store = object(serde_json::json!({
@@ -780,7 +845,7 @@ mod tests {
         let message = "unexpected failure invoking barman-cloud-wal-archive: exit status 4";
         let failing = backups(serde_json::json!({
             "type": "ContinuousArchiving", "status": "False", "message": message,
-            "lastTransitionTime": "2026-10-22T16:02:32Z"
+            "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:32Z"
         }));
         assert!(!failing.ready);
         assert_eq!(
@@ -793,13 +858,15 @@ mod tests {
         );
 
         let working = backups(serde_json::json!({
-            "type": "ContinuousArchiving", "status": "True",
-            "lastTransitionTime": "2026-10-22T16:02:32Z"
+            "type": "ContinuousArchiving", "status": "True", "message": "",
+            "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:32Z"
         }));
         assert!(working.ready);
         assert_eq!(working.archive_failure, None);
 
-        let unreported = backups(serde_json::json!({"type": "Other", "status": "True"}));
+        let unreported = backups(
+            serde_json::json!({"type": "Other", "status": "True", "reason": "r", "message": "", "lastTransitionTime": "2026-10-22T16:02:32Z"}),
+        );
         assert!(!unreported.ready);
         assert_eq!(unreported.archive_failure, None);
     }
@@ -807,14 +874,18 @@ mod tests {
     #[test]
     fn conditions_and_ready_instances_decide_the_state() {
         let cluster = |status: serde_json::Value| {
-            object(serde_json::json!({
+            parsed::<Cluster>(&object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "shop"},
                 "spec": {"instances": 3},
                 "status": status
-            }))
+            })))
         };
-        let ready = |status: &str| serde_json::json!({"type": "Ready", "status": status});
+        let condition = |kind: &str, status: &str| {
+            serde_json::json!({"type": kind, "status": status, "reason": "Reason",
+                "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:02Z"})
+        };
+        let ready = |status: &str| condition("Ready", status);
         let healthy = cluster(serde_json::json!({
             "phase": "Cluster in healthy state", "conditions": [ready("True")]
         }));
@@ -826,7 +897,7 @@ mod tests {
         assert_eq!(state(&unrecoverable, 3, 0), State::Progressing);
         let hibernated = cluster(serde_json::json!({
             "phase": "Cluster in healthy state",
-            "conditions": [ready("False"), {"type": "cnpg.io/hibernation", "status": "True"}]
+            "conditions": [ready("False"), condition("cnpg.io/hibernation", "True")]
         }));
         assert_eq!(state(&hibernated, 3, 0), State::Paused);
         let setting_up = cluster(serde_json::json!({"phase": "Setting up primary"}));
@@ -877,7 +948,7 @@ mod tests {
         let pg = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "pg", "namespace": "shop"},
-            "spec": {"plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+            "spec": {"instances": 1, "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
                                   "parameters": {"barmanObjectName": "pg-backups"}}]}
         }));
         let run = |n: u32, phase: &str| {
@@ -895,6 +966,7 @@ mod tests {
             object(serde_json::json!({
                 "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
                 "metadata": {"name": "pg-backups", "namespace": "shop"},
+                "spec": {"configuration": {"destinationPath": "s3://b/p"}},
                 "status": status
             }))
         };
