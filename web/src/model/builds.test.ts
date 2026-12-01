@@ -28,6 +28,7 @@ const build = (over: Partial<Build> = {}): Build => ({
   awaitingUpload: false,
   keelWebhooks: [],
   env: [],
+  envSecret: "web-build-env",
   outOfMemory: false,
   ...over,
 })

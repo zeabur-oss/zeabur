@@ -1,0 +1,335 @@
+//! The changes that give a `Build` new options: `POST /projects/{p}/builds/{build}/options`.
+//!
+//! The options form sends the directory, the Dockerfile, the variables to remove and the ones to
+//! set. The answer is the changes to plan, which read the `Build` as it is now:
+//!
+//! - a `buildOptions` change for the paths and for the variables that read from the `Build`'s
+//!   Secret, `<build>-build-env`;
+//! - the values go in that Secret, as a `data` change when the `Build` already reads it and as a
+//!   new Secret when it does not. A value is never in the `Build`.
+//!
+//! Nothing is written.
+
+use axum::extract::State;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::api::core::v1::Secret;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_modules::Reading;
+use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild};
+use zeabur_plan::{
+    BuildOptionsChange, Change, DataEdit, DataKind, EnvEdit, EnvValueFrom, NameValue,
+    SERVICE_LABEL, variables_name,
+};
+
+use crate::error::{ApiError, Problems, project_read, read_problem};
+use crate::extract::{Json, Path};
+use crate::handlers::{AppState, Person};
+
+/// What the options form holds.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildOptionsForm {
+    /// The build context inside the repository or folder; empty for its root.
+    pub directory: String,
+    /// The Dockerfile, relative to the context; empty for `Dockerfile`.
+    pub dockerfile: String,
+    /// The variables to remove.
+    #[serde(default)]
+    pub removed: Vec<String>,
+    /// The variables to set, each with its value.
+    #[serde(default)]
+    pub set: Vec<NameValue>,
+}
+
+/// The changes to plan.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct BuildOptionsChanges {
+    /// Empty when the form changes nothing.
+    pub changes: Vec<Change>,
+}
+
+/// A path inside the repository as the `Build` takes it: no `./` or `/` in front, no `/` behind.
+fn clean_path(path: &str) -> String {
+    let trimmed = path.trim();
+    let rest = match trimmed.strip_prefix('.') {
+        Some(after) if after.starts_with('/') => after,
+        _ => trimmed,
+    };
+    rest.trim_start_matches('/')
+        .trim_end_matches('/')
+        .to_owned()
+}
+
+fn reads(build: &ZeaburBuilderBuild, secret: &str, name: &str) -> bool {
+    build.env.iter().any(|e| {
+        e.name == name && e.secret.as_deref() == Some(secret) && e.key.as_deref() == Some(name)
+    })
+}
+
+fn secret_object(build: &str, secret: &str, set: &[NameValue]) -> Result<Change, ApiError> {
+    let object = Secret {
+        metadata: ObjectMeta {
+            name: Some(secret.to_owned()),
+            labels: Some([(SERVICE_LABEL.to_owned(), build.to_owned())].into()),
+            ..ObjectMeta::default()
+        },
+        type_: Some("Opaque".to_owned()),
+        string_data: Some(
+            set.iter()
+                .map(|v| (v.name.clone(), v.value.clone()))
+                .collect(),
+        ),
+        ..Secret::default()
+    };
+    let object = serde_json::to_value(&object).map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            format!("Zeabur could not write the Secret of the build variables: {e}"),
+        ))
+    })?;
+    Ok(Change::Create { object, yaml: None })
+}
+
+/// The changes that give `build` the options of `form`.
+pub(crate) fn changes_for(
+    build: &ZeaburBuilderBuild,
+    form: &BuildOptionsForm,
+) -> Result<Vec<Change>, ApiError> {
+    let secret = variables_name(&build.name);
+    let set_names: Vec<&str> = form.set.iter().map(|v| v.name.as_str()).collect();
+    let removable = |name: &String| !set_names.contains(&name.as_str());
+    let removals = form
+        .removed
+        .iter()
+        .filter(|name| removable(name) && build.env.iter().any(|e| e.name == **name));
+    let env: Vec<EnvEdit> = removals
+        .map(|name| EnvEdit {
+            op: "remove".to_owned(),
+            name: name.clone(),
+            value: None,
+            value_from: None,
+        })
+        .chain(
+            form.set
+                .iter()
+                .filter(|v| !reads(build, &secret, &v.name))
+                .map(|v| EnvEdit {
+                    op: "set".to_owned(),
+                    name: v.name.clone(),
+                    value: None,
+                    value_from: Some(EnvValueFrom {
+                        secret_name: Some(secret.clone()),
+                        config_map_name: None,
+                        key: Some(v.name.clone()),
+                        field_path: None,
+                    }),
+                }),
+        )
+        .collect();
+    let directory = clean_path(&form.directory);
+    let dockerfile = clean_path(&form.dockerfile);
+    let context_dir =
+        (directory != build.context_dir.clone().unwrap_or_default()).then_some(directory);
+    let dockerfile =
+        (dockerfile != build.dockerfile.clone().unwrap_or_default()).then_some(dockerfile);
+    let mut changes = Vec::new();
+    if context_dir.is_some() || dockerfile.is_some() || !env.is_empty() {
+        changes.push(Change::BuildOptions(BuildOptionsChange {
+            build: build.name.clone(),
+            context_dir,
+            dockerfile,
+            env,
+            fresh_plan: None,
+        }));
+    }
+    let exists = build
+        .env
+        .iter()
+        .any(|e| e.secret.as_deref() == Some(secret.as_str()));
+    let dropped: Vec<&String> = form
+        .removed
+        .iter()
+        .filter(|name| {
+            removable(name)
+                && build
+                    .env
+                    .iter()
+                    .any(|e| e.name == **name && e.secret.as_deref() == Some(secret.as_str()))
+        })
+        .collect();
+    if exists && (!form.set.is_empty() || !dropped.is_empty()) {
+        let edits = dropped
+            .into_iter()
+            .map(|key| DataEdit {
+                op: "remove".to_owned(),
+                key: key.clone(),
+                value: None,
+            })
+            .chain(form.set.iter().map(|v| DataEdit {
+                op: "set".to_owned(),
+                key: v.name.clone(),
+                value: Some(v.value.clone()),
+            }))
+            .collect();
+        changes.push(Change::Data {
+            kind: DataKind::Secret,
+            name: secret,
+            changes: edits,
+        });
+    } else if !exists && !form.set.is_empty() {
+        changes.push(secret_object(&build.name, &secret, &form.set)?);
+    }
+    Ok(changes)
+}
+
+/// The changes to plan to give a `Build` the options of the form, read against the `Build` as it
+/// is now. Nothing is written.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/builds/{build}/options", tag = "projects",
+    operation_id = "previewBuildOptions",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("build" = String, Path, description = "The `Build`'s name")),
+    request_body = BuildOptionsForm,
+    responses((status = 200, body = BuildOptionsChanges), Problems<404>))]
+pub(crate) async fn options(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, name)): Path<(String, String)>,
+    Json(form): Json<BuildOptionsForm>,
+) -> Result<Json<BuildOptionsChanges>, ApiError> {
+    let missing = || {
+        ApiError::from(Problem::new(
+            Kind::NotFound,
+            format!("Project {project} has no Build named {name}, or you cannot see it."),
+        ))
+    };
+    let Reading::Objects(objects) =
+        crate::cluster::modules::read_in(cluster.as_ref(), &BUILDS, Some(&project))
+            .await
+            .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?
+    else {
+        return Err(missing());
+    };
+    let build = zeabur_builder::builds(&objects, Some((state.clock)()))
+        .into_iter()
+        .find(|b| b.name == name)
+        .ok_or_else(missing)?;
+    Ok(Json(BuildOptionsChanges {
+        changes: changes_for(&build, &form)?,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn build(env: serde_json::Value, context_dir: Option<&str>) -> ZeaburBuilderBuild {
+        let mut source = json!({"type": "git", "git": {"url": "https://example.com/acme/web"}});
+        if let Some(dir) = context_dir {
+            source["contextDir"] = json!(dir);
+        }
+        let object = json!({
+            "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"builderRef": "dockerfile", "source": source, "env": env}
+        });
+        let objects = vec![serde_json::from_value(object).unwrap()];
+        zeabur_builder::builds(&objects, None).remove(0)
+    }
+
+    fn form(set: &[(&str, &str)], removed: &[&str], directory: &str) -> BuildOptionsForm {
+        BuildOptionsForm {
+            directory: directory.to_owned(),
+            dockerfile: String::new(),
+            removed: removed.iter().map(|s| (*s).to_owned()).collect(),
+            set: set
+                .iter()
+                .map(|(name, value)| NameValue {
+                    name: (*name).to_owned(),
+                    value: (*value).to_owned(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn paths_are_cleaned_as_the_build_takes_them() {
+        assert_eq!(clean_path(" ./apps/web/ "), "apps/web");
+        assert_eq!(clean_path("/apps"), "apps");
+        assert_eq!(clean_path("../a"), "../a");
+        assert_eq!(clean_path(".hidden"), ".hidden");
+    }
+
+    #[test]
+    fn a_form_that_changes_nothing_makes_no_change() {
+        let build = build(json!([]), Some("apps/web"));
+        assert!(
+            changes_for(&build, &form(&[], &[], "./apps/web/"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_first_variables_make_the_secret_and_wire_the_build_to_it() {
+        let build = build(json!([]), None);
+        let changes = changes_for(&build, &form(&[("NPM_TOKEN", "x")], &[], "apps")).unwrap();
+        let [Change::BuildOptions(options), Change::Create { object, .. }] = &changes[..] else {
+            panic!("{changes:?}");
+        };
+        assert_eq!(options.context_dir.as_deref(), Some("apps"));
+        assert_eq!(options.env[0].name, "NPM_TOKEN");
+        assert_eq!(
+            options.env[0]
+                .value_from
+                .as_ref()
+                .and_then(|f| f.secret_name.as_deref()),
+            Some("web-build-env")
+        );
+        assert_eq!(object["metadata"]["name"], "web-build-env");
+        assert_eq!(
+            object["metadata"]["labels"]["app.kubernetes.io/name"],
+            "web"
+        );
+        assert_eq!(object["stringData"]["NPM_TOKEN"], "x");
+    }
+
+    #[test]
+    fn a_secret_the_build_reads_gets_the_values_and_drops_the_removed_keys() {
+        let build = build(
+            json!([
+                {"name": "A", "valueFrom": {"secretKeyRef": {"name": "web-build-env", "key": "A"}}},
+                {"name": "B", "valueFrom": {"secretKeyRef": {"name": "web-build-env", "key": "B"}}},
+                {"name": "C", "value": "plain"},
+            ]),
+            None,
+        );
+        let changes = changes_for(&build, &form(&[("A", "new")], &["B", "C", "Z"], "")).unwrap();
+        let [
+            Change::BuildOptions(options),
+            Change::Data {
+                name,
+                changes: edits,
+                ..
+            },
+        ] = &changes[..]
+        else {
+            panic!("{changes:?}");
+        };
+        let removed: Vec<_> = options
+            .env
+            .iter()
+            .map(|e| (e.op.as_str(), e.name.as_str()))
+            .collect();
+        assert_eq!(removed, [("remove", "B"), ("remove", "C")]);
+        assert_eq!(name, "web-build-env");
+        let edits: Vec<_> = edits
+            .iter()
+            .map(|e| (e.op.as_str(), e.key.as_str()))
+            .collect();
+        assert_eq!(edits, [("remove", "B"), ("set", "A")]);
+    }
+}

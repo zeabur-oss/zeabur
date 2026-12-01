@@ -10,8 +10,6 @@ import {
 } from "@/model/builds"
 import {
   branchProblem,
-  buildOptionsChanges,
-  buildOptionsOf,
   buildProfile,
   defaultPort,
   derivedMethod,
@@ -372,87 +370,6 @@ describe("the change", () => {
   test("the form is one createBuiltService change", () => {
     expect(createGitService(form({}))).toEqual([
       { op: "createBuiltService", ...gitChange(form({})) },
-    ])
-  })
-})
-
-describe("build options in the service's settings", () => {
-  const built = (env: Build["env"]) =>
-    buildOf({ name: "site", contextDir: "apps/web", dockerfile: null, env })
-  const wired = {
-    name: "NPM_TOKEN",
-    secret: "site-build-env",
-    key: "NPM_TOKEN",
-  }
-
-  test("nothing changed plans nothing", () => {
-    const build = built([wired])
-    expect(buildOptionsChanges(build, buildOptionsOf(build))).toEqual([])
-  })
-
-  test("a new value of a wired variable changes only its Secret", () => {
-    const build = built([wired])
-    expect(
-      buildOptionsChanges(build, {
-        ...buildOptionsOf(build),
-        set: [{ name: "NPM_TOKEN", value: "npm_2" }],
-      }),
-    ).toEqual([
-      {
-        op: "data",
-        kind: "Secret",
-        name: "site-build-env",
-        changes: [{ op: "set", key: "NPM_TOKEN", value: "npm_2" }],
-      },
-    ])
-  })
-
-  test("the first variable makes the Secret; a removed one leaves the Build and its key", () => {
-    const first = buildOptionsChanges(built([]), {
-      directory: "",
-      dockerfile: "Dockerfile.prod",
-      removed: [],
-      set: [{ name: "SENTRY_TOKEN", value: "s" }],
-    })
-    expect(first[0]).toEqual({
-      op: "buildOptions",
-      build: "site",
-      contextDir: "",
-      dockerfile: "Dockerfile.prod",
-      env: [
-        {
-          op: "set",
-          name: "SENTRY_TOKEN",
-          valueFrom: { secretName: "site-build-env", key: "SENTRY_TOKEN" },
-        },
-      ],
-    })
-    expect(first[1]).toMatchObject({
-      op: "create",
-      object: { kind: "Secret" },
-    })
-    const literal = { name: "NODE_ENV", secret: null, key: null }
-    const build = built([wired, literal])
-    expect(
-      buildOptionsChanges(build, {
-        ...buildOptionsOf(build),
-        removed: ["NPM_TOKEN", "NODE_ENV"],
-      }),
-    ).toEqual([
-      {
-        op: "buildOptions",
-        build: "site",
-        env: [
-          { op: "remove", name: "NPM_TOKEN" },
-          { op: "remove", name: "NODE_ENV" },
-        ],
-      },
-      {
-        op: "data",
-        kind: "Secret",
-        name: "site-build-env",
-        changes: [{ op: "remove", key: "NPM_TOKEN" }],
-      },
     ])
   })
 })

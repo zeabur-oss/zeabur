@@ -1270,420 +1270,6 @@ export type BuildOptionsChange = {
 }
 
 /**
- * Where a service deployed from Git keeps its images, as an administrator installed Zeabur (the
- * chart's `builds`).
- */
-export type BuildSettings = {
-  /**
-   * The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
-   * new service's images are `<registry>/<project>/<service>`. `None`: services are not
-   * deployed from Git.
-   * @nullable
-   */
-  registry?: string | null
-}
-
-/**
- * A Pod Security Standards level, from the least to the most restrictive.
- */
-export type PodSecurityLevel = (typeof PodSecurityLevel)[keyof typeof PodSecurityLevel]
-
-export const PodSecurityLevel = {
-  privileged: "privileged",
-  baseline: "baseline",
-  restricted: "restricted",
-} as const
-
-/**
- * How much a new service asks for.
- */
-export type ServiceSize = (typeof ServiceSize)[keyof typeof ServiceSize]
-
-export const ServiceSize = {
-  small: "small",
-  medium: "medium",
-  large: "large",
-} as const
-
-/**
- * A [`crate::Change::CreateBuiltService`].
- */
-export type BuiltServiceChange = {
-  /** Its `Build`. */
-  build: BuildInput
-  /**
-   * A public hostname for the port, with HTTPS where the cluster has an issuer.
-   * @nullable
-   */
-  host?: string | null
-  /**
-   * The service's name, which its `Build`, workload and Service share.
-   * @maxLength 40
-   * @pattern ^[a-z]([-a-z0-9]*[a-z0-9])?$
-   */
-  name: string
-  /**
-   * The port the app listens on. Left out: a worker, which takes no connections.
-   * @minimum 0
-   * @nullable
-   */
-  port?: number | null
-  security?: PodSecurityLevel | null
-  size?: ServiceSize | null
-  /** Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from `port`. */
-  variables?: NameValue[]
-}
-
-/**
- * What one pod of a workload used once idle.
- */
-export type MeasuredPod = {
-  /**
-   * Its CPU in millicores.
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Its working set in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /** The workload or database object (`miniflux-db`). */
-  workload: string
-}
-
-/**
- * What a template's or a component's pods used once idle, on a fresh cluster after its smoke
- * checks.
- */
-export type IdleUse = {
-  /**
-   * The pods' CPU in millicores.
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /** Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`. */
-  environment: string
-  /** The day it was measured. */
-  measuredAt: string
-  /**
-   * The pods' working set in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /** Each workload's pod. */
-  pods: MeasuredPod[]
-}
-
-/**
- * What one unit of a component's work uses on top of its idle use, as the catalogue declares it.
- */
-export type WorkUse = {
-  /**
-   * Its memory in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /** The work's name in the catalogue (`build`). */
-  name: string
-}
-
-/**
- * The memory a component uses: its measured idle use plus one unit of its heaviest work.
- */
-export type ComponentMemory = {
-  /** What its pods used once idle. */
-  idle: IdleUse
-  /**
-   * The idle memory plus the work's: what the component uses while it does one unit of that
-   * work, such as one build.
-   * @minimum 0
-   */
-  totalBytes: number
-  work?: WorkUse | null
-}
-
-/**
- * What a component uses that Zeabur cannot install yet.
- */
-export type Unsupported = (typeof Unsupported)[keyof typeof Unsupported]
-
-export const Unsupported = {
-  contributesWithoutChart: "contributesWithoutChart",
-  newerRelease: "newerRelease",
-  unreadable: "unreadable",
-} as const
-
-/**
- * Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
- * `recommended` or `optional`.
- */
-export type ComponentDefaults = { [key: string]: string }
-
-/**
- * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
- * `en` is always there.
- */
-export type ComponentSummary = { [key: string]: string }
-
-/**
- * One component of the catalogue: an upstream project that provides a capability.
- */
-export type Component = {
-  /** The capability it provides (`ingress`), from `provides.capability`. */
-  capability: string
-  /**
-   * Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
-   * `recommended` or `optional`.
-   */
-  defaults: ComponentDefaults
-  /** Human-readable name. */
-  displayName: string
-  /** The distributions it supports (`k3s`, …). */
-  distributions: string[]
-  /** The project's home page. */
-  homepage: string
-  /** Its id, the file name in the catalogue (`traefik`). */
-  id: string
-  /** Its licence (SPDX). */
-  license: string
-  memory?: ComponentMemory | null
-  /**
-   * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
-   * `en` is always there.
-   */
-  summary: ComponentSummary
-  unsupported?: Unsupported | null
-}
-
-/**
- * How a component was installed.
- */
-export type InstallSource = (typeof InstallSource)[keyof typeof InstallSource]
-
-export const InstallSource = {
-  k3s: "k3s",
-  rke2: "rke2",
-  zeabur: "zeabur",
-  "helm-chart": "helm-chart",
-  helm: "helm",
-  other: "other",
-} as const
-
-/**
- * The installed version against the tested one. An open set.
- */
-export type ComponentUpgrade = (typeof ComponentUpgrade)[keyof typeof ComponentUpgrade]
-
-export const ComponentUpgrade = {
-  current: "current",
-  "behind-patch": "behind-patch",
-  "behind-minor": "behind-minor",
-  "behind-major": "behind-major",
-  ahead: "ahead",
-  unknown: "unknown",
-} as const
-
-/**
- * One installed component.
- */
-export type Installation = {
-  /** The catalogue component (`traefik`). */
-  component: string
-  /** Its name for people (`Traefik Proxy`). */
-  displayName: string
-  /**
-   * The tool that manages it and upgrades it (`k3s`, `RKE2`): never flagged for an upgrade.
-   * @nullable
-   */
-  managedBy?: string | null
-  /**
-   * The packaged `HelmChart` in `kube-system` (`traefik`, `rke2-traefik`). A `HelmChartConfig`
-   * of the same name changes its values [k3s-helmchartconfig]. Absent when the distribution
-   * deploys the component as plain manifests, as k3s does with metrics-server.
-   *
-   * [k3s-helmchartconfig]: https://github.com/k3s-io/docs/blob/ecbbc13dce8d347cac529d6db585e5f647074edb/docs/add-ons/helm.md#customizing-packaged-components-with-helmchartconfig
-   * @nullable
-   */
-  packagedChart?: string | null
-  /**
-   * Something of it other than its CRDs is on the cluster. A removal keeps the CRDs, so CRDs
-   * alone are what is left of a component, not a component that works.
-   */
-  running: boolean
-  /** How it was installed. */
-  source: InstallSource
-  /**
-   * The chart version the catalogue tested, when it pins one.
-   * @nullable
-   */
-  tested?: string | null
-  /**
-   * The steps Zeabur has not started, by release name: until none is left, the component is
-   * not installed.
-   */
-  unstarted?: string[]
-  upgrade?: ComponentUpgrade | null
-  /**
-   * The installed chart version, when it can be read.
-   * @nullable
-   */
-  version?: string | null
-}
-
-/**
- * How strongly the catalogue suggests a missing capability.
- */
-export type Suggestion = (typeof Suggestion)[keyof typeof Suggestion]
-
-export const Suggestion = {
-  recommended: "recommended",
-  optional: "optional",
-  unsupported: "unsupported",
-} as const
-
-/**
- * Whether a capability is present on the cluster, and on what evidence.
- */
-export type Capability = {
-  /** The catalogue's components for it: what to install when it is missing. */
-  components: Component[]
-  /**
-   * What was found, one line per match (`IngressClass controller
-   * traefik.io/ingress-controller`).
-   */
-  evidence: string[]
-  /** `true` when any component of it was found. */
-  existing: boolean
-  install?: ComponentRef | null
-  /** The components found installed, with their versions and who manages them. */
-  installations: Installation[]
-  /** The capability (`ingress`, `certificates`, …). */
-  name: string
-  suggestion?: Suggestion | null
-}
-
-/**
- * Which capabilities the cluster has.
- */
-export type CapabilityList = {
-  /** Zeabur Catalog's commit. */
-  catalogueCommit: string
-  /**
-   * How many capabilities exist.
-   * @minimum 0
-   */
-  installed: number
-  /** Each capability, sorted by name: existing (with evidence) or not (with what to install). */
-  items: Capability[]
-  /**
-   * How many missing capabilities the catalogue recommends.
-   * @minimum 0
-   */
-  recommended: number
-}
-
-/**
- * The catalog release Zeabur reads.
- */
-export type CatalogView = {
-  /**
-   * Why the release read is kept in memory only, not in the ConfigMap `zeabur-catalog`, so
-   * a restart reads the catalog again.
-   * @nullable
-   */
-  cacheError?: string | null
-  /**
-   * The release's commit.
-   * @nullable
-   */
-  commit?: string | null
-  /**
-   * Why the last read failed.
-   * @nullable
-   */
-  error?: string | null
-  /**
-   * When it was read.
-   * @nullable
-   */
-  fetchedAt?: string | null
-  /** Where Zeabur reads it. */
-  url: string
-  /**
-   * The release, `0.6.1`; absent when Zeabur has never read one.
-   * @nullable
-   */
-  version?: string | null
-}
-
-/**
- * A [`Change::Certificate`].
- */
-export type CertificateChange = {
-  /** Where its certificate comes from. */
-  certificate: CertificateSource
-  /** The hostname. */
-  hostname: string
-  /** The route; only an Ingress names its certificates. */
-  route: RouteRef
-}
-
-/**
- * How a domain's certificate stands.
- */
-export type CertificateState = (typeof CertificateState)[keyof typeof CertificateState]
-
-export const CertificateState = {
-  ready: "ready",
-  issuing: "issuing",
-  failed: "failed",
-  notChecked: "notChecked",
-} as const
-
-/**
- * A domain's certificate, as cert-manager reports it.
- */
-export type CertificateCheck = {
-  /**
-   * cert-manager's own words, in English.
-   * @nullable
-   */
-  message?: string | null
-  /**
-   * The `Certificate`, when one manages it.
-   * @nullable
-   */
-  name?: string | null
-  /**
-   * When it expires (`status.notAfter`).
-   * @nullable
-   */
-  notAfter?: string | null
-  /** It failed because Let's Encrypt refused for its rate limit, in cert-manager's words. */
-  rateLimited?: boolean
-  /**
-   * cert-manager's reason (`Failed`, `DoesNotExist`) or the ACME challenge's state.
-   * @nullable
-   */
-  reason?: string | null
-  /** How it stands. */
-  state: CertificateState
-}
-
-/**
- * The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
- */
-export type CertificateDates = {
-  /** When it expires. */
-  notAfter: string
-  /** From when the certificate is valid. */
-  notBefore: string
-  /** The Secret. */
-  secret: string
-}
-
-/**
  * One requested change to a ConfigMap or Secret key.
  */
 export type DataEdit = {
@@ -1820,6 +1406,18 @@ export type MaintenanceChange = {
   /** The hostname. */
   hostname: string
   /** The route. */
+  route: RouteRef
+}
+
+/**
+ * A [`Change::Certificate`].
+ */
+export type CertificateChange = {
+  /** Where its certificate comes from. */
+  certificate: CertificateSource
+  /** The hostname. */
+  hostname: string
+  /** The route; only an Ingress names its certificates. */
   route: RouteRef
 }
 
@@ -2059,6 +1657,57 @@ export type Update =
       policy: ImagePolicy
       window?: UpdateWindow | null
     }
+
+/**
+ * A Pod Security Standards level, from the least to the most restrictive.
+ */
+export type PodSecurityLevel = (typeof PodSecurityLevel)[keyof typeof PodSecurityLevel]
+
+export const PodSecurityLevel = {
+  privileged: "privileged",
+  baseline: "baseline",
+  restricted: "restricted",
+} as const
+
+/**
+ * How much a new service asks for.
+ */
+export type ServiceSize = (typeof ServiceSize)[keyof typeof ServiceSize]
+
+export const ServiceSize = {
+  small: "small",
+  medium: "medium",
+  large: "large",
+} as const
+
+/**
+ * A [`crate::Change::CreateBuiltService`].
+ */
+export type BuiltServiceChange = {
+  /** Its `Build`. */
+  build: BuildInput
+  /**
+   * A public hostname for the port, with HTTPS where the cluster has an issuer.
+   * @nullable
+   */
+  host?: string | null
+  /**
+   * The service's name, which its `Build`, workload and Service share.
+   * @maxLength 40
+   * @pattern ^[a-z]([-a-z0-9]*[a-z0-9])?$
+   */
+  name: string
+  /**
+   * The port the app listens on. Left out: a worker, which takes no connections.
+   * @minimum 0
+   * @nullable
+   */
+  port?: number | null
+  security?: PodSecurityLevel | null
+  size?: ServiceSize | null
+  /** Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from `port`. */
+  variables?: NameValue[]
+}
 
 /**
  * A [`crate::Change::SetBuild`]. The `Build` is named after the workload.
@@ -2757,6 +2406,379 @@ export type Change =
   | {
       op: "clusterTools"
     }
+
+/**
+ * The changes to plan.
+ */
+export type BuildOptionsChanges = {
+  /** Empty when the form changes nothing. */
+  changes: Change[]
+}
+
+/**
+ * What the options form holds.
+ */
+export type BuildOptionsForm = {
+  /** The build context inside the repository or folder; empty for its root. */
+  directory: string
+  /** The Dockerfile, relative to the context; empty for `Dockerfile`. */
+  dockerfile: string
+  /** The variables to remove. */
+  removed?: string[]
+  /** The variables to set, each with its value. */
+  set?: NameValue[]
+}
+
+/**
+ * Where a service deployed from Git keeps its images, as an administrator installed Zeabur (the
+ * chart's `builds`).
+ */
+export type BuildSettings = {
+  /**
+   * The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
+   * new service's images are `<registry>/<project>/<service>`. `None`: services are not
+   * deployed from Git.
+   * @nullable
+   */
+  registry?: string | null
+}
+
+/**
+ * What one pod of a workload used once idle.
+ */
+export type MeasuredPod = {
+  /**
+   * Its CPU in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /**
+   * Its working set in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+  /** The workload or database object (`miniflux-db`). */
+  workload: string
+}
+
+/**
+ * What a template's or a component's pods used once idle, on a fresh cluster after its smoke
+ * checks.
+ */
+export type IdleUse = {
+  /**
+   * The pods' CPU in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /** Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`. */
+  environment: string
+  /** The day it was measured. */
+  measuredAt: string
+  /**
+   * The pods' working set in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+  /** Each workload's pod. */
+  pods: MeasuredPod[]
+}
+
+/**
+ * What one unit of a component's work uses on top of its idle use, as the catalogue declares it.
+ */
+export type WorkUse = {
+  /**
+   * Its memory in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+  /** The work's name in the catalogue (`build`). */
+  name: string
+}
+
+/**
+ * The memory a component uses: its measured idle use plus one unit of its heaviest work.
+ */
+export type ComponentMemory = {
+  /** What its pods used once idle. */
+  idle: IdleUse
+  /**
+   * The idle memory plus the work's: what the component uses while it does one unit of that
+   * work, such as one build.
+   * @minimum 0
+   */
+  totalBytes: number
+  work?: WorkUse | null
+}
+
+/**
+ * What a component uses that Zeabur cannot install yet.
+ */
+export type Unsupported = (typeof Unsupported)[keyof typeof Unsupported]
+
+export const Unsupported = {
+  contributesWithoutChart: "contributesWithoutChart",
+  newerRelease: "newerRelease",
+  unreadable: "unreadable",
+} as const
+
+/**
+ * Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
+ * `recommended` or `optional`.
+ */
+export type ComponentDefaults = { [key: string]: string }
+
+/**
+ * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
+ * `en` is always there.
+ */
+export type ComponentSummary = { [key: string]: string }
+
+/**
+ * One component of the catalogue: an upstream project that provides a capability.
+ */
+export type Component = {
+  /** The capability it provides (`ingress`), from `provides.capability`. */
+  capability: string
+  /**
+   * Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
+   * `recommended` or `optional`.
+   */
+  defaults: ComponentDefaults
+  /** Human-readable name. */
+  displayName: string
+  /** The distributions it supports (`k3s`, …). */
+  distributions: string[]
+  /** The project's home page. */
+  homepage: string
+  /** Its id, the file name in the catalogue (`traefik`). */
+  id: string
+  /** Its licence (SPDX). */
+  license: string
+  memory?: ComponentMemory | null
+  /**
+   * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
+   * `en` is always there.
+   */
+  summary: ComponentSummary
+  unsupported?: Unsupported | null
+}
+
+/**
+ * How a component was installed.
+ */
+export type InstallSource = (typeof InstallSource)[keyof typeof InstallSource]
+
+export const InstallSource = {
+  k3s: "k3s",
+  rke2: "rke2",
+  zeabur: "zeabur",
+  "helm-chart": "helm-chart",
+  helm: "helm",
+  other: "other",
+} as const
+
+/**
+ * The installed version against the tested one. An open set.
+ */
+export type ComponentUpgrade = (typeof ComponentUpgrade)[keyof typeof ComponentUpgrade]
+
+export const ComponentUpgrade = {
+  current: "current",
+  "behind-patch": "behind-patch",
+  "behind-minor": "behind-minor",
+  "behind-major": "behind-major",
+  ahead: "ahead",
+  unknown: "unknown",
+} as const
+
+/**
+ * One installed component.
+ */
+export type Installation = {
+  /** The catalogue component (`traefik`). */
+  component: string
+  /** Its name for people (`Traefik Proxy`). */
+  displayName: string
+  /**
+   * The tool that manages it and upgrades it (`k3s`, `RKE2`): never flagged for an upgrade.
+   * @nullable
+   */
+  managedBy?: string | null
+  /**
+   * The packaged `HelmChart` in `kube-system` (`traefik`, `rke2-traefik`). A `HelmChartConfig`
+   * of the same name changes its values [k3s-helmchartconfig]. Absent when the distribution
+   * deploys the component as plain manifests, as k3s does with metrics-server.
+   *
+   * [k3s-helmchartconfig]: https://github.com/k3s-io/docs/blob/ecbbc13dce8d347cac529d6db585e5f647074edb/docs/add-ons/helm.md#customizing-packaged-components-with-helmchartconfig
+   * @nullable
+   */
+  packagedChart?: string | null
+  /**
+   * Something of it other than its CRDs is on the cluster. A removal keeps the CRDs, so CRDs
+   * alone are what is left of a component, not a component that works.
+   */
+  running: boolean
+  /** How it was installed. */
+  source: InstallSource
+  /**
+   * The chart version the catalogue tested, when it pins one.
+   * @nullable
+   */
+  tested?: string | null
+  /**
+   * The steps Zeabur has not started, by release name: until none is left, the component is
+   * not installed.
+   */
+  unstarted?: string[]
+  upgrade?: ComponentUpgrade | null
+  /**
+   * The installed chart version, when it can be read.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
+ * How strongly the catalogue suggests a missing capability.
+ */
+export type Suggestion = (typeof Suggestion)[keyof typeof Suggestion]
+
+export const Suggestion = {
+  recommended: "recommended",
+  optional: "optional",
+  unsupported: "unsupported",
+} as const
+
+/**
+ * Whether a capability is present on the cluster, and on what evidence.
+ */
+export type Capability = {
+  /** The catalogue's components for it: what to install when it is missing. */
+  components: Component[]
+  /**
+   * What was found, one line per match (`IngressClass controller
+   * traefik.io/ingress-controller`).
+   */
+  evidence: string[]
+  /** `true` when any component of it was found. */
+  existing: boolean
+  install?: ComponentRef | null
+  /** The components found installed, with their versions and who manages them. */
+  installations: Installation[]
+  /** The capability (`ingress`, `certificates`, …). */
+  name: string
+  suggestion?: Suggestion | null
+}
+
+/**
+ * Which capabilities the cluster has.
+ */
+export type CapabilityList = {
+  /** Zeabur Catalog's commit. */
+  catalogueCommit: string
+  /**
+   * How many capabilities exist.
+   * @minimum 0
+   */
+  installed: number
+  /** Each capability, sorted by name: existing (with evidence) or not (with what to install). */
+  items: Capability[]
+  /**
+   * How many missing capabilities the catalogue recommends.
+   * @minimum 0
+   */
+  recommended: number
+}
+
+/**
+ * The catalog release Zeabur reads.
+ */
+export type CatalogView = {
+  /**
+   * Why the release read is kept in memory only, not in the ConfigMap `zeabur-catalog`, so
+   * a restart reads the catalog again.
+   * @nullable
+   */
+  cacheError?: string | null
+  /**
+   * The release's commit.
+   * @nullable
+   */
+  commit?: string | null
+  /**
+   * Why the last read failed.
+   * @nullable
+   */
+  error?: string | null
+  /**
+   * When it was read.
+   * @nullable
+   */
+  fetchedAt?: string | null
+  /** Where Zeabur reads it. */
+  url: string
+  /**
+   * The release, `0.6.1`; absent when Zeabur has never read one.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
+ * How a domain's certificate stands.
+ */
+export type CertificateState = (typeof CertificateState)[keyof typeof CertificateState]
+
+export const CertificateState = {
+  ready: "ready",
+  issuing: "issuing",
+  failed: "failed",
+  notChecked: "notChecked",
+} as const
+
+/**
+ * A domain's certificate, as cert-manager reports it.
+ */
+export type CertificateCheck = {
+  /**
+   * cert-manager's own words, in English.
+   * @nullable
+   */
+  message?: string | null
+  /**
+   * The `Certificate`, when one manages it.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * When it expires (`status.notAfter`).
+   * @nullable
+   */
+  notAfter?: string | null
+  /** It failed because Let's Encrypt refused for its rate limit, in cert-manager's words. */
+  rateLimited?: boolean
+  /**
+   * cert-manager's reason (`Failed`, `DoesNotExist`) or the ACME challenge's state.
+   * @nullable
+   */
+  reason?: string | null
+  /** How it stands. */
+  state: CertificateState
+}
+
+/**
+ * The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
+ */
+export type CertificateDates = {
+  /** When it expires. */
+  notAfter: string
+  /** From when the certificate is valid. */
+  notBefore: string
+  /** The Secret. */
+  secret: string
+}
 
 /**
  * Whether alerts reach anyone.
@@ -10023,6 +10045,8 @@ export const RefusedCredentials = {
  * A `Build`, and what its problem and its newest run say.
  */
 export type ProjectBuild = ZeaburBuilderBuild & {
+  /** The Secret that holds the build variables the options form writes. */
+  envSecret: string
   /** Its newest build ran out of memory: a higher build memory fixes it. */
   outOfMemory: boolean
   refused?: RefusedCredentials | null
@@ -10133,6 +10157,8 @@ export type ProjectBuilds = {
   /** The `Build`s, by name. */
   builds: ProjectBuild[]
   component?: ComponentRef | null
+  /** Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none. */
+  keelWebhook: string
   /** Their runs, newest first. */
   runs: ProjectBuildRun[]
   /** Whether Zeabur Builder could be read. */
@@ -13512,6 +13538,28 @@ export const revealDeployKey = async (
   return zeaburFetch<DeployKeyPublic>(getRevealDeployKeyUrl(project, build), {
     ...options,
     method: "POST",
+  })
+}
+
+export const getPreviewBuildOptionsUrl = (project: ProjectName, build: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/builds/${encodeURIComponent(String(build))}/options`
+}
+
+/**
+ * @summary The changes to plan to give a `Build` the options of the form, read against the `Build` as it
+is now. Nothing is written.
+ */
+export const previewBuildOptions = async (
+  project: ProjectName,
+  build: string,
+  buildOptionsForm: BuildOptionsForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<BuildOptionsChanges> => {
+  return zeaburFetch<BuildOptionsChanges>(getPreviewBuildOptionsUrl(project, build), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(buildOptionsForm),
   })
 }
 

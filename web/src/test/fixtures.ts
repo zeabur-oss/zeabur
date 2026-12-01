@@ -123,6 +123,7 @@ export const build = (over: Partial<Schemas.ProjectBuild> = {}): Schemas.Project
   archive: false,
   awaitingUpload: false,
   env: [],
+  envSecret: "build-build-env",
   keelWebhooks: [],
   name: "build",
   outOfMemory: false,

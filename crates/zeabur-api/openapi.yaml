@@ -1902,6 +1902,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/builds/{build}/options":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The changes to plan to give a `Build` the options of the form, read against the `Build` as it
+        is now. Nothing is written.
+      operationId: previewBuildOptions
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: build
+        in: path
+        description: The `Build`'s name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BuildOptionsForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildOptionsChanges"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/builds/{build}/source":
     post:
       tags:
@@ -5677,6 +5715,40 @@ components:
             For the `agent` method: `true` has every run ask the model for a new Dockerfile
             instead of building the one it saved (the `builder.zeabur.com/plan: fresh` annotation),
             `false` goes back to the saved one.
+    BuildOptionsChanges:
+      type: object
+      description: The changes to plan.
+      required:
+      - changes
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          description: Empty when the form changes nothing.
+    BuildOptionsForm:
+      type: object
+      description: What the options form holds.
+      required:
+      - directory
+      - dockerfile
+      properties:
+        directory:
+          type: string
+          description: The build context inside the repository or folder; empty for its root.
+        dockerfile:
+          type: string
+          description: The Dockerfile, relative to the context; empty for `Dockerfile`.
+        removed:
+          type: array
+          items:
+            type: string
+          description: The variables to remove.
+        set:
+          type: array
+          items:
+            $ref: "#/components/schemas/NameValue"
+          description: The variables to set, each with its value.
     BuildSettings:
       type: object
       description: |-
@@ -16396,7 +16468,11 @@ components:
       - type: object
         required:
         - outOfMemory
+        - envSecret
         properties:
+          envSecret:
+            type: string
+            description: The Secret that holds the build variables the options form writes.
           outOfMemory:
             type: boolean
             description: "Its newest build ran out of memory: a higher build memory fixes it."
@@ -16455,6 +16531,7 @@ components:
       - builds
       - runs
       - building
+      - keelWebhook
       - unreadable
       properties:
         agent:
@@ -16478,6 +16555,11 @@ components:
           - $ref: "#/components/schemas/ComponentRef"
             description: The catalogue component that installs Zeabur Builder.
           - type: "null"
+        keelWebhook:
+          type: string
+          description: >-
+            Keel's webhook for new images, which a `newBuilds` update tells when a `Build`
+            names none.
         runs:
           type: array
           items:

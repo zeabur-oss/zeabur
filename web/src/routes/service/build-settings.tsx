@@ -1,19 +1,16 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
+import * as zeabur from "@/api/zeabur"
 import { creatableQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
+import { Problem } from "@/components/problem"
 import { GateNote, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { sourceContainer, type Build } from "@/model/builds"
-import {
-  buildEnvSecret,
-  buildOptionsChanges,
-  buildOptionsOf,
-  pathProblem,
-} from "@/model/git-service"
+import { buildOptionsOf, pathProblem, type BuildOptions } from "@/model/git-service"
 import { imageOptions, parseEnv, rightsOf } from "@/model/image-service"
 import type { Gate } from "@/model/rights"
 import type { Service } from "@/model/service"
@@ -111,6 +108,16 @@ function StopBuilding({
   )
 }
 
+function isEdited(build: Build, options: BuildOptions, set: BuildOptions["set"]) {
+  const initial = buildOptionsOf(build)
+  return (
+    options.directory !== initial.directory ||
+    options.dockerfile !== initial.dockerfile ||
+    options.removed.length > 0 ||
+    set.length > 0
+  )
+}
+
 function BuildOptionsForm({
   project,
   build,
@@ -144,7 +151,8 @@ function BuildOptionsForm({
     dockerfile: pathProblem(options.dockerfile),
     env: parsed.bad.length > 0,
   }
-  const changes = buildOptionsChanges(build, { ...options, set })
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const edited = isEdited(build, options, set)
   const dockerfileShown = build.builder === "dockerfile" || !!build.dockerfile
   const toggle = (name: string) =>
     setOptions((o) => ({
@@ -155,8 +163,15 @@ function BuildOptionsForm({
     }))
   const review = () => {
     setTried(true)
-    if (Object.values(problems).some(Boolean) || changes.length === 0) return
-    planner.plan({ title: t("title.buildOptions", build.name), changes })
+    if (Object.values(problems).some(Boolean) || !edited) return
+    setFailure(undefined)
+    void zeabur
+      .previewBuildOptions(project, build.name, { ...options, set })
+      .then(({ changes }) => {
+        if (changes.length > 0)
+          planner.plan({ title: t("title.buildOptions", build.name), changes })
+      })
+      .catch(setFailure)
   }
   const shown = (problem: unknown, text: string) => (tried && problem ? [text] : [])
 
@@ -254,7 +269,7 @@ function BuildOptionsForm({
           label={t("buildOptions.add")}
           hint={
             <>
-              <span className="block">{t("buildOptions.addHint", buildEnvSecret(build.name))}</span>
+              <span className="block">{t("buildOptions.addHint", build.envSecret)}</span>
               {build.builder === "dockerfile" ? (
                 <span className="block">{t("add.buildVariablesDockerfile")}</span>
               ) : null}
@@ -273,9 +288,10 @@ function BuildOptionsForm({
           />
         </FormField>
       </div>
+      {failure ? <Problem error={failure} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {stop}
-        <Button type="submit" size="sm" disabled={disabled || changes.length === 0}>
+        <Button type="submit" size="sm" disabled={disabled || !edited}>
           {t("edit.review")}
         </Button>
       </div>
