@@ -211,10 +211,13 @@ pub(crate) async fn options(
     else {
         return Err(missing());
     };
-    let build = zeabur_builder::builds(&objects, Some((state.clock)()))
-        .into_iter()
-        .find(|b| b.name == name)
-        .ok_or_else(missing)?;
+    let build = zeabur_builder::builds(
+        &zeabur_modules::parsed_valid(&objects),
+        Some((state.clock)()),
+    )
+    .into_iter()
+    .find(|b| b.name == name)
+    .ok_or_else(missing)?;
     Ok(Json(BuildOptionsChanges {
         changes: changes_for(&build, &form)?,
     }))
@@ -237,7 +240,7 @@ mod tests {
             "spec": {"builderRef": "dockerfile", "source": source, "env": env}
         });
         let objects = vec![serde_json::from_value(object).unwrap()];
-        zeabur_builder::builds(&objects, None).remove(0)
+        zeabur_builder::builds(&zeabur_modules::parsed_valid(&objects), None).remove(0)
     }
 
     fn form(set: &[(&str, &str)], removed: &[&str], directory: &str) -> BuildOptionsForm {
