@@ -136,6 +136,17 @@ pub enum Change {
         /// The workload.
         workload: WorkloadRef,
     },
+    /// Replace the pods of an operator's owner root, as `kubectl cnpg restart` does: set the
+    /// `kubectl.kubernetes.io/restartedAt` annotation on the root, which the operator copies to
+    /// each pod and rolls the pods whose copy differs. The API refuses a root whose operator
+    /// does not restart on this annotation.
+    #[serde(rename_all = "camelCase")]
+    RestartRoot {
+        /// The root's resource.
+        resource: ResourceRef,
+        /// Its name.
+        name: String,
+    },
     /// Return a workload's pod template to an earlier release, as `kubectl rollout undo
     /// --to-revision` does. ConfigMap and Secret contents stay as they are.
     #[serde(rename_all = "camelCase")]

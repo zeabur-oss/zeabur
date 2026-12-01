@@ -518,6 +518,7 @@ impl<'a> Planner<'a> {
             Change::RemoveBuild { workload } => self.remove_build(workload),
             Change::CreateImageService(service) => self.create_image_service(service, index),
             Change::Restart { workload } => self.restart_workload(workload),
+            Change::RestartRoot { resource, name } => self.restart_root(resource, name),
             Change::Rollback { workload, revision } => self.rollback(workload, *revision),
             Change::ExpandVolume { claim, size } => self.expand_volume(claim, size),
             Change::LabelVolume(change) => {
@@ -678,6 +679,37 @@ impl<'a> Planner<'a> {
         self.restarts.insert(workload.clone());
         self.impact.insert(workload.clone());
         Ok(())
+    }
+
+    fn restart_root(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
+        let object = self
+            .input
+            .reads
+            .objects
+            .iter()
+            .find(|f| &f.resource == resource && f.name == name)
+            .map(|f| f.object.clone())
+            .ok_or_else(|| {
+                error(
+                    ErrorKind::NotFound,
+                    "unknown_object",
+                    format!("There is no {} named {name}.", resource.resource),
+                )
+            })?;
+        let kind = object
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let target = Target {
+            api_version: resource.api_version(),
+            kind,
+            plural: resource.resource.clone(),
+            name: name.to_owned(),
+        };
+        let index = self.working(target, object);
+        let operations = restarted_at(&self.current(index), &["metadata"], self.input.now);
+        self.patch(index, operations)
     }
 
     // ── Lookups ──────────────────────────────────────────────────────────────────────────────
@@ -1793,34 +1825,9 @@ impl<'a> Planner<'a> {
         let target = workload_target(found);
         let now = self.input.now.to_owned();
         let index = self.working(target, object);
-        let template = reference.kind.pod_template_path();
-        let current = self.current(index);
-        let mut metadata: Vec<&str> = template.to_vec();
+        let mut metadata: Vec<&str> = reference.kind.pod_template_path().to_vec();
         metadata.push("metadata");
-        let metadata_pointer = pointer(&metadata);
-        let mut annotation = metadata.clone();
-        annotation.extend(["annotations", RESTARTED_AT]);
-        let annotation_pointer = pointer(&annotation);
-        let operations = match current.pointer(&metadata_pointer) {
-            None => vec![add(
-                &metadata_pointer,
-                json!({"annotations": {RESTARTED_AT: now}}),
-            )],
-            Some(meta) if meta.get("annotations").is_none() => vec![add(
-                &format!("{metadata_pointer}/annotations"),
-                json!({RESTARTED_AT: now}),
-            )],
-            // Restarted before: the value it had is tested, then replaced.
-            Some(_) => current.pointer(&annotation_pointer).map_or_else(
-                || vec![add(&annotation_pointer, json!(now))],
-                |before| {
-                    vec![
-                        test(&annotation_pointer, before.clone()),
-                        replace(&annotation_pointer, json!(now)),
-                    ]
-                },
-            ),
-        };
+        let operations = restarted_at(&self.current(index), &metadata, &now);
         self.patch(index, operations)
     }
 
@@ -2100,4 +2107,32 @@ fn tested<'v>(operations: &'v [Value], path: &str) -> Option<&'v Value> {
                 && op.get("path").and_then(Value::as_str) == Some(path)
         })
         .and_then(|op| op.get("value"))
+}
+
+/// The operations that set [`RESTARTED_AT`] to `now` in the metadata at `metadata`, testing the
+/// value it had when it was set before.
+fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<Value> {
+    let metadata_pointer = pointer(metadata);
+    let mut annotation = metadata.to_vec();
+    annotation.extend(["annotations", RESTARTED_AT]);
+    let annotation_pointer = pointer(&annotation);
+    match object.pointer(&metadata_pointer) {
+        None => vec![add(
+            &metadata_pointer,
+            json!({"annotations": {RESTARTED_AT: now}}),
+        )],
+        Some(meta) if meta.get("annotations").is_none() => vec![add(
+            &format!("{metadata_pointer}/annotations"),
+            json!({RESTARTED_AT: now}),
+        )],
+        Some(_) => object.pointer(&annotation_pointer).map_or_else(
+            || vec![add(&annotation_pointer, json!(now))],
+            |before| {
+                vec![
+                    test(&annotation_pointer, before.clone()),
+                    replace(&annotation_pointer, json!(now)),
+                ]
+            },
+        ),
+    }
 }

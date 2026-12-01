@@ -1,0 +1,23 @@
+{
+  "objects": [
+    {
+      "target": { "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "plural": "clusters", "name": "pg" },
+      "write": {
+        "type": "patch",
+        "operations": [
+          { "op": "test", "path": "/metadata/resourceVersion", "value": "10" },
+          {
+            "op": "test",
+            "path": "/metadata/annotations/kubectl.kubernetes.io~1restartedAt",
+            "value": "2026-11-01T09:00:00Z"
+          },
+          {
+            "op": "replace",
+            "path": "/metadata/annotations/kubectl.kubernetes.io~1restartedAt",
+            "value": "2026-12-01T08:00:00Z"
+          }
+        ]
+      }
+    }
+  ]
+}

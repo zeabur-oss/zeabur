@@ -1,0 +1,9 @@
+description: "Restarting a CloudNativePG database sets kubectl.kubernetes.io/restartedAt on the Cluster itself, as kubectl cnpg restart does; a restart made before is tested, then replaced."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: restartRoot
+        resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}
+        name: pg
+  now: "2026-12-01T08:00:00Z"

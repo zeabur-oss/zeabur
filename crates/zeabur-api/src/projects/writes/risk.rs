@@ -226,6 +226,7 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::RunTask { .. }
         | Change::EditTask { .. }
         | Change::DebugContainer { .. }
+        | Change::RestartRoot { .. }
         | Change::ClusterTools => weight(RiskLevel::Normal),
     }
 }
