@@ -1,15 +1,11 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { kubeAmount } from "@/lib/amount"
-import { roleYaml } from "@/model/rbac"
 import { textProblem } from "@/model/rules"
 import { bytesOf } from "@/model/volume-edit"
 import { healthRank } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
-
-/** The project label (zeabur-core `LABEL_PROJECT`). */
-const PROJECT_LABEL = "zeabur.com/project"
 
 /** In the picker's order (zeabur-model `ProjectIcon::ALL`). */
 export const projectIcons: readonly ProjectIconName[] = [
@@ -74,9 +70,6 @@ export const mayChange = (namespace: Pick<Schemas.ProjectNamespace, "canChange">
 
 export const mayAdopt = (namespace: Pick<Schemas.ProjectNamespace, "canAdopt">) =>
   namespace.canAdopt !== "denied"
-
-/** zeabur-model `kernel::MANAGE_VERB`: what the chart's admission policy asks for before a label change. */
-const MANAGE_VERB = "zeabur-manage"
 
 export const namespaceOps = new Set<Schemas.Change["op"]>([
   "adopt",
@@ -156,31 +149,6 @@ export function newProjectProblem(
   const problem = textProblem(name, rules.ProjectName)
   if (problem) return problem
   return taken.includes(name) ? "taken" : undefined
-}
-
-export function kubectlLabel(namespace: string): { adopt: string; unadopt: string } {
-  return {
-    adopt: `kubectl label namespace ${namespace} ${PROJECT_LABEL}=true`,
-    unadopt: `kubectl label namespace ${namespace} ${PROJECT_LABEL}-`,
-  }
-}
-
-/** RBAC cannot narrow a patch to some labels, so this also covers the namespace's other labels
- * (https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources), unless
- * the chart's admission policy guards them; `manage` lets it past the policy. */
-export function patchRole(namespace: string, user: string, manage: boolean): string {
-  return roleYaml({
-    name: `zeabur-project-${namespace}`,
-    rules: [
-      {
-        apiGroup: "",
-        resources: ["namespaces"],
-        resourceNames: [namespace],
-        verbs: manage ? ["get", "patch", MANAGE_VERB] : ["get", "patch"],
-      },
-    ],
-    username: user,
-  })
 }
 
 type ProjectSummary = Schemas.ProjectSummary

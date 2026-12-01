@@ -262,6 +262,7 @@ macro_rules! handlers {
             projects::project_isolation::allow,
             projects::project_isolation::disallow,
             projects::private_address::get,
+            projects::namespace_access::get,
             projects::usage::get,
             projects::usage::volumes,
             projects::storage::get,

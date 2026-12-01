@@ -51,6 +51,7 @@ pub mod gateways;
 pub mod image_service;
 mod members;
 pub mod namespace;
+pub mod namespace_access;
 pub mod network_policy;
 pub mod object_storage;
 pub mod oci_push;

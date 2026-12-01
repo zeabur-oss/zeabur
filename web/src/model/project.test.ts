@@ -12,7 +12,6 @@ import {
   isBuildQuantity,
   projectMention,
   compareProjects,
-  kubectlLabel,
   matchesProject,
   mayAdopt,
   newProjectProblem,
@@ -21,7 +20,6 @@ import {
   otherNamespaces,
   projectRank,
   readable,
-  patchRole,
   projectIcons,
   projectTitle,
   restartsIn,
@@ -131,22 +129,7 @@ describe("without the right to patch the namespace", () => {
     expect(mayAdopt({ canAdopt: "unknown" })).toBe(true)
   })
 
-  test("the kubectl commands add and remove the one label", () => {
-    expect(kubectlLabel("shop")).toStrictEqual({
-      adopt: "kubectl label namespace shop zeabur.com/project=true",
-      unadopt: "kubectl label namespace shop zeabur.com/project-",
-    })
-  })
-
-  test("the role to ask for patches this namespace only, and the help says what else it allows", () => {
-    expect(patchRole("shop", "alice", true)).toMatch(/verbs: \["get", "patch", "zeabur-manage"\]/)
-    const yaml = patchRole("shop", "system:serviceaccount:shop:alice", false)
-    expect(yaml).toMatch(/kind: ClusterRole\n/)
-    expect(yaml).toMatch(
-      /resources: \["namespaces"\]\n\s+resourceNames: \["shop"\]\n\s+verbs: \["get", "patch"\]/,
-    )
-    expect(yaml).toMatch(/kind: ClusterRoleBinding/)
-    expect(yaml).toMatch(/kind: ServiceAccount\n\s+name: "alice"\n\s+namespace: "shop"/)
+  test("the help says what else the role allows", () => {
     expect(en["access.alsoLabels"]).toMatch(/pod-security\.kubernetes\.io/)
   })
 })

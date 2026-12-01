@@ -3,11 +3,11 @@
 import { useQuery } from "@tanstack/react-query"
 import WarningFillIcon from "~icons/ph/warning-fill"
 
-import { whoamiQuery } from "@/api/queries"
+import { namespaceAccessQuery } from "@/api/queries"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
-import { kubectlLabel, patchRole } from "@/model/project"
+import { Problem } from "@/components/problem"
 
 /** `manage`: the change also needs `zeabur-manage` (a label, where the policy guards labels).
  * `guarded`: the policy keeps a plain patch to the project's details. */
@@ -23,9 +23,7 @@ export function NamespaceAccess({
   guarded: boolean
 }) {
   const t = useT()
-  const whoami = useQuery(whoamiQuery)
-  const user = whoami.data?.username || t("access.you")
-  const commands = kubectlLabel(namespace)
+  const request = useQuery(namespaceAccessQuery(namespace, manage))
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
       <p>{manage ? t("access.askManage", namespace) : t("access.ask", namespace)}</p>
@@ -37,13 +35,18 @@ export function NamespaceAccess({
           <AlertDescription>{t("access.alsoLabels")}</AlertDescription>
         </Alert>
       )}
-      <p className="text-muted-foreground">{t("access.role")}</p>
-      <YamlBlock yaml={patchRole(namespace, user, manage)} label={t("access.roleLabel")} />
-      <p className="text-muted-foreground">{t("access.kubectl")}</p>
-      <YamlBlock
-        yaml={`${adopted ? commands.unadopt : commands.adopt}\n`}
-        label={t("access.kubectlLabel")}
-      />
+      {request.error ? <Problem error={request.error} /> : null}
+      {request.data ? (
+        <>
+          <p className="text-muted-foreground">{t("access.role")}</p>
+          <YamlBlock yaml={request.data.role} label={t("access.roleLabel")} />
+          <p className="text-muted-foreground">{t("access.kubectl")}</p>
+          <YamlBlock
+            yaml={`${adopted ? request.data.unadopt : request.data.adopt}\n`}
+            label={t("access.kubectlLabel")}
+          />
+        </>
+      ) : null}
     </div>
   )
 }
