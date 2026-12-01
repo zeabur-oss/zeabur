@@ -88,7 +88,10 @@ function usePlan(
   const navigate = useNavigate()
   // Planning writes nothing, so it is a query.
   const plan = useQuery(projectPlanQuery(project, ask))
-  const document = useQuery({ ...projectQuery(project, { poll: false }), enabled: false })
+  const document = useQuery({
+    ...projectQuery(project, { poll: false }),
+    enabled: false,
+  })
   const serviceOf = (workload: Schemas.WorkloadRef) =>
     document.data?.services.find((s) => s.kind === workload.kind && s.name === workload.name)
   const podsOf: PodsOf = (workload) => serviceOf(workload)?.replicas ?? undefined
@@ -403,7 +406,10 @@ function Readers({
   const waiting = plan.warnings.flatMap((w) => (w.code === "restartNeeded" ? w.workloads : []))
   const [one] = waiting
   if (!one || ask.changes.some((c) => c.op === "restart")) return null
-  const restarts = waiting.map((workload): Schemas.Change => ({ op: "restart", workload }))
+  const restarts = waiting.map((workload): Schemas.Change => ({
+    op: "restart",
+    workload,
+  }))
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button
@@ -703,8 +709,6 @@ function warningText(
       )
     case "nodeCapacityUnknown":
       return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
-    case "madeUnlisted":
-      return { text: t("warn.madeUnlisted", warning.label), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
@@ -730,24 +734,16 @@ function staysSentence(
   warning: Extract<Schemas.PlanWarning, { code: "stays" }>,
 ): string {
   const object = `${kindName(t, warning.object.kind)} ${warning.object.name}`
-  switch (warning.reason) {
-    case "shared":
-      return t("warn.staysShared", object, names(t, warning.workloads ?? []))
-    case "routesElsewhere":
-      return t("warn.staysRoute", object)
-    case "controlled":
-      return t(
-        "warn.staysControlled",
-        object,
-        warning.owner ? `${kindName(t, warning.owner.kind)} ${warning.owner.name}` : "",
-      )
-    case "managed":
-      return t("warn.staysManaged", object, warning.tool ?? "")
-    case "notMade":
-      return t("warn.staysNotMade", object)
-    case "usedByDatabase":
-      return t("warn.staysDatabase", object, warning.database ?? "")
+  const owner = warning.owner ? `${kindName(t, warning.owner.kind)} ${warning.owner.name}` : ""
+  const sentences: Record<Schemas.KeptReason, () => string> = {
+    shared: () => t("warn.staysShared", object, names(t, warning.workloads ?? [])),
+    routesElsewhere: () => t("warn.staysRoute", object),
+    controlled: () => t("warn.staysControlled", object, owner),
+    managed: () => t("warn.staysManaged", object, warning.tool ?? ""),
+    notMade: () => t("warn.staysNotMade", object),
+    usedByDatabase: () => t("warn.staysDatabase", object, warning.database ?? ""),
   }
+  return sentences[warning.reason]()
 }
 
 function warningSentence(
@@ -765,7 +761,6 @@ function warningSentence(
         | "deletesProject"
         | "removesFinalizers"
         | "nodeCapacityUnknown"
-        | "madeUnlisted"
     }
   >,
 ): string {
@@ -892,10 +887,13 @@ function accessWarning(
         | "issuerShared"
         | "routeDeleted"
         | "domainMoved"
+        | "madeUnlisted"
     }
   >,
 ): string {
   switch (warning.code) {
+    case "madeUnlisted":
+      return t("warn.madeUnlisted", warning.label)
     case "taskImageCopied":
       return t("warn.taskImageCopied", warning.from.name, warning.image)
     case "permanentRedirect":
