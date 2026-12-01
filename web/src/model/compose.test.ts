@@ -11,6 +11,7 @@ import {
   type ComposeService,
   type Conversion,
 } from "@/model/compose"
+import { present } from "@/test/present"
 
 // What the server answers for a web app with PostgreSQL and Valkey (zeabur-plan's compose tests).
 const conversion: Conversion = {
@@ -95,7 +96,10 @@ const objects = (choices: ComposeChoices) => {
 const named = (list: Object[], kind: string, name: string) =>
   list.find((o) => at(o, "kind") === kind && at(o, "metadata", "name") === name)
 const service = (list: Schemas.ImageServiceChange[], name: string) =>
-  list.find((s) => s.name === name)
+  present(
+    list.find((s) => s.name === name),
+    `service ${name}`,
+  )
 
 describe("composeChanges", () => {
   test("databases an operator makes get the connection variables of the database forms", () => {
@@ -107,7 +111,7 @@ describe("composeChanges", () => {
     expect(named(made, "Dragonfly", "cache")).toBeDefined()
     expect(services.map((s) => s.name)).toEqual(["web"])
 
-    const web = service(services, "web")!
+    const web = service(services, "web")
     expect(web.host).toBe("web-shop.apps.example.com")
     expect(web.args).toEqual(["node", "server.js"])
     expect(web.variables).toEqual([
@@ -130,11 +134,11 @@ describe("composeChanges", () => {
 
   test("a database kept as its image runs it with its usual port and volume", () => {
     const { services } = objects({ managed: new Set(), published: new Map() })
-    const db = service(services, "db")!
+    const db = service(services, "db")
     expect(db.replicas).toBe(1)
     expect(db.port).toBe(5432)
     expect(db.volumes?.map((v) => v.name)).toEqual(["db-data"])
-    const web = service(services, "web")!
+    const web = service(services, "web")
     expect(web.host).toBeUndefined()
     expect(web.variables).toContainEqual({
       name: "DATABASE_URL",
@@ -164,16 +168,17 @@ describe("differences", () => {
 })
 
 describe("managedOffer", () => {
-  const [cache, db] = conversion.services
+  const cache = present(conversion.services[0])
+  const db = present(conversion.services[1])
   const yes = () => true
   test("says why a database stays an image", () => {
-    expect(managedOffer(db!, { postgresql: "installed" }, yes)).toEqual({ engine: "postgresql" })
-    expect(managedOffer(db!, { postgresql: "not-installed" }, yes)).toEqual({
+    expect(managedOffer(db, { postgresql: "installed" }, yes)).toEqual({ engine: "postgresql" })
+    expect(managedOffer(db, { postgresql: "not-installed" }, yes)).toEqual({
       kept: "notInstalled",
     })
-    expect(managedOffer(cache!, {}, yes)).toEqual({ kept: "unknown" })
-    expect(managedOffer(db!, { postgresql: "installed" }, () => false)).toEqual({ kept: "role" })
-    const minio = { ...db!, image: "minio/minio", counterpart: "objectStorage" as const }
+    expect(managedOffer(cache, {}, yes)).toEqual({ kept: "unknown" })
+    expect(managedOffer(db, { postgresql: "installed" }, () => false)).toEqual({ kept: "role" })
+    const minio = { ...db, image: "minio/minio", counterpart: "objectStorage" as const }
     expect(managedOffer(minio, { objectStorage: "installed" }, yes)).toEqual({
       engine: "objectStorage",
     })

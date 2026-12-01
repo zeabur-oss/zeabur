@@ -3,10 +3,11 @@ import { describe, expect, test } from "bun:test"
 import { en } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
+import { present } from "@/test/present"
 
 type Say = (...args: unknown[]) => string
 const say = (messages: object, key: string, ...args: unknown[]) =>
-  (messages as Record<string, Say>)[key]!(...args)
+  present((messages as Record<string, Say>)[key], key)(...args)
 
 describe("weekday and wait wording", () => {
   test("weekdays", () => {

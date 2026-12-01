@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import { expect, test } from "./fixtures.ts"
+import { present } from "./present.ts"
 
 // The terminal dock under every page. Runs where ui.spec.ts runs, with its variables. The kubectl
 // terminal needs a server that offers one: Zeabur in a cluster, or the demo server with
@@ -105,14 +106,14 @@ test("the dock folds to a bar with Ctrl+`, keeps Escape for the shell, and resiz
   )
   const edge = dock(page).getByRole("separator", { name: "Terminal height" })
   const before = Number(await edge.getAttribute("aria-valuenow"))
-  const height = (await dock(page).boundingBox())!.height
+  const height = present(await dock(page).boundingBox()).height
   await edge.focus()
   await page.keyboard.press("ArrowUp")
   await page.keyboard.press("ArrowUp")
   await expect(edge).toHaveAttribute("aria-valuenow", String(before + 32))
-  expect((await dock(page).boundingBox())!.height).toBeCloseTo(height + 32, 0)
+  expect(present(await dock(page).boundingBox()).height).toBeCloseTo(height + 32, 0)
 
-  const box = (await edge.boundingBox())!
+  const box = present(await edge.boundingBox())
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, { steps: 4 })
@@ -219,7 +220,7 @@ test("on a phone the dock is a sheet over the whole screen", async ({ page }) =>
   await openShell(page)
   await expect
     .poll(async () => {
-      const box = (await dock(page).boundingBox())!
+      const box = present(await dock(page).boundingBox())
       return [box.x, box.y, box.width, Math.round(box.height)]
     })
     .toEqual([0, 0, 390, 844])

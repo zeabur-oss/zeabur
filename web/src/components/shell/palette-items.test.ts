@@ -9,6 +9,7 @@ import {
 } from "@/components/shell/palette-items"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
+import { present } from "@/test/present"
 
 const t = translator(en)
 const groups: GroupNames = {
@@ -51,7 +52,11 @@ describe("what the palette shows", () => {
   })
 
   test("groups the items in the order they first appear", () => {
-    const shown = groupItems([items[0]!, items[2]!, { id: "q", group: "Projects", label: "blog" }])
+    const shown = groupItems([
+      present(items[0]),
+      present(items[2]),
+      { id: "q", group: "Projects", label: "blog" },
+    ])
     expect(shown.map((g) => [g.label, g.items.length])).toEqual([
       ["Projects", 2],
       ["Actions", 1],

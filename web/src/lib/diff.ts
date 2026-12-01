@@ -11,6 +11,9 @@ export function diffLines(before: string, after: string): DiffLine[] {
   const n = a.length
   const m = b.length
   // lengths[i][j]: the longest common subsequence of a[i..] and b[j..].
+  // Every index below is inside 0..n of `a` and 0..m of `b`: the loops stop at n and m, and the
+  // table has n + 1 rows of m + 1 cells.
+  /* oxlint-disable typescript/no-non-null-assertion */
   const lengths = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1))
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--)
@@ -32,6 +35,7 @@ export function diffLines(before: string, after: string): DiffLine[] {
   }
   while (i < n) out.push({ kind: "remove", text: a[i++]! })
   while (j < m) out.push({ kind: "add", text: b[j++]! })
+  /* oxlint-enable typescript/no-non-null-assertion */
   return out
 }
 

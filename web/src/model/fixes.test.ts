@@ -4,8 +4,11 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { fixLink, fixOf, fixTemplates } from "@/model/fixes"
 import { gap as gapOf, project as projectOf, service } from "@/test/fixtures"
+import { present } from "@/test/present"
 
 const t: Translate = (key, ..._args: unknown[]) => key
+
+const template = (id: string) => present(fixTemplates[id], id)
 
 const api = { kind: "Deployment", name: "api" } as const
 
@@ -16,7 +19,7 @@ const project = projectOf({ services: [service({ name: "api" })] })
 
 describe("fixTemplates", () => {
   test("resources are set to the server's values on the server's workload", () => {
-    const fix = fixTemplates["compute.resources"]!
+    const fix = template("compute.resources")
     const values = {
       set: "resources" as const,
       container: "app",
@@ -34,7 +37,7 @@ describe("fixTemplates", () => {
   })
 
   test("a readiness check is a TCP check on the port the server chose", () => {
-    const fix = fixTemplates["probes.readiness"]!
+    const fix = template("probes.readiness")
     const values = {
       set: "tcpReadiness" as const,
       container: "app",
@@ -52,7 +55,7 @@ describe("fixTemplates", () => {
   })
 
   test("a new disk is mounted where the server said", () => {
-    const fix = fixTemplates["storage.addVolume"]!
+    const fix = template("storage.addVolume")
     const values = {
       set: "volume" as const,
       container: "app",
@@ -73,15 +76,15 @@ describe("fixTemplates", () => {
 
   test("without values, or with values of another kind, a person must choose", () => {
     const volume = { set: "volume" as const, container: "app", mountPath: "/data", size: "1Gi" }
-    expect(fixTemplates["storage.addVolume"]!(gap({ workload: api }), project, t)).toBe(undefined)
-    expect(
-      fixTemplates["compute.resources"]!(gap({ workload: api, values: volume }), project, t),
-    ).toBe(undefined)
-    expect(fixTemplates["storage.addVolume"]!(gap({ values: volume }), project, t)).toBe(undefined)
+    expect(template("storage.addVolume")(gap({ workload: api }), project, t)).toBe(undefined)
+    expect(template("compute.resources")(gap({ workload: api, values: volume }), project, t)).toBe(
+      undefined,
+    )
+    expect(template("storage.addVolume")(gap({ values: volume }), project, t)).toBe(undefined)
   })
 
   test("isolating a project creates every policy the server proposed, in one plan", () => {
-    const fix = fixTemplates["networkPolicy.isolateProject"]!
+    const fix = template("networkPolicy.isolateProject")
     const objects = [
       { kind: "NetworkPolicy", metadata: { name: "zeabur-isolate-api" } },
       { kind: "NetworkPolicy", metadata: { name: "zeabur-allow-ingress-api" } },
@@ -98,7 +101,7 @@ describe("ready-made objects", () => {
   const two = projectOf({ services: [service({ name: "api" }), service({ name: "db" })] })
 
   test("an egress policy is created on the sender's side", () => {
-    const fix = fixTemplates["networkPolicy.allowEgress"]!
+    const fix = template("networkPolicy.allowEgress")
     const params = { from: "Deployment/api", to: "Deployment/db", object: JSON.stringify(policy) }
     const ask = fix(gap({ params }), two, t)
     expect<unknown>(ask?.changes).toStrictEqual([{ op: "create", object: policy }])

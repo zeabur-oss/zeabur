@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { askerOf, gate, needsOf, projectPermission, rightOfResource } from "@/model/rights"
+import { present } from "@/test/present"
 
 const member = askerOf({ member: true })
 const kubeconfig = askerOf({ member: false })
@@ -49,7 +50,7 @@ describe("closing an action by the person's rights", () => {
     const right = rightOfResource(rights, "mongodbcommunity", "edit")
     expect(right).toBe("changeDatabases")
     // The project's answer for a developer allows changeDatabases; a viewer's denies it.
-    expect(gate(right!, "allowed", member).open).toBe(true)
-    expect(gate(right!, "denied", member).open).toBe(false)
+    expect(gate(present(right), "allowed", member).open).toBe(true)
+    expect(gate(present(right), "denied", member).open).toBe(false)
   })
 })

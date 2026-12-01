@@ -27,7 +27,7 @@ const designSystemImports = [
           ...readFileSync(resolve(designSystemSources, file), "utf8").matchAll(
             /from "([^".~][^"]*)"/g,
           ),
-        ].map((match) => match[1]!),
+        ].flatMap(([, source]) => (source === undefined ? [] : [source])),
       ),
   ),
 ]

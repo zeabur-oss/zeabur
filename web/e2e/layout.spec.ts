@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
 
 import { expect, test } from "./fixtures.ts"
+import { present } from "./present.ts"
 
 // The page's frame and edges. Runs where ui.spec.ts runs, with its variables, and:
 //
@@ -92,7 +93,7 @@ for (const width of [390, 1440]) {
     const space = await page.locator("main").evaluate(
       (main, panel) => {
         main.scrollTop = main.scrollHeight
-        return main.getBoundingClientRect().bottom - panel!.getBoundingClientRect().bottom
+        return main.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom
       },
       await panel.elementHandle(),
     )
@@ -112,7 +113,7 @@ for (const width of [1440, 1960]) {
     await expect(panel).toBeVisible()
     await expect(panel).not.toHaveCSS("translate", /%/)
     const box = async (locator: Locator) => {
-      const rect = (await locator.boundingBox())!
+      const rect = present(await locator.boundingBox())
       return { left: Math.round(rect.x), right: Math.round(rect.x + rect.width) }
     }
     const sheet = await box(panel)
@@ -154,7 +155,10 @@ test.describe("in a project with many services", () => {
       await page.goto(`/projects/${encodeURIComponent(crowded)}?view=list`)
       await expect(services(page)).toBeVisible()
       const documentHeight = () =>
-        page.evaluate(() => [document.scrollingElement!.scrollHeight, window.innerHeight])
+        page.evaluate(() => [
+          (document.scrollingElement ?? document.documentElement).scrollHeight,
+          window.innerHeight,
+        ])
       const [height, inner] = await documentHeight()
       expect(height).toBe(inner)
       expect(await mainOverflows(page)).toBe(false)
