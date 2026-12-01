@@ -597,10 +597,16 @@ pub fn snapshots(
     out
 }
 
-/// The spec of a `Snapshot`; a view that fails as a whole is a gap of `gaps`.
+/// The spec of a `Snapshot`; a spec that is missing or a view that fails as a whole is a gap of `gaps`.
 fn snapshot_spec(object: &DynamicObject, gaps: &mut Vec<ViewGap>) -> Option<view::SnapshotSpec> {
     match read_or_gap::<view::Snapshot>(object, OPERATOR) {
-        Ok(view) => view.spec,
+        Ok(view) => {
+            if view.spec.is_none() {
+                let name = object.metadata.name.as_deref().unwrap_or_default();
+                gaps.push(ViewGap::unset("spec", OPERATOR).of(name));
+            }
+            view.spec
+        }
         Err(gap) => {
             gaps.push(gap);
             None
@@ -1079,6 +1085,21 @@ mod tests {
             "spec": {"id": id, "date": "2026-10-01T03:00:00Z",
                      "repository": repository, "paths": paths}
         }))
+    }
+
+    #[test]
+    fn a_snapshot_without_a_spec_is_a_gap_not_an_absent_backup() {
+        let bare = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Snapshot",
+            "metadata": {"name": "eeeeeeee", "namespace": "shop"}
+        }));
+        let mut gaps = Vec::new();
+        let found = stored(std::slice::from_ref(&bare), &mut gaps);
+        assert_eq!(found.len(), 0);
+        assert_eq!(gaps.len(), 1);
+        assert_eq!(gaps[0].object.as_deref(), Some("eeeeeeee"));
+        assert_eq!(gaps[0].path, "spec");
+        assert_eq!(gaps[0].reason, ViewGapReason::Unset);
     }
 
     #[test]
