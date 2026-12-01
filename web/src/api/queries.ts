@@ -692,6 +692,15 @@ export const privateAddressQuery = (
     staleTime: 30_000,
   })
 
+/** The role and the commands that give the person the right to change a project's namespace. */
+export const namespaceAccessQuery = (project: string, manage: boolean) =>
+  queryOptions({
+    queryKey: ["project", project, "namespace-access", manage],
+    queryFn: async ({ signal }) =>
+      await zeabur.getNamespaceAccessRequest(project, { manage }, { signal }),
+    staleTime: 60_000,
+  })
+
 export const usageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "usage"],

@@ -8197,6 +8197,21 @@ export type MetricsStoreSetting = {
 }
 
 /**
+ * The role and the commands to ask for.
+ */
+export type NamespaceAccessRequest = {
+  /** The command that makes the namespace a project. */
+  adopt: string
+  /**
+   * A `ClusterRole` and its `ClusterRoleBinding` (or `ClusterRoleBinding` to a service account
+   * when you are one), as YAML ready to apply.
+   */
+  role: string
+  /** The command that stops showing the namespace as a project. */
+  unadopt: string
+}
+
+/**
  * The least product role that holds a right.
  */
 export type NeededRole = (typeof NeededRole)[keyof typeof NeededRole]
@@ -12161,6 +12176,14 @@ export type ListProjectEventsParams = {
   limit?: number
 }
 
+export type GetNamespaceAccessRequestParams = {
+  /**
+   * The change is a label change that the admission policy guards, so the role also holds
+   * `zeabur-manage`.
+   */
+  manage?: boolean
+}
+
 export type GetAllowChangesParams = {
   /** The namespace to let in. */
   from: string
@@ -13991,6 +14014,40 @@ export const getProjectNamespace = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectNamespace> => {
   return zeaburFetch<ProjectNamespace>(getGetProjectNamespaceUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetNamespaceAccessRequestUrl = (
+  project: ProjectName,
+  params?: GetNamespaceAccessRequestParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/namespace-access?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/namespace-access`
+}
+
+/**
+ * @summary The role to ask an administrator for, so you may adopt or release the namespace and change its
+details, and the `kubectl` commands that do the same. Nothing is written.
+ */
+export const getNamespaceAccessRequest = async (
+  project: ProjectName,
+  params?: GetNamespaceAccessRequestParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NamespaceAccessRequest> => {
+  return zeaburFetch<NamespaceAccessRequest>(getGetNamespaceAccessRequestUrl(project, params), {
     ...options,
     method: "GET",
   })

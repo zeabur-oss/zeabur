@@ -2507,6 +2507,35 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/namespace-access":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The role to ask an administrator for, so you may adopt or release the namespace and change its
+        details, and the `kubectl` commands that do the same. Nothing is written.
+      operationId: getNamespaceAccessRequest
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: manage
+        in: query
+        description: |-
+          The change is a label change that the admission policy guards, so the role also holds
+          `zeabur-manage`.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NamespaceAccessRequest"
   "/api/v1/projects/{project}/network-policy/allow":
     get:
       tags:
@@ -13215,6 +13244,25 @@ components:
         value:
           type: string
           description: Its value.
+    NamespaceAccessRequest:
+      type: object
+      description: The role and the commands to ask for.
+      required:
+      - role
+      - adopt
+      - unadopt
+      properties:
+        adopt:
+          type: string
+          description: The command that makes the namespace a project.
+        role:
+          type: string
+          description: |-
+            A `ClusterRole` and its `ClusterRoleBinding` (or `ClusterRoleBinding` to a service account
+            when you are one), as YAML ready to apply.
+        unadopt:
+          type: string
+          description: The command that stops showing the namespace as a project.
     NamespaceUsage:
       type: object
       description: One namespace's pods together.
