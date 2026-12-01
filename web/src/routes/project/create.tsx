@@ -71,6 +71,30 @@ function useOrdered(project: string, docs: ReturnType<typeof documentsOf>) {
   return inOrder(docs, order)
 }
 
+function whereOf(t: ReturnType<typeof useT>, at: Schemas.ProblemAt, line: number | undefined) {
+  if (line === undefined) return ""
+  return at.field
+    ? t("create.docLineField", at.change + 1, line, at.field)
+    : t("create.docLine", at.change + 1, line)
+}
+
+function marksOf(
+  t: ReturnType<typeof useT>,
+  project: string,
+  found: Found[],
+  refusedLine: number | undefined,
+  refusal: string | undefined,
+): LineMark[] {
+  const marks: LineMark[] = found.map((f) => ({
+    line: f.line,
+    tone: "warn",
+    message: t("create.found.rights", f.kind, project),
+  }))
+  if (refusedLine !== undefined && refusal)
+    marks.push({ line: refusedLine, tone: "fail", message: refusal })
+  return marks
+}
+
 export function CreatePage() {
   const { project } = route.useParams()
   const t = useT()
@@ -95,13 +119,7 @@ export function CreatePage() {
     return at.line ? doc.line + at.line - 1 : lineOf(doc, at.field ?? undefined)
   }
   const planner = usePlanner(project, toObjects, true, {
-    where: (at) => {
-      const line = lineAt(at)
-      if (line === undefined) return ""
-      return at.field
-        ? t("create.docLineField", at.change + 1, line, at.field)
-        : t("create.docLine", at.change + 1, line)
-    },
+    where: (at) => whereOf(t, at, lineAt(at)),
     onPartial: setPartial,
   })
   const refusedAt = reviewed === text ? planner.refusal?.at : undefined
@@ -110,13 +128,7 @@ export function CreatePage() {
     if (refusedLine !== undefined) editor.current?.jump(refusedLine)
   }, [refusedLine])
 
-  const marks: LineMark[] = found.map((f) => ({
-    line: f.line,
-    tone: "warn",
-    message: t("create.found.rights", f.kind, project),
-  }))
-  if (refusedLine !== undefined && planner.refusal)
-    marks.push({ line: refusedLine, tone: "fail", message: planner.refusal.title })
+  const marks = marksOf(t, project, found, refusedLine, planner.refusal?.title)
 
   const review = () => {
     const [only] = docs
