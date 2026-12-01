@@ -516,14 +516,23 @@ pub(crate) async fn objects(
     cluster: &dyn Cluster,
     namespace: Option<&str>,
 ) -> Result<Found, ApiError> {
-    let Some(locations) = list(cluster, &v::LOCATIONS, namespace).await? else {
+    let Some(locations) = list::<BackupStorageLocation>(cluster, &v::LOCATIONS, namespace).await?
+    else {
         return Ok(Found::NotInstalled);
     };
-    let schedules = list(cluster, &velero::SCHEDULES, namespace)
+    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, namespace)
         .await?
         .unwrap_or_default();
     let namespace = namespace.map_or_else(
-        || v::velero_namespace(&locations, &schedules),
+        || {
+            v::velero_namespace(
+                locations
+                    .iter()
+                    .map(|l| &l.metadata)
+                    .chain(schedules.iter().map(|s| &s.metadata))
+                    .filter_map(|meta| meta.namespace.as_deref()),
+            )
+        },
         str::to_owned,
     );
     Ok(Found::Read(Objects {
@@ -706,6 +715,26 @@ pub(crate) async fn head(Person(cluster): Person) -> axum::http::StatusCode {
     crate::head::status(cluster.as_ref(), &reads()).await
 }
 
+fn found_namespace(
+    locations: &Parsed<BackupStorageLocation>,
+    schedules: &Parsed<VeleroSchedule>,
+) -> String {
+    v::velero_namespace(
+        locations
+            .objects
+            .iter()
+            .filter_map(|l| l.metadata.namespace.as_deref())
+            .chain(locations.unparsed.iter().map(|u| u.namespace.as_str()))
+            .chain(
+                schedules
+                    .objects
+                    .iter()
+                    .filter_map(|s| s.metadata.namespace.as_deref()),
+            )
+            .chain(schedules.unparsed.iter().map(|u| u.namespace.as_str())),
+    )
+}
+
 /// The cluster's backups through Velero: its locations with whether Velero reaches them, its
 /// schedules, and the newest hundred backups with how each went. Read as the person; Velero not
 /// installed is `state: not-installed`, and a refused read is named in `unreadable`.
@@ -753,7 +782,7 @@ pub(crate) async fn get(
         let providers = providers(ProviderState::Refused);
         return Ok(Json(empty(ProviderState::Refused, unreadable, providers)));
     }
-    let namespace = v::velero_namespace(&locations.objects, &schedules.objects);
+    let namespace = found_namespace(&locations, &schedules);
     let bytes = v::volume_bytes(&volumes.objects);
     let mut readable_locations: Vec<v::Location> =
         locations.objects.iter().map(v::location).collect();

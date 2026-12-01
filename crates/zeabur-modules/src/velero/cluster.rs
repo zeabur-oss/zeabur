@@ -720,14 +720,14 @@ pub fn restore(object: &Restore) -> RestoreView {
     }
 }
 
-/// Velero's namespace: where its locations or schedules are, else [`DEFAULT_NAMESPACE`].
+/// Velero's namespace: the first of `namespaces`, those of its locations then its schedules,
+/// else [`DEFAULT_NAMESPACE`]. An object that does not read still has its namespace.
 #[must_use]
-pub fn velero_namespace(locations: &[BackupStorageLocation], schedules: &[Schedule]) -> String {
-    let locations = locations.iter().map(|l| &l.metadata);
-    locations
-        .chain(schedules.iter().map(|s| &s.metadata))
-        .find_map(|meta| meta.namespace.clone())
-        .unwrap_or_else(|| DEFAULT_NAMESPACE.to_owned())
+pub fn velero_namespace<'a>(namespaces: impl IntoIterator<Item = &'a str>) -> String {
+    namespaces
+        .into_iter()
+        .find(|namespace| !namespace.is_empty())
+        .map_or_else(|| DEFAULT_NAMESPACE.to_owned(), str::to_owned)
 }
 
 /// Where backups should go, as a person sets it.

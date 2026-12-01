@@ -499,7 +499,7 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
   const t = useT()
   const scope = useScope()
   const schedule = mainSchedule(data)
-  const others = data.schedules.filter((s) => !s.zeabur)
+  const others = data.schedules.filter((s) => !s.zeabur || s.unreadable)
   const [editing, setEditing] = useState(false)
   const hasLocation = mainLocation(data) !== undefined
   return (
@@ -589,7 +589,9 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
               className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-rule py-2.5 type-meta text-muted-foreground"
             >
               <span className="type-mono text-foreground" translate="no">
-                <ObjectName link={s.object}>{t("clusterBackups.other", s.name)}</ObjectName>
+                <ObjectName link={s.object}>
+                  {s.zeabur ? s.name : t("clusterBackups.other", s.name)}
+                </ObjectName>
               </span>
               {s.unreadable ? (
                 <span className="text-fail-strong" translate="no">

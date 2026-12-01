@@ -583,6 +583,27 @@ mod tests {
         assert!(row["bytesUnreadable"].as_str().unwrap().contains("pvb-2"));
     }
 
+    #[tokio::test]
+    async fn velero_in_another_namespace_is_found_even_when_its_objects_do_not_read() {
+        let mut location = location();
+        location.metadata.namespace = Some("backup-tools".to_owned());
+        location.data["spec"]["objectStorage"] = json!("bucket");
+        let mut schedule = schedule();
+        schedule.metadata.namespace = Some("backup-tools".to_owned());
+        schedule.data["spec"]["schedule"] = json!(5);
+        let (status, found) = send(
+            &app(&velero(vec![location, schedule])),
+            "GET",
+            "/api/v1/cluster/backups",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["namespace"], "backup-tools");
+        assert!(found["schedules"][0]["unreadable"].is_string(), "{found}");
+        assert_eq!(found["schedules"][0]["zeabur"], true);
+    }
+
     fn backup(name: &str, phase: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Backup",
