@@ -179,21 +179,6 @@ pub(crate) fn time(object: &DynamicObject, pointer: &str) -> Option<Timestamp> {
         .and_then(|s| s.parse().ok())
 }
 
-/// A map of strings at `pointer`; empty when missing.
-pub(crate) fn strings(object: &DynamicObject, pointer: &str) -> Vec<String> {
-    object
-        .data
-        .pointer(pointer)
-        .and_then(serde_json::Value::as_array)
-        .map_or_else(Vec::new, |items| {
-            items
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

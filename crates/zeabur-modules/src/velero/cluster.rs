@@ -1732,7 +1732,10 @@ mod tests {
         }));
         let moved = json_of(moved_route(&route, "shop-2"));
         assert_eq!(moved["spec"], json_of(&route)["spec"]);
-        assert_eq!(moved["metadata"], json!({"name": "web", "namespace": "shop-2"}));
+        assert_eq!(
+            moved["metadata"],
+            json!({"name": "web", "namespace": "shop-2"})
+        );
         assert_eq!(moved.get("status"), None);
     }
 

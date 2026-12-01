@@ -814,4 +814,44 @@ mod tests {
             }
         }
     }
+
+    /// Given an `HTTPRoute` with fields outside the standard Gateway API channel, when one of
+    /// its hostnames gets a route of its own, then the new route keeps those fields.
+    #[test]
+    fn a_hostname_moved_to_its_own_http_route_keeps_experimental_fields() {
+        let world = World {
+            kind: WorkloadKind::Deployment,
+            container: "app".to_owned(),
+            env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
+            port: 80,
+            mount: "/data".to_owned(),
+            hosts: BTreeSet::from(["a.example.test".to_owned(), "b.example.test".to_owned()]),
+            ingress: false,
+            key: "k".to_owned(),
+            team: "t".to_owned(),
+        };
+        let mut objects = world.objects();
+        let route = objects.get_mut("route").unwrap();
+        route["spec"]["useDefaultGateways"] = json!("All");
+        let change: Change = from_value(json!({
+            "op": "redirect", "route": world.route(),
+            "hostname": "a.example.test", "to": "b.example.test",
+        }))
+        .unwrap();
+        let plan = planned(&world, &objects, vec![change]).unwrap();
+        let body = plan
+            .objects
+            .iter()
+            .filter_map(|o| match &o.write {
+                Write::Create { body } => Some(body),
+                Write::Patch { .. }
+                | Write::MergePatch { .. }
+                | Write::Delete { .. }
+                | Write::EphemeralContainers { .. } => None,
+            })
+            .find(|body| body["kind"] == "HTTPRoute")
+            .unwrap();
+        assert_eq!(body["spec"]["hostnames"], json!(["a.example.test"]));
+        assert_eq!(body["spec"]["useDefaultGateways"], "All");
+    }
 }
