@@ -56,7 +56,7 @@ describe("names", () => {
     expect(hostProblem("https://web.example.com")).toBe("invalid")
     expect(suggestedHost("web", "shop", "apps.example.com")).toBe("web-shop.apps.example.com")
     expect(suggestedHost("web", "shop", undefined)).toBe("")
-    expect(suggestedHost("web", "untitled-5", "172.238.20.4.sslip.io")).toBe(
+    expect(suggestedHost("web", "untitled-5", "172-238-20-4.sslip.io")).toBe(
       "web-untitled-5.172-238-20-4.sslip.io",
     )
   })

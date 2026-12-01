@@ -2988,7 +2988,8 @@ export type DomainSettings = {
   /**
    * The domains a new URL is suggested under, as `<service>-<project>.<suffix>`, the first by
    * default; a wildcard DNS record sends each to the cluster's ingress. Empty: people type the
-   * whole host. The list chosen on the cluster page, when there is one (see [`domains`]).
+   * whole host. The list chosen on the cluster page, when there is one (see [`domains`]). A
+   * sslip.io or nip.io address is written with dashes (`203-0-113-7.sslip.io`).
    */
   suffixes?: string[]
 }
@@ -6286,6 +6287,12 @@ export const SettingSource = {
 export type SuffixCheck = {
   /** Whether it resolves to an address of the cluster's ingress. */
   dns: DnsState
+  /**
+   * For an sslip.io or nip.io suffix whose address is no longer the ingress's, the sslip.io
+   * suffix that carries the ingress's first address.
+   * @nullable
+   */
+  movedTo?: string | null
   /** The suffix, such as `apps.example.com`. */
   name: string
   /** The name looked up: one no one uses, so only a wildcard record answers it. */

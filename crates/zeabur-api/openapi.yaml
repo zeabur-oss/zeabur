@@ -9838,7 +9838,8 @@ components:
           description: |-
             The domains a new URL is suggested under, as `<service>-<project>.<suffix>`, the first by
             default; a wildcard DNS record sends each to the cluster's ingress. Empty: people type the
-            whole host. The list chosen on the cluster page, when there is one (see [`domains`]).
+            whole host. The list chosen on the cluster page, when there is one (see [`domains`]). A
+            sslip.io or nip.io address is written with dashes (`203-0-113-7.sslip.io`).
     DomainSetup:
       type: string
       description: How far setting up a domain is.
@@ -19776,6 +19777,13 @@ components:
         dns:
           $ref: "#/components/schemas/DnsState"
           description: Whether it resolves to an address of the cluster's ingress.
+        movedTo:
+          type:
+          - string
+          - "null"
+          description: |-
+            For an sslip.io or nip.io suffix whose address is no longer the ingress's, the sslip.io
+            suffix that carries the ingress's first address.
         name:
           type: string
           description: The suffix, such as `apps.example.com`.

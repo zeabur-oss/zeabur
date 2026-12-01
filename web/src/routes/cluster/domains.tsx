@@ -16,7 +16,7 @@ import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
-import { recordsFor, sslipSuffix } from "@/model/domains"
+import { recordsFor } from "@/model/domains"
 import { Section } from "@/routes/cluster/section"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -33,12 +33,6 @@ const health = {
   elsewhere: "warn",
   unknown: "idle",
 } as const satisfies Record<Suffix["dns"], "ok" | "fail" | "warn" | "idle">
-
-/** The sslip.io suffix's address is no longer the cluster's: the suffix to move to. */
-const movedTo = (suffix: Suffix, target: string[]) =>
-  suffix.sslip && target.length > 0 && !target.includes(suffix.sslip)
-    ? sslipSuffix(target[0] ?? "")
-    : undefined
 
 export function DomainsSection() {
   const t = useT()
@@ -141,7 +135,7 @@ function Row({
   const t = useT()
   const wildcard = `*.${suffix.name}`
   const records = recordsFor(wildcard, setting.target)
-  const moved = movedTo(suffix, setting.target)
+  const moved = suffix.movedTo
   const label =
     suffix.dns === "pointsHere" && suffix.sslip
       ? t("domains.state.sslip")
