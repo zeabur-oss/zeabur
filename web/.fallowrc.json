@@ -44,6 +44,7 @@
   // Each layer imports only the layers below it.
   "boundaries": {
     "zones": [
+      { "name": "stores", "patterns": ["src/lib/stores.ts"] },
       { "name": "i18n", "patterns": ["src/i18n/**"] },
       { "name": "session", "patterns": ["src/auth/session.ts"] },
       { "name": "api", "patterns": ["src/api/**"] },
@@ -57,17 +58,34 @@
       { "name": "test-support", "patterns": ["src/test/**"] }
     ],
     "rules": [
-      { "from": "i18n", "allow": [] },
-      { "from": "session", "allow": ["i18n"] },
-      { "from": "api", "allow": ["session", "i18n"] },
-      { "from": "lib", "allow": ["api", "session", "i18n"] },
-      { "from": "auth", "allow": ["session", "api", "lib", "i18n"] },
-      { "from": "model", "allow": ["auth", "api", "lib", "i18n"] },
-      { "from": "components", "allow": ["model", "auth", "session", "api", "lib", "i18n"] },
-      { "from": "modules", "allow": ["components", "model", "auth", "api", "lib", "i18n"] },
+      { "from": "stores", "allow": [] },
+      { "from": "i18n", "allow": ["stores"] },
+      { "from": "session", "allow": ["i18n", "stores"] },
+      { "from": "api", "allow": ["session", "i18n", "stores"] },
+      { "from": "lib", "allow": ["api", "session", "i18n", "stores"] },
+      { "from": "auth", "allow": ["session", "api", "lib", "i18n", "stores"] },
+      { "from": "model", "allow": ["auth", "api", "lib", "i18n", "stores"] },
+      {
+        "from": "components",
+        "allow": ["model", "auth", "session", "api", "lib", "i18n", "stores"]
+      },
+      {
+        "from": "modules",
+        "allow": ["components", "model", "auth", "api", "lib", "i18n", "stores"]
+      },
       {
         "from": "routes",
-        "allow": ["modules", "components", "model", "auth", "session", "api", "lib", "i18n"]
+        "allow": [
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
       },
       {
         "from": "app",
@@ -80,7 +98,8 @@
           "session",
           "api",
           "lib",
-          "i18n"
+          "i18n",
+          "stores"
         ]
       },
       { "from": "test-support", "allow": [] }
