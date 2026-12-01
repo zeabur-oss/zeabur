@@ -109,31 +109,28 @@ const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
 const HOST = new RegExp(rules.GitRepositoryHost.pattern)
 const SCHEME = new RegExp(rules.GitUrlScheme.pattern)
 
+/** A URL of a scheme the Build takes, with no password, query or fragment. */
+const takenUrl = (u: URL) =>
+  SCHEME.test(u.protocol.replace(/:$/, "")) &&
+  (u.protocol === "ssh:" || !(u.username || u.password)) &&
+  !(u.search || u.hash)
+
+/** The host and path as typed, before they are checked; nothing for an address of another shape. */
+function splitAddress(value: string): { host: string; path: string } | undefined {
+  const scp = /^[A-Za-z0-9._-]+@([^:/]+):(?!\/)(.+)$/.exec(value)
+  if (scp) return { host: scp[1] ?? "", path: scp[2] ?? "" }
+  const parsed = URL.parse(value)
+  if (!parsed || !takenUrl(parsed)) return undefined
+  return { host: parsed.host, path: parsed.pathname.replace(/^\/+/, "") }
+}
+
 /** The host and path of `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
  * `ssh://git@host/owner/repo.git`; nothing for anything else. */
 export function parseRepository(url: string): Repository | undefined {
-  const value = url.trim()
-  let host: string
-  let path: string
-  const scp = /^[A-Za-z0-9._-]+@([^:/]+):(?!\/)(.+)$/.exec(value)
-  if (scp) {
-    host = scp[1] ?? ""
-    path = scp[2] ?? ""
-  } else {
-    let parsed: URL
-    try {
-      parsed = new URL(value)
-    } catch {
-      return undefined
-    }
-    if (!SCHEME.test(parsed.protocol.replace(/:$/, ""))) return undefined
-    if (parsed.protocol !== "ssh:" && (parsed.username || parsed.password)) return undefined
-    if (parsed.search || parsed.hash) return undefined
-    host = parsed.host
-    path = parsed.pathname.replace(/^\/+/, "")
-  }
-  host = host.toLowerCase()
-  path = path.replace(/\/+$/, "").replace(/\.git$/, "")
+  const address = splitAddress(url.trim())
+  if (!address) return undefined
+  const host = address.host.toLowerCase()
+  const path = address.path.replace(/\/+$/, "").replace(/\.git$/, "")
   const segments = path.split("/")
   if (!HOST.test(host) || segments.length < 2 || !segments.every((s) => SEGMENT.test(s)))
     return undefined
