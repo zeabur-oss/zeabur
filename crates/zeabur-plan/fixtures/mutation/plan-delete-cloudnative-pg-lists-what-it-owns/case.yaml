@@ -1,0 +1,8 @@
+description: "Deleting a CloudNativePG Cluster lists what the garbage collector deletes with it: every object whose controller reference leads to it, of any kind. A claim a StatefulSet's template named, and a pod with the cluster's labels but no owner, stay."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}
+        name: pg

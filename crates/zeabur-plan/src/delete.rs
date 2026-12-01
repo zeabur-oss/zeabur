@@ -56,7 +56,7 @@ use std::collections::BTreeSet;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::Value;
-use zeabur_graph::{Snapshot, pods_of, workloads};
+use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, pods_of, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::{SourceKind, WorkloadKind, WorkloadRef};
 
@@ -169,31 +169,6 @@ pub fn data_claims(resource: &ResourceRef, object: &Value, snapshot: &Snapshot) 
     }
 }
 
-/// An object the plan read, as the dependents search sees it.
-struct Node {
-    name: ObjectName,
-    uid: Option<String>,
-    owners: Vec<String>,
-}
-
-impl Node {
-    fn of(kind: &str, meta: &ObjectMeta) -> Self {
-        Self {
-            name: ObjectName {
-                kind: kind.to_owned(),
-                name: meta.name.clone().unwrap_or_default(),
-            },
-            uid: meta.uid.clone(),
-            owners: meta
-                .owner_references
-                .iter()
-                .flatten()
-                .map(|o| o.uid.clone())
-                .collect(),
-        }
-    }
-}
-
 impl Planner<'_> {
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     pub(crate) fn delete(
@@ -291,7 +266,12 @@ impl Planner<'_> {
             kind: kind.clone(),
             name: name.to_owned(),
         };
-        let mut dependents = self.dependents(&this, meta.uid.as_deref());
+        let api_version = object
+            .get("apiVersion")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let mut dependents = self.dependents(&this, &api_version, &meta);
         let operator_deletes_claims = meta
             .finalizers
             .iter()
@@ -568,48 +548,15 @@ impl Planner<'_> {
         })
     }
 
-    /// What the garbage collector deletes after `target`: the objects read that it owns, and
-    /// what they own, owners first. A workload's pods are added by the rule that ties them to it,
-    /// for a Deployment whose ReplicaSets could not be read.
-    fn dependents(&self, target: &ObjectName, uid: Option<&str>) -> Vec<ObjectName> {
+    /// What the garbage collector deletes after `target`, a `kind` of `api_version` with
+    /// `meta`: what it owns in the owner graph, with the `ReplicaSets` and routes read apart, and
+    /// what those own, owners first. A workload's pods are added by the rule that ties them to
+    /// it, for a Deployment whose `ReplicaSets` could not be read.
+    fn dependents(&self, target: &ObjectName, api_version: &str, meta: &ObjectMeta) -> Vec<ObjectName> {
         let snapshot = self.input.snapshot;
-        let mut nodes: Vec<Node> = Vec::new();
-        let mut add = |kind: &str, meta: &ObjectMeta| nodes.push(Node::of(kind, meta));
-        for o in &snapshot.deployments {
-            add("Deployment", &o.metadata);
-        }
-        for o in self.input.reads.replica_sets {
-            add("ReplicaSet", &o.metadata);
-        }
-        for o in &snapshot.stateful_sets {
-            add("StatefulSet", &o.metadata);
-        }
-        for o in &snapshot.daemon_sets {
-            add("DaemonSet", &o.metadata);
-        }
-        for o in &snapshot.cron_jobs {
-            add("CronJob", &o.metadata);
-        }
-        for o in &snapshot.jobs {
-            add("Job", &o.metadata);
-        }
-        for o in &snapshot.pods {
-            add("Pod", &o.metadata);
-        }
-        for o in &snapshot.services {
-            add("Service", &o.metadata);
-        }
-        for o in &snapshot.config_maps {
-            add("ConfigMap", &o.metadata);
-        }
-        for o in &snapshot.secrets {
-            add("Secret", &o.metadata);
-        }
-        for o in &snapshot.persistent_volume_claims {
-            add("PersistentVolumeClaim", &o.metadata);
-        }
-        for o in &snapshot.ingresses {
-            add("Ingress", &o.metadata);
+        let mut graph = OwnerGraph::new(snapshot);
+        for set in self.input.reads.replica_sets {
+            graph.insert_object("apps/v1", "ReplicaSet", &set.metadata);
         }
         for route in self.input.http_routes {
             if let Some(meta) = route
@@ -617,23 +564,19 @@ impl Planner<'_> {
                 .cloned()
                 .and_then(|m| serde_json::from_value::<ObjectMeta>(m).ok())
             {
-                add("HTTPRoute", &meta);
+                let api_version = route
+                    .get("apiVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                graph.insert_object(api_version, "HTTPRoute", &meta);
             }
         }
-        let mut out: Vec<ObjectName> = Vec::new();
-        let mut level: Vec<String> = uid.map(str::to_owned).into_iter().collect();
-        let mut seen: BTreeSet<String> = level.iter().cloned().collect();
-        while !level.is_empty() {
-            let mut found: Vec<&Node> = nodes
-                .iter()
-                .filter(|n| n.owners.iter().any(|o| level.contains(o)))
-                .filter(|n| n.uid.as_ref().is_none_or(|u| !seen.contains(u)))
-                .collect();
-            found.sort_by(|a, b| a.name.cmp(&b.name));
-            level = found.iter().filter_map(|n| n.uid.clone()).collect();
-            seen.extend(level.iter().cloned());
-            out.extend(found.into_iter().map(|n| n.name.clone()));
-        }
+        let key = ObjectKey::of_meta(api_version, &target.kind, meta);
+        let mut out: Vec<ObjectName> = graph
+            .deleted_with(&key)
+            .into_iter()
+            .map(|key| ObjectName::of(&key.kind, &key.name))
+            .collect();
         if target.kind == "Ingress" {
             out.extend(certificates_of(snapshot, &target.name));
         }
@@ -642,10 +585,7 @@ impl Planner<'_> {
             .find(|w| w.kind().as_str() == target.kind && w.name() == target.name)
         {
             for pod in pods_of(snapshot, workload) {
-                let name = ObjectName {
-                    kind: "Pod".to_owned(),
-                    name: pod.name,
-                };
+                let name = ObjectName::of("Pod", &pod.name);
                 if !out.contains(&name) {
                     out.push(name);
                 }
