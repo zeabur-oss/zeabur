@@ -251,6 +251,7 @@ macro_rules! handlers {
             projects::build_options::options,
             projects::source_upload::upload,
             projects::deploy_keys::host_keys,
+            projects::git_repository::get,
             cluster::github_app::project,
             images::inspect,
             projects::compose::convert_compose,

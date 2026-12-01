@@ -9,7 +9,7 @@ import GitBranchIcon from "~icons/ph/git-branch"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
-import { toProblem } from "@/api/client"
+import { toProblem, type Schemas } from "@/api/client"
 import { cn } from "@/lib/utils"
 import * as zeabur from "@/api/zeabur"
 import { buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
@@ -64,7 +64,8 @@ import {
   type Builds,
   type Built,
 } from "@/model/builds"
-import { deployKeyPage, missingKeel, parseRepository } from "@/model/git-service"
+import { useGitRepository } from "@/components/add/git-repository"
+import { missingKeel } from "@/model/git-service"
 import { imageTag, isTask, type Health, type Service } from "@/model/service"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -239,8 +240,7 @@ function Refused({
   const show = useMutation({
     mutationFn: async () => await zeabur.revealDeployKey(project, build.name),
   })
-  const repo = parseRepository(build.gitUrl ?? "")
-  const keyPage = repo ? deployKeyPage(repo) : undefined
+  const repo = useGitRepository(project, build.gitUrl ?? "").repository
   return (
     <div className="mt-1 flex max-w-prose flex-col gap-2">
       <p className="text-sm text-fail-strong">{t(`builds.refused.${kind}`)}</p>
@@ -261,23 +261,29 @@ function Refused({
           </Button>
         )
       ) : null}
-      {kind === "deployKey" && keyPage && repo ? (
-        <a
-          href={keyPage}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 self-start text-sm text-foreground hover:underline"
-        >
-          {t("add.deployKeyOpen", repo.host === "github.com" ? "GitHub" : "GitLab")}
-          <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-        </a>
-      ) : null}
+      {kind === "deployKey" && repo ? <DeployKeyPageLink repo={repo} /> : null}
       {show.isError ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{toProblem(show.error).detail}</AlertDescription>
         </Alert>
       ) : null}
     </div>
+  )
+}
+
+function DeployKeyPageLink({ repo }: { repo: Schemas.GitRepository }) {
+  const t = useT()
+  if (!repo.deployKeyPage) return null
+  return (
+    <a
+      href={repo.deployKeyPage}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 self-start text-sm text-foreground hover:underline"
+    >
+      {t("add.deployKeyOpen", repo.host === "github.com" ? "GitHub" : "GitLab")}
+      <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+    </a>
   )
 }
 

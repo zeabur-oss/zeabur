@@ -136,17 +136,15 @@ describe("a typed GitHub URL of a granted repository", () => {
     ],
   })
 
-  test("is read through the App, however it is written", () => {
-    for (const url of [
-      "https://github.com/acme/web",
-      "https://github.com/acme/web.git",
-      "git@github.com:acme/web.git",
-    ])
-      expect(grantedRepository(repos, url)?.installationId).toBe(7)
+  test("is read through the App, whatever the case of its name", () => {
+    expect(grantedRepository(repos, { host: "github.com", path: "acme/web" })?.installationId).toBe(
+      7,
+    )
   })
 
   test("on another host or another repository is not", () => {
-    expect(grantedRepository(repos, "https://gitlab.com/acme/web")).toBeUndefined()
-    expect(grantedRepository(repos, "https://github.com/acme/api")).toBeUndefined()
+    expect(grantedRepository(repos, { host: "gitlab.com", path: "acme/web" })).toBeUndefined()
+    expect(grantedRepository(repos, { host: "github.com", path: "acme/api" })).toBeUndefined()
+    expect(grantedRepository(repos, undefined)).toBeUndefined()
   })
 })

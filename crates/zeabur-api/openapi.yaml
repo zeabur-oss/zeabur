@@ -2360,6 +2360,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/git-repository":
+    post:
+      tags:
+      - projects
+      summary: |-
+        What a typed repository URL names, for the forms that build from Git. Reads nothing from the
+        cluster or the network.
+      operationId: readGitRepository
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepositoryRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryReading"
   "/api/v1/projects/{project}/github-app":
     get:
       tags:
@@ -11401,6 +11428,50 @@ components:
           description: >-
             Builder's webhook URL, `https://<host>/hooks/github-app`; empty when its
             receiver is off.
+    GitRepository:
+      type: object
+      description: A repository a URL names.
+      required:
+      - host
+      - path
+      - deployKeyHost
+      - pinned
+      - keyscanCommand
+      - tokenUser
+      properties:
+        deployKeyHost:
+          type: string
+          description: >-
+            The SSH host a deploy key for the repository is for, with `:port` from an
+            `ssh://` URL.
+        deployKeyPage:
+          type:
+          - string
+          - "null"
+          description: |-
+            Where the host takes a deploy key for the repository; left out for any host but GitHub
+            and GitLab.
+        host:
+          type: string
+          description: The host, with `:port` when the URL names one.
+        keyscanCommand:
+          type: string
+          description: >-
+            The command that prints the deploy key host's keys in the types Zeabur Builder
+            takes.
+        path:
+          type: string
+          description: "`owner/repo`, or deeper for GitLab groups; no `.git`."
+        pinned:
+          type: boolean
+          description: >-
+            Whether Zeabur pins the deploy key host's keys, so the person need not give
+            them.
+        tokenUser:
+          type: string
+          description: |-
+            The user name the host takes with an access token as the password; empty for any host but
+            GitHub and GitLab.
     Headline:
       oneOf:
       - type: object
@@ -17840,6 +17911,24 @@ components:
           type: integer
           format: int32
           description: Ready (or, for a Job, succeeded) pods.
+    RepositoryReading:
+      type: object
+      description: "The answer: the repository, or none when the URL is not one Zeabur Builder can read."
+      properties:
+        repository:
+          oneOf:
+          - $ref: "#/components/schemas/GitRepository"
+            description: What the URL names.
+          - type: "null"
+    RepositoryRequest:
+      type: object
+      description: The URL to read.
+      required:
+      - url
+      properties:
+        url:
+          type: string
+          description: "`https://host/owner/repo(.git)`, `git@host:owner/repo.git` or `ssh://git@host/owner/repo.git`."
     Requests:
       type: object
       description: CPU and memory.
