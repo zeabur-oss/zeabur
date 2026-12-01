@@ -146,6 +146,7 @@ pub struct BuiltServiceChange {
     pub name: String,
     /// The port the app listens on. Left out: a worker, which takes no connections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(minimum = 1))]
     pub port: Option<u16>,
     /// A public hostname for the port, with HTTPS where the cluster has an issuer.
     #[serde(default, skip_serializing_if = "Option::is_none")]

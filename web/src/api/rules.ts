@@ -42,6 +42,9 @@ export const rules = {
     maxLength: 40,
     pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$",
   },
+  "BuiltServiceChange.port": {
+    minimum: 1,
+  },
   "Change.createProject.displayName": {
     maxLength: 64,
   },

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use zeabur_http::Https;
 use zeabur_model::Health;
 
-use crate::views::{ZeaburNewer, ZeaburRelease};
+use crate::views::{InstallMethod, ZeaburNewer, ZeaburRelease};
 
 /// Zeabur's releases, newest first. One page is enough.
 pub const RELEASES_URL: &str = "https://api.github.com/repos/zeabur-oss/zeabur/releases";
@@ -176,7 +176,18 @@ pub fn newer(releases: &[ZeaburRelease], running: &str) -> Option<ZeaburNewer> {
             Health::Fail
         },
         security,
+        upgrade: Vec::new(),
     })
+}
+
+/// The commands that upgrade to `version`, where the way Zeabur was installed has them.
+pub(crate) fn upgrade_commands(by: Option<InstallMethod>, version: &str) -> Vec<String> {
+    match by {
+        Some(InstallMethod::Helm) => vec![format!(
+            "helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \\\n  --version {version} \\\n  --namespace zeabur --reset-then-reuse-values"
+        )],
+        _ => Vec::new(),
+    }
 }
 
 /// `1.2.3`, `v1.2.3-beta.1` or `1.2.3+build`.
@@ -187,6 +198,15 @@ fn version(tag: &str) -> Option<Version> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_helm_release_has_an_upgrade_command() {
+        let helm = upgrade_commands(Some(InstallMethod::Helm), "0.2.0");
+        assert!(helm[0].contains("--version 0.2.0"), "{helm:?}");
+        for by in [None, Some(InstallMethod::ArgoCd), Some(InstallMethod::Flux)] {
+            assert_eq!(upgrade_commands(by, "0.2.0").len(), 0);
+        }
+    }
 
     fn release(version: &str, security: bool) -> ZeaburRelease {
         ZeaburRelease {

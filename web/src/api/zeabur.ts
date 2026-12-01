@@ -1699,7 +1699,7 @@ export type BuiltServiceChange = {
   name: string
   /**
    * The port the app listens on. Left out: a worker, which takes no connections.
-   * @minimum 0
+   * @minimum 1
    * @nullable
    */
   port?: number | null
@@ -12029,6 +12029,11 @@ export type ZeaburNewer = {
    * them.
    */
   security: ZeaburRelease[]
+  /**
+   * The commands that upgrade to `latest`, where the way Zeabur was installed has them; empty
+   * otherwise.
+   */
+  upgrade: string[]
 }
 
 /**

@@ -35,7 +35,7 @@ const RETRY: Duration = Duration::from_mins(1);
         (status = 503, description = "GitHub has not answered since the server started", body = Problem, content_type = PROBLEM)))]
 pub(crate) async fn get(
     State(state): State<AppState>,
-    Person(_): Person,
+    Person(cluster): Person,
 ) -> Result<Json<ZeaburUpdate>, ApiError> {
     if !state.settings.update_check {
         return Ok(Json(ZeaburUpdate { newer: None }));
@@ -50,9 +50,12 @@ pub(crate) async fn get(
         })
         .await
         .map_err(|e| unavailable(&e))?;
-    Ok(Json(ZeaburUpdate {
-        newer: releases::newer(&list, env!("CARGO_PKG_VERSION")),
-    }))
+    let mut newer = releases::newer(&list, env!("CARGO_PKG_VERSION"));
+    if let Some(newer) = newer.as_mut() {
+        let by = super::zeabur::installed_by(cluster.as_ref(), &state.settings).await;
+        newer.upgrade = releases::upgrade_commands(by, &newer.latest.version);
+    }
+    Ok(Json(ZeaburUpdate { newer }))
 }
 
 fn unavailable(error: &str) -> ApiError {
