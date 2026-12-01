@@ -1,4 +1,5 @@
 import type { Schemas } from "@/api/client"
+import { WorkloadKind } from "@/api/zeabur"
 
 export type Pod = Schemas.PodSummary
 export type Service = Schemas.Service
@@ -15,17 +16,9 @@ const roles: Role[] = ["web", "internal", "worker", "job", "data"]
 export const serviceId = (service: { kind: string; name: string }) =>
   `${service.kind}/${service.name}`
 
-const workloadKinds: Schemas.WorkloadKind[] = [
-  "CronJob",
-  "DaemonSet",
-  "Deployment",
-  "Job",
-  "StatefulSet",
-]
-
 /** The API reads any case, so links typed or copied from kubectl work; an unknown kind is kept. */
 export const canonicalKind = (kind: string): string =>
-  workloadKinds.find((known) => known.toLowerCase() === kind.toLowerCase()) ?? kind
+  Object.values(WorkloadKind).find((known) => known.toLowerCase() === kind.toLowerCase()) ?? kind
 
 /** An image reference read for display: the repository without its registry host, the tag, and the digest's hex. */
 export function imageParts(image: string): { repository: string; tag?: string; digest?: string } {
