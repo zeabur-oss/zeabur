@@ -256,16 +256,59 @@ struct K8upObject<S> {
     spec: S,
 }
 
+/// A K8up value that cannot be copied between the kinds that repeat its schema, and the field.
+#[derive(Debug)]
+pub struct RecastError {
+    field: &'static str,
+    source: serde_json::Error,
+}
+
+impl std::fmt::Display for RecastError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the {} of the K8up Schedule cannot be copied into a Backup or Restore: {}",
+            self.field, self.source
+        )
+    }
+}
+
+impl std::error::Error for RecastError {}
+
 /// `from` as the same-shaped `T`. The CRDs repeat one schema under each kind, so kopium names each
 /// copy apart (`ScheduleBackupBackend`, `BackupBackend`, `RestoreBackend`), and the copy between
 /// them goes through their wire shape.
-fn recast<F: Serialize, T: DeserializeOwned>(from: &F) -> Option<T> {
-    serde_json::from_value(serde_json::to_value(from).ok()?).ok()
+fn recast<F: Serialize, T: DeserializeOwned>(
+    field: &'static str,
+    from: &F,
+) -> Result<T, RecastError> {
+    serde_json::to_value(from)
+        .and_then(serde_json::from_value)
+        .map_err(|source| RecastError { field, source })
 }
+
+/// `own` when set, else `schedule`'s, copied as `T`.
+fn first_recast<A: Serialize, S: Serialize, T: DeserializeOwned>(
+    field: &'static str,
+    own: Option<&A>,
+    schedule: Option<&S>,
+) -> Result<Option<T>, RecastError> {
+    own.map_or_else(
+        || schedule.map(|v| recast(field, v)).transpose(),
+        |own| recast(field, own).map(Some),
+    )
+}
+
+/// What `inherited` copies: the backend, Pod security context and Pod config.
+type Inherited<B, C, R> = (Option<B>, Option<C>, Option<R>);
 
 /// The backend, Pod security context and Pod config that a `Backup` or a `Restore` of `schedule`
 /// takes: the backup's own, else the schedule's.
-fn inherited<B, C, R>(schedule: &K8upSchedule) -> (Option<B>, Option<C>, Option<R>)
+///
+/// # Errors
+///
+/// When a value cannot be copied; the error names the field.
+fn inherited<B, C, R>(schedule: &K8upSchedule) -> Result<Inherited<B, C, R>, RecastError>
 where
     B: DeserializeOwned,
     C: DeserializeOwned,
@@ -273,39 +316,50 @@ where
 {
     let spec = &schedule.spec;
     let backup = spec.backup.as_ref();
-    (
-        backup
-            .and_then(|b| b.backend.as_ref())
-            .and_then(recast)
-            .or_else(|| spec.backend.as_ref().and_then(recast)),
-        backup
-            .and_then(|b| b.pod_security_context.as_ref())
-            .and_then(recast)
-            .or_else(|| spec.pod_security_context.as_ref().and_then(recast)),
-        backup
-            .and_then(|b| b.pod_config_ref.as_ref())
-            .and_then(recast)
-            .or_else(|| spec.pod_config_ref.as_ref().and_then(recast)),
-    )
+    Ok((
+        first_recast(
+            "backend",
+            backup.and_then(|b| b.backend.as_ref()),
+            spec.backend.as_ref(),
+        )?,
+        first_recast(
+            "podSecurityContext",
+            backup.and_then(|b| b.pod_security_context.as_ref()),
+            spec.pod_security_context.as_ref(),
+        )?,
+        first_recast(
+            "podConfigRef",
+            backup.and_then(|b| b.pod_config_ref.as_ref()),
+            spec.pod_config_ref.as_ref(),
+        )?,
+    ))
 }
 
 /// A `Backup` that runs a `Schedule`'s backup once: its backup spec without the timing, with the
 /// schedule-wide backend, Pod security context and Pod config when the backup has none.
-fn run_now(schedule: &K8upSchedule) -> Option<Value> {
+///
+/// # Errors
+///
+/// When a value cannot be copied; the error names the field.
+fn run_now(schedule: &K8upSchedule) -> Result<Value, RecastError> {
     let mut spec: BackupSpec = schedule
         .spec
         .backup
         .as_ref()
-        .and_then(recast)
+        .map(|b| recast("backup", b))
+        .transpose()?
         .unwrap_or_default();
-    (spec.backend, spec.pod_security_context, spec.pod_config_ref) = inherited(schedule);
+    (spec.backend, spec.pod_security_context, spec.pod_config_ref) = inherited(schedule)?;
     serde_json::to_value(K8upObject {
         api_version: "k8up.io/v1",
         kind: "Backup",
         metadata: None,
         spec,
     })
-    .ok()
+    .map_err(|source| RecastError {
+        field: "backup",
+        source,
+    })
 }
 
 /// A condition of a K8up object that is true.
@@ -378,6 +432,21 @@ pub fn findings(
             continue;
         };
         let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
+        let targets = covered(&schedule_selectors(schedule), volumes);
+        let run_now = match run_now(schedule) {
+            Ok(run_now) => run_now,
+            Err(error) => {
+                out.schedules.push(Schedule {
+                    object: Some(SCHEDULES.object(namespace, object_name)),
+                    name: format!("{namespace}/{object_name}"),
+                    provider: MODULE.id.to_owned(),
+                    targets,
+                    unreadable: Some(error.to_string()),
+                    ..Schedule::default()
+                });
+                continue;
+            }
+        };
         out.schedules.push(Schedule {
             unreadable: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
@@ -385,12 +454,12 @@ pub fn findings(
             provider: MODULE.id.to_owned(),
             cron,
             paused: false,
-            targets: covered(&schedule_selectors(schedule), volumes),
+            targets,
             note: None,
             destination: destination(schedule),
             endpoint: s3(schedule).map(|(endpoint, _)| endpoint.to_owned()),
             retention: retention(schedule),
-            run_now: run_now(schedule),
+            run_now: Some(run_now),
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
@@ -618,9 +687,10 @@ pub fn restores(objects: &[Restore], claim: &str) -> Vec<RestoreView> {
 ///
 /// # Errors
 ///
-/// When the `Restore` cannot be written as JSON.
-pub fn restore_template(schedule: &K8upSchedule, claim: &str) -> Result<Value, serde_json::Error> {
-    let (backend, pod_security_context, pod_config_ref) = inherited(schedule);
+/// When a value of the schedule cannot be copied into the `Restore`, naming the field, or the
+/// `Restore` cannot be written as JSON.
+pub fn restore_template(schedule: &K8upSchedule, claim: &str) -> Result<Value, RecastError> {
+    let (backend, pod_security_context, pod_config_ref) = inherited(schedule)?;
     serde_json::to_value(K8upObject {
         api_version: "k8up.io/v1",
         kind: "Restore",
@@ -637,6 +707,10 @@ pub fn restore_template(schedule: &K8upSchedule, claim: &str) -> Result<Value, s
             pod_security_context,
             ..RestoreSpec::default()
         },
+    })
+    .map_err(|source| RecastError {
+        field: "restore",
+        source,
     })
 }
 
@@ -692,6 +766,23 @@ mod tests {
                 }
             }))
         );
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_copied_is_an_error_naming_its_field_not_an_absent_one() {
+        let schedule: K8upSchedule = object(serde_json::json!({
+            "apiVersion": "k8up.io/v1", "kind": "Schedule",
+            "metadata": {"name": "uploads-backup", "namespace": "shop"},
+            "spec": {
+                "backend": {"s3": {"endpoint": "https://s3.test/", "bucket": "b"}},
+                "backup": {"schedule": "0 3 * * *"}
+            }
+        }));
+        let error = inherited::<u32, Value, Value>(&schedule).unwrap_err();
+        assert!(error.to_string().contains("backend"), "{error}");
+        let (backend, ..) =
+            inherited::<crd::backups::BackupBackend, Value, Value>(&schedule).unwrap();
+        assert!(backend.is_some());
     }
 
     #[test]
