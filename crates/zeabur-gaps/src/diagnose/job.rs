@@ -11,14 +11,14 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::batch::v1::Job;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
 use zeabur_model::adapters::{api_group, controller_of};
-use zeabur_model::readiness::Condition;
+use zeabur_model::readiness::{self, Cause, GenericStatus, Status};
 use zeabur_model::{Message, Origin};
 
-/// The object that controls a Job, as far as a diagnosis reads it: its `status.conditions`.
+/// The object that controls a Job, as far as a diagnosis reads it: its `status`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owner {
     /// Its API group, empty for the core group.
@@ -27,8 +27,8 @@ pub struct Owner {
     pub kind: String,
     /// Its name.
     pub name: String,
-    /// Its `status.conditions`.
-    pub conditions: Vec<Condition>,
+    /// Its `status`, as [`readiness::generic`] reads it.
+    pub status: GenericStatus,
 }
 
 /// The owners by API group, kind and name.
@@ -46,28 +46,8 @@ pub(super) struct JobFailure<'a> {
 struct OwnerSays<'a> {
     kind: &'a str,
     name: &'a str,
-    condition: &'a Condition,
+    cause: Cause<'a>,
     message: &'a str,
-}
-
-/// A condition that reports a failure: a `True` one named for failing or stalling, or with a
-/// reason that says so (K8up's `Completed` is `True` with reason `Failed`), or a `Ready` or
-/// `Available` one that is `False`.
-fn reports_failure(condition: &Condition) -> bool {
-    let named = |word: &str| condition.type_.contains(word);
-    let says = |word: &str| {
-        condition
-            .reason
-            .as_deref()
-            .is_some_and(|r| r.contains(word))
-    };
-    match condition.status.as_str() {
-        "True" => ["Fail", "Stalled", "Degraded", "Error"]
-            .iter()
-            .any(|word| named(word) || says(word)),
-        "False" => matches!(condition.type_.as_str(), "Ready" | "Available"),
-        _ => false,
-    }
 }
 
 /// A Job's `Failed` condition, when it is `True`.
@@ -106,12 +86,15 @@ impl<'a> JobFailure<'a> {
                 owners.get(&(group, r.kind.as_str(), r.name.as_str()))
             })
             .and_then(|owner| {
-                let condition = owner.conditions.iter().find(|c| reports_failure(c))?;
-                let message = condition.message.as_deref().filter(|m| !m.is_empty())?;
+                let explained = readiness::generic(&ObjectMeta::default(), &owner.status);
+                let cause = explained
+                    .cause
+                    .filter(|_| explained.readiness.status == Status::Failed)?;
+                let message = cause.message.filter(|m| !m.is_empty())?;
                 Some(OwnerSays {
                     kind: &owner.kind,
                     name: &owner.name,
-                    condition,
+                    cause,
                     message,
                 })
             });
@@ -159,9 +142,9 @@ impl<'a> JobFailure<'a> {
                 Origin::field(
                     owner.kind,
                     owner.name,
-                    format!("status.conditions[type={}]", owner.condition.type_),
+                    format!("status.conditions[type={}]", owner.cause.condition),
                 )
-                .with_value(owner.condition.reason.as_deref().unwrap_or_default()),
+                .with_value(owner.cause.reason.unwrap_or_default()),
             );
         }
         evidence

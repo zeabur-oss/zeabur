@@ -8718,15 +8718,93 @@ export type ObjectDocumentSecretData = { [key: string]: string } | null
 export type ObjectDocumentStatus = { [key: string]: unknown } | null
 
 /**
+ * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
+ * `Current` result are Zeabur's names for the kstatus messages.
+ */
+export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
+
+export const ReadinessReason = {
+  latestGenerationNotObserved: "latestGenerationNotObserved",
+  noGeneration: "noGeneration",
+  noObservedGeneration: "noObservedGeneration",
+  lessReplicas: "lessReplicas",
+  lessReady: "lessReady",
+  lessUpdated: "lessUpdated",
+  lessAvailable: "lessAvailable",
+  lessCurrent: "lessCurrent",
+  extraPods: "extraPods",
+  partitionRollout: "partitionRollout",
+  revisionMismatch: "revisionMismatch",
+  replicaSetNotAvailable: "replicaSetNotAvailable",
+  deploymentNotAvailable: "deploymentNotAvailable",
+  noDesiredNumber: "noDesiredNumber",
+  progressDeadlineExceeded: "progressDeadlineExceeded",
+  podNotScheduled: "podNotScheduled",
+  podUnschedulable: "podUnschedulable",
+  podPending: "podPending",
+  podRunningNotReady: "podRunningNotReady",
+  podNotObserved: "podNotObserved",
+  podPhaseUnknown: "podPhaseUnknown",
+  containerCrashLooping: "containerCrashLooping",
+  jobNotStarted: "jobNotStarted",
+  jobFailed: "jobFailed",
+  available: "available",
+  onDelete: "onDelete",
+  partitionRolledOut: "partitionRolledOut",
+  podReady: "podReady",
+  podCompleted: "podCompleted",
+  jobComplete: "jobComplete",
+  jobRunning: "jobRunning",
+  terminating: "terminating",
+  reconciling: "reconciling",
+  stalled: "stalled",
+  conditionFailed: "conditionFailed",
+  notReady: "notReady",
+  ready: "ready",
+  noReadyCondition: "noReadyCondition",
+  namesNotAccepted: "namesNotAccepted",
+  notEstablished: "notEstablished",
+  installing: "installing",
+  established: "established",
+} as const
+
+/**
+ * The kstatus status of an object.
+ */
+export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
+
+export const ReadinessStatus = {
+  current: "current",
+  inProgress: "inProgress",
+  failed: "failed",
+} as const
+
+/**
+ * The [`Status`] of an object and why.
+ */
+export type ObjectReadiness = {
+  /** Why. */
+  reason: ReadinessReason
+  /** The status. */
+  status: ReadinessStatus
+}
+
+/**
  * One object as YAML.
  */
 export type ObjectDocument = {
+  /**
+   * The type of the condition that fails the object, when `readiness` is failed because of one.
+   * @nullable
+   */
+  failedCondition?: string | null
   /** `projects/<p>/objects/<group>/<version>/<resource>/<name>`. */
   id: string
   /** The object. */
   origin: Origin
   /** The tool that manages it, if any. */
   provenance: Provenance
+  readiness?: ObjectReadiness | null
   /** The plural resource name. */
   resource: string
   /**
@@ -8804,77 +8882,6 @@ export type ObjectList = {
   scanned: boolean
   /** Kinds the person may not list. */
   unreadable: UnreadableView[]
-}
-
-/**
- * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
- * `Current` result are Zeabur's names for the kstatus messages.
- */
-export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
-
-export const ReadinessReason = {
-  latestGenerationNotObserved: "latestGenerationNotObserved",
-  noGeneration: "noGeneration",
-  noObservedGeneration: "noObservedGeneration",
-  lessReplicas: "lessReplicas",
-  lessReady: "lessReady",
-  lessUpdated: "lessUpdated",
-  lessAvailable: "lessAvailable",
-  lessCurrent: "lessCurrent",
-  extraPods: "extraPods",
-  partitionRollout: "partitionRollout",
-  revisionMismatch: "revisionMismatch",
-  replicaSetNotAvailable: "replicaSetNotAvailable",
-  deploymentNotAvailable: "deploymentNotAvailable",
-  noDesiredNumber: "noDesiredNumber",
-  progressDeadlineExceeded: "progressDeadlineExceeded",
-  podNotScheduled: "podNotScheduled",
-  podUnschedulable: "podUnschedulable",
-  podPending: "podPending",
-  podRunningNotReady: "podRunningNotReady",
-  podNotObserved: "podNotObserved",
-  podPhaseUnknown: "podPhaseUnknown",
-  containerCrashLooping: "containerCrashLooping",
-  jobNotStarted: "jobNotStarted",
-  jobFailed: "jobFailed",
-  available: "available",
-  onDelete: "onDelete",
-  partitionRolledOut: "partitionRolledOut",
-  podReady: "podReady",
-  podCompleted: "podCompleted",
-  jobComplete: "jobComplete",
-  jobRunning: "jobRunning",
-  terminating: "terminating",
-  reconciling: "reconciling",
-  stalled: "stalled",
-  notReady: "notReady",
-  ready: "ready",
-  noReadyCondition: "noReadyCondition",
-  namesNotAccepted: "namesNotAccepted",
-  notEstablished: "notEstablished",
-  installing: "installing",
-  established: "established",
-} as const
-
-/**
- * The kstatus status of an object.
- */
-export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
-
-export const ReadinessStatus = {
-  current: "current",
-  inProgress: "inProgress",
-  failed: "failed",
-} as const
-
-/**
- * The [`Status`] of an object and why.
- */
-export type ObjectReadiness = {
-  /** Why. */
-  reason: ReadinessReason
-  /** The status. */
-  status: ReadinessStatus
 }
 
 /**

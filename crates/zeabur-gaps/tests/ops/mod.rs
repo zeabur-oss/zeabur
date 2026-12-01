@@ -69,7 +69,7 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned(),
-                    conditions: status.conditions,
+                    status,
                 });
             }
             None => return Err("an object without a kind".to_owned()),
