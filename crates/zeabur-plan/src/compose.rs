@@ -241,6 +241,7 @@ pub fn convert(request: &ComposeRequest, wait_image: &str) -> Result<Conversion,
             "The Compose file is larger than 256 KB.",
         ));
     }
+    // Edge: the person's Compose YAML, any shape, read as `Value`.
     let root: Value = serde_saphyr::from_str(&request.yaml).map_err(|e| {
         let mut refused = error(
             ErrorKind::BadRequest,

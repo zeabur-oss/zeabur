@@ -21,6 +21,7 @@ use zeabur_model::kernel::dns::is_rfc1035_label;
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_DATABASE};
 
 use crate::change::{Change, Plan, Target, Write};
+use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
 /// A kind the cluster serves, from discovery.
@@ -292,10 +293,13 @@ impl Planner<'_> {
 /// Refuses an object whose `zeabur.com/database` label is not a database name: the operators
 /// derive longer names from it.
 fn check_database_label(object: &Value) -> Result<(), PlanError> {
-    let label = object
-        .pointer("/metadata/labels/zeabur.com~1database")
-        .and_then(Value::as_str);
-    let Some(database) = label.filter(|d| !is_rfc1035_label(d, DATABASE_NAME_MAX)) else {
+    let label = meta_of(object)
+        .labels
+        .and_then(|l| l.get("zeabur.com/database").cloned());
+    let Some(database) = label
+        .as_deref()
+        .filter(|d| !is_rfc1035_label(d, DATABASE_NAME_MAX))
+    else {
         return Ok(());
     };
     let mut refused = error(

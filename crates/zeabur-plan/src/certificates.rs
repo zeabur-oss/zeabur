@@ -33,13 +33,13 @@ use k8s_openapi::jiff::Timestamp;
 use serde_json::{Value, json};
 use zeabur_model::adapters::traefik;
 
-use crate::access::{meta_of, owner_of};
+use crate::access::owner_of;
 use crate::change::{CertificateSource, ObjectName, RouteKind, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::error_pages::errors_spec;
 use crate::fields::Step;
-use crate::json::{add, pointer, remove, replace, test};
+use crate::json::{add, meta_of, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
 use crate::rules::route_name;
@@ -175,11 +175,10 @@ fn with_own_entry(tls: &[IngressTLS], hostname: &str, secret: &str) -> Vec<Ingre
 
 /// Whether Ingress `object` names an issuer and routes hostnames other than `hostname`.
 fn issuing_others(object: &Value, hostname: &str) -> bool {
-    let named = [CLUSTER_ISSUER, ISSUER].iter().any(|key| {
-        object
-            .pointer(&pointer(&["metadata", "annotations", key]))
-            .is_some()
-    });
+    let annotations = meta_of(object).annotations.unwrap_or_default();
+    let named = [CLUSTER_ISSUER, ISSUER]
+        .iter()
+        .any(|key| annotations.contains_key(*key));
     named && rule_hosts(object).iter().any(|h| h != hostname)
 }
 

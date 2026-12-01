@@ -8,11 +8,12 @@
 //! [`Change::Env`]: crate::Change::Env
 //! [env-from]: https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/#configure-all-key-value-pairs-in-a-secret-as-container-environment-variables
 
-use serde_json::{Value, json};
+use k8s_openapi::api::core::v1::EnvFromSource;
+use serde_json::json;
 
 use crate::change::{DataKind, EnvImportChange};
 use crate::fields::Step;
-use crate::json::{add, pointer, remove, test};
+use crate::json::{add, pointer, read_at, remove, test};
 use crate::plan::{
     ErrorKind, PlanError, Planner, container_at, error, pod_spec_steps, workload_json,
     workload_target,
@@ -52,14 +53,14 @@ impl Planner<'_> {
             Step::field("envFrom"),
         ]);
         let shown = format!("envFrom of container {container}");
-        let current = self.current(index).pointer(&list).cloned();
-        let entries = current.as_ref().and_then(Value::as_array);
-        let at = entries.and_then(|e| {
+        let entries = read_at::<Vec<EnvFromSource>>(&self.current(index), &list);
+        let at = entries.as_ref().and_then(|e| {
             e.iter().position(|entry| {
-                entry
-                    .pointer(&format!("/{field}/name"))
-                    .and_then(Value::as_str)
-                    == Some(change.name.as_str())
+                let named = match change.kind {
+                    DataKind::ConfigMap => entry.config_map_ref.as_ref().map(|r| &r.name),
+                    DataKind::Secret => entry.secret_ref.as_ref().map(|r| &r.name),
+                };
+                named == Some(&change.name)
             })
         });
         let operations = match (change.remove, at, entries.is_some()) {

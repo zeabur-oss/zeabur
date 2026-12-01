@@ -941,16 +941,11 @@ impl<'a> Planner<'a> {
         }
         if !build.build_variables.is_empty() {
             let secret = variables_name(name);
-            let reads = before
-                .pointer("/spec/env")
-                .and_then(Value::as_array)
-                .is_some_and(|env| {
-                    env.iter().any(|e| {
-                        e.pointer("/valueFrom/secretKeyRef/name")
-                            .and_then(Value::as_str)
-                            == Some(secret.as_str())
-                    })
-                });
+            let reads = read.0.spec.env.iter().any(|e| {
+                e.value_from
+                    .as_ref()
+                    .is_some_and(|from| from.secret_key_ref.name == secret)
+            });
             self.build_variables(name, &build.build_variables, reads, index)?;
             for variable in &build.build_variables {
                 let edit = EnvEdit {

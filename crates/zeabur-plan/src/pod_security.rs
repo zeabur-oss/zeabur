@@ -21,7 +21,7 @@ use zeabur_graph::fields::Step;
 use zeabur_graph::pod_security;
 use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
 
-use crate::json::{add, pointer, remove, replace, test};
+use crate::json::{add, pointer, read_at, remove, replace, test};
 use crate::plan::{
     ErrorKind, PlanError, Planner, error, pod_spec_steps, workload_json, workload_target,
 };
@@ -225,10 +225,7 @@ impl Planner<'_> {
         self.impact.insert(reference.clone());
         self.patch(index, operations)?;
         if profile == PodSecurityLevel::Restricted {
-            let spec: Option<PodSpec> = self
-                .current(index)
-                .pointer(&spec_pointer)
-                .and_then(|s| serde_json::from_value(s.clone()).ok());
+            let spec: Option<PodSpec> = read_at(&self.current(index), &spec_pointer);
             let left: Vec<&str> = spec
                 .as_ref()
                 .map_or_else(Vec::new, pod_security::breaches)

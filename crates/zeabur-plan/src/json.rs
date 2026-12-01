@@ -1,6 +1,10 @@
 //! JSON helpers: RFC 6901 pointers, builders for the RFC 6902 operations Zeabur sends, and the
 //! key fields of the lists Kubernetes keys by a field.
 //!
+//! The edge: a plan's working object stays a `serde_json::Value` edited by JSON Patch, and a
+//! `Value` read here is the value a `test` operation pins or the place an operation adds to.
+//! Known kinds are read through k8s-openapi types and the typed CRD structs.
+//!
 //! The patch is applied locally to show the object as it will be after the write and to
 //! re-project it; kube-apiserver applies the same operations to the stored object.
 //!
@@ -17,7 +21,31 @@
 //! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
 //! [k8s-ssa-merge]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#merge-strategy
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+
+/// The `metadata` of `object`, as k8s-openapi's type; empty when it has none.
+///
+/// The plan's working objects are `serde_json::Value`, because a plan edits them with JSON Patch
+/// and shows the patch (see the module docs); a read of what an object means goes through this
+/// and [`read_at`], not through a pointer.
+#[must_use]
+pub(crate) fn meta_of(object: &Value) -> ObjectMeta {
+    read_at(object, "/metadata").unwrap_or_default()
+}
+
+/// The list of `T` at `pointer` in `object`; empty when it is absent or not a list of `T`.
+#[must_use]
+pub(crate) fn list_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Vec<T> {
+    read_at(object, pointer).unwrap_or_default()
+}
+
+/// The part of `object` at `pointer`, read as `T`; `None` when it is absent or not a `T`.
+#[must_use]
+pub(crate) fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Option<T> {
+    serde_json::from_value(object.pointer(pointer)?.clone()).ok()
+}
 
 /// The JSON of a typed object. k8s-openapi types and the plan's own structs serialize without
 /// error, so the fallback is not taken.

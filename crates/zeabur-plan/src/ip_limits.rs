@@ -31,10 +31,10 @@ use serde_json::json;
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::traefik;
 
-use crate::access::{meta_of, middleware_resource, owner_of};
+use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, EgressLimitChange, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
-use crate::json::{add, replace, test};
+use crate::json::{add, meta_of, replace, test};
 use crate::objects::MiddlewareSpec;
 use crate::plan::{ErrorKind, PlanError, Planner, error, ingress_target, to_json};
 

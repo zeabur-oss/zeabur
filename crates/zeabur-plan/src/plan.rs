@@ -34,6 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::Engine as _;
 use gateway_api::httproutes;
 use k8s_openapi::api::apps::v1::ReplicaSet;
+use k8s_openapi::api::core::v1::EnvVar;
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
     IngressServiceBackend, IngressSpec, IngressTLS, ServiceBackendPort,
@@ -61,7 +62,7 @@ use crate::create::ServedKind;
 use crate::edit::edit_operations;
 use crate::error_pages::shows_maintenance;
 use crate::fields::{Step, owners, reapplying_tool};
-use crate::json::{add, apply_patch, pointer, remove, replace, test};
+use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
 use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
@@ -307,6 +308,10 @@ pub(crate) fn error(kind: ErrorKind, code: &str, detail: impl Into<String>) -> P
 }
 
 /// One object being changed.
+///
+/// Edge: `original`, `current` and `operations` stay `serde_json::Value`. The plan carries any
+/// object, edits `current` with JSON Patch and shows the patch; a read of a known kind goes
+/// through `crate::json::read_at` and `meta_of`.
 pub(crate) struct Working {
     pub(crate) target: Target,
     /// The object as read, with `managedFields`; `None` for a creation.
@@ -856,16 +861,12 @@ impl<'a> Planner<'a> {
             let mut path = steps.clone();
             path.extend([Step::field("env"), Step::named(&edit.name)]);
             let shown = format!("env {} of container {name}", edit.name);
-            let current_env = self
-                .objects
-                .get(index)
-                .and_then(|w| w.current.pointer(&format!("{container_pointer}/env")))
-                .and_then(Value::as_array)
-                .cloned();
-            let existing = current_env.as_ref().and_then(|env| {
-                env.iter()
-                    .position(|e| e.get("name").and_then(Value::as_str) == Some(edit.name.as_str()))
+            let current_env = self.objects.get(index).and_then(|w| {
+                read_at::<Vec<EnvVar>>(&w.current, &format!("{container_pointer}/env"))
             });
+            let existing = current_env
+                .as_ref()
+                .and_then(|env| env.iter().position(|e| e.name == edit.name));
             match (edit.op.as_str(), existing) {
                 ("set", Some(at)) => {
                     self.claim(index, &path, &shown)?;
@@ -1429,10 +1430,7 @@ impl<'a> Planner<'a> {
             .filter(|(object, route)| {
                 !self.deletes(
                     "HTTPRoute",
-                    object
-                        .pointer("/metadata/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
+                    meta_of(object).name.unwrap_or_default().as_str(),
                 ) && route.routes_to(|name| names.contains(name))
             })
             .filter(|(object, _)| {
@@ -1617,13 +1615,11 @@ impl<'a> Planner<'a> {
         hostname: &str,
     ) -> Result<Vec<Value>, PlanError> {
         let current = self.current(index);
-        let annotations = current
-            .pointer("/metadata/annotations")
-            .and_then(Value::as_object);
+        let annotations = meta_of(&current).annotations;
         let named = annotations
+            .as_ref()
             .and_then(|a| a.get(CLUSTER_ISSUER).or_else(|| a.get(ISSUER)))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+            .cloned();
         let tls = tls_of(&current);
         let mut operations = Vec::new();
         let unfit = named
@@ -1853,9 +1849,7 @@ impl<'a> Planner<'a> {
             let resource_version = working
                 .original
                 .as_ref()
-                .and_then(|o| o.pointer("/metadata/resourceVersion"))
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+                .and_then(|o| meta_of(o).resource_version);
             if working.deleted {
                 objects.push(crate::delete::deletion(working)?);
                 continue;

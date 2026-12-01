@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
+use crate::json::meta_of;
 use crate::plan::Fetched;
 
 /// The label Zeabur puts on what it creates for a database.
@@ -39,10 +40,10 @@ pub(crate) struct Made {
 }
 
 /// The database `object` was made for: its [`DATABASE_LABEL`].
-fn database_of(object: &Value) -> Option<&str> {
-    object
-        .pointer("/metadata/labels/zeabur.com~1database")
-        .and_then(Value::as_str)
+fn database_of(object: &Value) -> Option<String> {
+    meta_of(object)
+        .labels
+        .and_then(|l| l.get(DATABASE_LABEL).cloned())
 }
 
 fn kind_of(object: &Value) -> &str {
@@ -53,9 +54,8 @@ fn kind_of(object: &Value) -> &str {
 }
 
 fn owned(object: &Value) -> bool {
-    object
-        .pointer("/metadata/ownerReferences")
-        .and_then(Value::as_array)
+    meta_of(object)
+        .owner_references
         .is_some_and(|owners| !owners.is_empty())
 }
 
@@ -82,14 +82,12 @@ pub(crate) fn made(reads: &MadeReads, resource: &ResourceRef, name: &str) -> Mad
             .map(|d| d.name.clone());
         named_by_other.or_else(|| {
             reads.objects.iter().find_map(|o| {
-                database_of(&o.object)
-                    .filter(|d| *d != name && mentions(&o.object, secret))
-                    .map(str::to_owned)
+                database_of(&o.object).filter(|d| d != name && mentions(&o.object, secret))
             })
         })
     };
     for object in &reads.objects {
-        if database_of(&object.object) != Some(name)
+        if database_of(&object.object).as_deref() != Some(name)
             || owned(&object.object)
             || object.resource == *resource
         {

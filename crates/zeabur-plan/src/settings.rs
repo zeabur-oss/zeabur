@@ -35,7 +35,8 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{
-    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, VolumeResourceRequirements,
+    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, Volume, VolumeMount,
+    VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -52,7 +53,7 @@ use crate::checks::{
 };
 use crate::edit::{edit_operations, editable};
 use crate::fields::Step;
-use crate::json::{add, pointer, remove, replace, test};
+use crate::json::{add, list_at, pointer, read_at, remove, replace, test};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, pod_spec_steps, to_json, workload_json,
     workload_target,
@@ -468,18 +469,16 @@ impl<'a> Planner<'a> {
         // As this plan has left the template so far, so two new volumes cannot collide.
         let (index, container_pointer, _) = self.container_slot(found, &target)?;
         let working = self.current(index);
-        let mounts = array_at(&working, &format!("{container_pointer}/volumeMounts"));
-        let paths: Vec<&str> = mounts
-            .iter()
-            .filter_map(|m| m["mountPath"].as_str())
-            .collect();
+        let mounts: Vec<VolumeMount> =
+            list_at(&working, &format!("{container_pointer}/volumeMounts"));
+        let paths: Vec<&str> = mounts.iter().map(|m| m.mount_path.as_str()).collect();
         validate_storage(volume, &paths).map_err(|r| bad(r, "The volume is not valid."))?;
-        let volume_in_use = array_at(
+        let volume_in_use = list_at::<Volume>(
             &working,
             &format!("{}/volumes", spec_of(&container_pointer)),
         )
         .iter()
-        .any(|v| v["name"].as_str() == Some(volume.name.as_str()));
+        .any(|v| v.name == volume.name);
         if volume_in_use {
             return Err(error(
                 ErrorKind::Conflict,
@@ -587,10 +586,7 @@ impl<'a> Planner<'a> {
             },
         );
         self.patch(index, operations)?;
-        let replicas = current
-            .pointer("/spec/replicas")
-            .and_then(Value::as_i64)
-            .unwrap_or(1);
+        let replicas = read_at::<i64>(&current, "/spec/replicas").unwrap_or(1);
         if found.kind() == WorkloadKind::DaemonSet || replicas > 1 {
             let workload = reference.clone();
             match access_mode {
@@ -626,14 +622,11 @@ impl<'a> Planner<'a> {
         let found = self.editable_workload(reference)?;
         let target = Self::container(found, reference, container)?;
         let (index, container_pointer, mut steps) = self.container_slot(found, &target)?;
-        let mounts = array_at(
+        let mounts: Vec<VolumeMount> = list_at(
             &self.current(index),
             &format!("{container_pointer}/volumeMounts"),
         );
-        let Some(at) = mounts
-            .iter()
-            .position(|m| m["mountPath"].as_str() == Some(mount_path))
-        else {
+        let Some(at) = mounts.iter().position(|m| m.mount_path == mount_path) else {
             return Err(error(
                 ErrorKind::NotFound,
                 "unknown_mount",
@@ -645,7 +638,7 @@ impl<'a> Planner<'a> {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| *i != at)
-                .filter_map(|(_, m)| m["mountPath"].as_str())
+                .map(|(_, m)| m.mount_path.as_str())
                 .collect();
             validate_mount_path(path, &others)
                 .map_err(|r| bad(r, "The mount path is not valid."))?;
@@ -701,12 +694,16 @@ impl<'a> Planner<'a> {
             .collect();
         let volumes_pointer = pointer(&tokens);
         let current = self.current(index);
-        let volumes = array_at(&current, &volumes_pointer);
+        let volumes = read_at::<Vec<Volume>>(&current, &volumes_pointer).unwrap_or_default();
         let mounting: Vec<(usize, String)> = volumes
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.pointer("/persistentVolumeClaim/claimName") == Some(&json!(from)))
-            .map(|(i, v)| (i, v["name"].as_str().unwrap_or_default().to_owned()))
+            .filter(|(_, v)| {
+                v.persistent_volume_claim
+                    .as_ref()
+                    .is_some_and(|c| c.claim_name == from)
+            })
+            .map(|(i, v)| (i, v.name.clone()))
             .collect();
         if mounting.is_empty() {
             return Err(error(
@@ -729,10 +726,7 @@ impl<'a> Planner<'a> {
             operations.push(replace(&entry, json!(to)));
         }
         if found.kind() == WorkloadKind::Deployment
-            && current
-                .pointer("/spec/strategy/type")
-                .and_then(Value::as_str)
-                != Some("Recreate")
+            && read_at::<String>(&current, "/spec/strategy/type").as_deref() != Some("Recreate")
         {
             self.claim(
                 index,
@@ -759,28 +753,19 @@ impl<'a> Planner<'a> {
         let target = Self::container(found, reference, container)?;
         let (index, container_pointer, mut steps) = self.container_slot(found, &target)?;
         let working = self.current(index);
-        let mounts = array_at(&working, &format!("{container_pointer}/volumeMounts"));
-        let Some(at) = mounts
-            .iter()
-            .position(|m| m["mountPath"].as_str() == Some(mount_path))
-        else {
+        let mounts: Vec<VolumeMount> =
+            list_at(&working, &format!("{container_pointer}/volumeMounts"));
+        let Some(at) = mounts.iter().position(|m| m.mount_path == mount_path) else {
             return Err(error(
                 ErrorKind::NotFound,
                 "unknown_mount",
                 format!("Container {} mounts nothing at {mount_path}.", target.name),
             ));
         };
-        let name = mounts
-            .get(at)
-            .and_then(|m| m["name"].as_str())
-            .unwrap_or_default()
-            .to_owned();
+        let name = mounts.get(at).map_or_default(|m| m.name.clone());
         let spec_pointer = spec_of(&container_pointer);
-        let volumes = array_at(&working, &format!("{spec_pointer}/volumes"));
-        let Some(volume_at) = volumes
-            .iter()
-            .position(|v| v["name"].as_str() == Some(name.as_str()))
-        else {
+        let volumes: Vec<Volume> = list_at(&working, &format!("{spec_pointer}/volumes"));
+        let Some(volume_at) = volumes.iter().position(|v| v.name == name) else {
             return Err(error(
                 ErrorKind::Invalid,
                 "stateful_set_volumes_fixed",
@@ -799,16 +784,16 @@ impl<'a> Planner<'a> {
             remove(&entry),
         ];
         let mounted_elsewhere = ["containers", "initContainers"].iter().any(|list| {
-            array_at(&working, &format!("{spec_pointer}/{list}"))
+            list_at::<Container>(&working, &format!("{spec_pointer}/{list}"))
                 .iter()
                 .enumerate()
                 .any(|(position, c)| {
                     let this = *list == "containers" && position == target.position;
-                    c["volumeMounts"].as_array().is_some_and(|ms| {
-                        ms.iter().enumerate().any(|(i, m)| {
-                            m["name"].as_str() == Some(name.as_str()) && !(this && i == at)
-                        })
-                    })
+                    c.volume_mounts
+                        .iter()
+                        .flatten()
+                        .enumerate()
+                        .any(|(i, m)| m.name == name && !(this && i == at))
                 })
         });
         if !mounted_elsewhere {
@@ -1130,15 +1115,6 @@ impl<'a> Planner<'a> {
         }
         Ok(())
     }
-}
-
-/// The array at `pointer`, or none.
-fn array_at(object: &Value, pointer: &str) -> Vec<Value> {
-    object
-        .pointer(pointer)
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
 }
 
 /// The pod spec's pointer, from one of its containers'.
