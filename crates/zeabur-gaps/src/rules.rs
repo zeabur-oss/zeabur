@@ -6,13 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use gateway_api::httproutes::HttpRoute;
 use serde_json::Value;
 use zeabur_graph::{Snapshot, ingress_backends};
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
-    Citation, Container, Fix, FixKind, FixValues, Gap, HttpRoute, Message, Origin, Project,
-    Service, Severity, WorkloadKind, WorkloadRef,
+    Citation, Container, Fix, FixKind, FixValues, Gap, HttpRouteExt, Message, Origin, ParentKey,
+    Project, Service, Severity, WorkloadKind, WorkloadRef, accepted,
 };
 
 /// What a rule may look at.
@@ -401,20 +402,17 @@ impl Rule for IngressToHttpRoute {
 ///   With no entry, or every entry refused, nothing serves the route; a missing or `Unknown`
 ///   `Accepted` is not a refusal, and a missing Gateway is the cause that is reported instead. Only
 ///   entries for a Gateway `spec.parentRefs` names now count
-///   ([`HttpRoute::gateway_parent_statuses`]). A condition whose `observedGeneration` is older than
-///   `metadata.generation` is "out of date with respect to the current state of the instance"
+///   ([`HttpRouteExt::gateway_parent_statuses`]). A condition whose `observedGeneration` is older
+///   than `metadata.generation` is "out of date with respect to the current state of the instance"
 ///   [k8s-condition], and is read as it stands.
 /// - **No parent.** A route with no `parentRefs` attaches to nothing
-///   (`gap.danglingRoute.noParent`), unless it sets `useDefaultGateways: All`
-///   [gateway-commonroutespec]; its Gateways are then the ones that claimed it, and all of their
-///   entries refused is the not-accepted finding.
+///   (`gap.danglingRoute.noParent`).
 ///
 /// [k8s-ingress]: https://kubernetes.io/docs/concepts/services-networking/ingress/
 /// [k8s-condition]: https://github.com/kubernetes/apimachinery/blob/v0.34.0/pkg/apis/meta/v1/types.go
 /// [gateway-backendref]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#backendref
 /// [gateway-httpbackendref]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#httpbackendref
 /// [gateway-parentreference]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#parentreference
-/// [gateway-commonroutespec]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#commonroutespec
 /// [gateway-routeparentstatus]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#routeparentstatus
 #[derive(Debug, Clone, Copy)]
 pub struct DanglingRoute;
@@ -465,7 +463,7 @@ impl Rule for DanglingRoute {
             })
             .collect();
         for route in input.http_routes {
-            let name = route.name();
+            let name = route.route_name();
             gaps.extend(self.no_service("HTTPRoute", name, route.local_service_refs(), services));
             let namespace = route
                 .metadata
@@ -542,8 +540,8 @@ impl DanglingRoute {
         let gateways = gateways?;
         let mut first = None;
         let mut missing: Vec<String> = Vec::new();
-        for (index, parent) in route.spec.parent_refs.iter().enumerate() {
-            let Some((ns, name)) = parent.gateway(namespace) else {
+        for (index, parent) in route.spec.parent_refs.iter().flatten().enumerate() {
+            let Some((ns, name)) = ParentKey::from(parent).gateway(namespace) else {
                 continue;
             };
             if gateways.iter().any(|g| g.namespace == ns && g.name == name) {
@@ -565,13 +563,13 @@ impl DanglingRoute {
             self.gap(
                 Origin::field(
                     "HTTPRoute",
-                    route.name(),
+                    route.route_name(),
                     format!("spec.parentRefs[{index}]"),
                 ),
                 Message::new("gap.danglingRoute.noGateway")
-                    .with("route", route.name())
+                    .with("route", route.route_name())
                     .with("gateways", missing.join(",")),
-                plan("domains.parent", &[("route", route.name())]),
+                plan("domains.parent", &[("route", route.route_name())]),
             ),
         )
     }
@@ -579,39 +577,42 @@ impl DanglingRoute {
     /// The finding when the route names no parent at all, or names a Gateway parent and none
     /// lists it, or every one that does refused it.
     fn not_accepted(self, route: &HttpRoute) -> Option<Gap> {
-        let parents: Vec<_> = if !route.spec.parent_refs.is_empty() {
+        let parents: Vec<_> = if route
+            .spec
+            .parent_refs
+            .as_ref()
+            .is_some_and(|p| !p.is_empty())
+        {
             route.gateway_parents().next()?;
             route.gateway_parent_statuses().collect()
-        } else if route.uses_default_gateways() {
-            // The default Gateways that claimed it; none may exist, so no entry is no finding.
-            let claimed: Vec<_> = route.default_gateway_statuses().collect();
-            if claimed.is_empty() {
-                return None;
-            }
-            claimed
         } else {
             return Some(self.gap(
-                Origin::field("HTTPRoute", route.name(), "spec.parentRefs".to_owned()),
-                Message::new("gap.danglingRoute.noParent").with("route", route.name()),
-                plan("domains.parent", &[("route", route.name())]),
+                Origin::field(
+                    "HTTPRoute",
+                    route.route_name(),
+                    "spec.parentRefs".to_owned(),
+                ),
+                Message::new("gap.danglingRoute.noParent").with("route", route.route_name()),
+                plan("domains.parent", &[("route", route.route_name())]),
             ));
         };
         let refused: Vec<&str> = parents
             .iter()
-            .filter_map(|p| p.accepted().filter(|c| c.status == "False"))
+            .filter_map(|p| accepted(p).filter(|c| c.status == "False"))
             .map(|c| c.reason.as_str())
             .collect();
         if !parents.is_empty() && refused.len() < parents.len() {
             return None;
         }
-        let mut message = Message::new("gap.danglingRoute.notAccepted").with("route", route.name());
+        let mut message =
+            Message::new("gap.danglingRoute.notAccepted").with("route", route.route_name());
         if let Some(reason) = refused.first().filter(|r| !r.is_empty()) {
             message = message.with("reason", *reason);
         }
         Some(self.gap(
-            Origin::field("HTTPRoute", route.name(), "status.parents".to_owned()),
+            Origin::field("HTTPRoute", route.route_name(), "status.parents".to_owned()),
             message,
-            plan("domains.parent", &[("route", route.name())]),
+            plan("domains.parent", &[("route", route.route_name())]),
         ))
     }
 }

@@ -46,7 +46,9 @@ use zeabur_model::adapters::error_pages::maintenance_of;
 use zeabur_model::adapters::gateway::Attachable;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::Conventions;
-use zeabur_model::{HttpRoute, Message, Project, SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{
+    HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind, WorkloadRef,
+};
 
 use crate::access::redirect_rule;
 use crate::certificates::{
@@ -1180,13 +1182,15 @@ impl<'a> Planner<'a> {
                 .any(|r| r.host.as_deref() == Some(hostname))
         }) || self
             .http_routes()
-            .any(|(_, r)| r.spec.hostnames.iter().any(|h| h == hostname))
+            .any(|(_, r)| r.spec.hostnames.iter().flatten().any(|h| h == hostname))
     }
 
     /// The project's `HTTPRoutes`, each as read and as the typed view of what Zeabur reads.
-    fn http_routes(&self) -> impl Iterator<Item = (&'a Value, HttpRoute)> + use<'a, '_> {
+    fn http_routes(
+        &self,
+    ) -> impl Iterator<Item = (&'a Value, httproutes::HttpRoute)> + use<'a, '_> {
         self.input.http_routes.iter().filter_map(|object| {
-            serde_json::from_value::<HttpRoute>(object.clone())
+            serde_json::from_value::<httproutes::HttpRoute>(object.clone())
                 .ok()
                 .map(|route| (object, route))
         })
@@ -1212,7 +1216,7 @@ impl<'a> Planner<'a> {
                 .ingresses
                 .iter()
                 .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
-                || self.http_routes().any(|(_, r)| r.name() == name)
+                || self.http_routes().any(|(_, r)| r.route_name() == name)
                 || self.objects.iter().any(|w| {
                     w.target == ingress_target(&name) || w.target == http_route_target(&name)
                 });
@@ -1438,8 +1442,9 @@ impl<'a> Planner<'a> {
             })
             .filter(|(_, route)| {
                 parent.is_none_or(|p| {
-                    route.spec.parent_refs.iter().any(|r| {
-                        r.gateway(namespace) == Some((p.namespace.as_str(), p.name.as_str()))
+                    route.spec.parent_refs.iter().flatten().any(|r| {
+                        ParentKey::from(r).gateway(namespace)
+                            == Some((p.namespace.as_str(), p.name.as_str()))
                             && r.section_name == p.section_name
                     })
                 })
@@ -1450,7 +1455,7 @@ impl<'a> Planner<'a> {
 
     /// Whether a Gateway listener of `route` may serve `hostname`: false only when every Gateway
     /// parent is known and none of its listeners serves it.
-    fn listeners_serve(&self, route: &HttpRoute, hostname: &str) -> bool {
+    fn listeners_serve(&self, route: &httproutes::HttpRoute, hostname: &str) -> bool {
         let Some(gateways) = self.input.cluster.gateways else {
             return true;
         };
@@ -1459,7 +1464,12 @@ impl<'a> Planner<'a> {
             .spec
             .parent_refs
             .iter()
-            .filter_map(|r| r.gateway(namespace).map(|g| (g, r.section_name.as_deref())))
+            .flatten()
+            .filter_map(|r| {
+                ParentKey::from(r)
+                    .gateway(namespace)
+                    .map(|g| (g, r.section_name.as_deref()))
+            })
             .peekable();
         if parents.peek().is_none() {
             return true;
@@ -1511,7 +1521,7 @@ impl<'a> Planner<'a> {
             .ingresses
             .iter()
             .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
-            || self.http_routes().any(|(_, r)| r.name() == name);
+            || self.http_routes().any(|(_, r)| r.route_name() == name);
         if taken {
             return Err(error(
                 ErrorKind::Conflict,

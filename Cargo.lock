@@ -3491,6 +3491,7 @@ dependencies = [
  "flate2",
  "form_urlencoded",
  "futures-util",
+ "gateway-api",
  "hex",
  "http-body-util",
  "hyper-util",
@@ -3630,6 +3631,7 @@ name = "zeabur-gaps"
 version = "0.3.4"
 dependencies = [
  "datatest-stable",
+ "gateway-api",
  "k8s-openapi",
  "serde",
  "serde-saphyr",
@@ -3644,6 +3646,7 @@ name = "zeabur-graph"
 version = "0.3.4"
 dependencies = [
  "datatest-stable",
+ "gateway-api",
  "k8s-openapi",
  "proptest",
  "serde",
@@ -3738,6 +3741,7 @@ dependencies = [
 name = "zeabur-model"
 version = "0.3.4"
 dependencies = [
+ "gateway-api",
  "k8s-openapi",
  "regex",
  "serde",

@@ -27,10 +27,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use gateway_api::httproutes::HttpRoute;
 use serde_json::Value;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::{
-    DiagnosisKind, Endpoint, Health, HttpRoute, Message, Origin, Service, WorkloadKind,
+    DiagnosisKind, Endpoint, Health, HttpRouteExt, Message, Origin, Service, WorkloadKind,
 };
 
 use super::{Found, parse, truncate};
@@ -52,7 +53,7 @@ pub(super) struct Traffic<'a> {
     /// The `HTTPRoutes`, as given.
     routes: &'a [Value],
     /// By Service name, the positions in `routes` of those that send to it
-    /// ([`HttpRoute::routes_to`]); each is deserialised once. One that is not an `HTTPRoute`
+    /// ([`HttpRouteExt::routes_to`]); each is deserialised once. One that is not an `HTTPRoute`
     /// sends to none.
     routed: BTreeMap<String, BTreeSet<usize>>,
     /// By workload name, the workloads whose variables name it as a host

@@ -129,8 +129,10 @@ status:
       controllerName: example.test/gateway-controller
       conditions:
         - type: Accepted
+          lastTransitionTime: "2026-10-15T12:00:00Z"
           status: "True"
           reason: Accepted
         - type: ResolvedRefs
+          lastTransitionTime: "2026-10-15T12:00:00Z"
           status: "False"
           reason: BackendNotFound

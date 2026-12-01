@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+gateway-api.workspace = true
 zeabur-core.workspace = true
 zeabur-gaps.workspace = true
 zeabur-http.workspace = true

@@ -39,10 +39,7 @@ pub use diagnosis::{
 };
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
 pub use health::{Health, ProjectHealth, ServiceStatus, StatusCause, StatusWord};
-pub use http_route::{
-    BackendRef, GATEWAY_GROUP, HttpRoute, HttpRouteMetadata, HttpRouteRule, HttpRouteSpec,
-    ParentReference, RouteCondition, RouteParentStatus, RouteStatus,
-};
+pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
 pub use image_updates::{
     ImagePolicy, ImageUpdates, KEEL_ANNOTATIONS, KEEL_FORCE, KEEL_HOURLY, KEEL_MATCH_TAG,
     KEEL_POLICY, KEEL_POLL, KEEL_POLL_SCHEDULE, KEEL_TRIGGER, UpdateSetting, UpdateWindow, Weekday,

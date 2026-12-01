@@ -39,6 +39,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -49,7 +50,7 @@ use serde_json::Value;
 use zeabur_graph::Snapshot;
 use zeabur_model::{
     AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
-    DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRoute, Message,
+    DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
     Origin, RouteTrace, Service,
 };
 
@@ -85,7 +86,7 @@ pub struct TraceInput<'a> {
     /// The namespace as read.
     pub snapshot: &'a Snapshot,
     /// Its `HTTPRoutes`.
-    pub http_routes: &'a [Value],
+    pub http_routes: &'a [HttpRoute],
     /// The `IngressClasses`; `None` when they could not be listed.
     pub classes: Option<&'a [IngressClassFact]>,
     /// The cluster's components; `None` when their workloads could not be listed.
@@ -125,13 +126,14 @@ pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String
                 .filter(|a| a.parse::<std::net::IpAddr>().is_err()),
         );
     }
-    for route in http_routes(input.http_routes) {
+    for route in input.http_routes {
         if route.local_services().any(|s| targets.contains(s)) {
             out.extend(
                 route
                     .spec
                     .hostnames
                     .iter()
+                    .flatten()
                     .filter(|h| !h.contains('*'))
                     .cloned(),
             );
@@ -148,13 +150,6 @@ fn targets(service: &Service) -> BTreeSet<&str> {
         .iter()
         .map(String::as_str)
         .chain([service.workload.name.as_str()])
-        .collect()
-}
-
-fn http_routes(values: &[Value]) -> Vec<HttpRoute> {
-    values
-        .iter()
-        .filter_map(|v| serde_json::from_value(v.clone()).ok())
         .collect()
 }
 
@@ -410,7 +405,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             out.push(trace);
         }
     }
-    for route in http_routes(input.http_routes) {
+    for route in input.http_routes {
         let backends: BTreeSet<&str> = route
             .local_services()
             .filter(|s| targets.contains(s))
@@ -418,11 +413,12 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
         if backends.is_empty() {
             continue;
         }
-        let name = route.name().to_owned();
-        let hosts: Vec<Option<String>> = if route.spec.hostnames.is_empty() {
+        let name = route.route_name().to_owned();
+        let hostnames = route.spec.hostnames.as_deref().unwrap_or_default();
+        let hosts: Vec<Option<String>> = if hostnames.is_empty() {
             vec![None]
         } else {
-            route.spec.hostnames.iter().cloned().map(Some).collect()
+            hostnames.iter().cloned().map(Some).collect()
         };
         for host in hosts {
             for backend in &backends {
@@ -430,7 +426,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
                 if let Some(h) = host.as_deref() {
                     dns(input, h, &mut hops);
                 }
-                hops.push(accepted(&route));
+                hops.push(accepted(route));
                 let origin = Origin::field("HTTPRoute", &name, "spec.rules".to_owned());
                 backend_hops(input, service, backend, None, &origin, &mut hops);
                 out.push(finish(
@@ -860,7 +856,7 @@ fn certificate(
 }
 
 fn accepted(route: &HttpRoute) -> Hop {
-    let name = route.name();
+    let name = route.route_name();
     let evidence = Origin::field("HTTPRoute", name, "status.parents".to_owned());
     let conditions: Vec<_> = route
         .gateway_parent_statuses()
