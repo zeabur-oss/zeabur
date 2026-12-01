@@ -26,13 +26,15 @@
 //! [velero-works]: https://velero.io/docs/v1.17/how-velero-works/
 //! [velero-labels]: https://github.com/vmware-tanzu/velero/blob/v1.17.0/pkg/apis/velero/v1/labels_annotations.go
 
-use serde::Deserialize;
 use zeabur_kube::DynamicObject;
 
 pub mod cluster;
+pub mod crd;
 
+use self::crd::backups::{Backup, BackupStatusPhase};
+use self::crd::schedules::Schedule as VeleroSchedule;
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
-use crate::{Module, Read, filled_time, read_as};
+use crate::{Module, Read, filled_time, parsed};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -62,23 +64,20 @@ pub const BACKUPS: Read = Read {
 /// The note on a schedule whose volume data depends on snapshots.
 pub const VOLUMES_NEED_SNAPSHOTS: &str = "backups.veleroVolumesNeedSnapshots";
 
-/// What Zeabur reads of a backup's spec, which a `Schedule` holds as its `template`.
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BackupSpec {
-    #[serde(default)]
-    included_namespaces: Vec<String>,
-    #[serde(default)]
-    excluded_namespaces: Vec<String>,
-    default_volumes_to_fs_backup: Option<bool>,
+/// The namespaces a backup spec covers: `included` empty or `*` means every namespace, and
+/// `excluded` takes some out.
+struct Scope<'a> {
+    included: &'a [String],
+    excluded: &'a [String],
+    fs_backup: Option<bool>,
 }
 
-impl BackupSpec {
+impl Scope<'_> {
     /// Whether the spec covers `namespace`.
     fn covers(&self, namespace: &str) -> bool {
-        let included = &self.included_namespaces;
+        let included = self.included;
         let in_scope = included.is_empty() || included.iter().any(|n| n == "*" || n == namespace);
-        in_scope && !self.excluded_namespaces.iter().any(|n| n == namespace)
+        in_scope && !self.excluded.iter().any(|n| n == namespace)
     }
 
     fn targets(&self, namespace: &str, volumes: &[String]) -> Vec<Target> {
@@ -86,7 +85,7 @@ impl BackupSpec {
             kind: TargetKind::Namespace,
             name: namespace.to_owned(),
         }];
-        if self.default_volumes_to_fs_backup == Some(true) {
+        if self.fs_backup == Some(true) {
             out.extend(volumes.iter().map(|v| Target {
                 kind: TargetKind::Volume,
                 name: v.clone(),
@@ -96,56 +95,46 @@ impl BackupSpec {
     }
 }
 
-/// What Zeabur reads of a `Backup`.
-#[derive(Default, Deserialize)]
-struct BackupRead {
-    #[serde(default)]
-    spec: BackupSpec,
-    #[serde(default)]
-    status: BackupStatus,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BackupStatus {
-    phase: Option<String>,
-    errors: Option<u64>,
-    start_timestamp: Option<String>,
-    completion_timestamp: Option<String>,
-}
-
-impl BackupStatus {
-    fn outcome(&self) -> Outcome {
-        match self.phase.as_deref() {
-            Some("Completed") => Outcome::Succeeded,
-            Some("PartiallyFailed") => Outcome::PartiallyFailed,
-            Some("Failed" | "FailedValidation") => Outcome::Failed,
-            Some(
-                "New"
-                | "InProgress"
-                | "WaitingForPluginOperations"
-                | "WaitingForPluginOperationsPartiallyFailed"
-                | "Finalizing"
-                | "FinalizingPartiallyFailed",
-            ) => Outcome::Running,
-            _ => Outcome::Unknown,
-        }
+fn backup_scope(backup: &Backup) -> Scope<'_> {
+    let spec = &backup.spec;
+    Scope {
+        included: spec.included_namespaces.as_deref().unwrap_or_default(),
+        excluded: spec.excluded_namespaces.as_deref().unwrap_or_default(),
+        fs_backup: spec.default_volumes_to_fs_backup,
     }
 }
 
-/// What Zeabur reads of a `Schedule`.
-#[derive(Default, Deserialize)]
-struct ScheduleRead {
-    #[serde(default)]
-    spec: ScheduleSpec,
+fn schedule_scope(schedule: &VeleroSchedule) -> Scope<'_> {
+    let template = &schedule.spec.template;
+    Scope {
+        included: template.included_namespaces.as_deref().unwrap_or_default(),
+        excluded: template.excluded_namespaces.as_deref().unwrap_or_default(),
+        fs_backup: template.default_volumes_to_fs_backup,
+    }
 }
 
-#[derive(Default, Deserialize)]
-struct ScheduleSpec {
-    schedule: Option<String>,
-    paused: Option<bool>,
-    #[serde(default)]
-    template: BackupSpec,
+/// How a backup in `phase` went.
+pub(crate) const fn outcome(phase: Option<&BackupStatusPhase>) -> Outcome {
+    match phase {
+        Some(BackupStatusPhase::Completed) => Outcome::Succeeded,
+        Some(BackupStatusPhase::PartiallyFailed) => Outcome::PartiallyFailed,
+        Some(BackupStatusPhase::Failed | BackupStatusPhase::FailedValidation) => Outcome::Failed,
+        Some(
+            BackupStatusPhase::New
+            | BackupStatusPhase::Queued
+            | BackupStatusPhase::ReadyToStart
+            | BackupStatusPhase::InProgress
+            | BackupStatusPhase::WaitingForPluginOperations
+            | BackupStatusPhase::WaitingForPluginOperationsPartiallyFailed
+            | BackupStatusPhase::Finalizing
+            | BackupStatusPhase::FinalizingPartiallyFailed,
+        ) => Outcome::Running,
+        Some(BackupStatusPhase::Deleting) | None => Outcome::Unknown,
+    }
+}
+
+fn backup_outcome(backup: &Backup) -> Outcome {
+    outcome(backup.status.as_ref().and_then(|s| s.phase.as_ref()))
 }
 
 /// Whether one of `backups` covers `namespace` and left a backup in its store.
@@ -156,10 +145,10 @@ struct ScheduleSpec {
 #[must_use]
 pub fn stored(namespace: &str, backups: &[DynamicObject]) -> bool {
     backups.iter().any(|b| {
-        let read: BackupRead = read_as(b);
-        read.spec.covers(namespace)
+        let backup: Backup = parsed(b);
+        backup_scope(&backup).covers(namespace)
             && matches!(
-                read.status.outcome(),
+                backup_outcome(&backup),
                 Outcome::Succeeded | Outcome::PartiallyFailed
             )
     })
@@ -176,15 +165,12 @@ pub fn findings(
 ) -> Findings {
     let mut out = Findings::default();
     for object in schedules {
-        let read: ScheduleRead = read_as(object);
-        let spec = read.spec;
-        if !spec.template.covers(namespace) {
+        let schedule: VeleroSchedule = parsed(object);
+        let scope = schedule_scope(&schedule);
+        if !scope.covers(namespace) || schedule.spec.schedule.is_empty() {
             continue;
         }
-        let Some(cron) = spec.schedule.filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let targets = spec.template.targets(namespace, volumes);
+        let targets = scope.targets(namespace, volumes);
         let fs_backup = targets.iter().any(|t| t.kind == TargetKind::Volume);
         out.schedules.push(Schedule {
             name: format!(
@@ -193,8 +179,8 @@ pub fn findings(
                 object.metadata.name.as_deref().unwrap_or_default()
             ),
             provider: MODULE.id.to_owned(),
-            cron,
-            paused: spec.paused.unwrap_or(false),
+            cron: schedule.spec.schedule.clone(),
+            paused: schedule.spec.paused.unwrap_or(false),
             targets,
             note: (!fs_backup && !volumes.is_empty()).then(|| VOLUMES_NEED_SNAPSHOTS.to_owned()),
             ..Schedule::default()
@@ -202,18 +188,20 @@ pub fn findings(
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     for object in backups {
-        let read: BackupRead = read_as(object);
-        if !read.spec.covers(namespace) {
+        let backup: Backup = parsed(object);
+        let scope = backup_scope(&backup);
+        if !scope.covers(namespace) {
             continue;
         }
-        let errors = read.status.errors.filter(|n| *n > 0);
+        let status = backup.status.clone().unwrap_or_default();
+        let errors = status.errors.filter(|n| *n > 0);
         out.runs.push(Run {
             name: object.metadata.name.clone().unwrap_or_default(),
             provider: MODULE.id.to_owned(),
-            targets: read.spec.targets(namespace, volumes),
-            outcome: read.status.outcome(),
-            started_at: filled_time(read.status.start_timestamp.as_ref()),
-            finished_at: filled_time(read.status.completion_timestamp.as_ref()),
+            targets: scope.targets(namespace, volumes),
+            outcome: backup_outcome(&backup),
+            started_at: filled_time(status.start_timestamp.as_ref()),
+            finished_at: filled_time(status.completion_timestamp.as_ref()),
             message: errors.map(|n| format!("{n} errors")),
             restore_from: None,
         });
@@ -274,6 +262,23 @@ mod tests {
         let found = findings("shop", &[], &[backup], &[]);
         assert_eq!(found.runs[0].outcome, Outcome::PartiallyFailed);
         assert_eq!(found.runs[0].message.as_deref(), Some("2 errors"));
+    }
+
+    #[test]
+    fn a_queued_backup_runs_and_one_being_deleted_is_unknown() {
+        let backup = |phase: &str| {
+            object(serde_json::json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": "daily-1", "namespace": "velero"},
+                "spec": {"includedNamespaces": ["shop"]},
+                "status": {"phase": phase}
+            }))
+        };
+        let outcome = |phase| findings("shop", &[], &[backup(phase)], &[]).runs[0].outcome;
+        assert_eq!(outcome("Queued"), Outcome::Running);
+        assert_eq!(outcome("ReadyToStart"), Outcome::Running);
+        assert_eq!(outcome("Deleting"), Outcome::Unknown);
+        assert_eq!(outcome("SomethingNew"), Outcome::Unknown);
     }
 
     #[test]

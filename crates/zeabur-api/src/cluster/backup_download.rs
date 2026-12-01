@@ -27,9 +27,11 @@ use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
+use zeabur_modules::velero::crd::backups::Backup;
+use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
 use zeabur_modules::velero::{self, cluster as v};
 
-use super::backups::{GROUP, chosen_location, not_installed, objects};
+use super::backups::{GROUP, chosen_location, not_installed, objects, typed};
 use super::object_store::{authority, customer_key_headers, fetched};
 use crate::error::{ApiError, get_read, read_problem};
 use crate::extract::Path;
@@ -47,11 +49,16 @@ fn bad_gateway(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::Unavailable, detail))
 }
 
+/// A setting of the location's object store plugin, as `spec.config` holds it.
+fn setting<'a>(location: &'a BackupStorageLocation, key: &str) -> Option<&'a str> {
+    location.spec.config.as_ref()?.get(key).map(String::as_str)
+}
+
 /// The hosts the location's URLs may name: its endpoint and the public URL it signs with.
-fn location_hosts(location: &Value) -> Vec<String> {
-    let mut hosts: Vec<String> = ["/spec/config/s3Url", "/spec/config/publicUrl"]
+fn location_hosts(location: &BackupStorageLocation) -> Vec<String> {
+    let mut hosts: Vec<String> = ["s3Url", "publicUrl"]
         .iter()
-        .filter_map(|p| location.pointer(p).and_then(Value::as_str))
+        .filter_map(|key| setting(location, key))
         .filter_map(authority)
         .collect();
     hosts.dedup();
@@ -91,12 +98,10 @@ async fn signed_url(
 async fn customer_key(
     cluster: &dyn Cluster,
     namespace: &str,
-    location: &Value,
+    location: &BackupStorageLocation,
 ) -> Result<Vec<(HeaderName, HeaderValue)>, ApiError> {
-    let Some((secret, key)) = location
-        .pointer("/spec/config/customerKeyEncryptionSecret")
-        .and_then(Value::as_str)
-        .and_then(|s| s.split_once('/'))
+    let Some((secret, key)) =
+        setting(location, "customerKeyEncryptionSecret").and_then(|s| s.split_once('/'))
     else {
         return Ok(Vec::new());
     };
@@ -171,10 +176,11 @@ pub(crate) async fn fetch(
             format!("Backup {backup} has not finished, so it cannot be read."),
         )));
     }
-    let location = object
-        .data
-        .pointer("/spec/storageLocation")
-        .and_then(Value::as_str)
+    let stored: Backup = typed(&object)?;
+    let location = stored
+        .spec
+        .storage_location
+        .as_deref()
         .and_then(|name| {
             found
                 .locations
@@ -182,7 +188,8 @@ pub(crate) async fn fetch(
                 .find(|l| l.metadata.name.as_deref() == Some(name))
         })
         .or_else(|| chosen_location(&found.locations))
-        .and_then(|l| serde_json::to_value(l).ok())
+        .map(typed::<BackupStorageLocation>)
+        .transpose()?
         .ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::NotFound,
@@ -269,7 +276,7 @@ pub(crate) async fn routes(
     cluster: &dyn Cluster,
     backup: &str,
     namespace: &str,
-) -> Result<Vec<Value>, ApiError> {
+) -> Result<Vec<v::Route>, ApiError> {
     let folder = format!("namespaces/{namespace}/");
     archived(state, cluster, backup, move |resource, rest| {
         if !v::ROUTES.contains(&resource) {
@@ -278,7 +285,15 @@ pub(crate) async fn routes(
         let name = rest.strip_prefix(&folder)?.strip_suffix(".json")?;
         Some(format!("{resource}/{name}"))
     })
-    .await
+    .await?
+    .into_iter()
+    .map(serde_json::from_value)
+    .collect::<Result<_, _>>()
+    .map_err(|e| {
+        bad_gateway(format!(
+            "A route in the archive of backup {backup} could not be read: {e}"
+        ))
+    })
 }
 
 /// The Namespace objects in `backup`'s archive whose names are in `names`, each once.

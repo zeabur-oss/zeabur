@@ -35,7 +35,7 @@ use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::fields::Step;
 use crate::json::{add, pointer, remove, replace, test};
-use crate::objects::{HttpRouteObject, Middleware, MiddlewareSpec};
+use crate::objects::{Middleware, MiddlewareSpec};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, array, error, http_route_target, ingress_target,
     to_json,
@@ -459,7 +459,7 @@ impl Planner<'_> {
         let services = RouteKind::HttpRoute.services(&object);
         let own = self.own_route_name(&services, name, hostname)?;
         let meta = meta_of(&object);
-        let mut annotations = meta.annotations.clone().unwrap_or_default();
+        let mut annotations = meta.annotations.unwrap_or_default();
         annotations.remove(LAST_APPLIED);
         let metadata = ObjectMeta {
             name: Some(own.clone()),
@@ -468,11 +468,18 @@ impl Planner<'_> {
             annotations: (!annotations.is_empty()).then_some(annotations),
             ..ObjectMeta::default()
         };
+        // The spec is copied as read, not through `httproutes::HttpRoute`: a field outside
+        // the standard channel moves with the hostname.
         let mut spec = object.get("spec").cloned().unwrap_or_default();
         if let Some(map) = spec.as_object_mut() {
             map.insert("hostnames".to_owned(), json!([hostname]));
         }
-        let body = to_json(&HttpRouteObject::new(metadata, spec))?;
+        let body = json!({
+            "apiVersion": "gateway.networking.k8s.io/v1",
+            "kind": "HTTPRoute",
+            "metadata": to_json(&metadata)?,
+            "spec": spec,
+        });
         let route = RouteRef {
             kind: RouteKind::HttpRoute,
             name: name.to_owned(),

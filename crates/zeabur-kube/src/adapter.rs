@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
+use gateway_api::gatewayclasses::GatewayClass;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::batch::v1::{CronJob, Job};
@@ -21,11 +22,10 @@ use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomRe
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status};
 use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
-use kube::core::{ApiResource, GroupVersionKind, NotUsed, Object};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, FieldCause, KubernetesStatus, StatusDetails};
 
+use crate::helm_controller::helmcharts::HelmChart;
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterFacts, ClusterPods, ExecRequest,
@@ -221,27 +221,6 @@ impl Drop for Stdin {
         let _closed =
             tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(&mut self.0), &mut cx);
     }
-}
-
-/// What Zeabur reads of a `gateway.networking.k8s.io/v1` `GatewayClass`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GatewayClassSpec {
-    controller_name: String,
-}
-
-/// What Zeabur reads of a k3s `helm.cattle.io/v1` `HelmChart`.
-#[derive(Debug, Clone, Default, Deserialize)]
-struct HelmChartSpec {
-    chart: Option<String>,
-    version: Option<String>,
-}
-
-type GatewayClass = Object<GatewayClassSpec, NotUsed>;
-type HelmChart = Object<HelmChartSpec, NotUsed>;
-
-fn dynamic(group: &str, version: &str, kind: &str, plural: &str) -> ApiResource {
-    ApiResource::from_gvk_with_plural(&GroupVersionKind::gvk(group, version, kind), plural)
 }
 
 /// Secrets of `namespace` without their values, through the Table rendering.
@@ -715,13 +694,6 @@ impl Cluster for UserClient {
         bounded(self.deadline, async move {
             let client = self.kube();
             let c = || client.clone();
-            let gateway_classes = dynamic(
-                "gateway.networking.k8s.io",
-                "v1",
-                "GatewayClass",
-                "gatewayclasses",
-            );
-            let helm_charts = dynamic("helm.cattle.io", "v1", "HelmChart", "helmcharts");
             let (version, nodes, crds, api_services, ingress_classes, gateways, k3s_charts) = futures_util::join!(
                 client.apiserver_version(),
                 list_metadata(Api::<Node>::all(c()), "nodes"),
@@ -738,13 +710,10 @@ impl Cluster for UserClient {
                     "ingressclasses.networking.k8s.io"
                 ),
                 list_kind(
-                    Api::<GatewayClass>::all_with(c(), &gateway_classes),
+                    Api::<GatewayClass>::all(c()),
                     "gatewayclasses.gateway.networking.k8s.io"
                 ),
-                list_kind(
-                    Api::<HelmChart>::all_with(c(), &helm_charts),
-                    "helmcharts.helm.cattle.io"
-                ),
+                list_kind(Api::<HelmChart>::all(c()), "helmcharts.helm.cattle.io"),
             );
 
             let mut facts = ClusterFacts {

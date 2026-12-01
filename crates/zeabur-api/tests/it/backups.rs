@@ -480,6 +480,8 @@ mod tests {
                 "apiVersion": "velero.io/v1", "kind": "PodVolumeBackup",
                 "metadata": {"name": "pvb-1", "namespace": "velero",
                              "labels": {"velero.io/backup-name": "zeabur-20261022030000"}},
+                "spec": {"backupStorageLocation": "default", "node": "node-1", "volume": "data",
+                         "pod": {"name": "api-0", "namespace": "shop"}, "repoIdentifier": ""},
                 "status": {"progress": {"bytesDone": 2048}}
             })),
         ]);
@@ -1137,6 +1139,26 @@ mod tests {
                 zeabur_telemetry::Feature::BackupEnabled
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_schedule_that_does_not_match_velero_s_crd_plans_no_write_from_it() {
+        let mut broken = schedule();
+        broken.data["spec"]["template"]["ttl"] = json!(7);
+        let cluster = velero(vec![location(), broken]);
+        let app = app(&cluster);
+        for request in [
+            json!({"op": "pause", "paused": true}),
+            json!({"op": "backupNow"}),
+            json!({"op": "schedule", "cron": "0 3 * * *", "keepDays": 7, "namespaces": []}),
+        ] {
+            let (status, planned) = plan(&app, &request).await;
+            assert_eq!(
+                status,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{request}: {planned}"
+            );
+        }
     }
 
     #[tokio::test]

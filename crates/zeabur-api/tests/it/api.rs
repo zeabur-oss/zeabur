@@ -1618,7 +1618,8 @@ mod tests {
                 serde_json::from_value(json!({
                     "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
                     "metadata": {"name": "server", "namespace": "system-upgrade"},
-                    "spec": {"channel": "https://update.k3s.io/v1-release/channels/stable"},
+                    "spec": {"channel": "https://update.k3s.io/v1-release/channels/stable",
+                             "upgrade": {"image": "rancher/k3s-upgrade"}},
                     "status": {"latestVersion": "v1.34.12-k3s1"}
                 }))
                 .unwrap(),

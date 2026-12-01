@@ -1,6 +1,6 @@
-//! Custom resources Zeabur writes whole: Traefik `Middleware` and Gateway API `HTTPRoute`.
+//! Traefik's `Middleware`, which Zeabur writes whole.
 //!
-//! k8s-openapi has no types for them, so each declares only the fields Zeabur writes.
+//! k8s-openapi has no type for it, so it declares only the fields Zeabur writes.
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Serialize;
@@ -41,57 +41,6 @@ pub(crate) enum MiddlewareSpec {
 /// The Service an `errors` middleware asks for the page.
 #[derive(Debug, Serialize)]
 pub(crate) struct ErrorsService {
-    pub name: String,
-    pub port: i32,
-}
-
-/// A Gateway API `HTTPRoute`.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct HttpRouteObject<S> {
-    api_version: &'static str,
-    kind: &'static str,
-    metadata: ObjectMeta,
-    spec: S,
-}
-
-impl<S> HttpRouteObject<S> {
-    pub(crate) const fn new(metadata: ObjectMeta, spec: S) -> Self {
-        Self {
-            api_version: "gateway.networking.k8s.io/v1",
-            kind: "HTTPRoute",
-            metadata,
-            spec,
-        }
-    }
-}
-
-/// The spec of a route for one hostname and one backend.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct NewHttpRouteSpec {
-    pub parent_refs: Vec<ParentRef>,
-    pub hostnames: Vec<String>,
-    pub rules: Vec<NewHttpRouteRule>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ParentRef {
-    pub name: String,
-    pub namespace: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub section_name: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct NewHttpRouteRule {
-    pub backend_refs: Vec<NewBackendRef>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct NewBackendRef {
     pub name: String,
     pub port: i32,
 }
