@@ -56,13 +56,19 @@ function childNodes(node) {
     .filter((child) => typeof child?.type === "string")
 }
 
-function textNodesIn(node) {
-  if (!node) return []
-  return [
-    ...(isText(node) ? [node] : []),
-    ...bareKey(node),
-    ...childNodes(node).flatMap(textNodesIn),
+function ownText(node) {
+  return isText(node) ? [node, ...bareKey(node)] : bareKey(node)
+}
+
+// The text nodes in `node`, following each identifier to the initialiser it names.
+function textNodesIn(context, node, seen = new Set()) {
+  if (!node || seen.has(node)) return []
+  seen.add(node)
+  const targets = [
+    ...childNodes(node),
+    ...(node.type === "Identifier" ? [definitionOf(context, node)] : []),
   ]
+  return [...ownText(node), ...targets.flatMap((target) => textNodesIn(context, target, seen))]
 }
 
 // The initialiser of the `const` an identifier refers to, found through its scope.
@@ -136,14 +142,14 @@ const noBannedClass = {
         if (inClasses > 0) bareKey(node).forEach(report)
       },
       Identifier(node) {
-        if (inClasses > 0) named.add(definitionOf(context, node))
+        if (inClasses > 0) named.add(node)
       },
       Literal(node) {
         if (typeof node.value === "string") checkText(node)
       },
       TemplateElement: checkText,
       "Program:exit"() {
-        for (const init of named) textNodesIn(init).forEach(report)
+        for (const identifier of named) textNodesIn(context, identifier).forEach(report)
       },
     }
   },
