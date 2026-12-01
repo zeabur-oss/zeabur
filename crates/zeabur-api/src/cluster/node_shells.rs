@@ -90,6 +90,8 @@ pub struct NodeShellView {
 /// The node shell pods.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct NodeShells {
+    /// The namespace the shells run in, never a project's.
+    pub namespace: String,
     /// Oldest first.
     pub shells: Vec<NodeShellView>,
 }
@@ -296,7 +298,10 @@ pub(crate) async fn list(Person(cluster): Person) -> Result<Json<NodeShells>, Ap
         .into_iter()
         .map(|found| view(found, &key, &pods))
         .collect();
-    Ok(Json(NodeShells { shells }))
+    Ok(Json(NodeShells {
+        namespace: NAMESPACE.to_owned(),
+        shells,
+    }))
 }
 
 /// What opening a shell writes, worked out against the cluster as it is.

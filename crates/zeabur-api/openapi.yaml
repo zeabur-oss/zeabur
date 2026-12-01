@@ -2507,6 +2507,91 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/network-policy/allow":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
+        as a new object (`create`). Nothing is written.
+      operationId: getAllowChanges
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: from
+        in: query
+        description: The namespace to let in.
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IsolationChanges"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/network-policy/disallow":
+    get:
+      tags:
+      - projects
+      summary: >-
+        Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is
+        written.
+      operationId: getDisallowChanges
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: policy
+        in: query
+        description: The policy that lets a namespace in.
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IsolationChanges"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/network-policy/isolate":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The policy that stops other projects from reaching the project's pods, to plan as a new object
+        (`create`). Nothing is written.
+      operationId: getIsolationChanges
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IsolationChanges"
   "/api/v1/projects/{project}/network-policy/presets":
     get:
       tags:
@@ -12022,6 +12107,17 @@ components:
         route:
           $ref: "#/components/schemas/RouteRef"
           description: The Ingress.
+    IsolationChanges:
+      type: object
+      description: The changes to plan.
+      required:
+      - changes
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          description: One change.
     IssuedTokenView:
       type: object
       description: A token kube-apiserver issued, shown once.
@@ -13673,8 +13769,12 @@ components:
       type: object
       description: The node shell pods.
       required:
+      - namespace
       - shells
       properties:
+        namespace:
+          type: string
+          description: The namespace the shells run in, never a project's.
         shells:
           type: array
           items:

@@ -161,6 +161,7 @@ mod tests {
 
         let (status, listed) = send(&app, "GET", "/api/v1/cluster/node-shells", None).await;
         assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["namespace"], NAMESPACE);
         assert_eq!(listed["shells"][0]["name"], pod);
         assert_eq!(listed["shells"][0]["phase"], "starting");
         assert_eq!(listed["shells"][0]["mine"], true);
