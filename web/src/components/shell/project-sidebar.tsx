@@ -36,7 +36,7 @@ import {
 } from "@/lib/place"
 import { useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
-import { foldDatabases } from "@/model/database-parts"
+import { withoutDatabases } from "@/model/database-parts"
 import { stateHealth } from "@/model/databases"
 import { projectTitle } from "@/model/project"
 import {
@@ -136,7 +136,7 @@ function ProjectNav({ project }: { project: string }) {
   const place = usePlace()
   // Owned Jobs included: the sidebar folds them under their owners.
   const view = useQuery({ ...projectQuery(project), select: undefined })
-  const data = useMemo(() => view.data && foldDatabases(view.data), [view.data])
+  const data = useMemo(() => view.data && withoutDatabases(view.data), [view.data])
   const summary = useProjectSummary(project)
   const advancedOpen = advancedSection.useValue()
   const advancedHolds = place.entry === "objects"
@@ -379,7 +379,9 @@ function OwnerRoot({
         tone={child ? "child" : "default"}
         render={
           <Link
-            {...serviceLink(project, only.service, { tab: place.entry ? undefined : place.tab })}
+            {...serviceLink(project, only.service, {
+              tab: place.entry ? undefined : place.tab,
+            })}
             activeOptions={{ exact: true, includeSearch: false }}
           />
         }
@@ -450,7 +452,9 @@ function RunRow({
       tone="child"
       render={
         <Link
-          {...serviceLink(project, entry.service, { tab: place.entry ? undefined : place.tab })}
+          {...serviceLink(project, entry.service, {
+            tab: place.entry ? undefined : place.tab,
+          })}
           activeOptions={{ exact: true, includeSearch: false }}
         />
       }
@@ -504,7 +508,7 @@ function ServiceRow({
         </Tooltip>
       }
     >
-      <span translate="no">{service.displayName ?? service.name}</span>
+      <span translate="no">{service.name}</span>
     </SidebarItem>
   )
 }

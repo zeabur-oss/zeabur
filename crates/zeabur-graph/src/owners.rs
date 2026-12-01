@@ -12,6 +12,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use k8s_openapi::{Metadata, Resource};
 use serde::{Deserialize, Serialize};
+use zeabur_model::adapters::operators::database_engine;
 use zeabur_model::readiness::{self, GenericStatus, Readiness, Status};
 use zeabur_model::{Health, Owner, Service, WorkloadKind, WorkloadRef};
 
@@ -83,6 +84,7 @@ pub fn owners(snapshot: &Snapshot, graph: &OwnerGraph, services: &[Service]) -> 
                 metadata,
                 readiness,
                 rollup: rollup.of(key, &mut Vec::new()),
+                engine: database_engine(&key.group, &key.kind).map(|e| e.as_str().to_owned()),
             }
         })
         .collect()

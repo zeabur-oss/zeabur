@@ -20,7 +20,7 @@ use k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::{Metadata, Resource};
 use serde::Serialize;
-use zeabur_model::adapters::operators::{DatabaseCluster, database_of};
+use zeabur_model::adapters::operators::{Engine, database_engine};
 use zeabur_model::adapters::{api_group, controller_of};
 
 use crate::Snapshot;
@@ -240,11 +240,11 @@ impl OwnerGraph {
         self.read.contains(key)
     }
 
-    /// The database cluster `key` belongs to: its root, when a database operator's kind.
+    /// The engine of the database `key` belongs to: its root's, when a database kind.
     #[must_use]
-    pub fn database<'a>(&'a self, key: &'a ObjectKey) -> Option<DatabaseCluster<'a>> {
+    pub fn database(&self, key: &ObjectKey) -> Option<Engine> {
         let root = self.root(key);
-        database_of(&root.group, &root.kind, &root.name)
+        database_engine(&root.group, &root.kind)
     }
 }
 

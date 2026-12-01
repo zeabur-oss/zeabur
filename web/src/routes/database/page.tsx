@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
+import CaretDownIcon from "~icons/ph/caret-down"
 import DatabaseIcon from "~icons/ph/database"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
 import GearSixIcon from "~icons/ph/gear-six"
@@ -22,6 +23,7 @@ import { CopyText } from "@/components/copy-text"
 import { useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
+import { PodList } from "@/components/pods"
 import {
   CardRow,
   CardRows,
@@ -44,7 +46,7 @@ import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
-import { partsOf } from "@/model/database-parts"
+import { workloadsOf } from "@/model/database-parts"
 import {
   addPerThreadCaches,
   backUpNow,
@@ -102,16 +104,23 @@ import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/al
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@zeabur-oss/design-system/components/popover"
+import {
   SummaryCard,
   SummaryCardAside,
+  SummaryCardCount,
   SummaryCardFact,
   SummaryCardFacts,
   SummaryCardMain,
   SummaryCardStatus,
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
+import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { TabsContent } from "@zeabur-oss/design-system/components/tabs"
-import { databaseKind } from "@/lib/place"
+import { claimObjectLink, databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
 
@@ -206,7 +215,7 @@ function Body({
 }) {
   const t = useT()
   const search = route.useSearch()
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setMode } = useStorePage(
+  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setMode, logsOf } = useStorePage(
     project,
     search.tab,
     tabsOf(database),
@@ -245,7 +254,11 @@ function Body({
       updatedAt={updatedAt}
       failed={failed}
       tab={tab}
-      tabs={shown.map((value) => ({ value, icon: tabIcons[value], label: t(tabLabel[value]) }))}
+      tabs={shown.map((value) => ({
+        value,
+        icon: tabIcons[value],
+        label: t(tabLabel[value]),
+      }))}
       tabsLabel={t("db.tabs")}
       onTab={setTab}
       actions={
@@ -289,6 +302,7 @@ function Body({
             database={database}
             events={events}
             onEvents={() => setTab("events")}
+            onLogs={logsOf}
           />
         ) : null}
       </TabsContent>
@@ -445,11 +459,13 @@ function Overview({
   database,
   events,
   onEvents,
+  onLogs,
 }: {
   project: string
   database: Database
   events: Event[]
   onEvents: () => void
+  onLogs: (pod: string) => void
 }) {
   const t = useT()
   const { amount } = useQuantityFormat()
@@ -464,7 +480,7 @@ function Overview({
           </SummaryCardStatus>
           <SummaryCardFacts>
             <SummaryCardFact label={t("db.fact.members")}>
-              {t("db.membersReady", database.ready, database.members)}
+              <Members project={project} database={database} onLogs={onLogs} />
             </SummaryCardFact>
             {database.primary ? (
               <SummaryCardFact label={t("db.fact.primary")}>
@@ -504,6 +520,55 @@ function Overview({
   )
 }
 
+/** The pods and volumes the database owns, as the service page lists its replicas. */
+function Members({
+  project,
+  database,
+  onLogs,
+}: {
+  project: string
+  database: Database
+  onLogs: (pod: string) => void
+}) {
+  const t = useT()
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <SummaryCardCount aria-label={t("db.membersReady", database.ready, database.members)} />
+        }
+      >
+        <SwapText variant="number">{`${database.ready}/${database.members}`}</SwapText>
+        <CaretDownIcon aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent>
+        <PodList project={project} pods={database.pods} onLogs={onLogs} />
+        {database.claims.length > 0 ? (
+          <div className="mt-1 border-t border-v2-border pt-1">
+            <p className="px-2 py-1.5 type-meta text-muted-foreground">{t("storage.title")}</p>
+            <ul className="flex flex-col">
+              {database.claims.map((claim) => (
+                <li key={claim} className="flex min-w-0 items-center gap-2 px-2 py-1.5 text-xs">
+                  <span className="min-w-0 flex-1 truncate font-mono" translate="no">
+                    {claim}
+                  </span>
+                  <Link
+                    {...claimObjectLink(project, claim)}
+                    className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
+                    aria-label={t("yaml.label", claim)}
+                  >
+                    {t("pod.yaml")}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** The page's menu. A database Zeabur did not create can be copied, but not deleted or
  * exported. */
 function DatabaseMenu({
@@ -530,8 +595,10 @@ function DatabaseMenu({
 /** Warnings about this database and the services under it. */
 function Cautions({ project, database }: { project: string; database: Database }) {
   const t = useT()
-  const services = useQuery(projectQuery(project)).data?.services ?? []
-  const troubled = partsOf(database, services).find((s) => (s.diagnoses?.length ?? 0) > 0)
+  const whole = useQuery(projectQuery(project)).data
+  const troubled = whole
+    ? workloadsOf(database, whole).find((s) => (s.diagnoses?.length ?? 0) > 0)
+    : undefined
   return (
     <>
       {database.members === 1 ? (
@@ -969,7 +1036,12 @@ function BackupForm({
   const gate = useGate(project, "changeDatabases")
   const secret = backupNames(database.name).secret
   const saved = useQuery({
-    ...objectQuery(project, { group: "", version: "v1", resource: "secrets", name: secret }),
+    ...objectQuery(project, {
+      group: "",
+      version: "v1",
+      resource: "secrets",
+      name: secret,
+    }),
     retry: false,
   }).data
   const secrets = useQuery(objectsQuery(project, { kinds: ["core/secrets"] })).data

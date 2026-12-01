@@ -279,6 +279,7 @@ metadata:
     app.kubernetes.io/replset: rs0
   name: mongo-rs0
   namespace: lab
+  uid: 00000000-0000-0000-0000-000000000000
   ownerReferences:
     - apiVersion: psmdb.percona.com/v1
       controller: true

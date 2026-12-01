@@ -7,7 +7,7 @@ import { eventsQuery, projectQuery, projectsQuery, whoamiQuery } from "@/api/que
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
-import { foldDatabases } from "@/model/database-parts"
+import { withoutDatabases } from "@/model/database-parts"
 import { lacksProjectRole } from "@/model/members"
 import { projectTitle } from "@/model/project"
 import type { Event, Project } from "@/model/service"
@@ -36,7 +36,7 @@ export function ProjectData({
 }) {
   const t = useT()
   const view = useQuery(projectQuery(project))
-  const folded = useMemo(() => view.data && foldDatabases(view.data), [view.data])
+  const folded = useMemo(() => view.data && withoutDatabases(view.data), [view.data])
   if (view.isPending)
     return (
       <PageColumn className="my-6">

@@ -1,0 +1,73 @@
+//! Stand-ins for CloudNativePG's CRDs where it is not installed (the bare profile), made and
+//! deleted with the sandbox. The tests that make them run one at a time (`.config/nextest.toml`),
+//! so one test does not delete another's.
+
+use std::time::Duration;
+
+use kube::api::{Api, DynamicObject, PostParams};
+use kube::core::GroupVersionKind;
+use kube::discovery::ApiResource;
+use serde_json::json;
+use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
+use zeabur_test_support::sandbox::Sandbox;
+
+pub(crate) const GROUP: &str = "postgresql.cnpg.io";
+
+/// The namespace's objects of CloudNativePG's `kind`, as the admin.
+pub(crate) fn objects(sandbox: &Sandbox, kind: &str) -> Api<DynamicObject> {
+    Api::namespaced_with(
+        sandbox.admin().clone(),
+        sandbox.namespace(),
+        &ApiResource::from_gvk(&GroupVersionKind::gvk(GROUP, "v1", kind)),
+    )
+}
+
+/// Makes a stand-in CRD for each of CloudNativePG's `kinds` the cluster does not serve, once one
+/// an earlier test left terminating is gone.
+pub(crate) async fn stand_ins(sandbox: &Sandbox, kinds: &[&str]) {
+    let admin = sandbox.admin().clone();
+    let crds = Api::<CustomResourceDefinition>::all(admin.clone());
+    for kind in kinds {
+        let plural = format!("{}s", kind.to_lowercase());
+        let name = format!("{plural}.{GROUP}");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+        loop {
+            match crds.get_opt(&name).await.unwrap() {
+                Some(crd) if crd.metadata.deletion_timestamp.is_some() => {}
+                Some(_) => break,
+                None => {
+                    let crd: CustomResourceDefinition = serde_json::from_value(json!({
+                        "metadata": {"name": name},
+                        "spec": {"group": GROUP, "scope": "Namespaced",
+                                 "names": {"plural": plural, "singular": kind.to_lowercase(),
+                                           "kind": kind},
+                                 "versions": [{"name": "v1", "served": true, "storage": true,
+                                     "schema": {"openAPIV3Schema": {"type": "object",
+                                         "x-kubernetes-preserve-unknown-fields": true}}}]}
+                    }))
+                    .unwrap();
+                    sandbox.delete_crd(&name);
+                    crds.create(&PostParams::default(), &crd).await.unwrap();
+                    break;
+                }
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the CRD {name} is still terminating"
+            );
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        while !admin
+            .list_api_group_resources(&format!("{GROUP}/v1"))
+            .await
+            .is_ok_and(|list| list.resources.iter().any(|r| r.name == plural))
+        {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the stand-in CRD {name} is not served"
+            );
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+}

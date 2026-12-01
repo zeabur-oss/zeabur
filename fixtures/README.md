@@ -55,12 +55,12 @@ Comparison rules:
 
 | Operation | Input | Params | Result |
 |---|---|---|---|
-| `graph.classify` | one workload | — | `{group, displayName: string \| null, managedBy: {kind, name, engine} \| null}`; database and operator workloads go to the groups `databases` and `operators` unless they carry an explicit group |
+| `graph.classify` | one workload | — | `{group}`; a workload whose controller is a database object, and an operator's Deployment, go to the groups `databases` and `operators` unless they carry an explicit group |
 | `graph.resolveGroup` | — | `labels` (a string map; `{}` for none) | the group name, a string; `default` when nothing names one |
 | `graph.attribution` | objects of one namespace | `namespace` | `{objects, workloads}`: `objects` maps every object other than workloads and pods, keyed `<Kind>/<name>` for the core group and `<Kind>.<group>/<name>` otherwise, to `{ownership, owners}`; an object belongs to the workloads that reference it, whose pods a Service or PodDisruptionBudget selects, that a HorizontalPodAutoscaler's `scaleTargetRef` names, or that its controller owner references reach first; `workloads: [{kind, name}]` sorted by kind then name |
 | `graph.deploymentPhase` | one Deployment | — | one of `Running`, `Progressing`, `Degraded`, `Paused`, `Suspended`, `Completed`, `Failed`, `Unknown` |
 | `graph.isMachinerySecret` | one Secret | — | a boolean |
-| `graph.ownership` | objects of one namespace | — | `[{root: {namespace, group, kind, name, uid}, read, database: {kind, name, engine} \| null, members: [{namespace, group, kind, name, uid}]}]`, roots and members sorted by namespace, group, kind, name, then UID; each object follows its controller owner reference, a claim without one follows the only StatefulSet whose claim template named it; an owner named but not read is a root with `read: false`; a cycle ends at its least object; `database` classifies the root |
+| `graph.ownership` | objects of one namespace | — | `[{root: {namespace, group, kind, name, uid}, read, database: engine \| null, members: [{namespace, group, kind, name, uid}]}]`, roots and members sorted by namespace, group, kind, name, then UID; each object follows its controller owner reference, a claim without one follows the only StatefulSet whose claim template named it; an owner named but not read is a root with `read: false`; a cycle ends at its least object; `database` is the root's engine (`PostgreSQL`) when its kind is a database's |
 | `projection.env` | one workload | `container` | `[EnvVar]`; a Secret-sourced value is masked and never present |
 | `projection.envFrom` | a workload and the ConfigMaps/Secrets it imports | `container` | `[ImportedEnv]`; `keyCount` counts the imported object's keys |
 | `projection.portProtocol` | one Service | `port` (the port's name) | `{protocol: HTTP \| HTTPS \| gRPC \| TCP \| UDP, inferredFrom: appProtocol \| name \| protocol}` |

@@ -274,9 +274,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
                 .map_or_else(|| "10G".to_owned(), |q| q.0.clone()),
         ),
         storage_class: claim.and_then(|c| c.storage_class_name.clone()),
-        claims: (0..members.max(0))
-            .map(|i| format!("{DATA_VOLUME}-{name}-{i}"))
-            .collect(),
+        claims: Vec::new(),
         resources,
         connection: Connection {
             host: format!("{service}.{namespace}.svc"),
@@ -297,11 +295,6 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
         unmanaged: true,
         name,
     }
-}
-
-/// The label MCK gives each member pod: the Service's name, the first label of the host.
-pub(crate) fn member_label(database: &Database) -> Option<&str> {
-    database.connection.host.split('.').next()
 }
 
 #[cfg(test)]
@@ -342,7 +335,6 @@ mod tests {
             (db.storage.as_deref(), db.storage_class.as_deref()),
             (Some("5Gi"), Some("local-path"))
         );
-        assert_eq!(db.claims[2], "data-volume-mongo-2");
         let c = &db.connection;
         assert_eq!((c.host.as_str(), c.port), ("mongo-svc.shop.svc", 27017));
         assert_eq!(c.secret, "mongo-admin-my-user");
@@ -350,10 +342,6 @@ mod tests {
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo"));
         assert_eq!(db.app.as_ref().unwrap().secret, "mongo-admin-my-user");
         assert!(db.backups.store.is_none() && db.backups.runs.is_empty());
-
-        let pod = |app: &str| std::iter::once(("app".to_owned(), app.to_owned())).collect();
-        assert!(db.is_member(&pod("mongo-svc")));
-        assert!(!db.is_member(&pod("other-svc")));
     }
 
     #[test]

@@ -593,7 +593,7 @@ function useVolumes(project: string, data: Project) {
   const databases = useDatabases(project).data?.items ?? []
   // Claims from the whole project, so a database's volumes keep the size its workload mounts.
   const whole = useQuery(projectQuery(project)).data ?? data
-  const rows = storageRows(claimsOf(whole), databases)
+  const rows = storageRows(claimsOf(whole), databases, whole.owners ?? [])
   const largest = rows
     .filter((r) => r.bytes)
     .toSorted((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0))
@@ -601,7 +601,11 @@ function useVolumes(project: string, data: Project) {
   const sized: Sized[] = rows
     .map((row) => {
       const rank = largest.indexOf(row.key)
-      return { row, bytes: row.bytes, part: rank < 0 ? -1 : Math.min(rank, METER_PARTS) }
+      return {
+        row,
+        bytes: row.bytes,
+        part: rank < 0 ? -1 : Math.min(rank, METER_PARTS),
+      }
     })
     // Unused first, then the largest.
     .toSorted(

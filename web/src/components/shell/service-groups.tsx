@@ -135,7 +135,7 @@ function GroupDialog({
   const label = (name: string) => name || t("project.ungrouped")
   const nameOf = (id: unknown) => {
     const service = services.find((s) => serviceId(s) === id)
-    return service ? (service.displayName ?? service.name) : ""
+    return service ? service.name : ""
   }
   const groupOf = (id: unknown) => (typeof id === "string" ? id.slice("group:".length) : "")
   const announcements: Announcements = {
@@ -267,7 +267,7 @@ function Row({ service }: { service: Service }) {
       />
       <ServiceIcon service={service} size="sm" />
       <span className="min-w-0 flex-1 truncate" translate="no">
-        {service.displayName ?? service.name}
+        {service.name}
       </span>
       {managed ? (
         <span className="shrink-0 text-xs text-tertiary">{t("common.managedBy", managed)}</span>

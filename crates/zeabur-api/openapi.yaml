@@ -7186,17 +7186,10 @@ components:
           description: Its PersistentVolume (`spec.volumeName`), once bound.
     Classification:
       type: object
-      description: Where a workload is listed and under which name.
+      description: Where a workload is listed.
       required:
       - group
       properties:
-        displayName:
-          type:
-          - string
-          - "null"
-          description: |-
-            The name to show instead of the workload's, when it stands for something a person named,
-            such as the database cluster whose data it holds.
         group:
           type: string
           description: The group the workload is listed in.
@@ -7205,11 +7198,6 @@ components:
           description: |-
             Whether `group` comes from the group label (`zeabur.com/group`). Else it comes from the
             chart's component label, the database or operator the workload runs for, or is `default`.
-        managedBy:
-          oneOf:
-          - $ref: "#/components/schemas/ManagedBy"
-            description: The operator-managed resource the workload belongs to.
-          - type: "null"
     ClientFrame:
       oneOf:
       - type: object
@@ -8789,7 +8777,9 @@ components:
           type: array
           items:
             type: string
-          description: The members' PersistentVolumeClaims, as named by the operator's convention.
+          description: |-
+            The PersistentVolumeClaims it owns, by name, along owner references;
+            empty when they cannot be read.
         connection:
           $ref: "#/components/schemas/DatabaseConnection"
           description: Where and as whom to connect.
@@ -8839,7 +8829,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PodSummary"
-          description: Its members' pods, by name; empty when they cannot be read.
+          description: |-
+            The pods it owns, by name, along owner references; empty when they
+            cannot be read.
         primary:
           type:
           - string
@@ -12225,26 +12217,6 @@ components:
         action:
           $ref: "#/components/schemas/NodeAction"
           description: What to do.
-    ManagedBy:
-      type: object
-      description: |-
-        The custom resource whose operator controls a workload. Direct edits to the workload are
-        reverted by that operator; the resource is what to change.
-      required:
-      - kind
-      - name
-      properties:
-        engine:
-          type:
-          - string
-          - "null"
-          description: The database engine, such as `PostgreSQL`.
-        kind:
-          type: string
-          description: The resource's kind as people create it, such as `PerconaPGCluster`.
-        name:
-          type: string
-          description: The resource's name.
     ManagerTool:
       type: string
       description: The tool behind a field manager, by its name.
@@ -14283,6 +14255,11 @@ components:
         apiVersion:
           type: string
           description: Its `apiVersion` (`k8up.io/v1`).
+        engine:
+          type:
+          - string
+          - "null"
+          description: Its database engine (`PostgreSQL`), when its kind is a database's.
         id:
           type: string
           description: "`projects/<p>/objects/<group>/<version>/<resource>/<name>`; see [`crate::id::object`]."
@@ -18516,7 +18493,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PodSummary"
-          description: Its pods, by name; empty when they cannot be read.
+          description: |-
+            The pods it owns, by name, along owner references; empty when they
+            cannot be read.
         ready:
           type: integer
           format: int64
@@ -21186,7 +21165,7 @@ components:
     WorkloadSummary:
       allOf:
       - $ref: "#/components/schemas/Classification"
-        description: Group, display name and managing resource.
+        description: Its group.
       - type: object
         required:
         - kind

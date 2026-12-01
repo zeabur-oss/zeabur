@@ -11,18 +11,17 @@ import GitBranchIcon from "~icons/ph/git-branch"
 import GlobeIcon from "~icons/ph/globe"
 import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
-import { useLogsReadable } from "@/api/logs-access"
 import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
-import { Ago, CopyButton } from "@/components/bits"
+import { CopyButton } from "@/components/bits"
 import { Diagnoses } from "@/components/diagnoses"
 import { useWrongPort } from "@/components/wrong-port"
 import { EventList } from "@/components/events"
-import { replicaCounts } from "@/components/pods"
+import { PodList, replicaCounts } from "@/components/pods"
 import { RouteLine } from "@/components/route-trace"
 import { ServiceIcon } from "@/components/service-icon"
 import { useBrowserChecks } from "@/components/browser-check"
-import { plainReason, StatusDot, useStatusFacts } from "@/components/status"
+import { useStatusFacts } from "@/components/status"
 import { ReachLine, reachSetup, useHeadline } from "@/components/verdict"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
@@ -51,7 +50,7 @@ import { Problem } from "@/components/problem"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { formatAgo, formatTime } from "@/lib/format"
-import { podObjectLink, serviceLink } from "@/lib/place"
+import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Schemas } from "@/api/client"
 import { alertsFor, folded } from "@/model/alerts"
@@ -67,7 +66,6 @@ import {
   imageParts,
   isHealthy,
   isTask,
-  podHealth,
   serviceId,
   statusOf,
   type Event,
@@ -653,7 +651,6 @@ function Replicas({
   onTab: OnTab
 }) {
   const t = useT()
-  const logs = useLogsReadable(project)
   const { ready, desired } = replicaCounts(service)
   const scalable = service.kind === "Deployment" || service.kind === "StatefulSet"
   return (
@@ -665,56 +662,7 @@ function Replicas({
         <CaretDownIcon aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent>
-        {service.pods.length === 0 ? (
-          <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("pod.none")}</p>
-        ) : (
-          <ul className="flex max-h-80 flex-col overflow-y-auto">
-            {service.pods.map((pod) => {
-              const health = podHealth(pod)
-              const reason =
-                plainReason(t, pod.cause) ?? (pod.ready ? t("pod.ready") : t("pod.notReady"))
-              return (
-                <li key={pod.name} className="flex flex-col gap-0.5 rounded px-2 py-1.5">
-                  <span className="flex min-w-0 items-center gap-2 text-xs">
-                    <StatusDot health={health} />
-                    <span className="min-w-0 flex-1 truncate font-mono" translate="no">
-                      {pod.name}
-                    </span>
-                    {logs ? (
-                      <button
-                        type="button"
-                        onClick={() => onTab("logs", pod.name)}
-                        className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
-                        aria-label={t("pod.logsOf", pod.name)}
-                      >
-                        {t("tab.logs")}
-                      </button>
-                    ) : null}
-                    <Link
-                      {...podObjectLink(project, pod.name)}
-                      className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
-                      aria-label={t("yaml.label", pod.name)}
-                    >
-                      {t("pod.yaml")}
-                    </Link>
-                  </span>
-                  <span className="flex flex-wrap gap-x-2 pl-3.5 type-meta text-muted-foreground">
-                    <span className={health === "ok" ? undefined : "text-foreground"}>
-                      {reason}
-                    </span>
-                    {pod.node ? (
-                      <span className="font-mono" translate="no">
-                        {pod.node}
-                      </span>
-                    ) : null}
-                    {pod.createdAt ? <Ago iso={pod.createdAt} /> : null}
-                    {pod.restarts > 0 ? <span>{t("pod.restarts", pod.restarts)}</span> : null}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+        <PodList project={project} pods={service.pods} onLogs={(pod) => onTab("logs", pod)} />
         {scalable ? (
           <div className="mt-1 border-t border-v2-border px-2 pt-2 pb-1">
             <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>

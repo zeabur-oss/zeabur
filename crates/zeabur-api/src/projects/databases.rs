@@ -15,8 +15,8 @@
 //! details come from the objects, and the interface reveals the password, as the person, only
 //! when asked (`POST /projects/{p}/secrets/{name}/reveal`).
 //!
-//! Each database carries its members' pods, which its logs, events and terminal are read from; a
-//! refused pod read leaves them empty.
+//! Each database carries the pods and claims it owns (`members.rs`), which its logs, events and
+//! terminal are read from; a refused read leaves them empty.
 //!
 //! Databases are created, changed and backed up through plans like any other change, and the
 //! writes go with the person's credential.
@@ -25,9 +25,8 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
+use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::databases::{self, Database, Engine};
 use zeabur_modules::{
     Module, cloudnative_pg, dragonfly, mariadb_operator, moco, mongodb_kubernetes, percona_mongodb,
@@ -37,6 +36,7 @@ use crate::error::ApiError;
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProviderState, read_all};
+use crate::projects::members::Members;
 use crate::views::UnreadableView;
 
 /// Whether an engine's operator, and its backup component, could be read.
@@ -190,12 +190,10 @@ pub(crate) async fn read(
     .map_err(failed)?;
 
     if !items.is_empty() {
-        let pods = match cluster.list::<Pod>(Some(project)).await {
-            Ok(pods) => pods,
-            Err(error) if error.code() == Some(403) => Vec::new(),
-            Err(error) => return Err(failed(error)),
-        };
-        add_members(project, &mut items, &pods, now);
+        let members = Members::read(cluster, project, now).await.map_err(failed)?;
+        for database in &mut items {
+            add_members(database, &members);
+        }
     }
     items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
     Ok(ProjectDatabases {
@@ -205,33 +203,22 @@ pub(crate) async fn read(
     })
 }
 
-/// Gives each database its member pods, and Dragonfly its master.
-fn add_members(project: &str, items: &mut [Database], pods: &[Pod], now: Timestamp) {
-    let now = Some(now);
-    let empty = std::collections::BTreeMap::new();
-    for database in items {
-        let members: Vec<&Pod> = pods
+/// Gives a database the pods and claims it owns, and Dragonfly its master.
+fn add_members(database: &mut Database, members: &Members) {
+    (database.pods, database.claims) = members.of(&database.object);
+    // The Dragonfly Operator names its master only with a pod label.
+    if database.engine == Engine::Dragonfly {
+        database.primary = database
+            .pods
             .iter()
-            .filter(|p| database.is_member(p.metadata.labels.as_ref().unwrap_or(&empty)))
-            .collect();
-        // The Dragonfly Operator names its master only with a pod label.
-        if database.engine == Engine::Dragonfly {
-            database.primary = members
-                .iter()
-                .find(|p| {
-                    p.metadata
-                        .labels
-                        .as_ref()
-                        .and_then(|l| l.get("role"))
-                        .is_some_and(|r| r == "master")
-                })
-                .and_then(|p| p.metadata.name.clone());
-        }
-        database.pods = members
-            .iter()
-            .map(|p| zeabur_graph::pod_summary(project, p, now))
-            .collect();
-        database.pods.sort_by(|a, b| a.name.cmp(&b.name));
+            .find(|pod| {
+                members
+                    .pod(&pod.name)
+                    .and_then(|pod| pod.metadata.labels.as_ref())
+                    .and_then(|labels| labels.get("role"))
+                    .is_some_and(|role| role == "master")
+            })
+            .map(|pod| pod.name.clone());
     }
 }
 

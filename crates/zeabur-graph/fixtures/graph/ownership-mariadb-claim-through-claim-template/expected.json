@@ -7,11 +7,7 @@
       "uid": "mariadb-1"
     },
     "read": false,
-    "database": {
-      "kind": "MariaDB",
-      "name": "shop-db",
-      "engine": "MariaDB"
-    },
+    "database": "MariaDB",
     "members": [
       {
         "kind": "PersistentVolumeClaim",

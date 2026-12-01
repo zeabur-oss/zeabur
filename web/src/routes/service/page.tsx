@@ -180,9 +180,15 @@ function ServiceView({
       hash: "",
     })
   const setMode = (next?: ServiceMode) =>
-    void navigate({ search: (previous) => ({ ...previous, mode: next }), hash: "" })
+    void navigate({
+      search: (previous) => ({ ...previous, mode: next }),
+      hash: "",
+    })
   const setPod = (pod?: string) =>
-    void navigate({ search: (previous) => ({ ...previous, pod: pod || undefined }), replace: true })
+    void navigate({
+      search: (previous) => ({ ...previous, pod: pod || undefined }),
+      replace: true,
+    })
   const unreadable = data.unreadable
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
@@ -202,7 +208,12 @@ function ServiceView({
   const planner = usePlanner(project)
   const deleter = usePlanner(
     project,
-    () => void navigate({ to: "/projects/$project", params: { project }, search: {} }),
+    () =>
+      void navigate({
+        to: "/projects/$project",
+        params: { project },
+        search: {},
+      }),
   )
   // A form keeps what was typed while another tab is shown, until the draft is applied or dropped.
   const [opened, setOpened] = useState<readonly Page[]>([tab])
@@ -212,7 +223,12 @@ function ServiceView({
     deleter.plan({
       title: t("title.delete", service.kind, service.name),
       changes: [
-        { op: "delete", resource: workloadResource[service.kind], name: service.name, owned: true },
+        {
+          op: "delete",
+          resource: workloadResource[service.kind],
+          name: service.name,
+          owned: true,
+        },
         ...buildDeletions(service, data.services, serviceBuilds.builds.data?.builds ?? []),
       ],
     })
@@ -220,7 +236,12 @@ function ServiceView({
     ? () =>
         planner.plan({
           title: t("title.restart", service.name),
-          changes: [{ op: "restart", workload: { kind: service.kind, name: service.name } }],
+          changes: [
+            {
+              op: "restart",
+              workload: { kind: service.kind, name: service.name },
+            },
+          ],
         })
     : undefined
   const id = `${service.kind}/${service.name}`
@@ -266,7 +287,7 @@ function ServiceView({
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                   <h1 className="min-w-0 truncate type-name" translate="no">
-                    {service.displayName ?? service.name}
+                    {service.name}
                   </h1>
                   <ServiceStatus status={statusOf(service)} counts swap />
                   {statusOf(service).unchecked ? (

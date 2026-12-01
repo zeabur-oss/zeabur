@@ -12,15 +12,15 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt};
 use zeabur_modules::seaweedfs::{self, ObjectStorage};
 
 use crate::error::ApiError;
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProviderState, read_all};
+use crate::projects::members::Members;
 use crate::views::UnreadableView;
 
 /// A project's object storage.
@@ -103,21 +103,9 @@ async fn read(
         Err(state) => (state, Vec::new()),
     };
     if !items.is_empty() {
-        let pods = match cluster.list::<Pod>(Some(project)).await {
-            Ok(pods) => pods,
-            Err(error) if error.code() == Some(403) => Vec::new(),
-            Err(error) => return Err(failed(error)),
-        };
-        let now = Some(now);
-        let empty = std::collections::BTreeMap::new();
+        let members = Members::read(cluster, project, now).await.map_err(failed)?;
         for store in &mut items {
-            let mut pods: Vec<_> = pods
-                .iter()
-                .filter(|p| store.is_member(p.metadata.labels.as_ref().unwrap_or(&empty)))
-                .map(|p| zeabur_graph::pod_summary(project, p, now))
-                .collect();
-            pods.sort_by(|a, b| a.name.cmp(&b.name));
-            store.pods = pods;
+            store.pods = members.of(&store.object).0;
         }
     }
     items.sort_by(|a, b| a.name.cmp(&b.name));

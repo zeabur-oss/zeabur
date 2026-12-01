@@ -147,8 +147,6 @@ mod tests {
                 classification: Classification {
                     group: "default".to_owned(),
                     grouped: false,
-                    display_name: None,
-                    managed_by: None,
                 },
                 phase: Phase::Running,
                 replicas: Some(Replicas { ready: 0, desired }),

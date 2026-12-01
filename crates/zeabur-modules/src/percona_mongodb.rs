@@ -397,9 +397,6 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
     let claim = replset
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
-    let claims = (0..members.max(0))
-        .map(|i| format!("mongod-data-{name}-{rs}-{i}"))
-        .collect();
     Database {
         origin: zeabur_model::Origin::complete(
             "psmdb.percona.com/v1",
@@ -428,7 +425,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
             .and_then(|r| r.get("storage"))
             .map(|q| q.0.clone()),
         storage_class: claim.and_then(|c| c.storage_class_name.clone()),
-        claims,
+        claims: Vec::new(),
         resources: replset.and_then(|r| r.resources.clone()),
         connection: Connection {
             host: format!("{name}-{rs}.{namespace}.svc"),
@@ -457,30 +454,6 @@ mod tests {
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
-    }
-
-    #[test]
-    fn its_mongod_pods_are_members_and_its_other_pods_are_not() {
-        let mongo = database(
-            "shop",
-            &object(serde_json::json!({
-                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
-                "metadata": {"name": "mongo", "namespace": "shop"}, "spec": {}
-            })),
-            &[],
-        );
-        let labels = |instance: &str, component: &str| {
-            [
-                ("app.kubernetes.io/instance", instance),
-                ("app.kubernetes.io/component", component),
-            ]
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect()
-        };
-        assert!(mongo.is_member(&labels("mongo", "mongod")));
-        assert!(!mongo.is_member(&labels("mongo", "cfg")));
-        assert!(!mongo.is_member(&labels("other", "mongod")));
     }
 
     #[test]
@@ -517,7 +490,6 @@ mod tests {
         let db = database("shop", &cluster, &[backup]);
         assert_eq!(db.state, State::Ready);
         assert_eq!((db.members, db.ready), (1, 1));
-        assert_eq!(db.claims, ["mongod-data-mongo-rs0-0"]);
         assert_eq!(db.storage_class.as_deref(), Some("local-path"));
         assert_eq!(db.connection.host, "mongo-rs0.shop.svc");
         assert_eq!(db.connection.secret, "percona-server-mongodb-users");

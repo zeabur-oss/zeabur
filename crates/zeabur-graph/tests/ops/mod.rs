@@ -155,9 +155,7 @@ impl FixtureOp for Ownership {
                 json!({
                     "root": root,
                     "read": graph.is_read(root),
-                    "database": graph.database(root).map(|db| json!({
-                        "kind": db.kind, "name": db.name, "engine": db.engine.as_str(),
-                    })),
+                    "database": graph.database(root).map(zeabur_model::adapters::operators::Engine::as_str),
                     "members": graph.members(root).collect::<Vec<_>>(),
                 })
             })

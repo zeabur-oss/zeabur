@@ -88,7 +88,12 @@ export const databaseKind = (database: {
 
 export function databaseLink(
   project: string,
-  database: { engine: string; name: string; provider?: string; unmanaged?: boolean },
+  database: {
+    engine: string
+    name: string
+    provider?: string
+    unmanaged?: boolean
+  },
   tab?: "backups",
 ) {
   return {
@@ -119,7 +124,27 @@ export const podLogsLink = (
 export const podObjectLink = (project: string, pod: string) => ({
   to: "/projects/$project/objects" as const,
   params: { project },
-  search: { object: objectKey({ group: "", version: "v1", resource: "pods", name: pod }) },
+  search: {
+    object: objectKey({
+      group: "",
+      version: "v1",
+      resource: "pods",
+      name: pod,
+    }),
+  },
+})
+
+export const claimObjectLink = (project: string, claim: string) => ({
+  to: "/projects/$project/objects" as const,
+  params: { project },
+  search: {
+    object: objectKey({
+      group: "",
+      version: "v1",
+      resource: "persistentvolumeclaims",
+      name: claim,
+    }),
+  },
 })
 
 export const podEventsLink = (

@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router"
 
 import { useLogsReadable } from "@/api/logs-access"
+import { Ago } from "@/components/bits"
+import { plainReason, StatusDot } from "@/components/status"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
-import { podLogsLink } from "@/lib/place"
+import { podLogsLink, podObjectLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { podHealth, podReason, type Pod, type Service } from "@/model/service"
 
@@ -30,7 +32,10 @@ function usePodLabel() {
 }
 
 /** The controller's count where there is one: during a rollout old and new pods overlap. */
-export function replicaCounts(service: Service): { ready: number; desired: number } {
+export function replicaCounts(service: Service): {
+  ready: number
+  desired: number
+} {
   return (
     service.replicas ?? {
       ready: service.pods.filter((pod) => pod.ready).length,
@@ -90,5 +95,66 @@ export function PodCells({
         ) : null}
       </ul>
     </span>
+  )
+}
+
+/** Each pod with its state, a logs button and a link to its YAML. */
+export function PodList({
+  project,
+  pods,
+  onLogs,
+}: {
+  project: string
+  pods: Pod[]
+  onLogs: (pod: string) => void
+}) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  if (pods.length === 0)
+    return <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("pod.none")}</p>
+  return (
+    <ul className="flex max-h-80 flex-col overflow-y-auto">
+      {pods.map((pod) => {
+        const health = podHealth(pod)
+        const reason = plainReason(t, pod.cause) ?? (pod.ready ? t("pod.ready") : t("pod.notReady"))
+        return (
+          <li key={pod.name} className="flex flex-col gap-0.5 rounded px-2 py-1.5">
+            <span className="flex min-w-0 items-center gap-2 text-xs">
+              <StatusDot health={health} />
+              <span className="min-w-0 flex-1 truncate font-mono" translate="no">
+                {pod.name}
+              </span>
+              {logs ? (
+                <button
+                  type="button"
+                  onClick={() => onLogs(pod.name)}
+                  className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
+                  aria-label={t("pod.logsOf", pod.name)}
+                >
+                  {t("tab.logs")}
+                </button>
+              ) : null}
+              <Link
+                {...podObjectLink(project, pod.name)}
+                className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
+                aria-label={t("yaml.label", pod.name)}
+              >
+                {t("pod.yaml")}
+              </Link>
+            </span>
+            <span className="flex flex-wrap gap-x-2 pl-3.5 type-meta text-muted-foreground">
+              <span className={health === "ok" ? undefined : "text-foreground"}>{reason}</span>
+              {pod.node ? (
+                <span className="font-mono" translate="no">
+                  {pod.node}
+                </span>
+              ) : null}
+              {pod.createdAt ? <Ago iso={pod.createdAt} /> : null}
+              {pod.restarts > 0 ? <span>{t("pod.restarts", pod.restarts)}</span> : null}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

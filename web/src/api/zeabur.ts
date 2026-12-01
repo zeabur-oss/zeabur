@@ -2849,31 +2849,9 @@ export type ClaimStorage = {
 }
 
 /**
- * The custom resource whose operator controls a workload. Direct edits to the workload are
- * reverted by that operator; the resource is what to change.
- */
-export type ManagedBy = {
-  /**
-   * The database engine, such as `PostgreSQL`.
-   * @nullable
-   */
-  engine?: string | null
-  /** The resource's kind as people create it, such as `PerconaPGCluster`. */
-  kind: string
-  /** The resource's name. */
-  name: string
-}
-
-/**
- * Where a workload is listed and under which name.
+ * Where a workload is listed.
  */
 export type Classification = {
-  /**
-   * The name to show instead of the workload's, when it stands for something a person named,
-   * such as the database cluster whose data it holds.
-   * @nullable
-   */
-  displayName?: string | null
   /** The group the workload is listed in. */
   group: string
   /**
@@ -2881,7 +2859,6 @@ export type Classification = {
    * chart's component label, the database or operator the workload runs for, or is `default`.
    */
   grouped?: boolean
-  managedBy?: ManagedBy | null
 }
 
 /**
@@ -5576,7 +5553,10 @@ export type Database = {
   app?: DatabaseAppUser | null
   /** Its backups. */
   backups: DatabaseBackups
-  /** The members' PersistentVolumeClaims, as named by the operator's convention. */
+  /**
+   * The PersistentVolumeClaims it owns, by name, along owner references;
+   * empty when they cannot be read.
+   */
   claims: string[]
   /** Where and as whom to connect. */
   connection: DatabaseConnection
@@ -5615,7 +5595,10 @@ export type Database = {
    * @nullable
    */
   phase?: string | null
-  /** Its members' pods, by name; empty when they cannot be read. */
+  /**
+   * The pods it owns, by name, along owner references; empty when they
+   * cannot be read.
+   */
   pods: PodSummary[]
   /**
    * The member taking writes.
@@ -8896,6 +8879,11 @@ export type OwnerMetadata = { [key: string]: unknown }
 export type Owner = {
   /** Its `apiVersion` (`k8up.io/v1`). */
   apiVersion: string
+  /**
+   * Its database engine (`PostgreSQL`), when its kind is a database's.
+   * @nullable
+   */
+  engine?: string | null
   /** `projects/<p>/objects/<group>/<version>/<resource>/<name>`; see [`crate::id::object`]. */
   id: string
   /** Its kind (`Prune`). */
@@ -10463,7 +10451,10 @@ export type SeaweedObjectStorage = {
   object: SeaweedObjectStorageObject
   /** The `Seaweed` object. */
   origin: Origin
-  /** Its pods, by name; empty when they cannot be read. */
+  /**
+   * The pods it owns, by name, along owner references; empty when they
+   * cannot be read.
+   */
   pods: PodSummary[]
   /** Pods ready. */
   ready: number

@@ -230,9 +230,7 @@ pub fn database(
         image,
         storage: text(server, "/spec/storage/size"),
         storage_class: text(server, "/spec/storage/storageClassName"),
-        claims: (0..members.max(0))
-            .map(|i| format!("storage-{name}-{i}"))
-            .collect(),
+        claims: Vec::new(),
         resources: server.data.pointer("/spec/resources").cloned(),
         connection: Connection {
             host: format!("{service}.{namespace}.svc"),
@@ -320,7 +318,6 @@ mod tests {
         assert_eq!(db.version.as_deref(), Some("11.8.3"));
         assert_eq!(db.connection.host, "maria.shop.svc");
         assert_eq!(db.connection.secret, "maria-app");
-        assert_eq!(db.claims, ["storage-maria-0"]);
         let store = db.backups.store.unwrap();
         assert_eq!(store.name, "maria-scheduled");
         assert_eq!(store.destination.as_deref(), Some("s3://b/maria"));

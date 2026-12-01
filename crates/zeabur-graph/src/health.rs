@@ -211,8 +211,6 @@ mod tests {
                 classification: Classification {
                     group: "default".to_owned(),
                     grouped: false,
-                    display_name: None,
-                    managed_by: None,
                 },
                 phase,
                 replicas: replicas.map(|(ready, desired)| Replicas { ready, desired }),

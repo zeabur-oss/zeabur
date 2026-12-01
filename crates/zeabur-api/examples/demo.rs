@@ -1119,6 +1119,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "orders", "namespace": "shop",
+                    "uid": "20000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("orders")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
                     "storage": {"size": "5Gi"}},
@@ -1144,6 +1145,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
                 "metadata": {"name": "sessions", "namespace": "shop",
+                    "uid": "20000000-0000-0000-0000-000000000002",
                     "creationTimestamp": created("sessions")},
                 "spec": {"image": "percona/percona-server-mongodb:8.0.12-4",
                     "replsets": [{"name": "rs0", "size": 3}]},
@@ -1153,6 +1155,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("pg")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
                     "storage": {"size": "5Gi"}},
@@ -1163,6 +1166,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
                 "metadata": {"name": "mongo", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mongo")},
                 "spec": {"image": "percona/percona-server-mongodb:7.0.43-23",
                     "replsets": [{"name": "rs0", "size": 1}],
@@ -1174,6 +1178,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
                 "metadata": {"name": "mysql", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mysql"),
                     "annotations": {"zeabur.com/app-database": "app",
                         "zeabur.com/app-secret": "mysql-app"}},
@@ -1225,6 +1230,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
                 "metadata": {"name": "mysql-restored-1022", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mysql-restored-1022"),
                     "annotations": {"zeabur.com/app-database": "app",
                         "zeabur.com/app-secret": "mysql-app",
@@ -1245,6 +1251,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
                 "metadata": {"name": "mariadb", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mariadb")},
                 "spec": {"image": "mariadb:11.8.3", "replicas": 1, "database": "app", "username": "app",
                     "passwordSecretKeyRef": {"name": "mariadb-app", "key": "password"},
@@ -1257,6 +1264,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
                 "metadata": {"name": "dragonfly", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("dragonfly")},
                 "spec": {"image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1", "replicas": 1,
                     "authentication": {"passwordFromSecret": {"name": "dragonfly-auth", "key": "password"}},
@@ -1269,6 +1277,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "Seaweed",
                 "metadata": {"name": "files", "namespace": "lab",
+                    "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("files")},
                 "spec": {"image": "chrislusf/seaweedfs:4.48", "volumeServerDiskCount": 1,
                     "master": {"replicas": 1, "persistence": {"enabled": true}},

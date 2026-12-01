@@ -110,7 +110,7 @@ export function QuickLook({
           <ServiceIcon service={service} size="lg" />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h2 className="truncate text-lg font-semibold" translate="no">
-              {service.displayName ?? service.name}
+              {service.name}
             </h2>
             <span className="flex flex-wrap items-center gap-2">
               <ServiceStatus status={statusOf(service)} size="sm" counts swap />

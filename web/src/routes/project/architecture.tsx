@@ -180,10 +180,18 @@ function Graph({
     const node = graph.nodes.find((n) => n.id === selected)
     if (node && k < 0.75) {
       const z = 0.75
-      setView({ k: z, x: w / 2 - (node.x + node.w / 2) * z, y: h / 2 - (node.y + node.h / 2) * z })
+      setView({
+        k: z,
+        x: w / 2 - (node.x + node.w / 2) * z,
+        y: h / 2 - (node.y + node.h / 2) * z,
+      })
       return
     }
-    const next = { k, x: (w - bw * k) / 2 - box.minX * k, y: (h - bh * k) / 2 - box.minY * k + 8 }
+    const next = {
+      k,
+      x: (w - bw * k) / 2 - box.minX * k,
+      y: (h - bh * k) / 2 - box.minY * k + 8,
+    }
     fitted.current = next
     setView(next)
   }
@@ -231,7 +239,11 @@ function Graph({
       const py = event.clientY - rect.top
       setView((v) => {
         const k = Math.min(2.5, Math.max(0.25, v.k * Math.exp(-event.deltaY * 0.0015)))
-        return { k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k }
+        return {
+          k,
+          x: px - ((px - v.x) * k) / v.k,
+          y: py - ((py - v.y) * k) / v.k,
+        }
       })
     }
     el.addEventListener("wheel", onWheel, { passive: false })
@@ -246,20 +258,33 @@ function Graph({
     const cy = el.clientHeight / 2
     setView((v) => {
       const k = Math.min(2.5, Math.max(0.25, v.k * factor))
-      return { k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k }
+      return {
+        k,
+        x: cx - ((cx - v.x) * k) / v.k,
+        y: cy - ((cy - v.y) * k) / v.k,
+      }
     })
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest("[data-node],button,a")) return
-    drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y }
+    drag.current = {
+      x: event.clientX,
+      y: event.clientY,
+      vx: view.x,
+      vy: view.y,
+    }
     event.currentTarget.setPointerCapture(event.pointerId)
     setDragging(true)
   }
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d) return
-    setView((v) => ({ ...v, x: d.vx + event.clientX - d.x, y: d.vy + event.clientY - d.y }))
+    setView((v) => ({
+      ...v,
+      x: d.vx + event.clientX - d.x,
+      y: d.vy + event.clientY - d.y,
+    }))
   }
   const onPointerUp = () => {
     drag.current = null
@@ -286,7 +311,11 @@ function Graph({
     >
       <div
         className="absolute top-0 left-0 origin-top-left translate-x-(--pan-x) translate-y-(--pan-y) scale-(--zoom)"
-        style={{ "--pan-x": px(view.x), "--pan-y": px(view.y), "--zoom": view.k }}
+        style={{
+          "--pan-x": px(view.x),
+          "--pan-y": px(view.y),
+          "--zoom": view.k,
+        }}
       >
         {graph.frames.map((frame) => (
           <div
@@ -539,7 +568,7 @@ function ServiceCard({
           <ServiceIcon service={service} />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className="truncate text-sm leading-tight font-semibold" translate="no">
-              {service.displayName ?? service.name}
+              {service.name}
             </span>
             {host || service.image ? (
               <span

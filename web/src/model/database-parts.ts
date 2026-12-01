@@ -1,22 +1,27 @@
 // A database's operator runs workloads and volumes of its own: CloudNativePG's instance pods and
-// their claims, Percona's `<name>-rs0` StatefulSet and `mongod-data-…` claims. The server marks a
-// workload a database's operator controls with `managedBy` (its controller owner reference); the
-// project's pages show those as the database, not as services.
+// their claims, Percona's `<name>-rs0` StatefulSet and `mongod-data-…` claims. A workload whose
+// controller chain ends at an owner the server names a database (its `engine`) belongs to that
+// database; the project's pages show those as the database, not as services.
 import type { Edge } from "@/model/connections"
 import { connected } from "@/model/connect"
 import { engineName, stateHealth, type Database } from "@/model/databases"
+import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { serviceId, type Claim, type Health, type Project, type Service } from "@/model/service"
 import { bytesOf } from "@/model/volume-edit"
 import { databaseKind } from "@/lib/place"
 
-/** Whether a database's operator runs this workload for the database. */
-const isDatabasePart = (service: Pick<Service, "managedBy">) => Boolean(service.managedBy?.engine)
+/** The database owner at the top of the service's controller chain. */
+function databaseOwner(service: Service, owners: readonly Owner[]): Owner | undefined {
+  const root = ownerChain(service, owners).at(-1)
+  return root?.engine ? root : undefined
+}
 
 const key = (ref: { kind: string; name: string }) => `${ref.kind}/${ref.name}`
 
 /** The project without its databases' own workloads, nor the connections to them. */
-export function foldDatabases(project: Project): Project {
-  const parts = new Set(project.services.filter(isDatabasePart).map(key))
+export function withoutDatabases(project: Project): Project {
+  const owners = project.owners ?? []
+  const parts = new Set(project.services.filter((s) => databaseOwner(s, owners)).map((s) => key(s)))
   if (parts.size === 0) return project
   return {
     ...project,
@@ -27,18 +32,19 @@ export function foldDatabases(project: Project): Project {
   }
 }
 
-/** Whether the database's operator runs this workload for it: `managedBy` names the database's
- * kind and name. */
-const isPartOf = (service: Pick<Service, "managedBy">, database: Database) =>
-  service.managedBy?.kind === database.kind && service.managedBy.name === database.name
-
-/** The database a part belongs to, among `databases`. */
-const databaseOfPart = (service: Service, databases: Database[]) =>
-  databases.find((d) => isPartOf(service, d))
+/** The database, among `databases`, whose workload this is. */
+function databaseOf(
+  service: Service,
+  owners: readonly Owner[],
+  databases: Database[],
+): Database | undefined {
+  const owner = databaseOwner(service, owners)
+  return owner && databases.find((d) => d.kind === owner.kind && d.name === ownerName(owner))
+}
 
 /** The workloads the database's operator runs for it. */
-export const partsOf = (database: Database, services: Service[]) =>
-  services.filter((s) => isPartOf(s, database))
+export const workloadsOf = (database: Database, project: Project) =>
+  project.services.filter((s) => databaseOf(s, project.owners ?? [], [database]))
 
 /** A database on the project map. */
 export interface DatabaseNode {
@@ -69,15 +75,16 @@ export function databaseNodes(databases: Database[], claims: Claim[] = []): Data
 /**
  * Edges to the databases: the connections the server found to a database's workloads, and each
  * service that reads the database's app user Secret. `project` is the whole project, before
- * folding.
+ * its databases' workloads are taken out.
  */
 export function databaseEdges(project: Project, databases: Database[]): Edge[] {
+  const owners = project.owners ?? []
   const edges = new Map<string, Edge>()
   for (const connection of project.connections) {
     const part = project.services.find((s) => key(s) === key(connection.to))
-    const database = part && isDatabasePart(part) ? databaseOfPart(part, databases) : undefined
+    const database = part && databaseOf(part, owners, databases)
     const from = project.services.find((s) => key(s) === key(connection.from))
-    if (!database || !from || isDatabasePart(from)) continue
+    if (!database || !from || databaseOwner(from, owners)) continue
     const id = `${serviceId(from)}->${databaseNodeId(database)}`
     edges.set(id, {
       id,
@@ -91,7 +98,7 @@ export function databaseEdges(project: Project, databases: Database[]): Edge[] {
     const secret = database.app?.secret
     if (!secret) continue
     for (const service of project.services) {
-      if (isDatabasePart(service) || !connected(service, database)) continue
+      if (databaseOwner(service, owners) || !connected(service, database)) continue
       const id = `${serviceId(service)}->${databaseNodeId(database)}`
       if (edges.has(id)) continue
       edges.set(id, {
@@ -130,22 +137,27 @@ export interface StorageRow {
 
 /**
  * Volumes as Storage lists them. `claims` come from the whole project, so a database's volumes
- * still carry their size; a volume a database's operator made is one row with the database's
- * others, and its services are the ones outside the database.
+ * still carry their size; a volume a database owns is one row with the database's others, and
+ * its services are the ones outside the database (`owners` tells them apart).
  */
-export function storageRows(claims: Claim[], databases: Database[]): StorageRow[] {
+export function storageRows(
+  claims: Claim[],
+  databases: Database[],
+  owners: readonly Owner[] = [],
+): StorageRow[] {
   const rows: StorageRow[] = []
   const byDatabase = new Map<string, StorageRow>()
   for (const claim of claims) {
-    const part = claim.services.find(isDatabasePart)
-    const database =
-      databases.find((d) => d.claims.includes(claim.name)) ??
-      (part ? databaseOfPart(part, databases) : undefined)
-    const services = claim.services.filter((s) => !isDatabasePart(s))
+    const database = databases.find((d) => d.claims.includes(claim.name))
+    const services = claim.services.filter((s) => !databaseOwner(s, owners))
     const own = { ...claim, services, orphan: claim.orphan && !database }
     const bytes = claim.sizeBytes ?? (database?.storage ? bytesOf(database.storage) : undefined)
     if (!database || services.length > 0) {
-      rows.push({ key: claim.name, claims: [own], bytes: claim.sizeBytes ?? undefined })
+      rows.push({
+        key: claim.name,
+        claims: [own],
+        bytes: claim.sizeBytes ?? undefined,
+      })
       continue
     }
     const id = databaseNodeId(database)
