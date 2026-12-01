@@ -597,7 +597,8 @@ pub fn snapshots(
     out
 }
 
-/// The spec of a `Snapshot`; a spec that is missing or a view that fails as a whole is a gap of `gaps`.
+/// The spec of a `Snapshot`; a spec that is missing or a view that fails as a whole is a gap of
+/// `gaps`.
 fn snapshot_spec(object: &DynamicObject, gaps: &mut Vec<ViewGap>) -> Option<view::SnapshotSpec> {
     match read_or_gap::<view::Snapshot>(object, OPERATOR) {
         Ok(view) => {
