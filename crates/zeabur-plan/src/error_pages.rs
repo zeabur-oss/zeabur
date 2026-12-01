@@ -288,7 +288,7 @@ impl Planner<'_> {
         let shown = match route.kind {
             RouteKind::Ingress => self.maintenance_ingress(&route.name, hostname).is_some(),
             RouteKind::HttpRoute => {
-                shows_maintenance(&read_http_route(&object), self.page_server().ok().as_ref())
+                shows_maintenance(&read_http_route(&object)?, self.page_server().ok().as_ref())
             }
         };
         match (enabled, shown) {
@@ -316,7 +316,7 @@ impl Planner<'_> {
             }
             (RouteKind::Ingress, false) => self.end_maintenance_ingress(route, hostname),
             (RouteKind::HttpRoute, true) => {
-                if redirect_rule(&read_http_route(&object)).is_some() {
+                if redirect_rule(&read_http_route(&object)?).is_some() {
                     return Err(error(
                         ErrorKind::Conflict,
                         "redirecting",
@@ -376,7 +376,7 @@ impl Planner<'_> {
                 format!("Ingress {ingress} has no uid to own its maintenance Ingress."),
             )
         })?;
-        let services = RouteKind::Ingress.services(object);
+        let services = crate::route::ingress_services(object);
         let workload = self.behind(&services).into_iter().next();
         let mut name = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
         name.truncate(NAME_MAX - SUFFIX.len());
@@ -494,7 +494,7 @@ impl Planner<'_> {
         server: &PageServer,
     ) -> Result<(), PlanError> {
         let mut operations = Vec::new();
-        for (r, rule) in read_http_route(object)
+        for (r, rule) in read_http_route(object)?
             .spec
             .rules
             .iter()
@@ -552,7 +552,7 @@ impl Planner<'_> {
         let mut removals = Vec::new();
         // Edge: the rules as read, which a `test` operation pins.
         let raw_rules = list_at::<Value>(object, "/spec/rules");
-        for (r, rule) in read_http_route(object)
+        for (r, rule) in read_http_route(object)?
             .spec
             .rules
             .iter()

@@ -245,7 +245,7 @@ impl Planner<'_> {
             .flat_map(|t| t.hosts.unwrap_or_default())
             .collect();
         let plain: Vec<String> = RouteKind::Ingress
-            .hosts(&object)
+            .hosts(&object)?
             .into_iter()
             .filter(|h| !tls.contains(h))
             .collect();
@@ -281,7 +281,7 @@ impl Planner<'_> {
     ) -> Result<Value, PlanError> {
         let (object, meta, services) = self.route(route)?;
         Self::refuse_managed(&meta, route.kind.kind_name(), &route.name)?;
-        if !hostname.is_empty() && !route.kind.hosts(&object).iter().any(|h| h == hostname) {
+        if !hostname.is_empty() && !route.kind.hosts(&object)?.iter().any(|h| h == hostname) {
             return Err(error(
                 ErrorKind::NotFound,
                 "unknown_host",
@@ -381,7 +381,7 @@ impl Planner<'_> {
         to: Option<&str>,
         permanent: bool,
     ) -> Result<(), PlanError> {
-        let route = read_http_route(object);
+        let route = read_http_route(object)?;
         let typed = route.spec.rules.as_deref().unwrap_or_default();
         // Edge: the rules as read, which a `test` operation pins and a copy carries over.
         let rules = list_at::<Value>(object, "/spec/rules");
@@ -468,7 +468,7 @@ impl Planner<'_> {
         object: Value,
         hostname: &str,
     ) -> Result<(String, Value), PlanError> {
-        if read_http_route(&object)
+        if read_http_route(&object)?
             .spec
             .hostnames
             .unwrap_or_default()
@@ -477,7 +477,7 @@ impl Planner<'_> {
         {
             return Ok((name.to_owned(), object));
         }
-        let services = RouteKind::HttpRoute.services(&object);
+        let services = RouteKind::HttpRoute.services(&object)?;
         let own = self.own_route_name(&services, name, hostname)?;
         let meta = meta_of(&object);
         let mut annotations = meta.annotations.unwrap_or_default();

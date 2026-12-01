@@ -1175,26 +1175,31 @@ impl<'a> Planner<'a> {
 
     // ── Domains ──────────────────────────────────────────────────────────────────────────────
 
-    fn hostname_in_use(&self, hostname: &str) -> bool {
-        self.input.snapshot.ingresses.iter().any(|i| {
+    fn hostname_in_use(&self, hostname: &str) -> Result<bool, PlanError> {
+        let ingress = self.input.snapshot.ingresses.iter().any(|i| {
             i.spec
                 .iter()
                 .flat_map(|s| s.rules.iter().flatten())
                 .any(|r| r.host.as_deref() == Some(hostname))
-        }) || self
-            .http_routes()
-            .any(|(_, r)| r.spec.hostnames.iter().flatten().any(|h| h == hostname))
+        });
+        Ok(ingress
+            || self
+                .http_routes()?
+                .iter()
+                .any(|(_, r)| r.spec.hostnames.iter().flatten().any(|h| h == hostname)))
     }
 
     /// The project's `HTTPRoutes`, each as read and as the typed view of what Zeabur reads.
-    fn http_routes(
-        &self,
-    ) -> impl Iterator<Item = (&'a Value, httproutes::HttpRoute)> + use<'a, '_> {
-        self.input.http_routes.iter().filter_map(|object| {
-            serde_json::from_value::<httproutes::HttpRoute>(object.clone())
-                .ok()
-                .map(|route| (object, route))
-        })
+    ///
+    /// # Errors
+    ///
+    /// When a route does not read ([`read_http_route`]): a plan that looks routes up would miss it.
+    fn http_routes(&self) -> Result<Vec<(&'a Value, httproutes::HttpRoute)>, PlanError> {
+        self.input
+            .http_routes
+            .iter()
+            .map(|object| read_http_route(object).map(|route| (object, route)))
+            .collect()
     }
 
     /// The name "Add domain" gives the route of `hostname`, after the first workload behind
@@ -1217,7 +1222,10 @@ impl<'a> Planner<'a> {
                 .ingresses
                 .iter()
                 .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
-                || self.http_routes().any(|(_, r)| r.route_name() == name)
+                || self
+                    .http_routes()?
+                    .iter()
+                    .any(|(_, r)| r.route_name() == name)
                 || self.objects.iter().any(|w| {
                     w.target == ingress_target(&name) || w.target == http_route_target(&name)
                 });
@@ -1286,7 +1294,7 @@ impl<'a> Planner<'a> {
                 ),
             ));
         };
-        if self.hostname_in_use(&hostname) {
+        if self.hostname_in_use(&hostname)? {
             return Err(error(
                 ErrorKind::Conflict,
                 "domain_exists",
@@ -1310,7 +1318,7 @@ impl<'a> Planner<'a> {
         let names: BTreeSet<String> = endpoints.iter().map(|(n, _)| n.clone()).collect();
         let port = port.unwrap_or(80);
         if let Some(parent) = parent {
-            if let Some(object) = self.joinable_http_route(&names, &hostname, Some(parent)) {
+            if let Some(object) = self.joinable_http_route(&names, &hostname, Some(parent))? {
                 return self.join_http_route(&object, &hostname);
             }
             return self.new_route(reference, &hostname, (&service, port), Some(parent), None);
@@ -1372,7 +1380,7 @@ impl<'a> Planner<'a> {
         // An HTTPRoute that already routes to the workload; a chosen certificate needs an
         // Ingress.
         if certificate.is_none()
-            && let Some(object) = self.joinable_http_route(&names, &hostname, None)
+            && let Some(object) = self.joinable_http_route(&names, &hostname, None)?
         {
             return self.join_http_route(&object, &hostname);
         }
@@ -1428,10 +1436,12 @@ impl<'a> Planner<'a> {
         names: &BTreeSet<String>,
         hostname: &str,
         parent: Option<&GatewayParent>,
-    ) -> Option<Value> {
+    ) -> Result<Option<Value>, PlanError> {
         let namespace = self.input.snapshot.namespace.as_str();
         let server = self.page_server().ok();
-        self.http_routes()
+        Ok(self
+            .http_routes()?
+            .into_iter()
             .filter(|(object, route)| {
                 !self.deletes(
                     "HTTPRoute",
@@ -1451,7 +1461,7 @@ impl<'a> Planner<'a> {
                 })
             })
             .find(|(_, route)| self.listeners_serve(route, hostname))
-            .map(|(object, _)| object.clone())
+            .map(|(object, _)| object.clone()))
     }
 
     /// Whether a Gateway listener of `route` may serve `hostname`: false only when every Gateway
@@ -1484,7 +1494,7 @@ impl<'a> Planner<'a> {
     }
 
     fn join_http_route(&mut self, object: &Value, hostname: &str) -> Result<(), PlanError> {
-        let route = read_http_route(object);
+        let route = read_http_route(object)?;
         let meta = route.metadata;
         let name = meta.name.clone().unwrap_or_default();
         Self::refuse_managed(&meta, "HTTPRoute", &name)?;
@@ -1523,7 +1533,10 @@ impl<'a> Planner<'a> {
             .ingresses
             .iter()
             .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
-            || self.http_routes().any(|(_, r)| r.route_name() == name);
+            || self
+                .http_routes()?
+                .iter()
+                .any(|(_, r)| r.route_name() == name);
         if taken {
             return Err(error(
                 ErrorKind::Conflict,
@@ -1732,7 +1745,7 @@ impl<'a> Planner<'a> {
                 format!("There is no route named {}.", route.name),
             )
         })?;
-        let services = route.kind.services(&object);
+        let services = route.kind.services(&object)?;
         let meta = meta_of(&object);
         Ok((object, meta, services))
     }
@@ -1757,7 +1770,7 @@ impl<'a> Planner<'a> {
                 format!("{to:?} is not a hostname."),
             )
         })?;
-        if self.hostname_in_use(&to) {
+        if self.hostname_in_use(&to)? {
             return Err(error(
                 ErrorKind::Conflict,
                 "domain_exists",
@@ -1765,7 +1778,7 @@ impl<'a> Planner<'a> {
             ));
         }
         let index = self.route_index(route)?;
-        let (operations, tls_changed) = route.kind.rename_host(&self.current(index), from, &to);
+        let (operations, tls_changed) = route.kind.rename_host(&self.current(index), from, &to)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -1792,7 +1805,7 @@ impl<'a> Planner<'a> {
             return self.delete_route(route, hostname);
         }
         let index = self.route_index(route)?;
-        let operations = route.kind.remove_host(&self.current(index), hostname);
+        let operations = route.kind.remove_host(&self.current(index), hostname)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -1811,7 +1824,7 @@ impl<'a> Planner<'a> {
             Some(working) => working.current.clone(),
             None => self.route(route)?.0,
         };
-        Ok(route.kind.is_last_host(&current, hostname))
+        route.kind.is_last_host(&current, hostname)
     }
 
     /// Deletes `route`, whose last hostname is `hostname`. The garbage collector deletes the

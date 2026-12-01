@@ -854,4 +854,32 @@ mod tests {
         assert_eq!(body["spec"]["hostnames"], json!(["a.example.test"]));
         assert_eq!(body["spec"]["useDefaultGateways"], "All");
     }
+
+    /// Given an `HTTPRoute` with a filter type outside the standard channel, when a change reads
+    /// the route, then the plan is refused and names the route.
+    #[test]
+    fn a_route_that_does_not_read_refuses_the_plan() {
+        let world = World {
+            kind: WorkloadKind::Deployment,
+            container: "app".to_owned(),
+            env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
+            port: 80,
+            mount: "/data".to_owned(),
+            hosts: BTreeSet::from(["a.example.test".to_owned(), "b.example.test".to_owned()]),
+            ingress: false,
+            key: "k".to_owned(),
+            team: "t".to_owned(),
+        };
+        let mut objects = world.objects();
+        let route = objects.get_mut("route").unwrap();
+        route["spec"]["rules"][0]["filters"] = json!([{"type": "UnknownFilter"}]);
+        let change: Change = from_value(json!({
+            "op": "redirect", "route": world.route(),
+            "hostname": "a.example.test", "to": "b.example.test",
+        }))
+        .unwrap();
+        let error = planned(&world, &objects, vec![change]).unwrap_err();
+        assert_eq!(error.code, "unreadable_route");
+        assert!(error.detail.contains("app-routes"), "{}", error.detail);
+    }
 }
