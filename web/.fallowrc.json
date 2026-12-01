@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/v3.33.1/schema.json",
-  "entry": ["e2e/**/*.ts", "orval.config.ts", "playwright*.config.ts", "scripts/*.ts"],
+  // lint/ holds the oxlint rule that .oxlintrc.json loads.
+  "entry": ["e2e/**/*.ts", "orval.config.ts", "playwright*.config.ts", "scripts/*.ts", "lint/*.js"],
   // scripts/icons.ts requires @svgr/plugin-jsx, which fallow does not follow; unplugin-icons loads
   // the icon set by name; `~icons/…` is its virtual module.
   "ignoreDependencies": ["@svgr/plugin-jsx", "@iconify-json/ph", "~icons"],
@@ -83,12 +84,13 @@
           "i18n"
         ]
       },
-      { "from": "test-support", "allow": [] }
+      { "from": "test-support", "allow": ["api", "i18n"] }
     ],
     "coverage": {
       "requireAllFiles": true,
       "allowUnmatched": [
         "e2e/**",
+        "lint/**",
         "scripts/**",
         "*.config.ts",
         "index.html",
