@@ -1511,9 +1511,9 @@ export const zhTW: Messages = {
   "create.editor": "要建立的 YAML",
   "create.review": "檢查變更",
   "create.empty": "用 YAML 寫下要建立的物件，或插入範例。",
-  "create.inOrder": "建立順序",
+  "create.inOrder": "照你寫的順序",
   "create.inOrderHint":
-    "先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件，工作負載啟動時才讀得到需要的東西。",
+    "審閱時會顯示 Zeabur 建立它們的順序：先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件。",
   "create.docLine": (document, line) => `文件 ${document}，第 ${line} 行`,
   "create.docLineField": (document, line, field) => `文件 ${document}，第 ${line} 行，${field}`,
   "create.showInYaml": "在 YAML 中顯示",

@@ -1642,9 +1642,9 @@ export const en = {
   "create.editor": "YAML to create",
   "create.review": "Review changes",
   "create.empty": "Write the objects as YAML, or insert an example.",
-  "create.inOrder": "Created in this order",
+  "create.inOrder": "In the order written",
   "create.inOrderHint":
-    "Config files, secrets, disks and service accounts first, then Services, then workloads, then the rest, so what a workload reads exists when it starts.",
+    "The review shows the order Zeabur creates them in: config files, secrets, disks and service accounts first, then Services, then workloads, then the rest.",
   "create.docLine": (document: number, line: number) => `Document ${document}, line ${line}`,
   "create.docLineField": (document: number, line: number, field: string) =>
     `Document ${document}, line ${line}, ${field}`,

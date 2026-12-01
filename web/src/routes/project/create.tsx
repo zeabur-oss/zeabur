@@ -12,7 +12,7 @@ import WarningFillIcon from "~icons/ph/warning-fill"
 import XIcon from "~icons/ph/x"
 
 import type { Problem as ProblemBody, Schemas } from "@/api/client"
-import { createOrderQuery, creatableQuery } from "@/api/queries"
+import { creatableQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -20,15 +20,7 @@ import { StatusDot } from "@/components/status"
 import type { LineMark, YamlEditorHandle } from "@/components/yaml-editor"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import {
-  check,
-  creates,
-  documentsOf,
-  inOrder,
-  lineOf,
-  type Found,
-  type YamlDocument,
-} from "@/model/create"
+import { check, creates, documentsOf, lineOf, type Found, type YamlDocument } from "@/model/create"
 import { deletionOf } from "@/model/undo"
 import { dropHandoff, handedOff } from "@/lib/adding"
 import { appended, offered, templateOf } from "@/model/templates"
@@ -59,16 +51,6 @@ const deployment: Schemas.CreatableKind = {
   kind: "Deployment",
   custom: false,
   access: "unknown",
-}
-
-/** The documents in the order the server creates them; the last answer stays while a new one loads. */
-function useOrdered(project: string, docs: ReturnType<typeof documentsOf>) {
-  const order = useQuery({
-    ...createOrderQuery(project, docs),
-    enabled: docs.length > 0,
-    placeholderData: (previous) => previous,
-  }).data?.order
-  return inOrder(docs, order)
 }
 
 function whereOf(t: ReturnType<typeof useT>, at: Schemas.ProblemAt, line: number | undefined) {
@@ -106,7 +88,6 @@ export function CreatePage() {
   const [text, setText] = useState(initial)
   const docs = useMemo(() => documentsOf(text), [text])
   const found = check(docs, creatable.data)
-  const ordered = useOrdered(project, docs)
 
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
   const jump = (line: number) => editor.current?.jump(line)
@@ -184,7 +165,7 @@ export function CreatePage() {
             ) : null}
             {found.length > 0 ? <FoundList project={project} found={found} jump={jump} /> : null}
           </div>
-          <Order ordered={ordered} found={found} jump={jump} />
+          <Order ordered={docs} found={found} jump={jump} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="type-meta text-muted-foreground">
@@ -209,7 +190,7 @@ export function CreatePage() {
       {partial ? (
         <Partial
           problem={partial}
-          ordered={ordered}
+          ordered={docs}
           onKeep={() => {
             setPartial(undefined)
             toObjects()

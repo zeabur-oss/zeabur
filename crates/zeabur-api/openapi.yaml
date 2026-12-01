@@ -2154,36 +2154,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/create-order":
-    post:
-      tags:
-      - projects
-      summary: The positions of objects in the order a plan creates them.
-      operationId: previewCreateOrder
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateOrderRequest"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreateOrder"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases":
     get:
       tags:
@@ -9093,29 +9063,6 @@ components:
           items:
             $ref: "#/components/schemas/CreatableKind"
           description: The namespaced kinds, by group then kind.
-    CreateOrder:
-      type: object
-      description: The order of creation.
-      required:
-      - order
-      properties:
-        order:
-          type: array
-          items:
-            type: integer
-            minimum: 0
-          description: The positions of the objects in `objects`, first created first.
-    CreateOrderRequest:
-      type: object
-      description: The objects to order.
-      required:
-      - objects
-      properties:
-        objects:
-          type: array
-          items:
-            $ref: "#/components/schemas/OrderedObject"
-          description: The objects in written order.
     DataEdit:
       type: object
       description: One requested change to a ConfigMap or Secret key.
@@ -14767,20 +14714,6 @@ components:
         service:
           type: string
           description: The Service.
-    OrderedObject:
-      type: object
-      description: What an object says it is.
-      properties:
-        apiVersion:
-          type:
-          - string
-          - "null"
-          description: Its `apiVersion`; left out when the object has none yet.
-        kind:
-          type:
-          - string
-          - "null"
-          description: Its `kind`; left out when the object has none yet.
     Origin:
       type: object
       description: |-

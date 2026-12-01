@@ -155,27 +155,6 @@ stringData:
 
     /// What kube-apiserver warns about the plan's dry runs, of the object and of a Pod it starts,
     /// is shown at the object; an object without warnings has none.
-    /// The page shows the order while a person writes, from the same rule as the plan.
-    #[tokio::test]
-    async fn the_order_of_creation_is_the_plans() {
-        let app = TestApi::new(&cluster()).router();
-        let request = json!({"objects": [
-            {"apiVersion": "apps/v1", "kind": "Deployment"},
-            {"apiVersion": "v1", "kind": "Service"},
-            {},
-            {"apiVersion": "v1", "kind": "Secret"},
-        ]});
-        let (status, body) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/create-order",
-            Some(&request),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["order"], json!([3, 1, 0, 2]));
-    }
-
     #[tokio::test]
     async fn the_plan_shows_what_its_dry_runs_warn_about() {
         let cluster = cluster();

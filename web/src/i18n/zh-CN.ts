@@ -1508,9 +1508,9 @@ export const zhCN: Messages = {
   "create.editor": "要创建的 YAML",
   "create.review": "检查变更",
   "create.empty": "用 YAML 写下要创建的对象，或插入示例。",
-  "create.inOrder": "创建顺序",
+  "create.inOrder": "按书写顺序",
   "create.inOrderHint":
-    "先创建配置文件、机密变量、磁盘和 ServiceAccount，再创建 Service，然后是工作负载，最后是其他对象，工作负载启动时才读得到需要的东西。",
+    "审阅时会显示 Zeabur 创建它们的顺序：先创建配置文件、机密变量、磁盘和 ServiceAccount，再创建 Service，然后是工作负载，最后是其他对象。",
   "create.docLine": (document, line) => `文档 ${document}，第 ${line} 行`,
   "create.docLineField": (document, line, field) => `文档 ${document}，第 ${line} 行，${field}`,
   "create.showInYaml": "在 YAML 中显示",
