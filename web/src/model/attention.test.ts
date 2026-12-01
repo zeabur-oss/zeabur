@@ -3,31 +3,30 @@ import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { groupProblems, sharedCause } from "@/model/attention"
 import type { Service } from "@/model/service"
+import { diagnosis, service as serviceOf } from "@/test/fixtures"
 
 /** An image pull diagnosis, grouped by its image as the server groups it. */
-const pull = (container: string, image: string): Schemas.Diagnosis => ({
-  kind: "imagePull",
-  container,
-  pods: [],
-  cause: { key: "diagnosis.imagePull.cause.notFound", params: { container, image } },
-  why: { key: "diagnosis.imagePull.why" },
-  fix: { key: "diagnosis.imagePull.fix.notFound" },
-  evidence: [],
-  group: { key: `ImagePull/diagnosis.imagePull.cause.notFound/image=${image}`, sharedCause: true },
-})
+const pull = (container: string, image: string): Schemas.Diagnosis =>
+  diagnosis({
+    kind: "imagePull",
+    container,
+    cause: { key: "diagnosis.imagePull.cause.notFound", params: { container, image } },
+    why: { key: "diagnosis.imagePull.why" },
+    fix: { key: "diagnosis.imagePull.fix.notFound" },
+    group: {
+      key: `ImagePull/diagnosis.imagePull.cause.notFound/image=${image}`,
+      sharedCause: true,
+    },
+  })
 
-const service = (name: string, health: string, diagnoses: unknown[] = []) =>
-  ({
+const service = (name: string, health: Schemas.Health, diagnoses: Schemas.Diagnosis[] = []) =>
+  serviceOf({
     id: `projects/shop/services/deployment/${name}`,
     kind: "Deployment",
     name,
-    pods: [],
-    containers: [],
-    endpointNames: [],
-    routeNames: [],
     status: { health, word: health === "ok" ? "ready" : "failed" },
     diagnoses,
-  }) as unknown as Service
+  })
 
 const names = (services: Service[]) =>
   groupProblems(services).map((g) => g.services.map((s) => s.name))

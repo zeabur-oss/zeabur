@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 
 import { groupRoots, ownerChain, projectRoots, type Owner } from "@/model/owners"
 import type { Role, Service } from "@/model/service"
+import { owner as ownerOf, service as serviceOf } from "@/test/fixtures"
 
 const controller = (owner: Owner) => [
   {
@@ -19,30 +20,22 @@ const owner = (
   name: string,
   created: string,
   parent?: Owner,
-): Owner => ({
-  id: `projects/p/objects/${apiVersion}/${kind.toLowerCase()}s/${name}`,
-  apiVersion,
-  kind,
-  metadata: {
-    name,
-    uid: `uid-${kind}-${name}`,
-    creationTimestamp: created,
-    ...(parent ? { ownerReferences: controller(parent) } : {}),
-  },
-  rollup: "ok",
-})
-
-const service = (kind: string, name: string, role: Role, parent?: Owner) =>
-  ({
+): Owner =>
+  ownerOf({
+    id: `projects/p/objects/${apiVersion}/${kind.toLowerCase()}s/${name}`,
+    apiVersion,
     kind,
-    name,
-    role,
-    group: "",
-    status: { health: "ok", word: "ready" },
-    pods: [],
-    containers: [],
-    ownerReferences: parent ? controller(parent) : [],
-  }) as unknown as Service
+    metadata: {
+      name,
+      uid: `uid-${kind}-${name}`,
+      creationTimestamp: created,
+      ...(parent ? { ownerReferences: controller(parent) } : {}),
+    },
+    rollup: "ok",
+  })
+
+const service = (kind: Service["kind"], name: string, role: Role, parent?: Owner) =>
+  serviceOf({ kind, name, role, ownerReferences: parent ? controller(parent) : [] })
 
 const schedule = owner("k8up.io/v1", "Schedule", "db-data", "2026-10-01T00:00:00Z")
 const newBackup = owner(

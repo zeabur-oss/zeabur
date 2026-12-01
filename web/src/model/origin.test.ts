@@ -2,9 +2,14 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { originOf } from "@/model/origin"
+import { diagnosis as diagnosisOf } from "@/test/fixtures"
 
 const diagnosis = (fields: Partial<Schemas.Diagnosis>) =>
-  ({ kind: "crashLoop", cause: { key: "diagnosis.crashLoop.cause.exitCode" }, ...fields }) as never
+  diagnosisOf({
+    kind: "crashLoop",
+    cause: { key: "diagnosis.crashLoop.cause.exitCode" },
+    ...fields,
+  })
 
 describe("originOf", () => {
   test("takes the server's fault when there is one", () => {

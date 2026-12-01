@@ -5,7 +5,6 @@ import type { Schemas } from "@/api/client"
 import { actionOf, describe as describePlan } from "@/components/plan/describe"
 import { databaseLink } from "@/lib/place"
 import { databaseNodes } from "@/model/database-parts"
-import type { Translate } from "@/i18n"
 
 import {
   backUpNow,
@@ -49,11 +48,29 @@ import {
   targetProblems,
   type Database,
 } from "@/model/databases"
+import {
+  at,
+  backupSchedule,
+  echoT,
+  eventView,
+  list,
+  objectKind,
+  objectList,
+  objectSummary,
+  origin,
+  pod,
+} from "@/test/fixtures"
+
+const created = (change: Schemas.Change | undefined): unknown => {
+  if (change?.op !== "create" || !change.object) throw new Error("expected a create change")
+  return change.object
+}
+
+const isMap = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
 
 /** `live` with `patch` merged in as a JSON merge patch, as the server merges a spec-only edit. */
 function merged(live: unknown, patch: unknown): Record<string, unknown> {
-  const isMap = (v: unknown): v is Record<string, unknown> =>
-    v !== null && typeof v === "object" && !Array.isArray(v)
   const out: Record<string, unknown> = isMap(live) ? structuredClone(live) : {}
   for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
     if (value === null) delete out[key]
@@ -93,7 +110,7 @@ const postgres: Database = {
     kind: "Cluster",
     metadata: { name: "pg", namespace: "shop", finalizers: ["x"] },
     spec: { instances: 1, plugins: [{ name: "other" }] },
-  } as unknown as Database["object"],
+  },
 }
 
 const mongo: Database = {
@@ -120,7 +137,7 @@ const mongo: Database = {
     kind: "PerconaServerMongoDB",
     metadata: { name: "mongo" },
     spec: { replsets: [{ name: "rs0", size: 1 }], backup: { enabled: false, image: "pbm:1" } },
-  } as unknown as Database["object"],
+  },
 }
 
 /** A `MongoDBCommunity` of MongoDB Controllers for Kubernetes, which Zeabur does not create. */
@@ -148,7 +165,7 @@ const community: Database = {
     kind: "MongoDBCommunity",
     metadata: { name: "mongo" },
     spec: { members: 3, type: "ReplicaSet", version: "8.0.4" },
-  } as unknown as Database["object"],
+  },
 }
 
 const target = {
@@ -181,19 +198,14 @@ describe("a new database", () => {
           resources: presetResources.postgresql.small,
         },
       },
-    } as never)
+    })
   })
 
   test("a chosen storage class goes where each operator reads it", () => {
-    const pg = createDatabase({ ...newDatabase("postgresql", 1), storageClass: "longhorn" })[0]
-    expect((pg as never as { object: { spec: { storage: unknown } } }).object.spec.storage).toEqual(
-      { size: "5Gi", storageClass: "longhorn" },
-    )
-    const mongo = createDatabase({ ...newDatabase("mongodb", 3), storageClass: "local-path" })[0]
-    const replset = (
-      mongo as never as { object: { spec: { replsets: [Record<string, unknown>] } } }
-    ).object.spec.replsets[0]
-    expect(replset.volumeSpec).toEqual({
+    const [pg] = createDatabase({ ...newDatabase("postgresql", 1), storageClass: "longhorn" })
+    expect(at(created(pg), "spec", "storage")).toEqual({ size: "5Gi", storageClass: "longhorn" })
+    const [mongo] = createDatabase({ ...newDatabase("mongodb", 3), storageClass: "local-path" })
+    expect(at(created(mongo), "spec", "replsets", 0, "volumeSpec")).toEqual({
       persistentVolumeClaim: {
         storageClassName: "local-path",
         resources: { requests: { storage: "10Gi" } },
@@ -202,31 +214,25 @@ describe("a new database", () => {
   })
 
   test("a MongoDB replica set under three members says so, and is never sharded", () => {
-    const one = createDatabase(newDatabase("mongodb", 1))[0] as never as { object: { spec: never } }
-    const spec = one.object.spec as Record<string, unknown>
-    expect(spec.unsafeFlags).toEqual({ replsetSize: true })
-    expect(spec.sharding).toEqual({ enabled: false })
-    expect(spec.users).toEqual([
+    const [one] = createDatabase(newDatabase("mongodb", 1))
+    const spec = at(created(one), "spec")
+    expect(at(spec, "unsafeFlags")).toEqual({ replsetSize: true })
+    expect(at(spec, "sharding")).toEqual({ enabled: false })
+    expect(at(spec, "users")).toEqual([
       { name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] },
     ])
-    const three = createDatabase(newDatabase("mongodb", 3))[0] as never as {
-      object: { spec: never }
-    }
-    expect((three.object.spec as Record<string, unknown>).unsafeFlags).toBeUndefined()
+    const [three] = createDatabase(newDatabase("mongodb", 3))
+    expect(at(created(three), "spec", "unsafeFlags")).toBeUndefined()
   })
 
   test("a MongoDB names its users Secret, so it is not the operator's shared default", () => {
-    const [change] = createDatabase({ ...newDatabase("mongodb", 3), name: "mongo" }) as never as [
-      { object: { spec: { secrets: unknown } } },
-    ]
-    expect(change.object.spec.secrets).toEqual({ users: "mongo-secrets" })
+    const [change] = createDatabase({ ...newDatabase("mongodb", 3), name: "mongo" })
+    expect(at(created(change), "spec", "secrets")).toEqual({ users: "mongo-secrets" })
   })
 
   test("a MongoDB takes its data volumes with it when deleted", () => {
-    const [change] = createDatabase({ ...newDatabase("mongodb", 3), name: "mongo" }) as never as [
-      { object: { metadata: unknown } },
-    ]
-    expect(change.object.metadata).toEqual({
+    const [change] = createDatabase({ ...newDatabase("mongodb", 3), name: "mongo" })
+    expect(at(created(change), "metadata")).toEqual({
       name: "mongo",
       finalizers: ["percona.com/delete-psmdb-pvc"],
       labels: { "zeabur.com/database": "mongo" },
@@ -270,7 +276,7 @@ describe("MongoDB 8 memory setting", () => {
     const [change] = addPerThreadCaches(eight) as { yaml: string }[]
     const patch = JSON.parse(change?.yaml ?? "{}").spec
     const spec = merged((eight.object as { spec: unknown }).spec, patch)
-    const fixed = { ...eight, object: { spec } as unknown as Database["object"] }
+    const fixed = { ...eight, object: { spec } }
     expect(rseqNote(fixed)).toBe("set")
   })
 
@@ -280,9 +286,12 @@ describe("MongoDB 8 memory setting", () => {
 
   test("the fix keeps other glibc tunables", () => {
     const tuned = structuredClone(eight)
-    const spec = (tuned.object as unknown as { spec: { replsets: Record<string, unknown>[] } }).spec
-    spec.replsets[0] = {
-      ...spec.replsets[0],
+    const spec = at(tuned.object, "spec")
+    const replsets = list(at(spec, "replsets"))
+    const first = replsets[0]
+    if (!isMap(first)) throw new Error("expected a replica set")
+    replsets[0] = {
+      ...first,
       env: [{ name: "GLIBC_TUNABLES", value: "glibc.malloc.arena_max=2:glibc.pthread.rseq=0" }],
     }
     const [change] = addPerThreadCaches(tuned) as { yaml: string }[]
@@ -303,18 +312,17 @@ describe("backups", () => {
   test("PostgreSQL: keys, an ObjectStore, the plugin added to the cluster, then the schedule", () => {
     const changes = writeBackups(postgres, { ...target, path: "/shop/", region: "garage" })
     expect(changes.map((c) => c.op)).toEqual(["create", "create", "edit", "create"])
-    const [secret, store, edit, schedule] = changes as never as [
-      { object: Record<string, never> },
-      { object: { spec: Record<string, unknown> } },
-      { yaml: string; resource: unknown; name: string },
-      { object: { spec: Record<string, unknown> } },
-    ]
-    expect(secret.object).toMatchObject({
+    const secret = created(changes[0])
+    const store = created(changes[1])
+    const edit = changes[2]
+    const schedule = created(changes[3])
+    if (edit?.op !== "edit") throw new Error("expected an edit")
+    expect(secret).toMatchObject({
       kind: "Secret",
       metadata: { name: "pg-backups-s3" },
       stringData: { ACCESS_KEY_ID: "id", ACCESS_SECRET_KEY: "secret", REGION: "garage" },
     })
-    expect(store.object.spec).toMatchObject({
+    expect(at(store, "spec")).toMatchObject({
       retentionPolicy: "7d",
       configuration: {
         destinationPath: "s3://backups/shop",
@@ -337,27 +345,22 @@ describe("backups", () => {
         parameters: { barmanObjectName: "pg-backups" },
       },
     ])
-    expect(schedule.object.spec).toMatchObject({
+    expect(at(schedule, "spec")).toMatchObject({
       schedule: "0 0 3 * * *",
       cluster: { name: "pg" },
       method: "plugin",
     })
-    expect((postgres.object as never as { spec: { plugins: unknown[] } }).spec.plugins).toEqual([
-      { name: "other" },
-    ])
+    expect(at(postgres.object, "spec", "plugins")).toEqual([{ name: "other" }])
   })
 
   test("PostgreSQL: a backup's sidecar has a CPU limit and compresses with snappy", () => {
-    const [, store] = writeBackups(postgres, target) as never as [
-      unknown,
-      { object: { spec: Record<string, any> } },
-    ]
-    const { resources } = store.object.spec.instanceSidecarConfiguration
-    expect(resources.requests.cpu).toBeString()
-    expect(resources.requests.memory).toBeString()
-    expect(resources.limits.cpu).toBeString()
-    expect(resources.limits.memory).toBeString()
-    expect(store.object.spec.configuration).toMatchObject({
+    const store = created(writeBackups(postgres, target)[1])
+    const resources = at(store, "spec", "instanceSidecarConfiguration", "resources")
+    expect(at(resources, "requests", "cpu")).toBeString()
+    expect(at(resources, "requests", "memory")).toBeString()
+    expect(at(resources, "limits", "cpu")).toBeString()
+    expect(at(resources, "limits", "memory")).toBeString()
+    expect(at(store, "spec", "configuration")).toMatchObject({
       wal: { compression: "snappy" },
       data: { compression: "snappy" },
     })
@@ -418,10 +421,10 @@ describe("backups", () => {
             pluginConfiguration: { name: "barman-cloud.cloudnative-pg.io" },
           },
         },
-      } as never,
+      },
     ])
-    const [mongoBackup] = backUpNow(mongo, now) as never as [{ object: { spec: unknown } }]
-    expect(mongoBackup.object.spec).toEqual({
+    const [mongoBackup] = backUpNow(mongo, now)
+    expect(at(created(mongoBackup), "spec")).toEqual({
       clusterName: "mongo",
       storageName: "backups",
       type: "logical",
@@ -542,10 +545,9 @@ describe("asking for backups", () => {
 })
 
 describe("events", () => {
-  const event = (kind: string, name: string) =>
-    ({ regarding: { kind, name } }) as unknown as Parameters<typeof eventsOf>[0][number]
+  const event = (kind: string, name: string) => eventView({ regarding: origin(kind, name) })
   test("are those about the object, its members and their volumes", () => {
-    const withPods = { ...postgres, pods: [{ name: "pg-1" }] } as unknown as Database
+    const withPods = { ...postgres, pods: [pod({ name: "pg-1" })] }
     const events = [
       event("Cluster", "pg"),
       event("Cluster", "other"),
@@ -588,7 +590,7 @@ describe("reshaping", () => {
     live.unsafeFlags = { replsetSize: true }
     const [edit] = reshapeDatabase(grown, { members: 3, size: "small", storage: "4Gi" })
     const spec = merged(live, JSON.parse((edit as { yaml: string }).yaml).spec)
-    expect((spec.replsets as unknown[])[0]).toMatchObject({
+    expect(list(spec.replsets)[0]).toMatchObject({
       name: "rs0",
       size: 3,
       volumeSpec: { persistentVolumeClaim: { resources: { requests: { storage: "4Gi" } } } },
@@ -619,8 +621,7 @@ describe("reshaping", () => {
     const labels = (changes: ReturnType<typeof createDatabase>) =>
       changes.map((c) =>
         c.op === "create" || c.op === "copyS3Keys"
-          ? (c.object as unknown as { metadata: { labels?: Record<string, string> } }).metadata
-              .labels?.[DATABASE_LABEL]
+          ? at(created(c), "metadata", "labels", DATABASE_LABEL)
           : "edit",
       )
     const mysql = createDatabase({ ...newDatabase("mysql", 1), name: "shop" }, password)
@@ -643,62 +644,70 @@ describe("reshaping", () => {
 
 const password = () => "pw"
 const objects = (changes: ReturnType<typeof createDatabase>) =>
-  changes.map((c) => (c.op === "create" ? (c.object as Record<string, any>) : {}))
+  changes.map((c): unknown => (c.op === "create" ? c.object : {}))
 
 describe("MySQL, MariaDB and Dragonfly", () => {
   test("MySQL is a MOCO cluster whose every container passes the restricted standard", () => {
     const form = { ...newDatabase("mysql", 3), storageClass: "fast" }
     expect(form.members).toBe(3)
     const [, cluster] = objects(createDatabase(form, password))
-    expect(cluster?.kind).toBe("MySQLCluster")
-    const pod = cluster?.spec.podTemplate.spec
-    expect(pod.securityContext).toMatchObject({ runAsNonRoot: true, runAsUser: 10000 })
-    expect(pod.containers[0]).toMatchObject({
+    expect(at(cluster, "kind")).toBe("MySQLCluster")
+    const pod = at(cluster, "spec", "podTemplate", "spec")
+    expect(at(pod, "securityContext")).toMatchObject({ runAsNonRoot: true, runAsUser: 10000 })
+    expect(at(pod, "containers", 0)).toMatchObject({
       name: "mysqld",
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } },
     })
     expect(
-      cluster?.spec.podTemplate.overwriteContainers.map((c: { name: string }) => c.name),
+      list(at(cluster, "spec", "podTemplate", "overwriteContainers")).map((c) => at(c, "name")),
     ).toEqual(["agent", "moco-init", "slow-log"])
-    expect(cluster?.spec.volumeClaimTemplates[0].spec.storageClassName).toBe("fast")
+    expect(at(cluster, "spec", "volumeClaimTemplates", 0, "spec", "storageClassName")).toBe("fast")
   })
 
   test("MySQL gets an app database and user from a Job that reads the passwords from Secrets", () => {
     const changes = objects(createDatabase(newDatabase("mysql", 1), password))
-    expect(changes.map((o) => `${o.kind}/${o.metadata.name}`)).toEqual([
-      "Secret/mysql-app",
-      "MySQLCluster/mysql",
-      "Job/mysql-app-setup",
-    ])
-    expect(changes[1]?.metadata.annotations).toEqual({
+    expect(
+      changes.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
+    ).toEqual(["Secret/mysql-app", "MySQLCluster/mysql", "Job/mysql-app-setup"])
+    expect(at(changes[1], "metadata", "annotations")).toEqual({
       "zeabur.com/app-database": "app",
       "zeabur.com/app-secret": "mysql-app",
     })
-    const setup = changes[2]?.spec.template.spec.containers[0]
-    expect(setup.env.map((e: { name: string }) => e.name)).toEqual([
+    const setup = at(changes[2], "spec", "template", "spec", "containers", 0)
+    expect(list(at(setup, "env")).map((e) => at(e, "name"))).toEqual([
       "HOST",
       "WRITABLE_PASSWORD",
       "APP_PASSWORD",
     ])
-    expect(setup.securityContext).toMatchObject({ allowPrivilegeEscalation: false })
+    expect(at(setup, "securityContext")).toMatchObject({ allowPrivilegeEscalation: false })
   })
 
   test("MariaDB and Dragonfly get their passwords in Secrets Zeabur makes first", () => {
     const maria = objects(createDatabase({ ...newDatabase("mariadb", 3), members: 2 }, password))
-    expect(maria.map((o) => `${o.kind}/${o.metadata.name}`)).toEqual([
-      "Secret/mariadb-root",
-      "Secret/mariadb-app",
-      "MariaDB/mariadb",
-    ])
-    expect(maria[2]?.spec).toMatchObject({
+    expect(
+      maria.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
+    ).toEqual(["Secret/mariadb-root", "Secret/mariadb-app", "MariaDB/mariadb"])
+    expect(at(maria[2], "spec")).toMatchObject({
       replication: { enabled: true },
       passwordSecretKeyRef: { name: "mariadb-app", key: "password", generate: false },
       podSecurityContext: { runAsNonRoot: true },
     })
     const cache = objects(createDatabase(newDatabase("dragonfly", 1), password))
-    expect(cache[0]?.stringData).toEqual({ password: "pw" })
-    expect(cache[1]?.spec.authentication.passwordFromSecret.name).toBe("dragonfly-auth")
-    expect(cache[1]?.spec.snapshot.persistentVolumeClaimSpec.resources.requests.storage).toBe("2Gi")
+    expect(at(cache[0], "stringData")).toEqual({ password: "pw" })
+    expect(at(cache[1], "spec", "authentication", "passwordFromSecret", "name")).toBe(
+      "dragonfly-auth",
+    )
+    expect(
+      at(
+        cache[1],
+        "spec",
+        "snapshot",
+        "persistentVolumeClaimSpec",
+        "resources",
+        "requests",
+        "storage",
+      ),
+    ).toBe("2Gi")
   })
 
   test("a generated password is 24 letters and digits", () => {
@@ -715,7 +724,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       storage: "5Gi",
       storageClass: "fast",
       object: { kind, metadata: { name: "db" }, spec },
-    }) as unknown as Database
+    }) satisfies Database
 
   test("MySQL backs up through a BackupPolicy the cluster names, with its keys as AWS variables", () => {
     const changes = writeBackups(as("mysql", "MySQLCluster", "mysqlclusters"), target)
@@ -798,15 +807,13 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   test("every Dragonfly preset gets threads and maxmemory that fit its limits", () => {
     for (const size of sizePresets) {
       const form = { ...newDatabase("dragonfly", 1), size }
-      const spec = objects(createDatabase(form, () => "pw"))[1]?.spec
-      const threads = Number(
-        spec.args.find((a: string) => a.startsWith("--proactor_threads="))?.split("=")[1],
+      const args = list(at(objects(createDatabase(form, () => "pw"))[1], "spec", "args")).filter(
+        (a) => typeof a === "string",
       )
-      const maxmemory = Number(
-        spec.args.find((a: string) => a.startsWith("--maxmemory="))?.match(/\d+/)?.[0],
-      )
+      const threads = Number(args.find((a) => a.startsWith("--proactor_threads="))?.split("=")[1])
+      const maxmemory = Number(args.find((a) => a.startsWith("--maxmemory="))?.match(/\d+/)?.[0])
       expect(maxmemory).toBe(threads * 256)
-      expect(spec.args).toContain("--version_check=false")
+      expect(args).toContain("--version_check=false")
       expect(maxmemory).toBeLessThan(parseInt(presetResources.dragonfly[size].limits.memory))
     }
   })
@@ -855,8 +862,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
 })
 
 describe("the review of a backup form", () => {
-  const t = ((key: string, ...args: unknown[]) =>
-    args.length > 0 ? `${key}(${args.join(", ")})` : key) as unknown as Translate
+  const t = echoT
   const empty = { objects: [], impact: [], warnings: [] }
   const zone = process.env.TZ
   beforeAll(() => {
@@ -919,8 +925,7 @@ describe("a stalled backup", () => {
 })
 
 describe("changing backups", () => {
-  const t = ((key: string, ...args: unknown[]) =>
-    args.length > 0 ? `${key}(${args.join(", ")})` : key) as unknown as Translate
+  const t = echoT
   const store = (name: string, more = {}) => ({
     name,
     secret: "db-backups-s3",
@@ -930,7 +935,7 @@ describe("changing backups", () => {
     ...more,
   })
   const schedule = (name: string, cron: string, paused = false) =>
-    ({ name: `shop/${name}`, cron, paused, provider: "", targets: [] }) as never
+    backupSchedule({ name: `shop/${name}`, cron, paused })
   const on = (
     engine: Database["engine"],
     resource: string,
@@ -942,10 +947,10 @@ describe("changing backups", () => {
       engine,
       resource,
       name: "db",
-      origin: { namespace: "shop" },
+      origin: { ...origin("Cluster", "db"), namespace: "shop" },
       backups: { schedules: [], runs: [], ready: true, ...backups },
       object: { metadata: { name: "db", namespace: "shop" }, spec },
-    }) as unknown as Database
+    }) satisfies Database
   const kept = { ...target, accessKey: "", secretKey: "" }
   const edits = (changes: ReturnType<typeof writeBackups>) =>
     Object.fromEntries(
@@ -1023,7 +1028,7 @@ describe("changing backups", () => {
         },
         spec: { plugins: [] },
       },
-    } as unknown as Database
+    } satisfies Database
     const changes = writeBackups(
       operated,
       { ...kept, time: { ...DEFAULT_TIME, weekly: true } },
@@ -1038,12 +1043,9 @@ describe("changing backups", () => {
   })
 
   test("PostgreSQL: a new setup without a region gets us-east-1", () => {
-    const [secret, store] = writeBackups(postgres, { ...target, region: "" }) as never as [
-      { object: Record<string, never> },
-      { object: { spec: { configuration: Record<string, unknown> } } },
-    ]
-    expect(secret.object).toMatchObject({ stringData: { REGION: "us-east-1" } })
-    expect(store.object.spec.configuration.s3Credentials).toMatchObject({
+    const changes = writeBackups(postgres, { ...target, region: "" })
+    expect(created(changes[0])).toMatchObject({ stringData: { REGION: "us-east-1" } })
+    expect(at(created(changes[1]), "spec", "configuration", "s3Credentials")).toMatchObject({
       region: { name: "pg-backups-s3", key: "REGION" },
     })
   })
@@ -1286,9 +1288,9 @@ describe("changing backups", () => {
 
   test("the keys Secret exists when it is listed, though its values cannot be read", () => {
     const listed = (...names: string[]) =>
-      ({
-        items: [{ resource: "secrets", items: names.map((name) => ({ name })) }],
-      }) as unknown as Parameters<typeof backupKeys>[2]
+      objectList({
+        items: [objectKind({ items: names.map((name) => objectSummary({ id: name, name })) })],
+      })
     const unread = backupKeys(pg, undefined, listed("db-backups-s3"))
     expect(unread).toEqual({ keysExist: true, regionSaved: true })
     expect(targetProblems(kept, unread.keysExist)).toEqual([])

@@ -114,8 +114,10 @@ export const projectsQuery = queryOptions({
 })
 
 /** A Job another object controls (a CronJob's run, a build) belongs to that object, not the list of services. The cached document keeps it, so its service page still opens. */
-export function withoutOwnedJobs<T extends { services: Schemas.Service[] }>(document: T): T {
-  const owned = (service: Schemas.Service) =>
+export function withoutOwnedJobs<
+  T extends { services: Pick<Schemas.Service, "kind" | "ownerReferences">[] },
+>(document: T): T {
+  const owned = (service: Pick<Schemas.Service, "kind" | "ownerReferences">) =>
     service.kind === "Job" &&
     (service.ownerReferences ?? []).some((owner) => owner.controller === true)
   return { ...document, services: document.services.filter((service) => !owned(service)) }

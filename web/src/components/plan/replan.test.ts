@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
-import type { Problem, Schemas } from "@/api/client"
+import type { Problem } from "@/api/client"
 import { changedSince, replansOn } from "@/components/plan/replan"
+import { plannedObject } from "@/test/fixtures"
 
 const object = (kind: string, name: string, type: "patch" | "delete" = "delete") =>
-  ({
+  plannedObject({
     target: { apiVersion: "v1", kind, plural: `${kind.toLowerCase()}s`, name },
-    changes: [],
-    owners: [],
-    write: { type },
-  }) as unknown as Schemas.PlannedObject
+    write: type === "patch" ? { type, operations: [] } : { type, resourceVersion: "1" },
+  })
 
 const problem = (over: Partial<Problem>): Problem =>
   ({ kind: "changed", title: "", status: 409, detail: "", ...over }) as Problem

@@ -186,7 +186,9 @@ export function componentsBehind(
 export function eolItem(
   t: Translate,
   date: (date: string) => string,
-  upgrades?: Schemas.Upgrades,
+  upgrades?: Pick<Schemas.Upgrades, "minor" | "attention"> & {
+    release?: Pick<Schemas.Release, "endOfLifeAt"> | null
+  },
 ): ClusterItem | undefined {
   const minor = upgrades?.minor ?? ""
   const eol = upgrades?.release?.endOfLifeAt
@@ -213,7 +215,10 @@ export function eolItem(
 }
 
 /** Nodes whose kubelet is further behind the control plane than Kubernetes supports. */
-export function skewItem(t: Translate, upgrades?: Schemas.Upgrades): ClusterItem | undefined {
+export function skewItem(
+  t: Translate,
+  upgrades?: Pick<Schemas.Upgrades, "skew">,
+): ClusterItem | undefined {
   const skewed = (upgrades?.skew ?? []).filter((s) => s.unsupported)
   if (skewed.length === 0) return undefined
   return {

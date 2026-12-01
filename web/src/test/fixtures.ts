@@ -1,6 +1,7 @@
 // One builder per schema a test builds: complete defaults, checked against the schema, and
 // overrides. A schema that gains a required field fails here, not in each test.
 import type { Schemas } from "@/api/client"
+import type { Translate } from "@/i18n"
 
 export const origin = (kind: string, name: string): Schemas.Origin => ({ kind, name })
 
@@ -62,7 +63,7 @@ export const diagnosis = (over: Partial<Schemas.Diagnosis> = {}): Schemas.Diagno
   cause: { key: "cause" },
   evidence: [],
   fix: { key: "fix" },
-  group: "pod",
+  group: { key: "pod" },
   kind: "crashLoop",
   pods: [],
   why: { key: "why" },
@@ -95,3 +96,227 @@ export const plannedObject = (
   write: { type: "create", body: {} },
   ...over,
 })
+
+export const s3Destination = (
+  over: Partial<Schemas.S3Destination> = {},
+): Schemas.S3Destination => ({
+  bucket: "backups",
+  caCert: "",
+  endpoint: "https://r2.test",
+  name: "r2",
+  origin: origin("ConfigMap", "r2"),
+  prefix: "prod",
+  region: "auto",
+  ...over,
+})
+
+export const containerStatus = (
+  over: Partial<Schemas.ContainerStatusSummary> = {},
+): Schemas.ContainerStatusSummary => ({
+  name: "app",
+  ready: true,
+  restarts: 0,
+  ...over,
+})
+
+export const build = (over: Partial<Schemas.ProjectBuild> = {}): Schemas.ProjectBuild => ({
+  archive: false,
+  awaitingUpload: false,
+  env: [],
+  keelWebhooks: [],
+  name: "build",
+  outOfMemory: false,
+  suspended: false,
+  ...over,
+})
+
+export const buildRun = (over: Partial<Schemas.ProjectBuildRun> = {}): Schemas.ProjectBuildRun => ({
+  build: "build",
+  containers: [],
+  health: "ok",
+  name: "run",
+  tags: [],
+  ...over,
+})
+
+export const echoT: Translate = (key: string, ...args: unknown[]) =>
+  args.length > 0 ? `${key}(${args.join(", ")})` : key
+
+export const envVar = (over: Partial<Schemas.EnvVar> = {}): Schemas.EnvVar => ({
+  name: "VAR",
+  origin: origin("Container", "web"),
+  source: { kind: "Literal" },
+  ...over,
+})
+
+export const container = (over: Partial<Schemas.Container> = {}): Schemas.Container => ({
+  env: [],
+  importedEnv: [],
+  mounts: [],
+  name: "web",
+  origin: origin("Container", over.name ?? "web"),
+  ...over,
+})
+
+export const importedEnv = (over: Partial<Schemas.ImportedEnv> = {}): Schemas.ImportedEnv => ({
+  origin: origin("Container", "web"),
+  readOnly: false,
+  source: { kind: "ConfigMap", name: "settings" },
+  ...over,
+})
+
+export const mount = (over: Partial<Schemas.Mount> = {}): Schemas.Mount => ({
+  category: "config",
+  kind: "ConfigMap",
+  mountPath: "/etc/config",
+  name: "config",
+  origin: origin("Container", "web"),
+  ...over,
+})
+
+export const routeRule = (over: Partial<Schemas.RouteRule> = {}): Schemas.RouteRule => ({
+  origin: origin("Ingress", "public"),
+  service: "web",
+  ...over,
+})
+
+export const route = (over: Partial<Schemas.Route> = {}): Schemas.Route => ({
+  backends: [],
+  hostnames: [],
+  name: "public",
+  origin: origin("Ingress", over.name ?? "public"),
+  provenance: { warnBeforeEdit: false },
+  rules: [],
+  ...over,
+})
+
+export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database => ({
+  apiGroup: "postgresql.cnpg.io",
+  apiGroupVersion: "v1",
+  apiVersion: "postgresql.cnpg.io/v1",
+  backups: { ready: false, runs: [], schedules: [] },
+  claims: [],
+  connection: { host: "pg-rw.shop.svc", passwordKey: "password", port: 5432, secret: "pg-app" },
+  engine: "postgresql",
+  kind: "Cluster",
+  members: 1,
+  name: "pg",
+  object: {},
+  origin: origin("Cluster", over.name ?? "pg"),
+  pods: [],
+  provider: "cloudnative-pg",
+  ready: 1,
+  resource: "clusters",
+  state: "ready",
+  ...over,
+})
+
+export const backupSchedule = (
+  over: Partial<Schemas.BackupSchedule> = {},
+): Schemas.BackupSchedule => ({
+  cron: "0 3 * * *",
+  name: "shop/backup",
+  paused: false,
+  provider: "",
+  targets: [],
+  ...over,
+})
+
+export const eventView = (over: Partial<Schemas.EventView> = {}): Schemas.EventView => ({
+  count: 1,
+  id: "event",
+  note: "",
+  origin: origin("Event", "event"),
+  reason: "Reason",
+  type: "Normal",
+  ...over,
+})
+
+export const objectSummary = (
+  over: Partial<Schemas.ObjectSummary> = {},
+): Schemas.ObjectSummary => ({
+  id: "object",
+  name: "object",
+  ...over,
+})
+
+export const objectKind = (over: Partial<Schemas.ObjectKind> = {}): Schemas.ObjectKind => ({
+  access: "allowed",
+  curated: false,
+  generated: false,
+  group: "",
+  items: [],
+  kind: "Secret",
+  listed: true,
+  resource: "secrets",
+  version: "v1",
+  ...over,
+})
+
+export const objectList = (over: Partial<Schemas.ObjectList> = {}): Schemas.ObjectList => ({
+  id: "objects",
+  items: [],
+  scanned: true,
+  unreadable: [],
+  ...over,
+})
+
+export const falcoAlert = (over: Partial<Schemas.FalcoAlert> = {}): Schemas.FalcoAlert => ({
+  origin: origin("Pod", "web"),
+  output: "alert",
+  rule: "Terminal shell in container",
+  severity: "high",
+  source: "syscall",
+  ...over,
+})
+
+export const componentPlan = (
+  over: Partial<Schemas.ComponentPlan> = {},
+): Schemas.ComponentPlan => ({
+  action: "install",
+  catalogVersion: "v1",
+  checks: [],
+  components: [],
+  done: false,
+  inputs: [],
+  leftovers: [],
+  steps: [],
+  warnings: [],
+  ...over,
+})
+
+export const projectBuilds = (
+  over: Partial<Schemas.ProjectBuilds> = {},
+): Schemas.ProjectBuilds => ({
+  building: false,
+  builds: [],
+  runs: [],
+  state: "not-installed",
+  unreadable: [],
+  ...over,
+})
+
+export const fetching = (answer: () => Response): typeof fetch =>
+  Object.assign(async () => answer(), { preconnect: fetch.preconnect })
+
+export const capability = (over: Partial<Schemas.Capability> = {}): Schemas.Capability => ({
+  components: [],
+  evidence: [],
+  existing: false,
+  installations: [],
+  name: "capability",
+  ...over,
+})
+
+/** The value at `path` in a manifest, for the assertion that follows to check. */
+export function at(value: unknown, ...path: (string | number)[]): unknown {
+  let found = value
+  for (const key of path) {
+    if (typeof found !== "object" || found === null) return undefined
+    found = Reflect.get(found, key)
+  }
+  return found
+}
+
+/** `value` as a list, or an empty one. */
+export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])

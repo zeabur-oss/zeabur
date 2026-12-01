@@ -4,12 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
+import type { Schemas } from "@/api/client"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { changesOf, foldChanges, RECENT, weekOf } from "@/model/changes"
-import type { Event, Service } from "@/model/service"
+import type { Event } from "@/model/service"
+import { origin, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"
 
-function emptyTab(kind: string, name: string): string {
+function emptyTab(kind: Schemas.WorkloadKind, name: string): string {
   const client = new QueryClient()
   client.setQueryData(releasesQuery("shop", kind, name).queryKey, { items: [] })
   client.setQueryData(serviceTimelineQuery("shop", kind, name).queryKey, {
@@ -17,13 +19,17 @@ function emptyTab(kind: string, name: string): string {
     items: [],
     truncated: false,
     unreadable: [],
-  } as never)
-  const service = { kind, name, provenance: {} } as unknown as Service
+  })
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
-      createElement(DeploymentsTab, { project: "shop", service, events: [], onEvents: () => {} }),
+      createElement(DeploymentsTab, {
+        project: "shop",
+        service: service({ kind, name }),
+        events: [],
+        onEvents: () => {},
+      }),
     ),
   )
 }
@@ -40,28 +46,26 @@ describe("An empty Deployments tab", () => {
   })
 })
 
-const release = (revision: number, created: string) =>
-  ({
-    name: `api-${revision}`,
-    revision,
-    createdAt: created,
-    current: false,
-    images: [],
-    pods: { ready: 0, total: 0 },
-    template: {},
-    templateYaml: "",
-  }) as never
+const release = (revision: number, created: string): Schemas.WorkloadRelease => ({
+  name: `api-${revision}`,
+  revision,
+  createdAt: created,
+  current: false,
+  images: [],
+  pods: { ready: 0, total: 0 },
+  template: {},
+  templateYaml: "",
+})
 
-const event = (type: string, lastSeen: string, id: string) =>
-  ({
-    id,
-    type,
-    lastSeenAt: lastSeen,
-    reason: "BackOff",
-    note: "",
-    count: 1,
-    origin: {},
-  }) as unknown as Event
+const event = (type: string, lastSeen: string, id: string): Event => ({
+  id,
+  type,
+  lastSeenAt: lastSeen,
+  reason: "BackOff",
+  note: "",
+  count: 1,
+  origin: origin("Event", id),
+})
 
 describe("A service's changes", () => {
   test("interleave releases and warnings, newest first, and leave out normal events", () => {
@@ -73,14 +77,13 @@ describe("A service's changes", () => {
   })
 })
 
-const entry = (kind: string, at: string, revision?: number) =>
-  ({
-    at,
-    kind,
-    workload: { kind: "Deployment", name: "api" },
-    message: { key: `timeline.${kind}` },
-    release: revision ? { revision, name: `api-${revision}`, images: [], current: false } : null,
-  }) as never
+const entry = (kind: Schemas.EntryKind, at: string, revision?: number): Schemas.TimelineEntry => ({
+  at,
+  kind,
+  workload: { kind: "Deployment", name: "api" },
+  message: { key: `timeline.${kind}` },
+  release: revision ? { revision, name: `api-${revision}`, images: [], current: false } : null,
+})
 
 describe("A service's changes from the timeline", () => {
   test("join releases by revision, keep writes, and leave events to the timeline", () => {

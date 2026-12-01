@@ -142,7 +142,7 @@ describe("problem text", () => {
       kind: "new",
       title: "No answer",
       summary: { key: "problem.summary.new" },
-    } as unknown as Problem
+    }
     expect(problemText(translator(zhTW), "zh-TW", newer).headline).toBe("No answer")
     const text = problemText(translator(zhTW), "zh-TW", newer)
     expect(text.why).toBe("Failed to fetch")

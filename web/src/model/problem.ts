@@ -53,7 +53,10 @@ export function isKind(kind: string): kind is Kind {
   return known.has(kind)
 }
 
-export function problemText(t: Translate, locale: Locale, problem: Problem): ProblemText {
+/** A problem as read: its kind may be newer than this build knows. */
+type ReadProblem = Omit<Problem, "kind"> & { kind: string }
+
+export function problemText(t: Translate, locale: Locale, problem: ReadProblem): ProblemText {
   const kind = problem.kind
   // A problem made in this page, or a kind newer than this build.
   if (!isKind(kind) || !problem.type.startsWith("/problems/"))

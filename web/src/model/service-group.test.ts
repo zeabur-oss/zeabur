@@ -2,14 +2,10 @@ import { describe, expect, test } from "bun:test"
 
 import type { Service } from "@/model/service"
 import { groupChange, groupMoves, groupSections } from "@/model/service-group"
+import { service as serviceOf } from "@/test/fixtures"
 
 const service = (name: string, fields: Partial<Service> = {}) =>
-  ({
-    kind: "Deployment",
-    name,
-    group: "default",
-    ...fields,
-  }) as unknown as Service
+  serviceOf({ kind: "Deployment", name, group: "default", ...fields })
 
 const names = (sections: ReturnType<typeof groupSections>) =>
   sections.map((s) => [s.name, s.services.map((x) => x.name)])

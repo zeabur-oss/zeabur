@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
+import { at } from "@/test/fixtures"
 import {
   composeChanges,
   differences,
@@ -80,9 +81,11 @@ const context: ComposeContext = {
   nodes: 1,
 }
 
-type Object = { kind: string; metadata: { name: string }; [key: string]: any }
+type Object = { [key: string]: unknown }
+const isObject = (object: unknown): object is Object =>
+  typeof object === "object" && object !== null && "kind" in object && "metadata" in object
 const objectsOf = (changes: Schemas.Change[]) =>
-  changes.flatMap((c) => (c.op === "create" ? [c.object as unknown as Object] : []))
+  changes.flatMap((c) => (c.op === "create" && isObject(c.object) ? [c.object] : []))
 const servicesOf = (changes: Schemas.Change[]) =>
   changes.flatMap((c) => (c.op === "createImageService" ? [c] : []))
 const objects = (choices: ComposeChoices) => {
@@ -90,7 +93,7 @@ const objects = (choices: ComposeChoices) => {
   return { objects: objectsOf(changes), services: servicesOf(changes) }
 }
 const named = (list: Object[], kind: string, name: string) =>
-  list.find((o) => o.kind === kind && o.metadata.name === name)
+  list.find((o) => at(o, "kind") === kind && at(o, "metadata", "name") === name)
 const service = (list: Schemas.ImageServiceChange[], name: string) =>
   list.find((s) => s.name === name)
 
@@ -100,7 +103,7 @@ describe("composeChanges", () => {
       managed: new Set(["db", "cache"]),
       published: new Map([["web", ""]]),
     })
-    expect(named(made, "Cluster", "db")?.spec.imageName).toContain(":16-")
+    expect(at(named(made, "Cluster", "db"), "spec", "imageName")).toContain(":16-")
     expect(named(made, "Dragonfly", "cache")).toBeDefined()
     expect(services.map((s) => s.name)).toEqual(["web"])
 
@@ -235,7 +238,7 @@ describe("MinIO", () => {
     )
     const made = objectsOf(changes)
     expect(named(made, "Seaweed", "minio")).toBeDefined()
-    expect(named(made, "Bucket", "minio-uploads")?.spec.name).toBe("uploads")
+    expect(at(named(made, "Bucket", "minio-uploads"), "spec", "name")).toBe("uploads")
     const services = servicesOf(changes)
     expect(services.map((s) => s.name)).toEqual(["app"])
     expect(service(services, "app")?.variables).toEqual([

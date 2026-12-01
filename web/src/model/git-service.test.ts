@@ -7,7 +7,6 @@ import {
   builtContainers,
   sourceContainer,
   type Build,
-  type BuildRun,
 } from "@/model/builds"
 import {
   branchProblem,
@@ -35,8 +34,10 @@ import {
   tokenUser,
   urlProblem,
   withPathsOf,
+  type GitNeeds,
   type GitService,
 } from "@/model/git-service"
+import { build as buildOf, buildRun, capability } from "@/test/fixtures"
 
 /** The repository a change's Build reads. */
 const source = (change: Schemas.BuiltServiceChange) =>
@@ -142,7 +143,7 @@ describe("a Git source for a running service", () => {
 
 describe("changing a Git service's source", () => {
   const build = (patch: Partial<Build>) =>
-    ({
+    buildOf({
       name: "site",
       archive: false,
       builder: "railpack",
@@ -150,7 +151,7 @@ describe("changing a Git service's source", () => {
       gitRef: "HEAD",
       env: [],
       ...patch,
-    }) as Build
+    })
   const workload = { kind: "Deployment", name: "site" } as const
 
   test("the form starts from the Build, and sent unchanged reads the same repository", () => {
@@ -374,12 +375,7 @@ describe("the change", () => {
 
 describe("build options in the service's settings", () => {
   const built = (env: Build["env"]) =>
-    ({
-      name: "site",
-      contextDir: "apps/web",
-      dockerfile: null,
-      env,
-    }) as unknown as Build
+    buildOf({ name: "site", contextDir: "apps/web", dockerfile: null, env })
   const wired = {
     name: "NPM_TOKEN",
     secret: "site-build-env",
@@ -461,14 +457,16 @@ describe("build options in the service's settings", () => {
 describe("what the cluster lacks", () => {
   const builder = { id: "zeabur-builder", name: "Zeabur Builder" }
   const keel = { id: "keel", name: "Keel" }
-  const noKeel = { name: "image-updates", existing: false, install: keel }
-  const keelUnsupported = {
-    name: "image-updates",
-    existing: false,
-    install: null,
-  }
+  const noKeel = capability({ name: "image-updates", existing: false, install: keel })
+  const keelUnsupported = capability({ name: "image-updates", existing: false, install: null })
   const zot = "zot.zot.svc:5000"
-  test.each([
+  const cases: [
+    string,
+    Schemas.ProviderState | undefined,
+    Schemas.Capability[] | undefined,
+    string | undefined,
+    GitNeeds | undefined,
+  ][] = [
     [
       "Builder, which brings zot, and Keel, all at once",
       "not-installed",
@@ -510,23 +508,16 @@ describe("what the cluster lacks", () => {
     ],
     ["nothing with a configured registry", "installed", [], "harbor.example.com", undefined],
     ["nothing while unknown", undefined, undefined, undefined, undefined],
-  ] as const)("%s", (_, builds, capabilities, registry, needs) => {
+  ]
+  test.each(cases)("%s", (_, builds, capabilities, registry, needs) => {
     const read = builds && { state: builds, component: builder }
-    expect(gitNeeds({ builds: read, capabilities: capabilities as never, registry })).toEqual(
-      needs as never,
-    )
+    expect(gitNeeds({ builds: read, capabilities, registry })).toEqual(needs)
   })
 })
 
 describe("the Builds tab", () => {
   const build = (patch: Partial<Build>) =>
-    ({
-      name: "site",
-      gitRef: "HEAD",
-      resolvedRef: null,
-      problem: null,
-      ...patch,
-    }) as Build
+    buildOf({ name: "site", gitRef: "HEAD", resolvedRef: null, problem: null, ...patch })
   test("shows the branch the default branch resolved to, or none before it resolves", () => {
     expect(branchOf(build({ resolvedRef: "refs/heads/master" }))).toBe("master")
     expect(branchOf(build({}))).toBeUndefined()
@@ -544,7 +535,7 @@ describe("the Builds tab", () => {
       lasting: true,
     }
     const failed = build({ problem })
-    const run = (phase: string) => ({ name: "site-1", build: "site", phase }) as BuildRun
+    const run = (phase: string) => buildRun({ name: "site-1", build: "site", phase })
     expect(buildProblem(failed, undefined)).toEqual(problem)
     expect(buildProblem(failed, run("Failed"))).toEqual(problem)
     expect(buildProblem(failed, run("Building"))).toBeUndefined()

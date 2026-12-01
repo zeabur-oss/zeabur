@@ -77,7 +77,7 @@ export function imageDeclared(
 export function imagePorts(
   service: Service,
   builds: readonly Build[],
-  endpoints: readonly Schemas.Endpoint[] = [],
+  endpoints: readonly { ports: readonly Pick<Schemas.Port, "port">[] }[] = [],
 ): number[] {
   const used = new Set([
     ...declaredPorts(service).map((p) => p.port),

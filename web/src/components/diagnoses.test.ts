@@ -5,7 +5,8 @@ import { logsReadable } from "@/api/logs-access"
 import { StatusCause } from "@/api/zeabur"
 import { diagnosisAction, type Diagnosis } from "@/components/diagnoses"
 import { en } from "@/i18n/en"
-import { statusOf, type Service } from "@/model/service"
+import { statusOf } from "@/model/service"
+import { service as serviceOf } from "@/test/fixtures"
 
 const withLogs = (canReadLogs: Schemas.Permission) => ({ canReadLogs })
 
@@ -129,13 +130,12 @@ describe("the status's plain word", () => {
       ...extra,
     })
     const service = (p: Schemas.PodSummary) =>
-      ({
-        kind: "Deployment",
+      serviceOf({
         name: "worker",
         status: { health: "fail", word: "failing", reason: "Error" },
         replicas: { ready: 1, desired: 1 },
         pods: [p],
-      }) as unknown as Service
+      })
     const running = statusOf(service(pod({})))
     expect(running.task).toBe(false)
     expect(running.pod).toStrictEqual({

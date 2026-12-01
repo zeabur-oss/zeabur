@@ -11,6 +11,7 @@ import {
   scheduleVolumeBackups,
   volumeTargetProblems,
 } from "@/model/volume-backups"
+import { at, backupSchedule } from "@/test/fixtures"
 
 const target = {
   ...newVolumeTarget(),
@@ -128,18 +129,13 @@ describe("volume backups", () => {
   })
 
   test("backing up now names the schedule's one-off Backup", () => {
-    const schedule = {
+    const schedule = backupSchedule({
       name: "shop/uploads-backup",
       provider: "k8up",
-      cron: "0 3 * * *",
-      paused: false,
-      targets: [{ kind: "volume" as const, name: "uploads" }],
-      runNow: { apiVersion: "k8up.io/v1", kind: "Backup", spec: { tags: [] } } as unknown as Record<
-        string,
-        never
-      >,
-    }
-    const data = { schedules: [schedule] } as unknown as Parameters<typeof scheduleOf>[0]
+      targets: [{ kind: "volume", name: "uploads" }],
+      runNow: { apiVersion: "k8up.io/v1", kind: "Backup", spec: { tags: [] } },
+    })
+    const data = { schedules: [schedule] }
     expect(scheduleOf(data, "uploads")).toBe(schedule)
     expect(backUpVolumeNow(schedule, "uploads", new Date("2026-10-24T08:09:10Z"))).toEqual([
       {
@@ -149,7 +145,7 @@ describe("volume backups", () => {
           kind: "Backup",
           spec: { tags: [] },
           metadata: { name: "uploads-20261024-080910" },
-        } as unknown as Record<string, never>,
+        },
       },
     ])
   })
@@ -167,7 +163,7 @@ describe("restoring a volume from a backup point", () => {
   }
   const now = new Date("2026-10-25T04:05:06Z")
   const objects = (changes: ReturnType<typeof restoreToNewVolume>) =>
-    changes.map((c) => (c.op === "create" ? (c.object as any) : c))
+    changes.map((c): unknown => (c.op === "create" ? (c.object ?? {}) : c))
 
   test("goes into a new claim of the same size and class, with the backup's backend and user", () => {
     const [claim, restore] = objects(
@@ -184,18 +180,18 @@ describe("restoring a volume from a backup point", () => {
         now,
       ),
     )
-    expect(claim.kind).toBe("PersistentVolumeClaim")
-    expect(claim.metadata.name).toBe("data-restored-1025")
-    expect(claim.spec).toEqual({
+    expect(at(claim, "kind")).toBe("PersistentVolumeClaim")
+    expect(at(claim, "metadata", "name")).toBe("data-restored-1025")
+    expect(at(claim, "spec")).toEqual({
       accessModes: ["ReadWriteOnce"],
       storageClassName: "fast",
       resources: { requests: { storage: "5Gi" } },
     })
-    expect(restore.metadata).toEqual({
+    expect(at(restore, "metadata")).toEqual({
       labels: { "zeabur.com/backup-volume": "data" },
       name: "data-restore-20261025-040506",
     })
-    expect(restore.spec).toEqual({
+    expect(at(restore, "spec")).toEqual({
       backend: { s3: { bucket: "backups/shop/data" } },
       podConfigRef: { name: "data-backup" },
       snapshot: "abc123",
@@ -207,9 +203,9 @@ describe("restoring a volume from a backup point", () => {
     const workload = { kind: "StatefulSet" as const, name: "db" }
     const [scale, restore] = objects(restoreInPlace(template, "abc123", "data", workload, 2, now))
     expect(scale).toEqual({ op: "scale", workload, replicas: 0 })
-    expect(restore.spec.delete).toBe(true)
-    expect(restore.spec.restoreMethod).toEqual({ folder: { claimName: "data" } })
-    expect(restore.metadata.annotations).toEqual({ "zeabur.com/replicas": "2" })
+    expect(at(restore, "spec", "delete")).toBe(true)
+    expect(at(restore, "spec", "restoreMethod")).toEqual({ folder: { claimName: "data" } })
+    expect(at(restore, "metadata", "annotations")).toEqual({ "zeabur.com/replicas": "2" })
   })
 
   test("the service switches claims in one change", () => {

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import type { Translate } from "@/i18n"
 import {
   covers,
   insideCluster,
@@ -15,6 +14,7 @@ import {
   scheduleProblems,
   scheduleRequest,
 } from "@/model/cluster-backups"
+import { echoT, s3Destination } from "@/test/fixtures"
 
 const location = (patch: Partial<Schemas.VeleroLocation> = {}): Schemas.VeleroLocation => ({
   name: "default",
@@ -68,14 +68,8 @@ describe("the location form", () => {
   })
 
   test("a destination brings its own keys and gets a folder of its own", () => {
-    const destination = {
-      name: "r2",
-      endpoint: "https://r2.test",
-      bucket: "backups",
-      region: "",
-      prefix: "p",
-    }
-    const form = { ...locationForm(undefined), ...pickLocation(destination as never) }
+    const destination = s3Destination({ region: "", prefix: "p" })
+    const form = { ...locationForm(undefined), ...pickLocation(destination) }
     expect(locationProblems(form, false)).toEqual([])
     expect(locationRequest(form)).toMatchObject({ destination: "r2", prefix: "p/velero" })
   })
@@ -184,8 +178,7 @@ test("coverage and the last good backup", () => {
 })
 
 describe("a plan's lines", () => {
-  const t = ((key: string, ...args: unknown[]) =>
-    args.length > 0 ? `${key}(${args.join(", ")})` : key) as unknown as Translate
+  const t = echoT
   const write = (kind: string, name: string, namespace?: string) =>
     ({ action: "create", kind, name, namespace }) as Schemas.BackupWrite
 

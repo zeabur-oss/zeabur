@@ -19,7 +19,7 @@ const isolate = {
   kind: "NetworkPolicy",
   metadata: { name: "zeabur-isolate-api" },
   spec: { podSelector: { matchLabels: { app: "api" } }, policyTypes: ["Ingress"] },
-} as unknown as Record<string, never>
+}
 
 describe("undoOf", () => {
   test("scaling is undone by scaling back to the pods there were", () => {

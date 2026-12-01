@@ -6,11 +6,12 @@ import { bounded, editGroups, outcomeGroups, segments } from "@/components/plan/
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import type { Pods, PodsOf } from "@/model/undo"
+import { plannedObject } from "@/test/fixtures"
 
 const show = (value: unknown): string =>
   Array.isArray(value) ? `[${value.map(show).join(", ")}]` : String(value)
-const t = ((key: string, ...args: unknown[]) =>
-  args.length > 0 ? `${key}(${args.map(show).join(", ")})` : key) as unknown as Translate
+const t: Translate = (key, ...args: unknown[]) =>
+  args.length > 0 ? `${key}(${args.map(show).join(", ")})` : key
 const english = translator(en)
 
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
@@ -24,14 +25,13 @@ const object = (
   changes: Schemas.FieldChange[],
   over: Partial<Schemas.PlannedObject> = {},
 ) =>
-  ({
+  plannedObject({
     target: { apiVersion: "apps/v1", plural: "deployments", ...target },
     changes,
-    owners: [],
     beforeYaml: "kind: x",
     write: { type: "patch", operations: [] },
     ...over,
-  }) as unknown as Schemas.PlannedObject
+  })
 
 const env = (name: string, leaf: string) =>
   `spec.template.spec.containers[name=api].env[name=${name}].${leaf}`

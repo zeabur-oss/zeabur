@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
-import { alertsFor, folded, type Alert } from "@/model/alerts"
+import { alertsFor, folded } from "@/model/alerts"
 import type { Service } from "@/model/service"
+import { falcoAlert } from "@/test/fixtures"
 
-const service = (kind: Service["kind"], name: string, pods: string[] = []) =>
-  ({ kind, name, pods: pods.map((p) => ({ name: p })) }) as unknown as Service
+const service = (kind: Service["kind"], name: string, pods: string[] = []) => ({
+  kind,
+  name,
+  pods: pods.map((p) => ({ name: p })),
+})
 
-const alert = (pod?: string) => ({ rule: "Terminal shell in container", pod }) as Alert
+const alert = (pod?: string) => falcoAlert({ pod })
 
 describe("which alerts are about a service", () => {
   test("its pods now, and pods its controller named that are gone", () => {
@@ -37,13 +41,13 @@ describe("which alerts are about a service", () => {
 describe("repeats", () => {
   test("the same rule on the same container and command is one row, the newest", () => {
     const shell = (time: string, command = "sh") =>
-      ({
+      falcoAlert({
         rule: "Terminal shell in container",
         pod: "web-1",
         container: "web",
         command,
         happenedAt: time,
-      }) as Alert
+      })
     const rows = folded([shell("3"), shell("2", "bash"), shell("1")])
     expect(rows.map((r) => [r.alert.happenedAt, r.count])).toEqual([
       ["3", 2],

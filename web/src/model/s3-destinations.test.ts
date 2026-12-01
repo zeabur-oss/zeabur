@@ -8,15 +8,9 @@ import {
   keysSecret,
   needsKeys,
 } from "@/model/s3-destinations"
+import { s3Destination } from "@/test/fixtures"
 
-const r2 = {
-  name: "r2",
-  endpoint: "https://r2.test",
-  bucket: "backups",
-  region: "auto",
-  prefix: "prod",
-  origin: { kind: "zeabur" },
-} as never
+const r2 = s3Destination()
 
 describe("S3 destinations", () => {
   test("a destination fills the fields under its own folder and leaves the keys to the plan", () => {

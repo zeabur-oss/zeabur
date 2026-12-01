@@ -3,21 +3,16 @@ import { describe, test, expect } from "bun:test"
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { fixLink, fixOf, fixTemplates } from "@/model/fixes"
+import { gap as gapOf, project as projectOf, service } from "@/test/fixtures"
 
-type Gap = Schemas.Gap
-type Project = Schemas.Project
-
-const t = ((key: string) => key) as unknown as Translate
+const t: Translate = (key, ..._args: unknown[]) => key
 
 const api = { kind: "Deployment", name: "api" } as const
 
-const gap = (fix: Partial<Schemas.Fix>, service?: string) =>
-  ({ fix: { params: {}, ...fix }, service }) as unknown as Gap
+const gap = (fix: Partial<Schemas.Fix>, serviceId?: string) =>
+  gapOf({ fix: { id: "fix", kind: "plan", params: {}, ...fix }, service: serviceId })
 
-const project = {
-  namespace: "shop",
-  services: [{ id: "Deployment/api", kind: "Deployment", name: "api", containers: [] }],
-} as unknown as Project
+const project = projectOf({ services: [service({ name: "api" })] })
 
 describe("fixTemplates", () => {
   test("resources are set to the server's values on the server's workload", () => {
@@ -100,13 +95,7 @@ describe("fixTemplates", () => {
 
 describe("ready-made objects", () => {
   const policy = { kind: "NetworkPolicy", metadata: { name: "zeabur-allow-egress-api" } }
-  const two = {
-    ...project,
-    services: [
-      { id: "Deployment/api", kind: "Deployment", name: "api", containers: [] },
-      { id: "Deployment/db", kind: "Deployment", name: "db", containers: [] },
-    ],
-  } as unknown as Project
+  const two = projectOf({ services: [service({ name: "api" }), service({ name: "db" })] })
 
   test("an egress policy is created on the sender's side", () => {
     const fix = fixTemplates["networkPolicy.allowEgress"]!
