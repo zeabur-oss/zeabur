@@ -3027,6 +3027,7 @@ export const zhTW: Messages = {
   "db.backup.unreadable": "有備份物件讀不懂",
   "db.gap.unset": (field, version) => `${field} 沒有設定（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 讀不懂（${version}）：${error}`,
+  "db.backup.unknown": "Zeabur 無法判斷備份怎麼設定的，所以不會更動。讀不懂的欄位列在上面。",
   "db.gap.title": "Zeabur 無法判斷",
   "db.backup.last": "上次備份",
   "db.backup.noRun": "還沒有備份",

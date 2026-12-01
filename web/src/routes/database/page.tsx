@@ -746,6 +746,7 @@ function Backups({
   const t = useT()
   const store = database.backups.store
   const on = backupsOn(database)
+  const unknown = (database.backups.unread?.length ?? 0) > 0
   const pluginMissing = database.engine === "postgresql" && !readable && operator
   if (database.unmanaged)
     return (
@@ -765,7 +766,12 @@ function Backups({
         />
       ) : null}
       <ArchiveFailure failure={database.backups.archiveFailure} />
-      {on && store ? (
+      {unknown ? (
+        <Alert variant="warn">
+          <WarningIcon aria-hidden="true" />
+          <AlertDescription>{t("db.backup.unknown")}</AlertDescription>
+        </Alert>
+      ) : on && store ? (
         <Target project={project} database={database} />
       ) : pluginMissing ? null : (
         <SetUp project={project} database={database} />

@@ -3020,6 +3020,7 @@ export const zhCN: Messages = {
   "db.backup.unreadable": "有备份对象读不懂",
   "db.gap.unset": (field, version) => `${field} 没有设置（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 读不懂（${version}）：${error}`,
+  "db.backup.unknown": "Zeabur 无法判断备份怎么设置的，所以不会改动。读不懂的字段列在上面。",
   "db.gap.title": "Zeabur 无法判断",
   "db.backup.last": "上次备份",
   "db.backup.noRun": "还没有备份",
