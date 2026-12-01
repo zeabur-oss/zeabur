@@ -592,6 +592,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_isolation_changes_create_and_delete_the_projects_policies() {
+        let cluster = cluster();
+        let isolate = get(&cluster, "/api/v1/projects/shop/network-policy/isolate").await;
+        assert_eq!(isolate["changes"][0]["op"], "create");
+        assert_eq!(
+            isolate["changes"][0]["object"]["metadata"]["name"],
+            "zeabur-project"
+        );
+        assert_eq!(
+            isolate["changes"][0]["object"]["metadata"]["namespace"],
+            "shop"
+        );
+        let allow = get(
+            &cluster,
+            "/api/v1/projects/shop/network-policy/allow?from=blog",
+        )
+        .await;
+        assert_eq!(
+            allow["changes"][0]["object"]["metadata"]["name"],
+            "zeabur-allow-from-blog"
+        );
+        let disallow = get(
+            &cluster,
+            "/api/v1/projects/shop/network-policy/disallow?policy=zeabur-allow-from-blog",
+        )
+        .await;
+        assert_eq!(disallow["changes"][0]["op"], "delete");
+        assert_eq!(disallow["changes"][0]["name"], "zeabur-allow-from-blog");
+        assert_eq!(
+            disallow["changes"][0]["resource"]["resource"],
+            "networkpolicies"
+        );
+        for url in [
+            "/api/v1/projects/shop/network-policy/allow",
+            "/api/v1/projects/shop/network-policy/allow?from=shop",
+            "/api/v1/projects/shop/network-policy/allow?from=Not%20A%20Name",
+            "/api/v1/projects/shop/network-policy/disallow?policy=",
+        ] {
+            let (status, ..) = call(app(&cluster), "GET", url).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_private_address_is_a_cluster_ip_service_with_a_command_to_apply_it() {
         let cluster = cluster();
         let address = get(

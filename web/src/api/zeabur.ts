@@ -7482,6 +7482,14 @@ export type InvitationView = {
 }
 
 /**
+ * The changes to plan.
+ */
+export type IsolationChanges = {
+  /** One change. */
+  changes: Change[]
+}
+
+/**
  * A token kube-apiserver issued, shown once.
  */
 export type IssuedTokenView = {
@@ -8637,6 +8645,8 @@ export type NodeShellView = {
  * The node shell pods.
  */
 export type NodeShells = {
+  /** The namespace the shells run in, never a project's. */
+  namespace: string
   /** Oldest first. */
   shells: NodeShellView[]
 }
@@ -12095,6 +12105,16 @@ export type ListProjectEventsParams = {
   limit?: number
 }
 
+export type GetAllowChangesParams = {
+  /** The namespace to let in. */
+  from: string
+}
+
+export type GetDisallowChangesParams = {
+  /** The policy that lets a namespace in. */
+  policy: string
+}
+
 export type ListNetworkPolicyPresetsParams = {
   /** The service, `<kind>/<name>` (`deployment/api`; any case). */
   service: string
@@ -13915,6 +13935,88 @@ export const getProjectNamespace = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectNamespace> => {
   return zeaburFetch<ProjectNamespace>(getGetProjectNamespaceUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetAllowChangesUrl = (project: ProjectName, params: GetAllowChangesParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/allow?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/allow`
+}
+
+/**
+ * @summary The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
+as a new object (`create`). Nothing is written.
+ */
+export const getAllowChanges = async (
+  project: ProjectName,
+  params: GetAllowChangesParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<IsolationChanges> => {
+  return zeaburFetch<IsolationChanges>(getGetAllowChangesUrl(project, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetDisallowChangesUrl = (
+  project: ProjectName,
+  params: GetDisallowChangesParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/disallow?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/disallow`
+}
+
+/**
+ * @summary Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is written.
+ */
+export const getDisallowChanges = async (
+  project: ProjectName,
+  params: GetDisallowChangesParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<IsolationChanges> => {
+  return zeaburFetch<IsolationChanges>(getGetDisallowChangesUrl(project, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetIsolationChangesUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/isolate`
+}
+
+/**
+ * @summary The policy that stops other projects from reaching the project's pods, to plan as a new object
+(`create`). Nothing is written.
+ */
+export const getIsolationChanges = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<IsolationChanges> => {
+  return zeaburFetch<IsolationChanges>(getGetIsolationChangesUrl(project), {
     ...options,
     method: "GET",
   })

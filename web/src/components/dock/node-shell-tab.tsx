@@ -8,7 +8,7 @@ import { NodeShellDialog } from "@/components/node-shell"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import type { DockTab } from "@/lib/dock"
-import { NODE_SHELL_NAMESPACE, nodeShellUrl } from "@/model/node-shell"
+import { nodeShellUrl } from "@/model/node-shell"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 type NodeShellTabProps = {
@@ -35,7 +35,7 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
       <Session
         url={nodeShellUrl(window.location, tab.pod)}
         attempt={attempt}
-        project={NODE_SHELL_NAMESPACE}
+        project={list.data?.namespace ?? ""}
         shown={shown}
         focus={focus}
         grant={false}
