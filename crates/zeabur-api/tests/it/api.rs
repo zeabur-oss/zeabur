@@ -592,6 +592,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_private_address_is_a_cluster_ip_service_with_a_command_to_apply_it() {
+        let cluster = cluster();
+        let address = get(
+            &cluster,
+            "/api/v1/projects/shop/services/Deployment/web/private-address?port=8080",
+        )
+        .await;
+        assert_eq!(address["address"], "web.shop.svc:8080");
+        assert_eq!(address["object"]["kind"], "Service");
+        assert_eq!(address["object"]["spec"]["type"], "ClusterIP");
+        assert_eq!(address["object"]["spec"]["selector"]["app"], "web");
+        let yaml = address["yaml"].as_str().unwrap();
+        assert!(yaml.contains("type: ClusterIP"));
+        assert_eq!(
+            address["command"],
+            format!("kubectl -n shop apply -f - <<'EOF'\n{yaml}EOF")
+        );
+        for url in [
+            "/api/v1/projects/shop/services/deployment/web/private-address?port=0",
+            "/api/v1/projects/shop/services/deployment/web/private-address",
+        ] {
+            let (status, ..) = call(app(&cluster), "GET", url).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
+        }
+        let (status, ..) = call(
+            app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/services/deployment/nope/private-address?port=80",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn backups_join_providers_and_name_what_could_not_be_read() {
         let cluster = cluster();
         cluster.update(|s| {

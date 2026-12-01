@@ -1175,8 +1175,6 @@ export const en = {
   "net.kubectlInstead": "Use kubectl instead",
   "net.privateExpressions":
     "It picks its replicas with matchExpressions, which a Kubernetes Service can't. To add a private address, apply a Service whose selector matches its replicas' labels.",
-  "net.exposePort": (placeholder: string) =>
-    `Replace ${placeholder} with the port your app listens on.`,
   "net.noneTitle": (name: string) => `${name} can't receive connections`,
   "net.noneBody":
     "It has no private address and no public domain. A background service that only makes outgoing connections needs neither, and can still reach other services and the internet.",

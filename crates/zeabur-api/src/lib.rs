@@ -256,6 +256,7 @@ macro_rules! handlers {
             projects::image_service::yaml,
             projects::deploy_keys::public,
             projects::network_policy::presets,
+            projects::private_address::get,
             projects::usage::get,
             projects::usage::volumes,
             projects::storage::get,

@@ -25,9 +25,11 @@ import {
   clusterIssuersQuery,
   clusterQuery,
   creatableQuery,
+  privateAddressQuery,
   projectGatewaysQuery,
   traceQuery,
 } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { DnsHint, DomainSetup, DomainState } from "@/components/domain-setup"
 import { GateTip, useGate, useHintGate } from "@/components/gate"
 import { ReviewWord, useDraft } from "@/components/plan/draft"
@@ -76,17 +78,7 @@ import {
   type PublicRoute,
   type Service,
 } from "@/model/service"
-import {
-  declaredPorts,
-  exposeCommand,
-  exposureOf,
-  imagePorts,
-  isPort,
-  likelyPort,
-  PORT_PLACEHOLDER,
-  privateAddress,
-  privateService,
-} from "@/model/private-address"
+import { exposureOf, imagePorts, isPort, likelyPort } from "@/model/private-address"
 import { generatedHost, rightsOf } from "@/model/image-service"
 import { refusedPlaces } from "@/routes/project/data"
 import { hasNodePort } from "@/model/port-addresses"
@@ -638,11 +630,6 @@ function KubectlInstead({ command }: { command: string }) {
             {command}
           </pre>
         </div>
-        {command.includes(PORT_PLACEHOLDER) ? (
-          <p className="mt-1.5 type-meta text-muted-foreground">
-            {t("net.exposePort", PORT_PLACEHOLDER)}
-          </p>
-        ) : null}
       </CollapsibleContent>
     </Collapsible>
   )
@@ -657,7 +644,7 @@ function nothingYet(listed: number, adding: string | undefined) {
 function PrivateAddressForm(props: PrivateAddressProps) {
   const t = useT()
   const exposure = exposureOf(props.service)
-  if (exposure.can) return <PrivateAddressFields {...props} selector={exposure.selector} />
+  if (exposure.can) return <PrivateAddressFields {...props} />
   return exposure.why === "expressions" ? (
     <p className="mt-2 type-meta text-muted-foreground">{t("net.privateExpressions")}</p>
   ) : null
@@ -676,19 +663,13 @@ type PrivateAddressProps = {
 function privateAsk(
   t: ReturnType<typeof useT>,
   service: Service,
-  selector: Record<string, string>,
-  port: number,
+  made: Schemas.PrivateAddress,
 ): PlanAsk {
   return {
     title: t("title.addPrivate", service.name),
     service: { kind: service.kind, name: service.name },
-    changes: [
-      {
-        op: "create",
-        object: { ...privateService(service, selector, port) },
-      },
-    ],
-    notes: [t("net.privateWillBe", privateAddress(service, port))],
+    changes: [{ op: "create", object: made.object }],
+    notes: [t("net.privateWillBe", made.address)],
   }
 }
 
@@ -736,8 +717,7 @@ function PrivateAddressFields({
   managed,
   offerDomain,
   onDomain,
-  selector,
-}: PrivateAddressProps & { selector: Record<string, string> }) {
+}: PrivateAddressProps) {
   const t = useT()
   const [port, setPort] = useState(() => String(likelyPort(service) ?? ""))
   const [domain, setDomain] = useState(false)
@@ -748,11 +728,15 @@ function PrivateAddressFields({
   const gate = useHintGate("createServices", rightsOf(creatable)("", "services"))
   const number = Number(port)
   const valid = port.trim() !== "" && isPort(number)
-  const others = declaredPorts(service)
-    .filter((p) => p.port !== number || p.protocol)
-    .map((p) => (p.protocol ? `${p.port}/${p.protocol}` : String(p.port)))
-  const command = exposeCommand(service, selector, valid ? number : undefined)
-  const review = (chosen: number) => planner.plan(privateAsk(t, service, selector, chosen))
+  const made = useQuery({
+    ...privateAddressQuery(project, service, number),
+    enabled: valid,
+  }).data
+  const review = (chosen: number) =>
+    void zeabur
+      .getPrivateAddress(project, service.kind, service.name, { port: chosen })
+      .then((answer) => planner.plan(privateAsk(t, service, answer)))
+      .catch(() => undefined)
   return (
     <>
       <ImagePortOffer
@@ -766,7 +750,7 @@ function PrivateAddressFields({
         className="mt-3 flex w-full flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (valid) review(number)
+          if (made) review(number)
         }}
       >
         <div className="flex flex-wrap items-end gap-2">
@@ -781,21 +765,23 @@ function PrivateAddressFields({
             />
           </FormField>
           <Managed tool={managed} gate={gate}>
-            <Button type="submit" size="xs" disabled={!valid || managed !== undefined}>
+            <Button type="submit" size="xs" disabled={!made || managed !== undefined}>
               {t("net.addPrivate")}
             </Button>
           </Managed>
         </div>
         <p className="type-meta text-muted-foreground">
-          {valid
+          {valid && made
             ? t("common.sentences", [
-                t("net.privateWillBe", privateAddress(service, number)),
-                others.length > 0 ? t("net.privateAlso", t("common.list", others)) : undefined,
+                t("net.privateWillBe", made.address),
+                made.also.length > 0
+                  ? t("net.privateAlso", t("common.list", made.also))
+                  : undefined,
               ])
             : t("net.privatePortHint")}
         </p>
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
-        <KubectlInstead command={command} />
+        {valid && made ? <KubectlInstead command={made.command} /> : null}
       </form>
       {planner.dialog}
     </>

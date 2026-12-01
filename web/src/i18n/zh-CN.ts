@@ -1077,7 +1077,6 @@ export const zhCN: Messages = {
   "net.kubectlInstead": "改用 kubectl",
   "net.privateExpressions":
     "它用 matchExpressions 选择副本，Kubernetes Service 没法这样选。要添加私有地址，请自己应用一个 selector 能匹配副本标签的 Service。",
-  "net.exposePort": (placeholder) => `把 ${placeholder} 换成应用监听的端口。`,
   "net.noneTitle": (name) => `${name} 无法接收连接`,
   "net.noneBody":
     "这个服务没有私有地址，也没有公开域名。只主动向外连接的后台服务两者都不需要，仍然可以连接其他服务和互联网。",

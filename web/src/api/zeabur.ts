@@ -9355,6 +9355,30 @@ export type PresetList = {
 }
 
 /**
+ * The Service to create.
+ */
+export type PrivateAddressObject = { [key: string]: unknown }
+
+/**
+ * The Service that gives a workload a private address.
+ */
+export type PrivateAddress = {
+  /** The address inside the cluster: `<service>.<namespace>.svc:<port>`. */
+  address: string
+  /**
+   * The other ports the containers declare, which the Service also has, as `8080` or
+   * `53/UDP`.
+   */
+  also: string[]
+  /** A `kubectl apply` command that makes the same Service from `yaml`. */
+  command: string
+  /** The Service to create. */
+  object: PrivateAddressObject
+  /** The Service as YAML. */
+  yaml: string
+}
+
+/**
  * The kinds the project's resource list shows. Attribution covers every kind.
  */
 export type ResourceKind = (typeof ResourceKind)[keyof typeof ResourceKind]
@@ -12152,6 +12176,11 @@ export type GetServiceLogHistoryParams = {
   limit?: number
 }
 
+export type GetPrivateAddressParams = {
+  /** The port the app answers on, 1 to 65535. */
+  port: number
+}
+
 const getHeaders = (
   ...sources: (RequestInit["headers"] | Record<string, string | undefined>)[]
 ) => {
@@ -14522,6 +14551,45 @@ export const getServiceLogHistory = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<LogHistory> => {
   return zeaburFetch<LogHistory>(getGetServiceLogHistoryUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetPrivateAddressUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params: GetPrivateAddressParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/private-address?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/private-address`
+}
+
+/**
+ * @summary The ClusterIP Service that gives a workload a private address on one port, to plan as a new
+object (`create`), with the same Service as YAML and a `kubectl apply` command. Nothing is
+written.
+ */
+export const getPrivateAddress = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params: GetPrivateAddressParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<PrivateAddress> => {
+  return zeaburFetch<PrivateAddress>(getGetPrivateAddressUrl(project, kind, name, params), {
     ...options,
     method: "GET",
   })
