@@ -207,7 +207,9 @@ export const createImageService = (form: ImageService): Change[] => [
 /** What a person may create, by kind, as the creatable list hints; absent kinds are unknown. */
 export type Rights = (group: string, resource: string) => Schemas.ObjectAccess
 
-export function rightsOf(list: Schemas.CreatableList | undefined): Rights {
+export function rightsOf(
+  list: { items: Pick<Schemas.CreatableKind, "group" | "resource" | "access">[] } | undefined,
+): Rights {
   return (group, resource) =>
     list?.items.find((k) => k.group === group && k.resource === resource)?.access ?? "unknown"
 }

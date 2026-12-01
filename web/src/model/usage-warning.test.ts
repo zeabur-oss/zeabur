@@ -1,8 +1,7 @@
 import { describe, test, expect } from "bun:test"
 
-import type { Schemas } from "@/api/client"
 import { aboveRequest, busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
-import type { Service } from "@/model/service"
+import { containerStatus, origin, pod, projectUsage, service as serviceOf } from "@/test/fixtures"
 
 const MiB = 2 ** 20
 
@@ -27,22 +26,23 @@ describe("usage above the request", () => {
 })
 
 describe("containers that ran out of memory", () => {
-  const ended = (name: string, reason: string, finished?: string) => ({
-    name,
-    lastTermination: { exitCode: 137, reason, finishedAt: finished },
-  })
-  const service = {
+  const ended = (name: string, reason: string, finished?: string) =>
+    containerStatus({ name, lastTermination: { exitCode: 137, reason, finishedAt: finished } })
+  const service = serviceOf({
     pods: [
-      { name: "a", containerStatuses: [ended("app", "OOMKilled", "2026-11-28T10:00:00Z")] },
-      {
+      pod({
+        name: "a",
+        containerStatuses: [ended("app", "OOMKilled", "2026-11-28T10:00:00Z")],
+      }),
+      pod({
         name: "b",
         containerStatuses: [
           ended("app", "OOMKilled", "2026-11-29T08:00:00Z"),
           ended("sidecar", "Error", "2026-11-29T09:00:00Z"),
         ],
-      },
+      }),
     ],
-  } as unknown as Service
+  })
 
   test("names each container whose last run ended OOMKilled, with the latest time", () => {
     expect(outOfMemory(service).get("app")).toStrictEqual({ at: "2026-11-29T08:00:00Z" })
@@ -54,12 +54,12 @@ describe("containers that ran out of memory", () => {
 
   test("reads the current stop of a run that has ended before the one before it", () => {
     const run = (terminated: string, last: string) =>
-      ({
+      serviceOf({
         pods: [
-          {
+          pod({
             name: "job",
             containerStatuses: [
-              {
+              containerStatus({
                 name: "task",
                 terminated: {
                   exitCode: 137,
@@ -71,11 +71,11 @@ describe("containers that ran out of memory", () => {
                   reason: last,
                   finishedAt: "2026-11-28T10:00:00Z",
                 },
-              },
+              }),
             ],
-          },
+          }),
         ],
-      }) as unknown as Service
+      })
     expect(outOfMemory(run("OOMKilled", "Error")).get("task")).toStrictEqual({
       at: "2026-11-29T10:00:00Z",
     })
@@ -84,16 +84,19 @@ describe("containers that ran out of memory", () => {
 })
 
 describe("the busiest pod of a service", () => {
-  const service = { pods: [{ name: "a" }, { name: "b" }] } as unknown as Service
-  const pod = (name: string, cpuMillicores: number, memoryBytes: number) => ({
+  const service = serviceOf({ pods: [pod({ name: "a" }), pod({ name: "b" })] })
+  const usedBy = (name: string, cpuMillicores: number, memoryBytes: number) => ({
     pod: name,
+    cpuMillicores,
+    memoryBytes,
+    origin: origin("PodMetrics", name),
     containers: [{ name: "app", cpuMillicores, memoryBytes }],
   })
 
   test("takes each container's most from the service's own pods", () => {
-    const usage = {
-      pods: [pod("a", 100, 5 * MiB), pod("b", 300, 2 * MiB), pod("other", 900, 900 * MiB)],
-    } as unknown as Schemas.ProjectUsage
+    const usage = projectUsage({
+      pods: [usedBy("a", 100, 5 * MiB), usedBy("b", 300, 2 * MiB), usedBy("other", 900, 900 * MiB)],
+    })
     expect(busiest(service, usage).get("app")).toStrictEqual({ cpu: 0.3, memory: 5 * MiB })
   })
 

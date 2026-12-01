@@ -1,5 +1,11 @@
 import { expect, test as base } from "@playwright/test"
 
+declare global {
+  interface Window {
+    reportCspViolation: (text: string) => void
+  }
+}
+
 // Every test's page is watched for Content Security Policy violations from its first script on,
 // and a test that saw one fails: a page that injects a style or a script the policy refuses
 // breaks in the browser while every assertion about its text still passes. Fixtures marked
@@ -11,8 +17,7 @@ export const test = base.extend<{ cspViolations: string[] }>({
       await page.exposeFunction("reportCspViolation", (text: string) => seen.push(text))
       await page.addInitScript(() => {
         document.addEventListener("securitypolicyviolation", (event) => {
-          const report = (window as unknown as { reportCspViolation: (text: string) => void })
-            .reportCspViolation
+          const report = window.reportCspViolation
           report(`${event.effectiveDirective} ${event.blockedURI} ${event.sample}`)
         })
       })

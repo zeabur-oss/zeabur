@@ -129,10 +129,9 @@ describe("the change", () => {
 describe("rights", () => {
   test("a denied kind hides its part; unknown offers it", () => {
     const rights = rightsOf({
-      clusterScoped: [],
       items: [
-        { group: "networking.k8s.io", resource: "ingresses", access: "denied" } as any,
-        { group: "", resource: "secrets", access: "unknown" } as any,
+        { group: "networking.k8s.io", resource: "ingresses", access: "denied" },
+        { group: "", resource: "secrets", access: "unknown" },
       ],
     })
     expect(imageOptions(rights)).toEqual({

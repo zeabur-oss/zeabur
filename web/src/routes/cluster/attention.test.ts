@@ -92,48 +92,41 @@ describe("upgradeCommands", () => {
 })
 
 const date = (d: string) => d
-const upgrades = (patch: Partial<Schemas.Upgrades>) =>
-  ({ minor: "1.30", attention: [], skew: [], ...patch }) as unknown as Schemas.Upgrades
+const quiet = { minor: "1.30", attention: [], skew: [] }
 
 describe("version items", () => {
   test("end of life comes from the server's finding, with its health", () => {
-    const past = eolItem(
-      t,
-      date,
-      upgrades({
-        attention: [{ state: "end-of-life", health: "fail" }],
-        release: { endOfLifeAt: "2025-06-28" } as Schemas.Upgrades["release"],
-      }),
-    )
+    const past = eolItem(t, date, {
+      ...quiet,
+      attention: [{ state: "end-of-life", health: "fail" }],
+      release: { endOfLifeAt: "2025-06-28" },
+    })
     expect(past).toMatchObject({ health: "fail" })
     expect(past?.text).toContain("2025-06-28")
-    const soon = eolItem(
-      t,
-      date,
-      upgrades({
-        attention: [{ state: "maintenance", health: "warn" }],
-        release: { endOfLifeAt: "2026-12-28" } as Schemas.Upgrades["release"],
-      }),
-    )
+    const soon = eolItem(t, date, {
+      ...quiet,
+      attention: [{ state: "maintenance", health: "warn" }],
+      release: { endOfLifeAt: "2026-12-28" },
+    })
     expect(soon).toMatchObject({ health: "warn" })
     expect(soon?.detail).toContain("After that it gets no security fixes.")
   })
 
   test("nothing to say without a finding", () => {
-    expect(eolItem(t, date, upgrades({}))).toBe(undefined)
+    expect(eolItem(t, date, quiet)).toBe(undefined)
     expect(eolItem(t, date, undefined)).toBe(undefined)
-    expect(skewItem(t, upgrades({}))).toBe(undefined)
+    expect(skewItem(t, quiet)).toBe(undefined)
   })
 
   test("kubelets past the supported skew are one item that names them", () => {
-    const skew = [
+    const skew: Schemas.NodeSkew[] = [
       { node: "a", kubeletVersion: "v1.27.1", unsupported: true },
       { node: "b", kubeletVersion: "v1.27.1", unsupported: true },
       { node: "c", kubeletVersion: "v1.30.1", unsupported: false },
-    ] as Schemas.Upgrades["skew"]
-    const item = skewItem(t, upgrades({ skew }))
+    ]
+    const item = skewItem(t, { skew })
     expect(item?.nodes).toStrictEqual(["a", "b"])
     expect(item?.members?.map((m) => m.label)).toStrictEqual(["a", "b"])
-    expect(skewItem(t, upgrades({ skew: skew.slice(0, 1) }))?.members).toBe(undefined)
+    expect(skewItem(t, { skew: skew.slice(0, 1) })?.members).toBe(undefined)
   })
 })

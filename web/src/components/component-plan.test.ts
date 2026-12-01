@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { ApiError, type Problem, type Schemas } from "@/api/client"
+import { ApiError, type Problem } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
 import { installs } from "@/lib/installs"
+import { componentPlan } from "@/test/fixtures"
 
 // A dialog renders into a portal, which a server render leaves out: its body renders in place.
 void mock.module("@/components/members/frame", () => ({
@@ -40,16 +41,12 @@ async function failed(queryKey: readonly unknown[], error: ApiError) {
 const render = (client: QueryClient, element: ReactElement) =>
   renderToStaticMarkup(createElement(QueryClientProvider, { client }, element))
 
-const removed = {
+const removed = componentPlan({
   action: "remove",
-  catalogVersion: "v1",
   done: true,
   steps: [{ component: "velero", release: "velero", state: "ready", writes: [] }],
-  checks: [],
-  inputs: [],
-  warnings: [],
   leftovers: ["customresourcedefinition/backups.velero.io"],
-} as unknown as Schemas.ComponentPlan
+})
 
 afterEach(() => installs.set([]))
 

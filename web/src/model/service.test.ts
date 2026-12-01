@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test"
 
+import type { Schemas } from "@/api/client"
 import { layout } from "@/model/layout"
 import {
   canonicalKind,
@@ -10,23 +11,27 @@ import {
   imageTag,
   serviceOfPod,
   type Network,
-  type Pod,
   type Service,
 } from "@/model/service"
+import {
+  container,
+  envVar,
+  importedEnv,
+  mount,
+  pod,
+  route,
+  routeRule,
+  service as serviceOf,
+} from "@/test/fixtures"
 
 const service = (name: string, fields: Partial<Service> = {}) =>
-  ({
+  serviceOf({
     id: `projects/shop/services/deployment/${name}`,
     kind: "Deployment",
     name,
-    pods: [],
-    containers: [],
-    endpointNames: [],
-    routeNames: [],
-    status: { health: "ok", word: "running" },
     role: "worker",
     ...fields,
-  }) as unknown as Service
+  })
 
 describe("a service's role", () => {
   test("places a data store in the canvas's data lane", () => {
@@ -42,21 +47,20 @@ describe("a service's role", () => {
 
 describe("a service's domains", () => {
   test("come from the routes it names, and only from rules to its own Services", () => {
-    const network = {
+    const network: Network = {
       endpoints: [],
       routes: [
-        {
+        route({
           name: "public",
-          origin: { kind: "Ingress", name: "public" },
           rules: [
-            { service: "api", host: "api.example.com" },
-            { service: "web", host: "example.com" },
+            routeRule({ service: "api", host: "api.example.com" }),
+            routeRule({ service: "web", host: "example.com" }),
           ],
           tlsHosts: ["api.example.com"],
-        },
-        { name: "other", rules: [{ service: "api", host: "other.example.com" }] },
+        }),
+        route({ name: "other", rules: [routeRule({ service: "api", host: "other.example.com" })] }),
       ],
-    } as unknown as Network
+    }
     const api = service("api", { endpointNames: ["api"], routeNames: ["public"] })
     expect(domainsOf(network, api).map((d) => [d.host, d.https])).toStrictEqual([
       ["api.example.com", true],
@@ -78,31 +82,35 @@ describe("a service kind in an address", () => {
 })
 
 describe("the Secrets a service's variables read", () => {
-  const source = (kind: string, name: string, key?: string) => ({ source: { kind, name, key } })
+  const source = (kind: Schemas.SourceKind, name: string, key?: string) => ({ kind, name, key })
+  const env = (kind: Schemas.SourceKind, name: string, key?: string) =>
+    envVar({ source: source(kind, name, key) })
+  const imported = (kind: Schemas.SourceKind, name: string) =>
+    importedEnv({ source: source(kind, name) })
   test("are those named by env and envFrom once each, not the mounted ones", () => {
     const db = service("db", {
       containers: [
-        {
+        container({
           name: "db",
-          env: [source("Secret", "users", "USER"), source("Secret", "users", "PASSWORD")],
-          importedEnv: [source("Secret", "users"), source("ConfigMap", "settings")],
-          mounts: [{ object: { kind: "Secret", name: "tls" } }],
-        },
-        {
+          env: [env("Secret", "users", "USER"), env("Secret", "users", "PASSWORD")],
+          importedEnv: [imported("Secret", "users"), imported("ConfigMap", "settings")],
+          mounts: [mount({ object: { kind: "Secret", name: "tls" } })],
+        }),
+        container({
           name: "backup",
-          env: [source("Secret", "backup-s3", "KEY"), source("ConfigMap", "settings", "PORT")],
+          env: [env("Secret", "backup-s3", "KEY"), env("ConfigMap", "settings", "PORT")],
           importedEnv: [],
-          mounts: [{ object: { kind: "Secret", name: "encryption-key" } }],
-        },
+          mounts: [mount({ object: { kind: "Secret", name: "encryption-key" } })],
+        }),
       ],
-    } as unknown as Partial<Service>)
+    })
     expect(envSecretsOf(db)).toStrictEqual(["users", "backup-s3"])
   })
 })
 
 describe("the service of a pod", () => {
   test("is the one that lists the pod, so a delete names the controller that replaces it", () => {
-    const pods = (...names: string[]) => names.map((name) => ({ name }) as Pod)
+    const pods = (...names: string[]) => names.map((name) => pod({ name }))
     const services = [
       service("web", { pods: pods("web-7d9-abc") }),
       service("db", { kind: "StatefulSet", pods: pods("db-0") }),
@@ -113,7 +121,7 @@ describe("the service of a pod", () => {
   })
 
   test("is none for a Job or CronJob pod, which no controller makes again after a delete", () => {
-    const pods = (...names: string[]) => names.map((name) => ({ name }) as Pod)
+    const pods = (...names: string[]) => names.map((name) => pod({ name }))
     const services = [
       service("migrate", { kind: "Job", pods: pods("migrate-x7k2p") }),
       service("nightly", { kind: "CronJob", pods: pods("nightly-29012-abcde") }),

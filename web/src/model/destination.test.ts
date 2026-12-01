@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { destinationOf } from "@/model/destination"
+import { plannedObject } from "@/test/fixtures"
 
 const api = { kind: "Deployment", name: "api" } as const
 
@@ -10,7 +11,7 @@ const isolate = {
   kind: "NetworkPolicy",
   metadata: { name: "zeabur-isolate-api" },
   spec: { podSelector: { matchLabels: { app: "api" } }, policyTypes: ["Ingress"] },
-} as unknown as Record<string, never>
+}
 
 describe("destinationOf", () => {
   const service = "/projects/shop/services/Deployment/api"
@@ -29,16 +30,16 @@ describe("destinationOf", () => {
   test("an object's change goes to the object", () => {
     const plan = {
       objects: [
-        {
+        plannedObject({
           target: {
             apiVersion: "v1",
             kind: "ConfigMap",
             plural: "configmaps",
             name: "shop-config",
           },
-        },
+        }),
       ],
-    } as unknown as Pick<Schemas.PlanResponse, "objects">
+    } satisfies Pick<Schemas.PlanResponse, "objects">
     expect(
       destinationOf(
         "shop",

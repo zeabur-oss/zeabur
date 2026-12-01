@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test"
 
-import type { Schemas } from "@/api/client"
 import { objectWarnings } from "@/components/plan/kube-warnings"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
+import { plannedObject } from "@/test/fixtures"
 
 const object = (name: string, warnings?: string[]) =>
-  ({ target: { kind: "Deployment", name }, warnings }) as unknown as Schemas.PlannedObject
+  plannedObject({
+    target: { apiVersion: "apps/v1", kind: "Deployment", name, plural: "deployments" },
+    warnings,
+  })
 
 test("each warning of a write names the object it is about", () => {
   expect(

@@ -15,7 +15,10 @@ const suffix: Record<Service["kind"], string> = {
 const escape = (name: string) => name.replace(/[.]/g, "[.]")
 
 /** The alerts about the service's pods: its pods now, or a pod its controller would name. */
-export function alertsFor(alerts: Alert[], service: Service): Alert[] {
+export function alertsFor(
+  alerts: Alert[],
+  service: Pick<Service, "kind" | "name"> & { pods: readonly { name: string }[] },
+): Alert[] {
   const pods = new Set(service.pods.map((p) => p.name))
   const named = new RegExp(`^${escape(service.name)}${suffix[service.kind]}$`)
   return alerts.filter((a) => !!a.pod && (pods.has(a.pod) || named.test(a.pod)))

@@ -179,7 +179,10 @@ const coversClaim = (schedule: Schedule, claim: string) =>
   schedule.targets.some((t) => t.kind === "volume" && t.name === claim)
 
 /** The K8up schedule that backs `claim` up, preferring the one made for it alone. */
-export function scheduleOf(data: ProjectBackups, claim: string): Schedule | undefined {
+export function scheduleOf(
+  data: Pick<ProjectBackups, "schedules">,
+  claim: string,
+): Schedule | undefined {
   const k8up = data.schedules.filter((s) => s.provider === "k8up" && coversClaim(s, claim))
   return k8up.find((s) => s.name.endsWith(`/${names(claim).schedule}`)) ?? k8up[0]
 }

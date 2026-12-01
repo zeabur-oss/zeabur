@@ -13,12 +13,13 @@ import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"
 import type { Pods, PodsOf } from "@/model/undo"
+import { plannedObject } from "@/test/fixtures"
 
 // Messages render as key and arguments (`confirm.scale(api, 2, 4)`), so copy edits change no test.
 const show = (value: unknown): string =>
   Array.isArray(value) ? `[${value.map(show).join(", ")}]` : String(value)
-const t = ((key: string, ...args: unknown[]) =>
-  args.length > 0 ? `${key}(${args.map(show).join(", ")})` : key) as unknown as Translate
+const t: Translate = (key, ...args: unknown[]) =>
+  args.length > 0 ? `${key}(${args.map(show).join(", ")})` : key
 
 const english = translator(en)
 
@@ -35,13 +36,12 @@ const pods =
     known[workload.name]
 
 const templated = (name: string) =>
-  ({
+  plannedObject({
     target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name },
     changes: [{ path: "spec.template.metadata.annotations.restartedAt", after: "now" }],
-    owners: [],
     after: {},
     write: { type: "patch", operations: [] },
-  }) as unknown as Schemas.PlannedObject
+  })
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
   objects: [],
@@ -203,10 +203,12 @@ group("describe", () => {
   })
 
   test("a scale-up that recreates the replicas still warns of the one it stops", () => {
-    const rollout = {
+    const rollout: Schemas.Rollout = {
+      actions: [],
+      downtime: false,
       workload: api,
       strategy: "Recreate",
-    } as unknown as Schemas.Preview["rollouts"][number]
+    }
     const d = describe(
       t,
       { changes: [{ op: "scale", workload: api, replicas: 3 }] },
@@ -350,7 +352,7 @@ group("describe", () => {
       kind: "NetworkPolicy",
       metadata: { name: "zeabur-isolate-api" },
       spec: { policyTypes: ["Ingress", "Egress"] },
-    } as unknown as Record<string, never>
+    }
     const d = describe(
       t,
       { changes: [{ op: "create", object: policy }], service: api },
@@ -446,11 +448,7 @@ group("actionOf", () => {
   })
 
   test("creates say how many objects, whether a form or YAML wrote them", () => {
-    const object = (name: string) =>
-      ({ apiVersion: "v1", kind: "ConfigMap", metadata: { name } }) as unknown as Record<
-        string,
-        never
-      >
+    const object = (name: string) => ({ apiVersion: "v1", kind: "ConfigMap", metadata: { name } })
     const form: Schemas.Change[] = [
       { op: "create", object: object("a") },
       { op: "create", object: object("b") },
@@ -684,13 +682,12 @@ group("restartRuleApplies", () => {
   })
 
   test("a workload the plan creates starts replicas; it replaces none", () => {
-    const created = {
+    const created = plannedObject({
       target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name: "web" },
-      changes: [{ path: "spec.template.spec.containers", after: [] }],
-      owners: [],
+      changes: [{ path: "spec.template.spec.containers", after: "[]" }],
       after: {},
-      write: { type: "create", object: {} },
-    } as unknown as Schemas.PlannedObject
+      write: { type: "create", body: {} },
+    })
     expect(replaced(plan({ objects: [created] }))).toStrictEqual([])
     expect(restartRuleApplies(plan({ objects: [created] }))).toBe(false)
   })

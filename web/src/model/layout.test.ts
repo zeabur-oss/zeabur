@@ -1,23 +1,18 @@
 import { describe, expect, test } from "bun:test"
 
 import { databaseNodes } from "@/model/database-parts"
-import type { Database } from "@/model/databases"
 import { fittedZoom, layout, mapReadable } from "@/model/layout"
 import type { Service } from "@/model/service"
+import * as fx from "@/test/fixtures"
 
 const service = (name: string, fields: Partial<Service> = {}) =>
-  ({
+  fx.service({
     id: `projects/shop/services/deployment/${name}`,
-    kind: "Deployment",
     name,
-    pods: [],
-    containers: [],
-    endpointNames: [],
-    routeNames: [],
-    status: { health: "ok", word: "running" },
+    status: { health: "ok", word: "ready" },
     role: "worker",
     ...fields,
-  }) as unknown as Service
+  })
 
 const many = (n: number) => Array.from({ length: n }, (_, i) => service(`s-${i}`))
 
@@ -46,12 +41,7 @@ describe("the map's layout", () => {
   })
 
   test("puts a database in the data lane, taller by its volumes", () => {
-    const mongo = {
-      engine: "mongodb",
-      name: "mongo",
-      state: "ready",
-      claims: ["a", "b"],
-    } as unknown as Database
+    const mongo = fx.database({ engine: "mongodb", name: "mongo", claims: ["a", "b"] })
     const laid = layout([service("api")], [], databaseNodes([mongo]))
     const node = laid.nodes.find((n) => n.database)
     const card = laid.nodes.find((n) => n.service)

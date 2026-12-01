@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { reapplierOf, toolNotes } from "@/model/managed"
+import { plannedObject } from "@/test/fixtures"
 
 const object = (name: string, owners: Schemas.PlanFieldOwners[]) =>
-  ({ target: { kind: "Deployment", name }, owners }) as unknown as Schemas.PlannedObject
+  plannedObject({
+    target: { apiVersion: "apps/v1", kind: "Deployment", name, plural: "deployments" },
+    owners,
+  })
 
 describe("toolNotes", () => {
   test("names the services a plan left out, by the tool that manages them", () => {

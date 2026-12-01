@@ -8,9 +8,10 @@ import {
   versionLabel,
   withoutDatabases,
 } from "@/model/database-parts"
+import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
-import type { Owner } from "@/model/owners"
-import type { Claim, Project, Service } from "@/model/service"
+import type { Claim, Service } from "@/model/service"
+import * as fx from "@/test/fixtures"
 
 const mongo = {
   kind: "PerconaServerMongoDB",
@@ -44,48 +45,42 @@ const pg = {
 } as Database
 
 const service = (name: string, fields: Partial<Service> = {}) =>
-  ({
-    kind: "Deployment",
-    name,
-    containers: [],
-    pods: [],
-    ...fields,
-  }) as unknown as Service
+  fx.service({ kind: "Deployment", name, ...fields })
 
-const owner = (kind: string, name: string, engine?: string): Owner =>
-  ({
+const owner = (kind: string, name: string, engine?: string) =>
+  fx.owner({
     id: `${kind}/${name}`,
     apiVersion: "example.com/v1",
     kind,
     metadata: { name, uid: `uid-${kind}-${name}` },
     engine,
-  }) as unknown as Owner
+  })
 
 const psmdb = owner("PerconaServerMongoDB", "mongo", "MongoDB")
 
-const ownedBy = (root: Owner) => ({
+const ownedBy = (root: Schemas.Owner) => ({
   ownerReferences: [{ uid: root.metadata.uid, controller: true }],
 })
 
 const rs0 = service("mongo-rs0", {
   kind: "StatefulSet",
   ...ownedBy(psmdb),
-} as Partial<Service>)
+})
 
 const reader = (name: string, secret: string) =>
   service(name, {
     containers: [
-      {
+      fx.container({
         name,
-        env: [{ name: "URL", source: { kind: "Secret", name: secret, key: "uri" } }],
-      },
+        env: [fx.envVar({ name: "URL", source: { kind: "Secret", name: secret, key: "uri" } })],
+      }),
     ],
-  } as unknown as Partial<Service>)
+  })
 
 const api = reader("api", "pg-app")
 const editor = reader("editor", "mongo-custom-user-secret")
 
-const project = {
+const project = fx.project({
   owners: [psmdb],
   services: [api, editor, rs0],
   connections: [
@@ -102,8 +97,7 @@ const project = {
       evidence: [],
     },
   ],
-  resources: [],
-} as unknown as Project
+})
 
 const claim = (name: string, services: Service[], fields: Partial<Claim> = {}): Claim => ({
   name,
@@ -127,12 +121,12 @@ describe("a database's own workloads", () => {
     const job = service("nightly", {
       kind: "Job",
       ownerReferences: [{ uid: "b", controller: true }],
-    } as Partial<Service>)
+    })
     const plain = {
       ...project,
       owners: [psmdb, backup],
       services: [api, job, rs0],
-    } as Project
+    }
     expect(withoutDatabases(plain).services.map((s) => s.name)).toStrictEqual(["api", "nightly"])
   })
 
@@ -164,8 +158,8 @@ describe("the map's databases", () => {
     const members = service("mongo-svc", {
       kind: "StatefulSet",
       ...ownedBy(root),
-    } as Partial<Service>)
-    const both = {
+    })
+    const both = fx.project({
       ...project,
       owners: [psmdb, root],
       services: [editor, members],
@@ -177,7 +171,7 @@ describe("the map's databases", () => {
           evidence: [],
         },
       ],
-    } as unknown as Project
+    })
     const edges = databaseEdges(both, [{ ...mongo, app: undefined } as Database, community])
     expect(edges.map((e) => `${e.from} ${e.to}`)).toStrictEqual([
       "Deployment/editor database:mongodb-kubernetes/mongo",

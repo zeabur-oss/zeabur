@@ -15,7 +15,7 @@ import {
   type Build,
   type BuildRun,
 } from "@/model/builds"
-import type { Service } from "@/model/service"
+import { buildRun, container, service as serviceOf } from "@/test/fixtures"
 
 const digest = (n: string) => `sha256:${n.repeat(64)}`
 
@@ -33,11 +33,11 @@ const build = (over: Partial<Build> = {}): Build => ({
 })
 
 const service = (images: string[]) =>
-  ({
+  serviceOf({
     kind: "Deployment",
     name: "web",
-    containers: images.map((image, i) => ({ name: `c${i}`, image })),
-  }) as unknown as Service
+    containers: images.map((image, i) => container({ name: `c${i}`, image })),
+  })
 
 describe("repositoryOf", () => {
   test("drops the tag and digest but keeps a registry's port", () => {
@@ -84,10 +84,7 @@ describe("runsLatest", () => {
 })
 
 test("a run's duration runs to now until it finishes", () => {
-  const run = {
-    startedAt: "2026-10-23T08:00:00Z",
-    finishedAt: null,
-  } as unknown as BuildRun
+  const run = buildRun({ startedAt: "2026-10-23T08:00:00Z", finishedAt: null })
   expect(durationOf(run, Date.parse("2026-10-23T08:01:30Z"))).toBe(90_000)
   expect(durationOf({ ...run, finishedAt: "2026-10-23T08:00:20Z" }, 0)).toBe(20_000)
   expect(durationOf({ ...run, startedAt: null }, 0)).toBeUndefined()
@@ -95,7 +92,7 @@ test("a run's duration runs to now until it finishes", () => {
 
 describe("buildDeletions", () => {
   const image = "zot.zot.svc:5000/shop/web:pending"
-  const named = (name: string, images: string[]) => ({ ...service(images), name }) as Service
+  const named = (name: string, images: string[]) => ({ ...service(images), name })
   const web = named("web", [image])
 
   test("deletes the service's Build and the Secret the drawer made for it", () => {
@@ -168,7 +165,7 @@ describe("reasonKey", () => {
 
 test("the build switch is on only when Keel takes every new build", () => {
   const updating = (setting: Schemas.UpdateSetting | null) =>
-    ({ imageUpdates: { allowed: [], setting } }) as unknown as Service
+    serviceOf({ imageUpdates: { allowed: [], setting } })
   expect(takesNewBuilds(updating({ kind: "newBuilds" }))).toBe(true)
   expect(takesNewBuilds(updating({ kind: "other", policy: "force" }))).toBe(true)
   expect(takesNewBuilds(updating({ kind: "image", policy: "sameTag" }))).toBe(false)

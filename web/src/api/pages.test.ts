@@ -3,11 +3,10 @@ import { QueryClient } from "@tanstack/react-query"
 
 import { ApiError } from "@/api/client"
 import { ASK_AGAIN, pageQuery } from "@/api/pages"
+import { fetching } from "@/test/fixtures"
 
 const answering = (status: number) =>
-  spyOn(globalThis, "fetch").mockImplementation(
-    (async () => new Response(null, { status })) as unknown as typeof fetch,
-  )
+  spyOn(globalThis, "fetch").mockImplementation(fetching(() => new Response(null, { status })))
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
@@ -28,8 +27,9 @@ test("an answer the server could not give is an error, asked again later", async
     await expect(c.query(page)).rejects.toBeInstanceOf(ApiError)
     const every = page.refetchInterval
     if (typeof every !== "function") throw new Error("refetchInterval is not a function")
-    const query = c.getQueryCache().find({ queryKey: page.queryKey })
-    expect(every(query as never)).toBe(ASK_AGAIN)
+    expect(every(c.getQueryCache().build(c, { ...page, queryKey: [...page.queryKey] }))).toBe(
+      ASK_AGAIN,
+    )
   } finally {
     fetched.mockRestore()
   }

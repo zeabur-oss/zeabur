@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
+import { componentPlan, projectBuilds } from "@/test/fixtures"
 
 const applied: Schemas.ComponentRequest[] = []
 let answer: () => Promise<{ plan: Schemas.ComponentPlan }>
@@ -16,16 +17,10 @@ void mock.module("@/api/zeabur", () => ({
 const { dismissInstall, installOf, installs, startInstall } = await import("@/lib/installs")
 
 const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>
-  ({
-    action: "install",
-    catalogVersion: "v1",
+  componentPlan({
     done,
     steps: [{ component: "velero", release: "velero", state, writes: [] }],
-    checks: [],
-    inputs: [],
-    warnings: [],
-    leftovers: [],
-  }) as unknown as Schemas.ComponentPlan
+  })
 
 const settled = () =>
   new Promise<void>((resolve) => {
@@ -62,7 +57,7 @@ describe("installs", () => {
   test("a finished install makes every query read again, so what needed the component clears", async () => {
     const history = ["project", "shop", "history", "web", "7d"]
     queryClient.setQueryData(templatesQuery.queryKey, { items: [] })
-    queryClient.setQueryData(buildsQuery("shop").queryKey, { state: "not-installed" } as never)
+    queryClient.setQueryData(buildsQuery("shop").queryKey, projectBuilds())
     queryClient.setQueryData(history, { available: false })
     answer = () => Promise.resolve({ plan: plan(true) })
     startInstall(job, "v1")

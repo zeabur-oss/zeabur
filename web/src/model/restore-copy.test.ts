@@ -10,12 +10,10 @@ import {
   rewriteChanges,
   rewritten,
 } from "@/model/restore-copy"
+import { container, envVar } from "@/test/fixtures"
 
-const literal = (name: string, value: string) => ({
-  name,
-  value,
-  source: { kind: "Literal" as const },
-})
+const literal = (name: string, value: string) =>
+  envVar({ name, value, source: { kind: "Literal" } })
 
 describe("a project restored under a new name", () => {
   test("moves each in-cluster address of the original to the copy, short or full", () => {
@@ -27,22 +25,22 @@ describe("a project restored under a new name", () => {
   })
 
   test("rewrites variables, ConfigMaps and Secrets that name the original, and nothing else", () => {
-    const targets = [
+    const targets: Target[] = [
       {
         kind: "Deployment",
         name: "web",
         containers: [
-          {
+          container({
             name: "web",
             env: [
               literal("API", "http://api.blog.svc:8080"),
               literal("SITE", "https://blog.example.com"),
-              { name: "DB", source: { kind: "Secret", name: "db", key: "url" } },
+              envVar({ name: "DB", source: { kind: "Secret", name: "db", key: "url" } }),
             ],
-          },
+          }),
         ],
       },
-    ] as unknown as Target[]
+    ]
     const changes = rewriteChanges(
       "blog",
       "copy",

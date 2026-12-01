@@ -14,16 +14,19 @@ import {
 } from "@/model/database-restore"
 import type { Database } from "@/model/databases"
 import type { Service } from "@/model/service"
+import { at } from "@/test/fixtures"
 
 type Body = {
   kind: string
   metadata: { name: string; labels?: object; annotations?: object }
-  spec: any
+  spec?: unknown
   stringData?: Record<string, string>
 }
 
+const isBody = (object: unknown): object is Body =>
+  typeof object === "object" && object !== null && "kind" in object && "metadata" in object
 const bodies = (changes: ReturnType<typeof restoreChanges>) =>
-  changes.map((c) => (c.op === "create" ? (c.object as unknown as Body) : undefined))
+  changes.map((c) => (c.op === "create" && isBody(c.object) ? c.object : undefined))
 
 const run = (name: string, restoreFrom?: string, outcome = "succeeded") => ({
   name,
@@ -90,7 +93,7 @@ describe("restoring into a new database", () => {
       },
       object: {
         spec: { instances: 2, plugins: [{ name: "barman-cloud.cloudnative-pg.io" }] },
-      } as unknown as Database["object"],
+      },
     })
     const [cluster] = bodies(restoreChanges(pg, point, "copy", "demo"))
     expect(cluster?.metadata).toEqual({
@@ -102,15 +105,15 @@ describe("restoring into a new database", () => {
         "zeabur.com/restored-time": "2026-10-22T03:01:00Z",
       },
     })
-    expect(cluster?.spec.instances).toBe(2)
-    expect(cluster?.spec.plugins).toBeUndefined()
-    expect(cluster?.spec.bootstrap.recovery).toEqual({
+    expect(at(cluster, "spec", "instances")).toBe(2)
+    expect(at(cluster, "spec", "plugins")).toBeUndefined()
+    expect(at(cluster, "spec", "bootstrap", "recovery")).toEqual({
       source: "shop",
       database: "app",
       owner: "app",
       recoveryTarget: { backupID: "20261022T030000", targetImmediate: true },
     })
-    expect(cluster?.spec.externalClusters[0].plugin.parameters).toEqual({
+    expect(at(cluster, "spec", "externalClusters", 0, "plugin", "parameters")).toEqual({
       barmanObjectName: "shop-backups",
       serverName: "shop",
     })
@@ -137,10 +140,10 @@ describe("restoring into a new database", () => {
             },
           ],
         },
-      } as unknown as Database["object"],
+      },
     })
     const [cluster] = bodies(restoreChanges(pg, point, "copy", "demo"))
-    expect(cluster?.spec.externalClusters[0].plugin.parameters).toEqual({
+    expect(at(cluster, "spec", "externalClusters", 0, "plugin", "parameters")).toEqual({
       barmanObjectName: "shop-backups",
       serverName: "shop-2025",
     })
@@ -168,11 +171,11 @@ describe("restoring into a new database", () => {
             },
           ],
         },
-      } as unknown as Database["object"],
+      },
     })
     const [cluster] = bodies(restoreChanges(pg, point, "copy", "demo"))
-    expect(cluster?.spec.plugins).toBeUndefined()
-    expect(cluster?.spec.externalClusters[0].plugin.parameters).toEqual({
+    expect(at(cluster, "spec", "plugins")).toBeUndefined()
+    expect(at(cluster, "spec", "externalClusters", 0, "plugin", "parameters")).toEqual({
       barmanObjectName: "shop-backups",
       serverName: "shop-2025",
     })
@@ -191,7 +194,7 @@ describe("restoring into a new database", () => {
         recoveryWindow: window,
         store: { name: "shop-backups", inUse: true },
       },
-      object: { spec: { instances: 1 } } as unknown as Database["object"],
+      object: { spec: { instances: 1 } },
     })
     const now = new Date("2026-10-25T12:00:00Z")
     expect(recoveryRange(pg, now)).toEqual({
@@ -204,10 +207,10 @@ describe("restoring into a new database", () => {
     // What the viewer types is in their own zone; the plan says the instant in UTC.
     const typed = new Date(2026, 9, 24, 15, 30, 5)
     expect(new Date(localInput(typed))).toEqual(typed)
-    const at = pointInTime(new Date("2026-10-24T07:30:05.123Z"))
-    expect(at.target).toBe("2026-10-24T07:30:05Z")
-    const [cluster] = bodies(restoreChanges(pg, at, "copy", "demo"))
-    expect(cluster?.spec.bootstrap.recovery.recoveryTarget).toEqual({
+    const point = pointInTime(new Date("2026-10-24T07:30:05.123Z"))
+    expect(point.target).toBe("2026-10-24T07:30:05Z")
+    const [cluster] = bodies(restoreChanges(pg, point, "copy", "demo"))
+    expect(at(cluster, "spec", "bootstrap", "recovery", "recoveryTarget")).toEqual({
       targetTime: "2026-10-24T07:30:05Z",
     })
     expect(cluster?.metadata.annotations).toMatchObject({
@@ -228,13 +231,13 @@ describe("restoring into a new database", () => {
           secrets: { users: "shop-secrets" },
           backup: { enabled: true, storages: { backups: { s3 } }, tasks: [{ name: "x" }] },
         },
-      } as unknown as Database["object"],
+      },
     })
     const [cluster, restore] = bodies(
       restoreChanges(mongo, { ...point, from: "s3://b/shop/2026" }, "copy", "demo"),
     )
-    expect(cluster?.spec.backup.tasks).toEqual([])
-    expect(cluster?.spec.secrets.users).toBe("shop-secrets")
+    expect(at(cluster, "spec", "backup", "tasks")).toEqual([])
+    expect(at(cluster, "spec", "secrets", "users")).toBe("shop-secrets")
     expect(restore).toMatchObject({
       kind: "PerconaServerMongoDBRestore",
       spec: {
@@ -253,11 +256,11 @@ describe("restoring into a new database", () => {
       object: {
         metadata: {},
         spec: { backup: { enabled: false, storages: { backups: { s3: {} } }, tasks: [] } },
-      } as unknown as Database["object"],
+      },
     })
     const [cluster] = bodies(restoreChanges(mongo, point, "copy", "demo"))
-    expect(cluster?.spec.backup.enabled).toBe(true)
-    expect(cluster?.spec.backup.tasks).toEqual([])
+    expect(at(cluster, "spec", "backup", "enabled")).toBe(true)
+    expect(at(cluster, "spec", "backup", "tasks")).toEqual([])
   })
 
   test("a copy of a MongoDB 8 keeps rseq in glibc", () => {
@@ -273,10 +276,10 @@ describe("restoring into a new database", () => {
           replsets: [{ name: "rs0", size: 1 }],
           backup: { enabled: true, storages: { backups: { s3: {} } } },
         },
-      } as unknown as Database["object"],
+      },
     })
     const [cluster] = bodies(restoreChanges(mongo, point, "copy", "demo"))
-    expect(cluster?.spec.replsets[0].env).toEqual([
+    expect(at(cluster, "spec", "replsets", 0, "env")).toEqual([
       { name: "GLIBC_TUNABLES", value: "glibc.pthread.rseq=1" },
     ])
   })
@@ -303,7 +306,7 @@ describe("restoring into a new database", () => {
           annotations: { "zeabur.com/app-database": "app", "zeabur.com/app-secret": "shop-app" },
         },
         spec: { replicas: 3, backupPolicyName: "shop-backups" },
-      } as unknown as Database["object"],
+      },
     })
     const made = bodies(
       restoreChanges(mysql, { ...point, from: "2026-10-22T03:00:00Z" }, "copy", "demo"),
@@ -311,12 +314,12 @@ describe("restoring into a new database", () => {
     const cluster = made.find((b) => b?.kind === "MySQLCluster")
     const account = made.find((b) => b?.kind === "ServiceAccount")
     expect(account).not.toHaveProperty("automountServiceAccountToken")
-    expect(cluster?.spec.restore).toMatchObject({
+    expect(at(cluster, "spec", "restore")).toMatchObject({
       jobConfig: { serviceAccountName: account?.metadata.name },
     })
     expect(cluster?.metadata.annotations).toMatchObject({ "zeabur.com/app-secret": "shop-app" })
-    expect(cluster?.spec.backupPolicyName).toBeUndefined()
-    expect(cluster?.spec.restore).toMatchObject({
+    expect(at(cluster, "spec", "backupPolicyName")).toBeUndefined()
+    expect(at(cluster, "spec", "restore")).toMatchObject({
       sourceName: "shop",
       sourceNamespace: "demo",
       restorePoint: "2026-10-22T03:00:00Z",
@@ -346,15 +349,15 @@ describe("restoring into a new database", () => {
           rootPasswordSecretKeyRef: { name: "shop-root", key: "password" },
           passwordSecretKeyRef: { name: "shop-app", key: "password" },
         },
-      } as unknown as Database["object"],
+      },
     })
     const [secret, server] = bodies(
       restoreChanges(maria, { ...point, from: "2026-10-22T03:01:00Z" }, "copy", "demo", () => "pw"),
     )
     expect(secret?.metadata.name).toBe("copy-app")
-    expect(server?.spec.rootPasswordSecretKeyRef.name).toBe("shop-root")
-    expect(server?.spec.passwordSecretKeyRef.name).toBe("copy-app")
-    expect(server?.spec.bootstrapFrom).toEqual({
+    expect(at(server, "spec", "rootPasswordSecretKeyRef", "name")).toBe("shop-root")
+    expect(at(server, "spec", "passwordSecretKeyRef", "name")).toBe("copy-app")
+    expect(at(server, "spec", "bootstrapFrom")).toEqual({
       backupRef: { name: "shop-scheduled" },
       targetRecoveryTime: "2026-10-22T03:01:00Z",
     })
@@ -372,7 +375,7 @@ describe("the copy's own Secrets", () => {
       backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
       object: {
         spec: { secrets: { users: "shop-users" }, backup: { storages: { backups: { s3: {} } } } },
-      } as unknown as Database["object"],
+      },
     })
     expect(keptSecret(mongo)).toEqual({ name: "shop-users", suffix: "secrets" })
     const changes = bodies(restoreChanges(mongo, point, "copy", "demo", undefined, values))
@@ -380,7 +383,7 @@ describe("the copy's own Secrets", () => {
     const cluster = changes.find((b) => b?.kind === "PerconaServerMongoDB")
     expect(secret?.metadata.name).toBe("copy-secrets")
     expect(secret?.stringData).toEqual(values)
-    expect(cluster?.spec.secrets.users).toBe("copy-secrets")
+    expect(at(cluster, "spec", "secrets", "users")).toBe("copy-secrets")
   })
 
   test("MySQL's copy names an app Secret of its own with the original's password", () => {
@@ -392,7 +395,7 @@ describe("the copy's own Secrets", () => {
       object: {
         metadata: { annotations: { "zeabur.com/app-secret": "shop-app" } },
         spec: {},
-      } as unknown as Database["object"],
+      },
     })
     expect(keptSecret(mysql)).toEqual({ name: "shop-app", suffix: "app" })
     const changes = bodies(restoreChanges(mysql, point, "copy", "demo", undefined, values))
@@ -411,14 +414,14 @@ describe("the copy's own Secrets", () => {
       backups: { schedules: [], runs: [], ready: true, store: { name: "s", inUse: true } },
       object: {
         spec: { rootPasswordSecretKeyRef: { name: "shop-root", key: "password" } },
-      } as unknown as Database["object"],
+      },
     })
     expect(keptSecret(maria)).toEqual({ name: "shop-root", suffix: "root" })
     const changes = bodies(restoreChanges(maria, point, "copy", "demo", undefined, values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const server = changes.find((b) => b?.kind === "MariaDB")
     expect(secret?.metadata.name).toBe("copy-root")
-    expect(server?.spec.rootPasswordSecretKeyRef).toEqual({
+    expect(at(server, "spec", "rootPasswordSecretKeyRef")).toEqual({
       name: "copy-root",
       key: "password",
       generate: false,

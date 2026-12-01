@@ -1,27 +1,32 @@
 import { describe, expect, test } from "bun:test"
 
-import type { Schemas } from "@/api/client"
-import type { Build } from "@/model/builds"
-import type { Service } from "@/model/service"
 import { wrongPort } from "@/model/wrong-port"
+import {
+  build as buildOf,
+  container,
+  containerStatus,
+  diagnosis,
+  pod,
+  service as serviceOf,
+} from "@/test/fixtures"
 
 const IMAGE = "zot.zot.svc:5000/lab/checkout:main-1-5d41402"
 const NOW = Date.parse("2026-10-26T09:00:00Z")
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString()
 
 const build = (exposedPorts?: string[]) =>
-  ({
+  buildOf({
     name: "checkout",
     repository: "zot.zot.svc:5000/lab/checkout",
     latestImage: IMAGE,
     exposedPorts,
-  }) as Build
+  })
 
 const refused = (
   output = "dial tcp 10.42.2.31:8080: connect: connection refused",
   refusedPort: number | null = 8080,
 ) =>
-  ({
+  diagnosis({
     kind: "probeFailure",
     container: "checkout",
     pods: ["checkout-1"],
@@ -33,29 +38,29 @@ const refused = (
     fix: { key: "diagnosis.probeFailure.fix.readiness" },
     evidence: [],
     refusedPort,
-  }) as unknown as Schemas.Diagnosis
+  })
 
 const checkout = ({ started = 300, ready = false, diagnoses = [refused()] } = {}) =>
-  ({
+  serviceOf({
     kind: "Deployment",
     name: "checkout",
     namespace: "lab",
     containers: [
-      {
+      container({
         name: "checkout",
         image: IMAGE,
         ports: [{ port: 8080 }],
-        probes: { readiness: { port: "8080" } },
-      },
+        probes: { readiness: { handler: "TCP", port: "8080" } },
+      }),
     ],
     pods: [
-      {
+      pod({
         name: "checkout-1",
-        containerStatuses: [{ name: "checkout", ready, startedAt: ago(started) }],
-      },
+        containerStatuses: [containerStatus({ name: "checkout", ready, startedAt: ago(started) })],
+      }),
     ],
     diagnoses,
-  }) as unknown as Service
+  })
 
 describe("a built service that doesn't listen on its port", () => {
   test("is said once its traffic check has been refused for more than a minute", () => {
@@ -102,17 +107,17 @@ describe("a built service that doesn't listen on its port", () => {
 
   test("offers only the port of the container whose check failed", () => {
     const service = checkout()
-    const sidecar = { name: "sidecar", image: "zot.zot.svc:5000/lab/sidecar:main-1-5d41402" }
-    const withSidecar = {
-      ...service,
-      containers: [sidecar, ...service.containers],
-    } as unknown as Service
-    const sidecarBuild = {
+    const sidecar = container({
+      name: "sidecar",
+      image: "zot.zot.svc:5000/lab/sidecar:main-1-5d41402",
+    })
+    const withSidecar = { ...service, containers: [sidecar, ...service.containers] }
+    const sidecarBuild = buildOf({
       name: "sidecar",
       repository: "zot.zot.svc:5000/lab/sidecar",
       latestImage: sidecar.image,
       exposedPorts: ["9000/tcp"],
-    } as Build
+    })
     expect(wrongPort(withSidecar, [sidecarBuild, build(["3000/tcp"])], NOW)?.offer).toStrictEqual({
       container: "checkout",
       from: 8080,
@@ -123,15 +128,12 @@ describe("a built service that doesn't listen on its port", () => {
 
   test("takes the port from the diagnosed container, not from one before it", () => {
     const service = checkout()
-    const sidecar = {
+    const sidecar = container({
       name: "sidecar",
       image: "zot.zot.svc:5000/lab/sidecar:main-1-5d41402",
-      probes: { readiness: { port: "9000" } },
-    }
-    const withSidecar = {
-      ...service,
-      containers: [sidecar, ...service.containers],
-    } as unknown as Service
+      probes: { readiness: { handler: "TCP", port: "9000" } },
+    })
+    const withSidecar = { ...service, containers: [sidecar, ...service.containers] }
     const wrong = wrongPort(withSidecar, [build(["3000/tcp"])], NOW)
     expect(wrong?.port).toBe(8080)
     expect(wrong?.offer).toStrictEqual({ container: "checkout", from: 8080, to: 3000 })

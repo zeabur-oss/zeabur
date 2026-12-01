@@ -170,7 +170,9 @@ export const deleteBucket = (bucket: Bucket): Change[] => [remove("Bucket", buck
 
 /** Deleting the store: its buckets, its IAM objects, then the `Seaweed`. The plan also deletes the
  * volumes the operator keeps. */
-export const deleteObjectStorage = (store: ObjectStorage): Change[] => [
+export const deleteObjectStorage = (
+  store: Pick<ObjectStorage, "name" | "iam"> & { buckets: Pick<Bucket, "name">[] },
+): Change[] => [
   ...store.buckets.map((b) => remove("Bucket", b.name)),
   ...store.iam.filter((o) => PLURAL[o.kind]).map((o) => remove(o.kind, o.name)),
   remove("Seaweed", store.name),
@@ -229,7 +231,7 @@ export function pendingObjectStorage(form: NewObjectStorage, project: string): C
   }
 }
 
-export const storeAddress = (store: ObjectStorage) => ({
+export const storeAddress = (store: Pick<ObjectStorage, "name">) => ({
   group: GROUP,
   version: "v1",
   resource: "seaweeds",
@@ -238,7 +240,10 @@ export const storeAddress = (store: ObjectStorage) => ({
 
 /** Growing the volume servers' disks, and the volumes to fill them; the operator grows each claim
  * in place. */
-export function growObjectStorage(store: ObjectStorage, storage: string): Change[] {
+export function growObjectStorage(
+  store: Pick<ObjectStorage, "name" | "object">,
+  storage: string,
+): Change[] {
   type Part = Record<string, unknown>
   type Spec = { master?: Part; volume?: Part & { requests?: Record<string, string> } }
   const object = structuredClone(store.object) as { spec?: Spec }

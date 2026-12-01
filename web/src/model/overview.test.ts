@@ -4,6 +4,7 @@ import type { Schemas } from "@/api/client"
 import { en } from "@/i18n/en"
 import { eventWord, explainedBy, overviewOf, suggestionsOf, warningsAbout } from "@/model/overview"
 import type { Event } from "@/model/service"
+import { gap as gapOf, origin } from "@/test/fixtures"
 
 type Diagnosis = Schemas.Diagnosis
 type Rollout = Schemas.RolloutProgress
@@ -218,12 +219,12 @@ describe("warnings on the overview", () => {
 
 describe("a project's suggestions", () => {
   const gap = (key: string, kind: string, name: string, container = name) =>
-    ({
+    gapOf({
       rule: key.split(".")[1],
       severity: "warning",
-      subject: { kind, name },
+      subject: origin(kind, name),
       message: { key, params: { container } },
-    }) as unknown as Schemas.Gap
+    })
 
   test("services without a traffic check fold into one row after the others", () => {
     const backups = gap("gap.volumeWithoutBackup", "PersistentVolumeClaim", "data-db-0")
@@ -255,7 +256,7 @@ describe("a project's suggestions", () => {
 
 describe("the warnings on a map node", () => {
   const gap = (severity: Schemas.Gap["severity"], kind: string, name: string) =>
-    ({ severity, subject: { kind, name }, rule: "r" }) as unknown as Schemas.Gap
+    gapOf({ severity, subject: origin(kind, name), rule: "r" })
 
   test("are the warnings about that object, not its advice or another object's", () => {
     const db = gap("warning", "Cluster", "pg")

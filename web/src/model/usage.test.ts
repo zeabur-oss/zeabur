@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test"
 
+import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
 import {
   colours,
@@ -14,31 +15,40 @@ import {
   usageBar,
   type ProjectUsage,
 } from "@/model/usage"
+import {
+  container,
+  containerStatus,
+  origin,
+  pod as podOf,
+  projectUsage,
+  service as serviceOf,
+} from "@/test/fixtures"
 
-const pod = (name: string, extra: Partial<Pod> = {}) =>
-  ({ name, phase: "Running", ready: true, restarts: 0, ...extra }) as Pod
+const pod = (name: string, extra: Partial<Pod> = {}) => podOf({ name, ...extra })
 
-const service = (pods: Pod[], resources: object, kind = "Deployment") =>
-  ({
+const service = (
+  pods: Pod[],
+  resources: Schemas.ContainerResources,
+  kind: Service["kind"] = "Deployment",
+) =>
+  serviceOf({
     kind,
     name: "web",
     pods,
-    containers: [{ name: "web", resources }],
-  }) as unknown as Service
+    containers: [container({ name: "web", resources })],
+  })
 
 const usage = (pods: [string, number, number][]): ProjectUsage =>
-  ({
+  projectUsage({
     id: "projects/shop/usage",
-    state: "available",
-    unreadable: [],
     pods: pods.map(([name, cpu, memory]) => ({
       pod: name,
       cpuMillicores: cpu,
       memoryBytes: memory,
       containers: [],
-      origin: { kind: "PodMetrics", name },
+      origin: origin("PodMetrics", name),
     })),
-  }) as unknown as ProjectUsage
+  })
 
 const MiB = 2 ** 20
 
@@ -47,14 +57,18 @@ describe("requests and limits", () => {
     const s = {
       ...service([], {}),
       containers: [
-        {
+        container({
           name: "a",
           resources: { requests: { cpuMillicores: 100 }, limits: { memoryBytes: 256 * MiB } },
-        },
-        { name: "b", resources: { requests: { cpuMillicores: 50 } } },
-        { name: "init", init: true, resources: { limits: { memoryBytes: 1024 * MiB } } },
+        }),
+        container({ name: "b", resources: { requests: { cpuMillicores: 50 } } }),
+        container({
+          name: "init",
+          init: true,
+          resources: { limits: { memoryBytes: 1024 * MiB } },
+        }),
       ],
-    } as unknown as Service
+    }
     const { requests, limits } = templateAmounts(s)
     expect(requests.cpu).toBe(150)
     expect(limits.memory).toBe(undefined)
@@ -75,12 +89,13 @@ describe("live usage", () => {
     ).toStrictEqual(["no-sample"])
   })
 
-  const stopped = (name: string, at: string, reason = "OOMKilled") => ({
-    name,
-    ready: true,
-    restarts: 1,
-    lastTermination: { exitCode: 137, reason, finishedAt: at },
-  })
+  const stopped = (name: string, at: string, reason = "OOMKilled") =>
+    containerStatus({
+      name,
+      ready: true,
+      restarts: 1,
+      lastTermination: { exitCode: 137, reason, finishedAt: at },
+    })
 
   test("a replica whose container last stopped OOMKilled says so, with the latest stop", () => {
     const p = pod("w", {
@@ -89,7 +104,7 @@ describe("live usage", () => {
         stopped("sidecar", "2026-11-29T09:00:00Z"),
         stopped("cache", "2026-11-29T10:00:00Z", "Error"),
       ],
-    } as Partial<Pod>)
+    })
     expect(outOfMemory(p)).toStrictEqual({ at: "2026-11-29T09:00:00Z" })
     expect(notesFor({ pod: p, cpu: 10, memory: 100 * MiB }, {}, {})).toStrictEqual([
       { kind: "oom", at: "2026-11-29T09:00:00Z" },
@@ -99,20 +114,20 @@ describe("live usage", () => {
   test("a container stopped OOMKilled now counts, and a clean restart does not", () => {
     const now = pod("w", {
       containerStatuses: [
-        {
+        containerStatus({
           name: "app",
           ready: false,
           restarts: 2,
           terminated: { exitCode: 137, reason: "OOMKilled" },
-        },
+        }),
       ],
-    } as Partial<Pod>)
+    })
     expect(outOfMemory(now)).toStrictEqual({ at: undefined })
     expect(
       outOfMemory(
         pod("w", {
           containerStatuses: [stopped("app", "2026-11-29T08:00:00Z", "Completed")],
-        } as Partial<Pod>),
+        }),
       ),
     ).toBe(undefined)
     expect(outOfMemory(pod("w"))).toBe(undefined)
@@ -127,7 +142,7 @@ describe("live usage", () => {
           terminated: { exitCode: 1, reason: "Error", finishedAt: "2026-11-29T09:00:00Z" },
         },
       ],
-    } as Partial<Pod>)
+    })
     expect(outOfMemory(p)).toBe(undefined)
   })
 
@@ -150,7 +165,7 @@ describe("live usage", () => {
       [
         pod("web-1", {
           containerStatuses: [stopped("web", "2026-11-29T08:00:00Z")],
-        } as Partial<Pod>),
+        }),
       ],
       {},
     )
