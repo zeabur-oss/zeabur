@@ -33,7 +33,7 @@ use self::crd::backups::{Backup, BackupStorageS3};
 use self::crd::mariadbs::{MariaDb, MariaDbStatusConditionsStatus};
 use crate::backups::{Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::{Module, Read, filled, parsed, wire_name};
+use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -239,16 +239,25 @@ fn connection(namespace: &str, name: &str, server: &MariaDb) -> (Connection, Opt
 ///
 /// The objects are the cluster port's answers, which become typed here; the `MariaDB` also stays
 /// as read for [`Database::object`], so an edit starts from every field the server has.
-#[must_use]
+///
+/// # Errors
+///
+/// When one of the objects does not read as its kind.
 pub fn database(
     namespace: &str,
     object: &DynamicObject,
     backups: &[DynamicObject],
     jobs: &[DynamicObject],
-) -> Database {
-    let server: MariaDb = parsed(object);
-    let backups: Vec<Backup> = backups.iter().map(parsed).collect();
-    let jobs: Vec<Job> = jobs.iter().map(parsed).collect();
+) -> Result<Database, NotReadable> {
+    let server: MariaDb = try_parsed(object)?;
+    let backups = backups
+        .iter()
+        .map(try_parsed)
+        .collect::<Result<Vec<Backup>, _>>()?;
+    let jobs = jobs
+        .iter()
+        .map(try_parsed)
+        .collect::<Result<Vec<Job>, _>>()?;
     let name = server.metadata.name.clone().unwrap_or_default();
     let spec = &server.spec;
     let status = server.status.as_ref();
@@ -260,7 +269,7 @@ pub fn database(
         .and_then(|all| all.iter().find(|c| c.r#type == "Ready"));
     let image = filled(spec.image.as_ref());
     let (connection, app) = connection(namespace, &name, &server);
-    Database {
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "k8s.mariadb.com/v1alpha1",
             "MariaDB",
@@ -310,8 +319,9 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
+        unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -319,6 +329,15 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    fn database(
+        namespace: &str,
+        object: &DynamicObject,
+        backups: &[DynamicObject],
+        jobs: &[DynamicObject],
+    ) -> Database {
+        super::database(namespace, object, backups, jobs).unwrap()
+    }
     use crate::backups::Outcome;
 
     fn object(value: Value) -> DynamicObject {
@@ -431,5 +450,22 @@ mod tests {
         assert_eq!(db.phase.as_deref(), Some("Initializing"));
         assert_eq!(db.connection.host, "maria-primary.shop.svc");
         assert_eq!(db.app, None);
+    }
+
+    #[test]
+    fn a_backup_that_does_not_match_its_definition_makes_the_server_not_readable() {
+        let server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+            "metadata": {"name": "maria", "namespace": "shop"}, "spec": {}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
+            "metadata": {"name": "nightly", "namespace": "shop"}, "spec": {}
+        }));
+        let error = super::database("shop", &server, &[backup], &[]).unwrap_err();
+        assert_eq!(
+            (error.kind.as_str(), error.name.as_str()),
+            ("Backup", "nightly")
+        );
     }
 }

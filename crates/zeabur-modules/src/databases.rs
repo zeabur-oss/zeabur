@@ -92,8 +92,9 @@ pub struct DatabaseProvider {
     /// The other objects of the project its databases are read with: their backups, backup
     /// policies and the Jobs that take backups.
     pub with: &'static [Read],
-    /// One of its databases, in a namespace, from its object and the objects of `with`.
-    pub database: fn(&str, &DynamicObject, &Objects) -> Database,
+    /// One of its databases, in a namespace, from its object and the objects of `with`; an error
+    /// when one of them does not read as its kind.
+    pub database: fn(&str, &DynamicObject, &Objects) -> Result<Database, crate::NotReadable>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
     pub unmanaged: bool,
@@ -153,13 +154,13 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         ],
         database: |namespace, cluster, with| {
             use crate::cloudnative_pg::{BACKUPS, OBJECT_STORES, SCHEDULED_BACKUPS, database};
-            database(
+            Ok(database(
                 namespace,
                 cluster,
                 with.of(&OBJECT_STORES),
                 with.of(&SCHEDULED_BACKUPS),
                 with.of(&BACKUPS),
-            )
+            ))
         },
         unmanaged: false,
         restart: true,
@@ -171,7 +172,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         with: &[crate::percona_mongodb::BACKUPS],
         database: |namespace, cluster, with| {
             use crate::percona_mongodb::{BACKUPS, database};
-            database(namespace, cluster, with.of(&BACKUPS))
+            Ok(database(namespace, cluster, with.of(&BACKUPS)))
         },
         unmanaged: false,
         restart: false,
@@ -181,7 +182,9 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mongodb,
         clusters: crate::mongodb_kubernetes::CLUSTERS,
         with: &[],
-        database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
+        database: |namespace, cluster, _| {
+            Ok(crate::mongodb_kubernetes::database(namespace, cluster))
+        },
         unmanaged: true,
         restart: false,
     },
@@ -219,7 +222,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Dragonfly,
         clusters: crate::dragonfly::STORES,
         with: &[],
-        database: |namespace, store, _| crate::dragonfly::database(namespace, store),
+        database: |namespace, store, _| Ok(crate::dragonfly::database(namespace, store)),
         unmanaged: false,
         restart: false,
     },
@@ -495,6 +498,70 @@ pub struct Database {
     /// export it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
+    /// Why it could not be read, when it does not match its definition. Everything else is then
+    /// empty: the row stands for an object that is there, not for a healthy one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
+}
+
+impl Database {
+    /// A row for `object`, which `provider` could not read because of `error`.
+    #[must_use]
+    pub fn unreadable(
+        provider: &DatabaseProvider,
+        namespace: &str,
+        object: &DynamicObject,
+        error: &crate::NotReadable,
+    ) -> Self {
+        let name = object.metadata.name.clone().unwrap_or_default();
+        let read = &provider.clusters;
+        Self {
+            origin: zeabur_model::Origin::complete(
+                &format!("{}/{}", read.group, read.version),
+                read.kind,
+                Some(namespace),
+                &name,
+            ),
+            engine: provider.engine,
+            provider: provider.module.id.to_owned(),
+            api_version: format!("{}/{}", read.group, read.version),
+            api_group: read.group.to_owned(),
+            api_group_version: read.version.to_owned(),
+            kind: read.kind.to_owned(),
+            resource: read.resource.to_owned(),
+            state: State::Unknown,
+            phase: None,
+            message: Some(error.to_string()),
+            members: 0,
+            ready: 0,
+            primary: None,
+            version: None,
+            image: None,
+            storage: None,
+            storage_class: None,
+            claims: Vec::new(),
+            resources: None,
+            connection: Connection {
+                host: String::new(),
+                port: 0,
+                database: None,
+                username: None,
+                secret: String::new(),
+                username_key: None,
+                password_key: String::new(),
+                options: None,
+            },
+            app: None,
+            backups: Backups::default(),
+            created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+            object: written(object),
+            pods: Vec::new(),
+            restored: None,
+            unmanaged: provider.unmanaged,
+            unreadable: Some(error.to_string()),
+            name,
+        }
+    }
 }
 
 /// The backup `object` was restored from, from Zeabur's annotations.

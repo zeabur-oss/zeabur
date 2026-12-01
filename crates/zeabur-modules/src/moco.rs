@@ -47,7 +47,7 @@ use self::crd::mysqlclusters::{
 };
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::{Module, Read, filled, parsed, wire_name};
+use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -295,16 +295,25 @@ fn backups_of(
 ///
 /// The objects are the cluster port's answers, which become typed here; the `MySQLCluster` also
 /// stays as read for [`Database::object`], so an edit starts from every field the cluster has.
-#[must_use]
+///
+/// # Errors
+///
+/// When one of the objects does not read as its kind.
 pub fn database(
     namespace: &str,
     object: &DynamicObject,
     policies: &[DynamicObject],
     jobs: &[DynamicObject],
-) -> Database {
-    let cluster: MySqlCluster = parsed(object);
-    let policies: Vec<BackupPolicy> = policies.iter().map(parsed).collect();
-    let jobs: Vec<Job> = jobs.iter().map(parsed).collect();
+) -> Result<Database, NotReadable> {
+    let cluster: MySqlCluster = try_parsed(object)?;
+    let policies = policies
+        .iter()
+        .map(try_parsed)
+        .collect::<Result<Vec<BackupPolicy>, _>>()?;
+    let jobs = jobs
+        .iter()
+        .map(try_parsed)
+        .collect::<Result<Vec<Job>, _>>()?;
     let name = cluster.metadata.name.clone().unwrap_or_default();
     let members = cluster.spec.replicas.map_or(1, i64::from);
     let status = cluster.status.as_ref();
@@ -320,7 +329,7 @@ pub fn database(
         secret: format!("moco-{name}"),
         password_key: WRITABLE_KEY.to_owned(),
     });
-    Database {
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "moco.cybozu.com/v1beta2",
             "MySQLCluster",
@@ -375,8 +384,9 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
+        unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -384,6 +394,15 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    fn database(
+        namespace: &str,
+        object: &DynamicObject,
+        policies: &[DynamicObject],
+        jobs: &[DynamicObject],
+    ) -> Database {
+        super::database(namespace, object, policies, jobs).unwrap()
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -612,5 +631,20 @@ mod tests {
         assert!(database("shop", &backed_up, &[], &[]).backups.stored);
         let never = cluster(&serde_json::json!({}));
         assert!(!database("shop", &never, &[], &[]).backups.stored);
+    }
+
+    #[test]
+    fn a_cluster_that_does_not_match_its_definition_is_not_readable() {
+        let mut broken = cluster(&serde_json::json!({}));
+        broken.data["spec"]
+            .as_object_mut()
+            .unwrap()
+            .remove("podTemplate");
+        let error = super::database("shop", &broken, &[], &[]).unwrap_err();
+        assert_eq!(
+            (error.kind.as_str(), error.name.as_str()),
+            ("MySQLCluster", "mysql")
+        );
+        assert!(error.error.contains("podTemplate"), "{error}");
     }
 }

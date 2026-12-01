@@ -9014,6 +9014,13 @@ components:
           description: |-
             Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
             export it.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why it could not be read, when it does not match its definition. Everything else is then
+            empty: the row stands for an object that is there, not for a healthy one.
         version:
           type:
           - string

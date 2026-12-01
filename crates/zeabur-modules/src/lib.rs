@@ -160,6 +160,51 @@ where
     })
 }
 
+/// An object that does not read as the kind its module expects, and why.
+///
+/// A reading that would change what a plan, a preview or a status says must fail with this, not
+/// fall back to a default object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotReadable {
+    /// The object's kind.
+    pub kind: String,
+    /// The object's name.
+    pub name: String,
+    /// Why it does not parse.
+    pub error: String,
+}
+
+impl std::fmt::Display for NotReadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} {} does not read as its definition: {}",
+            self.kind, self.name, self.error
+        )
+    }
+}
+
+impl std::error::Error for NotReadable {}
+
+/// `object` as the typed kind `K`, or why it is not one.
+///
+/// # Errors
+///
+/// When `object` does not match the definition of `K`, such as a missing required field.
+pub fn try_parsed<K>(object: &DynamicObject) -> Result<K, NotReadable>
+where
+    K: kube::Resource + serde::de::DeserializeOwned,
+{
+    object.clone().try_parse().map_err(|e| NotReadable {
+        kind: object
+            .types
+            .as_ref()
+            .map_or_else(String::new, |t| t.kind.clone()),
+        name: object.metadata.name.clone().unwrap_or_default(),
+        error: e.to_string(),
+    })
+}
+
 /// Each of `objects` as the typed kind `K`, as [`parsed`] reads one.
 #[must_use]
 pub fn parsed_all<K>(objects: &[DynamicObject]) -> Vec<K>

@@ -210,7 +210,8 @@ async fn find(
             )
         })?
         .ok_or_else(not_found)?;
-    Ok((provider.database)(project, &object, &Objects::default()))
+    (provider.database)(project, &object, &Objects::default())
+        .map_err(|error| ApiError::from(Problem::new(Kind::Invalid, error.to_string())))
 }
 
 fn exec_problem(error: ClusterError, project: &str, pod: &str) -> ApiError {
