@@ -9750,16 +9750,6 @@ export type RouteTls = {
 }
 
 /**
- * A field of an object that is set and does not read: where, and why.
- */
-export type Unread = {
-  /** The path of the field in the object (`spec.hostnames`). */
-  path: string
-  /** What is wrong with it, in serde's words. */
-  reason: string
-}
-
-/**
  * An Ingress or a Gateway API `HTTPRoute` routing to workloads' Services: how they are reached
  * from outside.
  */
@@ -9819,7 +9809,7 @@ export type Route = {
    * what it says about hostnames and backends may be incomplete, and a change that could
    * depend on them is refused.
    */
-  unread?: Unread[]
+  unread?: ViewGap[]
 }
 
 /**

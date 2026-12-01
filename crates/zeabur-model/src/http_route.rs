@@ -100,17 +100,26 @@ impl HttpRoute {
             Field::Read(metadata) => metadata,
             Field::Absent => ObjectMeta::default(),
         };
-        let spec = fields.spec.read("spec", GATEWAY_API, &mut unread).unwrap_or_default();
+        let spec = fields
+            .spec
+            .read("spec", GATEWAY_API, &mut unread)
+            .unwrap_or_default();
         let status = fields.status.read("status", GATEWAY_API, &mut unread);
         Ok(Self {
             metadata,
             spec: HttpRouteSpec {
-                hostnames: spec.hostnames.read("spec.hostnames", GATEWAY_API, &mut unread),
-                parent_refs: spec.parent_refs.read("spec.parentRefs", GATEWAY_API, &mut unread),
+                hostnames: spec
+                    .hostnames
+                    .read("spec.hostnames", GATEWAY_API, &mut unread),
+                parent_refs: spec
+                    .parent_refs
+                    .read("spec.parentRefs", GATEWAY_API, &mut unread),
                 rules: spec.rules.read("spec.rules", GATEWAY_API, &mut unread),
             },
             status: status.map(|status| HttpRouteStatus {
-                parents: status.parents.read("status.parents", GATEWAY_API, &mut unread),
+                parents: status
+                    .parents
+                    .read("status.parents", GATEWAY_API, &mut unread),
             }),
             unread,
             raw: object,
@@ -662,7 +671,7 @@ mod tests {
         let paths: Vec<_> = route.unread.iter().map(|u| u.path.as_str()).collect();
         assert_eq!(paths, ["spec.hostnames", "spec.rules"]);
         assert!(
-            route.unread[0].reason.contains("invalid type"),
+            matches!(route.unread[0].reason, crate::ViewGapReason::Unread { .. }),
             "{:?}",
             route.unread
         );
