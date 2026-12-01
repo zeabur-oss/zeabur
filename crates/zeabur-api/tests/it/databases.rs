@@ -22,13 +22,26 @@ mod tests {
 
     const PASSWORD: &str = "writable-password-3f9a";
 
+    const MYSQL: (&str, &str, &str) = ("moco.cybozu.com/v1beta2", "MySQLCluster", "mysql");
+    const MARIA: (&str, &str, &str) = ("k8s.mariadb.com/v1alpha1", "MariaDB", "maria");
+    const CACHE: (&str, &str, &str) = ("dragonflydb.io/v1alpha1", "Dragonfly", "cache");
+    const EVENTS: (&str, &str, &str) = (
+        "mongodbcommunity.mongodb.com/v1",
+        "MongoDBCommunity",
+        "events",
+    );
+
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }
 
-    fn pod(name: &str, labels: &Value) -> Pod {
+    /// A running pod that `owner`, a database object (`apiVersion`, `kind`, `name`), controls.
+    fn pod(name: &str, labels: &Value, (api_version, kind, owner): (&str, &str, &str)) -> Pod {
         serde_json::from_value(json!({
-            "metadata": {"name": name, "namespace": "shop", "labels": labels},
+            "metadata": {"name": name, "namespace": "shop", "labels": labels,
+                         "ownerReferences": [{"apiVersion": api_version, "kind": kind,
+                                              "name": owner, "uid": format!("uid-{owner}"),
+                                              "controller": true}]},
             "spec": {"containers": [{"name": "server", "image": "x"}]},
             "status": {"phase": "Running"}
         }))
@@ -39,7 +52,7 @@ mod tests {
     fn mongodb_community() -> DynamicObject {
         object(json!({
             "apiVersion": "mongodbcommunity.mongodb.com/v1", "kind": "MongoDBCommunity",
-            "metadata": {"name": "events", "namespace": "shop"},
+            "metadata": {"name": "events", "namespace": "shop", "uid": "uid-events"},
             "spec": {"members": 1, "type": "ReplicaSet", "version": "8.0.4",
                      "security": {"authentication": {"modes": ["SCRAM"]}},
                      "users": [{"name": "app", "db": "admin",
@@ -89,7 +102,7 @@ mod tests {
         let dynamic = vec![
             object(json!({
                 "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
-                "metadata": {"name": "mysql", "namespace": "shop"},
+                "metadata": {"name": "mysql", "namespace": "shop", "uid": "uid-mysql"},
                 "spec": {"replicas": 1, "backupPolicyName": "mysql-backups",
                          "podTemplate": {"spec": {"containers": [{"name": "mysqld", "image": "m:8.4.10"}]}},
                          "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"}, "spec": {}}]},
@@ -112,13 +125,13 @@ mod tests {
             })),
             object(json!({
                 "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
-                "metadata": {"name": "maria", "namespace": "shop"},
+                "metadata": {"name": "maria", "namespace": "shop", "uid": "uid-maria"},
                 "spec": {"image": "mariadb:11.8.3"},
                 "status": {"conditions": [{"type": "Ready", "status": "True"}]}
             })),
             object(json!({
                 "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-                "metadata": {"name": "cache", "namespace": "shop"},
+                "metadata": {"name": "cache", "namespace": "shop", "uid": "uid-cache"},
                 "spec": {"replicas": 2},
                 "status": {"phase": "Ready"}
             })),
@@ -129,22 +142,26 @@ mod tests {
                 "moco-mysql-0",
                 &json!({"app.kubernetes.io/name": "mysql",
                 "app.kubernetes.io/instance": "mysql", "app.kubernetes.io/created-by": "moco"}),
+                MYSQL,
             ),
             pod(
                 "maria-0",
                 &json!({"app.kubernetes.io/name": "mariadb",
                 "app.kubernetes.io/instance": "maria"}),
+                MARIA,
             ),
             pod(
                 "cache-0",
                 &json!({"app.kubernetes.io/name": "dragonfly",
                 "app": "cache", "app.kubernetes.io/part-of": "cache", "role": "replica"}),
+                CACHE,
             ),
-            pod("events-0", &json!({"app": "events-svc"})),
+            pod("events-0", &json!({"app": "events-svc"}), EVENTS),
             pod(
                 "cache-1",
                 &json!({"app.kubernetes.io/name": "dragonfly",
                 "app": "cache", "app.kubernetes.io/part-of": "cache", "role": "master"}),
+                CACHE,
             ),
         ];
         MemoryCluster::new(State {
