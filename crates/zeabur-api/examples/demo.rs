@@ -627,7 +627,7 @@ impl DemoData {
                         objects.persistent_volume_claims.push(from(manifest));
                     }
                     "Ingress" => objects.ingresses.push(from(manifest)),
-                    "HTTPRoute" => objects.http_routes.push(manifest),
+                    "HTTPRoute" => objects.http_routes.push(from(manifest)),
                     "Secret" => {
                         let mut secret: Secret = from(manifest);
                         let key_count = secret.data.take().map_or(0, |data| data.len());

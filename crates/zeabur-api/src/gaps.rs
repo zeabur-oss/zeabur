@@ -135,10 +135,6 @@ pub(crate) async fn project(
         &mut unreadable,
     )
     .await?;
-    let routes: Vec<HttpRoute> = http_routes
-        .iter()
-        .filter_map(|route| serde_json::from_value(route.clone()).ok())
-        .collect();
     let traits = ClusterTraits {
         retired_ingress_classes: retired_classes(&facts.classes),
         gateways: facts.gateways,
@@ -148,7 +144,7 @@ pub(crate) async fn project(
         &Input {
             project: &projection,
             snapshot: &snapshot,
-            http_routes: &routes,
+            http_routes: &http_routes,
             services_readable,
             cluster: &traits,
         },
@@ -171,7 +167,7 @@ async fn module_findings(
     project: &str,
     snapshot: &zeabur_graph::Snapshot,
     projection: &zeabur_model::Project,
-    http_routes: &[serde_json::Value],
+    http_routes: &[HttpRoute],
     unreadable: &mut Vec<UnreadableView>,
 ) -> Result<Vec<Gap>, ApiError> {
     let mut found = Vec::new();

@@ -1,10 +1,12 @@
 //! An in-memory [`Cluster`] for tests: fixed objects, and refusals that can be switched on at
 //! any time, as when a cluster administrator removes a person's rights.
+//!
+//! It stores and patches objects as the wire JSON kube-apiserver answers, as the real one does: a
+//! `Value` here is an edge, the object on the wire.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use k8s_openapi::Metadata;
 use k8s_openapi::api::apps::v1::{
     ControllerRevision, DaemonSet, Deployment, ReplicaSet, StatefulSet,
 };
@@ -440,11 +442,7 @@ impl State {
                 .find(|s| s.secret.metadata.name.as_deref() == Some(name))
                 .map(|s| json(&s.secret))
                 .transpose(),
-            "HTTPRoute" => Ok(objects
-                .http_routes
-                .iter()
-                .find(|o| o.pointer("/metadata/name").and_then(Value::as_str) == Some(name))
-                .cloned()),
+            "HTTPRoute" => find(&objects.http_routes, name),
             _ => Ok(None),
         }
     }
@@ -504,13 +502,7 @@ impl State {
                 }
                 Ok(())
             }
-            "HTTPRoute" => {
-                let routes = &mut objects.http_routes;
-                routes
-                    .retain(|o| o.pointer("/metadata/name").and_then(Value::as_str) != Some(name));
-                routes.push(object);
-                Ok(())
-            }
+            "HTTPRoute" => put(&mut objects.http_routes, name, object),
             _ => {
                 self.dynamic.push(decode(object)?);
                 Ok(())
@@ -520,8 +512,8 @@ impl State {
 
     /// Takes away the object [`State::stored`] finds for `target`.
     fn remove(&mut self, target: &ObjectTarget) {
-        fn named<T: Metadata<Ty = ObjectMeta>>(items: &mut Vec<T>, name: &str) {
-            items.retain(|o| o.metadata().name.as_deref() != Some(name));
+        fn named<T: kube::Resource>(items: &mut Vec<T>, name: &str) {
+            items.retain(|o| o.meta().name.as_deref() != Some(name));
         }
         self.dynamic.retain(|o| !is_target(o, target));
         // The namespace controller's work, done at once: the objects in it go with it.
@@ -557,9 +549,7 @@ impl State {
             "Secret" => objects
                 .secrets
                 .retain(|s| s.secret.metadata.name.as_deref() != Some(name)),
-            "HTTPRoute" => objects
-                .http_routes
-                .retain(|o| o.pointer("/metadata/name").and_then(Value::as_str) != Some(name)),
+            "HTTPRoute" => named(&mut objects.http_routes, name),
             _ => {}
         }
     }
@@ -695,6 +685,11 @@ impl Cluster for MemoryCluster {
                 });
             }
             drop(state);
+            objects.http_routes_json = objects
+                .http_routes
+                .iter()
+                .filter_map(|route| serde_json::to_value(route).ok())
+                .collect();
             Ok(objects)
         })
     }
@@ -1547,11 +1542,11 @@ fn decode<T: DeserializeOwned>(object: Value) -> Result<T, ClusterError> {
 /// The object called `name` in `items`, as JSON.
 fn find<T>(items: &[T], name: &str) -> Result<Option<Value>, ClusterError>
 where
-    T: Metadata<Ty = ObjectMeta> + Serialize,
+    T: kube::Resource + Serialize,
 {
     items
         .iter()
-        .find(|o| o.metadata().name.as_deref() == Some(name))
+        .find(|o| o.meta().name.as_deref() == Some(name))
         .map(json)
         .transpose()
 }
@@ -1564,12 +1559,12 @@ fn creates_namespace(request: &WriteRequest) -> bool {
 
 fn put<T>(items: &mut Vec<T>, name: &str, object: Value) -> Result<(), ClusterError>
 where
-    T: Metadata<Ty = ObjectMeta> + DeserializeOwned,
+    T: kube::Resource + DeserializeOwned,
 {
     let object: T = decode(object)?;
     match items
         .iter_mut()
-        .find(|o| o.metadata().name.as_deref() == Some(name))
+        .find(|o| o.meta().name.as_deref() == Some(name))
     {
         Some(slot) => *slot = object,
         None => items.push(object),

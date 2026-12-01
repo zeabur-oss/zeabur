@@ -3,6 +3,9 @@
 //!
 //! The log names semantic calls (`namespace_objects shop`), not HTTP requests. One call can send
 //! several requests and another none; the cost run counts the requests where the server sees them.
+//!
+//! It passes the port's answers on as they are, so its `DynamicObject`s and `Value`s are the
+//! port's edge.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};

@@ -127,14 +127,7 @@ pub(crate) async fn read(
 /// protected as if it did.
 ///
 /// [gateway-backend]: https://gateway-api.sigs.k8s.io/reference/spec/#httpbackendref
-pub(crate) fn exposed(
-    project: &Project,
-    http_routes: &[serde_json::Value],
-) -> (Vec<String>, Vec<String>) {
-    let http_routes: Vec<HttpRoute> = http_routes
-        .iter()
-        .filter_map(|route| serde_json::from_value(route.clone()).ok())
-        .collect();
+pub(crate) fn exposed(project: &Project, http_routes: &[HttpRoute]) -> (Vec<String>, Vec<String>) {
     let backends: Vec<&str> = http_routes
         .iter()
         .flat_map(HttpRouteExt::named_local_services)

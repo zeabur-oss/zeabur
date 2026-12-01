@@ -192,7 +192,8 @@ struct RawCondition {
 }
 
 impl ClusterPod {
-    /// The pod a Pod's JSON describes, as kube-apiserver answered it.
+    /// The pod a Pod's JSON describes, as kube-apiserver answered it. `object` is the wire
+    /// object, an edge.
     ///
     /// # Errors
     ///

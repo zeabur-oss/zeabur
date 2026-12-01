@@ -102,13 +102,14 @@ where
     }
 }
 
-/// Lists one kind as the JSON values the objects are, read straight from the answer.
-async fn list_values(
+/// Lists one kind that may not be installed, decoded from the answer; the discovery that
+/// tells a missing API from a refusal is [`Cluster::list_raw`]'s.
+async fn list_custom<K: DeserializeOwned>(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-) -> Result<Listed<serde_json::Value>, ClusterError> {
+) -> Result<Listed<K>, ClusterError> {
     match objects::list_raw(client, resource, Some(namespace)).await {
         Ok(list) => list.typed().map(Listed::Items),
         Err(error) => refused(error, name),
@@ -259,6 +260,7 @@ struct TableColumn {
     name: String,
 }
 
+/// A row of a `meta.k8s.io` Table; its cells are whatever the printer columns hold, an edge.
 #[derive(serde::Deserialize)]
 struct TableRow {
     cells: Option<Vec<serde_json::Value>>,
@@ -467,7 +469,7 @@ impl Cluster for UserClient {
                     Api::<PodDisruptionBudget>::namespaced(ns(client), namespace),
                     "poddisruptionbudgets.policy"
                 ),
-                list_values(
+                list_custom::<serde_json::Value>(
                     client,
                     &http_routes,
                     namespace,
@@ -484,7 +486,12 @@ impl Cluster for UserClient {
             readable += take(ingresses, &mut objects.ingresses, u);
             readable += take(autoscalers, &mut objects.horizontal_pod_autoscalers, u);
             readable += take(budgets, &mut objects.pod_disruption_budgets, u);
-            readable += take(routes, &mut objects.http_routes, u);
+            readable += take(routes, &mut objects.http_routes_json, u);
+            objects.http_routes = objects
+                .http_routes_json
+                .iter()
+                .filter_map(|route| serde_json::from_value(route.clone()).ok())
+                .collect();
             all_refused(objects, readable)
         })
     }

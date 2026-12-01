@@ -2072,11 +2072,14 @@ mod tests {
     async fn a_missing_backend_is_a_gap_only_when_the_services_could_be_listed() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.objects.get_mut("shop").unwrap().http_routes.push(json!({
-                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
-                "metadata": {"name": "typo", "namespace": "shop"},
-                "spec": {"rules": [{"backendRefs": [{"name": "frontned", "port": 80}]}]}
-            }));
+            s.objects.get_mut("shop").unwrap().http_routes.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+                    "metadata": {"name": "typo", "namespace": "shop"},
+                    "spec": {"rules": [{"backendRefs": [{"name": "frontned", "port": 80}]}]}
+                }))
+                .unwrap(),
+            );
         });
         let no_service = |gaps: &Value| {
             gaps["items"]
@@ -2112,11 +2115,14 @@ mod tests {
     async fn no_service_is_diagnosed_only_when_the_services_could_be_listed() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.objects.get_mut("shop").unwrap().http_routes.push(json!({
-                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
-                "metadata": {"name": "web", "namespace": "shop"},
-                "spec": {"rules": [{"backendRefs": [{"name": "web", "port": 80}]}]}
-            }));
+            s.objects.get_mut("shop").unwrap().http_routes.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"rules": [{"backendRefs": [{"name": "web", "port": 80}]}]}
+                }))
+                .unwrap(),
+            );
         });
         let causes = |document: &Value| -> Vec<String> {
             document["services"][0]["diagnoses"]
@@ -2182,11 +2188,14 @@ mod tests {
                 }))
                 .unwrap(),
             );
-            shop.http_routes.push(json!({
-                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
-                "metadata": {"name": "web", "namespace": "shop"},
-                "spec": {"rules": [{"backendRefs": [{"name": "web", "port": 80}]}]}
-            }));
+            shop.http_routes.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"rules": [{"backendRefs": [{"name": "web", "port": 80}]}]}
+                }))
+                .unwrap(),
+            );
         });
         let routed = find(&get(&cluster, "/api/v1/projects/shop/gaps").await).unwrap();
         assert_eq!(routed["severity"], "advice");
