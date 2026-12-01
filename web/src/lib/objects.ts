@@ -28,6 +28,11 @@ export function objectKey(address: ObjectAddress): string {
   return [address.group || "core", address.version, address.resource, address.name].join("/")
 }
 
+/** Where the Objects page opens `link`'s object: its project and `?object=`. */
+export function objectPlace(link: ObjectAddress & { namespace: string }) {
+  return { project: link.namespace, object: objectKey(link) }
+}
+
 /** The address in `?object=`, or in an object's id (`projects/<p>/objects/<key>`). */
 export function parseObjectKey(key: string): ObjectAddress | undefined {
   const parts = key.replace(/^projects\/[^/]+\/objects\//, "").split("/")

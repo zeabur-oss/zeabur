@@ -37,6 +37,13 @@ const schedule = (patch: Partial<Schemas.VeleroSchedule> = {}): Schemas.VeleroSc
   fsBackup: true,
   validationErrors: [],
   zeabur: true,
+  object: {
+    namespace: "velero",
+    group: "velero.io",
+    version: "v1",
+    resource: "schedules",
+    name: "zeabur",
+  },
   ...patch,
 })
 
@@ -49,6 +56,7 @@ const backup = (
   outcome,
   errors: 0,
   warnings: 0,
+  object: { namespace: "velero", group: "velero.io", version: "v1", resource: "backups", name },
 })
 
 describe("the location form", () => {

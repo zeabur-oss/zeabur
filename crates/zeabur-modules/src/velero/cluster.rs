@@ -344,8 +344,6 @@ pub struct RestoreView {
     /// The only kinds it restores (`includedResources`), as `resource.group`; empty for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
-    /// Where its object is on the Objects page.
-    pub object: ObjectLink,
 }
 
 fn namespace(object: &DynamicObject) -> String {
@@ -595,7 +593,6 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
-        object: RESTORES.object(&namespace(object), &name(object)),
     }
 }
 
