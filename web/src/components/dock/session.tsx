@@ -6,7 +6,7 @@ import "@xterm/xterm/css/xterm.css"
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 
-import { whoamiQuery } from "@/api/queries"
+import { terminalAccessQuery } from "@/api/queries"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { YamlBlock } from "@/components/yaml"
@@ -14,7 +14,6 @@ import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { isRefusal } from "@/model/problem"
 import {
-  execRole,
   nextState,
   parseFrame,
   type ClientFrame,
@@ -214,7 +213,7 @@ function Notice({
   const t = useT()
   const problem = state.phase === "error" ? state.problem : undefined
   const exec = grant && problem?.denied?.resource === "pods/exec"
-  const whoami = useQuery({ ...whoamiQuery, enabled: exec })
+  const access = useQuery({ ...terminalAccessQuery(project), enabled: exec })
   const box = (child: ReactNode) => (
     <div className="flex max-h-full shrink-0 flex-col gap-3 overflow-y-auto px-3 pb-3">{child}</div>
   )
@@ -224,10 +223,7 @@ function Notice({
         {exec ? (
           <>
             <p className="text-sm text-secondary">{t("terminal.rbac")}</p>
-            <YamlBlock
-              yaml={execRole(project, whoami.data?.username || t("access.you"))}
-              label={t("terminal.roleLabel")}
-            />
+            <YamlBlock yaml={access.data?.yaml ?? ""} label={t("terminal.roleLabel")} />
           </>
         ) : null}
       </Refused>,

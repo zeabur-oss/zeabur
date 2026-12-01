@@ -801,6 +801,33 @@ export const gitRepositoryQuery = (project: string, url: string) =>
     retry: 3,
   })
 
+/** The role to ask an administrator for so a cluster page may list what it reads. `warning` opens
+ * the YAML as comments when the role reads Secrets. */
+export const clusterRoleQuery = (role: Schemas.ClusterRole, warning: string) =>
+  queryOptions({
+    queryKey: ["cluster", "role", role, warning],
+    queryFn: async ({ signal }) =>
+      await zeabur.getClusterRoleRequest(role, { warning }, { signal }),
+    staleTime: Infinity,
+  })
+
+/** The role to ask an administrator for so the person may open a terminal in the project. */
+export const terminalAccessQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "terminal-access"],
+    queryFn: async ({ signal }) => await zeabur.getTerminalAccessRequest(project, { signal }),
+    staleTime: Infinity,
+  })
+
+/** The `kubectl drain` command for a node and the flags chosen. */
+export const drainCommandQuery = (node: string, params: Schemas.GetDrainCommandParams) =>
+  queryOptions({
+    queryKey: ["cluster", "drain", node, params],
+    queryFn: async ({ signal }) => await zeabur.getDrainCommand(node, params, { signal }),
+    staleTime: Infinity,
+    retry: false,
+  })
+
 export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],

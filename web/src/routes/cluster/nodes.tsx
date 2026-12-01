@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils"
 import { diskShare, fillHealth, memoryUsed, share } from "@/model/node-health"
 import type { Health } from "@/model/service"
 import { useIssueText } from "@/routes/cluster/attention"
-import { Forbidden, overviewRole } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { NodeDialog, NodeMenu, type NodeOpen } from "@/routes/cluster/node-maintenance"
 import { Section } from "@/routes/cluster/section"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
@@ -150,7 +150,7 @@ export function NodesSection() {
             error={nodes.error}
             what={t("cluster.whatNodes")}
             missing={[{ group: "", resources: ["nodes"] }]}
-            role={overviewRole}
+            role="overview"
           />
         ) : (
           <Problem error={nodes.error} />
@@ -339,7 +339,7 @@ function Notes({ data }: { data: Schemas.NodeList }) {
             ...(podsRefused ? [{ group: "", resources: ["pods"] }] : []),
             ...(metricsRefused ? [{ group: "metrics.k8s.io", resources: ["nodes"] }] : []),
           ]}
-          role={overviewRole}
+          role="overview"
         />
       ) : null}
     </>

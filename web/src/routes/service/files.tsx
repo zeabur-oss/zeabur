@@ -29,7 +29,7 @@ import {
 } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { filesQuery, listQuery, previewQuery, refreshFiles, type Place } from "@/api/files"
-import { debugQuery, whoamiQuery } from "@/api/queries"
+import { debugQuery, terminalAccessQuery } from "@/api/queries"
 import { REQUEST_HEADERS } from "@/auth/session"
 import { Ago, Hint } from "@/components/bits"
 import { FilterField } from "@/components/filter-field"
@@ -57,7 +57,6 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { formatSize } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
-import { execRole } from "@/model/terminal"
 
 const DataEditor = lazy(() =>
   import("@/components/data-editor").then((m) => ({ default: m.DataEditor })),
@@ -285,16 +284,13 @@ function Stopped({
 function RefusedFiles({ project, problem }: { project: string; problem: ProblemBody }) {
   const t = useT()
   const exec = problem.denied?.resource === "pods/exec"
-  const whoami = useQuery({ ...whoamiQuery, enabled: exec })
+  const access = useQuery({ ...terminalAccessQuery(project), enabled: exec })
   return (
     <Refused refusal={problem} what={t("files.refusedWhat")}>
       {exec ? (
         <>
           <p className="text-sm text-muted-foreground">{t("files.refusedRbac")}</p>
-          <YamlBlock
-            yaml={execRole(project, whoami.data?.username || t("access.you"))}
-            label={t("files.roleLabel")}
-          />
+          <YamlBlock yaml={access.data?.yaml ?? ""} label={t("files.roleLabel")} />
         </>
       ) : null}
     </Refused>

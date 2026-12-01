@@ -17,6 +17,7 @@ use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB};
 use crate::error::ApiError;
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::role_yaml::{Role, Rule, role_yaml};
 
 /// The role and the commands to ask for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -44,99 +45,25 @@ pub(crate) struct AccessQuery {
     manage: Option<bool>,
 }
 
-/// A JSON string is a YAML string.
-fn quote(value: &str) -> String {
-    serde_json::to_string(value).unwrap_or_default()
-}
-
-fn list(values: &[&str]) -> String {
-    format!(
-        "[{}]",
-        values
-            .iter()
-            .map(|v| quote(v))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-}
-
-/// The username as the characters of an object name, so two people who ask for the same role get
-/// two bindings.
-fn name_suffix(username: &str) -> String {
-    let mut out = String::new();
-    let mut skipping = false;
-    for c in username.to_lowercase().chars() {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' {
-            out.push(c);
-            skipping = false;
-        } else if !skipping {
-            out.push('-');
-            skipping = true;
-        }
-    }
-    out.trim_matches(['-', '.']).chars().take(200).collect()
-}
-
-/// The subject of a binding: a service account for `system:serviceaccount:<ns>:<name>`, else a
-/// user. Groups are not offered: a group's binding grants the role to everyone in it.
-fn subject(username: &str) -> Vec<String> {
-    let parts: Vec<&str> = username.split(':').collect();
-    if let ["system", "serviceaccount", namespace, name] = parts[..]
-        && !namespace.is_empty()
-        && !name.is_empty()
-    {
-        return vec![
-            "  - kind: ServiceAccount".to_owned(),
-            format!("    name: {}", quote(name)),
-            format!("    namespace: {}", quote(namespace)),
-        ];
-    }
-    vec![
-        "  - kind: User".to_owned(),
-        "    apiGroup: rbac.authorization.k8s.io".to_owned(),
-        format!("    name: {}", quote(username)),
-    ]
-}
-
 /// The role that patches `namespace` only, bound to `username`.
 pub(crate) fn patch_role(namespace: &str, username: &str, manage: bool) -> String {
-    let name = format!("zeabur-project-{namespace}");
-    let binding = {
-        let suffix = name_suffix(username);
-        format!(
-            "{name}-{}",
-            if suffix.is_empty() { "user" } else { &suffix }
-        )
-    };
     let verbs: &[&str] = if manage {
         &["get", "patch", MANAGE_VERB]
     } else {
         &["get", "patch"]
     };
-    let mut lines = vec![
-        "apiVersion: rbac.authorization.k8s.io/v1".to_owned(),
-        "kind: ClusterRole".to_owned(),
-        "metadata:".to_owned(),
-        format!("  name: {name}"),
-        "rules:".to_owned(),
-        "  - apiGroups: [\"\"]".to_owned(),
-        "    resources: [\"namespaces\"]".to_owned(),
-        format!("    resourceNames: {}", list(&[namespace])),
-        format!("    verbs: {}", list(verbs)),
-        "---".to_owned(),
-        "apiVersion: rbac.authorization.k8s.io/v1".to_owned(),
-        "kind: ClusterRoleBinding".to_owned(),
-        "metadata:".to_owned(),
-        format!("  name: {binding}"),
-        "roleRef:".to_owned(),
-        "  apiGroup: rbac.authorization.k8s.io".to_owned(),
-        "  kind: ClusterRole".to_owned(),
-        format!("  name: {name}"),
-        "subjects:".to_owned(),
-    ];
-    lines.extend(subject(username));
-    lines.push(String::new());
-    lines.join("\n")
+    role_yaml(&Role {
+        name: &format!("zeabur-project-{namespace}"),
+        namespace: None,
+        rules: &[Rule {
+            group: "",
+            resources: &["namespaces"],
+            resource_names: &[namespace],
+            verbs,
+        }],
+        username,
+        warning: None,
+    })
 }
 
 /// The `kubectl label` commands that adopt a namespace and release it.

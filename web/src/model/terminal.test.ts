@@ -2,7 +2,6 @@ import { describe, test, expect } from "bun:test"
 
 import type { Problem } from "@/api/client"
 import {
-  execRole,
   nextState,
   parseFrame,
   terminalUrl,
@@ -90,15 +89,6 @@ describe("terminal address and access", () => {
     ).toBe(
       "wss://z/api/v1/projects/shop/pods/pg-1/exec?container=postgres&command=psql&command=app",
     )
-  })
-
-  test("the Role to ask for grants get and create on pods/exec in the namespace only", () => {
-    const yaml = execRole("shop", "alice@example.com")
-    expect(yaml).toMatch(/kind: Role\n/)
-    expect(yaml).toMatch(/resources: \["pods\/exec"\]\n {4}verbs: \["get", "create"\]/)
-    expect(yaml).toMatch(/namespace: shop/)
-    expect(yaml).toMatch(/name: "alice@example.com"/)
-    expect(yaml).not.toMatch(/ClusterRole/)
   })
 })
 

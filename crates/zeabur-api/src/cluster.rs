@@ -51,6 +51,7 @@
 //! `partial: true`), so a very large cluster gives a partial answer quickly rather than a slow
 //! one (see `zeabur_kube`'s cluster-wide reads).
 
+pub mod admin_asks;
 pub mod backup_download;
 pub mod backups;
 pub mod capacity;

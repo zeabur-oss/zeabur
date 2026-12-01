@@ -29,7 +29,7 @@ import {
 } from "@/model/cluster-usage"
 import { serviceId } from "@/model/service"
 import { hasUsage, serviceUsage } from "@/model/usage"
-import { Forbidden, overviewRole } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -106,7 +106,7 @@ function NotShown({ error }: { error: Error }) {
       error={error}
       what={t("clusterUsage.whatPods")}
       missing={[{ group: "", resources: ["pods"] }]}
-      role={overviewRole}
+      role="overview"
     />
   )
 }
@@ -217,7 +217,7 @@ function Notes({ data }: { data: ClusterUsage }) {
             ...(metricsRefused ? [{ group: "metrics.k8s.io", resources: ["pods"] }] : []),
             ...(namespacesRefused ? [{ group: "", resources: ["namespaces"] }] : []),
           ]}
-          role={overviewRole}
+          role="overview"
         />
       ) : null}
     </>

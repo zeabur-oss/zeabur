@@ -592,6 +592,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_server_writes_the_roles_and_the_drain_command_asked_of_an_administrator() {
+        let cluster = cluster();
+        let role = get(
+            &cluster,
+            "/api/v1/cluster/roles/components?warning=Reads%20Secrets",
+        )
+        .await;
+        assert_eq!(role["readsSecrets"], true);
+        let yaml = role["yaml"].as_str().unwrap();
+        assert!(yaml.starts_with("# Reads Secrets\n#\n"), "{yaml}");
+        assert!(yaml.contains("name: zeabur-cluster-components\n"), "{yaml}");
+        let overview = get(
+            &cluster,
+            "/api/v1/cluster/roles/overview?warning=Reads%20Secrets",
+        )
+        .await;
+        assert!(!overview["yaml"].as_str().unwrap().starts_with('#'));
+        let terminal = get(&cluster, "/api/v1/projects/shop/terminal-access").await;
+        assert!(terminal["yaml"].as_str().unwrap().contains("kind: Role\n"));
+        let drain = get(
+            &cluster,
+            "/api/v1/cluster/nodes/vps-1/drain?ignoreDaemonsets=true&timeout=5m",
+        )
+        .await;
+        assert_eq!(
+            drain["command"],
+            "kubectl drain vps-1 --ignore-daemonsets --timeout=5m --pod-selector='!zeabur.com/tools'"
+        );
+        for url in [
+            "/api/v1/cluster/nodes/vps-1/drain?timeout=soon",
+            "/api/v1/cluster/nodes/a%3Bb/drain",
+        ] {
+            let (status, ..) = call(app(&cluster), "GET", url).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_isolation_changes_create_and_delete_the_projects_policies() {
         let cluster = cluster();
         let isolate = get(&cluster, "/api/v1/projects/shop/network-policy/isolate").await;
