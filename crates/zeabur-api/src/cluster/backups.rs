@@ -29,7 +29,7 @@ use kube::api::TypeMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::apps::v1::DaemonSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -50,7 +50,7 @@ use zeabur_modules::{Reading, k8up};
 
 use crate::cluster::restore_copy::{self, routes};
 use crate::cluster::{backup_download, s3_destinations};
-use crate::error::{ApiError, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
@@ -608,7 +608,7 @@ pub(crate) async fn head(Person(cluster): Person) -> axum::http::StatusCode {
 /// installed is `state: not-installed`, and a refused read is named in `unreadable`.
 #[utoipa::path(get, path = "/api/v1/cluster/backups", tag = "cluster",
     operation_id = "getClusterBackups",
-    responses((status = 200, body = ClusterBackups), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ClusterBackups), Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1671,9 +1671,9 @@ fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError
 #[utoipa::path(post, path = "/api/v1/cluster/backups/plan", tag = "cluster",
     operation_id = "planClusterBackups", request_body = BackupsPlanRequest,
     responses((status = 200, body = BackupsPlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<422>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1847,10 +1847,10 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
 #[utoipa::path(post, path = "/api/v1/cluster/backups/apply", tag = "cluster",
     operation_id = "applyClusterBackups", request_body = BackupsApply,
     responses((status = 200, body = BackupsApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,

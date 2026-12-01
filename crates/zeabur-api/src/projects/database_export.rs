@@ -29,13 +29,13 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse as _, Response};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ExecStream, ExitStatus};
 use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
 use zeabur_modules::moco;
 
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Path;
 use crate::handlers::{AppState, Person};
 use crate::pods::exec::{exec_refusal, exec_right};
@@ -243,9 +243,9 @@ async fn drain(mut error: std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>) -
            ("engine" = String, Path, description = "`postgresql`, `mongodb`, `mysql` or `mariadb`"),
            ("name" = String, Path, description = "The database")),
     responses((status = 200, description = "The dump's bytes", content_type = "application/octet-stream"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn export(
     State(state): State<AppState>,
     Person(cluster): Person,

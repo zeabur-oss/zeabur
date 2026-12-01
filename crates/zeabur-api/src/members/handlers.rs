@@ -3,7 +3,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::credential::Credential;
 use zeabur_kube::{Cluster, Preconditions, WriteBody, WriteRequest};
 
@@ -16,7 +16,7 @@ use super::writes::{
     user_object,
 };
 use super::{USER_PREFIX, access, tokens};
-use crate::error::{ApiError, list_read, list_read_of_key, read_problem};
+use crate::error::{ApiError, Problems, list_read, list_read_of_key, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -92,8 +92,8 @@ pub(crate) async fn head(State(state): State<AppState>, Person(cluster): Person)
 /// Everyone who can sign in, and the setup links waiting to be used.
 #[utoipa::path(get, path = "/api/v1/members", tag = "members", operation_id = "listMembers",
     responses((status = 200, body = MembersView),
-              (status = 401, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<401>,
+              Problems<403>))]
 pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -167,7 +167,7 @@ struct Access {
     operation_id = "revokeInvitation",
     params(("name" = String, Path, description = "The `Invitation` object's name")),
     responses((status = 204),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<403>))]
 pub(crate) async fn revoke_invitation(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -195,9 +195,9 @@ pub(crate) async fn revoke_invitation(
     operation_id = "createSetupLink", request_body = SetupLinkRequest,
     params(("username" = String, Path, description = "The member's user name")),
     responses((status = 201, body = SetupLinkView),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn setup_link(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -285,9 +285,9 @@ pub(crate) fn credential<'a>(
     params(("username" = String, Path, description = "The member's user name"),
            ("id" = String, Path, description = "The `Credential` object's name")),
     responses((status = 204),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn remove_passkey(
     State(state): State<AppState>,
     Person(cluster): Person,

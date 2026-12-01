@@ -25,7 +25,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -35,7 +35,7 @@ use zeabur_kube::{
 };
 use zeabur_plan::node_shell::{self as shell, NAMESPACE, NodeShell, ShellState};
 
-use crate::error::{ApiError, get_read, list_read, read_problem, review_refusal};
+use crate::error::{ApiError, Problems, get_read, list_read, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
@@ -283,7 +283,7 @@ async fn shell_pods(cluster: &dyn Cluster) -> Result<Vec<Pod>, ApiError> {
 #[utoipa::path(get, path = "/api/v1/cluster/node-shells", tag = "cluster",
     operation_id = "getNodeShells",
     responses((status = 200, body = NodeShells),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<403>))]
 pub(crate) async fn list(Person(cluster): Person) -> Result<Json<NodeShells>, ApiError> {
     require_admin(cluster.as_ref(), "node shells", ROOT).await?;
     let identity = cluster
@@ -565,8 +565,8 @@ async fn plan_remove(
 #[utoipa::path(post, path = "/api/v1/cluster/node-shells/plan", tag = "cluster",
     operation_id = "planNodeShell", request_body = NodeShellPlanRequest,
     responses((status = 200, body = NodeShellPlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -635,10 +635,10 @@ const fn delete_now(uid: Option<String>) -> WriteBody {
 #[utoipa::path(post, path = "/api/v1/cluster/node-shells/apply", tag = "cluster",
     operation_id = "applyNodeShell", request_body = NodeShellApply,
     responses((status = 200, body = NodeShellApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -789,8 +789,8 @@ async fn apply_open(
     operation_id = "openNodeShellTerminal",
     params(("pod" = String, Path)),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
-              (status = 401, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<401>,
+              Problems<403>))]
 pub(crate) async fn terminal(
     terminal: Terminal,
     Path(pod): Path<String>,

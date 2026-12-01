@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
@@ -37,7 +37,7 @@ use super::writes::{
     INVITE_SECONDS, SetupLinkView, admin_patch, bad, is_username, issue, new_user, refuse,
     user_object,
 };
-use crate::error::{ApiError, read_problem, to_json};
+use crate::error::{ApiError, Problems, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, PlanKey, TokenError};
@@ -955,10 +955,10 @@ fn plan_key(state: &AppState) -> Result<std::sync::Arc<PlanKey>, ApiError> {
 #[utoipa::path(post, path = "/api/v1/members/plan", tag = "members",
     operation_id = "planMemberChange", request_body = MemberChange,
     responses((status = 200, body = MemberPlan),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1073,10 +1073,10 @@ async fn send(cluster: &dyn Cluster, op: &Op, dry_run: bool) -> Result<(), ApiEr
 #[utoipa::path(post, path = "/api/v1/members/apply", tag = "members",
     operation_id = "applyMemberChange", request_body = MemberApplyRequest,
     responses((status = 200, body = MemberApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,

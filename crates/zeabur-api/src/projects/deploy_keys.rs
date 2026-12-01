@@ -18,14 +18,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_modules::zeabur_builder;
 use zeabur_plan::builds::{BUILDER_GROUP, BUILDER_VERSION};
 use zeabur_plan::{
     BuildSource, BuiltServiceChange, Change, GitAccess, PlanRequest, SetBuildChange,
 };
 
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -163,7 +163,7 @@ fn trusted(host: &str, given: Option<&str>) -> Result<(String, Vec<TrustedHostKe
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = DeployKeyRequest,
     responses((status = 200, body = DeployKeyHost),
-              (status = 400, body = Problem, content_type = PROBLEM)))]
+              Problems<400>))]
 pub(crate) async fn host_keys(
     Person(_): Person,
     Path(_project): Path<String>,
@@ -182,9 +182,9 @@ pub(crate) async fn host_keys(
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("build" = String, Path, description = "The `Build`")),
     responses((status = 200, body = DeployKeyPublic),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<404>))]
 pub(crate) async fn public(
     Person(cluster): Person,
     Path((project, build)): Path<(String, String)>,

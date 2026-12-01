@@ -13,10 +13,10 @@
 use axum::extract::RawQuery;
 use serde::Serialize;
 use utoipa::{IntoParams, ToSchema};
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_plan::terminal::{self, ContainerState, DebugContainer};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::projects::writes::plan_problem;
@@ -172,8 +172,8 @@ fn status(container: &DebugContainer) -> (DebugContainerStatus, Option<Box<Probl
     operation_id = "getDebugContainer",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), DebugParams),
     responses((status = 200, body = DebugStatus),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>))]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,

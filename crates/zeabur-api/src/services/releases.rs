@@ -4,11 +4,11 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::WorkloadKind;
 use zeabur_plan::Release;
 
-use crate::error::{ApiError, project_read, read_problem};
+use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
@@ -29,7 +29,7 @@ pub struct ReleaseList {
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset, daemonset, job or cronjob; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = ReleaseList), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ReleaseList), Problems<404>))]
 pub(crate) async fn releases(
     State(state): State<AppState>,
     Person(cluster): Person,

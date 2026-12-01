@@ -9,11 +9,10 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_plan::Attachable;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -87,7 +86,7 @@ pub(crate) async fn attachable<C: Cluster + ?Sized>(
     operation_id = "listProjectGateways",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = ProjectGateways),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<403>))]
 pub(crate) async fn list(
     Person(cluster): Person,
     Path(project): Path<String>,

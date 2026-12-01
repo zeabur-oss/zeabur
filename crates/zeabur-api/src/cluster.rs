@@ -81,7 +81,7 @@ use axum::extract::{RawQuery, State};
 use axum::http::HeaderMap;
 use capacity::Amount;
 use zeabur_catalog::versions::{self, Inputs, PlanStatus};
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
@@ -89,7 +89,7 @@ use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject};
 use zeabur_model::{Health, Origin};
 use zeabur_modules::Reading;
 
-use crate::error::{ApiError, list_read, list_read_of_key};
+use crate::error::{ApiError, Problems, list_read, list_read_of_key};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::projects::events::{EventKey, event_key, event_view, last_seen, newest_first};
@@ -155,7 +155,7 @@ fn optional<T>(
 /// Readable by every signed-in person; the name may come from the nodes when they may list them.
 /// `can` is one `SelfSubjectRulesReview` in `kube-system`.
 #[utoipa::path(get, path = "/api/v1/cluster", tag = "cluster", operation_id = "getCluster",
-    responses((status = 200, body = Cluster), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = Cluster), Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -187,7 +187,7 @@ pub(crate) async fn get(
 /// named, and the scheduler's and controller manager's leader leases when the person may read
 /// them (see [`mod@health`]). `403` when `/readyz` is refused.
 #[utoipa::path(get, path = "/api/v1/cluster/health", tag = "cluster", operation_id = "getClusterHealth",
-    responses((status = 200, body = ClusterHealth), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ClusterHealth), Problems<403>))]
 pub(crate) async fn health(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -220,7 +220,7 @@ pub(crate) async fn capabilities_head(Person(cluster): Person) -> axum::http::St
 /// missing, so the endpoint answers `403` instead: managing the cluster's components is for
 /// people who can see the whole cluster, and the interface hides it for everyone else.
 #[utoipa::path(get, path = "/api/v1/cluster/capabilities", tag = "cluster", operation_id = "listCapabilities",
-    responses((status = 200, body = CapabilityList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = CapabilityList), Problems<403>))]
 pub(crate) async fn capabilities(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -470,7 +470,7 @@ pub(crate) async fn nodes_head(Person(cluster): Person) -> axum::http::StatusCod
 ///
 /// [metrics-server]: https://github.com/kubernetes-sigs/metrics-server
 #[utoipa::path(get, path = "/api/v1/cluster/nodes", tag = "cluster", operation_id = "listNodes",
-    responses((status = 200, body = NodeList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = NodeList), Problems<403>))]
 pub(crate) async fn nodes(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -582,7 +582,7 @@ pub(crate) async fn nodes(
 /// [`zeabur_catalog::versions`]). Readable by everyone signed in; nodes and Plans the person
 /// may not list are named in `unreadable`, so the interface can say which permission is missing.
 #[utoipa::path(get, path = "/api/v1/cluster/upgrades", tag = "cluster", operation_id = "getUpgrades",
-    responses((status = 200, body = Upgrades), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = Upgrades), Problems<401>))]
 pub(crate) async fn upgrades(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -715,8 +715,8 @@ fn about_the_cluster(event: &zeabur_kube::k8s_openapi::api::events::v1::Event) -
 /// event read that matched, also those past the limit.
 #[utoipa::path(get, path = "/api/v1/cluster/events", tag = "cluster", operation_id = "listClusterEvents",
     params(ClusterEventParams, LimitParams),
-    responses((status = 200, body = ClusterEventList), (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ClusterEventList), Problems<400>,
+              Problems<403>))]
 pub(crate) async fn events(
     State(state): State<AppState>,
     Person(cluster): Person,

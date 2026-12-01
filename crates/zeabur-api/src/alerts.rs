@@ -11,12 +11,11 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::Cluster;
 use zeabur_modules::Reading;
 use zeabur_modules::falco::{self, Alert};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::projects::backups::ProviderState;
@@ -66,7 +65,7 @@ async fn read(
 #[utoipa::path(get, path = "/api/v1/projects/{project}/alerts", tag = "projects",
     operation_id = "getProjectAlerts",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = RuntimeAlerts), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = RuntimeAlerts), Problems<401>))]
 pub(crate) async fn project(
     Person(cluster): Person,
     Path(project): Path<String>,
@@ -80,7 +79,7 @@ pub(crate) async fn project(
 /// as the person.
 #[utoipa::path(get, path = "/api/v1/cluster/alerts", tag = "cluster",
     operation_id = "getClusterAlerts",
-    responses((status = 200, body = RuntimeAlerts), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = RuntimeAlerts), Problems<401>))]
 pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<RuntimeAlerts>, ApiError> {
     read(cluster.as_ref(), &falco::CLUSTER_POLICY_REPORTS, None)
         .await

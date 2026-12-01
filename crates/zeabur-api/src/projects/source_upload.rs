@@ -14,13 +14,13 @@ use axum::http::{HeaderMap, header};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::Origin;
 
 use super::oci_push::{MAX_LAYER, PushError, Target};
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -48,11 +48,11 @@ pub struct UploadedSource {
            ("request" = String, Query, description = "The upload token request the Build has answered")),
     request_body(content = Vec<u8>, content_type = "application/gzip"),
     responses((status = 200, body = UploadedSource),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>,
+              Problems<503>))]
 pub(crate) async fn upload(
     Person(cluster): Person,
     State(state): State<AppState>,

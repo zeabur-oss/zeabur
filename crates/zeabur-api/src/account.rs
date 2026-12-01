@@ -40,11 +40,11 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, admin_only_namespace, is_system_namespace};
-use zeabur_core::problem::{Denied, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::Denied;
 use zeabur_kube::{AccessRules, Cluster};
 use zeabur_model::ProjectDetails;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 
@@ -184,7 +184,7 @@ async fn adopted(cluster: &dyn Cluster) -> Option<Vec<(String, ProjectDetails)>>
 /// Who you are, your role in each project, and where to manage how you sign in.
 #[utoipa::path(get, path = "/api/v1/account", tag = "identity", operation_id = "getAccount",
     responses((status = 200, body = AccountView),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

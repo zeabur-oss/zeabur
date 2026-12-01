@@ -22,7 +22,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ObjectTarget, WriteBody};
 use zeabur_plan::terminal::ToolsScope;
@@ -32,7 +32,7 @@ use super::node_shells::{
     ShellWrite, ShellWriteAction, moved, plan_key, require_admin, seal, send, yaml,
 };
 use crate::access::Handoff;
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Credential, Person};
 use crate::plan_token::{self as token, TokenError};
@@ -181,7 +181,7 @@ async fn compute(
 #[utoipa::path(get, path = "/api/v1/cluster/tools", tag = "cluster",
     operation_id = "getClusterTools",
     responses((status = 200, body = ToolsStatus),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<403>))]
 pub(crate) async fn status(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -198,8 +198,8 @@ pub(crate) async fn status(
 #[utoipa::path(post, path = "/api/v1/cluster/tools/plan", tag = "cluster",
     operation_id = "planClusterTools",
     responses((status = 200, body = ClusterToolsPlan),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -257,10 +257,10 @@ pub(crate) async fn plan(
 #[utoipa::path(post, path = "/api/v1/cluster/tools/apply", tag = "cluster",
     operation_id = "applyClusterTools", request_body = ClusterToolsApply,
     responses((status = 200, body = ClusterToolsApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -321,9 +321,9 @@ pub(crate) async fn apply(
     operation_id = "deleteClusterTools",
     params(("name" = String, Path)),
     responses((status = 204, description = "Deleted"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn delete(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -340,8 +340,8 @@ pub(crate) async fn delete(
     operation_id = "openClusterToolsTerminal",
     params(("name" = String, Path)),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
-              (status = 401, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<401>,
+              Problems<403>))]
 pub(crate) async fn terminal(
     State(state): State<AppState>,
     terminal: Terminal,

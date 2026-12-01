@@ -44,14 +44,14 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
 use zeabur_model::readiness::{self, GenericStatus, Readiness};
 use zeabur_model::{Origin, Provenance};
 
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::views::UnreadableView;
@@ -320,8 +320,8 @@ fn parse_query(query: Option<&str>) -> Result<ListQuery, ApiError> {
 /// `unreadable`. With `label`, only the objects with that label.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/objects", tag = "resources", operation_id = "listObjects",
     params(("project" = crate::rules::ProjectName, Path), ObjectListParams),
-    responses((status = 200, body = ObjectList), (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ObjectList), Problems<400>,
+              Problems<403>))]
 pub(crate) async fn list(
     Person(cluster): Person,
     Path(project): Path<String>,
@@ -451,8 +451,8 @@ fn not_found(project: &str, what: &str) -> ApiError {
            ("version" = String, Path),
            ("resource" = String, Path, description = "The plural resource name, such as `deployments`"),
            ("name" = String, Path)),
-    responses((status = 200, body = ObjectDocument), (status = 403, body = Problem, content_type = PROBLEM),
-               (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ObjectDocument), Problems<403>,
+               Problems<404>))]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, group, version, resource, name)): Path<(String, String, String, String, String)>,

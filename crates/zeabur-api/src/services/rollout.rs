@@ -23,14 +23,14 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::Workload;
 use zeabur_kube::k8s_openapi::api::apps::v1::DeploymentCondition;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_model::{Diagnosis, DiagnosisKind, Message, Origin, WorkloadKind, WorkloadRef, id};
 use zeabur_plan::{Change, PlanRequest, Release};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::not_found;
@@ -254,8 +254,8 @@ pub(crate) fn progress(
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset or daemonset; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = RolloutProgress), (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = RolloutProgress), Problems<400>,
+              Problems<404>))]
 pub(crate) async fn rollout(
     State(state): State<AppState>,
     Person(cluster): Person,

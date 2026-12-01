@@ -18,7 +18,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::{DnsState, Origin};
@@ -26,7 +26,7 @@ use zeabur_model::{DnsState, Origin};
 use super::{
     CONFIG_MAP, DOMAIN_SUFFIXES_KEY, SettingSource, Settings, can_change, read_stored, write_key,
 };
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::projects::namespace::Permission;
@@ -277,7 +277,7 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
 #[utoipa::path(get, path = "/api/v1/settings/domains", tag = "settings",
     operation_id = "getDomains",
     responses((status = 200, body = DomainsSetting),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get_setting(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -293,9 +293,9 @@ pub(crate) async fn get_setting(
     operation_id = "setDomains",
     request_body = DomainsChange,
     responses((status = 200, body = DomainsSetting),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>))]
 pub(crate) async fn set(
     State(state): State<AppState>,
     Person(cluster): Person,

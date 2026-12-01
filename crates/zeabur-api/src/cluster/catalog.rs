@@ -28,14 +28,14 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{self, ApiError as CatalogError, MAX_FILE, Snapshot};
 use zeabur_catalog::engine::{self, Download, Manifests};
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{Cluster, ObjectTarget, ResourceRef, WriteBody, WriteRequest};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 
@@ -422,7 +422,7 @@ pub struct CatalogView {
 /// The catalog release Zeabur reads, when it was read, and why the last read failed.
 #[utoipa::path(get, path = "/api/v1/cluster/catalog", tag = "cluster", operation_id = "getCatalog",
     responses((status = 200, body = CatalogView),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(_): Person,

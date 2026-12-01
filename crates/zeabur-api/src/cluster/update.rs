@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::releases::{self, Answer, RELEASES_URL};
@@ -31,7 +31,7 @@ const RETRY: Duration = Duration::from_mins(1);
 #[utoipa::path(get, path = "/api/v1/cluster/zeabur/update", tag = "cluster",
     operation_id = "getZeaburUpdate",
     responses((status = 200, body = ZeaburUpdate),
-        (status = 401, body = Problem, content_type = PROBLEM),
+        Problems<401>,
         (status = 503, description = "GitHub has not answered since the server started", body = Problem, content_type = PROBLEM)))]
 pub(crate) async fn get(
     State(state): State<AppState>,

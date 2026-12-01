@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY};
 use zeabur_core::names::LABEL_PROJECT;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, cluster_gaps,
     evaluate, retired_classes,
@@ -29,7 +28,7 @@ use zeabur_gaps::{
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::{Gap, HttpRoute};
 
-use crate::error::{ApiError, project_read, read_problem};
+use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::UnreadableView;
@@ -108,7 +107,7 @@ pub(crate) async fn ingress_class_facts(
 #[utoipa::path(get, path = "/api/v1/projects/{project}/gaps", tag = "projects",
     operation_id = "listProjectGaps",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = GapList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = GapList), Problems<403>))]
 pub(crate) async fn project(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -281,7 +280,7 @@ async fn namespace_facts(
 /// retired controller, and a project namespace without its NetworkPolicy.
 #[utoipa::path(get, path = "/api/v1/cluster/gaps", tag = "cluster",
     operation_id = "listClusterGaps",
-    responses((status = 200, body = GapList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = GapList), Problems<403>))]
 pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<GapList>, ApiError> {
     let cluster = cluster.as_ref();
     let mut facts = facts(cluster).await?;

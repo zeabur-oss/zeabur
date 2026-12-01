@@ -12,7 +12,7 @@ use rustls::sign::CertifiedKey;
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem, ProblemAt};
+use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
@@ -22,7 +22,7 @@ use zeabur_plan::{
     IssuerRead, PlanRequest, RouteKind,
 };
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -363,9 +363,9 @@ pub(crate) struct CertificateDates {
     operation_id = "getCertificateDates",
     params(("project" = crate::rules::ProjectName, Path), ("secret" = String, Path, description = "A kubernetes.io/tls Secret")),
     responses((status = 200, body = CertificateDates),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<422>))]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, secret)): Path<(String, String)>,

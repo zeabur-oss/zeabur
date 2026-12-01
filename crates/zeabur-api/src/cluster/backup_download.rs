@@ -23,7 +23,7 @@ use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::Response;
 use serde::de::DeserializeOwned;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
@@ -35,7 +35,7 @@ use zeabur_modules::velero::{self, cluster as v};
 
 use super::backups::{GROUP, chosen_location, not_installed, objects, typed};
 use super::object_store::{authority, customer_key_headers, fetched};
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Path;
 use crate::handlers::{AppState, Person};
 
@@ -375,10 +375,10 @@ fn objects_in<T: DeserializeOwned>(
     operation_id = "downloadClusterBackup",
     params(("backup" = String, Path, description = "The backup")),
     responses((status = 200, description = "Velero's archive of the backup's objects", content_type = "application/gzip"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn download(
     State(state): State<AppState>,
     Person(cluster): Person,

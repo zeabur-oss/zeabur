@@ -3,12 +3,11 @@
 //! [`super::update`] compares it with the releases on GitHub.
 
 use axum::extract::State;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::Tool;
 use zeabur_model::adapters::provenance::detect_tool;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::settings::Settings;
@@ -18,7 +17,7 @@ use crate::views::{InstallMethod, ZeaburVersion};
 /// from its Deployment's marks (Helm, Argo CD, Flux). The Deployment is read as the person; a
 /// refused read leaves `installedBy` out.
 #[utoipa::path(get, path = "/api/v1/cluster/zeabur", tag = "cluster", operation_id = "getZeabur",
-    responses((status = 200, body = ZeaburVersion), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ZeaburVersion), Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

@@ -18,7 +18,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
@@ -26,7 +26,7 @@ use zeabur_kube::{
     WriteRequest,
 };
 
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
@@ -264,8 +264,8 @@ fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError
     operation_id = "planNodeMaintenance", request_body = MaintenanceRequest,
     params(("node" = String, Path, description = "The node's name")),
     responses((status = 200, body = MaintenancePlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -404,9 +404,9 @@ async fn opened(
     operation_id = "applyNodeMaintenance", request_body = MaintenanceApply,
     params(("node" = String, Path, description = "The node's name")),
     responses((status = 200, body = MaintenanceApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,

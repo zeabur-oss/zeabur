@@ -6,12 +6,12 @@
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
 
 use super::backups::{ProviderState, read_all};
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::views::UnreadableView;
@@ -57,7 +57,7 @@ async fn k8up_objects(
     operation_id = "getVolumeRestores",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("claim" = String, Path, description = "The claim")),
-    responses((status = 200, body = VolumeRestores), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = VolumeRestores), Problems<403>))]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, claim)): Path<(String, String)>,

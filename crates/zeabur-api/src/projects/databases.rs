@@ -27,13 +27,12 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::Read;
 use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProviderState, read_all};
@@ -83,7 +82,7 @@ pub struct ProjectDatabases {
 #[utoipa::path(get, path = "/api/v1/projects/{project}/databases", tag = "projects",
     operation_id = "getProjectDatabases",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectDatabases), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ProjectDatabases), Problems<403>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

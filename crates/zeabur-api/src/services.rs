@@ -12,10 +12,9 @@ pub mod trace;
 pub(crate) mod verdict;
 
 use axum::extract::State;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_model::WorkloadKind;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::{document_of, not_found};
@@ -28,7 +27,7 @@ use crate::views::ServiceDocument;
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset, daemonset, job or cronjob; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = ServiceDocument), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ServiceDocument), Problems<404>))]
 pub(crate) async fn service(
     State(state): State<AppState>,
     Person(cluster): Person,
