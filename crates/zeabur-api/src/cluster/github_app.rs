@@ -45,7 +45,9 @@ use zeabur_kube::k8s_openapi::ByteString;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, ResourceRef, WriteBody, WriteRequest};
+use zeabur_kube::{
+    Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
+};
 
 use crate::error::{ApiError, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
@@ -367,7 +369,7 @@ async fn find(
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-) -> Result<Option<Value>, ApiError> {
+) -> Result<Option<DynamicObject>, ApiError> {
     let namespace = (resource.kind != "Namespace").then_some(namespace);
     cluster
         .find_object(resource, namespace, name)
@@ -379,13 +381,19 @@ async fn find(
                 get_read("", &resource.resource, namespace, name),
             )
         })
-        .map(|o| o.map(|o| serde_json::to_value(o).unwrap_or_default()))
 }
 
-fn text<'a>(object: &'a Value, pointer: &str) -> &'a str {
+/// The `data` of a ConfigMap or a Secret, as the object holds it.
+#[derive(Deserialize)]
+struct DataView {
+    #[serde(default)]
+    data: BTreeMap<String, String>,
+}
+
+fn data_of(object: Option<&DynamicObject>) -> BTreeMap<String, String> {
     object
-        .pointer(pointer)
-        .and_then(Value::as_str)
+        .and_then(|o| DataView::deserialize(&o.data).ok())
+        .map(|view| view.data)
         .unwrap_or_default()
 }
 
@@ -513,7 +521,7 @@ pub(crate) async fn get(
         .find_object(&resource, Some(NAMESPACE), name)
         .await
     {
-        Ok(object) => Ok(object.map(|o| serde_json::to_value(o).unwrap_or_default())),
+        Ok(object) => Ok(object),
         Err(error) => {
             let refusal = error
                 .into_unreadable(&resource.resource)
@@ -525,15 +533,14 @@ pub(crate) async fn get(
     let secret = read(secrets(), SECRET).await?;
     let grants = read(config_maps(), GRANTS).await?;
     let app = secret.as_ref().map(|s| {
-        let html_url = text(
-            s,
-            &format!(
-                "/metadata/annotations/{}",
-                PAGE_ANNOTATION.replace('/', "~1")
-            ),
-        )
-        .trim_end_matches('/')
-        .to_owned();
+        let html_url = s
+            .metadata
+            .annotations
+            .as_ref()
+            .and_then(|a| a.get(PAGE_ANNOTATION))
+            .map_or("", String::as_str)
+            .trim_end_matches('/')
+            .to_owned();
         GitHubAppView {
             install_url: if html_url.is_empty() {
                 String::new()
@@ -541,7 +548,7 @@ pub(crate) async fn get(
                 format!("{html_url}/installations/new")
             },
             html_url,
-            webhook: s.pointer("/data/webhook-secret").is_some(),
+            webhook: data_of(Some(s)).contains_key("webhook-secret"),
         }
     });
     let can_change = permission(cluster, "secrets")
@@ -569,7 +576,7 @@ pub(crate) async fn get(
 async fn listed(
     state: &AppState,
     cluster: &dyn Cluster,
-    grants: Option<&Value>,
+    grants: Option<&DynamicObject>,
 ) -> Result<Vec<GitHubInstallation>, ApiError> {
     let (issuer, key, api) = credentials(cluster, &state.settings.github.api_url).await?;
     let http = client(state)?;
@@ -579,10 +586,11 @@ async fn listed(
         .installations(&jwt)
         .await
         .map_err(|e| github_problem(&e))?;
+    let grants = data_of(grants);
     Ok(found
         .into_iter()
         .map(|i| {
-            let grant = grants.map_or_default(|g| text(g, &format!("/data/{}", i.id)));
+            let grant = grants.get(&i.id.to_string()).map_or("", String::as_str);
             let (namespaces, every_namespace) = grant_of(grant);
             GitHubInstallation {
                 id: i.id,
@@ -941,6 +949,8 @@ async fn planned(
     }))
 }
 
+/// One write of a plan. `body`, `before` and `shown` are JSON: the write sends the body, and the
+/// plan shows the other two as YAML.
 struct Planned {
     target: ObjectTarget,
     body: WriteBody,
@@ -955,23 +965,23 @@ struct Computed {
     warnings: Vec<GitHubAppWarning>,
 }
 
-fn version(object: Option<&Value>) -> String {
-    object.map_or_default(|o| text(o, "/metadata/resourceVersion").to_owned())
+fn version(object: Option<&DynamicObject>) -> String {
+    object
+        .and_then(|o| o.metadata.resource_version.clone())
+        .unwrap_or_default()
 }
 
-/// The write that makes `after` of `resource` exist, replacing `/data` of `before`; `shown` is what
-/// the plan shows.
+/// The write that makes `after` exist at `target`, replacing `/data` of `before` with `data`;
+/// `shown` is what the plan shows.
 fn put(
-    resource: &ResourceRef,
-    before: Option<&Value>,
+    target: ObjectTarget,
+    before: Option<&DynamicObject>,
     after: Value,
+    data: &impl Serialize,
     shown: Value,
     extra: Vec<Value>,
-) -> Planned {
-    let namespace = text(&after, "/metadata/namespace").to_owned();
-    let name = text(&after, "/metadata/name").to_owned();
-    let target = resource.target(&namespace, &name);
-    match before {
+) -> Result<Planned, ApiError> {
+    Ok(match before {
         None => Planned {
             target,
             body: WriteBody::Create(after),
@@ -982,25 +992,20 @@ fn put(
         Some(before) => {
             let mut ops = vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-                json!({"op": "add", "path": "/data", "value": after.get("data").cloned().unwrap_or_else(|| json!({}))}),
+                json!({"op": "add", "path": "/data", "value": to_json(data)?}),
             ];
             ops.extend(extra);
             Planned {
+                before: (target.kind != "Secret")
+                    .then(|| to_json(before))
+                    .transpose()?,
                 target,
                 body: WriteBody::JsonPatch(Value::Array(ops)),
                 action: GitHubAppWriteAction::Patch,
-                before: (!resource.is_secret()).then(|| before.clone()),
                 shown,
             }
         }
-    }
-}
-
-fn data_of(object: Option<&Value>) -> BTreeMap<String, String> {
-    object
-        .and_then(|o| ConfigMap::deserialize(o).ok())
-        .and_then(|c| c.data)
-        .unwrap_or_default()
+    })
 }
 
 async fn compute(cluster: &dyn Cluster, intent: &Intent) -> Result<Computed, ApiError> {
@@ -1067,15 +1072,14 @@ async fn save(
             .collect();
         secret(BTreeMap::new(), Some(data))
     };
+    let data = after.data.clone().unwrap_or_default();
     let after = to_json(&after)?;
     let shown = to_json(&secret(named(|_| HIDDEN.to_owned()), None))?;
     let mut kept = before
         .as_ref()
-        .and_then(|b| b.pointer("/metadata/annotations"))
-        .and_then(Value::as_object)
-        .cloned()
+        .and_then(|b| b.metadata.annotations.clone())
         .unwrap_or_default();
-    kept.insert(PAGE_ANNOTATION.to_owned(), json!(app.html_url));
+    kept.insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
     let extra = vec![json!({"op": "add", "path": "/metadata/annotations", "value": kept})];
     let mut warnings = Vec::new();
     if before.is_some() {
@@ -1086,7 +1090,14 @@ async fn save(
     }
     Ok(Computed {
         versions: BTreeMap::from([("Secret".to_owned(), version(before.as_ref()))]),
-        writes: vec![put(&secrets(), before.as_ref(), after, shown, extra)],
+        writes: vec![put(
+            secrets().target(NAMESPACE, SECRET),
+            before.as_ref(),
+            after,
+            &data,
+            shown,
+            extra,
+        )?],
         warnings,
     })
 }
@@ -1123,12 +1134,13 @@ async fn grant(
     let after = to_json(&config_map(GRANTS, NAMESPACE, None, &data))?;
     if data_of(grants.as_ref()) != data || grants.is_none() && !namespaces.is_empty() {
         writes.push(put(
-            &config_maps(),
+            config_maps().target(NAMESPACE, GRANTS),
             grants.as_ref(),
             after.clone(),
+            &data,
             after,
             Vec::new(),
-        ));
+        )?);
     }
     let snapshot = serde_json::to_string(installation).unwrap_or_default();
     for namespace in namespaces
@@ -1152,12 +1164,13 @@ async fn grant(
             &data,
         ))?;
         writes.push(put(
-            &config_maps(),
+            config_maps().target(namespace, PROJECT_CONFIG_MAP),
             before.as_ref(),
             after.clone(),
+            &data,
             after,
             Vec::new(),
-        ));
+        )?);
     }
     Ok(Computed {
         versions,
