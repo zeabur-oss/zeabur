@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
+import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import DatabaseIcon from "~icons/ph/database"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
@@ -55,6 +56,7 @@ import {
   canBackUpNow,
   connectionUri,
   deleteDatabase,
+  restartDatabase,
   backupsSummary,
   backUpNowSummary,
   backsUp,
@@ -176,6 +178,7 @@ export function DatabasePage() {
       database={database}
       backupsReadable={operator?.backups === "installed"}
       operator={operator?.component ?? undefined}
+      restartable={operator?.restart === true}
       updatedAt={query.dataUpdatedAt}
       failed={query.isRefetchError}
     />
@@ -187,6 +190,7 @@ function Body({
   database,
   backupsReadable,
   operator,
+  restartable,
   updatedAt,
   failed,
 }: {
@@ -195,6 +199,7 @@ function Body({
   backupsReadable: boolean
   /** The component that installs the engine's operator and its backup plugin. */
   operator?: Schemas.ComponentRef
+  restartable: boolean
   updatedAt: number
   failed: boolean
 }) {
@@ -208,6 +213,13 @@ function Body({
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const terminalGate = gates("openTerminal")
+  const restarter = usePlanner(project)
+  const changeGate = gates("changeDatabases")
+  const restart = () =>
+    restarter.plan({
+      title: t("title.restart", database.name),
+      changes: restartDatabase(database),
+    })
   const planDelete = () =>
     deleter.plan({
       title: t("title.delete", database.kind, database.name),
@@ -281,6 +293,27 @@ function Body({
       actions={
         <>
           {backupsOn(database) ? <BackUpNow project={project} database={database} /> : null}
+          {restartable ? (
+            <>
+              <GateTip gate={changeGate} className="max-sm:hidden">
+                <Button variant="outline" size="sm" className="max-sm:hidden" onClick={restart}>
+                  <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
+                  {t("ops.restart")}
+                </Button>
+              </GateTip>
+              <GateTip gate={changeGate} className="sm:hidden">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="sm:hidden"
+                  aria-label={t("ops.restart")}
+                  onClick={restart}
+                >
+                  <ArrowClockwiseIcon aria-hidden="true" />
+                </Button>
+              </GateTip>
+            </>
+          ) : null}
           <GateTip gate={terminalGate} className="max-sm:hidden">
             <Button
               variant="outline"
@@ -306,13 +339,14 @@ function Body({
           <DatabaseMenu
             project={project}
             database={database}
-            deleteGate={gates("changeDatabases")}
+            deleteGate={changeGate}
             onDelete={planDelete}
           />
         </>
       }
     >
       {deleter.dialog}
+      {restarter.dialog}
     </StoreShell>
   )
 }

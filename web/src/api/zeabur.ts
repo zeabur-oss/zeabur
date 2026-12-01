@@ -5686,6 +5686,8 @@ export type DatabaseOperator = {
   engine: DatabaseEngine
   /** The operator's module (`cloudnative-pg`). */
   module: string
+  /** Zeabur can restart its databases. */
+  restart?: boolean
   /** Whether its objects could be read. */
   state: ProviderState
   /**
