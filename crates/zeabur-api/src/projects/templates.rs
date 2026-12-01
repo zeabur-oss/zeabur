@@ -8,13 +8,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use serde_json::Value;
-use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use sha2::{Digest as _, Sha256};
 use zeabur_catalog::{Catalog, RenderError, RenderOptions};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, created_object};
 
 use crate::error::ApiError;
@@ -180,9 +179,9 @@ struct SecretView {
     #[serde(default)]
     metadata: ObjectMeta,
     #[serde(default)]
-    data: BTreeMap<String, IgnoredAny>,
+    data: BTreeMap<String, String>,
     #[serde(default)]
-    string_data: BTreeMap<String, IgnoredAny>,
+    string_data: BTreeMap<String, String>,
 }
 
 fn at(change: usize, problem: Problem) -> ApiError {

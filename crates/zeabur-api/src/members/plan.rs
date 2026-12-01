@@ -25,9 +25,7 @@ use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
-};
+use zeabur_kube::{Cluster, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest};
 use zeabur_plan::api_token;
 
 use super::USER_PREFIX;
@@ -831,9 +829,7 @@ async fn remove(
             None,
         );
     }
-    let before = user_object(cluster, namespace, username)
-        .await?
-        .map(plain);
+    let before = user_object(cluster, namespace, username).await?.map(plain);
     computed.delete(
         super::writes::target(IdentityKind::User, namespace, user.name()),
         user.metadata.uid.clone(),

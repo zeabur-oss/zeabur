@@ -1084,9 +1084,11 @@ pub fn test_job_name(name: &str, unix_seconds: i64) -> String {
     format!("{PREFIX}test-{name}-{unix_seconds}")
 }
 
+type Has = fn(&VmReceiver) -> bool;
+
 fn kind(spec: &VmAlertmanagerConfigSpec) -> AlertmanagerChannelKind {
-    let has = |field: fn(&VmReceiver) -> bool| spec.receivers.iter().any(field);
-    let kinds: [(fn(&VmReceiver) -> bool, AlertmanagerChannelKind); 5] = [
+    let has = |field: Has| spec.receivers.iter().any(field);
+    let kinds: [(Has, AlertmanagerChannelKind); 5] = [
         (
             |r| !r.slack_configs.is_empty(),
             AlertmanagerChannelKind::Slack,

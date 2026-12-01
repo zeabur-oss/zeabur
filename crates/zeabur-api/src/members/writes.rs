@@ -305,7 +305,7 @@ pub(crate) async fn issue(
     let object = to_json(&invitation(
         namespace,
         &name,
-        &user,
+        user,
         &token,
         expires_at.as_second(),
     ))?;

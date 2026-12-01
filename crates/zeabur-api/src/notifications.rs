@@ -40,7 +40,7 @@ use zeabur_kube::{
 };
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
-    ChannelsVerdict,
+    ChannelsVerdict, VmAlertmanagerConfig,
 };
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
@@ -297,10 +297,11 @@ async fn permission(
 async fn configs(
     cluster: &dyn Cluster,
     namespace: &str,
-) -> Result<Option<Vec<DynamicObject>>, ApiError> {
+) -> Result<Option<Vec<VmAlertmanagerConfig>>, ApiError> {
     cluster
         .list_objects(&am::CONFIGS.resource(), Some(namespace))
         .await
+        .map(|found| found.map(|objects| objects.into_iter().map(am::read).collect()))
         .map_err(|e| {
             read_problem(
                 e,
@@ -345,7 +346,10 @@ async fn answer(
             return Ok(out);
         }
     };
-    let mut channels: Vec<AlertmanagerChannel> = objects.iter().map(am::channel).collect();
+    let mut channels: Vec<AlertmanagerChannel> = objects
+        .into_iter()
+        .map(|o| am::channel(&am::read(o)))
+        .collect();
     channels.sort_by(|a, b| (!a.managed, &a.name).cmp(&(!b.managed, &b.name)));
     out.verdict = ChannelsVerdict::of(&channels);
     out.channels = channels;
@@ -354,7 +358,7 @@ async fn answer(
             .find_object(&am::RULES.resource(), Some(namespace), am::RULES_NAME)
             .await
             .ok()
-            .map(|rules| rules_state(rules.as_ref()));
+            .map(|rules| rules_state(rules.as_ref().map(|r| &r.metadata)));
     }
     let configs = permission(cluster, "create", am::CONFIGS.resource, namespace).await;
     let secrets = permission(cluster, "create", "secrets", namespace).await;
@@ -437,10 +441,9 @@ struct Computed {
 }
 
 /// Whether `found`, the rule set on the cluster, is the one this Zeabur writes.
-fn rules_state(found: Option<&DynamicObject>) -> RulesState {
+fn rules_state(found: Option<&ObjectMeta>) -> RulesState {
     let written = found.map(|rules| {
         rules
-            .metadata
             .annotations
             .as_ref()
             .and_then(|a| a.get(SOURCE_DIGEST))
@@ -452,7 +455,7 @@ fn rules_state(found: Option<&DynamicObject>) -> RulesState {
     }
 }
 
-/// The rule set as this Zeabur writes it.
+/// The rule set as this Zeabur writes it, as the body of the write: a raw `Value`.
 fn rules_object() -> Result<Value, ApiError> {
     let objects = zeabur::objects(RULES_COMPONENT, "")
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
@@ -468,7 +471,8 @@ fn rules_object() -> Result<Value, ApiError> {
     value(rules)
 }
 
-/// Writes the rule set again; refused for a project's notifications.
+/// Writes the rule set again; refused for a project's notifications. The `VMRule` on the cluster
+/// is only shown, as the raw object it is.
 async fn rules_writes(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -497,7 +501,7 @@ async fn rules_writes(
     let after = rules_object()?;
     let versions = BTreeMap::from([(
         format!("{}/{}", am::RULES.kind, am::RULES_NAME),
-        version(before.as_ref()),
+        version(before.as_ref().map(|o| &o.metadata)),
     )]);
     let write = Planned {
         target: am::RULES.resource().target(namespace, am::RULES_NAME),
@@ -516,24 +520,37 @@ async fn rules_writes(
     })
 }
 
-fn version(object: Option<&DynamicObject>) -> String {
+fn version(object: Option<&ObjectMeta>) -> String {
     object
-        .and_then(|o| o.metadata.resource_version.clone())
+        .and_then(|o| o.resource_version.clone())
         .unwrap_or_default()
 }
 
-/// The keys a stored Secret holds; its values are not read.
-fn stored_keys(secret: Option<&DynamicObject>) -> BTreeSet<String> {
-    #[derive(Default, Deserialize)]
-    struct Keys {
-        #[serde(default)]
-        data: BTreeMap<String, String>,
-    }
-    secret
-        .and_then(|s| Keys::deserialize(&s.data).ok())
-        .map_or_else(BTreeSet::new, |k| k.data.into_keys().collect())
+/// A stored Secret as the plan reads it: its metadata and the names of its keys, never its values.
+struct Stored {
+    metadata: ObjectMeta,
+    keys: BTreeSet<String>,
 }
 
+/// `secret` is a `DynamicObject` because a Secret read as the person has its values hidden, so it
+/// does not read as a typed `Secret`.
+fn stored(secret: DynamicObject) -> Stored {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Keys {
+        data: BTreeMap<String, String>,
+    }
+    Stored {
+        keys: Keys::deserialize(&secret.data)
+            .unwrap_or_default()
+            .data
+            .into_keys()
+            .collect(),
+        metadata: secret.metadata,
+    }
+}
+
+/// A typed object as the plan holds it: the raw `Value` the write sends and the plan shows.
 fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     serde_json::to_value(object).map_err(|e| {
         ApiError::from(Problem::new(
@@ -546,10 +563,9 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
 fn delete(
     resource: &ResourceRef,
     namespace: &str,
-    object: &DynamicObject,
+    meta: &ObjectMeta,
     before: Option<Value>,
 ) -> Planned {
-    let meta = &object.metadata;
     Planned {
         target: resource.target(namespace, meta.name.as_deref().unwrap_or_default()),
         body: WriteBody::Delete(Preconditions {
@@ -581,7 +597,10 @@ fn create(
 }
 
 /// The channel Zeabur made under `name`, or why it cannot be changed.
-fn managed<'a>(configs: &'a [DynamicObject], name: &str) -> Result<&'a DynamicObject, ApiError> {
+fn managed<'a>(
+    configs: &'a [VmAlertmanagerConfig],
+    name: &str,
+) -> Result<&'a VmAlertmanagerConfig, ApiError> {
     let object = configs
         .iter()
         .find(|c| c.metadata.name.as_deref() == Some(am::object_name(name).as_str()))
@@ -612,7 +631,7 @@ struct Add<'a> {
 impl Add<'_> {
     fn writes(
         &self,
-        configs: &[DynamicObject],
+        configs: &[VmAlertmanagerConfig],
         secret_exists: bool,
         versions: &mut BTreeMap<String, String>,
     ) -> Result<Vec<Planned>, ApiError> {
@@ -665,8 +684,8 @@ struct Edit<'a> {
 impl Edit<'_> {
     fn writes(
         &self,
-        configs: &[DynamicObject],
-        secret: Option<&DynamicObject>,
+        configs: &[VmAlertmanagerConfig],
+        secret: Option<&Stored>,
         versions: &mut BTreeMap<String, String>,
     ) -> Result<Vec<Planned>, ApiError> {
         let (namespace, name) = (self.namespace, self.name);
@@ -680,13 +699,13 @@ impl Edit<'_> {
         let before = value(object)?;
         versions.insert(
             format!("VMAlertmanagerConfig/{object_name}"),
-            version(Some(object)),
+            version(Some(&object.metadata)),
         );
         if let Some(problem) = am::problem(name, self.events, self.scope.events(), None) {
             return Err(invalid(problem));
         }
-        let stored = stored_keys(secret);
-        let edited = am::edit(self.settings, &stored).map_err(invalid)?;
+        let keys = secret.map_or_default(|s| s.keys.clone());
+        let edited = am::edit(self.settings, &keys).map_err(invalid)?;
         let mut writes = Vec::new();
         if !edited.secret.is_empty() {
             let shown = value(&Secret {
@@ -707,7 +726,7 @@ impl Edit<'_> {
             writes.push(match secret {
                 Some(secret) => {
                     let mut patch = vec![json!({"op": "test", "path": "/metadata/resourceVersion",
-                                                "value": version(Some(secret))})];
+                                                "value": version(Some(&secret.metadata))})];
                     patch.extend(edited.secret.iter().map(|(key, value)| {
                         json!({"op": "add", "path": format!("/data/{key}"),
                                "value": STANDARD.encode(value)})
@@ -736,14 +755,12 @@ impl Edit<'_> {
     /// The patch of the channel's `VMAlertmanagerConfig` to `edited`, when it changes.
     fn config_write(
         &self,
-        object: &DynamicObject,
+        object: &VmAlertmanagerConfig,
         before: Value,
         edited: &am::Edited,
     ) -> Result<Option<Planned>, ApiError> {
         let object_name = am::object_name(self.name);
-        let made = Some(value(
-            &am::config(self.namespace, self.name, &edited.settings, self.events).spec,
-        )?);
+        let made = am::config(self.namespace, self.name, &edited.settings, self.events).spec;
         let target_path = format!(
             "/metadata/annotations/{}",
             am::TARGET_ANNOTATION.replace('/', "~1")
@@ -756,17 +773,15 @@ impl Edit<'_> {
                 .as_ref()
                 .and_then(|a| a.get(am::TARGET_ANNOTATION))
                 != aim.as_ref();
-        if object.data.get("spec") == made.as_ref() && !retarget {
+        if object.spec == made && !retarget {
             return Ok(None);
         }
         let mut changed = object.clone();
-        if let Some(fields) = changed.data.as_object_mut() {
-            fields.insert("spec".to_owned(), made.clone().unwrap_or_default());
-        }
+        changed.spec = made.clone();
         let mut patch = vec![
             json!({"op": "test", "path": "/metadata/resourceVersion",
-                   "value": version(Some(object))}),
-            json!({"op": "replace", "path": "/spec", "value": made}),
+                   "value": version(Some(&object.metadata))}),
+            json!({"op": "replace", "path": "/spec", "value": value(&made)?}),
         ];
         if let Some(aim) = aim.filter(|_| retarget) {
             changed
@@ -790,7 +805,7 @@ impl Edit<'_> {
 fn events_writes(
     namespace: &str,
     scope: Scope,
-    configs: &[DynamicObject],
+    configs: &[VmAlertmanagerConfig],
     name: &str,
     events: &[AlertmanagerEvent],
     versions: &mut BTreeMap<String, String>,
@@ -800,26 +815,26 @@ fn events_writes(
     }
     let object_name = am::object_name(name);
     let current = managed(configs, name)?;
-    let before = value(current)?;
     versions.insert(
         format!("VMAlertmanagerConfig/{object_name}"),
-        version(Some(current)),
+        version(Some(&current.metadata)),
     );
-    let after = am::with_events(&before, name, events);
-    if before.get("spec") == after.get("spec") {
+    let after = am::with_events(current.clone(), name, events);
+    if current.spec == after.spec {
         return Ok(Vec::new());
     }
+    let before = value(current)?;
     Ok(vec![Planned {
         target: am::CONFIGS.resource().target(namespace, &object_name),
         body: WriteBody::JsonPatch(json!([
             {"op": "test", "path": "/metadata/resourceVersion",
-             "value": version(Some(current))},
+             "value": version(Some(&current.metadata))},
             {"op": "add", "path": "/spec/route/matchers",
-             "value": after.pointer("/spec/route/matchers")},
+             "value": after.spec.route.matchers},
         ])),
         action: NotificationWriteAction::Patch,
         before: Some(before),
-        shown: Some(after),
+        shown: Some(value(&after)?),
     }])
 }
 
@@ -847,9 +862,12 @@ async fn compute(
                 &format!("Secret {object_name} in {namespace}"),
                 get_read("", "secrets", Some(namespace), &object_name),
             )
-        })?;
-    let mut versions =
-        BTreeMap::from([(format!("Secret/{object_name}"), version(secret.as_ref()))]);
+        })?
+        .map(stored);
+    let mut versions = BTreeMap::from([(
+        format!("Secret/{object_name}"),
+        version(secret.as_ref().map(|s| &s.metadata)),
+    )]);
     let writes = match request {
         NotificationsPlanRequest::Add {
             name,
@@ -886,18 +904,18 @@ async fn compute(
             let config = managed(&configs, name)?;
             versions.insert(
                 format!("VMAlertmanagerConfig/{object_name}"),
-                version(Some(config)),
+                version(Some(&config.metadata)),
             );
             let mut writes = vec![delete(
                 &am::CONFIGS.resource(),
                 namespace,
-                config,
+                &config.metadata,
                 Some(value(config)?),
             )];
             writes.extend(
                 secret
                     .as_ref()
-                    .map(|s| delete(&ResourceRef::of::<Secret>(), namespace, s, None)),
+                    .map(|s| delete(&ResourceRef::of::<Secret>(), namespace, &s.metadata, None)),
             );
             writes
         }
@@ -905,7 +923,7 @@ async fn compute(
         NotificationsPlanRequest::Test { name } => {
             versions.insert(
                 format!("VMAlertmanagerConfig/{object_name}"),
-                version(Some(managed(&configs, name)?)),
+                version(Some(&managed(&configs, name)?.metadata)),
             );
             let job = job.unwrap_or_default();
             let made = value(&am::test_job(namespace, name, job))?;
@@ -921,6 +939,7 @@ async fn compute(
     Ok(Computed { versions, writes })
 }
 
+/// The YAML view of a raw object the plan shows.
 fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }

@@ -142,7 +142,14 @@ struct UploadTokenView {
 #[derive(Deserialize)]
 struct DockerConfig {
     #[serde(default)]
-    auths: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
+    auths: std::collections::BTreeMap<String, RegistryAuth>,
+}
+
+/// The credentials of one registry in a `.dockerconfigjson`.
+#[derive(Deserialize)]
+struct RegistryAuth {
+    #[serde(default, rename = "auth")]
+    _auth: Option<String>,
 }
 
 /// Where and with what the registry takes the folder of `build`: read as the person, from the

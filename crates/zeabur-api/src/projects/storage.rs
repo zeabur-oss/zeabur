@@ -172,7 +172,8 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
         };
         match cluster.find_object(&volumes, None, &name).await {
             Ok(Some(volume)) => {
-                let (pinned, node) = placement(&volume.try_parse::<PersistentVolume>().unwrap_or_default());
+                let (pinned, node) =
+                    placement(&volume.try_parse::<PersistentVolume>().unwrap_or_default());
                 claim.pinned = Some(pinned);
                 claim.node = node;
             }
@@ -293,13 +294,20 @@ mod tests {
 
     #[test]
     fn a_local_volume_names_its_node_and_a_zonal_one_only_says_it_is_pinned() {
-        let local = volume(json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
-            {"matchExpressions": [{"key": HOSTNAME, "operator": "In", "values": ["vps-3"]}]}]}}}}));
+        let local = volume(
+            json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
+            {"matchExpressions": [{"key": HOSTNAME, "operator": "In", "values": ["vps-3"]}]}]}}}}),
+        );
         assert_eq!(placement(&local), (true, Some("vps-3".to_owned())));
-        let zonal = volume(json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
+        let zonal = volume(
+            json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
             {"matchExpressions": [{"key": "topology.kubernetes.io/zone", "operator": "In",
-                "values": ["a"]}]}]}}}}));
+                "values": ["a"]}]}]}}}}),
+        );
         assert_eq!(placement(&zonal), (true, None));
-        assert_eq!(placement(&volume(json!({"spec": {"csi": {}}}))), (false, None));
+        assert_eq!(
+            placement(&volume(json!({"spec": {"csi": {}}}))),
+            (false, None)
+        );
     }
 }
