@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use serde::Deserialize;
 use zeabur_kube::UserToken;
 
 /// Zeabur Proxy, as Zeabur reaches it.
@@ -25,15 +26,16 @@ pub struct ProxyAnswer {
     pub body: Vec<u8>,
 }
 
+/// The part of the proxy's problem that [`detail`] reads.
+#[derive(Deserialize)]
+struct ProblemDetail {
+    detail: String,
+}
+
 /// The `detail` of the proxy's problem, else its body as text.
 pub(crate) fn detail(body: &[u8]) -> String {
-    serde_json::from_slice::<serde_json::Value>(body)
-        .ok()
-        .and_then(|problem| {
-            problem
-                .get("detail")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned())
+    serde_json::from_slice::<ProblemDetail>(body).map_or_else(
+        |_| String::from_utf8_lossy(body).trim().to_owned(),
+        |problem| problem.detail,
+    )
 }

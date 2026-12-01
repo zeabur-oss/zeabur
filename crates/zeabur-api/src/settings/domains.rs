@@ -17,10 +17,10 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
+use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
+use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::{DnsState, Origin};
 
 use super::{
@@ -170,21 +170,13 @@ pub struct DomainsChange {
     pub suffixes: Option<Vec<String>>,
 }
 
-const INGRESSES: (&str, &str, &str, &str) = ("networking.k8s.io", "v1", "ingresses", "Ingress");
-
 /// The addresses in `status.loadBalancer.ingress` of `ingresses`.
-fn load_balancers(ingresses: &[Value]) -> Vec<String> {
+fn load_balancers(ingresses: &[Ingress]) -> Vec<String> {
     let mut out: Vec<String> = ingresses
         .iter()
-        .filter_map(|i| i.pointer("/status/loadBalancer/ingress")?.as_array())
+        .filter_map(|i| i.status.as_ref()?.load_balancer.as_ref()?.ingress.as_ref())
         .flatten()
-        .filter_map(|entry| {
-            entry
-                .get("ip")
-                .or_else(|| entry.get("hostname"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+        .filter_map(|entry| entry.ip.clone().or_else(|| entry.hostname.clone()))
         .collect();
     out.sort();
     out.dedup();
@@ -198,9 +190,8 @@ async fn target(
     settings: &Settings,
     unreadable: &mut Vec<UnreadableView>,
 ) -> Vec<String> {
-    let (group, version, plural, kind) = INGRESSES;
-    let resource = ResourceRef::new(group, version, plural, kind);
-    let objects = match cluster.list_kind(&resource, None).await {
+    let plural = "ingresses";
+    let objects = match cluster.list::<Ingress>(None).await {
         Ok(objects) => objects,
         Err(error) => {
             if let Ok(refused) = error.into_unreadable(plural) {
@@ -208,18 +199,14 @@ async fn target(
             }
             match &settings.namespace {
                 Some(namespace) => cluster
-                    .list_kind(&resource, Some(namespace))
+                    .list::<Ingress>(Some(namespace))
                     .await
                     .unwrap_or_default(),
                 None => Vec::new(),
             }
         }
     };
-    let values: Vec<Value> = objects
-        .iter()
-        .filter_map(|o| serde_json::to_value(o).ok())
-        .collect();
-    load_balancers(&values)
+    load_balancers(&objects)
 }
 
 fn check(name: &str, probe: String, answer: Option<&Resolved>, target: &[String]) -> SuffixCheck {
@@ -375,10 +362,14 @@ mod tests {
 
     #[test]
     fn a_suffix_points_here_when_an_address_is_the_ingress() {
+        let ingress =
+            |value: serde_json::Value| -> Ingress { serde_json::from_value(value).unwrap() };
         let target = load_balancers(&[
-            json!({"status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.7"}]}}}),
-            json!({"status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.7"}, {"hostname": "lb.example.net"}]}}}),
-            json!({"status": {}}),
+            ingress(json!({"status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.7"}]}}})),
+            ingress(
+                json!({"status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.7"}, {"hostname": "lb.example.net"}]}}}),
+            ),
+            ingress(json!({"status": {}})),
         ]);
         assert_eq!(target, ["203.0.113.7", "lb.example.net"]);
         let here = Resolved::Addresses(vec!["203.0.113.7".to_owned()]);

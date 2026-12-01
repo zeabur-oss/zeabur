@@ -441,7 +441,7 @@ pub(crate) mod store {
         /// The settings ConfigMap, when it could not be read.
         pub(crate) unreadable: Option<UnreadableView>,
         /// The settings ConfigMap's `resourceVersion` and data, when it exists.
-        pub(crate) stored: Option<Value>,
+        pub(crate) stored: Option<ConfigMap>,
     }
 
     fn config_map(namespace: &str, name: &str) -> ObjectTarget {
@@ -458,7 +458,7 @@ pub(crate) mod store {
     #[derive(Debug, Clone, Default)]
     pub(crate) struct Stored {
         /// The ConfigMap, when it exists and could be read.
-        pub(crate) object: Option<Value>,
+        pub(crate) object: Option<ConfigMap>,
         /// The refusal, when it could not be read.
         pub(crate) unreadable: Option<UnreadableView>,
     }
@@ -468,8 +468,10 @@ pub(crate) mod store {
         pub(crate) fn get(&self, key: &str) -> Option<&str> {
             self.object
                 .as_ref()?
-                .pointer(&format!("/data/{key}"))
-                .and_then(Value::as_str)
+                .data
+                .as_ref()?
+                .get(key)
+                .map(String::as_str)
         }
     }
 
@@ -489,17 +491,7 @@ pub(crate) mod store {
         namespace: &str,
         name: &str,
     ) -> Stored {
-        let target = config_map(namespace, name);
-        let read = cluster
-            .find_object(&target.resource(), target.namespace(), &target.name)
-            .await
-            .and_then(|found| {
-                found
-                    .map(serde_json::to_value)
-                    .transpose()
-                    .map_err(|e| ClusterError::Decode(e.to_string()))
-            });
-        match read {
+        match cluster.find::<ConfigMap>(Some(namespace), name).await {
             Ok(object) => Stored {
                 object,
                 unreadable: None,
@@ -569,7 +561,7 @@ pub(crate) mod store {
     pub(crate) async fn write_key(
         cluster: &dyn Cluster,
         namespace: &str,
-        stored: Option<&Value>,
+        stored: Option<&ConfigMap>,
         key: &str,
         value: Option<&str>,
     ) -> Result<(), ApiError> {
@@ -581,7 +573,7 @@ pub(crate) mod store {
         cluster: &dyn Cluster,
         namespace: &str,
         name: &str,
-        stored: Option<&Value>,
+        stored: Option<&ConfigMap>,
         key: &str,
         value: Option<&str>,
     ) -> Result<(), ApiError> {
@@ -623,6 +615,9 @@ pub(crate) mod store {
 
     /// What a `GET` through the proxy gave: the answer, or the state it means and kube-apiserver's
     /// (or the store's) words.
+    ///
+    /// `Answer` is a raw wire format and an edge: the store's JSON as the proxy returned it, which
+    /// `zeabur_modules::prometheus_api` decodes.
     pub(crate) enum Proxied {
         Answer(Value),
         Failed {
@@ -667,6 +662,12 @@ pub(crate) mod store {
         }
     }
 
+    /// The part of a Prometheus HTTP API answer the probe reads.
+    #[derive(Deserialize)]
+    struct ProbeAnswer {
+        status: String,
+    }
+
     /// Whether the store answers its probe (`/api/v1/status/buildinfo`), and the refusal or the
     /// words of a failure.
     pub(crate) async fn probe(
@@ -676,7 +677,7 @@ pub(crate) mod store {
         let path = zeabur_modules::prometheus_api::PROMETHEUS_HTTP.probe;
         match proxy_get(cluster, service, path).await {
             Proxied::Answer(answer)
-                if answer.get("status").and_then(Value::as_str) == Some("success") =>
+                if ProbeAnswer::deserialize(&answer).is_ok_and(|a| a.status == "success") =>
             {
                 (StoreState::Available, None, None)
             }
@@ -823,9 +824,12 @@ pub(crate) mod store {
     /// The write that makes the ConfigMap hold `value` under `key` (or nothing, for the
     /// default); `None` when it already does. A patch tests the `resourceVersion` it was read at,
     /// so a change made in between is refused (`409`) rather than overwritten.
+    ///
+    /// The JSON Patch operations are a raw wire format and an edge: `WriteBody::JsonPatch` sends
+    /// them as written.
     fn write_body(
         name: &str,
-        stored: Option<&Value>,
+        stored: Option<&ConfigMap>,
         key: &str,
         value: Option<&str>,
     ) -> Option<WriteBody> {
@@ -842,17 +846,18 @@ pub(crate) mod store {
             };
             return serde_json::to_value(config_map).ok().map(WriteBody::Create);
         };
-        let current = stored.pointer(&pointer).and_then(Value::as_str);
+        let current = stored
+            .data
+            .as_ref()
+            .and_then(|data| data.get(key))
+            .map(String::as_str);
         let wanted = value.map(str::to_owned);
         if current == wanted.as_deref() {
             return None;
         }
-        let version = stored
-            .pointer("/metadata/resourceVersion")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let test = json!({"op": "test", "path": "/metadata/resourceVersion", "value": version});
-        let change = match (wanted, stored.get("data").is_some_and(Value::is_object)) {
+        let test = json!({"op": "test", "path": "/metadata/resourceVersion",
+            "value": stored.metadata.resource_version});
+        let change = match (wanted, stored.data.is_some()) {
             (Some(wanted), true) => json!({"op": "add", "path": pointer, "value": wanted}),
             (Some(wanted), false) => {
                 json!({"op": "add", "path": "/data", "value": {key: wanted}})
@@ -868,6 +873,22 @@ pub(crate) mod store {
 
         fn service() -> ServicePort {
             super::super::default_metrics_store()
+        }
+
+        fn at_version(version: &str, data: Option<&[(&str, &str)]>) -> ConfigMap {
+            ConfigMap {
+                metadata: ObjectMeta {
+                    resource_version: Some(version.to_owned()),
+                    ..ObjectMeta::default()
+                },
+                data: data.map(|pairs| {
+                    pairs
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect()
+                }),
+                ..ConfigMap::default()
+            }
         }
 
         #[test]
@@ -889,7 +910,7 @@ pub(crate) mod store {
 
         #[test]
         fn a_change_tests_the_version_it_was_read_at() {
-            let stored = json!({"metadata": {"resourceVersion": "7"}, "data": {"other": "x"}});
+            let stored = at_version("7", Some(&[("other", "x")]));
             let Some(WriteBody::JsonPatch(patch)) = write_body(
                 CONFIG_MAP,
                 Some(&stored),
@@ -904,7 +925,7 @@ pub(crate) mod store {
             );
             assert_eq!(patch[1]["op"], "add");
             assert_eq!(patch[1]["path"], "/data/metrics-store");
-            let empty = json!({"metadata": {"resourceVersion": "7"}});
+            let empty = at_version("7", None);
             let Some(WriteBody::JsonPatch(patch)) = write_body(
                 CONFIG_MAP,
                 Some(&empty),
@@ -918,8 +939,7 @@ pub(crate) mod store {
 
         #[test]
         fn going_back_to_the_default_removes_the_key_once() {
-            let stored = json!({"metadata": {"resourceVersion": "7"},
-                "data": {METRICS_STORE_KEY: "a/b:80"}});
+            let stored = at_version("7", Some(&[(METRICS_STORE_KEY, "a/b:80")]));
             let Some(WriteBody::JsonPatch(patch)) =
                 write_body(CONFIG_MAP, Some(&stored), METRICS_STORE_KEY, None)
             else {
@@ -929,7 +949,7 @@ pub(crate) mod store {
                 patch[1],
                 json!({"op": "remove", "path": "/data/metrics-store"})
             );
-            let unchanged = json!({"metadata": {"resourceVersion": "7"}, "data": {}});
+            let unchanged = at_version("7", Some(&[]));
             assert_eq!(
                 write_body(CONFIG_MAP, Some(&unchanged), METRICS_STORE_KEY, None),
                 None

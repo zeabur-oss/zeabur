@@ -35,7 +35,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
@@ -207,23 +207,41 @@ const fn tool_key(tool: ManagerTool) -> &'static str {
     }
 }
 
+/// A `fieldsV1` trie: each key is `f:<field>`, `k:<key>`, `v:<value>` or `.`, over the trie of
+/// what is under it.
+#[derive(Default, Deserialize)]
+struct FieldsTrie(BTreeMap<String, Self>);
+
+impl FieldsTrie {
+    /// The names of the `f:` keys under this node.
+    fn fields(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().filter_map(|k| k.strip_prefix("f:"))
+    }
+
+    fn field(&self, name: &str) -> Option<&Self> {
+        self.0.get(&format!("f:{name}"))
+    }
+}
+
 /// The fields a `fieldsV1` trie owns, to two levels under `spec` and one under `metadata`.
+///
+/// The trie is a raw wire format and an edge: `FieldsV1` holds it as JSON.
 fn owned_fields(fields: &Value) -> Vec<String> {
-    let keys = |node: &Value| -> Vec<String> {
-        node.as_object()
-            .into_iter()
-            .flatten()
-            .filter_map(|(k, _)| k.strip_prefix("f:").map(str::to_owned))
-            .collect()
+    let Ok(trie) = FieldsTrie::deserialize(fields) else {
+        return Vec::new();
     };
     let mut out = Vec::new();
     for top in ["metadata", "spec"] {
-        let Some(node) = fields.get(format!("f:{top}")) else {
+        let Some(node) = trie.field(top) else {
             continue;
         };
-        for key in keys(node) {
-            let child = node.get(format!("f:{key}")).unwrap_or(&Value::Null);
-            let deeper = keys(child);
+        for key in node.fields() {
+            let deeper: Vec<&str> = node
+                .field(key)
+                .map(FieldsTrie::fields)
+                .into_iter()
+                .flatten()
+                .collect();
             if top == "spec" && !deeper.is_empty() && key != "template" {
                 out.extend(deeper.into_iter().map(|d| format!("spec.{key}.{d}")));
             } else {

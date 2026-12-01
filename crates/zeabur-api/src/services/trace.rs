@@ -8,7 +8,7 @@
 //! port of the containers, when the containers declare exactly one, is pointed at it.
 
 use axum::extract::State;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_gaps::{Certificates, TraceInput};
@@ -61,13 +61,35 @@ fn challenges() -> ResourceRef {
     ResourceRef::new("acme.cert-manager.io", "v1", "challenges", "Challenge")
 }
 
+/// The conditions of a cert-manager `Certificate`, as far as `ready` reads them.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Conditioned {
+    status: ConditionStatus,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ConditionStatus {
+    conditions: Vec<Condition>,
+}
+
+#[derive(Deserialize)]
+struct Condition {
+    #[serde(rename = "type")]
+    type_: String,
+    status: String,
+}
+
+/// Whether the Certificate has the condition `Ready` set to `True`. `certificate` is a raw wire
+/// format and an edge: `zeabur_gaps::TraceInput` takes the cert-manager objects as JSON.
 fn ready(certificate: &serde_json::Value) -> bool {
-    certificate
-        .pointer("/status/conditions")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .any(|c| c["type"] == "Ready" && c["status"] == "True")
+    Conditioned::deserialize(certificate).is_ok_and(|c| {
+        c.status
+            .conditions
+            .iter()
+            .any(|c| c.type_ == "Ready" && c.status == "True")
+    })
 }
 
 /// The way traffic travels to one service, hop by hop: DNS, the ingress controller's address and
@@ -113,6 +135,7 @@ pub(crate) async fn of_service(
     let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
     let classes_readable = unreadable.len() == refused;
     let components = crate::incidents::components(cluster, &mut unreadable).await?;
+    // The listed objects are JSON for `zeabur_gaps::TraceInput`, which reads them itself.
     let resource = certificates();
     let listed = match cluster.list_objects(&resource, Some(project)).await {
         Ok(Some(objects)) => Some(

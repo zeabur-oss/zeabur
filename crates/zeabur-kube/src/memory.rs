@@ -1913,4 +1913,36 @@ mod tests {
             Ok(Some(true))
         );
     }
+
+    #[tokio::test]
+    async fn a_typed_find_decodes_the_object_and_says_none_for_a_missing_one() {
+        use k8s_openapi::api::core::v1::ConfigMap;
+
+        use crate::ClusterExt as _;
+
+        let config_map: ConfigMap = serde_json::from_value(serde_json::json!({
+            "metadata": {"name": "settings", "namespace": "shop"},
+            "data": {"key": "value"}
+        }))
+        .unwrap();
+        let cluster = cluster();
+        cluster.update(|s| {
+            if let Some(objects) = s.objects.get_mut("shop") {
+                objects.config_maps.push(config_map);
+            }
+        });
+        let found = cluster
+            .find::<ConfigMap>(Some("shop"), "settings")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            found.data.unwrap().get("key").map(String::as_str),
+            Some("value")
+        );
+        assert_eq!(
+            cluster.find::<ConfigMap>(Some("shop"), "other").await,
+            Ok(None)
+        );
+    }
 }

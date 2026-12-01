@@ -22,10 +22,13 @@
 
 use axum::extract::State;
 use serde::Serialize;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_graph::Workload;
 use zeabur_graph::manifest::{HIDDEN, to_yaml};
+use zeabur_kube::k8s_openapi::Metadata;
+use zeabur_kube::k8s_openapi::api::core::v1::{EnvVar, PodSpec};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, LogOptions};
 use zeabur_model::{Message, Origin, Service, WorkloadKind, id};
@@ -110,36 +113,42 @@ fn fenced(text: &str, language: &str) -> String {
     format!("{fence}{language}\n{}\n{fence}\n", text.trim_end())
 }
 
-/// `object` with every `env[].value` hidden, in every container list of its pod template.
-fn hide_values(mut object: Value) -> Value {
-    for pointer in [
-        "/spec/template/spec",
-        "/spec/jobTemplate/spec/template/spec",
-    ] {
-        let Some(spec) = object.pointer_mut(pointer) else {
-            continue;
-        };
-        for list in ["containers", "initContainers", "ephemeralContainers"] {
-            for container in spec
-                .get_mut(list)
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                for variable in container
-                    .get_mut("env")
-                    .and_then(Value::as_array_mut)
-                    .into_iter()
-                    .flatten()
-                {
-                    if let Some(value) = variable.get_mut("value") {
-                        *value = Value::String(HIDDEN.to_owned());
-                    }
-                }
-            }
+/// `env` with every literal `value` hidden; a variable read from elsewhere has none.
+fn hide_env(env: Option<&mut Vec<EnvVar>>) {
+    for variable in env.into_iter().flatten() {
+        if variable.value.is_some() {
+            variable.value = Some(HIDDEN.to_owned());
         }
     }
-    object
+}
+
+/// `spec` with every `env[].value` hidden, in every container list.
+fn hide_values(spec: Option<&mut PodSpec>) {
+    let Some(spec) = spec else {
+        return;
+    };
+    for container in &mut spec.containers {
+        hide_env(container.env.as_mut());
+    }
+    for container in spec.init_containers.iter_mut().flatten() {
+        hide_env(container.env.as_mut());
+    }
+    for container in spec.ephemeral_containers.iter_mut().flatten() {
+        hide_env(container.env.as_mut());
+    }
+}
+
+/// The heading and the YAML of `object`.
+///
+/// The YAML view is a raw wire format and an edge: `to_yaml` takes the object as JSON.
+fn section<K: Metadata<Ty = ObjectMeta> + Serialize>(out: &mut Doc, object: &K) {
+    let name = object.metadata().name.as_deref().unwrap_or_default();
+    let yaml = serde_json::to_value(object)
+        .ok()
+        .and_then(|value| to_yaml(&value).ok())
+        .unwrap_or_default();
+    out.line(format!("\n### {} `{name}`\n", K::KIND));
+    out.push_str(&fenced(&yaml, "yaml"));
 }
 
 fn problems(out: &mut Doc, service: &Service) {
@@ -288,43 +297,50 @@ async fn logs(out: &mut Doc, cluster: &dyn Cluster, project: &str, service: &Ser
 
 fn objects(out: &mut Doc, read: &ProjectRead, service: &Service) {
     out.push_str("\n## Objects\n\nVariable values show `(hidden)`; Secrets are not included.\n");
-    let mut found: Vec<Value> = zeabur_graph::workloads(&read.snapshot)
+    for workload in zeabur_graph::workloads(&read.snapshot)
         .into_iter()
         .filter(|w| w.kind() == service.workload.kind && w.name() == service.workload.name)
-        .filter_map(|w| match w {
-            zeabur_graph::Workload::Deployment(o) => serde_json::to_value(o).ok(),
-            zeabur_graph::Workload::StatefulSet(o) => serde_json::to_value(o).ok(),
-            zeabur_graph::Workload::DaemonSet(o) => serde_json::to_value(o).ok(),
-            zeabur_graph::Workload::Job(o) => serde_json::to_value(o).ok(),
-            zeabur_graph::Workload::CronJob(o) => serde_json::to_value(o).ok(),
-        })
-        .collect();
-    found.extend(
-        read.snapshot
-            .services
-            .iter()
-            .filter(|s| {
-                s.metadata
-                    .name
-                    .as_ref()
-                    .is_some_and(|n| service.endpoint_names.contains(n))
-            })
-            .filter_map(|s| serde_json::to_value(s).ok()),
-    );
-    for object in found {
-        let kind = object
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let name = object
-            .pointer("/metadata/name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let yaml = to_yaml(&hide_values(object)).unwrap_or_default();
-        out.line(format!("\n### {kind} `{name}`\n"));
-        out.push_str(&fenced(&yaml, "yaml"));
+    {
+        match workload {
+            Workload::Deployment(o) => {
+                let mut o = o.clone();
+                hide_values(o.spec.as_mut().and_then(|s| s.template.spec.as_mut()));
+                section(out, &o);
+            }
+            Workload::StatefulSet(o) => {
+                let mut o = o.clone();
+                hide_values(o.spec.as_mut().and_then(|s| s.template.spec.as_mut()));
+                section(out, &o);
+            }
+            Workload::DaemonSet(o) => {
+                let mut o = o.clone();
+                hide_values(o.spec.as_mut().and_then(|s| s.template.spec.as_mut()));
+                section(out, &o);
+            }
+            Workload::Job(o) => {
+                let mut o = o.clone();
+                hide_values(o.spec.as_mut().and_then(|s| s.template.spec.as_mut()));
+                section(out, &o);
+            }
+            Workload::CronJob(o) => {
+                let mut o = o.clone();
+                hide_values(
+                    o.spec
+                        .as_mut()
+                        .and_then(|s| s.job_template.spec.as_mut())
+                        .and_then(|s| s.template.spec.as_mut()),
+                );
+                section(out, &o);
+            }
+        }
+    }
+    for endpoint in read.snapshot.services.iter().filter(|s| {
+        s.metadata
+            .name
+            .as_ref()
+            .is_some_and(|n| service.endpoint_names.contains(n))
+    }) {
+        section(out, endpoint);
     }
 }
 
@@ -419,14 +435,18 @@ mod tests {
 
     #[test]
     fn every_literal_variable_value_is_hidden() {
-        let object = json!({"spec": {"template": {"spec": {
+        let mut spec: PodSpec = serde_json::from_value(json!({
             "containers": [{"name": "app", "env": [
                 {"name": "PASSWORD", "value": "hunter2"},
                 {"name": "TOKEN", "valueFrom": {"secretKeyRef": {"name": "s", "key": "t"}}}]}],
-            "initContainers": [{"name": "init", "env": [{"name": "A", "value": "b"}]}]}}}});
-        let hidden = hide_values(object).to_string();
+            "initContainers": [{"name": "init", "env": [{"name": "A", "value": "b"}]}],
+            "ephemeralContainers": [{"name": "debug", "env": [{"name": "C", "value": "d"}]}]}))
+        .unwrap();
+        hide_values(Some(&mut spec));
+        let hidden = serde_json::to_string(&spec).unwrap();
         assert!(!hidden.contains("hunter2"));
         assert!(!hidden.contains("\"b\""));
+        assert!(!hidden.contains("\"d\""));
         assert!(hidden.contains("secretKeyRef"));
     }
 }
