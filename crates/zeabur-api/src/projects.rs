@@ -260,10 +260,7 @@ fn service_summary(service: &zeabur_model::Service) -> ServiceSummary {
 
 /// Builds the projection's input from what the cluster returned, as of `now` (the server's
 /// clock). Secrets arrive without values; only their key counts travel on.
-pub fn snapshot(
-    objects: NamespaceObjects,
-    now: Timestamp,
-) -> (Snapshot, Vec<UnreadableView>) {
+pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<UnreadableView>) {
     let mut secret_key_counts = std::collections::BTreeMap::new();
     let secrets = objects
         .secrets

@@ -1,6 +1,6 @@
-//! A HorizontalPodAutoscaler and a PodDisruptionBudget on a real cluster, read as the person: both
-//! belong to the Deployment they name or select, and a kind the person may not list is reported in
-//! `unreadable` while the other kinds are still read.
+//! A `HorizontalPodAutoscaler` and a `PodDisruptionBudget` on a real cluster, read as the person:
+//! both belong to the Deployment they name or select, and a kind the person may not list is
+//! reported in `unreadable` while the other kinds are still read.
 
 use zeabur_api::projects::snapshot;
 use zeabur_kube::Cluster as _;
@@ -79,7 +79,7 @@ async fn an_autoscaler_and_a_budget_belong_to_the_deployment_they_name() {
         .expect("the budget is attributed");
     assert_eq!(budget.ownership, Ownership::Owned);
     assert_eq!(budget.owners, web);
-    assert!(snapshot.others.is_empty());
+    assert_eq!(snapshot.others.len(), 0);
 }
 
 #[tokio::test]
@@ -104,6 +104,6 @@ async fn a_kind_the_person_cannot_list_is_unreadable_and_the_rest_is_read() {
     let refused: Vec<&str> = unreadable.iter().map(|u| u.resource.as_str()).collect();
     assert_eq!(refused, ["poddisruptionbudgets.policy"]);
     assert_eq!(snapshot.horizontal_pod_autoscalers.len(), 1);
-    assert!(snapshot.pod_disruption_budgets.is_empty());
+    assert_eq!(snapshot.pod_disruption_budgets.len(), 0);
     assert_eq!(snapshot.deployments.len(), 1);
 }
