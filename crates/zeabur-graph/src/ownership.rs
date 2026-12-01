@@ -273,7 +273,9 @@ impl OwnerGraph {
                     *child != key
                         && !out.contains(child)
                         && !owners.is_empty()
-                        && owners.iter().all(|owner| owner == key || out.contains(&owner))
+                        && owners
+                            .iter()
+                            .all(|owner| owner == key || out.contains(&owner))
                 })
                 .map(|(child, _)| child)
                 .collect();
