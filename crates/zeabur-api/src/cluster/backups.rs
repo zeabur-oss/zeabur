@@ -843,8 +843,10 @@ fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> 
 }
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
-/// changed since it was read; `None` when nothing changes. The `spec` compared and patched is
-/// the object's own JSON, as the patch sends it, so `after` and the patch are `Value`s: an edge.
+/// changed since it was read; `None` when nothing changes.
+///
+/// The `spec` compared and patched is the object's own JSON, as the patch sends it, so `after`
+/// and the patch are `Value`s: an edge.
 fn change<K>(
     resource: &ResourceRef,
     namespace: &str,
@@ -1152,8 +1154,9 @@ async fn routes_of(
 }
 
 /// The namespace of a copy: a project like a new one, at the Pod Security level of the
-/// original, so its pods run there as they ran in the original. The body of the create is a
-/// `Value`: an edge.
+/// original, so its pods run there as they ran in the original.
+///
+/// The body of the create is a `Value`: an edge.
 fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
     let made = zeabur_plan::project_namespace(
         &zeabur_plan::Conventions::ZEABUR,
