@@ -145,6 +145,7 @@ pub(crate) fn read_as<T: Default + serde::de::DeserializeOwned>(object: &Dynamic
 
 /// `object` as the typed kind `K`; an object that does not parse keeps only its metadata. This is
 /// where a `DynamicObject`, as the cluster port answers a custom resource, becomes typed.
+#[must_use]
 pub fn parsed<K>(object: &DynamicObject) -> K
 where
     K: kube::Resource + Default + serde::de::DeserializeOwned,

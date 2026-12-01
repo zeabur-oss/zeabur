@@ -1029,8 +1029,9 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
 }
 
 /// The JSON Patch that makes the `Restore` `restore` own an object, so the garbage collector
-/// deletes the object with it; `None` when `restore` has no `uid` yet. The patch is the wire body
-/// of the write, so it is a `Value`.
+/// deletes the object with it; `None` when `restore` has no `uid` yet.
+///
+/// The patch is the wire body of the write, so it is a `Value`.
 #[must_use]
 pub fn owned_by(restore: &Restore) -> Option<Value> {
     let uid = restore.metadata.uid.as_deref()?;
