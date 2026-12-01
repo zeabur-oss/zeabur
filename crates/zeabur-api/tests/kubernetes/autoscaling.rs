@@ -49,8 +49,8 @@ async fn an_autoscaler_and_a_budget_belong_to_the_deployment_they_name() {
     let sandbox = Sandbox::new(
         "zeabur-hpa-pdb",
         serde_json::json!([
-            {"apiGroups": ["", "apps", "autoscaling", "policy"], "resources": ["*"],
-             "verbs": ["get", "list"]}
+            {"apiGroups": ["", "apps", "batch", "networking.k8s.io", "autoscaling", "policy"],
+             "resources": ["*"], "verbs": ["get", "list"]}
         ]),
     )
     .await;
@@ -88,8 +88,8 @@ async fn a_kind_the_person_cannot_list_is_unreadable_and_the_rest_is_read() {
     let sandbox = Sandbox::new(
         "zeabur-hpa-refused",
         serde_json::json!([
-            {"apiGroups": ["", "apps", "autoscaling"], "resources": ["*"],
-             "verbs": ["get", "list"]}
+            {"apiGroups": ["", "apps", "batch", "networking.k8s.io", "autoscaling"],
+             "resources": ["*"], "verbs": ["get", "list"]}
         ]),
     )
     .await;
