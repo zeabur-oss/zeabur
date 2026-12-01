@@ -6,9 +6,9 @@
 
 use std::collections::BTreeSet;
 
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::networking::v1::Ingress;
 use serde_json::{Value, json};
-use zeabur_model::HttpRoute;
 
 use crate::change::{RouteKind, Target};
 use crate::checks::ResourceRef;
@@ -61,7 +61,7 @@ impl RouteKind {
                 .flat_map(|s| s.rules.into_iter().flatten())
                 .filter_map(|r| r.host)
                 .collect(),
-            Self::HttpRoute => read_http_route(object).spec.hostnames,
+            Self::HttpRoute => read_http_route(object).spec.hostnames.unwrap_or_default(),
         }
     }
 
@@ -79,7 +79,8 @@ impl RouteKind {
                 .spec
                 .rules
                 .into_iter()
-                .flat_map(|r| r.backend_refs)
+                .flatten()
+                .flat_map(|r| r.backend_refs.into_iter().flatten())
                 .map(|b| b.name)
                 .filter(|name| !name.is_empty())
                 .collect(),
@@ -99,7 +100,7 @@ impl RouteKind {
                     && spec.default_backend.is_none()
             }
             Self::HttpRoute => {
-                matches!(read_http_route(object).spec.hostnames.as_slice(), [only] if only == hostname)
+                matches!(read_http_route(object).spec.hostnames.unwrap_or_default().as_slice(), [only] if only == hostname)
             }
         }
     }
@@ -123,6 +124,7 @@ impl RouteKind {
                 .spec
                 .hostnames
                 .into_iter()
+                .flatten()
                 .map(Some)
                 .collect(),
         };
@@ -187,7 +189,7 @@ impl RouteKind {
                 ));
             }
             Self::HttpRoute => {
-                let hostnames = read_http_route(object).spec.hostnames;
+                let hostnames = read_http_route(object).spec.hostnames.unwrap_or_default();
                 if let Some(at) = hostnames.iter().position(|v| v == hostname) {
                     operations.push(test(&format!("/spec/hostnames/{at}"), json!(hostname)));
                     operations.push(remove(&format!("/spec/hostnames/{at}")));

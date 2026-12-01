@@ -39,7 +39,7 @@ fn snapshot() -> Snapshot {
 
 fn input<'a>(
     snapshot: &'a Snapshot,
-    routes: &'a [Value],
+    routes: &'a [HttpRoute],
     certificates: Certificates<'a>,
     resolved: &'a BTreeMap<String, Resolved>,
 ) -> TraceInput<'a> {
@@ -118,15 +118,16 @@ fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops(
 fn an_http_route_a_gateway_refused_fails_its_route_hop() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);
-    let routes = [json!({
+    let routes = [serde_json::from_value(json!({
         "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
         "metadata": {"name": "web", "namespace": "shop"},
         "spec": {"parentRefs": [{"name": "public"}], "hostnames": ["api.example.test"],
             "rules": [{"backendRefs": [{"name": "web", "port": 80}]}]},
         "status": {"parents": [{"parentRef": {"name": "public"}, "controllerName": "x",
             "conditions": [{"type": "Accepted", "status": "False", "reason": "NotAllowedByListeners",
-                "message": "no listener"}]}]}
-    })];
+                "message": "no listener", "lastTransitionTime": "2026-01-01T00:00:00Z"}]}]}
+    }))
+    .unwrap()];
     let resolved = BTreeMap::from([(
         "api.example.test".to_owned(),
         Resolved::Addresses(vec!["192.0.2.1".to_owned()]),

@@ -8,12 +8,13 @@
 //! known; clients say it depends on the plugin.
 
 use axum::extract::{RawQuery, State};
+use gateway_api::httproutes::HttpRoute;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::{Snapshot, workloads};
 use zeabur_kube::{Cluster, DynamicObject};
-use zeabur_model::{HttpRoute, Project, WorkloadKind, id};
+use zeabur_model::{HttpRouteExt, Project, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{self, Preset, Reachability, Workload};
 
@@ -136,7 +137,7 @@ pub(crate) fn exposed(
         .collect();
     let backends: Vec<&str> = http_routes
         .iter()
-        .flat_map(HttpRoute::named_local_services)
+        .flat_map(HttpRouteExt::named_local_services)
         .collect();
     let routed = project
         .services

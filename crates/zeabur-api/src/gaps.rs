@@ -17,6 +17,7 @@
 //! service in the project document, see [`crate::projects`].
 
 use axum::extract::State;
+use gateway_api::httproutes::HttpRoute;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY};
@@ -26,7 +27,7 @@ use zeabur_gaps::{
     evaluate, retired_classes,
 };
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
-use zeabur_model::{Gap, HttpRoute};
+use zeabur_model::Gap;
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};

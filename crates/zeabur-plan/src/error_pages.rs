@@ -30,13 +30,13 @@
 
 use std::collections::BTreeMap;
 
+use gateway_api::httproutes::HttpRouteRulesBackendRefs;
 use k8s_openapi::api::core::v1::{ConfigMap, Service};
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
     IngressServiceBackend, IngressSpec, IngressTLS, ServiceBackendPort,
 };
 use serde_json::{Value, json};
-use zeabur_model::BackendRef;
 use zeabur_model::adapters::error_pages::{
     MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, maintenance_of,
     page_server,
@@ -492,8 +492,14 @@ impl Planner<'_> {
         server: &PageServer,
     ) -> Result<(), PlanError> {
         let mut operations = Vec::new();
-        for (r, rule) in read_http_route(object).spec.rules.iter().enumerate() {
-            let refs = &rule.backend_refs;
+        for (r, rule) in read_http_route(object)
+            .spec
+            .rules
+            .iter()
+            .flatten()
+            .enumerate()
+        {
+            let refs = rule.backend_refs.as_deref().unwrap_or_default();
             if refs.is_empty() {
                 continue;
             }
@@ -543,8 +549,14 @@ impl Planner<'_> {
         let mut operations = Vec::new();
         let mut removals = Vec::new();
         let raw_rules = array(object, "/spec/rules");
-        for (r, rule) in read_http_route(object).spec.rules.iter().enumerate() {
-            let refs = &rule.backend_refs;
+        for (r, rule) in read_http_route(object)
+            .spec
+            .rules
+            .iter()
+            .flatten()
+            .enumerate()
+        {
+            let refs = rule.backend_refs.as_deref().unwrap_or_default();
             let raw_refs = raw_rules
                 .get(r)
                 .map_or_else(Vec::new, |rule| array(rule, "/backendRefs"));
@@ -603,13 +615,14 @@ pub(crate) fn shows_maintenance(object: &Value, server: Option<&PageServer>) -> 
         .spec
         .rules
         .iter()
-        .any(|rule| !page_refs(&rule.backend_refs, server).is_empty())
+        .flatten()
+        .any(|rule| !page_refs(rule.backend_refs.as_deref().unwrap_or_default(), server).is_empty())
 }
 
 /// The indexes of the `backendRefs` among `refs` that send to the maintenance port of `server`.
 /// Without a page server, it is the one of weight 1 next to others of weight 0.
-fn page_refs(refs: &[BackendRef], server: Option<&PageServer>) -> Vec<usize> {
-    let weight = |b: &BackendRef| b.weight.unwrap_or(1);
+fn page_refs(refs: &[HttpRouteRulesBackendRefs], server: Option<&PageServer>) -> Vec<usize> {
+    let weight = |b: &HttpRouteRulesBackendRefs| b.weight.unwrap_or(1);
     refs.iter()
         .enumerate()
         .filter(|(b, backend)| {

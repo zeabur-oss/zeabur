@@ -1,5 +1,6 @@
 //! The operations of the `gaps` fixture area, each with its parameter type.
 
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, from_value, to_value};
@@ -7,7 +8,6 @@ use zeabur_gaps::{
     BUILTIN, ClusterTraits, Event, GatewayRef, Input, Namespace, Owner, Rule, evaluate,
 };
 use zeabur_graph::{Snapshot, project};
-use zeabur_model::HttpRoute;
 use zeabur_model::adapters::api_group;
 use zeabur_model::readiness::GenericStatus;
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};

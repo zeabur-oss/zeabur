@@ -2,21 +2,6 @@
   {
     "rule": "dangling-route",
     "severity": "warning",
-    "subject": {"kind": "HTTPRoute", "name": "default-none", "fieldPath": "spec.parentRefs"},
-    "message": {"key": "gap.danglingRoute.noParent", "params": {"route": "default-none"}}
-  },
-  {
-    "rule": "dangling-route",
-    "severity": "warning",
-    "subject": {"kind": "HTTPRoute", "name": "default-refused", "fieldPath": "status.parents"},
-    "message": {
-      "key": "gap.danglingRoute.notAccepted",
-      "params": {"route": "default-refused", "reason": "NotAllowedByListeners"}
-    }
-  },
-  {
-    "rule": "dangling-route",
-    "severity": "warning",
     "subject": {"kind": "HTTPRoute", "name": "mesh-accepted", "fieldPath": "status.parents"},
     "service": null,
     "message": {

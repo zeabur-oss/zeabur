@@ -2,6 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use gateway_api::httproutes::{
+    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, HttpRouteRulesMatchesPathType,
+};
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, Probe, ResourceRequirements, Secret, Service as KubeService,
 };
@@ -15,10 +18,10 @@ use zeabur_model::adapters::provenance::{detect_tool, managed_by};
 use zeabur_model::adapters::{Conventions, LABEL_SHARED_VARIABLES, error_pages, traefik};
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
-    Attribution, BackendRef, Container, ContainerResources, Endpoint, HttpRoute, HttpRouteRule,
-    NamespaceAttribution, OpenedPort, Origin, PageServer, ProbeHandler, ProbeSummary, Probes,
-    Project, Provenance, Quantities, Resource, ResourceKind, Route, RouteMiddleware, RouteRule,
-    RouteTls, Service, ServiceRole, WorkloadRef, WorkloadSelector,
+    Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, OpenedPort, Origin,
+    PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Quantities, Resource,
+    ResourceKind, Route, RouteMiddleware, RouteRule, RouteTls, Service, ServiceRole, WorkloadRef,
+    WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -353,17 +356,17 @@ fn http_route(object: &Value, page: Option<&str>) -> Option<Route> {
     let meta: ObjectMeta = serde_json::from_value(object.get("metadata")?.clone()).ok()?;
     let name = meta.name.clone()?;
     let HttpRoute { spec, .. } = HttpRoute::deserialize(object).ok()?;
-    let hostnames = spec.hostnames;
-    let page_refs: Vec<&BackendRef> = spec
-        .rules
+    let hostnames = spec.hostnames.unwrap_or_default();
+    let rules = spec.rules.unwrap_or_default();
+    let page_refs: Vec<&HttpRouteRulesBackendRefs> = rules
         .iter()
-        .flat_map(|rule| page_refs(&rule.backend_refs, page))
+        .flat_map(|rule| page_refs(rule.backend_refs.as_deref().unwrap_or_default(), page))
         .collect();
-    let route_rules = http_route_rules(&name, &hostnames, &spec.rules, &|b| page_refs.contains(&b));
+    let route_rules = http_route_rules(&name, &hostnames, &rules, &|b| page_refs.contains(&b));
     let mut backends: Vec<String> = route_rules.iter().map(|r| r.service.clone()).collect();
     backends.sort();
     backends.dedup();
-    let redirects = http_route_redirects(&name, &hostnames, &spec.rules);
+    let redirects = http_route_redirects(&name, &hostnames, &rules);
     Some(Route {
         maintenance: if page_refs.is_empty() {
             Vec::new()
@@ -389,11 +392,15 @@ fn http_route(object: &Value, page: Option<&str>) -> Option<Route> {
 
 /// The `backendRefs` among `refs` that send to page server `page`. When the page server is not
 /// known, it is the one of weight 1 next to others of weight 0, as maintenance leaves them.
-fn page_refs<'v>(refs: &'v [BackendRef], page: Option<&str>) -> Vec<&'v BackendRef> {
-    let weight = |b: &BackendRef| b.weight.unwrap_or(1);
+fn page_refs<'v>(
+    refs: &'v [HttpRouteRulesBackendRefs],
+    page: Option<&str>,
+) -> Vec<&'v HttpRouteRulesBackendRefs> {
+    let weight = |b: &HttpRouteRulesBackendRefs| b.weight.unwrap_or(1);
     page.map_or_else(
         || {
-            let shown: Vec<&BackendRef> = refs.iter().filter(|b| weight(b) != 0).collect();
+            let shown: Vec<&HttpRouteRulesBackendRefs> =
+                refs.iter().filter(|b| weight(b) != 0).collect();
             match shown.as_slice() {
                 [one] if refs.len() > 1 && weight(one) == 1 => vec![*one],
                 _ => Vec::new(),
@@ -408,8 +415,8 @@ fn page_refs<'v>(refs: &'v [BackendRef], page: Option<&str>) -> Vec<&'v BackendR
 fn http_route_rules(
     name: &str,
     hostnames: &[String],
-    rules: &[HttpRouteRule],
-    skipped: &dyn Fn(&BackendRef) -> bool,
+    rules: &[HttpRouteRules],
+    skipped: &dyn Fn(&HttpRouteRulesBackendRefs) -> bool,
 ) -> Vec<RouteRule> {
     let hosts: Vec<Option<String>> = if hostnames.is_empty() {
         vec![None]
@@ -421,11 +428,11 @@ fn http_route_rules(
         let paths: Vec<(String, String)> = rule
             .matches
             .iter()
+            .flatten()
             .filter_map(|m| m.path.as_ref())
             .map(|p| {
-                let kind = p.type_.as_deref().unwrap_or("PathPrefix");
                 let value = p.value.as_deref().unwrap_or("/");
-                (value.to_owned(), path_type(kind).to_owned())
+                (value.to_owned(), path_type(p.r#type.as_ref()).to_owned())
             })
             .collect();
         let paths = if paths.is_empty() {
@@ -433,7 +440,7 @@ fn http_route_rules(
         } else {
             paths
         };
-        for (b, backend) in rule.backend_refs.iter().enumerate() {
+        for (b, backend) in rule.backend_refs.iter().flatten().enumerate() {
             let local = !skipped(backend)
                 && !backend.name.is_empty()
                 && backend.namespace.is_none()
@@ -467,11 +474,11 @@ fn http_route_rules(
 fn http_route_redirects(
     name: &str,
     hostnames: &[String],
-    rules: &[HttpRouteRule],
+    rules: &[HttpRouteRules],
 ) -> Vec<RouteMiddleware> {
     let redirect = rules
         .iter()
-        .flat_map(|rule| &rule.filters)
+        .flat_map(|rule| rule.filters.iter().flatten())
         .find_map(|f| f.request_redirect.as_ref());
     redirect.map_or_else(Vec::new, |redirect| {
         hostnames
@@ -487,11 +494,11 @@ fn http_route_redirects(
 }
 
 /// The Ingress `pathType` for a Gateway API path match type.
-fn path_type(kind: &str) -> &'static str {
+const fn path_type(kind: Option<&HttpRouteRulesMatchesPathType>) -> &'static str {
     match kind {
-        "Exact" => "Exact",
-        "PathPrefix" => "Prefix",
-        _ => "ImplementationSpecific",
+        Some(HttpRouteRulesMatchesPathType::Exact) => "Exact",
+        None | Some(HttpRouteRulesMatchesPathType::PathPrefix) => "Prefix",
+        Some(HttpRouteRulesMatchesPathType::RegularExpression) => "ImplementationSpecific",
     }
 }
 
