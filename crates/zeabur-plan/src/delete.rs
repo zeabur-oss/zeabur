@@ -60,7 +60,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, pods_of, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::{SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{GATEWAY_GROUP, SourceKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
@@ -592,7 +592,7 @@ impl Planner<'_> {
                 .input
                 .http_routes
                 .iter()
-                .find(|o| o.pointer("/metadata/name").and_then(Value::as_str) == Some(name))
+                .find(|o| meta_of(o).name.as_deref() == Some(name))
                 .cloned(),
             _ => None,
         };
@@ -631,18 +631,9 @@ impl Planner<'_> {
         for set in self.input.reads.replica_sets {
             graph.insert_object("apps/v1", "ReplicaSet", &set.metadata);
         }
+        let route_api_version = format!("{GATEWAY_GROUP}/v1");
         for route in self.input.http_routes {
-            if let Some(meta) = route
-                .get("metadata")
-                .cloned()
-                .and_then(|m| serde_json::from_value::<ObjectMeta>(m).ok())
-            {
-                let api_version = route
-                    .get("apiVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                graph.insert_object(api_version, "HTTPRoute", &meta);
-            }
+            graph.insert_object(&route_api_version, "HTTPRoute", &meta_of(route));
         }
         let key = ObjectKey::of_meta(api_version, &target.kind, meta);
         let mut out: Vec<ObjectName> = graph

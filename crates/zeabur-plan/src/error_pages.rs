@@ -30,7 +30,7 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::httproutes::HttpRouteRulesBackendRefs;
+use gateway_api::httproutes::{HttpRoute, HttpRouteRulesBackendRefs};
 use k8s_openapi::api::core::v1::{ConfigMap, Service};
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -47,10 +47,10 @@ use crate::access::{middleware_resource, owner_of, redirect_rule};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
 use crate::fields::Step;
-use crate::json::{add, meta_of, pointer, remove, replace, test};
+use crate::json::{add, list_at, meta_of, pointer, remove, replace, test};
 use crate::objects::{ErrorsService, MiddlewareSpec};
 use crate::plan::{
-    ErrorKind, PlanError, Planner, array, error, http_route_target, ingress_target, to_json,
+    ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::read_http_route;
 use crate::rules::route_name;
@@ -287,7 +287,9 @@ impl Planner<'_> {
         let object = self.checked_route(route, hostname)?;
         let shown = match route.kind {
             RouteKind::Ingress => self.maintenance_ingress(&route.name, hostname).is_some(),
-            RouteKind::HttpRoute => shows_maintenance(&object, self.page_server().ok().as_ref()),
+            RouteKind::HttpRoute => {
+                shows_maintenance(&read_http_route(&object), self.page_server().ok().as_ref())
+            }
         };
         match (enabled, shown) {
             (true, true) => {
@@ -314,7 +316,7 @@ impl Planner<'_> {
             }
             (RouteKind::Ingress, false) => self.end_maintenance_ingress(route, hostname),
             (RouteKind::HttpRoute, true) => {
-                if redirect_rule(&object).is_some() {
+                if redirect_rule(&read_http_route(&object)).is_some() {
                     return Err(error(
                         ErrorKind::Conflict,
                         "redirecting",
@@ -548,7 +550,8 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let mut operations = Vec::new();
         let mut removals = Vec::new();
-        let raw_rules = array(object, "/spec/rules");
+        // Edge: the rules as read, which a `test` operation pins.
+        let raw_rules = list_at::<Value>(object, "/spec/rules");
         for (r, rule) in read_http_route(object)
             .spec
             .rules
@@ -559,7 +562,7 @@ impl Planner<'_> {
             let refs = rule.backend_refs.as_deref().unwrap_or_default();
             let raw_refs = raw_rules
                 .get(r)
-                .map_or_else(Vec::new, |rule| array(rule, "/backendRefs"));
+                .map_or_else(Vec::new, |rule| list_at::<Value>(rule, "/backendRefs"));
             let page = page_refs(refs, server);
             for (b, backend) in refs.iter().enumerate() {
                 let path = format!("/spec/rules/{r}/backendRefs/{b}");
@@ -609,9 +612,9 @@ fn rule_length(host: &str, path: Option<&str>, path_type: &str) -> u64 {
     u64::try_from(rule.len()).unwrap_or(u64::MAX)
 }
 
-/// Whether a rule of `HTTPRoute` `object` sends to the maintenance port of `server`.
-pub(crate) fn shows_maintenance(object: &Value, server: Option<&PageServer>) -> bool {
-    read_http_route(object)
+/// Whether a rule of `route` sends to the maintenance port of `server`.
+pub(crate) fn shows_maintenance(route: &HttpRoute, server: Option<&PageServer>) -> bool {
+    route
         .spec
         .rules
         .iter()
