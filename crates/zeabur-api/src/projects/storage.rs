@@ -14,10 +14,9 @@
 //! [longhorn]: https://longhorn.io/docs/1.9.0/concepts/
 
 use serde::Serialize;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
+use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
 use zeabur_model::Origin;
@@ -166,14 +165,15 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
         }
     };
     claims.sort_by(|a: &ClaimStorage, b| a.claim.cmp(&b.claim));
-    let volumes = ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
+    let volumes = ResourceRef::of::<PersistentVolume>();
     for claim in &mut claims {
         let Some(name) = claim.volume.clone() else {
             continue;
         };
         match cluster.find_object(&volumes, None, &name).await {
             Ok(Some(volume)) => {
-                let (pinned, node) = placement(&volume.data);
+                let (pinned, node) =
+                    placement(&volume.try_parse::<PersistentVolume>().unwrap_or_default());
                 claim.pinned = Some(pinned);
                 claim.node = node;
             }
@@ -250,19 +250,21 @@ fn claim(project: &str, claim: &PersistentVolumeClaim) -> ClaimStorage {
 
 /// Whether a PersistentVolume is pinned by a required node affinity, and the node, when its only
 /// term names one by hostname.
-fn placement(volume: &Value) -> (bool, Option<String>) {
+fn placement(volume: &PersistentVolume) -> (bool, Option<String>) {
     let terms = volume
-        .pointer("/spec/nodeAffinity/required/nodeSelectorTerms")
-        .and_then(Value::as_array)
-        .map_or(&[][..], Vec::as_slice);
+        .spec
+        .as_ref()
+        .and_then(|s| s.node_affinity.as_ref())
+        .and_then(|a| a.required.as_ref())
+        .map_or(&[][..], |r| r.node_selector_terms.as_slice());
     let node = match terms {
-        [term] => term["matchExpressions"]
-            .as_array()
-            .into_iter()
+        [term] => term
+            .match_expressions
+            .iter()
             .flatten()
-            .find(|e| e["key"] == HOSTNAME && e["operator"] == "In")
-            .and_then(|e| match e["values"].as_array().map(Vec::as_slice) {
-                Some([one]) => one.as_str().map(str::to_owned),
+            .find(|e| e.key == HOSTNAME && e.operator == "In")
+            .and_then(|e| match e.values.as_deref() {
+                Some([one]) => Some(one.clone()),
                 _ => None,
             }),
         _ => None,
@@ -286,15 +288,26 @@ mod tests {
         assert_eq!(StorageKind::of("ebs.csi.aws.com"), StorageKind::Other);
     }
 
+    fn volume(value: serde_json::Value) -> PersistentVolume {
+        serde_json::from_value(value).unwrap()
+    }
+
     #[test]
     fn a_local_volume_names_its_node_and_a_zonal_one_only_says_it_is_pinned() {
-        let local = json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
-            {"matchExpressions": [{"key": HOSTNAME, "operator": "In", "values": ["vps-3"]}]}]}}}});
+        let local = volume(
+            json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
+            {"matchExpressions": [{"key": HOSTNAME, "operator": "In", "values": ["vps-3"]}]}]}}}}),
+        );
         assert_eq!(placement(&local), (true, Some("vps-3".to_owned())));
-        let zonal = json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
+        let zonal = volume(
+            json!({"spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [
             {"matchExpressions": [{"key": "topology.kubernetes.io/zone", "operator": "In",
-                "values": ["a"]}]}]}}}});
+                "values": ["a"]}]}]}}}}),
+        );
         assert_eq!(placement(&zonal), (true, None));
-        assert_eq!(placement(&json!({"spec": {"csi": {}}})), (false, None));
+        assert_eq!(
+            placement(&volume(json!({"spec": {"csi": {}}}))),
+            (false, None)
+        );
     }
 }

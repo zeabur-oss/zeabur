@@ -13,7 +13,6 @@ use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, header};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -103,6 +102,56 @@ pub(crate) async fn upload(
     }))
 }
 
+/// The fields of a `Build` that decide an upload.
+#[derive(Default, Deserialize)]
+struct BuildView {
+    #[serde(default)]
+    spec: BuildSpecView,
+    #[serde(default)]
+    status: BuildStatusView,
+}
+
+#[derive(Default, Deserialize)]
+struct BuildSpecView {
+    #[serde(default)]
+    source: BuildSourceView,
+}
+
+#[derive(Default, Deserialize)]
+struct BuildSourceView {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct BuildStatusView {
+    #[serde(default, rename = "uploadToken")]
+    upload_token: UploadTokenView,
+}
+
+/// `status.uploadToken` of a `Build`: the request it answers, when it ends and its Secret.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadTokenView {
+    request: Option<String>,
+    expires_at: Option<String>,
+    secret_name: Option<String>,
+}
+
+/// A `.dockerconfigjson`: only the registry hosts it has credentials for.
+#[derive(Deserialize)]
+struct DockerConfig {
+    #[serde(default)]
+    auths: std::collections::BTreeMap<String, RegistryAuth>,
+}
+
+/// The credentials of one registry in a `.dockerconfigjson`.
+#[derive(Deserialize)]
+struct RegistryAuth {
+    #[serde(default, rename = "auth")]
+    _auth: Option<String>,
+}
+
 /// Where and with what the registry takes the folder of `build`: read as the person, from the
 /// `Build` and the upload Secret the controller wrote for `request`.
 async fn issued_target(
@@ -129,29 +178,27 @@ async fn issued_target(
                 format!("There is no Build named {build}."),
             ))
         })?;
-    let data = &object.data;
-    if data.pointer("/spec/source/type").and_then(Value::as_str) != Some("archive") {
+    let view = BuildView::deserialize(&object.data).unwrap_or_default();
+    if view.spec.source.kind.as_deref() != Some("archive") {
         return Err(bad(&format!(
             "Build {build} does not build an uploaded folder."
         )));
     }
-    let answered = data
-        .pointer("/status/uploadToken/request")
-        .and_then(Value::as_str);
-    let expires = data
-        .pointer("/status/uploadToken/expiresAt")
-        .and_then(Value::as_str)
+    let token = view.status.upload_token;
+    let expires = token
+        .expires_at
+        .as_deref()
         .and_then(|t| t.parse::<Timestamp>().ok());
     let now = (state.clock)();
-    if answered != Some(request) || expires.is_none_or(|expires| expires <= now) {
+    if token.request.as_deref() != Some(request) || expires.is_none_or(|expires| expires <= now) {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
             "The upload token is not ready or has expired. Ask for a new one.",
         )));
     }
-    let secret_name = data
-        .pointer("/status/uploadToken/secretName")
-        .and_then(Value::as_str)
+    let secret_name = token
+        .secret_name
+        .as_deref()
         .ok_or_else(|| bad("The Build names no upload Secret."))?;
     let values = cluster
         .reveal_secret(project, secret_name)
@@ -170,8 +217,8 @@ async fn issued_target(
         .ok_or_else(|| bad("The upload Secret holds no token."))?;
     let host = values
         .get(".dockerconfigjson")
-        .and_then(|c| serde_json::from_slice::<Value>(c).ok())
-        .and_then(|c| c.get("auths")?.as_object()?.keys().next().cloned());
+        .and_then(|c| serde_json::from_slice::<DockerConfig>(c).ok())
+        .and_then(|c| c.auths.into_keys().next());
     let ca = match &host {
         Some(host) => crate::images::published_ca(cluster, state, host).await,
         None => None,

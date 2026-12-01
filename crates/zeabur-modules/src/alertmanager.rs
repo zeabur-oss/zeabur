@@ -37,13 +37,12 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::Health;
 use zeabur_model::kernel::dns::is_rfc1035_label;
 
-use crate::{Module, Read, text};
+use crate::{Module, Read};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -628,7 +627,7 @@ pub fn secret(
 }
 
 /// A `VMAlertmanagerConfig` as Zeabur writes it [vm-amcfg].
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VmAlertmanagerConfig {
     /// `operator.victoriametrics.com/v1beta1`.
@@ -639,10 +638,24 @@ pub struct VmAlertmanagerConfig {
     pub metadata: ObjectMeta,
     /// Its route and receivers.
     pub spec: VmAlertmanagerConfigSpec,
+    /// What the operator says about it; empty on a config Zeabur writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<VmAlertmanagerConfigStatus>,
+}
+
+/// The status of a `VMAlertmanagerConfig`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VmAlertmanagerConfigStatus {
+    /// `operational` or `failed`.
+    pub update_status: Option<String>,
+    /// Why it failed.
+    pub reason: Option<String>,
 }
 
 /// The spec of a `VMAlertmanagerConfig`, in Alertmanager's field names.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VmAlertmanagerConfigSpec {
     /// The top route.
     pub route: VmRoute,
@@ -651,7 +664,8 @@ pub struct VmAlertmanagerConfigSpec {
 }
 
 /// An Alertmanager route.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VmRoute {
     /// The receiver.
     pub receiver: String,
@@ -674,7 +688,8 @@ pub struct VmRoute {
 }
 
 /// An Alertmanager receiver with the configs of one kind.
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VmReceiver {
     /// Its name.
     pub name: String,
@@ -696,7 +711,8 @@ pub struct VmReceiver {
 }
 
 /// A Slack config.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SlackConfig {
     /// The webhook URL.
     pub api_url: SecretKeySelector,
@@ -709,7 +725,8 @@ pub struct SlackConfig {
 }
 
 /// A Discord config.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DiscordConfig {
     /// The webhook URL.
     pub webhook_url_secret: SecretKeySelector,
@@ -722,7 +739,8 @@ pub struct DiscordConfig {
 }
 
 /// A Telegram config.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TelegramConfig {
     /// The bot token.
     pub bot_token: SecretKeySelector,
@@ -735,7 +753,8 @@ pub struct TelegramConfig {
 }
 
 /// An email config.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EmailConfig {
     /// The recipient.
     pub to: String,
@@ -756,7 +775,8 @@ pub struct EmailConfig {
 }
 
 /// A webhook config.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WebhookConfig {
     /// The URL.
     pub url_secret: SecretKeySelector,
@@ -768,14 +788,16 @@ pub struct WebhookConfig {
 }
 
 /// The HTTP settings of a webhook.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct HttpConfig {
     /// The `Authorization` header.
     pub authorization: Authorization,
 }
 
 /// An `Authorization` header from a Secret key.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Authorization {
     /// The scheme, `Bearer`.
     #[serde(rename = "type")]
@@ -958,17 +980,39 @@ pub fn config(
                 receiver("states", name, settings, true),
             ],
         },
+        status: None,
     }
 }
 
 /// `config` with its route taking `events` instead.
 #[must_use]
-pub fn with_events(config: &Value, name: &str, events: &[AlertmanagerEvent]) -> Value {
-    let mut out = config.clone();
-    if let Some(route) = out.pointer_mut("/spec/route") {
-        route["matchers"] = matchers(name, events).into();
+pub fn with_events(
+    mut config: VmAlertmanagerConfig,
+    name: &str,
+    events: &[AlertmanagerEvent],
+) -> VmAlertmanagerConfig {
+    config.spec.route.matchers = matchers(name, events);
+    config
+}
+
+/// The `VMAlertmanagerConfig` that `object` holds. What does not read as one, such as a field of
+/// another type, is left out.
+#[must_use]
+pub fn read(object: DynamicObject) -> VmAlertmanagerConfig {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Fields {
+        spec: VmAlertmanagerConfigSpec,
+        status: Option<VmAlertmanagerConfigStatus>,
     }
-    out
+    let fields = Fields::deserialize(&object.data).unwrap_or_default();
+    VmAlertmanagerConfig {
+        api_version: CONFIGS.resource().api_version(),
+        kind: CONFIGS.kind.to_owned(),
+        metadata: object.metadata,
+        spec: fields.spec,
+        status: fields.status,
+    }
 }
 
 /// The Job that tests channel `name`: it only has to exist for a minute or two. Its pod does
@@ -1040,33 +1084,41 @@ pub fn test_job_name(name: &str, unix_seconds: i64) -> String {
     format!("{PREFIX}test-{name}-{unix_seconds}")
 }
 
-fn kind(spec: &Value) -> AlertmanagerChannelKind {
-    let receivers = spec
-        .get("receivers")
-        .and_then(Value::as_array)
-        .map_or(&[][..], Vec::as_slice);
-    let has = |field: &str| {
-        receivers.iter().any(|r| {
-            r.get(field)
-                .and_then(Value::as_array)
-                .is_some_and(|a| !a.is_empty())
-        })
-    };
-    [
-        ("slack_configs", AlertmanagerChannelKind::Slack),
-        ("discord_configs", AlertmanagerChannelKind::Discord),
-        ("telegram_configs", AlertmanagerChannelKind::Telegram),
-        ("email_configs", AlertmanagerChannelKind::Email),
-        ("webhook_configs", AlertmanagerChannelKind::Webhook),
-    ]
-    .into_iter()
-    .find(|(field, _)| has(field))
-    .map_or(AlertmanagerChannelKind::Other, |(_, kind)| kind)
+type Has = fn(&VmReceiver) -> bool;
+
+fn kind(spec: &VmAlertmanagerConfigSpec) -> AlertmanagerChannelKind {
+    let has = |field: Has| spec.receivers.iter().any(field);
+    let kinds: [(Has, AlertmanagerChannelKind); 5] = [
+        (
+            |r| !r.slack_configs.is_empty(),
+            AlertmanagerChannelKind::Slack,
+        ),
+        (
+            |r| !r.discord_configs.is_empty(),
+            AlertmanagerChannelKind::Discord,
+        ),
+        (
+            |r| !r.telegram_configs.is_empty(),
+            AlertmanagerChannelKind::Telegram,
+        ),
+        (
+            |r| !r.email_configs.is_empty(),
+            AlertmanagerChannelKind::Email,
+        ),
+        (
+            |r| !r.webhook_configs.is_empty(),
+            AlertmanagerChannelKind::Webhook,
+        ),
+    ];
+    kinds
+        .into_iter()
+        .find(|(field, _)| has(*field))
+        .map_or(AlertmanagerChannelKind::Other, |(_, kind)| kind)
 }
 
 /// The channel a `VMAlertmanagerConfig` is, as far as Zeabur can tell without its Secret.
 #[must_use]
-pub fn channel(object: &DynamicObject) -> AlertmanagerChannel {
+pub fn channel(object: &VmAlertmanagerConfig) -> AlertmanagerChannel {
     let config = object.metadata.name.clone().unwrap_or_default();
     let label = object
         .metadata
@@ -1074,14 +1126,12 @@ pub fn channel(object: &DynamicObject) -> AlertmanagerChannel {
         .as_ref()
         .and_then(|l| l.get(CHANNEL_LABEL))
         .cloned();
-    let spec = object.data.get("spec").cloned().unwrap_or(Value::Null);
+    let spec = &object.spec;
     let events: Vec<AlertmanagerEvent> = label
         .as_ref()
-        .and_then(|_| spec.pointer("/route/matchers"))
-        .and_then(Value::as_array)
+        .map(|_| spec.route.matchers.iter())
         .into_iter()
         .flatten()
-        .filter_map(Value::as_str)
         .filter_map(|m| m.strip_prefix(EVENTS_MATCHER))
         .flat_map(|m| m.trim_matches('"').split('|'))
         .filter_map(AlertmanagerEvent::from_label)
@@ -1097,7 +1147,7 @@ pub fn channel(object: &DynamicObject) -> AlertmanagerChannel {
     let kind = annotation(KIND_ANNOTATION)
         .filter(|_| label.is_some())
         .map_or_else(
-            || kind(&spec),
+            || kind(spec),
             |k| {
                 AlertmanagerChannelKind::ALL
                     .into_iter()
@@ -1105,11 +1155,12 @@ pub fn channel(object: &DynamicObject) -> AlertmanagerChannel {
                     .unwrap_or(AlertmanagerChannelKind::Other)
             },
         );
-    let (status, reason) = match text(object, "/status/updateStatus").as_deref() {
+    let status = object.status.clone().unwrap_or_default();
+    let (status, reason) = match status.update_status.as_deref() {
         Some("operational") => (AlertmanagerChannelStatus::Active, None),
         Some("failed") => (
             AlertmanagerChannelStatus::Rejected,
-            text(object, "/status/reason").map(hide_url),
+            status.reason.filter(|r| !r.is_empty()).map(hide_url),
         ),
         _ => (AlertmanagerChannelStatus::Waiting, None),
     };
@@ -1124,36 +1175,27 @@ pub fn channel(object: &DynamicObject) -> AlertmanagerChannel {
         fix: reason.as_deref().and_then(AlertmanagerChannelFix::of),
         reason,
         fields: if label.is_some() {
-            shown_fields(&spec)
+            shown_fields(spec)
         } else {
             BTreeMap::new()
         },
     }
 }
 
-/// The first `field` receiver config of `spec`, where Zeabur's channels keep their settings.
-fn receiver_config<'a>(spec: &'a Value, field: &str) -> Option<&'a Value> {
-    spec.pointer(&format!("/receivers/0/{field}/0"))
-}
-
-fn shown_fields(spec: &Value) -> BTreeMap<String, String> {
+fn shown_fields(spec: &VmAlertmanagerConfigSpec) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    if let Some(chat) = receiver_config(spec, "telegram_configs")
-        .and_then(|c| c.get("chat_id"))
-        .and_then(Value::as_i64)
-    {
-        out.insert("chatId".to_owned(), chat.to_string());
+    let first = spec.receivers.first();
+    if let Some(chat) = first.and_then(|r| r.telegram_configs.first()) {
+        out.insert("chatId".to_owned(), chat.chat_id.to_string());
     }
-    if let Some(email) = receiver_config(spec, "email_configs") {
-        for (field, key) in [
-            ("to", "to"),
-            ("from", "from"),
-            ("smarthost", "smarthost"),
-            ("username", "auth_username"),
-        ] {
-            let value = email.get(key).and_then(Value::as_str).unwrap_or_default();
-            out.insert(field.to_owned(), value.to_owned());
-        }
+    if let Some(email) = first.and_then(|r| r.email_configs.first()) {
+        out.insert("to".to_owned(), email.to.clone());
+        out.insert("from".to_owned(), email.from.clone());
+        out.insert("smarthost".to_owned(), email.smarthost.clone());
+        out.insert(
+            "username".to_owned(),
+            email.auth_username.clone().unwrap_or_default(),
+        );
     }
     out
 }
@@ -1307,7 +1349,7 @@ fn hide_url(reason: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -1368,7 +1410,7 @@ mod tests {
         };
         let mut made = json_of(config("shop", "phone", &settings, &EVENTS));
         made["status"] = json!({"updateStatus": "failed", "reason": "bad matcher"});
-        let channel = channel(&object(made.clone()));
+        let channel = channel(&read(object(made.clone())));
         assert_eq!(channel.name, "phone");
         assert_eq!(channel.kind, AlertmanagerChannelKind::Ntfy);
         assert_eq!(channel.target.as_deref(), Some("ntfy.sh"));
@@ -1382,9 +1424,13 @@ mod tests {
         assert_eq!(channel.status, AlertmanagerChannelStatus::Rejected);
         assert_eq!(channel.reason.as_deref(), Some("bad matcher"));
 
-        let changed = with_events(&made, "phone", &[AlertmanagerEvent::BuildFailed]);
+        let changed = with_events(
+            read(object(made)),
+            "phone",
+            &[AlertmanagerEvent::BuildFailed],
+        );
         assert_eq!(
-            super::channel(&object(changed)).events,
+            super::channel(&changed).events,
             vec![AlertmanagerEvent::BuildFailed]
         );
     }
@@ -1555,7 +1601,7 @@ mod tests {
             "spec": {"route": {"receiver": "p"}, "receivers": [{"name": "p", "pagerduty_configs": [{}]}]},
             "status": {"updateStatus": "operational"}
         }));
-        let channel = channel(&other);
+        let channel = channel(&read(other));
         assert!(!channel.managed);
         assert_eq!(channel.kind, AlertmanagerChannelKind::Other);
         assert_eq!(channel.events, Vec::new());
@@ -1573,7 +1619,7 @@ mod tests {
             "spec": {"route": {"receiver": "p"}, "receivers": [{"name": "p", "webhook_configs": [{}]}]},
             "status": {"updateStatus": "operational"}
         }));
-        assert_eq!(channel(&unknown).kind, AlertmanagerChannelKind::Other);
+        assert_eq!(channel(&read(unknown)).kind, AlertmanagerChannelKind::Other);
     }
 
     #[test]

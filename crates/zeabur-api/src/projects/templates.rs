@@ -7,10 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use zeabur_catalog::{Catalog, RenderError, RenderOptions};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, created_object};
 
 use crate::error::ApiError;
@@ -93,6 +96,7 @@ pub(crate) fn open(
             digest.update(":");
             digest.update(&yaml);
             changes.push(Change::Create {
+                // Opened from `yaml`, so the raw `object` stays empty.
                 object: Value::Null,
                 yaml: Some(yaml),
             });
@@ -154,21 +158,30 @@ fn created_secrets(request: &PlanRequest) -> BTreeSet<(String, String)> {
         .changes
         .iter()
         .filter_map(|c| created_object(c)?.ok())
-        .filter(|o| o.get("kind").and_then(Value::as_str) == Some("Secret"))
+        .filter_map(|o| SecretView::deserialize(&o).ok())
+        .filter(|o| o.kind == "Secret")
         .flat_map(|o| {
-            let name = o
-                .pointer("/metadata/name")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            ["data", "stringData"]
-                .into_iter()
-                .filter_map(|field| o.get(field).and_then(Value::as_object))
-                .flat_map(|data| data.keys().cloned())
-                .map(|key| (name.clone(), key))
-                .collect::<Vec<_>>()
+            let name = o.metadata.name.unwrap_or_default();
+            o.data
+                .into_keys()
+                .chain(o.string_data.into_keys())
+                .map(move |key| (name.clone(), key))
         })
         .collect()
+}
+
+/// The fields of a created object that tell a Secret and its keys.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SecretView {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    metadata: ObjectMeta,
+    #[serde(default)]
+    data: BTreeMap<String, String>,
+    #[serde(default)]
+    string_data: BTreeMap<String, String>,
 }
 
 fn at(change: usize, problem: Problem) -> ApiError {
@@ -204,6 +217,7 @@ pub(crate) fn open_as_planned(
     Ok(opened.request)
 }
 
+/// The catalog renders any kind, so its objects stay raw `Value`s.
 fn render(
     catalog: &Catalog,
     namespace: &str,
@@ -264,7 +278,8 @@ fn problem(error: &RenderError, change: usize, template: &str) -> ApiError {
     })
 }
 
-/// Writes `pages` into `object` when it is the page server's ConfigMap of pages.
+/// Writes `pages` into `object` when it is the page server's ConfigMap of pages. `object` is a
+/// rendered document of any kind, so it stays a raw `Value`.
 fn write_pages(object: &mut Value, pages: &ErrorPageHtml) {
     let html = [
         ("502.html", &pages.bad_gateway),
@@ -272,26 +287,24 @@ fn write_pages(object: &mut Value, pages: &ErrorPageHtml) {
         ("504.html", &pages.gateway_timeout),
         ("maintenance.html", &pages.maintenance),
     ];
-    if zeabur_model::adapters::error_pages::is_page_server(&meta(object))
-        && object.get("kind").and_then(Value::as_str) == Some("ConfigMap")
-        && let Some(data) = object.get_mut("data").and_then(Value::as_object_mut)
-    {
-        data.extend(
-            html.into_iter()
-                .filter_map(|(key, page)| page.as_ref().map(|page| (key.to_owned(), json!(page)))),
-        );
+    let Ok(mut map) = ConfigMap::deserialize(&*object) else {
+        return;
+    };
+    if !zeabur_model::adapters::error_pages::is_page_server(&map.metadata) {
+        return;
     }
-}
-
-fn meta(object: &Value) -> zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta {
-    object
-        .get("metadata")
-        .and_then(|m| serde_json::from_value(m.clone()).ok())
-        .unwrap_or_default()
+    map.data.get_or_insert_default().extend(
+        html.into_iter()
+            .filter_map(|(key, page)| page.as_ref().map(|page| (key.to_owned(), page.clone()))),
+    );
+    if let Ok(written) = serde_json::to_value(&map) {
+        *object = written;
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use zeabur_plan::TemplateChange;
 
     use super::*;
