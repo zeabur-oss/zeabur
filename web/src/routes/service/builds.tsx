@@ -159,7 +159,12 @@ function BuildView({
         onDeploy={deploy}
         onRebuild={rebuild}
       />
-      {build.builder === "agent" ? <AgentPlan build={build} runs={runs} plan={plan} /> : null}
+      {build.builder === "agent" ? (
+        <>
+          <AgentPlan build={build} runs={runs} />
+          <FreshPlan build={build} plan={plan} />
+        </>
+      ) : null}
       {isTask(service.kind) ? null : (
         <AutoUpdate
           service={service}
@@ -712,11 +717,11 @@ function FreshPlan({ build, plan }: { build: Build; plan: Plan }) {
       changes: [{ op: "buildOptions", build: build.name, freshPlan: fresh }],
     })
   return (
-    <div className="flex items-start gap-3">
+    <section className="flex items-start gap-3">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 id={`fresh-${build.name}`} className="text-sm font-medium">
+        <h2 id={`fresh-${build.name}`} className="text-sm font-medium">
           {t("builds.agent.fresh")}
-        </h3>
+        </h2>
         <p className="text-sm text-secondary">{t("builds.agent.freshHint")}</p>
       </div>
       <GateTip gate={gate}>
@@ -726,13 +731,13 @@ function FreshPlan({ build, plan }: { build: Build; plan: Plan }) {
           aria-labelledby={`fresh-${build.name}`}
         />
       </GateTip>
-    </div>
+    </section>
   )
 }
 
 /** What the agent's newest plan did: where the Dockerfile came from, what the model found and the
- * tokens it used; and whether every build plans again. */
-function AgentPlan({ build, runs, plan }: { build: Build; runs: BuildRun[]; plan: Plan }) {
+ * tokens it used. */
+function AgentPlan({ build, runs }: { build: Build; runs: BuildRun[] }) {
   const t = useT()
   const { locale } = useI18n()
   const report = runs.find((r) => r.plan)?.plan
@@ -746,7 +751,7 @@ function AgentPlan({ build, runs, plan }: { build: Build; runs: BuildRun[]; plan
         <p className="text-sm text-secondary">{t("builds.agent.none")}</p>
       )}
       {facts.length > 0 ? (
-        <SummaryCardFacts>
+        <SummaryCardFacts className="mt-0">
           {facts.map(([label, value]) => (
             <SummaryCardFact key={label} label={label}>
               <span className="truncate font-mono" translate="no">
@@ -756,7 +761,6 @@ function AgentPlan({ build, runs, plan }: { build: Build; runs: BuildRun[]; plan
           ))}
         </SummaryCardFacts>
       ) : null}
-      <FreshPlan build={build} plan={plan} />
     </section>
   )
 }
