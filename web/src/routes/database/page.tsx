@@ -45,6 +45,7 @@ import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
+import { gapText } from "@/lib/gap"
 import { useQuantityFormat } from "@/lib/quantity"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
@@ -1123,16 +1124,11 @@ function Gaps({ gaps }: { gaps: Schemas.ViewGap[] }) {
     <div className="flex flex-col gap-1 border-t border-rule py-2.5">
       <p className="type-meta text-muted-foreground">{t("db.gap.title")}</p>
       <ul className="flex flex-col gap-0.5 text-sm wrap-anywhere">
-        {gaps.map((gap) => {
-          const field = gap.object ? `${gap.object} ${gap.path}` : gap.path
-          return (
-            <li key={`${field}|${gap.version}|${gap.reason.type}`}>
-              {gap.reason.type === "unset"
-                ? t("db.gap.unset", field, gap.version)
-                : t("db.gap.unread", field, gap.version, gap.reason.error)}
-            </li>
-          )
-        })}
+        {gaps.map((gap) => (
+          <li key={`${gap.object ?? ""}|${gap.path}|${gap.version}|${gap.reason.type}`}>
+            {gapText(t, gap)}
+          </li>
+        ))}
       </ul>
     </div>
   )
