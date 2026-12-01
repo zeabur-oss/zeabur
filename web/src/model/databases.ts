@@ -1003,7 +1003,7 @@ const scheduled = (database: Database) => ownSchedule(database) !== undefined
 /** The cluster's plugin entries; none when it has none, and nothing when `plugins` is not a list,
  * which is a gap the writers do not edit over. */
 const pluginList = (spec: Manifest): Manifest[] | undefined =>
-  spec.plugins === undefined
+  spec.plugins === undefined || spec.plugins === null
     ? []
     : Array.isArray(spec.plugins)
       ? (spec.plugins as Manifest[])

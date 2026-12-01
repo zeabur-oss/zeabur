@@ -1473,6 +1473,18 @@ describe("backupUnreadable", () => {
     expect(turnOffBackups(unknown)).toEqual([])
   })
 
+  test("a cluster whose plugins is null still gets the backup plugin", () => {
+    const odd = {
+      ...postgres,
+      object: { ...postgres.object, spec: { instances: 1, plugins: null } },
+    } as Database
+    const edit = writeBackups(odd, { ...target, path: "/shop/", region: "garage" }).find(
+      (c) => c.op === "edit",
+    )
+    if (edit?.op !== "edit") throw new Error("expected an edit")
+    expect(JSON.parse(edit.yaml).spec.plugins[0].name).toBe("barman-cloud.cloudnative-pg.io")
+  })
+
   test("a run that does not read does not stop a change to the backups", () => {
     const odd = {
       ...postgres,
