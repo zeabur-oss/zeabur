@@ -61,9 +61,7 @@ use volumes::storage_class;
 use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, Preconditions, WriteBody, WriteRequest};
 use zeabur_plan::{
     Change, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanError, PlanRequest, PlanSettings,
     Reads, Write,
@@ -210,18 +208,7 @@ async fn compute(
         .namespace_objects(project)
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
-    // The plan works on the routes as JSON, with the fields a typed HTTPRoute leaves out.
-    let routes: Vec<Value> = cluster
-        .list_objects(
-            &ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute"),
-            Some(project),
-        )
-        .await
-        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?
-        .into_iter()
-        .flatten()
-        .filter_map(|route| serde_json::to_value(route).ok())
-        .collect();
+    let routes = objects.http_routes_json.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
     let wants_gateways = request
         .changes

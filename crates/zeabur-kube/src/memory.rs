@@ -685,6 +685,11 @@ impl Cluster for MemoryCluster {
                 });
             }
             drop(state);
+            objects.http_routes_json = objects
+                .http_routes
+                .iter()
+                .filter_map(|route| serde_json::to_value(route).ok())
+                .collect();
             Ok(objects)
         })
     }

@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
 use gateway_api::gatewayclasses::GatewayClass;
-use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -470,7 +469,7 @@ impl Cluster for UserClient {
                     Api::<PodDisruptionBudget>::namespaced(ns(client), namespace),
                     "poddisruptionbudgets.policy"
                 ),
-                list_custom::<HttpRoute>(
+                list_custom::<serde_json::Value>(
                     client,
                     &http_routes,
                     namespace,
@@ -487,7 +486,12 @@ impl Cluster for UserClient {
             readable += take(ingresses, &mut objects.ingresses, u);
             readable += take(autoscalers, &mut objects.horizontal_pod_autoscalers, u);
             readable += take(budgets, &mut objects.pod_disruption_budgets, u);
-            readable += take(routes, &mut objects.http_routes, u);
+            readable += take(routes, &mut objects.http_routes_json, u);
+            objects.http_routes = objects
+                .http_routes_json
+                .iter()
+                .filter_map(|route| serde_json::from_value(route.clone()).ok())
+                .collect();
             all_refused(objects, readable)
         })
     }
