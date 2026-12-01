@@ -1,0 +1,131 @@
+//! What a plan reads before it deletes a database with what Zeabur made for it
+//! (`Delete { owned: true }` on an object that is not a workload): the objects of the kinds
+//! Zeabur makes for a database (`zeabur_modules::databases::MADE`) that carry
+//! [`DATABASE_LABEL`], and the project's databases, which may still name one of them. A refused
+//! list is named in the plan; a resource the cluster does not serve has nothing to list.
+//!
+//! Before it restarts a database (`RestartRoot`), the plan checks that its operator restarts on
+//! the restart annotation (`zeabur_modules::databases::DatabaseProvider::restart`).
+
+use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_kube::{Cluster, DynamicObject};
+use zeabur_modules::Read;
+use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
+use zeabur_plan::made::{DATABASE_LABEL, MadeReads};
+use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
+
+use crate::error::ApiError;
+
+/// What deleting a database with what Zeabur made for it reads; `None` when `request` deletes
+/// none that way.
+pub(super) async fn made_reads(
+    cluster: &dyn Cluster,
+    project: &str,
+    request: &PlanRequest,
+) -> Result<Option<MadeReads>, ApiError> {
+    let deletes_root = request.changes.iter().any(|c| {
+        matches!(c, Change::Delete { resource, name, owned: true, .. }
+            if zeabur_plan::workload_of(resource, name).is_none())
+    });
+    if !deletes_root {
+        return Ok(None);
+    }
+    let mut reads = MadeReads::default();
+    for read in &MADE {
+        if let Some(objects) = listed(cluster, project, read, &mut reads.unlisted).await? {
+            reads.objects.extend(objects.into_iter().filter(|f| {
+                f.object
+                    .pointer("/metadata/labels")
+                    .and_then(|labels| labels.get(DATABASE_LABEL))
+                    .is_some()
+            }));
+        }
+    }
+    for provider in &PROVIDERS {
+        if let Some(objects) =
+            listed(cluster, project, &provider.clusters, &mut reads.unlisted).await?
+        {
+            reads.databases.extend(objects);
+        }
+    }
+    Ok(Some(reads))
+}
+
+/// The objects `read` lists in `project`, typed; `None` when the cluster does not serve it, or
+/// when the person may not list it, which `unlisted` then names.
+async fn listed(
+    cluster: &dyn Cluster,
+    project: &str,
+    read: &Read,
+    unlisted: &mut Vec<ResourceRef>,
+) -> Result<Option<Vec<Fetched>>, ApiError> {
+    let resource = plan_resource(read);
+    match cluster.list_objects(&read.resource(), Some(project)).await {
+        Ok(found) => Ok(found.map(|objects| {
+            objects
+                .into_iter()
+                .filter_map(|o| fetched(read, &resource, o))
+                .collect()
+        })),
+        Err(error) if error.is_refused() => {
+            unlisted.push(resource);
+            Ok(None)
+        }
+        Err(error) => Err(ApiError::from(
+            error.into_problem(&format!("{} labelled {DATABASE_LABEL}", read.resource)),
+        )),
+    }
+}
+
+fn plan_resource(read: &Read) -> ResourceRef {
+    ResourceRef {
+        group: read.group.to_owned(),
+        version: read.version.to_owned(),
+        resource: read.resource.to_owned(),
+    }
+}
+
+/// `object` as the plan reads it, with the `apiVersion` and `kind` a list leaves out of its
+/// items.
+fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option<Fetched> {
+    let name = object.metadata.name.clone()?;
+    let mut value = serde_json::to_value(object).ok()?;
+    let fields = value.as_object_mut()?;
+    fields.insert("apiVersion".to_owned(), resource.api_version().into());
+    fields.insert("kind".to_owned(), read.kind.into());
+    Some(Fetched {
+        resource: resource.clone(),
+        name,
+        object: value,
+    })
+}
+
+/// Refuses to restart an object whose operator does not restart on the restart annotation.
+pub(super) fn refuse_unknown_restarts(request: &PlanRequest) -> Result<(), ApiError> {
+    for (at, change) in request.changes.iter().enumerate() {
+        let Change::RestartRoot { resource, name } = change else {
+            continue;
+        };
+        if DatabaseProvider::of_resource(&resource.group, &resource.resource)
+            .is_some_and(|p| p.restart)
+        {
+            continue;
+        }
+        return Err(ApiError::from(Problem {
+            at: Some(ProblemAt {
+                change: at,
+                line: None,
+                field: None,
+            }),
+            ..Problem::new(
+                Kind::Invalid,
+                format!(
+                    "Zeabur does not know how to restart {} {name}: its operator does not \
+                     restart on the kubectl.kubernetes.io/restartedAt annotation.",
+                    resource.resource
+                ),
+            )
+        }));
+    }
+    Ok(())
+}

@@ -95,7 +95,48 @@ pub struct DatabaseProvider {
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
     pub unmanaged: bool,
+    /// The operator restarts a database's pods when the `kubectl.kubernetes.io/restartedAt`
+    /// annotation on its object changes, as `kubectl cnpg restart` sets it [cnpg-restart], so
+    /// Zeabur restarts a database by setting it.
+    ///
+    /// [cnpg-restart]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/cmd/plugin/restart/restart.go
+    pub restart: bool,
 }
+
+/// `v1` `Secret`, in the project's namespace.
+const SECRETS: Read = Read {
+    group: "",
+    version: "v1",
+    resource: "secrets",
+    kind: "Secret",
+};
+
+/// `v1` `ServiceAccount`, in the project's namespace.
+const SERVICE_ACCOUNTS: Read = Read {
+    group: "",
+    version: "v1",
+    resource: "serviceaccounts",
+    kind: "ServiceAccount",
+};
+
+/// What Zeabur makes for a database besides its object.
+///
+/// Each is labelled `zeabur.com/database` with the database's name: passwords and keys, the
+/// ServiceAccount and Job MOCO's backups and app user run as, where backups go, their schedules,
+/// runs and restores.
+pub static MADE: [Read; 11] = [
+    SECRETS,
+    SERVICE_ACCOUNTS,
+    JOBS,
+    crate::cloudnative_pg::OBJECT_STORES,
+    crate::cloudnative_pg::SCHEDULED_BACKUPS,
+    crate::cloudnative_pg::BACKUPS,
+    crate::moco::BACKUP_POLICIES,
+    crate::mariadb_operator::BACKUPS,
+    crate::mariadb_operator::RESTORES,
+    crate::percona_mongodb::BACKUPS,
+    crate::percona_mongodb::RESTORES,
+];
 
 /// Every database provider, in a fixed order.
 pub static PROVIDERS: [DatabaseProvider; 6] = [
@@ -119,6 +160,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             )
         },
         unmanaged: false,
+        restart: true,
     },
     DatabaseProvider {
         module: &crate::percona_mongodb::MODULE,
@@ -130,6 +172,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             database(namespace, cluster, with.of(&BACKUPS))
         },
         unmanaged: false,
+        restart: false,
     },
     DatabaseProvider {
         module: &crate::mongodb_kubernetes::MODULE,
@@ -138,6 +181,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         with: &[],
         database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
         unmanaged: true,
+        restart: false,
     },
     DatabaseProvider {
         module: &crate::moco::MODULE,
@@ -154,6 +198,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             )
         },
         unmanaged: false,
+        restart: false,
     },
     DatabaseProvider {
         module: &crate::mariadb_operator::MODULE,
@@ -165,6 +210,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             database(namespace, server, with.of(&BACKUPS), with.of(&JOBS))
         },
         unmanaged: false,
+        restart: false,
     },
     DatabaseProvider {
         module: &crate::dragonfly::MODULE,
@@ -173,10 +219,19 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         with: &[],
         database: |namespace, store, _| crate::dragonfly::database(namespace, store),
         unmanaged: false,
+        restart: false,
     },
 ];
 
 impl DatabaseProvider {
+    /// The provider whose database object is a `resource` of `group`.
+    #[must_use]
+    pub fn of_resource(group: &str, resource: &str) -> Option<&'static Self> {
+        PROVIDERS
+            .iter()
+            .find(|p| p.clusters.group == group && p.clusters.resource == resource)
+    }
+
     /// The provider whose database object `api_version` and `kind` name.
     #[must_use]
     pub fn of(api_version: &str, kind: &str) -> Option<&'static Self> {

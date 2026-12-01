@@ -1134,4 +1134,96 @@ mod tests {
         assert_eq!(problem["managedBy"], "Helm", "{problem}");
         assert_eq!(problem["kind"], "managed");
     }
+
+    fn clusters() -> Value {
+        json!({"group": "postgresql.cnpg.io", "version": "v1", "resource": "clusters"})
+    }
+
+    /// A CloudNativePG `Cluster` pg, with a backup schedule Zeabur made for it; MariaDB's
+    /// `Backup`s are served but the person may not list them.
+    fn with_postgres(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            for (group, version, resource, kind) in [
+                ("postgresql.cnpg.io", "v1", "clusters", "Cluster"),
+                (
+                    "postgresql.cnpg.io",
+                    "v1",
+                    "scheduledbackups",
+                    "ScheduledBackup",
+                ),
+                ("k8s.mariadb.com", "v1alpha1", "backups", "Backup"),
+            ] {
+                s.served.push(zeabur_kube::ServedResource::readable(
+                    group, version, resource, kind, true,
+                ));
+            }
+            s.forbidden_in_namespaces
+                .insert("backups.k8s.mariadb.com".to_owned());
+            for object in [
+                json!({"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                    "metadata": {"name": "pg", "namespace": "shop", "uid": "u-pg",
+                        "resourceVersion": "9"},
+                    "spec": {"instances": 2}}),
+                json!({"apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+                    "metadata": {"name": "pg-daily", "namespace": "shop", "uid": "u-daily",
+                        "resourceVersion": "10", "labels": {"zeabur.com/database": "pg"}},
+                    "spec": {"schedule": "0 0 3 * * *", "cluster": {"name": "pg"}}}),
+            ] {
+                s.dynamic.push(serde_json::from_value(object).unwrap());
+            }
+        });
+    }
+
+    /// Given a PostgreSQL database with a backup schedule Zeabur made for it, when it is deleted
+    /// with what it made, then the plan deletes the schedule too, and names the resource it could
+    /// not list with the label that finds what it holds.
+    #[tokio::test]
+    async fn deleting_a_database_takes_what_zeabur_made_for_it() {
+        let cluster = cluster();
+        with_postgres(&cluster);
+        let app = app(&cluster);
+        let mut request = delete(&clusters(), "pg", None);
+        request["changes"][0]["owned"] = json!(true);
+        let planned = plan(&app, &request).await;
+        let deleted: Vec<&Value> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| &o["target"]["name"])
+            .collect();
+        assert_eq!(deleted, [&json!("pg"), &json!("pg-daily")], "{planned}");
+        let warnings = planned["warnings"].as_array().unwrap();
+        assert!(
+            warnings.contains(&json!({"code": "madeUnlisted",
+                "label": "zeabur.com/database=pg",
+                "resources": ["backups.k8s.mariadb.com"]})),
+            "{planned}"
+        );
+    }
+
+    /// Given a PostgreSQL database, when it is restarted, then the plan sets the restart
+    /// annotation on its `Cluster`; a MariaDB, whose operator does not restart on it, is refused.
+    #[tokio::test]
+    async fn a_database_restarts_only_where_its_operator_restarts_on_the_annotation() {
+        let cluster = cluster();
+        with_postgres(&cluster);
+        let app = app(&cluster);
+        let restart = |resource: Value, name: &str| json!({"changes": [{"op": "restartRoot", "resource": resource, "name": name}]});
+        let planned = plan(&app, &restart(clusters(), "pg")).await;
+        let object = &planned["objects"][0];
+        assert_eq!(object["target"]["kind"], "Cluster", "{planned}");
+        assert_eq!(
+            object["changes"][0]["path"],
+            "metadata.annotations.kubectl.kubernetes.io/restartedAt"
+        );
+        let mariadbs = json!({"group": "k8s.mariadb.com", "version": "v1alpha1",
+            "resource": "mariadbs"});
+        let (status, problem) = post(
+            app,
+            "/api/v1/projects/shop/plan",
+            &restart(mariadbs, "maria"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    }
 }

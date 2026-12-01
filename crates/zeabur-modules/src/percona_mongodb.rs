@@ -63,6 +63,14 @@ pub const BACKUPS: Read = Read {
     kind: "PerconaServerMongoDBBackup",
 };
 
+/// `psmdb.percona.com/v1` `PerconaServerMongoDBRestore`, in the project's namespace.
+pub const RESTORES: Read = Read {
+    group: "psmdb.percona.com",
+    version: "v1",
+    resource: "perconaservermongodbrestores",
+    kind: "PerconaServerMongoDBRestore",
+};
+
 /// The storage name Zeabur gives a database's backup target.
 pub const STORAGE: &str = "backups";
 

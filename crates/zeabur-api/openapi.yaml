@@ -9127,6 +9127,9 @@ components:
         module:
           type: string
           description: The operator's module (`cloudnative-pg`).
+        restart:
+          type: boolean
+          description: Zeabur can restart its databases.
         state:
           $ref: "#/components/schemas/ProviderState"
           description: Whether its objects could be read.

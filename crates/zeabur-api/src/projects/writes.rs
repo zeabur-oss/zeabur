@@ -27,6 +27,7 @@ pub(crate) mod certificates;
 mod creations;
 mod deletions;
 mod edits;
+mod made;
 mod namespace;
 mod pods;
 pub(crate) mod preview;
@@ -169,6 +170,26 @@ fn key(state: &AppState) -> Result<Arc<PlanKey>, ApiError> {
     })
 }
 
+/// The cluster's `StorageClasses` when `request` adds or expands a volume; `None` when the person
+/// may not list them.
+async fn storage_classes(
+    cluster: &dyn Cluster,
+    request: &PlanRequest,
+) -> Result<Option<Vec<zeabur_plan::StorageClassInfo>>, ApiError> {
+    if !request
+        .changes
+        .iter()
+        .any(|c| matches!(c, Change::ExpandVolume { .. } | Change::AddVolume { .. }))
+    {
+        return Ok(Some(Vec::new()));
+    }
+    match cluster.list::<StorageClass>(None).await {
+        Ok(list) => Ok(Some(list.iter().map(storage_class).collect())),
+        Err(error) if error.is_refused() => Ok(None),
+        Err(error) => Err(ApiError::from(error.into_problem("the StorageClasses"))),
+    }
+}
+
 /// Reads what a plan needs and computes it, with the ready pods of the workloads it restarts.
 async fn compute(
     cluster: &dyn Cluster,
@@ -202,24 +223,13 @@ async fn compute(
     refuse_existing(cluster, project, request, &kinds).await?;
     let secret_values = secret_values(cluster, project, request, &unreadable).await?;
     let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;
-    let storage_classes = if request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::ExpandVolume { .. } | Change::AddVolume { .. }))
-    {
-        match cluster.list::<StorageClass>(None).await {
-            Ok(list) => Some(list.iter().map(storage_class).collect::<Vec<_>>()),
-            Err(error) if error.is_refused() => None,
-            Err(error) => return Err(ApiError::from(error.into_problem("the StorageClasses"))),
-        }
-    } else {
-        Some(Vec::new())
-    };
+    let storage_classes = storage_classes(cluster, request).await?;
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
     let mut objects = edited_objects(cluster, project, request).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let replica_sets = replica_sets_of_deleted(cluster, project, request).await?;
+    let made = made::made_reads(cluster, project, request).await?;
     let reclaim_policies = reclaim_policies(cluster, request, &snapshot, &routes, &objects).await?;
     let changes_data = request.changes.iter().any(|c| {
         matches!(c, Change::Data { .. })
@@ -247,7 +257,7 @@ async fn compute(
                 issuers: &issuers,
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
-                made: None,
+                made: made.as_ref(),
             },
             cluster: ClusterFacts {
                 gateways: gateways.as_deref(),
@@ -312,6 +322,7 @@ async fn compute_any(
     settings: &Settings,
 ) -> Result<(Plan, ReadyPods), ApiError> {
     let none = |plan| (plan, ReadyPods::new());
+    made::refuse_unknown_restarts(request)?;
     if request.changes.iter().any(Change::is_terminal_change) {
         terminal::compute(planner, cluster, project, request, now)
             .await

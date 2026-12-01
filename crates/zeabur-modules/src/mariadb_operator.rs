@@ -56,6 +56,14 @@ pub const BACKUPS: Read = Read {
     kind: "Backup",
 };
 
+/// `k8s.mariadb.com/v1alpha1` `Restore`, in the project's namespace.
+pub const RESTORES: Read = Read {
+    group: "k8s.mariadb.com",
+    version: "v1alpha1",
+    resource: "restores",
+    kind: "Restore",
+};
+
 /// The state of a `MariaDB`: paused while `spec.suspend` holds, else by the kstatus generic rule
 /// over its conditions [kstatus-generic].
 fn state(server: &DynamicObject) -> State {

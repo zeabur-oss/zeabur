@@ -60,6 +60,9 @@ pub struct DatabaseOperator {
     /// restore or export them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
+    /// Zeabur can restart its databases.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restart: bool,
 }
 
 /// A project's databases.
@@ -164,6 +167,7 @@ pub(crate) async fn read(
             backups,
             component: crate::cluster::modules::component(catalogue, provider.module),
             unmanaged: provider.unmanaged,
+            restart: provider.restart,
         });
     }
 
