@@ -3020,6 +3020,7 @@ export const zhTW: Messages = {
   "db.backup.unmanaged":
     "這個資料庫由 MongoDB Controllers for Kubernetes 執行，而它不提供 MongoDBCommunity 資料庫的備份。Zeabur 無法備份或還原這個資料庫。",
   "db.backup.none": "沒有備份",
+  "db.backup.unreadable": "有備份物件讀不懂",
   "db.backup.last": "上次備份",
   "db.backup.noRun": "還沒有備份",
   "db.backup.setUp": "設定備份",

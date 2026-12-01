@@ -26,6 +26,7 @@ import {
   engineLicence,
   engineName,
   engines,
+  backupUnreadable,
   lastRun,
   memberChoices,
   nameProblem,
@@ -95,7 +96,9 @@ export function DatabaseRow({ project, database }: { project: string; database: 
         <span className="truncate type-meta text-muted-foreground">
           <EngineVersion database={database} />
           {t("common.sep")}
-          {run ? (
+          {backupUnreadable(database) ? (
+            t("db.backup.unreadable")
+          ) : run ? (
             <>
               {t("db.backup.last")} <Ago iso={run.finishedAt ?? run.startedAt} />
             </>

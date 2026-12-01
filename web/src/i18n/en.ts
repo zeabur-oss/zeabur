@@ -3303,6 +3303,7 @@ export const en = {
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
   "db.backup.none": "Not backed up",
+  "db.backup.unreadable": "Some backup objects cannot be read",
   "db.backup.last": "Last backup",
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",

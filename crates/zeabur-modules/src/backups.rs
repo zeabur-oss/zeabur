@@ -383,10 +383,18 @@ fn volume_fix(claim: &str, owner: Option<&WorkloadRef>, installed: Installed) ->
     }
 }
 
-/// Sorts runs newest first and keeps `limit` of them.
+/// Sorts runs newest first and keeps `limit` of them, and every unreadable one besides: what such
+/// an object is, and whose, is not known, so no cut may hide it.
 pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     runs.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
-    runs.truncate(limit);
+    let mut readable = 0;
+    runs.retain(|r| {
+        if r.unreadable.is_some() {
+            return true;
+        }
+        readable += 1;
+        readable <= limit
+    });
 }
 
 #[cfg(test)]
@@ -394,6 +402,29 @@ mod tests {
     use zeabur_model::WorkloadKind;
 
     use super::*;
+
+    #[test]
+    fn the_newest_cut_never_hides_an_unreadable_run() {
+        let run = |name: &str, unreadable: bool, day: i64| Run {
+            name: name.to_owned(),
+            provider: "p".to_owned(),
+            targets: Vec::new(),
+            outcome: Outcome::Succeeded,
+            started_at: Some(Timestamp::from_second(day * 86_400).unwrap()),
+            finished_at: None,
+            message: None,
+            restore_from: None,
+            object: None,
+            unreadable: unreadable.then(|| "bad".to_owned()),
+        };
+        let mut runs: Vec<Run> = (1..=25)
+            .map(|d| run(&format!("ok{d}"), false, d + 10))
+            .collect();
+        runs.push(run("odd", true, 1));
+        newest(&mut runs, 20);
+        assert_eq!(runs.iter().filter(|r| r.unreadable.is_none()).count(), 20);
+        assert!(runs.iter().any(|r| r.name == "odd"));
+    }
 
     #[test]
     fn a_claims_k8up_fix_names_the_workload_that_mounts_it() {
