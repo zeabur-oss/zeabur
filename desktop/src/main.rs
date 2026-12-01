@@ -202,7 +202,7 @@ async fn open_cluster(
     );
     // Without a matching locale the web interface follows the system languages.
     let locale = if ["en", "zh-TW", "zh-CN"].contains(&lang.as_str()) {
-        format!("localStorage.setItem('zeabur.locale', '{lang}')")
+        format!("localStorage.setItem('zeabur.locale', '\"{lang}\"')")
     } else {
         "localStorage.removeItem('zeabur.locale')".to_owned()
     };
