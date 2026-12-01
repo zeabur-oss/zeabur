@@ -200,15 +200,13 @@ pub(crate) async fn public(
                 get_read(BUILDER_GROUP, "builds", Some(&project), &build),
             )
         })?;
-    let name = found
+    let parsed = found
         .as_ref()
-        .and_then(|object| {
-            zeabur_builder::builds(
-                &zeabur_modules::parsed_valid(std::slice::from_ref(object)),
-                None,
-            )
-            .pop()
-        })
+        .map(|object| zeabur_modules::try_parsed_all(std::slice::from_ref(object)))
+        .transpose()
+        .map_err(|e| ApiError::from(e.into_problem(&format!("Build {build}"))))?;
+    let name = parsed
+        .and_then(|builds| zeabur_builder::builds(&builds, None).pop())
         .and_then(|b| b.credentials)
         .map(|c| c.name)
         .ok_or_else(|| {

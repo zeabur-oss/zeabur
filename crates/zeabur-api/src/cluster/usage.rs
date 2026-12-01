@@ -140,8 +140,10 @@ fn add_usage(
     let mut window = None;
     let state = match metrics {
         Ok(Reading::Objects(objects)) => {
-            let samples =
-                zeabur_modules::metrics_server::pod_usage(&zeabur_modules::parsed_all(&objects));
+            let Ok(parsed) = zeabur_modules::try_parsed_all(&objects) else {
+                return (MetricsState::Unavailable, None, None);
+            };
+            let samples = zeabur_modules::metrics_server::pod_usage(&parsed);
             if let Some(newest) = samples
                 .iter()
                 .max_by(|a, b| a.sampled_at.cmp(&b.sampled_at))

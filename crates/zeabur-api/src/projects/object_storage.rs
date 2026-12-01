@@ -84,21 +84,33 @@ async fn read(
     .await
     .map_err(failed)?;
     let (state, mut items) = match read {
-        Ok([stores, buckets, credentials, identities, policies, bindings]) => (
-            ProviderState::Installed,
-            stores
-                .iter()
-                .map(|s| {
-                    seaweedfs::object_storage(
-                        project,
-                        s,
-                        &buckets,
-                        &credentials,
-                        &[&identities, &policies, &bindings],
-                    )
-                })
-                .collect::<Vec<_>>(),
-        ),
+        Ok([stores, buckets, credentials, identities, policies, bindings]) => {
+            let buckets = zeabur_modules::try_parsed_all(&buckets).map_err(failed)?;
+            let credentials = zeabur_modules::try_parsed_all(&credentials).map_err(failed)?;
+            let identities = zeabur_modules::try_parsed_all(&identities).map_err(failed)?;
+            let policies = zeabur_modules::try_parsed_all(&policies).map_err(failed)?;
+            let bindings = zeabur_modules::try_parsed_all(&bindings).map_err(failed)?;
+            (
+                ProviderState::Installed,
+                zeabur_modules::try_parsed_all(&stores)
+                    .map_err(failed)?
+                    .iter()
+                    .map(|s| {
+                        seaweedfs::object_storage(
+                            project,
+                            s,
+                            &buckets,
+                            &credentials,
+                            seaweedfs::Iam {
+                                identities: &identities,
+                                policies: &policies,
+                                bindings: &bindings,
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        }
         Err(state) => (state, Vec::new()),
     };
     if !items.is_empty() {

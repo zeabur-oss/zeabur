@@ -101,15 +101,17 @@ pub(crate) async fn get(
         unreadable: Vec::new(),
     };
     match read {
-        Ok(Reading::Objects(objects)) => {
-            let pods =
-                zeabur_modules::metrics_server::pod_usage(&zeabur_modules::parsed_all(&objects));
-            if let Some(newest) = pods.iter().max_by(|a, b| a.sampled_at.cmp(&b.sampled_at)) {
-                usage.sampled_at = newest.sampled_at;
-                usage.window.clone_from(&newest.window);
+        Ok(Reading::Objects(objects)) => match zeabur_modules::try_parsed_all(&objects) {
+            Ok(parsed) => {
+                let pods = zeabur_modules::metrics_server::pod_usage(&parsed);
+                if let Some(newest) = pods.iter().max_by(|a, b| a.sampled_at.cmp(&b.sampled_at)) {
+                    usage.sampled_at = newest.sampled_at;
+                    usage.window.clone_from(&newest.window);
+                }
+                usage.pods = pods.into_iter().map(|pod| view(&project, pod)).collect();
             }
-            usage.pods = pods.into_iter().map(|pod| view(&project, pod)).collect();
-        }
+            Err(_) => usage.state = MetricsState::Unavailable,
+        },
         Ok(Reading::NotInstalled) => usage.state = MetricsState::NotInstalled,
         Ok(Reading::Refused(refusal)) => {
             usage.state = MetricsState::Unreadable;

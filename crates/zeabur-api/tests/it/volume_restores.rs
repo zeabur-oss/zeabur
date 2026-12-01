@@ -49,7 +49,7 @@ mod tests {
                          "labels": {"zeabur.com/backup-volume": "data"},
                          "creationTimestamp": "2026-10-25T04:00:00Z"},
             "spec": {"snapshot": "aaaaaaaa1111", "restoreMethod": method},
-            "status": {"conditions": [{"type": "Completed", "status": "True", "reason": reason,
+            "status": {"conditions": [{"type": "Completed", "status": "True", "reason": reason, "message": "done",
                                        "lastTransitionTime": "2026-10-25T04:01:00Z"}]}
         }))
     }

@@ -120,6 +120,26 @@ mod tests {
         assert_eq!(usage["unreadable"][0]["kubernetes"]["code"], 403);
     }
 
+    #[tokio::test]
+    async fn a_pod_metrics_object_that_does_not_read_makes_usage_unavailable() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "metrics.k8s.io",
+                "v1beta1",
+                "pods",
+                "PodMetrics",
+                true,
+            ));
+            let mut bad = pod_metrics("web-7c9d8-abcde", &json!([]));
+            bad.data["timestamp"] = json!("not a time");
+            s.dynamic.push(bad);
+        });
+        let usage = get(&cluster, "/api/v1/projects/shop/usage").await;
+        assert_eq!(usage["state"], "unavailable");
+        assert_eq!(usage["pods"], json!([]));
+    }
+
     // zeabur-oss/zeabur#371: kube-apiserver waits about a minute on an aggregated API it cannot
     // reach, and the pages waited with it.
     #[tokio::test(start_paused = true)]

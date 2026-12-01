@@ -353,29 +353,6 @@ pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     runs.truncate(limit);
 }
 
-/// The `lastTransitionTime`, `reason` and `message` of the condition `kind` with status `True`.
-pub(crate) fn condition(
-    object: &zeabur_kube::DynamicObject,
-    kind: &str,
-) -> Option<(Option<Timestamp>, Option<String>, Option<String>)> {
-    object
-        .data
-        .pointer("/status/conditions")?
-        .as_array()?
-        .iter()
-        .find(|c| c["type"] == kind && c["status"] == "True")
-        .map(|c| {
-            let text = |key: &str| c[key].as_str().map(str::to_owned);
-            (
-                c["lastTransitionTime"]
-                    .as_str()
-                    .and_then(|t| t.parse().ok()),
-                text("reason"),
-                text("message"),
-            )
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use zeabur_model::WorkloadKind;

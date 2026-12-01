@@ -684,7 +684,7 @@ mod tests {
     }
 
     #[test]
-    fn an_object_this_release_does_not_know_is_left_out() {
+    fn an_object_this_release_does_not_know_fails_the_read_by_name() {
         let build = |name: &str, notify: &str| -> DynamicObject {
             object(serde_json::json!({
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
@@ -694,12 +694,10 @@ mod tests {
                     "notify": [{"type": notify, "url": "https://example.com/hook"}]}
             }))
         };
-        let found = builds(
-            &crate::parsed_valid(&[build("new", "slack"), build("web", "keel")]),
-            None,
-        );
-        let names: Vec<&str> = found.iter().map(|b| b.name.as_str()).collect();
-        assert_eq!(names, ["web"]);
+        let error = crate::try_parsed_all::<Build>(&[build("new", "slack"), build("web", "keel")])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Build new"), "{error}");
     }
 
     #[test]
@@ -822,10 +820,13 @@ mod tests {
     fn the_agent_builder_and_what_a_project_needs_to_sign_in() {
         let key =
             serde_json::json!({"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}});
-        let found = agent_builder(&crate::parsed_valid(&[
-            cluster_builder("railpack", &serde_json::json!({}), "True"),
-            cluster_builder("agent", &key, "True"),
-        ]))
+        let found = agent_builder(
+            &crate::try_parsed_all(&[
+                cluster_builder("railpack", &serde_json::json!({"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}}), "True"),
+                cluster_builder("agent", &key, "True"),
+            ])
+            .unwrap(),
+        )
         .unwrap();
         assert_eq!(
             found,
@@ -842,11 +843,9 @@ mod tests {
         let federation = serde_json::json!({"type": "anthropicFederation",
             "anthropicFederation": {"serviceAccountName": "builder-agent", "federationRuleId": "r",
                 "organizationId": "o"}});
-        let found = agent_builder(&crate::parsed_valid(&[cluster_builder(
-            "agent",
-            &federation,
-            "False",
-        )]))
+        let found = agent_builder(
+            &crate::try_parsed_all(&[cluster_builder("agent", &federation, "False")]).unwrap(),
+        )
         .unwrap();
         assert!(!found.ready);
         assert_eq!(
@@ -856,11 +855,14 @@ mod tests {
             })
         );
         assert_eq!(
-            agent_builder(&crate::parsed_valid(&[cluster_builder(
-                "railpack",
-                &serde_json::json!({}),
-                "True"
-            )])),
+            agent_builder(
+                &crate::try_parsed_all(&[cluster_builder(
+                    "railpack",
+                    &serde_json::json!({"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}}),
+                    "True"
+                )])
+                .unwrap()
+            ),
             None
         );
     }
