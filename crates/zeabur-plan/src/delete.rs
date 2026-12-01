@@ -54,7 +54,9 @@
 
 use std::collections::BTreeSet;
 
+use k8s_openapi::api::core::v1::Volume;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use serde::Deserialize;
 use serde_json::Value;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, pods_of, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
@@ -62,6 +64,7 @@ use zeabur_model::{SourceKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
+use crate::json::{meta_of, read_at};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, shown, to_json, yaml};
 use crate::rules::{managed_code, tool_name};
 
@@ -88,18 +91,15 @@ pub const MONGODB_CLAIMS_FINALIZER: &str = "percona.com/delete-psmdb-pvc";
 /// (`cfg`) when sharded. A claim a controller owns is left out: it goes with its owner.
 #[must_use]
 fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
-    let name = cluster
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let cluster: MongoCluster = serde_json::from_value(cluster.clone()).unwrap_or_default();
+    let name = cluster.metadata.name.unwrap_or_default();
     let mut replsets: Vec<&str> = cluster
-        .pointer("/spec/replsets")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|r| r.get("name").and_then(Value::as_str))
+        .spec
+        .replsets
+        .iter()
+        .filter_map(|r| r.name.as_deref())
         .collect();
-    if cluster.pointer("/spec/sharding/enabled") == Some(&Value::Bool(true)) {
+    if cluster.spec.sharding.enabled {
         replsets.push("cfg");
     }
     let ordinal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -124,6 +124,34 @@ fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
         .collect()
 }
 
+/// The fields of a `PerconaServerMongoDB` that name its data claims.
+#[derive(Default, Deserialize)]
+struct MongoCluster {
+    #[serde(default)]
+    metadata: ObjectMeta,
+    #[serde(default)]
+    spec: MongoSpec,
+}
+
+#[derive(Default, Deserialize)]
+struct MongoSpec {
+    #[serde(default)]
+    replsets: Vec<MongoReplset>,
+    #[serde(default)]
+    sharding: MongoSharding,
+}
+
+#[derive(Deserialize)]
+struct MongoReplset {
+    name: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct MongoSharding {
+    #[serde(default)]
+    enabled: bool,
+}
+
 /// The data claims of `Seaweed` `store` in `snapshot`, by name.
 ///
 /// They are `mount<d>-<store>-volume-<n>` for the volume servers, and
@@ -131,10 +159,8 @@ fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
 /// filer persist.
 #[must_use]
 fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Vec<String> {
-    let name = store
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let name = meta_of(store).name.unwrap_or_default();
+    let name = name.as_str();
     let ordinal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let volume = format!("-{name}-volume-");
     let parts = [
@@ -447,17 +473,15 @@ impl Planner<'_> {
         else {
             return true;
         };
-        working
-            .current
-            .pointer("/spec/template/spec/volumes")
-            .and_then(Value::as_array)
-            .is_some_and(|volumes| {
+        read_at::<Vec<Volume>>(&working.current, "/spec/template/spec/volumes").is_some_and(
+            |volumes| {
                 volumes.iter().any(|v| {
-                    v.pointer("/persistentVolumeClaim/claimName")
-                        .and_then(Value::as_str)
-                        == Some(target.name.as_str())
+                    v.persistent_volume_claim
+                        .as_ref()
+                        .is_some_and(|c| c.claim_name == target.name)
                 })
-            })
+            },
+        )
     }
 
     fn claim_data_warning(&mut self, claim: &ObjectName) {
@@ -467,7 +491,7 @@ impl Planner<'_> {
             .persistent_volume_claim(&claim.name)
             .and_then(|c| c.spec.as_ref())
             .and_then(|s| s.volume_name.clone())
-            .or_else(|| object_text(&self.objects, claim, "/spec/volumeName").map(str::to_owned));
+            .or_else(|| claimed_volume(&self.objects, claim));
         let reclaim_policy = volume
             .as_ref()
             .and_then(|v| self.input.reads.reclaim_policies.get(v))
@@ -729,13 +753,12 @@ fn kind_of(resource: &ResourceRef) -> &'static str {
     }
 }
 
-/// A text field of the object `name` among the working objects.
-fn object_text<'v>(objects: &'v [Working], name: &ObjectName, pointer: &str) -> Option<&'v str> {
+/// The volume the working PersistentVolumeClaim `name` is bound to.
+fn claimed_volume(objects: &[Working], name: &ObjectName) -> Option<String> {
     objects
         .iter()
         .find(|w| w.target.kind == name.kind && w.target.name == name.name)
-        .and_then(|w| w.current.pointer(pointer))
-        .and_then(Value::as_str)
+        .and_then(|w| read_at(&w.current, "/spec/volumeName"))
 }
 
 /// Refuses deleting an object Helm, Argo CD or Flux manages.
@@ -776,16 +799,9 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
             &working.target.name,
         ));
     }
-    let text = |pointer: &str| {
-        working
-            .original
-            .as_ref()
-            .and_then(|o| o.pointer(pointer))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
-    let uid = text("/metadata/uid");
-    let resource_version = text("/metadata/resourceVersion").unwrap_or_default();
+    let meta = working.original.as_ref().map_or_default(meta_of);
+    let uid = meta.uid;
+    let resource_version = meta.resource_version.unwrap_or_default();
     let before = working.original.as_ref().map(shown);
     Ok(PlannedObject {
         before_yaml: yaml(before.as_ref()),

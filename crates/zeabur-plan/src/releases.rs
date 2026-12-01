@@ -15,12 +15,14 @@
 //! [k8s-controllerrevision]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/controller-revision-v1/
 
 use k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
-use k8s_openapi::api::core::v1::Pod;
+use k8s_openapi::api::core::v1::{Container, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::{WorkloadKind, WorkloadRef};
+
+use crate::json::{meta_of, read_at};
 
 /// The annotation numbering a Deployment's ReplicaSets.
 pub const REVISION: &str = "deployment.kubernetes.io/revision";
@@ -78,12 +80,10 @@ fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
 }
 
 fn images(template: &Value) -> Vec<String> {
-    template
-        .pointer("/spec/containers")
-        .and_then(Value::as_array)
+    read_at::<Vec<Container>>(template, "/spec/containers")
         .into_iter()
         .flatten()
-        .filter_map(|c| c.get("image").and_then(Value::as_str).map(str::to_owned))
+        .filter_map(|c| c.image)
         .collect()
 }
 
@@ -119,11 +119,7 @@ pub fn releases(
 }
 
 fn deployment_releases(name: &str, object: &Value, replica_sets: &[ReplicaSet]) -> Vec<Release> {
-    let current = object
-        .pointer("/metadata/annotations")
-        .and_then(|a| a.get(REVISION))
-        .and_then(Value::as_str)
-        .and_then(|r| r.parse::<i64>().ok());
+    let current = annotation(&meta_of(object), REVISION).and_then(|r| r.parse::<i64>().ok());
     replica_sets
         .iter()
         .filter(|rs| is_controlled_by(&rs.metadata, "Deployment", name))
@@ -167,9 +163,8 @@ fn revision_releases(
         .filter(|r| is_controlled_by(&r.metadata, kind, &workload.name))
         .collect();
     let newest = owned.iter().map(|r| r.revision).max();
-    let update = object
-        .pointer("/status/updateRevision")
-        .and_then(Value::as_str);
+    let update = read_at::<String>(object, "/status/updateRevision");
+    let update = update.as_deref();
     owned
         .into_iter()
         .filter_map(|r| {

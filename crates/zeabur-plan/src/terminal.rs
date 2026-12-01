@@ -79,7 +79,7 @@ pub use zeabur_model::kernel::names::{
 };
 
 use crate::change::{Plan, PlannedObject, Target, Warning, Write};
-use crate::json::value_of;
+use crate::json::{meta_of, value_of};
 use crate::plan::{ErrorKind, PlanError, error, shown, yaml};
 use crate::rules::diff;
 
@@ -751,11 +751,7 @@ pub fn tools_pod(request: &ToolsPod<'_>) -> Plan {
 #[must_use]
 pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan {
     let body = tools_pod_body_with(request, conventions);
-    let name = body
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
+    let name = meta_of(&body).name.unwrap_or_default();
     let after = shown(&body);
     Plan {
         objects: vec![PlannedObject {

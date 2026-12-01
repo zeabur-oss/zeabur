@@ -19,6 +19,7 @@ use zeabur_model::kernel::s3::{KEYS, LABEL};
 
 use crate::change::{CopyS3KeysChange, DataKind, FILLED_AT_APPLY, Fill, S3Keys, Target};
 use crate::fields::Step;
+use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 
 #[expect(
@@ -39,10 +40,8 @@ impl Planner<'_> {
             secret_access_key,
         } = copy;
         whole_secret(object)?;
-        let name = object
-            .pointer("/metadata/name")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let name = meta_of(object).name.unwrap_or_default();
+        let name = name.as_str();
         let keys = [access_key_id.as_str(), secret_access_key.as_str()];
         let mut given = object.clone();
         mark(&mut given, destination, &keys.join(","));
@@ -146,21 +145,16 @@ impl Planner<'_> {
         let Some(working) = self.objects.get(index) else {
             return Ok(());
         };
-        let copied = working
-            .current
-            .pointer(&format!(
-                "/metadata/annotations/{}",
-                crate::json::escape(KEYS)
-            ))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
+        let meta = meta_of(&working.current);
+        let copied = meta
+            .annotations
+            .as_ref()
+            .and_then(|a| a.get(KEYS))
+            .map_or("", String::as_str)
             .split(',')
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        let marked = working
-            .current
-            .pointer(&format!("/metadata/labels/{}", crate::json::escape(LABEL)))
-            .is_some();
+        let marked = meta.labels.as_ref().is_some_and(|l| l.contains_key(LABEL));
         if !marked || !edited.any(|key| copied.contains(key)) {
             return Ok(());
         }

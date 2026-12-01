@@ -7,7 +7,7 @@ use serde_json::Value;
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::quantity;
 
-use crate::json::value_of;
+use crate::json::{meta_of, value_of};
 use crate::rules::Refusal;
 
 fn refusal(code: &str) -> Refusal {
@@ -435,14 +435,11 @@ pub fn reconcile_identity(
     if !body_kind.eq_ignore_ascii_case(kind) {
         return Err(refusal("kind_mismatch"));
     }
-    if body.pointer("/metadata/name").and_then(Value::as_str) != Some(name) {
+    let meta = meta_of(body);
+    if meta.name.as_deref() != Some(name) {
         return Err(refusal("name_mismatch"));
     }
-    if body
-        .pointer("/metadata/namespace")
-        .and_then(Value::as_str)
-        .is_some_and(|ns| ns != namespace)
-    {
+    if meta.namespace.as_deref().is_some_and(|ns| ns != namespace) {
         return Err(refusal("namespace_mismatch"));
     }
     Ok(())

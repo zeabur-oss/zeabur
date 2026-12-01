@@ -54,7 +54,7 @@ use zeabur_model::{
 
 use crate::change::{Target, Warning};
 use crate::fields::Step;
-use crate::json::{add, pointer, remove, replace, test, value_of};
+use crate::json::{add, meta_of, pointer, remove, replace, test, value_of};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, to_json};
 
 fn admin_namespace(name: &str, holds: &str) -> PlanError {
@@ -129,24 +129,16 @@ impl Planner<'_> {
                 "The namespace could not be read.",
             )
         })?;
-        let name = object
-            .pointer("/metadata/name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let name = meta_of(object).name.unwrap_or_default();
         let index = self.working(Target::namespace(&name), object.clone());
         Ok((index, name))
     }
 
     fn adopted(&self, index: usize) -> bool {
         let conventions = self.conventions;
-        self.current(index)
-            .pointer(&pointer(&[
-                "metadata",
-                "labels",
-                &conventions.project_label,
-            ]))
-            .is_some()
+        meta_of(&self.current(index))
+            .labels
+            .is_some_and(|l| l.contains_key(&*conventions.project_label))
     }
 
     pub(crate) fn create_project(&mut self, display_name: Option<&str>) -> Result<(), PlanError> {

@@ -64,10 +64,9 @@ use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::{LABEL_BASELINE, admin_only_namespace, is_system_namespace};
 
-use crate::access::meta_of;
 use crate::change::{ObjectName, Target, Warning};
 use crate::checks::ResourceRef;
-use crate::json::{replace, test};
+use crate::json::{meta_of, read_at, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
 /// An object of the project, as read.
@@ -277,9 +276,9 @@ impl<'a> Planner<'a> {
         for database in &deletion.databases {
             let target = Target {
                 api_version: database.resource.api_version(),
-                kind: text(&database.object, "/kind"),
+                kind: kind_text(&database.object),
                 plural: database.resource.resource.clone(),
-                name: text(&database.object, "/metadata/name"),
+                name: meta_of(&database.object).name.unwrap_or_default(),
             };
             self.push_deletion(target, database.object.clone(), true);
         }
@@ -320,8 +319,8 @@ impl<'a> Planner<'a> {
             .databases
             .iter()
             .map(|d| DatabaseDeletion {
-                kind: text(&d.object, "/kind"),
-                name: text(&d.object, "/metadata/name"),
+                kind: kind_text(&d.object),
+                name: meta_of(&d.object).name.unwrap_or_default(),
             })
             .collect();
         let backups = deletion
@@ -379,7 +378,7 @@ impl<'a> Planner<'a> {
             }
             let target = Target {
                 api_version: held.resource.api_version(),
-                kind: text(object, "/kind"),
+                kind: kind_text(object),
                 plural: held.resource.resource.clone(),
                 name: meta.name.unwrap_or_default(),
             };
@@ -443,12 +442,8 @@ impl<'a> Planner<'a> {
     }
 }
 
-fn text(object: &Value, pointer: &str) -> String {
-    object
-        .pointer(pointer)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
+fn kind_text(object: &Value) -> String {
+    read_at(object, "/kind").unwrap_or_default()
 }
 
 /// Whether a backup at `endpoint` goes with the project, and what in the project serves it: the
@@ -580,7 +575,7 @@ fn recreated(
                 .cloned()
                 .unwrap_or(Value::Null),
         ) {
-            note(&text(&database.object, "/kind"), &meta);
+            note(&kind_text(&database.object), &meta);
         }
     }
     for service in &snapshot.services {

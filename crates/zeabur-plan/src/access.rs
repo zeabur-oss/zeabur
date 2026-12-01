@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
+use k8s_openapi::api::networking::v1::IngressTLS;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ use crate::change::{BasicAuthUser, Change, ObjectName, RouteKind, RouteRef, Targ
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::fields::Step;
-use crate::json::{add, pointer, remove, replace, test};
+use crate::json::{add, list_at, meta_of, pointer, read_at, remove, replace, test};
 use crate::objects::{Middleware, MiddlewareSpec};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, array, error, http_route_target, ingress_target,
@@ -235,10 +236,9 @@ impl Planner<'_> {
         if !listed {
             self.list(index, &name, false)?;
         }
-        let tls: Vec<String> = array(&object, "/spec/tls")
-            .iter()
-            .flat_map(|t| array(t, "/hosts"))
-            .filter_map(|h| h.as_str().map(str::to_owned))
+        let tls: Vec<String> = list_at::<IngressTLS>(&object, "/spec/tls")
+            .into_iter()
+            .flat_map(|t| t.hosts.unwrap_or_default())
             .collect();
         let plain: Vec<String> = RouteKind::Ingress
             .hosts(&object)
@@ -300,10 +300,11 @@ impl Planner<'_> {
             .kinds
             .iter()
             .any(|k| k.group == TRAEFIK_GROUP && k.kind == "Middleware");
-        let class = ingress
-            .pointer("/spec/ingressClassName")
-            .or_else(|| ingress.pointer("/metadata/annotations/kubernetes.io~1ingress.class"))
-            .and_then(Value::as_str);
+        let class = read_at::<String>(ingress, "/spec/ingressClassName").or_else(|| {
+            meta_of(ingress)
+                .annotations
+                .and_then(|a| a.get("kubernetes.io/ingress.class").cloned())
+        });
         if served && class.is_none_or(|c| c.contains("traefik")) {
             return Ok(());
         }
@@ -568,11 +569,11 @@ impl Planner<'_> {
         edit: impl FnOnce(&mut Vec<String>),
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let path = pointer(&["metadata", "annotations", MIDDLEWARES_ANNOTATION]);
-        let mut entries: Vec<String> = current
-            .pointer(&path)
-            .and_then(Value::as_str)
-            .into_iter()
+        let listed = meta_of(&current)
+            .annotations
+            .and_then(|a| a.get(MIDDLEWARES_ANNOTATION).cloned());
+        let mut entries: Vec<String> = listed
+            .iter()
             .flat_map(|list| list.split(','))
             .map(str::trim)
             .filter(|e| !e.is_empty())
@@ -671,14 +672,6 @@ pub(crate) fn redirect_rule(object: &Value) -> Option<usize> {
                 .iter()
                 .any(|f| f.get("type").and_then(Value::as_str) == Some("RequestRedirect"))
     })
-}
-
-pub(crate) fn meta_of(object: &Value) -> ObjectMeta {
-    object
-        .get("metadata")
-        .cloned()
-        .and_then(|m| serde_json::from_value(m).ok())
-        .unwrap_or_default()
 }
 
 /// An owner reference to the Ingress, so the garbage collector deletes what it owns with it.
