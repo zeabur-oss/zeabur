@@ -266,6 +266,14 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
         ) : null
       }
     >
+      {data.locations
+        .filter((l) => l.unreadable)
+        .map((l) => (
+          <p key={l.name} className="type-meta" translate="no">
+            <span className="type-mono text-foreground">{l.name}</span>{" "}
+            <span className="text-fail-strong">{l.unreadable}</span>
+          </p>
+        ))}
       {location && !editing ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
       {form ? (
         <LocationEditor
