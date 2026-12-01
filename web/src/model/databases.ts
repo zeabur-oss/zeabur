@@ -297,11 +297,12 @@ export const DATABASE_LABEL = "zeabur.com/database"
 
 /** `changes`, with each object they create labelled as made for `database`. */
 export function madeFor(database: string, changes: Change[]): Change[] {
-  return changes.map((change) =>
-    change.op === "create" || change.op === "copyS3Keys"
-      ? { ...change, object: labelled(database, change.object as Manifest) as never }
-      : change,
-  )
+  return changes.map((change) => {
+    if (change.op === "create" && change.object)
+      return { ...change, object: labelled(database, change.object) }
+    if (change.op === "copyS3Keys") return { ...change, object: labelled(database, change.object) }
+    return change
+  })
 }
 
 const labelled = (database: string, object: Manifest): Manifest => {

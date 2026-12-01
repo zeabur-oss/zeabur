@@ -90,14 +90,13 @@ export function imagePorts(
 export const isPort = (port: number) => Number.isInteger(port) && port >= 1 && port <= 65535
 
 /** `port` first, then every other port the containers declare. */
-function portsOf(service: Service, port: number) {
-  const declared = declaredPorts(service)
-  const first = declared.find((p) => p.port === port && !p.protocol) ?? {
-    port,
-  }
+function portsOf(service: Service, port: number | typeof PORT_PLACEHOLDER) {
+  type Listed = Omit<Schemas.ContainerPort, "port"> & { port: number | typeof PORT_PLACEHOLDER }
+  const declared: Listed[] = declaredPorts(service)
+  const first: Listed = declared.find((p) => p.port === port && !p.protocol) ?? { port }
   const all = [first, ...declared.filter((p) => p !== first)]
   const taken = new Set(all.flatMap((p) => p.name ?? []))
-  const nameOf = (p: Schemas.ContainerPort) => {
+  const nameOf = (p: Listed) => {
     if (p.name) return p.name
     const base = `${p.protocol?.toLowerCase() ?? "port"}-${p.port}`
     let name = base
@@ -121,7 +120,11 @@ export function serviceNameOf(service: Service): string {
   return lettered.slice(0, 63).replace(/-+$/, "")
 }
 
-export function privateService(service: Service, selector: Record<string, string>, port: number) {
+export function privateService(
+  service: Service,
+  selector: Record<string, string>,
+  port: number | typeof PORT_PLACEHOLDER,
+) {
   // Deleting the workload takes the Service only with this label, and a label value has the
   // same 63-character limit.
   const labels =
@@ -153,7 +156,7 @@ export function exposeCommand(
   const single = declaredPorts(service).every((p) => p.port === port && !p.protocol)
   if (service.kind === "Deployment" && single)
     return `${ns} expose deployment ${service.name}${named(service)} --port=${port ?? PORT_PLACEHOLDER}`
-  const object = privateService(service, selector, port ?? (PORT_PLACEHOLDER as never))
+  const object = privateService(service, selector, port ?? PORT_PLACEHOLDER)
   const yaml = toYaml([object]).replaceAll(JSON.stringify(PORT_PLACEHOLDER), PORT_PLACEHOLDER)
   return `${ns} apply -f - <<'EOF'\n${yaml}EOF`
 }
