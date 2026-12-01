@@ -414,40 +414,32 @@ pub(crate) fn copied_from(meta: &ObjectMeta) -> Option<String> {
     meta.labels.as_ref()?.get(LABEL).cloned()
 }
 
-/// Marks `object`, a Secret to create, as a copy of `destination` with the keys in `keys`. The
-/// object is the JSON body the create sends, so it stays a `Value`.
-pub(crate) fn mark(object: &mut Value, destination: &str, keys: &str) {
-    set(
-        object,
-        &["metadata", "labels", LABEL],
-        destination.to_owned(),
-    );
-    set(object, &["metadata", "annotations", KEYS], keys.to_owned());
+/// Marks `secret`, a Secret to create, as a copy of `destination` with the keys in `keys`.
+pub(crate) fn mark(secret: &mut Secret, destination: &str, keys: &str) {
+    let meta = &mut secret.metadata;
+    meta.labels
+        .get_or_insert_default()
+        .insert(LABEL.to_owned(), destination.to_owned());
+    meta.annotations
+        .get_or_insert_default()
+        .insert(KEYS.to_owned(), keys.to_owned());
 }
 
-/// The metadata of an object, as the object holds it.
-#[derive(Deserialize)]
-struct MetaView {
-    #[serde(default)]
-    metadata: ObjectMeta,
-}
-
-/// The JSON Patch operations that mark the Secret `existing` as a copy of `destination` with the
-/// keys in `keys`, or remove the marks when `destination` is `None`. The operations are the
-/// patch body, so they stay `Value`s.
-pub(crate) fn mark_ops(existing: &Value, destination: Option<&str>, keys: &str) -> Vec<Value> {
-    let metadata = MetaView::deserialize(existing).map_or_default(|view| view.metadata);
+/// The JSON Patch operations that mark the Secret with the metadata `existing` as a copy of
+/// `destination` with the keys in `keys`, or remove the marks when `destination` is `None`. The
+/// operations are the patch body, so they are `Value`s: an edge of this module.
+pub(crate) fn mark_ops(existing: &ObjectMeta, destination: Option<&str>, keys: &str) -> Vec<Value> {
     let mut ops = Vec::new();
     for (field, key, value, current) in [
-        ("labels", LABEL, destination, metadata.labels),
+        ("labels", LABEL, destination, &existing.labels),
         (
             "annotations",
             KEYS,
             destination.map(|_| keys),
-            metadata.annotations,
+            &existing.annotations,
         ),
     ] {
-        let mut map = current.unwrap_or_default();
+        let mut map = current.clone().unwrap_or_default();
         let before = map.clone();
         match value {
             Some(value) => {
@@ -481,29 +473,6 @@ pub(crate) async fn check_copies(
         }
     }
     Ok(())
-}
-
-/// Sets the string at `path` in `object`, making the maps on the way; a field on the way that is
-/// not a map is replaced.
-pub(crate) fn set(object: &mut Value, path: &[&str], value: String) {
-    let Some((last, parents)) = path.split_last() else {
-        return;
-    };
-    let mut at = object;
-    for key in parents {
-        if !at.get(*key).is_some_and(Value::is_object)
-            && let Some(map) = at.as_object_mut()
-        {
-            map.insert((*key).to_owned(), json!({}));
-        }
-        let Some(next) = at.get_mut(*key) else {
-            return;
-        };
-        at = next;
-    }
-    if let Some(map) = at.as_object_mut() {
-        map.insert((*last).to_owned(), Value::String(value));
-    }
 }
 
 /// What is wrong with `fields`, in words for the person.

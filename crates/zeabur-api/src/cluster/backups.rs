@@ -40,6 +40,10 @@ use zeabur_kube::{
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{Health, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
+use zeabur_modules::velero::crd::backups::Backup as VeleroBackup;
+use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
+use zeabur_modules::velero::crd::podvolumebackups::PodVolumeBackup;
+use zeabur_modules::velero::crd::restores::Restore as VeleroRestore;
 use zeabur_modules::velero::crd::schedules::Schedule as VeleroSchedule;
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
@@ -464,8 +468,8 @@ struct Claims {
 /// What Velero's objects are, read as the person.
 pub(crate) struct Objects {
     pub(crate) namespace: String,
-    pub(crate) locations: Vec<DynamicObject>,
-    schedules: Vec<DynamicObject>,
+    pub(crate) locations: Vec<BackupStorageLocation>,
+    schedules: Vec<VeleroSchedule>,
 }
 
 pub(crate) enum Found {
@@ -480,11 +484,14 @@ pub(crate) fn not_installed() -> ApiError {
     ))
 }
 
-async fn list(
+async fn list<K>(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-) -> Result<Option<Vec<DynamicObject>>, ApiError> {
+) -> Result<Option<Vec<K>>, ApiError>
+where
+    K: kube::Resource + serde::de::DeserializeOwned,
+{
     cluster
         .list_objects(&read.resource(), namespace)
         .await
@@ -494,7 +501,9 @@ async fn list(
                 &format!("Velero's {}", read.resource),
                 list_read(GROUP, read.resource, namespace),
             )
-        })
+        })?
+        .map(|objects| objects.into_iter().map(typed).collect())
+        .transpose()
 }
 
 /// The locations and schedules, from which Velero's namespace follows.
@@ -519,24 +528,29 @@ pub(crate) async fn objects(
     }))
 }
 
-fn in_namespace(objects: Vec<DynamicObject>, namespace: &str) -> Vec<DynamicObject> {
+fn in_namespace<K: kube::Resource>(objects: Vec<K>, namespace: &str) -> Vec<K> {
     objects
         .into_iter()
-        .filter(|o| o.metadata.namespace.as_deref() == Some(namespace))
+        .filter(|o| o.meta().namespace.as_deref() == Some(namespace))
         .collect()
 }
 
-async fn reading(
+/// The objects of `read` as `K`, cluster-wide. An object that does not parse keeps only its
+/// metadata, so one odd object does not blank the page.
+async fn reading<K>(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     unreadable: &mut Vec<UnreadableView>,
-) -> Result<Option<Vec<DynamicObject>>, ApiError> {
+) -> Result<Option<Vec<K>>, ApiError>
+where
+    K: kube::Resource + Default + serde::de::DeserializeOwned,
+{
     let resource = read.resource();
     match crate::cluster::modules::read(cluster, read)
         .await
         .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?
     {
-        Reading::Objects(objects) => Ok(Some(objects)),
+        Reading::Objects(objects) => Ok(Some(objects.iter().map(zeabur_modules::parsed).collect())),
         Reading::NotInstalled => Ok(None),
         Reading::Refused(refusal) => {
             unreadable.push(refusal);
@@ -609,7 +623,9 @@ pub(crate) async fn get(
             provider(&state.catalogue, &velero::MODULE, velero_state),
         ]
     };
-    let Some(schedules) = reading(cluster, &velero::SCHEDULES, &mut unreadable).await? else {
+    let Some(schedules) =
+        reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, &mut unreadable).await?
+    else {
         let providers = providers(ProviderState::NotInstalled);
         return Ok(Json(empty(
             ProviderState::NotInstalled,
@@ -617,17 +633,17 @@ pub(crate) async fn get(
             providers,
         )));
     };
-    let locations = reading(cluster, &v::LOCATIONS, &mut unreadable)
+    let locations = reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, &mut unreadable)
         .await?
         .unwrap_or_default();
-    let backups = reading(cluster, &velero::BACKUPS, &mut unreadable)
+    let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, &mut unreadable)
         .await?
         .unwrap_or_default();
     let refused = unreadable.len() - usize::from(k8up == ProviderState::Refused);
-    let volumes = reading(cluster, &v::POD_VOLUME_BACKUPS, &mut unreadable)
+    let volumes = reading::<PodVolumeBackup>(cluster, &v::POD_VOLUME_BACKUPS, &mut unreadable)
         .await?
         .unwrap_or_default();
-    let restores = reading(cluster, &v::RESTORES, &mut unreadable)
+    let restores = reading::<VeleroRestore>(cluster, &v::RESTORES, &mut unreadable)
         .await?
         .unwrap_or_default();
     if refused == 3 {
@@ -721,10 +737,13 @@ async fn keys_from(
     locations: &[v::Location],
 ) -> Option<String> {
     let main = main_location(locations)?;
-    let secret = cluster
-        .find_object(&secrets(), Some(namespace), main.credential.as_deref()?)
-        .await
-        .ok()??;
+    let secret: Secret = typed(
+        cluster
+            .find_object(&secrets(), Some(namespace), main.credential.as_deref()?)
+            .await
+            .ok()??,
+    )
+    .ok()?;
     s3_destinations::copied_from(&secret.metadata)
 }
 
@@ -754,7 +773,8 @@ fn right_in(
 }
 
 /// One write of a plan. `before` and `shown` are the JSON the plan shows as YAML, and `body` is
-/// what the write sends: these stay `Value`, as the wire format.
+/// what the write sends: these stay `Value`, as the wire format. They are three of the edges
+/// of this module that keep a `Value`.
 struct Planned {
     target: ObjectTarget,
     body: WriteBody,
@@ -777,23 +797,26 @@ struct Computed {
     modifier: Option<ObjectTarget>,
 }
 
-fn version(object: Option<&DynamicObject>) -> String {
+fn version<K: kube::Resource>(object: Option<&K>) -> String {
     object
-        .and_then(|o| o.metadata.resource_version.clone())
+        .and_then(|o| o.meta().resource_version.clone())
         .unwrap_or_default()
 }
 
+/// `object` as JSON, for a write body or the YAML a plan shows. This is an edge: the wire format
+/// stays a `Value`.
 pub(crate) fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     serde_json::to_value(object).map_err(|e| unreadable(&e))
 }
 
-/// `object` as the Velero kind `K`; a problem when it does not parse, so no write is planned
-/// from a misread object.
-pub(crate) fn typed<K>(object: &DynamicObject) -> Result<K, ApiError>
+/// `object` as the kind `K`; a problem when it does not parse, so no write is planned from a
+/// misread object. This is an edge: the cluster port answers a custom resource or a Secret as a
+/// `DynamicObject`, and this is where it becomes typed.
+pub(crate) fn typed<K>(object: DynamicObject) -> Result<K, ApiError>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
 {
-    object.clone().try_parse().map_err(|e| unreadable(&e))
+    object.try_parse().map_err(|e| unreadable(&e))
 }
 
 fn unreadable(e: &impl std::fmt::Display) -> ApiError {
@@ -807,45 +830,54 @@ fn invalid(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
+/// The creation of the object `after` as the write of a plan.
+fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> Planned {
+    Planned {
+        target: resource.target(namespace, name),
+        body: WriteBody::Create(after.clone()),
+        action: BackupWriteAction::Create,
+        before: None,
+        shown: after,
+    }
+}
+
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
 /// changed since it was read; `None` when nothing changes. The `spec` compared and patched is
 /// the object's own JSON, as the patch sends it.
-fn change(
+fn change<K>(
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-    before: Option<&DynamicObject>,
+    before: Option<&K>,
     after: Value,
-) -> Result<Option<Planned>, ApiError> {
-    let target = resource.target(namespace, name);
-    Ok(match before {
-        None => Some(Planned {
-            target,
-            body: WriteBody::Create(after.clone()),
-            action: BackupWriteAction::Create,
-            before: None,
-            shown: after,
-        }),
-        Some(before) if before.data.get("spec") == after.get("spec") => None,
-        Some(before) => {
-            let operations = json!([
-                {"op": "test", "path": "/metadata/resourceVersion",
-                 "value": version(Some(before))},
-                {"op": "add", "path": "/spec", "value": after.get("spec")},
-            ]);
-            Some(Planned {
-                target,
-                body: WriteBody::JsonPatch(operations),
-                action: BackupWriteAction::Patch,
-                before: Some(value(before)?),
-                shown: after,
-            })
-        }
-    })
+) -> Result<Option<Planned>, ApiError>
+where
+    K: kube::Resource + Serialize,
+{
+    let Some(before) = before else {
+        return Ok(Some(create(resource, namespace, name, after)));
+    };
+    let current = value(before)?;
+    if current.get("spec") == after.get("spec") {
+        return Ok(None);
+    }
+    let operations = json!([
+        {"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))},
+        {"op": "add", "path": "/spec", "value": after.get("spec")},
+    ]);
+    Ok(Some(Planned {
+        target: resource.target(namespace, name),
+        body: WriteBody::JsonPatch(operations),
+        action: BackupWriteAction::Patch,
+        before: Some(current),
+        shown: after,
+    }))
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
-pub(crate) fn chosen_location(locations: &[DynamicObject]) -> Option<&DynamicObject> {
+pub(crate) fn chosen_location(
+    locations: &[BackupStorageLocation],
+) -> Option<&BackupStorageLocation> {
     locations
         .iter()
         .find(|l| v::location(l).default)
@@ -856,7 +888,7 @@ pub(crate) fn chosen_location(locations: &[DynamicObject]) -> Option<&DynamicObj
         })
 }
 
-fn zeabur_schedule(schedules: &[DynamicObject]) -> Option<&DynamicObject> {
+fn zeabur_schedule(schedules: &[VeleroSchedule]) -> Option<&VeleroSchedule> {
     schedules
         .iter()
         .find(|s| s.metadata.name.as_deref() == Some(v::SCHEDULE))
@@ -900,7 +932,7 @@ async fn location_writes(
     }
     let mut writes = Vec::new();
     if let Some((access, secret)) = keys {
-        let existing = cluster
+        let existing: Option<Secret> = cluster
             .find_object(&secrets(), Some(namespace), v::CREDENTIALS)
             .await
             .map_err(|e| {
@@ -909,22 +941,24 @@ async fn location_writes(
                     &format!("Secret {} in {namespace}", v::CREDENTIALS),
                     get_read("", "secrets", Some(namespace), v::CREDENTIALS),
                 )
-            })?;
+            })?
+            .map(typed)
+            .transpose()?;
         versions.insert(
             format!("Secret/{}", v::CREDENTIALS),
             version(existing.as_ref()),
         );
         let file = v::credentials_file(access, secret);
-        let annotated = |mut secret: Value| {
+        let annotated = |mut secret: Secret| {
             if let Some(name) = destination {
                 s3_destinations::mark(&mut secret, name, v::CREDENTIALS_KEY);
             }
-            secret
+            value(&secret)
         };
-        let shown = annotated(value(&v::credentials_secret(namespace, HIDDEN))?);
+        let shown = annotated(v::credentials_secret(namespace, HIDDEN))?;
         let (body, action) = match existing.as_ref() {
             None => (
-                WriteBody::Create(annotated(value(&v::credentials_secret(namespace, &file))?)),
+                WriteBody::Create(annotated(v::credentials_secret(namespace, &file))?),
                 BackupWriteAction::Create,
             ),
             Some(existing) => {
@@ -935,7 +969,7 @@ async fn location_writes(
                            "value": { v::CREDENTIALS_KEY: &file }}),
                 ];
                 operations.extend(s3_destinations::mark_ops(
-                    &value(existing)?,
+                    &existing.metadata,
                     destination,
                     v::CREDENTIALS_KEY,
                 ));
@@ -963,10 +997,9 @@ async fn location_writes(
     if current.is_none() {
         writes.extend(backup_key_write(cluster, namespace, versions).await?);
     }
-    let before = current.map(typed).transpose()?;
     let after = value(&v::location_object(
         namespace,
-        before.as_ref(),
+        current,
         request,
         keys.is_some(),
     ))?;
@@ -988,7 +1021,7 @@ async fn ca_write(
     pem: &str,
     versions: &mut BTreeMap<String, String>,
 ) -> Result<Planned, ApiError> {
-    let existing = cluster
+    let existing: Option<Secret> = cluster
         .find_object(&secrets(), Some(namespace), v::CA)
         .await
         .map_err(|e| {
@@ -997,7 +1030,9 @@ async fn ca_write(
                 &format!("Secret {} in {namespace}", v::CA),
                 get_read("", "secrets", Some(namespace), v::CA),
             )
-        })?;
+        })?
+        .map(typed)
+        .transpose()?;
     versions.insert(format!("Secret/{}", v::CA), version(existing.as_ref()));
     let shown = value(&v::ca_secret(namespace, pem))?;
     let (body, action) = existing.as_ref().map_or_else(
@@ -1026,7 +1061,7 @@ async fn backup_key_write(
     namespace: &str,
     versions: &mut BTreeMap<String, String>,
 ) -> Result<Option<Planned>, ApiError> {
-    let existing = cluster
+    let existing: Option<Secret> = cluster
         .find_object(&secrets(), Some(namespace), v::BACKUP_KEY)
         .await
         .map_err(|e| {
@@ -1035,7 +1070,9 @@ async fn backup_key_write(
                 &format!("Secret {} in {namespace}", v::BACKUP_KEY),
                 get_read("", "secrets", Some(namespace), v::BACKUP_KEY),
             )
-        })?;
+        })?
+        .map(typed)
+        .transpose()?;
     versions.insert(
         format!("Secret/{}", v::BACKUP_KEY),
         version(existing.as_ref()),
@@ -1068,7 +1105,7 @@ fn namespaces() -> ResourceRef {
 async fn namespace_object(
     cluster: &dyn Cluster,
     name: &str,
-) -> Result<Option<DynamicObject>, ApiError> {
+) -> Result<Option<Namespace>, ApiError> {
     cluster
         .find_object(&namespaces(), None, name)
         .await
@@ -1078,10 +1115,14 @@ async fn namespace_object(
                 &format!("namespace {name}"),
                 get_read("", "namespaces", None, name),
             )
-        })
+        })?
+        .map(typed)
+        .transpose()
 }
 
-/// The routes of `namespace` as JSON with their `apiVersion` and `kind`, read as the person.
+/// The routes of `namespace` with their `apiVersion` and `kind`, read as the person. This is an
+/// edge: a route is a `DynamicObject`, because a move copies its spec as read, with the fields
+/// Zeabur's types do not know.
 async fn routes_of(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -1111,7 +1152,7 @@ async fn routes_of(
 
 /// The namespace of a copy: a project like a new one, at the Pod Security level of the
 /// original, so its pods run there as they ran in the original.
-fn copy_namespace(into: &str, source: &DynamicObject) -> Result<Value, ApiError> {
+fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
     let made = zeabur_plan::project_namespace(
         &zeabur_plan::Conventions::ZEABUR,
         into,
@@ -1153,7 +1194,7 @@ async fn finished_backup(
     source: &str,
     versions: &mut BTreeMap<String, String>,
 ) -> Result<(), ApiError> {
-    let found = cluster
+    let found: VeleroBackup = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
         .map_err(|e| {
@@ -1168,7 +1209,8 @@ async fn finished_backup(
                 Kind::NotFound,
                 format!("Velero has no backup {backup:?}."),
             ))
-        })?;
+        })
+        .and_then(typed)?;
     let view = v::backup(&found, &BTreeMap::new(), &[]);
     if !matches!(view.outcome, Outcome::Succeeded | Outcome::PartiallyFailed) {
         return Err(invalid(format!(
@@ -1218,21 +1260,19 @@ async fn restore_writes(
                 )));
             }
             versions.insert(format!("Namespace/{into}"), String::new());
-            writes.extend(change(
+            writes.push(create(
                 &ResourceRef::of::<Namespace>(),
                 "",
                 into,
-                None,
                 copy_namespace(into, original)?,
-            )?);
+            ));
             let modifier = value(&v::paused_cron_jobs(namespace, name, source))?;
-            writes.extend(change(
+            writes.push(create(
                 &ResourceRef::of::<ConfigMap>(),
                 namespace,
                 name,
-                None,
                 modifier,
-            )?);
+            ));
             computed.modifier = Some(ResourceRef::of::<ConfigMap>().target(namespace, name));
             Some(into)
         }
@@ -1245,13 +1285,7 @@ async fn restore_writes(
         unread: None,
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
-    writes.extend(change(
-        &v::RESTORES.resource(),
-        namespace,
-        name,
-        None,
-        object,
-    )?);
+    writes.push(create(&v::RESTORES.resource(), namespace, name, object));
     Ok(writes)
 }
 
@@ -1272,11 +1306,11 @@ async fn held_elsewhere(
             )
         })?;
         for route in listed.into_iter().flatten() {
-            let project = route.metadata.namespace.clone().unwrap_or_default();
+            let route = v::Route::try_from(route).map_err(|e| unreadable(&e))?;
+            let project = route.metadata().namespace.clone().unwrap_or_default();
             if project == to {
                 continue;
             }
-            let route = v::Route::try_from(route).map_err(|e| unreadable(&e))?;
             held.extend(
                 route
                     .hosts()
@@ -1337,11 +1371,12 @@ async fn attach_writes(
     }
     let name = made.unwrap_or_default();
     let object = value(&v::domains_restore(namespace, name, backup, source, to))?;
-    Ok(
-        change(&v::RESTORES.resource(), namespace, name, None, object)?
-            .into_iter()
-            .collect(),
-    )
+    Ok(vec![create(
+        &v::RESTORES.resource(),
+        namespace,
+        name,
+        object,
+    )])
 }
 
 /// The move of every route of `from` to `to`; each is deleted from `from`, then created in `to`.
@@ -1407,7 +1442,7 @@ async fn move_writes(
             shown: Value::Null,
         });
         let moved = value(&v::moved_route(&before, to))?;
-        writes.extend(change(&resource, to, &name, None, moved)?);
+        writes.push(create(&resource, to, &name, moved));
     }
     hosts.sort();
     hosts.dedup();
@@ -1525,10 +1560,9 @@ async fn compute(
                 return Err(invalid(problem));
             }
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(schedule));
-            let current: Option<VeleroSchedule> = schedule.map(typed).transpose()?;
             let after = value(&v::schedule_object(
                 namespace,
-                current.as_ref(),
+                schedule,
                 &request,
                 node_agent(cluster, namespace).await,
             ))?;
@@ -1545,7 +1579,7 @@ async fn compute(
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
-            let after = value(&v::paused(&typed::<VeleroSchedule>(current)?, *paused))?;
+            let after = value(&v::paused(current, *paused))?;
             change(
                 &velero::SCHEDULES.resource(),
                 namespace,
@@ -1561,16 +1595,10 @@ async fn compute(
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let name = made.unwrap_or_default();
             let made = value(
-                &v::backup_now(
-                    &typed::<VeleroSchedule>(current)?,
-                    name,
-                    node_agent(cluster, namespace).await,
-                )
-                .map_err(|e| unreadable(&e))?,
+                &v::backup_now(current, name, node_agent(cluster, namespace).await)
+                    .map_err(|e| unreadable(&e))?,
             )?;
-            change(&velero::BACKUPS.resource(), namespace, name, None, made)?
-                .into_iter()
-                .collect()
+            vec![create(&velero::BACKUPS.resource(), namespace, name, made)]
         }
         BackupsPlanRequest::Restore {
             backup,
@@ -1746,7 +1774,7 @@ async fn own_modifier(
     name: &str,
     modifier: &ObjectTarget,
 ) -> Result<(), ApiError> {
-    let restore = cluster
+    let restore: Option<VeleroRestore> = cluster
         .find_object(&v::RESTORES.resource(), Some(namespace), name)
         .await
         .map_err(|e| {
@@ -1755,7 +1783,9 @@ async fn own_modifier(
                 &format!("restore {name}"),
                 get_read(GROUP, "restores", Some(namespace), name),
             )
-        })?;
+        })?
+        .map(typed)
+        .transpose()?;
     let Some(patch) = restore.as_ref().and_then(v::owned_by) else {
         return Ok(());
     };

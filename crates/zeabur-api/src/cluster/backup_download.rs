@@ -22,13 +22,15 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::Response;
-use serde_json::Value;
+use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
 use zeabur_modules::velero::crd::backups::Backup;
 use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
+use zeabur_modules::velero::crd::downloadrequests::DownloadRequest;
 use zeabur_modules::velero::{self, cluster as v};
 
 use super::backups::{GROUP, chosen_location, not_installed, objects, typed};
@@ -79,6 +81,7 @@ async fn signed_url(
             .await
             .ok()
             .flatten()
+            .and_then(|o| typed::<DownloadRequest>(o).ok())
             .and_then(|o| v::download_url(&o));
         if let Some((url, _)) = signed {
             return Ok(url);
@@ -153,7 +156,7 @@ pub(crate) async fn fetch(
         return Err(not_installed());
     };
     let namespace = found.namespace.as_str();
-    let object = cluster
+    let stored: Backup = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
         .map_err(|e| {
@@ -168,15 +171,15 @@ pub(crate) async fn fetch(
                 Kind::NotFound,
                 format!("Velero has no backup {backup:?}."),
             ))
-        })?;
-    let view = v::backup(&object, &BTreeMap::new(), &[]);
+        })
+        .and_then(typed)?;
+    let view = v::backup(&stored, &BTreeMap::new(), &[]);
     if !matches!(view.outcome, Outcome::Succeeded | Outcome::PartiallyFailed) {
         return Err(ApiError::from(Problem::new(
             Kind::Invalid,
             format!("Backup {backup} has not finished, so it cannot be read."),
         )));
     }
-    let stored: Backup = typed(&object)?;
     let location = stored
         .spec
         .storage_location
@@ -188,8 +191,6 @@ pub(crate) async fn fetch(
                 .find(|l| l.metadata.name.as_deref() == Some(name))
         })
         .or_else(|| chosen_location(&found.locations))
-        .map(typed::<BackupStorageLocation>)
-        .transpose()?
         .ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::NotFound,
@@ -216,7 +217,7 @@ pub(crate) async fn fetch(
             )
         })?;
     let url = signed_url(cluster, &request, namespace, &name).await?;
-    let allowed = location_hosts(&location);
+    let allowed = location_hosts(location);
     let host = authority(&url).unwrap_or_default();
     // AWS S3 itself: no endpoint is set, and the URL names an amazonaws.com host.
     let aws = allowed.is_empty() && host.ends_with(".amazonaws.com");
@@ -225,7 +226,7 @@ pub(crate) async fn fetch(
             "Velero signed a URL for {host}, which is not the location's endpoint."
         )));
     }
-    let headers = customer_key(cluster, namespace, &location).await?;
+    let headers = customer_key(cluster, namespace, location).await?;
     fetched(
         &state.store,
         &url,
@@ -285,15 +286,7 @@ pub(crate) async fn routes(
         let name = rest.strip_prefix(&folder)?.strip_suffix(".json")?;
         Some(format!("{resource}/{name}"))
     })
-    .await?
-    .into_iter()
-    .map(serde_json::from_value)
-    .collect::<Result<_, _>>()
-    .map_err(|e| {
-        bad_gateway(format!(
-            "A route in the archive of backup {backup} could not be read: {e}"
-        ))
-    })
+    .await
 }
 
 /// The Namespace objects in `backup`'s archive whose names are in `names`, each once.
@@ -302,7 +295,7 @@ pub(crate) async fn namespaces(
     cluster: &dyn Cluster,
     backup: &str,
     names: Vec<String>,
-) -> Result<Vec<Value>, ApiError> {
+) -> Result<Vec<Namespace>, ApiError> {
     archived(state, cluster, backup, move |resource, rest| {
         if resource != "namespaces" {
             return None;
@@ -313,7 +306,7 @@ pub(crate) async fn namespaces(
     .await
 }
 
-/// The objects of `backup`'s archive that `pick` keys, each once by its key.
+/// The objects of `backup`'s archive that `pick` keys, each once by its key, as `T`.
 ///
 /// Velero writes an object at `resources/<resource.group>/namespaces/<namespace>/<name>.json`,
 /// or at `resources/<resource.group>/cluster/<name>.json` for a cluster-scoped one, and again
@@ -321,12 +314,12 @@ pub(crate) async fn namespaces(
 /// the rest of the path without that folder.
 ///
 /// [velero-layout]: https://velero.io/docs/v1.17/output-file-format/
-async fn archived(
+async fn archived<T: DeserializeOwned + Send + 'static>(
     state: &AppState,
     cluster: &dyn Cluster,
     backup: &str,
     pick: impl Fn(&str, &str) -> Option<String> + Send + 'static,
-) -> Result<Vec<Value>, ApiError> {
+) -> Result<Vec<T>, ApiError> {
     let body = fetch(state, cluster, backup, Download::BackupContents).await?;
     let packed = collected(body, ARCHIVE_BYTES).await?;
     tokio::task::spawn_blocking(move || objects_in(&packed, &pick))
@@ -340,13 +333,13 @@ async fn archived(
         })
 }
 
-fn objects_in(
+fn objects_in<T: DeserializeOwned>(
     packed: &[u8],
     pick: &impl Fn(&str, &str) -> Option<String>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<T>, String> {
     let unpacked = flate2::read::GzDecoder::new(packed).take(ARCHIVE_BYTES as u64);
     let mut archive = tar::Archive::new(unpacked);
-    let mut found: BTreeMap<String, Value> = BTreeMap::new();
+    let mut found: BTreeMap<String, T> = BTreeMap::new();
     for entry in archive.entries().map_err(|e| e.to_string())? {
         let mut entry = entry.map_err(|e| e.to_string())?;
         let path = entry
@@ -369,7 +362,7 @@ fn objects_in(
         };
         let mut text = Vec::new();
         entry.read_to_end(&mut text).map_err(|e| e.to_string())?;
-        let object: Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+        let object: T = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
         found.insert(key, object);
     }
     Ok(found.into_values().collect())

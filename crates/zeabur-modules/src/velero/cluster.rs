@@ -82,7 +82,7 @@ use super::crd::podvolumebackups::PodVolumeBackup;
 use super::crd::restores::{Restore, RestoreResourceModifier, RestoreSpec, RestoreStatusPhase};
 use super::crd::schedules::Schedule;
 use crate::backups::{ObjectLink, Outcome};
-use crate::{Read, filled, filled_time, parsed, wire_name};
+use crate::{Read, filled, filled_time, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
 pub const LOCATIONS: Read = Read {
@@ -348,12 +348,12 @@ pub struct RestoreView {
     pub object: ObjectLink,
 }
 
-fn namespace(object: &DynamicObject) -> String {
-    object.metadata.namespace.clone().unwrap_or_default()
+fn namespace(meta: &ObjectMeta) -> String {
+    meta.namespace.clone().unwrap_or_default()
 }
 
-fn name(object: &DynamicObject) -> String {
-    object.metadata.name.clone().unwrap_or_default()
+fn name(meta: &ObjectMeta) -> String {
+    meta.name.clone().unwrap_or_default()
 }
 
 /// A count Velero writes, as a `u64`; `None` when absent or negative.
@@ -363,8 +363,8 @@ fn count(value: Option<i64>) -> Option<u64> {
 
 /// A location as the interface shows it.
 #[must_use]
-pub fn location(object: &DynamicObject) -> Location {
-    let read: BackupStorageLocation = parsed(object);
+pub fn location(object: &BackupStorageLocation) -> Location {
+    let read = object.clone();
     let status = read.status.unwrap_or_default();
     let phase = match status.phase {
         Some(BackupStorageLocationStatusPhase::Available) => LocationPhase::Available,
@@ -375,8 +375,8 @@ pub fn location(object: &DynamicObject) -> Location {
     let config = spec.config.unwrap_or_default();
     let storage = spec.object_storage;
     Location {
-        name: name(object),
-        namespace: namespace(object),
+        name: name(&object.metadata),
+        namespace: namespace(&object.metadata),
         default: spec.default == Some(true),
         provider: spec.provider,
         bucket: storage.bucket,
@@ -420,14 +420,14 @@ fn covered(included: Option<Vec<String>>) -> Vec<String> {
 
 /// A schedule as the interface shows it.
 #[must_use]
-pub fn schedule(object: &DynamicObject) -> ScheduleView {
-    let read: Schedule = parsed(object);
+pub fn schedule(object: &Schedule) -> ScheduleView {
+    let read = object.clone();
     let status = read.status.unwrap_or_default();
     let template = read.spec.template;
     let ttl = filled(template.ttl.as_ref());
     ScheduleView {
-        name: name(object),
-        namespace: namespace(object),
+        name: name(&object.metadata),
+        namespace: namespace(&object.metadata),
         cron: read.spec.schedule,
         paused: read.spec.paused == Some(true),
         keep_days: ttl.as_deref().and_then(keep_days),
@@ -438,16 +438,15 @@ pub fn schedule(object: &DynamicObject) -> ScheduleView {
         last_backup: filled_time(status.last_backup.as_ref()),
         validation_errors: status.validation_errors.unwrap_or_default(),
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
-        object: super::SCHEDULES.object(&namespace(object), &name(object)),
+        object: super::SCHEDULES.object(&namespace(&object.metadata), &name(&object.metadata)),
     }
 }
 
 /// The bytes each backup's file-system backups copied, by backup name.
 #[must_use]
-pub fn volume_bytes(pod_volume_backups: &[DynamicObject]) -> BTreeMap<String, u64> {
+pub fn volume_bytes(pod_volume_backups: &[PodVolumeBackup]) -> BTreeMap<String, u64> {
     let mut out = BTreeMap::new();
-    for object in pod_volume_backups {
-        let pvb: PodVolumeBackup = parsed(object);
+    for pvb in pod_volume_backups {
         let Some(backup) = pvb
             .metadata
             .labels
@@ -458,7 +457,8 @@ pub fn volume_bytes(pod_volume_backups: &[DynamicObject]) -> BTreeMap<String, u6
         };
         let done = pvb
             .status
-            .and_then(|s| s.progress)
+            .as_ref()
+            .and_then(|s| s.progress.as_ref())
             .and_then(|p| count(p.bytes_done));
         let total: &mut u64 = out.entry(backup.clone()).or_default();
         *total = total.saturating_add(done.unwrap_or(0));
@@ -511,11 +511,11 @@ fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Opt
 /// `spec.storageLocation` names, else the default one, among `locations`.
 #[must_use]
 pub fn backup(
-    object: &DynamicObject,
+    object: &Backup,
     bytes: &BTreeMap<String, u64>,
     locations: &[Location],
 ) -> BackupView {
-    let read: Backup = parsed(object);
+    let read = object.clone();
     let status = read.status.unwrap_or_default();
     let phase = status.phase.as_ref();
     let errors = count(status.errors).unwrap_or(0);
@@ -525,7 +525,7 @@ pub fn backup(
         .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name))
         .map(|l| l.phase);
     let progress = status.progress.unwrap_or_default();
-    let name = name(object);
+    let name = name(&object.metadata);
     BackupView {
         schedule: object
             .metadata
@@ -549,15 +549,15 @@ pub fn backup(
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
-        object: super::BACKUPS.object(&namespace(object), &name),
+        object: super::BACKUPS.object(&namespace(&object.metadata), &name),
         name,
     }
 }
 
 /// A restore as the interface shows it; one without a phase is new, not yet taken up.
 #[must_use]
-pub fn restore(object: &DynamicObject) -> RestoreView {
-    let read: Restore = parsed(object);
+pub fn restore(object: &Restore) -> RestoreView {
+    let read = object.clone();
     let status = read.status.unwrap_or_default();
     let outcome = match status.phase {
         Some(RestoreStatusPhase::Completed) => Outcome::Succeeded,
@@ -575,7 +575,7 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
     };
     let spec = read.spec;
     RestoreView {
-        name: name(object),
+        name: name(&object.metadata),
         backup: spec.backup_name.unwrap_or_default(),
         into: spec.namespace_mapping.and_then(|m| m.into_values().next()),
         namespaces: covered(spec.included_namespaces),
@@ -595,17 +595,17 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
-        object: RESTORES.object(&namespace(object), &name(object)),
+        object: RESTORES.object(&namespace(&object.metadata), &name(&object.metadata)),
     }
 }
 
 /// Velero's namespace: where its locations or schedules are, else [`DEFAULT_NAMESPACE`].
 #[must_use]
-pub fn velero_namespace(locations: &[DynamicObject], schedules: &[DynamicObject]) -> String {
+pub fn velero_namespace(locations: &[BackupStorageLocation], schedules: &[Schedule]) -> String {
+    let locations = locations.iter().map(|l| &l.metadata);
     locations
-        .iter()
-        .chain(schedules)
-        .find_map(|o| o.metadata.namespace.clone())
+        .chain(schedules.iter().map(|s| &s.metadata))
+        .find_map(|meta| meta.namespace.clone())
         .unwrap_or_else(|| DEFAULT_NAMESPACE.to_owned())
 }
 
@@ -1029,9 +1029,10 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
 }
 
 /// The JSON Patch that makes the `Restore` `restore` own an object, so the garbage collector
-/// deletes the object with it; `None` when `restore` has no `uid` yet.
+/// deletes the object with it; `None` when `restore` has no `uid` yet. The patch is the wire body
+/// of the write, so it is a `Value`.
 #[must_use]
-pub fn owned_by(restore: &DynamicObject) -> Option<Value> {
+pub fn owned_by(restore: &Restore) -> Option<Value> {
     let uid = restore.metadata.uid.as_deref()?;
     let name = restore.metadata.name.as_deref()?;
     Some(
@@ -1192,7 +1193,8 @@ impl Route {
 /// server or `kubectl` set.
 ///
 /// The spec is copied as read, not through [`Route`]: a field that Zeabur's types do not know,
-/// such as one of the experimental Gateway API channel, moves with the route.
+/// such as one of the experimental Gateway API channel, moves with the route. So the route is a
+/// `DynamicObject`, the raw wire object, and this is one of the edges that keep one.
 #[must_use]
 pub fn moved_route(route: &DynamicObject, into: &str) -> DynamicObject {
     let source = &route.metadata;
@@ -1239,8 +1241,8 @@ pub fn download_request(
 
 /// The signed URL a `DownloadRequest` holds once Velero processed it, and when it expires.
 #[must_use]
-pub fn download_url(object: &DynamicObject) -> Option<(String, Option<Timestamp>)> {
-    let status = object.clone().try_parse::<DownloadRequest>().ok()?.status?;
+pub fn download_url(object: &DownloadRequest) -> Option<(String, Option<Timestamp>)> {
+    let status = object.status.as_ref()?;
     let url = filled(status.download_url.as_ref())?;
     (status.phase == Some(DownloadRequestStatusPhase::Processed))
         .then(|| (url, filled_time(status.expiration.as_ref())))
@@ -1250,8 +1252,12 @@ pub fn download_url(object: &DynamicObject) -> Option<(String, Option<Timestamp>
 mod tests {
     use super::*;
 
-    fn object(value: Value) -> DynamicObject {
+    fn dynamic(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    fn object<K: kube::Resource + Default + serde::de::DeserializeOwned>(value: Value) -> K {
+        crate::parsed(&dynamic(value))
     }
 
     fn json_of(object: impl Serialize) -> Value {
@@ -1610,9 +1616,9 @@ mod tests {
             "shop",
             Some("shop-2"),
         ));
-        let mut read = object(copy.clone());
-        read.data["status"] = json!({"phase": "PartiallyFailed", "warnings": 3, "errors": 1});
-        let view = restore(&read);
+        let mut read = copy.clone();
+        read["status"] = json!({"phase": "PartiallyFailed", "warnings": 3, "errors": 1});
+        let view = restore(&object(read));
         assert_eq!(view.backup, "zeabur-1");
         assert_eq!(view.namespaces, ["shop"]);
         assert_eq!(view.into.as_deref(), Some("shop-2"));
@@ -1732,7 +1738,7 @@ mod tests {
             "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]},
             "status": {"loadBalancer": {}}
         });
-        let moved = json_of(moved_route(&object(ingress.clone()), "shop-2"));
+        let moved = json_of(moved_route(&dynamic(ingress.clone()), "shop-2"));
         let ingress: Route = typed(ingress);
         assert_eq!(
             moved,
@@ -1758,7 +1764,7 @@ mod tests {
 
     #[test]
     fn a_moved_http_route_keeps_fields_zeaburs_types_do_not_know() {
-        let route = object(json!({
+        let route = dynamic(json!({
             "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
             "metadata": {"name": "web", "namespace": "shop", "uid": "u"},
             "spec": {"hostnames": ["shop.example.com"], "useDefaultGateways": "All",
