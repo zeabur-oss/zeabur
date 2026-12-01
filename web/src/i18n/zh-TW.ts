@@ -2268,6 +2268,8 @@ export const zhTW: Messages = {
   "clusterBackups.verdict.failed": "上一次備份沒有完成。",
   "clusterBackups.verdict.running": "正在備份。",
   "clusterBackups.verdict.ok": "備份照排程執行。",
+  "clusterBackups.verdict.unreadable": "無法判斷備份的狀況，有 Velero 物件的內容讀不懂。",
+  "clusterBackups.unreadable": (names) => `無法判斷：${names} 的內容讀不懂`,
   "clusterBackups.lastGood": "上一次完整備份",
   "clusterBackups.coverage.title": "各種資料的備份",
   "clusterBackups.coverage.data": "資料",

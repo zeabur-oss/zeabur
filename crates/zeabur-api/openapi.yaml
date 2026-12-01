@@ -7458,7 +7458,6 @@ components:
       - canChange
       - canRestore
       - unreadable
-      - undecoded
       - providers
       - verdict
       properties:
@@ -7508,13 +7507,6 @@ components:
           type: integer
           description: How many backups there are.
           minimum: 0
-        undecoded:
-          type: array
-          items:
-            $ref: "#/components/schemas/UndecodedView"
-          description: >-
-            Velero objects that do not match their definition. They are left out of the
-            lists above.
         unreadable:
           type: array
           items:
@@ -20816,6 +20808,13 @@ components:
           format: int64
           description: Objects it set out to copy.
           minimum: 0
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty or unknown, and the row counts for nothing.
         warnings:
           type: integer
           format: int64
@@ -20927,6 +20926,13 @@ components:
           - string
           - "null"
           description: The region.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty or unknown, and the row counts for nothing.
     VeleroLocationPhase:
       type: string
       description: Whether Velero can reach a location.
@@ -21002,6 +21008,13 @@ components:
           - "null"
           format: date-time
           description: When it started.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty or unknown, and the row counts for nothing.
         warnings:
           type: integer
           format: int64
@@ -21068,6 +21081,13 @@ components:
           - string
           - "null"
           description: How long each backup is kept, as Velero writes it (`168h0m0s`).
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty or unknown, and the row counts for nothing.
         validationErrors:
           type: array
           items:
@@ -21090,6 +21110,7 @@ components:
       - failed
       - running
       - ok
+      - unreadable
     Via:
       type: string
       description: The form that made a plan.

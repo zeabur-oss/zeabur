@@ -16,12 +16,20 @@ type Schedule = Schemas.VeleroSchedule
 
 /** The location Zeabur edits: the default one, else the one named `default`. */
 export function mainLocation(data: Data): Location | undefined {
-  return data.locations.find((l) => l.default) ?? data.locations.find((l) => l.name === "default")
+  const readable = data.locations.filter((l) => !l.unreadable)
+  return readable.find((l) => l.default) ?? readable.find((l) => l.name === "default")
+}
+
+/** The objects that do not match their definition, with why, as the page names them. */
+export function unreadableObjects(data: Data): { name: string; error: string }[] {
+  return [...data.locations, ...data.schedules, ...data.backups, ...data.restores].flatMap((o) =>
+    o.unreadable ? [{ name: o.name, error: o.unreadable }] : [],
+  )
 }
 
 /** The schedule Zeabur set up; another one is shown, not edited. */
 export function mainSchedule(data: Data): Schedule | undefined {
-  return data.schedules.find((s) => s.zeabur)
+  return data.schedules.find((s) => s.zeabur && !s.unreadable)
 }
 
 export const outcomeHealth: Record<Schemas.BackupOutcome, Health> = {

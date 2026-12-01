@@ -2264,6 +2264,8 @@ export const zhCN: Messages = {
   "clusterBackups.verdict.failed": "上一次备份没有完成。",
   "clusterBackups.verdict.running": "正在备份。",
   "clusterBackups.verdict.ok": "备份按定时执行。",
+  "clusterBackups.verdict.unreadable": "无法判断备份的状况，有 Velero 对象的内容读不懂。",
+  "clusterBackups.unreadable": (names) => `无法判断：${names} 的内容读不懂`,
   "clusterBackups.lastGood": "上一次完整备份",
   "clusterBackups.coverage.title": "各类数据的备份",
   "clusterBackups.coverage.data": "数据",

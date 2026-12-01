@@ -521,8 +521,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_backup_that_does_not_match_its_definition_is_named_and_left_out() {
-        let mut broken = backup("bad", "Completed");
+    async fn an_object_that_does_not_match_its_definition_is_a_marked_row_that_counts_for_nothing()
+    {
+        let mut broken = backup("bad", "Failed");
         broken.data["spec"]["includedNamespaces"] = json!("shop");
         let (status, found) = send(
             &app(&velero(vec![
@@ -537,24 +538,19 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        let names: Vec<&str> = found["backups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|b| b["name"].as_str())
-            .collect();
-        assert_eq!(names, ["good"]);
-        let [undecoded] = found["undecoded"].as_array().unwrap().as_slice() else {
-            panic!("one undecoded object, got {}", found["undecoded"]);
-        };
-        assert_eq!(undecoded["origin"]["kind"], "Backup");
-        assert_eq!(undecoded["origin"]["name"], "bad");
+        let rows = found["backups"].as_array().unwrap();
+        let row = |name: &str| rows.iter().find(|b| b["name"] == name).unwrap();
         assert!(
-            undecoded["error"]
+            row("bad")["unreadable"]
                 .as_str()
                 .unwrap()
                 .contains("invalid type")
         );
+        assert_eq!(row("bad")["outcome"], "unknown");
+        assert!(row("good").get("unreadable").is_none());
+        assert_eq!(found["totalBackups"], 1);
+        assert_eq!(found["verdict"]["state"], "unreadable");
+        assert!(found["verdict"].get("backup").is_none());
     }
 
     fn backup(name: &str, phase: &str) -> DynamicObject {

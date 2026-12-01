@@ -2474,6 +2474,10 @@ export const en = {
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
+  "clusterBackups.verdict.unreadable":
+    "Cannot tell how backups are doing. Some Velero objects do not read as their definition.",
+  "clusterBackups.unreadable": (names: string) =>
+    `Cannot tell: ${names} does not read as its definition`,
   "clusterBackups.lastGood": "Last complete backup",
   "clusterBackups.coverage.title": "Backups by kind of data",
   "clusterBackups.coverage.data": "Data",
