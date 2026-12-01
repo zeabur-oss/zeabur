@@ -208,8 +208,12 @@ async fn gather(
                         annotations: c.annotations.clone().unwrap_or_default(),
                     })
                     .collect();
-                g.findings
-                    .push(k8up::findings(project, &schedules, &runs, &volumes));
+                g.findings.push(k8up::findings(
+                    project,
+                    &zeabur_modules::parsed_all(&schedules),
+                    &zeabur_modules::parsed_all(&runs),
+                    &volumes,
+                ));
                 ProviderState::Installed
             }
             Err(state) => state,

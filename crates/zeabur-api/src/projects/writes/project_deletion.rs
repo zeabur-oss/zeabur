@@ -322,15 +322,17 @@ async fn backups(
         .map_err(|e| ApiError::from(e.into_problem(&format!("K8up snapshots of {project}"))))?;
     match snapshots {
         Reading::Objects(snapshots) => {
-            out.extend(k8up::stored(&snapshots).into_iter().map(|s| {
-                ProjectBackup {
-                    kind: BackupKind::Volume,
-                    name: s.claim,
-                    store: s
-                        .endpoint
-                        .map_or(BackupStore::Unknown, BackupStore::Endpoint),
-                }
-            }));
+            out.extend(
+                k8up::stored(&zeabur_modules::parsed_all(&snapshots))
+                    .into_iter()
+                    .map(|s| ProjectBackup {
+                        kind: BackupKind::Volume,
+                        name: s.claim,
+                        store: s
+                            .endpoint
+                            .map_or(BackupStore::Unknown, BackupStore::Endpoint),
+                    }),
+            );
         }
         Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),

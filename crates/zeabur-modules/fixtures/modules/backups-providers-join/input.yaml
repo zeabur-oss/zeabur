@@ -33,6 +33,7 @@ status:
     - type: Completed
       status: "True"
       reason: Succeeded
+      message: backup finished
       lastTransitionTime: "2026-10-14T02:03:00Z"
 ---
 apiVersion: velero.io/v1

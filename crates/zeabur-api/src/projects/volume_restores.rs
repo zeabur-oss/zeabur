@@ -74,7 +74,9 @@ pub(crate) async fn get(
     };
     match found {
         Ok([schedules, snapshots, restores]) => {
-            out.restores = k8up::restores(&restores, &claim);
+            let schedules = zeabur_modules::parsed_all(&schedules);
+            let snapshots = zeabur_modules::parsed_all(&snapshots);
+            out.restores = k8up::restores(&zeabur_modules::parsed_all(&restores), &claim);
             if let Some(schedule) = k8up::schedule_of(&schedules, &claim) {
                 out.schedule.clone_from(&schedule.metadata.name);
                 out.snapshots = k8up::snapshots(&snapshots, schedule, &claim);
