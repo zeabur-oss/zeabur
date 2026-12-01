@@ -699,7 +699,11 @@ async fn apply_remove(cluster: &dyn Cluster, claims: Claims) -> Result<NodeShell
 
 /// Empty for a namespace without a version, so it still differs from no namespace.
 fn namespace_version(namespace: &Namespace) -> String {
-    namespace.metadata.resource_version.clone().unwrap_or_default()
+    namespace
+        .metadata
+        .resource_version
+        .clone()
+        .unwrap_or_default()
 }
 
 async fn apply_open(

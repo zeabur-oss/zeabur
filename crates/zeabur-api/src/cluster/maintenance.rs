@@ -523,7 +523,11 @@ async fn bound_volumes(cluster: &dyn Cluster) -> BTreeMap<String, PersistentVolu
 
 /// Whether a pod listed across the cluster has a claim bound to a volume only the node called
 /// `host` can use: maintenance leaves it there unless the person opts in.
-fn pinned(pod: &zeabur_kube::ClusterPod, host: &str, volumes: &BTreeMap<String, PersistentVolume>) -> bool {
+fn pinned(
+    pod: &zeabur_kube::ClusterPod,
+    host: &str,
+    volumes: &BTreeMap<String, PersistentVolume>,
+) -> bool {
     pod.claims.iter().any(|claim| {
         volumes
             .get(&format!("{}/{claim}", pod.namespace))
