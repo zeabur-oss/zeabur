@@ -42,7 +42,6 @@ pub mod backups;
 pub mod build_options;
 pub mod builds;
 pub mod compose;
-pub mod create_order;
 pub mod database_export;
 pub mod databases;
 pub mod deploy_keys;

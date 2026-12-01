@@ -118,16 +118,6 @@ export function lineOf(document: YamlDocument, field: string | undefined): numbe
 
 const groupOf = (apiVersion = "") => (apiVersion.includes("/") ? apiVersion.split("/")[0] : "")
 
-/** The documents in the order the server creates them (`order`, from `previewCreateOrder`); as
- * written until it answers or when it answers for other documents. */
-export function inOrder(
-  documents: readonly YamlDocument[],
-  order: readonly number[] | undefined,
-): YamlDocument[] {
-  if (order?.length !== documents.length) return [...documents]
-  return order.flatMap((index) => documents[index] ?? [])
-}
-
 /** A kind the person may not create, at its line: a hint, for the plan says what the server
  * refuses. */
 export interface Found {
