@@ -99,8 +99,8 @@ pub struct OwnerGraph {
     /// Every object read and every owner named, with its parent.
     parents: BTreeMap<ObjectKey, Option<ObjectKey>>,
     read: BTreeSet<ObjectKey>,
-    /// The claims whose parent is the StatefulSet that named them, not an owner reference.
-    named_by_template: BTreeSet<ObjectKey>,
+    /// Every object read, with all its owner references, controller or not.
+    references: BTreeMap<ObjectKey, Vec<ObjectKey>>,
 }
 
 impl OwnerGraph {
@@ -132,20 +132,18 @@ impl OwnerGraph {
             let parent = match controller_of(meta) {
                 Some(owner) => Some(ObjectKey::owner(&key.namespace, owner)),
                 None if key.group.is_empty() && key.kind == PersistentVolumeClaim::KIND => {
-                    let set = claim_template_set(&snapshot.stateful_sets, &key);
-                    if set.is_some() {
-                        graph.named_by_template.insert(key.clone());
-                    }
-                    set
+                    claim_template_set(&snapshot.stateful_sets, &key)
                 }
                 None => None,
             };
+            graph.reference(&key, meta);
             graph.insert(key, parent, true);
         }
         for owner in &snapshot.owners {
             let key = ObjectKey::of_meta(&owner.api_version, &owner.kind, &owner.metadata);
             let parent = controller_of(&owner.metadata)
                 .map(|parent| ObjectKey::owner(&key.namespace, parent));
+            graph.reference(&key, &owner.metadata);
             graph.insert(key, parent, owner.status.is_some());
         }
         graph
@@ -155,7 +153,18 @@ impl OwnerGraph {
     pub fn insert_object(&mut self, api_version: &str, kind: &str, meta: &ObjectMeta) {
         let key = ObjectKey::of_meta(api_version, kind, meta);
         let parent = controller_of(meta).map(|owner| ObjectKey::owner(&key.namespace, owner));
+        self.reference(&key, meta);
         self.insert(key, parent, true);
+    }
+
+    fn reference(&mut self, key: &ObjectKey, meta: &ObjectMeta) {
+        let owners = meta
+            .owner_references
+            .iter()
+            .flatten()
+            .map(|owner| ObjectKey::owner(&key.namespace, owner))
+            .collect();
+        self.references.insert(key.clone(), owners);
     }
 
     fn insert(&mut self, key: ObjectKey, parent: Option<ObjectKey>, read: bool) {
@@ -247,39 +256,32 @@ impl OwnerGraph {
             .filter(move |key| *key != root && self.root(key) == root)
     }
 
-    /// What the garbage collector deletes after `key` goes: the nodes whose controller references
-    /// lead to it, owners before what they own, in key order within one level [k8s-gc]. A claim
-    /// that only its StatefulSet's claim template names has no owner reference, so it stays, and
-    /// so does what it owns.
+    /// What the garbage collector deletes after `key` goes: the objects whose owner references,
+    /// controller or not, all name `key` or another object it deletes, owners before what they
+    /// own, in key order within one level [k8s-gc]. An object with an owner that stays, and a
+    /// claim that only its StatefulSet's claim template names, stay.
     ///
     /// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/
     #[must_use]
     pub fn deleted_with<'a>(&'a self, key: &ObjectKey) -> Vec<&'a ObjectKey> {
         let mut out: Vec<&ObjectKey> = Vec::new();
-        let mut level: Vec<&ObjectKey> = self
-            .parents
-            .get_key_value(key)
-            .map(|(key, _)| key)
-            .into_iter()
-            .collect();
-        while !level.is_empty() {
+        loop {
             let next: Vec<&ObjectKey> = self
-                .parents
+                .references
                 .iter()
-                .filter(|(child, parent)| {
-                    parent
-                        .as_ref()
-                        .is_some_and(|parent| level.contains(&parent))
-                        && !self.named_by_template.contains(*child)
-                        && *child != key
+                .filter(|(child, owners)| {
+                    *child != key
                         && !out.contains(child)
+                        && !owners.is_empty()
+                        && owners.iter().all(|owner| owner == key || out.contains(&owner))
                 })
                 .map(|(child, _)| child)
                 .collect();
-            out.extend(next.iter().copied());
-            level = next;
+            if next.is_empty() {
+                return out;
+            }
+            out.extend(next);
         }
-        out
     }
 
     /// Whether `key` was read, rather than only named by a dependent.

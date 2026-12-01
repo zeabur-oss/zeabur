@@ -85,3 +85,24 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: {name: data-cache-0, namespace: demo, uid: v-data-cache-0, resourceVersion: "18"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-init
+  namespace: demo
+  uid: m-pg-init
+  resourceVersion: "19"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shared-ca
+  namespace: demo
+  uid: x-shared-ca
+  resourceVersion: "20"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: other, uid: c-other}

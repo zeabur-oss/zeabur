@@ -7,6 +7,7 @@
       "code": "deletesDependents",
       "target": {"kind": "Cluster", "name": "pg"},
       "dependents": [
+        {"kind": "ConfigMap", "name": "pg-init"},
         {"kind": "PersistentVolumeClaim", "name": "pg-1"},
         {"kind": "Pod", "name": "pg-1"},
         {"kind": "Secret", "name": "pg-app"},

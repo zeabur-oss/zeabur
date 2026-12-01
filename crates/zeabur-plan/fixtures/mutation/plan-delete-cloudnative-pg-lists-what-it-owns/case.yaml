@@ -1,4 +1,4 @@
-description: "Deleting a CloudNativePG Cluster lists what the garbage collector deletes with it: every object whose controller reference leads to it, of any kind. A claim a StatefulSet's template named, and a pod with the cluster's labels but no owner, stay."
+description: "Deleting a CloudNativePG Cluster lists what the garbage collector deletes with it: every object whose owner references, controller or not, all lead to it, of any kind. A secret another cluster also owns stays. A claim a StatefulSet's template named, and a pod with the cluster's labels but no owner, stay."
 operation: mutation.plan
 params:
   request:
