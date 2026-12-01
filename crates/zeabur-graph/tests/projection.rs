@@ -70,8 +70,9 @@ mod tests {
             }))
             .unwrap(),
         ];
-        let routes = [
+        let routes: Vec<gateway_api::httproutes::HttpRoute> = [
             json!({
+                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
                 "metadata": {"name": "down", "namespace": "demo"},
                 "spec": {"hostnames": ["down.example.test"], "rules": [{"backendRefs": [
                     {"name": "web", "port": 8080, "weight": 0},
@@ -79,6 +80,7 @@ mod tests {
                 ]}]}
             }),
             json!({
+                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
                 "metadata": {"name": "moved", "namespace": "demo"},
                 "spec": {"hostnames": ["moved.example.test"], "rules": [
                     {
@@ -91,7 +93,10 @@ mod tests {
                     {"backendRefs": [{"name": "web", "port": 8080}]}
                 ]}
             }),
-        ];
+        ]
+        .into_iter()
+        .map(|route| from_value(route).unwrap())
+        .collect();
         let mut project = project(&snapshot);
         with_http_routes(&mut project, &routes);
         assert_eq!(project.services[0].route_names, ["down", "moved"]);

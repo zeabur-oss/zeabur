@@ -28,13 +28,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gateway_api::httproutes::HttpRoute;
-use serde_json::Value;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::{
     DiagnosisKind, Endpoint, Health, HttpRouteExt, Message, Origin, Service, WorkloadKind,
 };
 
-use super::{Found, parse, truncate};
+use super::{Found, truncate};
 
 /// What sends to what in a namespace, read once for all its services: its Services, the Ingress and
 /// `HTTPRoute` backends, and the hosts the workloads' variables name.
@@ -51,10 +50,9 @@ pub(super) struct Traffic<'a> {
     /// of the Ingresses and their backends.
     ingresses: BTreeMap<&'a str, Vec<(String, Origin)>>,
     /// The `HTTPRoutes`, as given.
-    routes: &'a [Value],
+    routes: &'a [HttpRoute],
     /// By Service name, the positions in `routes` of those that send to it
-    /// ([`HttpRouteExt::routes_to`]); each is deserialised once. One that is not an `HTTPRoute`
-    /// sends to none.
+    /// ([`HttpRouteExt::local_services`]).
     routed: BTreeMap<String, BTreeSet<usize>>,
     /// By workload name, the workloads whose variables name it as a host
     /// ([`zeabur_graph::names_host`]) and the variable's field, in the order of the workloads,
@@ -67,7 +65,7 @@ impl<'a> Traffic<'a> {
     pub(super) fn new(
         snapshot: &'a Snapshot,
         workloads: &[Workload<'a>],
-        http_routes: &'a [Value],
+        http_routes: &'a [HttpRoute],
     ) -> Self {
         let mut ingresses: BTreeMap<&str, Vec<(String, Origin)>> = BTreeMap::new();
         for ingress in &snapshot.ingresses {
@@ -81,9 +79,6 @@ impl<'a> Traffic<'a> {
         }
         let mut routed: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
         for (position, route) in http_routes.iter().enumerate() {
-            let Ok(route) = serde_json::from_value::<HttpRoute>(route.clone()) else {
-                continue;
-            };
             for backend in route.local_services() {
                 routed
                     .entry(backend.to_owned())
@@ -148,10 +143,7 @@ impl<'a> Traffic<'a> {
         }
         let mut out = self.ingresses.get(name).cloned().unwrap_or_default();
         out.extend(self.routes_to([name]).into_iter().map(|route| {
-            let route_name = route
-                .pointer("/metadata/name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let route_name = route.metadata.name.as_deref().unwrap_or_default();
             (
                 route_name.to_owned(),
                 Origin::field("HTTPRoute", route_name, "spec.rules".to_owned()),
@@ -169,7 +161,7 @@ impl<'a> Traffic<'a> {
     }
 
     /// The `HTTPRoutes` that send to one of `names`, each once, in the order given.
-    fn routes_to<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> Vec<&'a Value> {
+    fn routes_to<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> Vec<&'a HttpRoute> {
         let positions: BTreeSet<usize> = names
             .into_iter()
             .filter_map(|name| self.routed.get(name))
@@ -323,54 +315,36 @@ pub(super) fn unreachable(
 /// resolve.
 fn refused_route(
     add: &mut impl FnMut(&str, &[(&str, String)], Vec<Origin>, Option<k8s_openapi::jiff::Timestamp>),
-    route: &Value,
+    route: &HttpRoute,
 ) {
-    let route_name = route
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let route_name = route.metadata.name.as_deref().unwrap_or_default();
     let refused = route
-        .pointer("/status/parents")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .flat_map(|parent| {
-            parent
-                .get("conditions")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-        })
+        .status
+        .iter()
+        .flat_map(|status| &status.parents)
+        .flat_map(|parent| &parent.conditions)
         .find(|condition| {
-            let field = |key: &str| condition.get(key).and_then(Value::as_str);
-            matches!(field("type"), Some("Accepted" | "ResolvedRefs"))
-                && field("status") == Some("False")
+            matches!(condition.type_.as_str(), "Accepted" | "ResolvedRefs")
+                && condition.status == "False"
         });
     if let Some(condition) = refused {
-        let field = |key: &str| {
-            condition
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
         // The controller's message names what it could not resolve ("service port 8081 not
         // found"); some leave it empty.
-        let message = field("message");
+        let message = condition.message.as_str();
         let origin = Origin::field("HTTPRoute", route_name, "status.parents".to_owned());
         add(
             "routeNotAccepted",
             &[
                 ("route", route_name.to_owned()),
-                ("condition", field("type")),
-                ("reason", field("reason")),
+                ("condition", condition.type_.clone()),
+                ("reason", condition.reason.clone()),
             ],
             vec![if message.is_empty() {
                 origin
             } else {
-                origin.with_value(truncate(&message))
+                origin.with_value(truncate(message))
             }],
-            parse(condition.get("lastTransitionTime").and_then(Value::as_str)),
+            Some(condition.last_transition_time.0),
         );
     }
 }

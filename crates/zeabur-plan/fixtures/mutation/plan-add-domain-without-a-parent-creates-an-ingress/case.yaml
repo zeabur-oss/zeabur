@@ -6,6 +6,7 @@ params:
       kind: Gateway
       metadata: {namespace: gateway, name: public}
       spec:
+        gatewayClassName: traefik
         listeners:
           - name: https
             port: 443
@@ -16,6 +17,7 @@ params:
       kind: Gateway
       metadata: {namespace: gateway, name: internal}
       spec:
+        gatewayClassName: traefik
         listeners:
           - {name: http, port: 80, protocol: HTTP}
   request:

@@ -10,8 +10,11 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
-use serde_json::Value;
+use gateway_api::gateways::{
+    Gateway, GatewayListeners, GatewayListenersAllowedRoutesNamespacesFrom as From,
+    GatewayListenersAllowedRoutesNamespacesSelector,
+};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, LabelSelectorRequirement};
 
 use crate::adapters::selector;
 
@@ -52,37 +55,31 @@ impl Attachable {
     }
 }
 
-/// The Gateways among `gateways` (as JSON) that accept an `HTTPRoute` from `namespace`, whose
-/// labels are `labels`. A Gateway with no such listener is left out.
+/// The Gateways among `gateways` that accept an `HTTPRoute` from `namespace`, whose labels are
+/// `labels`. A Gateway with no such listener is left out.
 #[must_use]
 pub fn attachable(
-    gateways: &[Value],
+    gateways: &[Gateway],
     namespace: &str,
     labels: &BTreeMap<String, String>,
 ) -> Vec<Attachable> {
     let mut out: Vec<Attachable> = gateways
         .iter()
         .filter_map(|gateway| {
-            let own = gateway.pointer("/metadata/namespace")?.as_str()?;
+            let own = gateway.metadata.namespace.as_deref()?;
             let listeners: Vec<Listener> = gateway
-                .pointer("/spec/listeners")?
-                .as_array()?
+                .spec
+                .listeners
                 .iter()
                 .filter(|l| admits_namespace(l, own, namespace, labels) && admits_kind(l))
-                .filter_map(|l| {
-                    Some(Listener {
-                        name: l.get("name")?.as_str()?.to_owned(),
-                        hostname: l.get("hostname").and_then(Value::as_str).map(str::to_owned),
-                    })
+                .map(|l| Listener {
+                    name: l.name.clone(),
+                    hostname: l.hostname.clone(),
                 })
                 .collect();
             (!listeners.is_empty()).then(|| Attachable {
                 namespace: own.to_owned(),
-                name: gateway
-                    .pointer("/metadata/name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
+                name: gateway.metadata.name.clone().unwrap_or_default(),
                 listeners,
             })
         })
@@ -92,42 +89,53 @@ pub fn attachable(
 }
 
 fn admits_namespace(
-    listener: &Value,
+    listener: &GatewayListeners,
     gateway_namespace: &str,
     namespace: &str,
     labels: &BTreeMap<String, String>,
 ) -> bool {
-    let namespaces = listener.pointer("/allowedRoutes/namespaces");
+    let namespaces = listener
+        .allowed_routes
+        .as_ref()
+        .and_then(|a| a.namespaces.as_ref());
     match namespaces
-        .and_then(|n| n.get("from"))
-        .and_then(Value::as_str)
-        .unwrap_or("Same")
+        .and_then(|n| n.from.as_ref())
+        .unwrap_or(&From::Same)
     {
-        "All" => true,
-        "Same" => gateway_namespace == namespace,
-        "Selector" => namespaces
-            .and_then(|n| n.get("selector"))
-            .and_then(|s| serde_json::from_value::<LabelSelector>(s.clone()).ok())
-            .is_some_and(|s| selector::matches(&s, labels)),
-        _ => false,
+        From::All => true,
+        From::Same => gateway_namespace == namespace,
+        From::Selector => namespaces
+            .and_then(|n| n.selector.as_ref())
+            .is_some_and(|s| selector::matches(&label_selector(s), labels)),
     }
 }
 
-fn admits_kind(listener: &Value) -> bool {
-    let kinds = listener
-        .pointer("/allowedRoutes/kinds")
-        .and_then(Value::as_array);
-    match kinds {
-        None => true,
-        Some(kinds) if kinds.is_empty() => true,
-        Some(kinds) => kinds.iter().any(|k| {
-            k.get("kind").and_then(Value::as_str) == Some("HTTPRoute")
-                && k.get("group")
-                    .and_then(Value::as_str)
-                    .unwrap_or(GATEWAY_GROUP)
-                    == GATEWAY_GROUP
+fn label_selector(selector: &GatewayListenersAllowedRoutesNamespacesSelector) -> LabelSelector {
+    LabelSelector {
+        match_labels: selector.match_labels.clone(),
+        match_expressions: selector.match_expressions.as_ref().map(|expressions| {
+            expressions
+                .iter()
+                .map(|e| LabelSelectorRequirement {
+                    key: e.key.clone(),
+                    operator: e.operator.clone(),
+                    values: e.values.clone(),
+                })
+                .collect()
         }),
     }
+}
+
+fn admits_kind(listener: &GatewayListeners) -> bool {
+    let kinds = listener
+        .allowed_routes
+        .as_ref()
+        .and_then(|a| a.kinds.as_deref())
+        .unwrap_or_default();
+    kinds.is_empty()
+        || kinds.iter().any(|k| {
+            k.kind == "HTTPRoute" && k.group.as_deref().unwrap_or(GATEWAY_GROUP) == GATEWAY_GROUP
+        })
 }
 
 /// Whether two hostnames, each possibly a wildcard such as `*.example.com`, match a common host.
@@ -151,19 +159,21 @@ mod tests {
 
     #[test]
     fn listeners_accept_by_namespace_kind_and_hostname() {
-        let gateways = [json!({
+        let gateways: [Gateway; 1] = [serde_json::from_value(json!({
+            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
             "metadata": {"namespace": "gateway", "name": "public"},
-            "spec": {"listeners": [
-                {"name": "same", "port": 80},
-                {"name": "all", "port": 80, "hostname": "*.example.com",
+            "spec": {"gatewayClassName": "traefik", "listeners": [
+                {"name": "same", "port": 80, "protocol": "HTTP"},
+                {"name": "all", "port": 80, "protocol": "HTTP", "hostname": "*.example.com",
                  "allowedRoutes": {"namespaces": {"from": "All"}}},
-                {"name": "tcp", "port": 9000,
+                {"name": "tcp", "port": 9000, "protocol": "HTTP",
                  "allowedRoutes": {"namespaces": {"from": "All"}, "kinds": [{"kind": "TCPRoute"}]}},
-                {"name": "projects", "port": 443,
+                {"name": "projects", "port": 443, "protocol": "HTTP",
                  "allowedRoutes": {"namespaces": {"from": "Selector",
                    "selector": {"matchLabels": {"zeabur.com/project": "true"}}}}}
             ]}
-        })];
+        }))
+        .unwrap()];
         let labels = BTreeMap::from([("zeabur.com/project".to_owned(), "true".to_owned())]);
         let found = attachable(&gateways, "shop", &labels);
         let names: Vec<&str> = found[0].listeners.iter().map(|l| l.name.as_str()).collect();

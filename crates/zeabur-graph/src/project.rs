@@ -12,8 +12,6 @@ use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use serde::Deserialize as _;
-use serde_json::Value;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
 use zeabur_model::adapters::{Conventions, LABEL_SHARED_VARIABLES, error_pages, traefik};
 use zeabur_model::kernel::names::public_port_of;
@@ -324,7 +322,7 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
 ///
 /// Each is named by the services whose Kubernetes Services it sends to. A route named as an Ingress
 /// is left out: the document names routes by name alone.
-pub fn with_http_routes(project: &mut Project, http_routes: &[Value]) {
+pub fn with_http_routes(project: &mut Project, http_routes: &[HttpRoute]) {
     let page = project.page_server.as_ref().map(|p| p.service.clone());
     for route in http_routes
         .iter()
@@ -352,21 +350,20 @@ pub fn with_http_routes(project: &mut Project, http_routes: &[Value]) {
 
 /// An `HTTPRoute` as a route. While it shows the maintenance page of page server `page`, its
 /// other `backendRefs` have weight 0 and still name the services it returns to.
-fn http_route(object: &Value, page: Option<&str>) -> Option<Route> {
-    let meta: ObjectMeta = serde_json::from_value(object.get("metadata")?.clone()).ok()?;
+fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
+    let meta = &object.metadata;
     let name = meta.name.clone()?;
-    let HttpRoute { spec, .. } = HttpRoute::deserialize(object).ok()?;
-    let hostnames = spec.hostnames.unwrap_or_default();
-    let rules = spec.rules.unwrap_or_default();
+    let hostnames = object.spec.hostnames.clone().unwrap_or_default();
+    let rules = object.spec.rules.as_deref().unwrap_or_default();
     let page_refs: Vec<&HttpRouteRulesBackendRefs> = rules
         .iter()
         .flat_map(|rule| page_refs(rule.backend_refs.as_deref().unwrap_or_default(), page))
         .collect();
-    let route_rules = http_route_rules(&name, &hostnames, &rules, &|b| page_refs.contains(&b));
+    let route_rules = http_route_rules(&name, &hostnames, rules, &|b| page_refs.contains(&b));
     let mut backends: Vec<String> = route_rules.iter().map(|r| r.service.clone()).collect();
     backends.sort();
     backends.dedup();
-    let redirects = http_route_redirects(&name, &hostnames, &rules);
+    let redirects = http_route_redirects(&name, &hostnames, rules);
     Some(Route {
         maintenance: if page_refs.is_empty() {
             Vec::new()
@@ -384,7 +381,7 @@ fn http_route(object: &Value, page: Option<&str>) -> Option<Route> {
         error_pages: None,
         issuer: None,
         tls: Vec::new(),
-        provenance: provenance(&meta),
+        provenance: provenance(meta),
         origin: Origin::object("HTTPRoute", &name),
         name,
     })

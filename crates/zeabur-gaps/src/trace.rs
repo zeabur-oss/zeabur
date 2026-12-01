@@ -69,7 +69,8 @@ pub enum Resolved {
     Unknown,
 }
 
-/// cert-manager's `Certificates` of the namespace, as far as they were read.
+/// cert-manager's `Certificates` of the namespace, as far as they were read. They stay JSON, the
+/// cluster port's answer for a kind that has no typed struct: an edge.
 #[derive(Debug, Clone, Copy)]
 pub enum Certificates<'a> {
     /// Listed.
@@ -93,7 +94,8 @@ pub struct TraceInput<'a> {
     pub components: Option<&'a [Component]>,
     /// The namespace's Certificates.
     pub certificates: Certificates<'a>,
-    /// The namespace's ACME `Challenges`; empty when none is under way or they were not read.
+    /// The namespace's ACME `Challenges`, as JSON like the `Certificates` (an edge); empty when
+    /// none is under way or they were not read.
     pub challenges: &'a [Value],
     /// The names looked up, by name.
     pub resolved: &'a BTreeMap<String, Resolved>,

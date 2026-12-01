@@ -14,7 +14,8 @@ use serde_json::Value;
 pub enum Step {
     /// A field (`f:<name>`).
     Field(String),
-    /// The entry of a keyed list whose fields equal these (`k:{…}`).
+    /// The entry of a keyed list whose fields equal these (`k:{…}`), as the JSON object the
+    /// `fieldsV1` key holds: an edge.
     Key(Value),
 }
 
@@ -42,7 +43,8 @@ impl Step {
     }
 }
 
-/// The managers that own `path` or anything under it, sorted and without duplicates.
+/// The managers that own `path` or anything under it, sorted and without duplicates. `object`
+/// is the plan's working object, an edge that stays JSON.
 #[must_use]
 pub fn owners(object: &Value, path: &[Step]) -> Vec<String> {
     let mut managers: Vec<String> = object
@@ -63,7 +65,8 @@ pub fn owners(object: &Value, path: &[Step]) -> Vec<String> {
     managers
 }
 
-/// Whether the trie `fields` contains `path`.
+/// Whether the trie `fields` contains `path`. `fields` is a `fieldsV1` value, which Kubernetes
+/// defines as free-form JSON: an edge.
 #[must_use]
 pub fn reaches(fields: &Value, path: &[Step]) -> bool {
     let Some((step, rest)) = path.split_first() else {

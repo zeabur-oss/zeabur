@@ -3,7 +3,13 @@ operation: mutation.plan
 params:
   clusterIssuer: letsencrypt
   gateways:
-    - {namespace: gateway, name: public}
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata: {namespace: gateway, name: public}
+      spec:
+        gatewayClassName: traefik
+        listeners:
+          - {name: http, port: 80, protocol: HTTP}
   certificates: {"web.example.test": "2027-01-01T00:00:00Z"}
   request:
     changes:

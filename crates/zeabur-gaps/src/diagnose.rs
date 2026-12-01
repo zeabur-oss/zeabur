@@ -55,10 +55,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{Pod, PodSpec, Probe};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
-use serde_json::Value;
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind, Health,
@@ -85,7 +85,7 @@ const OUTPUT_LIMIT: usize = 200;
 /// `snapshot` is the namespace as read: its workloads' conditions and pod templates, its pods'
 /// scheduling, and the time of the read ([`Snapshot::now`]), which decides what is recent;
 /// without it every failure the status still shows counts. `events` are the project's events
-/// and `http_routes` its `HTTPRoutes`, as JSON (any order; those about other objects are
+/// and `http_routes` its `HTTPRoutes`, (any order; those about other objects are
 /// ignored).
 ///
 /// Each call reads the whole namespace again. To diagnose more than one service of a namespace,
@@ -95,7 +95,7 @@ pub fn diagnose(
     service: &Service,
     snapshot: &Snapshot,
     events: &[Event],
-    http_routes: &[Value],
+    http_routes: &[HttpRoute],
 ) -> Vec<Diagnosis> {
     Namespace::new(snapshot, events, http_routes).diagnose(service)
 }
@@ -126,7 +126,7 @@ pub struct Namespace<'a> {
 impl<'a> Namespace<'a> {
     /// Reads `snapshot`, `events` and `http_routes` as [`diagnose`] takes them.
     #[must_use]
-    pub fn new(snapshot: &'a Snapshot, events: &'a [Event], http_routes: &'a [Value]) -> Self {
+    pub fn new(snapshot: &'a Snapshot, events: &'a [Event], http_routes: &'a [HttpRoute]) -> Self {
         let sorted = workloads(snapshot);
         let mut by_name: BTreeMap<WorkloadKind, BTreeMap<&str, Workload<'_>>> = BTreeMap::new();
         for &workload in &sorted {
@@ -413,10 +413,6 @@ fn refused_port(cause: &Message) -> Option<u16> {
     let output = cause.params.get("output")?;
     let (before, _) = output.split_once(": connect: connection refused")?;
     before.rsplit_once(':')?.1.parse().ok()
-}
-
-fn parse(time: Option<&str>) -> Option<Timestamp> {
-    time.and_then(|t| t.parse().ok())
 }
 
 fn recent(when: Option<Timestamp>, now: Option<Timestamp>) -> bool {

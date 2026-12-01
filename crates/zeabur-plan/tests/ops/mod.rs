@@ -219,6 +219,13 @@ impl FixtureOp for ReconcileIdentity {
     }
 }
 
+/// The objects of `list`, read as `T`.
+fn typed<T: serde::de::DeserializeOwned>(list: &[Value]) -> Result<Vec<T>, String> {
+    list.iter()
+        .map(|o| from_value(o.clone()).map_err(|e| e.to_string()))
+        .collect()
+}
+
 /// A list that may be absent, or `null` for "could not be read".
 #[derive(Default)]
 enum Listed<T> {
@@ -481,7 +488,7 @@ impl FixtureOp for Plan {
         let gateways: Option<Vec<Attachable>> = match &params.gateways {
             Listed::Unreadable => None,
             Listed::Items(list) => Some(zeabur_plan::attachable(
-                list,
+                &typed(list)?,
                 &snapshot.namespace,
                 &params.namespace_labels,
             )),
