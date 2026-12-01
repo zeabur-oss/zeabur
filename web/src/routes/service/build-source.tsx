@@ -21,7 +21,6 @@ import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { branchOf, sourceContainer, type Build } from "@/model/builds"
 import {
-  deployKeyPage,
   gitSourceChange,
   gitSourceOf,
   withPathsOf,
@@ -173,7 +172,7 @@ function KeyAdded({
         applying={false}
         reveal={reveal}
         host={git.keyHost}
-        page={git.repo && deployKeyPage(git.repo)}
+        page={git.repo?.deployKeyPage ?? undefined}
       />
       <div className="flex justify-end">
         <Button type="button" size="sm" onClick={onClose}>

@@ -791,6 +791,16 @@ export const imageInspectionQuery = (project: string, body: Schemas.InspectReque
     retry: false,
   })
 
+/** What a typed repository URL names, read on the server. A `POST`, since the URL may carry a
+ * token the person pasted. */
+export const gitRepositoryQuery = (project: string, url: string) =>
+  queryOptions({
+    queryKey: ["project", project, "git-repository", url],
+    queryFn: async ({ signal }) => await zeabur.inspectGitRepository(project, { url }, { signal }),
+    staleTime: Infinity,
+    retry: 3,
+  })
+
 export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],
