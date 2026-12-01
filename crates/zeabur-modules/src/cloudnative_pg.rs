@@ -555,7 +555,8 @@ fn cluster_of(object: &DynamicObject) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
-/// Every schedule and run, of `only` cluster when given; the runs unsorted.
+/// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that names
+/// no cluster might be any cluster's: it stays, and does not read, so it is unreadable for each.
 fn all_findings(
     namespace: &str,
     scheduled: &[DynamicObject],
@@ -565,7 +566,7 @@ fn all_findings(
     let mut out = Findings::default();
     for object in scheduled
         .iter()
-        .filter(|o| only.is_none() || cluster_of(o) == only)
+        .filter(|o| only.is_none() || cluster_of(o).is_none_or(|c| Some(c) == only))
     {
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         let link = Some(SCHEDULED_BACKUPS.object(namespace, object_name));
@@ -606,7 +607,7 @@ fn all_findings(
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     for object in backups
         .iter()
-        .filter(|o| only.is_none() || cluster_of(o) == only)
+        .filter(|o| only.is_none() || cluster_of(o).is_none_or(|c| Some(c) == only))
     {
         let object_name = object.metadata.name.clone().unwrap_or_default();
         let link = Some(BACKUPS.object(namespace, &object_name));
@@ -1120,6 +1121,24 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["other"]
         );
+    }
+
+    #[test]
+    fn a_backup_naming_no_cluster_is_unreadable_for_every_database() {
+        let nameless = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "lost", "namespace": "shop"},
+            "spec": {}
+        }));
+        let found = all_findings("shop", &[], std::slice::from_ref(&nameless), Some("db"));
+        assert_eq!(found.runs.len(), 1);
+        assert!(found.runs[0].unreadable.is_some());
+        let covered = crate::backups::coverage(
+            &[target_named("db").unwrap()],
+            &[findings("shop", &[], &[nameless])],
+        );
+        assert_eq!(covered[0].unreadable, ["cloudnative-pg:lost"]);
+        assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
     }
 
     #[test]

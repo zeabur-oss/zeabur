@@ -245,12 +245,18 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                     let schedules = f
                         .schedules
                         .iter()
-                        .filter(|s| s.unreadable.is_some() && s.targets.contains(target))
+                        .filter(|s| {
+                            s.unreadable.is_some()
+                                && (s.targets.is_empty() || s.targets.contains(target))
+                        })
                         .map(|s| format!("{}:{}", s.provider, s.name));
                     let runs = f
                         .runs
                         .iter()
-                        .filter(|r| r.unreadable.is_some() && r.targets.contains(target))
+                        .filter(|r| {
+                            r.unreadable.is_some()
+                                && (r.targets.is_empty() || r.targets.contains(target))
+                        })
                         .map(|r| format!("{}:{}", r.provider, r.name));
                     schedules.chain(runs)
                 })
