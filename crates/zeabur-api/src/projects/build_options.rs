@@ -226,7 +226,7 @@ mod tests {
 
     use super::*;
 
-    fn build(env: serde_json::Value, context_dir: Option<&str>) -> ZeaburBuilderBuild {
+    fn build(env: &serde_json::Value, context_dir: Option<&str>) -> ZeaburBuilderBuild {
         let mut source = json!({"type": "git", "git": {"url": "https://example.com/acme/web"}});
         if let Some(dir) = context_dir {
             source["contextDir"] = json!(dir);
@@ -265,17 +265,14 @@ mod tests {
 
     #[test]
     fn a_form_that_changes_nothing_makes_no_change() {
-        let build = build(json!([]), Some("apps/web"));
-        assert!(
-            changes_for(&build, &form(&[], &[], "./apps/web/"))
-                .unwrap()
-                .is_empty()
-        );
+        let build = build(&json!([]), Some("apps/web"));
+        let changes = changes_for(&build, &form(&[], &[], "./apps/web/")).unwrap();
+        assert_eq!(changes.len(), 0, "{changes:?}");
     }
 
     #[test]
     fn the_first_variables_make_the_secret_and_wire_the_build_to_it() {
-        let build = build(json!([]), None);
+        let build = build(&json!([]), None);
         let changes = changes_for(&build, &form(&[("NPM_TOKEN", "x")], &[], "apps")).unwrap();
         let [Change::BuildOptions(options), Change::Create { object, .. }] = &changes[..] else {
             panic!("{changes:?}");
@@ -300,7 +297,7 @@ mod tests {
     #[test]
     fn a_secret_the_build_reads_gets_the_values_and_drops_the_removed_keys() {
         let build = build(
-            json!([
+            &json!([
                 {"name": "A", "valueFrom": {"secretKeyRef": {"name": "web-build-env", "key": "A"}}},
                 {"name": "B", "valueFrom": {"secretKeyRef": {"name": "web-build-env", "key": "B"}}},
                 {"name": "C", "value": "plain"},

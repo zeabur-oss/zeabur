@@ -291,6 +291,7 @@ export const projectBuilds = (
 ): Schemas.ProjectBuilds => ({
   building: false,
   builds: [],
+  keelWebhook: "http://keel.test/webhook",
   runs: [],
   state: "not-installed",
   unreadable: [],
