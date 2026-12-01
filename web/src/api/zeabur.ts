@@ -3156,6 +3156,8 @@ export type VeleroRestore = {
   name: string
   /** The namespaces it restores; empty for every namespace of the backup. */
   namespaces: string[]
+  /** Where its object is on the Objects page. */
+  object: ObjectLink
   /** How it went. */
   outcome: BackupOutcome
   /**

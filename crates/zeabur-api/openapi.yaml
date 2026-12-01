@@ -20649,6 +20649,7 @@ components:
       - outcome
       - errors
       - warnings
+      - object
       properties:
         backup:
           type: string
@@ -20677,6 +20678,9 @@ components:
           items:
             type: string
           description: The namespaces it restores; empty for every namespace of the backup.
+        object:
+          $ref: "#/components/schemas/ObjectLink"
+          description: Where its object is on the Objects page.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
           description: How it went.

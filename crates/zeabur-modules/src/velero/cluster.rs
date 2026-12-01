@@ -344,6 +344,8 @@ pub struct RestoreView {
     /// The only kinds it restores (`includedResources`), as `resource.group`; empty for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 fn namespace(object: &DynamicObject) -> String {
@@ -593,6 +595,7 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
+        object: RESTORES.object(&namespace(object), &name(object)),
     }
 }
 
@@ -1257,6 +1260,33 @@ mod tests {
 
     fn typed<K: serde::de::DeserializeOwned>(value: Value) -> K {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_schedule_a_backup_and_a_restore_name_their_own_object() {
+        let at = |resource: &str, name: &str| ObjectLink {
+            namespace: "velero".to_owned(),
+            group: "velero.io".to_owned(),
+            version: "v1".to_owned(),
+            resource: resource.to_owned(),
+            name: name.to_owned(),
+        };
+        let meta = |kind: &str, name: &str| {
+            json!({"apiVersion": API_VERSION, "kind": kind,
+                   "metadata": {"name": name, "namespace": "velero"}, "spec": {}})
+        };
+        assert_eq!(
+            schedule(&object(meta("Schedule", "daily"))).object,
+            at("schedules", "daily")
+        );
+        assert_eq!(
+            backup(&object(meta("Backup", "daily-1")), &BTreeMap::new(), &[]).object,
+            at("backups", "daily-1")
+        );
+        assert_eq!(
+            restore(&object(meta("Restore", "daily-1-copy"))).object,
+            at("restores", "daily-1-copy")
+        );
     }
 
     #[test]
