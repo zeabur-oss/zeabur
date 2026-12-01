@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# The web interface: banned styles, lint, unused code and layer boundaries, new findings in the
-# changed files, build, unit tests, generated API types up to date, the screenshot specs
+# The web interface: lint (the banned styles and copy patterns are oxlint rules), unused code and
+# layer boundaries, new findings in the changed files, build, unit tests, generated API types up to date, the screenshot specs
 # type-checked, no use of a deprecated declaration, size budget, and a build that embeds it. The
 # health and duplication report after it does not fail the job.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
 
-./scripts/check-ui-styles.sh
 ./scripts/build-ui.sh
 (
   cd web
