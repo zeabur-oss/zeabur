@@ -775,7 +775,8 @@ fn check(file: &ComponentFile, target: &Target<'_>) -> Result<(), Refusal> {
     })
 }
 
-/// What components add to other components' releases.
+/// What components add to other components' releases. Each is a map of Helm values, untyped: a
+/// chart's own shape, an edge.
 #[derive(Debug, Clone, Default)]
 pub struct Contributions(BTreeMap<(String, String), Value>);
 
@@ -1202,7 +1203,8 @@ fn kept_inputs(chart: &DynamicObject) -> Option<&String> {
     chart.metadata.annotations.as_ref()?.get(INPUTS)
 }
 
-/// Whether every field of `desired` is in `found` with the same value.
+/// Whether every field of `desired` is in `found` with the same value. The `spec` or `data` of
+/// any kind a step writes, compared by shape, an untyped edge.
 fn covers(found: &Value, desired: &Value) -> bool {
     match (found, desired) {
         (Value::Object(found), Value::Object(desired)) => desired
@@ -1258,7 +1260,8 @@ fn chart_of(
     dynamic(&chart)
 }
 
-/// `object` as a [`DynamicObject`], with its `apiVersion` and `kind`.
+/// `object` as a [`DynamicObject`], with its `apiVersion` and `kind`: the plan's working object,
+/// an untyped edge that holds a step's object of any kind.
 pub(crate) fn dynamic<K: Resource + Serialize>(object: &K) -> Result<DynamicObject, String> {
     let mut value = serde_json::to_value(object).map_err(|e| e.to_string())?;
     if let Some(fields) = value.as_object_mut() {
@@ -1304,7 +1307,7 @@ pub(crate) fn namespace(name: &str, level: PodSecurityLevel) -> Option<Namespace
     })
 }
 
-/// A release's values with the profile's merged over them.
+/// A release's values with the profile's merged over them: Helm values, an untyped edge.
 fn profile_values(release: &HelmRelease, profile: &str) -> Result<Value, String> {
     let mut values = parse_values(release.values.as_deref())?;
     if let Some(over) = crate::api::profile(profile).and_then(|p| release.profiles.get(p)) {
@@ -1376,7 +1379,8 @@ fn helm_chart(release: &HelmRelease, values: &Value) -> Result<HelmChart, String
     )
 }
 
-/// The objects of a YAML stream.
+/// The objects of a YAML stream: a manifest release's files, which hold any kind. The documents
+/// are read as values, an untyped edge, then become the plan's [`DynamicObject`]s.
 fn objects_of(text: &str) -> Result<Vec<DynamicObject>, String> {
     let documents: Vec<Value> = serde_saphyr::from_multiple(text).map_err(|e| e.to_string())?;
     let mut objects = Vec::new();
@@ -1612,13 +1616,15 @@ fn progress(kind: &str, name: &str, explained: Explained<'_>) -> Progress {
     }
 }
 
+/// `object` as its typed kind `K`.
 fn parsed<K: serde::de::DeserializeOwned>(object: &DynamicObject) -> Option<K> {
     serde_json::to_value(object)
         .and_then(serde_json::from_value)
         .ok()
 }
 
-/// The `status` fields the generic rule reads.
+/// The `status` fields the generic rule reads, from an object of a kind not known here: the
+/// `data` of the [`DynamicObject`] is an untyped edge.
 fn status_of(object: &DynamicObject) -> Option<GenericStatus> {
     #[derive(Deserialize)]
     struct Body {

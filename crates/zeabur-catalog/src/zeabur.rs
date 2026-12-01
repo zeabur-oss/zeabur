@@ -7,11 +7,12 @@
 //!
 //! [`engine::steps_of`]: crate::engine::steps_of
 
-use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use zeabur_kube::DynamicObject;
+use zeabur_kube::k8s_openapi::Resource as _;
+use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 
-use crate::engine::{SOURCE_DIGEST, label_release};
+use crate::engine::{SOURCE_DIGEST, dynamic, label_release};
 
 /// The release name of the step with Zeabur's objects.
 pub const RELEASE: &str = "zeabur";
@@ -50,6 +51,9 @@ pub fn digest(component: &str) -> Option<String> {
 /// The objects Zeabur adds to `component`, labelled as the component's [`RELEASE`] step, for a
 /// Zeabur that runs in `zeabur_namespace`; empty when it adds none.
 ///
+/// A [`DynamicObject`] is the plan's working object. The `NetworkPolicy` is read as its typed kind
+/// to put the namespace in its selectors; the `VMRule` is passed on as the file has it.
+///
 /// # Errors
 ///
 /// A file does not read, which a test rules out.
@@ -58,14 +62,17 @@ pub fn objects(component: &str, zeabur_namespace: &str) -> Result<Vec<DynamicObj
         return Ok(Vec::new());
     };
     let digest = digest(component).unwrap_or_default();
-    let documents: Vec<Value> = serde_saphyr::from_multiple(text).map_err(|e| e.to_string())?;
-    documents
+    serde_saphyr::from_multiple::<DynamicObject>(text)
+        .map_err(|e| e.to_string())?
         .into_iter()
-        .filter(|d| !d.is_null())
-        .map(|mut document| {
-            set_namespace(&mut document, zeabur_namespace);
-            let mut object: DynamicObject =
-                serde_json::from_value(document).map_err(|e| e.to_string())?;
+        .map(|mut object| {
+            if object
+                .types
+                .as_ref()
+                .is_some_and(|t| t.kind == NetworkPolicy::KIND)
+            {
+                object = in_namespace(&object, zeabur_namespace)?;
+            }
             label_release(&mut object.metadata, component, RELEASE);
             object
                 .metadata
@@ -93,21 +100,25 @@ pub fn yaml(component: &str, zeabur_namespace: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// Puts `namespace` in each namespace selector that names [`FILE_NAMESPACE`].
-fn set_namespace(value: &mut Value, namespace: &str) {
-    match value {
-        Value::Object(fields) => {
-            for (key, field) in fields.iter_mut() {
-                if key == NAMESPACE_NAME && field.as_str() == Some(FILE_NAMESPACE) {
-                    *field = namespace.into();
-                } else {
-                    set_namespace(field, namespace);
-                }
-            }
+/// `policy` with `namespace` in each ingress namespace selector that names [`FILE_NAMESPACE`].
+fn in_namespace(policy: &DynamicObject, namespace: &str) -> Result<DynamicObject, String> {
+    let mut typed: NetworkPolicy = policy.clone().try_parse().map_err(|e| e.to_string())?;
+    let peers = typed
+        .spec
+        .iter_mut()
+        .flat_map(|spec| spec.ingress.iter_mut().flatten())
+        .flat_map(|rule| rule.from.iter_mut().flatten());
+    for selector in peers.filter_map(|peer| peer.namespace_selector.as_mut()) {
+        let name = selector
+            .match_labels
+            .as_mut()
+            .and_then(|labels| labels.get_mut(NAMESPACE_NAME))
+            .filter(|name| *name == FILE_NAMESPACE);
+        if let Some(name) = name {
+            namespace.clone_into(name);
         }
-        Value::Array(items) => items.iter_mut().for_each(|i| set_namespace(i, namespace)),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
+    dynamic(&typed)
 }
 
 #[cfg(test)]

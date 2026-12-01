@@ -1037,6 +1037,7 @@ impl<'a> Rendered<'a> {
     }
 }
 
+/// An input's stand-in as a Helm value, for the form that has no input given.
 fn placeholder(input: &Input) -> Value {
     random(input).map_or_else(
         || {
@@ -1049,6 +1050,7 @@ fn placeholder(input: &Input) -> Value {
     )
 }
 
+/// A release's `values` text as a value. Untyped: Helm values are any chart's own shape, an edge.
 pub(crate) fn parse_values(text: Option<&str>) -> Result<Value, String> {
     match text.map(str::trim).filter(|t| !t.is_empty()) {
         None => Ok(Value::Object(Map::new())),
@@ -1064,7 +1066,7 @@ pub(crate) fn parse_values(text: Option<&str>) -> Result<Value, String> {
 }
 
 /// Merges `over` into `base` as Helm merges values files: maps merge key by key, anything else
-/// (lists included) replaces.
+/// (lists included) replaces. Both are Helm values, an untyped edge.
 pub(crate) fn merge(base: &mut Value, over: Value) {
     match (base, over) {
         (Value::Object(base), Value::Object(over)) => {
