@@ -40,12 +40,12 @@ use rusty_s3::actions::{
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::Cluster;
 use zeabur_modules::seaweedfs;
 
 use crate::cluster::s3::{Failed, Gateway, Keys, MAX_ANSWER, Said, Signed};
-use crate::error::{ApiError, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::pods::files::disposition;
@@ -539,9 +539,7 @@ fn name_of(key: &str) -> &str {
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path), BucketParams),
     responses((status = 200, body = BucketListing),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -589,9 +587,7 @@ fn listing(prefix: &str, page: ListObjectsV2Response) -> BucketListing {
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path), BucketParams),
     responses((status = 200, body = BucketCount),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn count(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -645,9 +641,7 @@ fn folder_prefix(query: &Query) -> Result<&str, ApiError> {
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path), BucketParams),
     responses((status = 200, description = "The object's bytes", content_type = "application/octet-stream"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn download(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -696,9 +690,7 @@ pub(crate) async fn download(
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path), BucketParams),
     responses((status = 200, body = BucketPreview),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn preview(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -752,10 +744,7 @@ pub(crate) async fn preview(
            ("bucket" = String, Path), BucketParams),
     request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 204, description = "Written"),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn upload(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -991,10 +980,7 @@ fn refused_in(answer: &[u8]) -> Result<(), Failed> {
            ("bucket" = String, Path)),
     request_body = BucketNewFolder,
     responses((status = 204, description = "Made"),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn make_folder(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1025,11 +1011,7 @@ pub(crate) async fn make_folder(
            ("bucket" = String, Path)),
     request_body = BucketMove,
     responses((status = 204, description = "Renamed"),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
 pub(crate) async fn rename(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1093,10 +1075,7 @@ pub(crate) async fn rename(
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path), BucketParams),
     responses((status = 200, body = BucketDeleted),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn delete(
     State(state): State<AppState>,
     Person(cluster): Person,
