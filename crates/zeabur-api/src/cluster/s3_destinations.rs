@@ -279,13 +279,21 @@ async fn permission(cluster: &dyn Cluster, verb: &str, plural: &str) -> Permissi
     }
 }
 
-fn text(object: &DynamicObject, key: &str) -> String {
-    object
-        .data
-        .pointer(&format!("/data/{key}"))
-        .and_then(Value::as_str)
+/// The `data` of a ConfigMap or a Secret, as the object holds it.
+#[derive(Deserialize)]
+struct DataView {
+    #[serde(default)]
+    data: BTreeMap<String, String>,
+}
+
+fn data_of(object: &DynamicObject) -> BTreeMap<String, String> {
+    DataView::deserialize(&object.data)
+        .map(|view| view.data)
         .unwrap_or_default()
-        .to_owned()
+}
+
+fn text(object: &DynamicObject, key: &str) -> String {
+    data_of(object).remove(key).unwrap_or_default()
 }
 
 fn labelled(meta: &ObjectMeta) -> bool {
@@ -408,7 +416,8 @@ pub(crate) fn copied_from(meta: &ObjectMeta) -> Option<String> {
     meta.labels.as_ref()?.get(LABEL).cloned()
 }
 
-/// Marks `object`, a Secret to create, as a copy of `destination` with the keys in `keys`.
+/// Marks `object`, a Secret to create, as a copy of `destination` with the keys in `keys`. The
+/// object is the JSON body the create sends, so it stays a `Value`.
 pub(crate) fn mark(object: &mut Value, destination: &str, keys: &str) {
     set(
         object,
@@ -418,23 +427,35 @@ pub(crate) fn mark(object: &mut Value, destination: &str, keys: &str) {
     set(object, &["metadata", "annotations", KEYS], keys.to_owned());
 }
 
+/// The metadata of an object, as the object holds it.
+#[derive(Deserialize)]
+struct MetaView {
+    #[serde(default)]
+    metadata: ObjectMeta,
+}
+
 /// The JSON Patch operations that mark the Secret `existing` as a copy of `destination` with the
-/// keys in `keys`, or remove the marks when `destination` is `None`.
+/// keys in `keys`, or remove the marks when `destination` is `None`. The operations are the
+/// patch body, so they stay `Value`s.
 pub(crate) fn mark_ops(existing: &Value, destination: Option<&str>, keys: &str) -> Vec<Value> {
+    let metadata = MetaView::deserialize(existing)
+        .map(|view| view.metadata)
+        .unwrap_or_default();
     let mut ops = Vec::new();
-    for (field, key, value) in [
-        ("labels", LABEL, destination),
-        ("annotations", KEYS, destination.map(|_| keys)),
+    for (field, key, value, current) in [
+        ("labels", LABEL, destination, metadata.labels),
+        (
+            "annotations",
+            KEYS,
+            destination.map(|_| keys),
+            metadata.annotations,
+        ),
     ] {
-        let mut map = existing
-            .pointer(&format!("/metadata/{field}"))
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let mut map = current.unwrap_or_default();
         let before = map.clone();
         match value {
             Some(value) => {
-                map.insert(key.to_owned(), Value::String(value.to_owned()));
+                map.insert(key.to_owned(), value.to_owned());
             }
             None => {
                 map.remove(key);
@@ -565,6 +586,8 @@ fn secret(name: &str, access: &str, secret: &str) -> Secret {
     }
 }
 
+/// One write of a plan. `body`, `before` and `shown` are JSON: the write sends the body, and the
+/// plan shows the other two as YAML.
 struct Planned {
     target: ObjectTarget,
     body: WriteBody,
@@ -584,12 +607,10 @@ fn own(resource: &ResourceRef, name: &str) -> ObjectTarget {
     )
 }
 
-fn version(object: Option<&Value>) -> String {
+fn version(object: Option<&DynamicObject>) -> String {
     object
-        .and_then(|o| o.pointer("/metadata/resourceVersion"))
-        .and_then(Value::as_str)
+        .and_then(|o| o.metadata.resource_version.clone())
         .unwrap_or_default()
-        .to_owned()
 }
 
 fn create(resource: &ResourceRef, name: &str, body: Value, shown: Value) -> Planned {
@@ -604,46 +625,42 @@ fn create(resource: &ResourceRef, name: &str, body: Value, shown: Value) -> Plan
 
 fn patch(
     resource: &ResourceRef,
-    before: &Value,
+    before: &DynamicObject,
     path: &str,
     value: &Value,
     shown: Value,
-) -> Planned {
-    let name = before
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    Planned {
+) -> Result<Planned, ApiError> {
+    let name = before.metadata.name.as_deref().unwrap_or_default();
+    Ok(Planned {
         target: own(resource, name),
         body: WriteBody::JsonPatch(json!([
             {"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))},
             {"op": "add", "path": path, "value": value},
         ])),
         action: S3DestinationWriteAction::Patch,
-        before: (!resource.is_secret()).then(|| before.clone()),
+        before: (!resource.is_secret())
+            .then(|| to_json(before))
+            .transpose()?,
         shown: Some(shown),
-    }
+    })
 }
 
-fn delete(resource: &ResourceRef, before: &Value) -> Planned {
-    let field = |pointer: &str| {
-        before
-            .pointer(pointer)
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
-    Planned {
-        target: own(resource, &field("/metadata/name").unwrap_or_default()),
+fn delete(resource: &ResourceRef, before: &DynamicObject) -> Result<Planned, ApiError> {
+    let metadata = &before.metadata;
+    Ok(Planned {
+        target: own(resource, metadata.name.as_deref().unwrap_or_default()),
         body: WriteBody::Delete(Preconditions {
-            uid: field("/metadata/uid"),
-            resource_version: field("/metadata/resourceVersion"),
+            uid: metadata.uid.clone(),
+            resource_version: metadata.resource_version.clone(),
             grace_period_seconds: None,
             foreground: false,
         }),
         action: S3DestinationWriteAction::Delete,
-        before: (!resource.is_secret()).then(|| before.clone()),
+        before: (!resource.is_secret())
+            .then(|| to_json(before))
+            .transpose()?,
         shown: None,
-    }
+    })
 }
 
 /// A copy of a destination's keys in another namespace.
@@ -752,9 +769,9 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<Planned, CopyKept> {
 
 /// What a plan reads: the namespace, and the destination's ConfigMap and Secret.
 struct Current {
-    namespace: Option<Value>,
-    config_map: Option<Value>,
-    secret: Option<Value>,
+    namespace: Option<DynamicObject>,
+    config_map: Option<DynamicObject>,
+    secret: Option<DynamicObject>,
 }
 
 impl Current {
@@ -769,9 +786,7 @@ impl Current {
                         &format!("{} {object}", resource.kind),
                         get_read("", &resource.resource, namespace, object),
                     )
-                })?
-                .map(|o| serde_json::to_value(o).unwrap_or_default())
-                .map_or(Ok(None), |v| Ok::<_, ApiError>(Some(v)))
+                })
         };
         Ok(Self {
             namespace: find(namespaces(), None, NAMESPACE).await?,
@@ -823,13 +838,14 @@ impl Current {
                 namespace,
             ));
         }
-        let after = to_json(&config_map(fields))?;
+        let wanted = config_map(fields);
+        let after = to_json(&wanted)?;
         match &self.config_map {
             None => writes.push(create(&config_maps(), &fields.name, after.clone(), after)),
-            Some(before) if before.get("data") == after.get("data") => {}
+            Some(before) if Some(data_of(before)) == wanted.data => {}
             Some(before) => {
-                let data = after.get("data").cloned().unwrap_or_default();
-                writes.push(patch(&config_maps(), before, "/data", &data, after));
+                let data = to_json(&wanted.data)?;
+                writes.push(patch(&config_maps(), before, "/data", &data, after)?);
             }
         }
         if let Some((access, key)) = keys {
@@ -847,7 +863,7 @@ impl Current {
                     "/stringData",
                     &json!({ACCESS_KEY_ID: access, SECRET_ACCESS_KEY: key}),
                     shown,
-                ),
+                )?,
             });
             for copy in copies.unwrap_or_default() {
                 match rotate(copy, access, key) {
@@ -870,8 +886,13 @@ impl Current {
                 format!("There is no S3 destination named {name}."),
             ))
         })?;
-        let mut writes = vec![delete(&config_maps(), config_map)];
-        writes.extend(self.secret.as_ref().map(|s| delete(&secrets(), s)));
+        let mut writes = vec![delete(&config_maps(), config_map)?];
+        writes.extend(
+            self.secret
+                .as_ref()
+                .map(|s| delete(&secrets(), s))
+                .transpose()?,
+        );
         Ok(writes)
     }
 }
