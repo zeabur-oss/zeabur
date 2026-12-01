@@ -11,6 +11,7 @@ use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::Read;
 use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
+use zeabur_plan::json::meta_of;
 use zeabur_plan::made::{DATABASE_LABEL, MadeReads};
 use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
 
@@ -34,10 +35,9 @@ pub(super) async fn made_reads(
     for read in &MADE {
         if let Some(objects) = listed(cluster, project, read, &mut reads.unlisted).await? {
             reads.objects.extend(objects.into_iter().filter(|f| {
-                f.object
-                    .pointer("/metadata/labels")
-                    .and_then(|labels| labels.get(DATABASE_LABEL))
-                    .is_some()
+                meta_of(&f.object)
+                    .labels
+                    .is_some_and(|labels| labels.contains_key(DATABASE_LABEL))
             }));
         }
     }

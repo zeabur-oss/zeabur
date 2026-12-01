@@ -21,14 +21,14 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use serde_json::Value;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeSpec, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef, WriteRequest};
 use zeabur_modules::databases::PROVIDERS;
 use zeabur_modules::{Reading, k8up, velero};
+use zeabur_plan::json::{meta_of, read_at};
 use zeabur_plan::terminal::{self as plans, ToolsScope};
 use zeabur_plan::{
     BackupKind, BackupStore, DeletionInput, Input, Plan, PlanRequest, ProjectBackup, ProjectObject,
@@ -128,18 +128,12 @@ pub(super) async fn compute(
         name: Some(project.to_owned()),
         namespace: None,
     }];
-    wanted.extend(deletion.databases.iter().map(|d| {
-        Denied {
-            verb: "delete".to_owned(),
-            group: d.resource.group.clone(),
-            resource: d.resource.resource.clone(),
-            name: d
-                .object
-                .pointer("/metadata/name")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            namespace: Some(project.to_owned()),
-        }
+    wanted.extend(deletion.databases.iter().map(|d| Denied {
+        verb: "delete".to_owned(),
+        group: d.resource.group.clone(),
+        resource: d.resource.resource.clone(),
+        name: meta_of(&d.object).name,
+        namespace: Some(project.to_owned()),
     }));
     let mut missing = terminal::denied(cluster, wanted).await;
     missing.extend(unreadable);
@@ -429,12 +423,10 @@ async fn volume_reclaim(
     {
         match cluster.get_object(&resource, None, &volume).await {
             Ok(Some(found)) => {
-                if let Some(policy) = found
-                    .data
-                    .pointer("/spec/persistentVolumeReclaimPolicy")
-                    .and_then(Value::as_str)
+                if let Some(policy) = read_at::<PersistentVolumeSpec>(&found.data, "/spec")
+                    .and_then(|spec| spec.persistent_volume_reclaim_policy)
                 {
-                    out.insert(volume, policy.to_owned());
+                    out.insert(volume, policy);
                 }
             }
             Ok(None) => {}

@@ -4,8 +4,10 @@
 use std::collections::BTreeMap;
 
 use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
+use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::WorkloadRef;
+use zeabur_plan::json::read_at;
 use zeabur_plan::{Change, Fetched, PlanRequest};
 
 use crate::error::ApiError;
@@ -95,12 +97,10 @@ pub(super) async fn reclaim_policies(
         };
         match cluster.get_object(&volumes, None, &volume).await {
             Ok(Some(found)) => {
-                if let Some(policy) = found
-                    .data
-                    .pointer("/spec/persistentVolumeReclaimPolicy")
-                    .and_then(serde_json::Value::as_str)
+                if let Some(policy) = read_at::<PersistentVolumeSpec>(&found.data, "/spec")
+                    .and_then(|spec| spec.persistent_volume_reclaim_policy)
                 {
-                    out.insert(volume, policy.to_owned());
+                    out.insert(volume, policy);
                 }
             }
             Ok(None) => {}

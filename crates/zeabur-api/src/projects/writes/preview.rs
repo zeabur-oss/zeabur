@@ -46,10 +46,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
+use zeabur_kube::k8s_openapi::api::apps::v1::{
+    DaemonSetUpdateStrategy, DeploymentStrategy, StatefulSetPersistentVolumeClaimRetentionPolicy,
+    StatefulSetUpdateStrategy,
+};
+use zeabur_kube::k8s_openapi::api::core::v1::{Container, PersistentVolumeClaim, Volume};
+use zeabur_kube::k8s_openapi::api::networking::v1::IngressRule;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_kube::{Cluster, DynamicObject, NamespaceObjects};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
+use zeabur_plan::json::{list_at, read_at};
 use zeabur_plan::{Change, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write};
 
 /// What happens to a workload's pods.
@@ -188,18 +196,18 @@ fn after_of(object: &PlannedObject) -> Option<&Value> {
 }
 
 fn replicas(object: Option<&Value>) -> Option<i32> {
-    object?
-        .pointer("/spec/replicas")
-        .and_then(Value::as_i64)
-        .and_then(|r| i32::try_from(r).ok())
+    read_at(object?, "/spec/replicas")
 }
 
 /// A percentage or count of `replicas`, rounded up or down, as Kubernetes resolves
 /// `maxSurge` and `maxUnavailable`.
-fn resolve(value: Option<&Value>, default: &str, replicas: i32, up: bool) -> i32 {
+fn resolve(value: Option<&IntOrString>, default: &str, replicas: i32, up: bool) -> i32 {
     let text = value.map_or_else(
         || default.to_owned(),
-        |v| v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+        |v| match v {
+            IntOrString::Int(count) => count.to_string(),
+            IntOrString::String(text) => text.clone(),
+        },
     );
     text.strip_suffix('%').map_or_else(
         || text.parse().unwrap_or(0),
@@ -222,28 +230,15 @@ fn strategy(kind: WorkloadKind, object: &Value) -> (String, bool, i32) {
     let replicas = replicas(Some(object)).unwrap_or(1);
     match kind {
         WorkloadKind::Deployment => {
-            let strategy = object.pointer("/spec/strategy");
-            let kind = strategy
-                .and_then(|s| s.get("type"))
-                .and_then(Value::as_str)
-                .unwrap_or("RollingUpdate")
-                .to_owned();
+            let strategy: DeploymentStrategy =
+                read_at(object, "/spec/strategy").unwrap_or_default();
+            let kind = strategy.type_.unwrap_or_else(|| "RollingUpdate".to_owned());
             if kind == "Recreate" {
                 return (kind, replicas > 0, 0);
             }
-            let rolling = strategy.and_then(|s| s.get("rollingUpdate"));
-            let surge = resolve(
-                rolling.and_then(|r| r.get("maxSurge")),
-                "25%",
-                replicas,
-                true,
-            );
-            let unavailable = resolve(
-                rolling.and_then(|r| r.get("maxUnavailable")),
-                "25%",
-                replicas,
-                false,
-            );
+            let rolling = strategy.rolling_update.unwrap_or_default();
+            let surge = resolve(rolling.max_surge.as_ref(), "25%", replicas, true);
+            let unavailable = resolve(rolling.max_unavailable.as_ref(), "25%", replicas, false);
             (
                 kind,
                 replicas > 0 && surge == 0 && unavailable >= replicas,
@@ -251,24 +246,20 @@ fn strategy(kind: WorkloadKind, object: &Value) -> (String, bool, i32) {
             )
         }
         WorkloadKind::StatefulSet => {
-            let kind = object
-                .pointer("/spec/updateStrategy/type")
-                .and_then(Value::as_str)
-                .unwrap_or("RollingUpdate")
-                .to_owned();
+            let strategy: StatefulSetUpdateStrategy =
+                read_at(object, "/spec/updateStrategy").unwrap_or_default();
+            let kind = strategy.type_.unwrap_or_else(|| "RollingUpdate".to_owned());
             let down = kind != "OnDelete" && replicas == 1;
             (kind, down, 0)
         }
         WorkloadKind::DaemonSet => {
-            let strategy = object.pointer("/spec/updateStrategy");
-            let kind = strategy
-                .and_then(|s| s.get("type"))
-                .and_then(Value::as_str)
-                .unwrap_or("RollingUpdate")
-                .to_owned();
+            let strategy: DaemonSetUpdateStrategy =
+                read_at(object, "/spec/updateStrategy").unwrap_or_default();
+            let kind = strategy.type_.unwrap_or_else(|| "RollingUpdate".to_owned());
             let surge = strategy
-                .and_then(|s| s.pointer("/rollingUpdate/maxSurge"))
-                .map_or(0, |v| resolve(Some(v), "0", 1, true));
+                .rolling_update
+                .and_then(|r| r.max_surge)
+                .map_or(0, |v| resolve(Some(&v), "0", 1, true));
             let down = kind != "OnDelete" && surge == 0;
             (kind, down, 0)
         }
@@ -314,6 +305,7 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
             (Some(before), Some(after), _) => {
                 let from = replicas(Some(before)).unwrap_or(1);
                 let to = replicas(Some(after)).unwrap_or(1);
+                // The template as written, compared whole: any change to it rolls the pods.
                 if before.pointer("/spec/template") != after.pointer("/spec/template") {
                     let (kind, downtime, _) = strategy(workload.kind, after);
                     rollout.actions.push(RolloutAction::Roll);
@@ -407,50 +399,25 @@ fn domains(plan: &Plan, serving: &BTreeSet<String>) -> Vec<String> {
         let Some(after) = after_of(object) else {
             continue;
         };
-        let hosts: Vec<&Value> = match object.target.kind.as_str() {
-            "Ingress" => after
-                .pointer("/spec/rules")
-                .and_then(Value::as_array)
+        let hosts: Vec<String> = match object.target.kind.as_str() {
+            "Ingress" => list_at::<IngressRule>(after, "/spec/rules")
                 .into_iter()
-                .flatten()
-                .filter_map(|r| r.get("host"))
+                .filter_map(|r| r.host)
                 .collect(),
-            "HTTPRoute" => after
-                .pointer("/spec/hostnames")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .collect(),
+            "HTTPRoute" => list_at(after, "/spec/hostnames"),
             _ => Vec::new(),
         };
-        out.extend(
-            hosts
-                .into_iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned),
-        );
+        out.extend(hosts);
     }
     out.into_iter().filter(|h| !serving.contains(h)).collect()
 }
 
 fn mounts(template: &Value, volume: &str) -> Vec<String> {
-    template
-        .pointer("/spec/template/spec/containers")
-        .and_then(Value::as_array)
+    list_at::<Container>(template, "/spec/template/spec/containers")
         .into_iter()
-        .flatten()
-        .flat_map(|c| {
-            c.get("volumeMounts")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-        })
-        .filter(|m| m.get("name").and_then(Value::as_str) == Some(volume))
-        .filter_map(|m| {
-            m.get("mountPath")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+        .flat_map(|c| c.volume_mounts.unwrap_or_default())
+        .filter(|m| m.name == volume)
+        .map(|m| m.mount_path)
         .collect()
 }
 
@@ -482,55 +449,39 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Vec<DataLoss> {
                 && r.strategy.as_deref() != Some("OnDelete")
         });
         if replaced {
-            for volume in before
-                .pointer("/spec/template/spec/volumes")
-                .and_then(Value::as_array)
+            for volume in list_at::<Volume>(before, "/spec/template/spec/volumes")
                 .into_iter()
-                .flatten()
-                .filter(|v| v.get("emptyDir").is_some())
+                .filter(|v| v.empty_dir.is_some())
             {
-                let name = volume
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
                 out.push(DataLoss {
                     kind: DataLossKind::EmptyDir,
                     workload: Some(workload.clone()),
                     claim: None,
-                    volume: Some(name.to_owned()),
-                    mount_paths: mounts(before, name),
+                    mount_paths: mounts(before, &volume.name),
+                    volume: Some(volume.name),
                 });
             }
         }
         if workload.kind == WorkloadKind::StatefulSet {
-            let policy = |when: &str| {
-                before
-                    .pointer(&format!(
-                        "/spec/persistentVolumeClaimRetentionPolicy/{when}"
-                    ))
-                    .and_then(Value::as_str)
-                    == Some("Delete")
-            };
+            let retention: StatefulSetPersistentVolumeClaimRetentionPolicy =
+                read_at(before, "/spec/persistentVolumeClaimRetentionPolicy").unwrap_or_default();
+            let policy = |when: &Option<String>| when.as_deref() == Some("Delete");
             let deleted = matches!(object.write, Write::Delete { .. });
             let scaled_down =
                 replicas(Some(before)) > replicas(after_of(object)) && after_of(object).is_some();
-            if (deleted && policy("whenDeleted")) || (scaled_down && policy("whenScaled")) {
-                for template in before
-                    .pointer("/spec/volumeClaimTemplates")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
+            if (deleted && policy(&retention.when_deleted))
+                || (scaled_down && policy(&retention.when_scaled))
+            {
+                for template in
+                    list_at::<PersistentVolumeClaim>(before, "/spec/volumeClaimTemplates")
                 {
-                    let name = template
-                        .pointer("/metadata/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
+                    let name = template.metadata.name.unwrap_or_default();
                     out.push(DataLoss {
                         kind: DataLossKind::ClaimsOfStatefulSet,
                         workload: Some(workload.clone()),
-                        claim: Some(name.to_owned()),
+                        claim: Some(name.clone()),
                         volume: None,
-                        mount_paths: mounts(before, name),
+                        mount_paths: mounts(before, &name),
                     });
                 }
             }
@@ -702,8 +653,11 @@ mod tests {
     fn surge_and_unavailable_resolve_as_kubernetes_rounds_them() {
         assert_eq!(resolve(None, "25%", 1, true), 1);
         assert_eq!(resolve(None, "25%", 1, false), 0);
-        assert_eq!(resolve(Some(&json!("50%")), "25%", 3, true), 2);
-        assert_eq!(resolve(Some(&json!(0)), "25%", 3, true), 0);
+        assert_eq!(
+            resolve(Some(&IntOrString::String("50%".to_owned())), "25%", 3, true),
+            2
+        );
+        assert_eq!(resolve(Some(&IntOrString::Int(0)), "25%", 3, true), 0);
     }
 
     #[test]
