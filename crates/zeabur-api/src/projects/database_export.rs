@@ -32,8 +32,8 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ExecStream, ExitStatus};
-use zeabur_modules::databases::Database;
-use zeabur_modules::{mariadb_operator, moco, percona_mongodb};
+use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
+use zeabur_modules::moco;
 
 use crate::error::{ApiError, get_read, read_problem};
 use crate::extract::Path;
@@ -100,7 +100,7 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
     };
     let name = &database.name;
     Ok(match database.engine {
-        zeabur_modules::databases::Engine::Postgresql => Dump {
+        Engine::Postgresql => Dump {
             pod: first(format!("{name}-1")),
             container: "postgres",
             command: vec![
@@ -114,7 +114,7 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
             input: None,
             extension: "dump",
         },
-        zeabur_modules::databases::Engine::Mongodb => Dump {
+        Engine::Mongodb => Dump {
             pod: first(format!("{name}-rs0-0")),
             container: "mongod",
             command: vec![
@@ -128,7 +128,7 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
             input: None,
             extension: "archive.gz",
         },
-        zeabur_modules::databases::Engine::Mysql => {
+        Engine::Mysql => {
             let secret = &format!("moco-{name}");
             let values = cluster.reveal_secret(project, secret).await.map_err(|e| {
                 read_problem(
@@ -156,7 +156,7 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
                 extension: "sql.gz",
             }
         }
-        zeabur_modules::databases::Engine::Mariadb => Dump {
+        Engine::Mariadb => Dump {
             pod: first(format!("{name}-0")),
             container: "mariadb",
             command: sql_dump(
@@ -169,7 +169,7 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
             input: None,
             extension: "sql.gz",
         },
-        zeabur_modules::databases::Engine::Dragonfly => {
+        Engine::Dragonfly => {
             return Err(failed("Dragonfly has no dump to export; its data is on its volume."));
         }
     })
@@ -181,29 +181,26 @@ fn failed(detail: &str) -> ApiError {
     ApiError::from(problem)
 }
 
-/// The database `name` of `engine`, read as the person.
+/// The database `name` of `engine`, read as the person, from the provider Zeabur manages it with.
 async fn find(
     cluster: &dyn Cluster,
     project: &str,
-    engine: &str,
+    engine: Engine,
     name: &str,
 ) -> Result<Database, ApiError> {
-    let read = match engine {
-        "postgresql" => &zeabur_modules::cloudnative_pg::CLUSTERS,
-        "mongodb" => &percona_mongodb::CLUSTERS,
-        "mysql" => &moco::CLUSTERS,
-        "mariadb" => &mariadb_operator::SERVERS,
-        _ => {
-            return Err(Problem::new(
-                Kind::NotFound,
-                format!("Zeabur cannot export a {engine} database."),
-            )
-            .into());
-        }
+    let not_found = || {
+        ApiError::from(Problem::new(
+            Kind::NotFound,
+            format!("Database {name} could not be found."),
+        ))
     };
-    let resource = read.resource();
+    let provider = PROVIDERS
+        .iter()
+        .find(|p| p.engine == engine && !p.unmanaged)
+        .ok_or_else(not_found)?;
+    let read = &provider.clusters;
     let object = cluster
-        .find_object(&resource, Some(project), name)
+        .find_object(&read.resource(), Some(project), name)
         .await
         .map_err(|e| {
             read_problem(
@@ -212,18 +209,8 @@ async fn find(
                 get_read(read.group, read.resource, Some(project), name),
             )
         })?
-        .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::NotFound,
-                format!("Database {name} could not be found."),
-            ))
-        })?;
-    Ok(match engine {
-        "postgresql" => zeabur_modules::cloudnative_pg::database(project, &object, &[], &[], &[]),
-        "mongodb" => percona_mongodb::database(project, &object, &[]),
-        "mysql" => moco::database(project, &object, &[], &[]),
-        _ => mariadb_operator::database(project, &object, &[], &[]),
-    })
+        .ok_or_else(not_found)?;
+    Ok((provider.database)(project, &object, &Objects::default()))
 }
 
 fn exec_problem(error: ClusterError, project: &str, pod: &str) -> ApiError {
@@ -262,9 +249,9 @@ async fn drain(mut error: std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>) -
 pub(crate) async fn export(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Path((project, engine, name)): Path<(String, String, String)>,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
 ) -> Result<Response, ApiError> {
-    let database = find(cluster.as_ref(), &project, &engine, &name).await?;
+    let database = find(cluster.as_ref(), &project, engine, &name).await?;
     let dump = plan(cluster.as_ref(), &project, &database).await?;
     let ExecStream {
         mut input,

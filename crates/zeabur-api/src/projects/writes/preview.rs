@@ -46,9 +46,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_kube::{Cluster, NamespaceObjects};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::{Cluster, DynamicObject, NamespaceObjects};
 use zeabur_model::{WorkloadKind, WorkloadRef};
-use zeabur_modules::databases::{Engine, Operator};
+use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
 use zeabur_plan::{Change, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write};
 
 /// What happens to a workload's pods.
@@ -357,16 +358,23 @@ fn databases(plan: &Plan) -> (Vec<DatabaseStart>, Vec<String>) {
     let mut starts = Vec::new();
     let mut deletes = Vec::new();
     for object in &plan.objects {
-        let Some(operator) = Operator::of(&object.target.api_version, &object.target.kind) else {
+        let Some(provider) = DatabaseProvider::of(&object.target.api_version, &object.target.kind)
+        else {
             continue;
         };
         if matches!(object.write, Write::Delete { .. }) {
             deletes.push(object.target.name.clone());
         } else if let (None, Some(after)) = (&object.before, after_of(object)) {
+            let after = DynamicObject {
+                types: None,
+                metadata: ObjectMeta::default(),
+                data: after.clone(),
+            };
+            let database = (provider.database)("", &after, &Objects::default());
             starts.push(DatabaseStart {
                 name: object.target.name.clone(),
-                engine: operator.engine,
-                instances: i32::try_from(operator.members(after)).unwrap_or(1),
+                engine: provider.engine,
+                instances: i32::try_from(database.members).unwrap_or(1),
             });
         }
     }

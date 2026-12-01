@@ -7,9 +7,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use zeabur_kube::Cluster;
 use zeabur_model::ImagePolicy;
-use zeabur_modules::{
-    Read, cloudnative_pg, dragonfly, k8up, mariadb_operator, moco, percona_mongodb, seaweedfs,
-};
+use zeabur_modules::databases::{DatabaseProvider, Engine};
+use zeabur_modules::{k8up, seaweedfs};
 use zeabur_plan::{BuildSource, Change, Update, created_object};
 use zeabur_telemetry::{
     AccessLimit, DatabaseKind, DomainKind, Feature, RestoreKind, Source, UpdatePolicy,
@@ -29,14 +28,22 @@ pub(crate) fn tell(state: &AppState, feature: Feature) {
     }
 }
 
-const DATABASES: [(&Read, DatabaseKind); 6] = [
-    (&cloudnative_pg::CLUSTERS, DatabaseKind::Postgresql),
-    (&percona_mongodb::CLUSTERS, DatabaseKind::Mongodb),
-    (&moco::CLUSTERS, DatabaseKind::Mysql),
-    (&mariadb_operator::SERVERS, DatabaseKind::Mariadb),
-    (&dragonfly::STORES, DatabaseKind::Dragonfly),
-    (&seaweedfs::SEAWEEDS, DatabaseKind::ObjectStorage),
-];
+/// The kind of database a created object of `api_version` and `kind` is, if Zeabur makes such
+/// databases.
+fn database_kind(api_version: &str, kind: &str) -> Option<DatabaseKind> {
+    let seaweed = &seaweedfs::SEAWEEDS;
+    if api_version.split('/').next() == Some(seaweed.group) && kind == seaweed.kind {
+        return Some(DatabaseKind::ObjectStorage);
+    }
+    let provider = DatabaseProvider::of(api_version, kind).filter(|p| !p.unmanaged)?;
+    Some(match provider.engine {
+        Engine::Postgresql => DatabaseKind::Postgresql,
+        Engine::Mongodb => DatabaseKind::Mongodb,
+        Engine::Mysql => DatabaseKind::Mysql,
+        Engine::Mariadb => DatabaseKind::Mariadb,
+        Engine::Dragonfly => DatabaseKind::Dragonfly,
+    })
+}
 
 /// What the changes of an applied plan used, and the host names they add.
 #[derive(Debug, Default)]
@@ -168,10 +175,8 @@ struct CreatedRule {
 fn created(object: &Created, found: &mut Found, workloads: &mut usize, builds: &mut usize) {
     let kind = object.kind.as_str();
     let group = object.api_version.split('/').next().unwrap_or_default();
-    for (read, database) in DATABASES {
-        if read.group == group && read.kind == kind {
-            found.feature(Feature::DatabaseCreated(database));
-        }
+    if let Some(database) = database_kind(&object.api_version, kind) {
+        found.feature(Feature::DatabaseCreated(database));
     }
     if group == k8up::RESTORES.group && kind == k8up::RESTORES.kind {
         found.feature(Feature::DataRestored(RestoreKind::Volume));
