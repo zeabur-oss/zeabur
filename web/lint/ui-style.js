@@ -5,29 +5,37 @@
 const BANNED = /^(uppercase|tracking-wider|tracking-widest|bg-gradient-.*|backdrop-blur.*)$/
 const FOCUS_RING = /^(focus-visible|focus|focus-within):-?(ring|outline)(-|$)/
 const MIDDLE_DOT = String.fromCharCode(0xb7)
+const HEADINGS = new Set(["Panel", "Section"])
+const KUBE_MESSAGE =
+  "A heading is plain words; the Kubernetes kind goes in the rows, a tooltip or the YAML tab."
 const CLASS_HELPERS = new Set(["cn", "cva", "clsx"])
 
 function bannedToken(raw) {
+  if (!raw) return null
   const token = raw.replaceAll("!", "")
   if (FOCUS_RING.test(token)) return token
   const bare = token.slice(token.lastIndexOf(":") + 1)
   return BANNED.test(bare) ? bare : null
 }
 
-function strings(node, out) {
-  if (!node || typeof node.type !== "string") return
-  if (node.type === "Literal" && typeof node.value === "string") out.push(node)
-  else if (node.type === "TemplateElement") out.push(node)
-  for (const key of Object.keys(node)) {
-    if (key === "parent" || key === "loc" || key === "range") continue
-    const child = node[key]
-    if (Array.isArray(child)) child.forEach((item) => strings(item, out))
-    else if (child && typeof child === "object") strings(child, out)
-  }
+function bannedTokens(text) {
+  return text.split(/\s+/).map(bannedToken).filter(Boolean)
 }
 
 function textOf(node) {
   return node.type === "TemplateElement" ? (node.value.cooked ?? node.value.raw) : node.value
+}
+
+function isDuotone(value) {
+  return value?.type === "Literal" && value.value === "duotone"
+}
+
+function attributeName(node) {
+  return node.name.type === "JSXIdentifier" ? node.name.name : null
+}
+
+function propertyName(node) {
+  return node.key.type === "Identifier" ? node.key.name : node.key.value
 }
 
 const noBannedClass = {
@@ -36,48 +44,44 @@ const noBannedClass = {
     docs: { description: "Disallow the class tokens and icon weight the design has given up." },
   },
   create(context) {
-    function check(root) {
-      const found = []
-      strings(root, found)
-      for (const node of found) {
-        for (const raw of textOf(node).split(/\s+/)) {
-          const token = raw && bannedToken(raw)
-          if (token) {
-            context.report({ node, message: `\`${token}\` is a banned style (web/DESIGN.md).` })
-          }
-        }
+    // Inside a `className` value or the arguments of `cn()`, `cva()` or `clsx()`.
+    let inClasses = 0
+    const enter = () => void (inClasses += 1)
+    const leave = () => void (inClasses -= 1)
+    const isHelper = (node) =>
+      node.callee.type === "Identifier" && CLASS_HELPERS.has(node.callee.name)
+    const isClassName = (node) => attributeName(node) === "className"
+    const duotone = (node) =>
+      context.report({ node, message: "Phosphor's `duotone` weight is banned (web/DESIGN.md)." })
+
+    function checkText(node) {
+      if (inClasses === 0) return
+      for (const token of bannedTokens(textOf(node))) {
+        context.report({ node, message: `\`${token}\` is a banned style (web/DESIGN.md).` })
       }
     }
+
     return {
       JSXAttribute(node) {
-        if (node.name.type !== "JSXIdentifier" || !node.value) return
-        if (node.name.name === "className") check(node.value)
-        if (
-          node.name.name === "weight" &&
-          node.value.type === "Literal" &&
-          node.value.value === "duotone"
-        ) {
-          context.report({
-            node,
-            message: "Phosphor's `duotone` weight is banned (web/DESIGN.md).",
-          })
-        }
+        if (isClassName(node)) enter()
+        else if (attributeName(node) === "weight" && isDuotone(node.value)) duotone(node)
+      },
+      "JSXAttribute:exit"(node) {
+        if (isClassName(node)) leave()
       },
       CallExpression(node) {
-        if (node.callee.type === "Identifier" && CLASS_HELPERS.has(node.callee.name)) {
-          node.arguments.forEach(check)
-        }
+        if (isHelper(node)) enter()
+      },
+      "CallExpression:exit"(node) {
+        if (isHelper(node)) leave()
       },
       Property(node) {
-        const key = node.key
-        const name = key.type === "Identifier" ? key.name : key.value
-        if (name === "weight" && node.value.type === "Literal" && node.value.value === "duotone") {
-          context.report({
-            node,
-            message: "Phosphor's `duotone` weight is banned (web/DESIGN.md).",
-          })
-        }
+        if (propertyName(node) === "weight" && isDuotone(node.value)) duotone(node)
       },
+      Literal(node) {
+        if (typeof node.value === "string") checkText(node)
+      },
+      TemplateElement: checkText,
     }
   },
 }
@@ -90,16 +94,9 @@ const noKubeHeading = {
   create(context) {
     return {
       JSXOpeningElement(node) {
-        if (node.name.type !== "JSXIdentifier") return
-        if (node.name.name !== "Panel" && node.name.name !== "Section") return
-        for (const attr of node.attributes) {
-          if (attr.type === "JSXAttribute" && attr.name.name === "kube") {
-            context.report({
-              node: attr,
-              message:
-                "A heading is plain words; the Kubernetes kind goes in the rows, a tooltip or the YAML tab.",
-            })
-          }
+        if (!HEADINGS.has(node.name.name)) return
+        for (const attr of node.attributes.filter((a) => a.type === "JSXAttribute")) {
+          if (attr.name.name === "kube") context.report({ node: attr, message: KUBE_MESSAGE })
         }
       },
     }
