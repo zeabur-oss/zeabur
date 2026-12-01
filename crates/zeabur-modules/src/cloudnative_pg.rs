@@ -411,8 +411,23 @@ fn recovery_window(
 /// successful backup [barman-cloud-api].
 fn store_holds_backup(server: &str, store: &StoreRead<'_>, gaps: &mut Vec<ViewGap>) -> bool {
     store.window(server, gaps).is_some_and(|w| {
-        w.first_recoverability_point.value().is_some()
-            || w.last_successful_backup_time.value().is_some()
+        let first = w
+            .first_recoverability_point
+            .get(
+                "status.serverRecoveryWindow.<server>.firstRecoverabilityPoint",
+                PLUGIN,
+                gaps,
+            )
+            .is_some();
+        let last = w
+            .last_successful_backup_time
+            .get(
+                "status.serverRecoveryWindow.<server>.lastSuccessfulBackupTime",
+                PLUGIN,
+                gaps,
+            )
+            .is_some();
+        first || last
     })
 }
 
@@ -559,7 +574,12 @@ fn application(spec: &view::ClusterSpec, gaps: &mut Vec<ViewGap>) -> Application
     );
     let own_secret = initdb
         .and_then(|i| i.secret.get("spec.bootstrap.initdb.secret", OPERATOR, gaps))
-        .and_then(|s| text(Some(&s.name), "spec.bootstrap.initdb.secret.name", gaps));
+        .and_then(|s| {
+            filled(
+                s.name
+                    .need("spec.bootstrap.initdb.secret.name", OPERATOR, gaps),
+            )
+        });
     let database = database.unwrap_or_else(|| "app".to_owned());
     Application {
         username: owner.unwrap_or_else(|| database.clone()),
@@ -1761,5 +1781,61 @@ mod tests {
                 db.backups.unread
             );
         }
+    }
+
+    #[test]
+    fn an_unreadable_recovery_window_or_secret_name_is_not_taken_as_none() {
+        let pg = |initdb: serde_json::Value| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "pg", "namespace": "shop"},
+                "spec": {"instances": 1, "storage": {"size": "1Gi"}, "bootstrap": {"initdb": initdb},
+                         "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                                      "parameters": {"barmanObjectName": "pg-backups"}}]},
+                "status": {"phase": "Cluster in healthy state", "readyInstances": 1, "currentPrimary": "pg-1"}
+            }))
+        };
+        let store = |window: serde_json::Value| {
+            object(serde_json::json!({
+                "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+                "metadata": {"name": "pg-backups", "namespace": "shop"},
+                "spec": {"configuration": {"destinationPath": "s3://b/p"}},
+                "status": {"serverRecoveryWindow": {"pg": window}}
+            }))
+        };
+        let db = database(
+            "shop",
+            &pg(serde_json::json!({})),
+            &[store(serde_json::json!({"lastSuccessfulBackupTime": 5}))],
+            &[],
+            &[],
+        );
+        assert!(!db.backups.stored);
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path.ends_with("lastSuccessfulBackupTime")
+                    && matches!(gap.reason, ViewGapReason::Unread { .. })),
+            "{:?}",
+            db.backups.unread
+        );
+        let db = database(
+            "shop",
+            &pg(serde_json::json!({"secret": {}})),
+            &[],
+            &[],
+            &[],
+        );
+        assert!(db.app.is_none());
+        assert_eq!(db.connection.secret, "");
+        assert!(
+            db.unread
+                .iter()
+                .any(|gap| gap.path == "spec.bootstrap.initdb.secret.name"
+                    && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.unread
+        );
     }
 }
