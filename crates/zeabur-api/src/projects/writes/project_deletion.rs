@@ -277,17 +277,15 @@ async fn databases(
 /// What an unreadable database or backup holds is unknown, so the count of what the deletion
 /// loses would be a guess: refuse, naming the object.
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
-    let Some(database) = databases.iter().find(|d| {
-        d.unreadable.is_some()
-            || !d.backups.unread.is_empty()
-            || d.backups.runs.iter().any(|r| r.unreadable.is_some())
-    }) else {
+    let Some(database) = databases
+        .iter()
+        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some()))
+    else {
         return Ok(());
     };
     let reason = database
         .unreadable
         .clone()
-        .or_else(|| database.backups.unread.first().map(ToString::to_string))
         .or_else(|| {
             database
                 .backups
@@ -303,6 +301,37 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
             database.name
         ),
     )))
+}
+
+/// The backups of `databases` the deletion may lose: where each is stored. A backup field that
+/// does not read leaves what a database stores, and where, unknown: the review says so, and the
+/// deletion is not refused.
+fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<ProjectBackup> {
+    let mut out = Vec::new();
+    for database in databases
+        .iter()
+        .filter(|d| d.backups.stored || !d.backups.unread.is_empty())
+    {
+        let mut stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
+            vec![BackupStore::Unknown]
+        } else {
+            database
+                .backups
+                .endpoints
+                .iter()
+                .map(|e| e.clone().map_or(BackupStore::Aws, BackupStore::Endpoint))
+                .collect()
+        };
+        if !database.backups.unread.is_empty() && !stores.contains(&BackupStore::Unknown) {
+            stores.push(BackupStore::Unknown);
+        }
+        out.extend(stores.into_iter().map(|store| ProjectBackup {
+            kind: BackupKind::Database,
+            name: database.name.clone(),
+            store,
+        }));
+    }
+    out
 }
 
 /// The project's backups that a store holds: a database's ([`Backups::stored`]), once per store
@@ -331,23 +360,7 @@ async fn backups(
                 .map(|u| refused_list(u, Some(project))),
         );
         refuse_unreadable(&databases.items)?;
-        for database in databases.items.into_iter().filter(|d| d.backups.stored) {
-            let stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
-                vec![BackupStore::Unknown]
-            } else {
-                database
-                    .backups
-                    .endpoints
-                    .into_iter()
-                    .map(|e| e.map_or(BackupStore::Aws, BackupStore::Endpoint))
-                    .collect()
-            };
-            out.extend(stores.into_iter().map(|store| ProjectBackup {
-                kind: BackupKind::Database,
-                name: database.name.clone(),
-                store,
-            }));
-        }
+        out.extend(database_backups(&databases.items));
     }
     let snapshots = crate::cluster::modules::read_in(cluster, &k8up::SNAPSHOTS, Some(project))
         .await
@@ -662,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_field_that_does_not_read_refuses_the_deletion() {
+    fn a_backup_field_that_does_not_read_leaves_the_backups_unknown_and_does_not_refuse() {
         let mut database = unreadable_database();
         database.unreadable = None;
         database.backups.unread.push(zeabur_model::ViewGap::unread(
@@ -670,8 +683,10 @@ mod tests {
             "CloudNativePG v1.30.1",
             &"invalid type",
         ));
-        let text = format!("{:?}", refuse_unreadable(&[database]).unwrap_err());
-        assert!(text.contains("spec.plugins"), "{text}");
+        assert!(refuse_unreadable(std::slice::from_ref(&database)).is_ok());
+        let backups = database_backups(&[database]);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].store, BackupStore::Unknown);
     }
 
     #[test]
