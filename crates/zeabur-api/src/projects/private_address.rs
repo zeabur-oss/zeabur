@@ -2,8 +2,7 @@
 //! `GET /projects/{p}/services/{kind}/{name}/private-address?port=` makes, as `kubectl expose`
 //! would.
 //!
-//! Nothing is written. The client plans the object as a new object (`create`), and shows the
-//! same YAML in a `kubectl apply` command for a person who would rather run it.
+//! Nothing is written. The client plans the object as a new object (`create`).
 //!
 //! - **Name.** The workload's name, as a Service name: a DNS label that starts with a letter, so
 //!   `api.worker` is `api-worker`, a name that starts with a digit gets `svc-` and a name past 63
@@ -58,10 +57,6 @@ pub struct PrivateAddress {
     /// The Service to create.
     #[schema(value_type = Object)]
     pub object: KubeService,
-    /// The Service as YAML.
-    pub yaml: String,
-    /// A `kubectl apply` command that makes the same Service from `yaml`.
-    pub command: String,
     /// The other ports the containers declare, which the Service also has, as `8080` or
     /// `53/UDP`.
     pub also: Vec<String>,
@@ -240,12 +235,6 @@ pub(crate) async fn get(
         .pod_spec()
         .map_or_default(|spec| spec.containers.clone());
     let object = build(&name, &containers, labels, port);
-    let yaml = serde_saphyr::to_string(&object).map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("Zeabur could not write the Service as YAML: {e}"),
-        ))
-    })?;
     let also = declared(&containers)
         .into_iter()
         .filter(|p| p.container_port != port || protocol(p).is_some())
@@ -258,9 +247,7 @@ pub(crate) async fn get(
         .collect();
     Ok(Json(PrivateAddress {
         address: format!("{}.{project}.svc:{}", service_name(&name), port),
-        command: format!("kubectl -n {project} apply -f - <<'EOF'\n{yaml}EOF"),
         object,
-        yaml,
         also,
     }))
 }

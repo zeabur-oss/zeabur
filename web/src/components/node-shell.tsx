@@ -2,7 +2,6 @@
 // the pods left on a node.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 import TerminalIcon from "~icons/ph/terminal"
 
 import {
@@ -14,7 +13,7 @@ import {
   type NodeShellPlan,
   type NodeShellRequest,
 } from "@/api/node-shells"
-import { Ago, CopyButton } from "@/components/bits"
+import { Ago } from "@/components/bits"
 import { PlanFrame, PlanWrites } from "@/components/cluster-plan"
 import { useClusterAdmin } from "@/components/gate"
 import { Consequence } from "@/components/members/frame"
@@ -23,11 +22,6 @@ import { useT } from "@/i18n"
 import { openNodeShell } from "@/lib/dock"
 import { enters, shellHealth, shellsOn, shellWord } from "@/model/node-shell"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** A node row's root shell: the action, then the shell pods on the node. */
@@ -190,25 +184,6 @@ function OpenPlan({ plan }: { plan: NodeShellPlan }) {
         <li>{t("nodeShell.recorded")}</li>
       </ul>
       <PlanWrites writes={plan.writes} />
-      {plan.kubectl ? (
-        <Collapsible>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("nodeShell.kubectl")}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="relative mt-3 min-w-0 rounded-lg border bg-muted/30">
-              <CopyButton value={plan.kubectl} className="absolute top-2 right-2" />
-              <pre
-                className="overflow-x-auto py-3 pr-12 pl-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-                translate="no"
-              >
-                {plan.kubectl}
-              </pre>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
     </>
   )
 }

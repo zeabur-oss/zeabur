@@ -1014,7 +1014,6 @@ export const zhCN: Messages = {
   "nodeShell.lasts": (minutes) => `关闭终端时会移除终端副本，最多保留 ${minutes} 分钟。`,
   "nodeShell.firstSession": (minutes) => `${minutes} 分钟内没有终端连上，副本会自行结束。`,
   "nodeShell.recorded": "节点会记下一条事件，写明是谁在什么时候打开的。",
-  "nodeShell.kubectl": "用 kubectl 做同样的事",
   "nodeShell.write.create": "新增",
   "nodeShell.write.patch": "修改",
   "nodeShell.write.delete": "删除",
@@ -1075,7 +1074,6 @@ export const zhCN: Messages = {
   "net.privateWillBe": (address) => `其他服务会用 ${address} 连到它。`,
   "net.privateAlso": (ports) => `容器声明的其他端口也会一起加上：${ports}。`,
   "net.alsoDomain": "同时添加公开域名",
-  "net.kubectlInstead": "改用 kubectl",
   "net.privateExpressions":
     "它用 matchExpressions 选择副本，Kubernetes Service 没法这样选。要添加私有地址，请自己应用一个 selector 能匹配副本标签的 Service。",
   "net.noneTitle": (name) => `${name} 无法接收连接`,

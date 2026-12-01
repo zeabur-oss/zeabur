@@ -8705,11 +8705,6 @@ export type NodeShellPlan = {
   firstSessionSeconds: number
   /** The image it runs. */
   image: string
-  /**
-   * The `kubectl` command that opens the same shell.
-   * @nullable
-   */
-  kubectl?: string | null
   /** Its namespace. */
   namespace: string
   /** The node. */
@@ -9603,12 +9598,8 @@ export type PrivateAddress = {
    * `53/UDP`.
    */
   also: string[]
-  /** A `kubectl apply` command that makes the same Service from `yaml`. */
-  command: string
   /** The Service to create. */
   object: PrivateAddressObject
-  /** The Service as YAML. */
-  yaml: string
 }
 
 /**

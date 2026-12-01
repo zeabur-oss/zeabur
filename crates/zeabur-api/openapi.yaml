@@ -13806,11 +13806,6 @@ components:
         image:
           type: string
           description: The image it runs.
-        kubectl:
-          type:
-          - string
-          - "null"
-          description: The `kubectl` command that opens the same shell.
         namespace:
           type: string
           description: Its namespace.
@@ -16302,8 +16297,6 @@ components:
       required:
       - address
       - object
-      - yaml
-      - command
       - also
       properties:
         address:
@@ -16316,15 +16309,9 @@ components:
           description: |-
             The other ports the containers declare, which the Service also has, as `8080` or
             `53/UDP`.
-        command:
-          type: string
-          description: A `kubectl apply` command that makes the same Service from `yaml`.
         object:
           type: object
           description: The Service to create.
-        yaml:
-          type: string
-          description: The Service as YAML.
     ProbeHandler:
       type: string
       description: How a probe checks the container.

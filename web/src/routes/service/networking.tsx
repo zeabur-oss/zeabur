@@ -6,7 +6,6 @@ import ArrowBendUpRightIcon from "~icons/ph/arrow-bend-up-right"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretDownIcon from "~icons/ph/caret-down"
-import CaretRightIcon from "~icons/ph/caret-right"
 import ClockIcon from "~icons/ph/clock"
 import CertificateIcon from "~icons/ph/certificate"
 import GlobeIcon from "~icons/ph/globe"
@@ -25,7 +24,6 @@ import {
   clusterIssuersQuery,
   clusterQuery,
   creatableQuery,
-  privateAddressQuery,
   projectGatewaysQuery,
   traceQuery,
 } from "@/api/queries"
@@ -42,11 +40,6 @@ import { FormField, TrimmedInput } from "@/components/form-field"
 import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import {
   Empty,
   EmptyContent,
@@ -613,35 +606,11 @@ function DomainOffer({ checked, onChange }: { checked: boolean; onChange: (on: b
   )
 }
 
-function KubectlInstead({ command }: { command: string }) {
-  const t = useT()
-  return (
-    <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("net.kubectlInstead")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="relative mt-2 min-w-0 rounded-lg border bg-muted/30">
-          <CopyButton value={command} className="absolute top-2 right-2" />
-          <pre
-            className="overflow-x-auto py-3 pr-12 pl-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-            translate="no"
-          >
-            {command}
-          </pre>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
 function nothingYet(listed: number, adding: string | undefined) {
   return listed === 0 && adding === undefined
 }
 
-/** A Service for a workload with none, planned as a Create; the kubectl command behind a
- * disclosure. */
+/** A Service for a workload with none, planned as a Create. */
 function PrivateAddressForm(props: PrivateAddressProps) {
   const t = useT()
   const exposure = exposureOf(props.service)
@@ -670,7 +639,10 @@ function privateAsk(
     title: t("title.addPrivate", service.name),
     service: { kind: service.kind, name: service.name },
     changes: [{ op: "create", object: made.object }],
-    notes: [t("net.privateWillBe", made.address)],
+    notes: [
+      t("net.privateWillBe", made.address),
+      ...(made.also.length > 0 ? [t("net.privateAlso", t("common.list", made.also))] : []),
+    ],
   }
 }
 
@@ -712,20 +684,6 @@ function ImagePortOffer({
   )
 }
 
-function PrivateHint({ made }: { made: Schemas.PrivateAddress | undefined }) {
-  const t = useT()
-  return (
-    <p className="type-meta text-muted-foreground">
-      {made
-        ? t("common.sentences", [
-            t("net.privateWillBe", made.address),
-            made.also.length > 0 ? t("net.privateAlso", t("common.list", made.also)) : undefined,
-          ])
-        : t("net.privatePortHint")}
-    </p>
-  )
-}
-
 function PrivateAddressFields({
   project,
   service,
@@ -743,11 +701,6 @@ function PrivateAddressFields({
   const gate = useHintGate("createServices", rightsOf(creatable)("", "services"))
   const number = Number(port)
   const valid = port.trim() !== "" && isPort(number)
-  const preview = useQuery({
-    ...privateAddressQuery(project, service, number),
-    enabled: valid,
-  })
-  const made = preview.data
   const [failure, setFailure] = useState<unknown>(undefined)
   const review = (chosen: number) => {
     setFailure(undefined)
@@ -769,7 +722,7 @@ function PrivateAddressFields({
         className="mt-3 flex w-full flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (made) review(number)
+          if (valid) review(number)
         }}
       >
         <div className="flex flex-wrap items-end gap-2">
@@ -784,25 +737,14 @@ function PrivateAddressFields({
             />
           </FormField>
           <Managed tool={managed} gate={gate}>
-            <Button type="submit" size="xs" disabled={!made || managed !== undefined}>
+            <Button type="submit" size="xs" disabled={!valid || managed !== undefined}>
               {t("net.addPrivate")}
             </Button>
           </Managed>
         </div>
-        <PrivateHint made={made} />
+        <p className="type-meta text-muted-foreground">{t("net.privatePortHint")}</p>
         {failure ? <Problem error={failure} /> : null}
-        {preview.isError ? (
-          <Problem
-            error={preview.error}
-            action={
-              <Button type="button" size="xs" onClick={() => void preview.refetch()}>
-                {t("common.retry")}
-              </Button>
-            }
-          />
-        ) : null}
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
-        {made ? <KubectlInstead command={made.command} /> : null}
       </form>
       {planner.dialog}
     </>

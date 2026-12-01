@@ -665,19 +665,6 @@ export const networkPresetsQuery = (project: string, service: string) =>
     staleTime: 60_000,
   })
 
-/** The Service that gives a workload a private address on `port`, as the server builds it. */
-export const privateAddressQuery = (
-  project: string,
-  service: { kind: string; name: string },
-  port: number,
-) =>
-  queryOptions({
-    queryKey: ["project", project, "private-address", service.kind, service.name, port],
-    queryFn: async ({ signal }) =>
-      await zeabur.getPrivateAddress(project, service.kind, service.name, { port }, { signal }),
-    staleTime: 30_000,
-  })
-
 /** The role and the commands that give the person the right to change a project's namespace. */
 export const namespaceAccessQuery = (project: string, manage: boolean) =>
   queryOptions({
