@@ -18,13 +18,12 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_modules::velero::cluster::Inventory;
 
 use crate::cluster::backup_download;
-use crate::error::{ApiError, list_read, read_problem};
+use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -69,10 +68,10 @@ pub struct DeletedProjects {
     operation_id = "listDeletedBackupProjects",
     params(("backup" = String, Path, description = "The backup")),
     responses((status = 200, body = DeletedProjects),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn deleted_projects(
     State(state): State<AppState>,
     Person(cluster): Person,

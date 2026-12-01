@@ -14,7 +14,6 @@ use std::collections::BTreeMap;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
@@ -25,7 +24,7 @@ use zeabur_modules::backups::{self, Coverage, Findings, Run, Schedule, Target};
 use zeabur_modules::{Module, Reading};
 
 use crate::cluster::s3_destinations;
-use crate::error::{ApiError, list_read, read_problem};
+use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::UnreadableView;
@@ -312,7 +311,7 @@ async fn volumes(
 #[utoipa::path(get, path = "/api/v1/projects/{project}/backups", tag = "projects",
     operation_id = "getProjectBackups",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectBackups), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ProjectBackups), Problems<403>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

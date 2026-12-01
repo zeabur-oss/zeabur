@@ -23,7 +23,6 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_graph::Workload;
 use zeabur_graph::manifest::{HIDDEN, to_yaml};
 use zeabur_kube::k8s_openapi::Metadata;
@@ -33,7 +32,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, LogOptions};
 use zeabur_model::{Message, Origin, Service, WorkloadKind, id};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::{ProjectRead, not_found};
@@ -391,7 +390,7 @@ pub(crate) async fn bundle(
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset, daemonset, job or cronjob; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = EvidenceBundle), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = EvidenceBundle), Problems<404>))]
 pub(crate) async fn evidence(
     State(state): State<AppState>,
     Person(cluster): Person,

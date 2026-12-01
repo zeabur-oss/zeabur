@@ -10,9 +10,8 @@ use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::members::{ADMINS_GROUP, USER_PREFIX};
@@ -52,7 +51,7 @@ where
 /// How you are signed in to Zeabur: whether you can sign out.
 #[utoipa::path(get, path = "/api/v1/session", tag = "identity", operation_id = "getSession",
     responses((status = 200, body = SessionView),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get(Current(view): Current) -> Json<SessionView> {
     Json(view)
 }
@@ -60,7 +59,7 @@ pub(crate) async fn get(Current(view): Current) -> Json<SessionView> {
 /// Who the cluster says you are.
 #[utoipa::path(get, path = "/api/v1/whoami", tag = "identity",
     operation_id = "getWhoAmI",
-    responses((status = 200, body = WhoAmI), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = WhoAmI), Problems<401>))]
 pub(crate) async fn whoami(Person(cluster): Person) -> Result<Json<WhoAmI>, ApiError> {
     let identity = cluster
         .whoami()

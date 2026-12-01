@@ -16,7 +16,7 @@ use zeabur_kube::{ClusterError, LogOptions, unavailable_log};
 use zeabur_model::Origin;
 use zeabur_telemetry::Feature;
 
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::LogSnapshot;
@@ -111,7 +111,7 @@ fn log_problem(error: ClusterError, what: &str, project: &str, pod: &str) -> Api
 #[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/logs", tag = "pods",
     operation_id = "getPodLogs",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), LogQuery),
-    responses((status = 200, body = LogSnapshot), (status = 403, body = Problem, content_type = PROBLEM),
+    responses((status = 200, body = LogSnapshot), Problems<403>,
               (status = 404, description = "The pod does not exist, or the log asked for cannot be read (`log-unavailable`)", body = Problem, content_type = PROBLEM)))]
 pub(crate) async fn logs(
     Person(cluster): Person,
@@ -136,7 +136,7 @@ pub(crate) async fn logs(
     operation_id = "followPodLogs",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), LogQuery),
     responses((status = 200, content_type = "text/event-stream", body = String),
-              (status = 403, body = Problem, content_type = PROBLEM),
+              Problems<403>,
               (status = 404, description = "The pod does not exist, or the log asked for cannot be read (`log-unavailable`)", body = Problem, content_type = PROBLEM)))]
 pub(crate) async fn follow_logs(
     State(state): State<AppState>,

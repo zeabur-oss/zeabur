@@ -38,7 +38,6 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_graph::{Snapshot, Workload};
 use zeabur_kube::k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -48,7 +47,7 @@ use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::{Message, Origin, WorkloadKind, WorkloadRef, id};
 use zeabur_plan::{Change, PlanRequest, Release};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::incidents::allowed;
@@ -614,7 +613,7 @@ pub(crate) async fn history(
 #[utoipa::path(get, path = "/api/v1/projects/{project}/timeline", tag = "projects",
     operation_id = "getProjectTimeline",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = Timeline), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = Timeline), Problems<403>))]
 pub(crate) async fn project(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -649,7 +648,7 @@ pub(crate) async fn project(
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset, daemonset, job or cronjob; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = Timeline), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = Timeline), Problems<404>))]
 pub(crate) async fn service(
     State(state): State<AppState>,
     Person(cluster): Person,

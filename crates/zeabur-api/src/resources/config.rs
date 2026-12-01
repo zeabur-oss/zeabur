@@ -4,12 +4,11 @@ use std::collections::BTreeMap;
 
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_model::{Origin, ResourceKind, id};
 
-use crate::error::{ApiError, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::views::{ConfigMapList, ConfigMapView, RevealedSecret, SecretValue};
@@ -18,7 +17,7 @@ use crate::views::{ConfigMapList, ConfigMapView, RevealedSecret, SecretValue};
 #[utoipa::path(get, path = "/api/v1/projects/{project}/configmaps", tag = "resources",
     operation_id = "listConfigMaps",
     params(("project" = crate::rules::ProjectName, Path)),
-    responses((status = 200, body = ConfigMapList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ConfigMapList), Problems<403>))]
 pub(crate) async fn config_maps(
     Person(cluster): Person,
     Path(project): Path<String>,
@@ -54,7 +53,7 @@ pub(crate) async fn config_maps(
 #[utoipa::path(post, path = "/api/v1/projects/{project}/secrets/{name}/reveal", tag = "resources",
     operation_id = "revealSecret",
     params(("project" = crate::rules::ProjectName, Path), ("name" = String, Path)),
-    responses((status = 200, body = RevealedSecret), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = RevealedSecret), Problems<403>))]
 pub(crate) async fn reveal_secret(
     Person(cluster): Person,
     Path((project, name)): Path<(String, String)>,

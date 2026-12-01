@@ -10,14 +10,14 @@
 use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::{Snapshot, workloads};
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::{HttpRoute, Project, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{self, Preset, Reachability, Workload};
 
-use crate::error::{ApiError, project_read, read_problem};
+use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::UnreadableView;
@@ -189,7 +189,7 @@ pub struct PresetList {
 #[utoipa::path(get, path = "/api/v1/projects/{project}/network-policy/presets", tag = "projects",
     operation_id = "listNetworkPolicyPresets",
     params(("project" = crate::rules::ProjectName, Path), PresetQuery),
-    responses((status = 200, body = PresetList), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = PresetList), Problems<404>))]
 pub(crate) async fn presets(
     State(state): State<AppState>,
     Person(cluster): Person,

@@ -14,13 +14,13 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{Health, Origin};
 use zeabur_modules::Reading;
 
 use crate::cluster::{disks, modules, node_health};
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::{DiskState, MetricsState, UnreadableView};
@@ -81,7 +81,7 @@ pub struct ProjectUsage {
     operation_id = "getProjectUsage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = ProjectUsage),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
@@ -187,7 +187,7 @@ pub struct VolumeUsageList {
     operation_id = "getVolumeUsage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = VolumeUsageList),
-              (status = 400, body = Problem, content_type = PROBLEM)))]
+              Problems<400>))]
 pub(crate) async fn volumes(
     State(state): State<AppState>,
     Person(cluster): Person,

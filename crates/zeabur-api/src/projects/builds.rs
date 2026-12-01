@@ -9,7 +9,6 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
@@ -19,7 +18,7 @@ use zeabur_modules::zeabur_builder::{
     self, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS, RUN_LABEL, ZeaburBuilderBuild, ZeaburBuilderRun,
 };
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::ProviderState;
@@ -182,7 +181,7 @@ pub struct ProjectBuilds {
 #[utoipa::path(get, path = "/api/v1/projects/{project}/builds", tag = "projects",
     operation_id = "getProjectBuilds",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectBuilds), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ProjectBuilds), Problems<403>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

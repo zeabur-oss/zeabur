@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_catalog::templates::{Reference, TemplateInput, TemplateService};
 use zeabur_catalog::{Component, RenderError};
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ServedResource;
 
 use crate::cluster::capacity::Amount;
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -145,7 +145,7 @@ pub(crate) async fn list(
 /// say whether the cluster has room for it. Readable by every signed-in person.
 #[utoipa::path(get, path = "/api/v1/cluster/templates/{template}", tag = "cluster", operation_id = "getTemplate",
     params(("template" = String, Path, description = "The template's id (`error-pages`).")),
-    responses((status = 200, body = TemplateView), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = TemplateView), Problems<404>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

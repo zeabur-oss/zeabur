@@ -10,14 +10,13 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_gaps::{Certificates, TraceInput};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::{Diagnosis, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id};
 use zeabur_plan::{Change, PlanRequest};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::{ProjectRead, not_found};
@@ -99,7 +98,7 @@ fn ready(certificate: &serde_json::Value) -> bool {
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset, daemonset, job or cronjob; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = ServiceTrace), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ServiceTrace), Problems<404>))]
 pub(crate) async fn trace(
     State(state): State<AppState>,
     Person(cluster): Person,

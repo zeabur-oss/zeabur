@@ -2,6 +2,10 @@
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use utoipa::openapi::content::ContentBuilder;
+use utoipa::openapi::response::{Response as ResponseDoc, ResponseBuilder};
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{IntoResponses, ToSchema};
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE, Problem};
 use zeabur_kube::ClusterError;
 
@@ -32,6 +36,21 @@ impl IntoResponse for ApiError {
             headers.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
         }
         response
+    }
+}
+
+/// The `STATUS` response of a `#[utoipa::path]`, as an `application/problem+json` [`Problem`].
+///
+/// Write `responses(Problems<403>, Problems<404>)` for the standard problems of a route; a
+/// response only one route returns stays written at that route.
+pub(crate) struct Problems<const STATUS: u16>;
+
+impl<const STATUS: u16> IntoResponses for Problems<STATUS> {
+    fn responses() -> std::collections::BTreeMap<String, RefOr<ResponseDoc>> {
+        let schema = Ref::from_schema_name(Problem::name());
+        let content = ContentBuilder::new().schema(Some(schema)).build();
+        let response = ResponseBuilder::new().content(MEDIA_TYPE, content).build();
+        [(STATUS.to_string(), RefOr::T(response))].into()
     }
 }
 

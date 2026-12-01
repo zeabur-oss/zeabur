@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::ByteString;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -49,7 +49,7 @@ use zeabur_kube::{
     Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
 };
 
-use crate::error::{ApiError, get_read, read_problem, to_json};
+use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
 use crate::github::{self, Conversion, GitHub};
 use crate::handlers::{AppState, Person};
@@ -508,7 +508,7 @@ pub(crate) async fn head(Person(cluster): Person) -> axum::http::StatusCode {
 #[utoipa::path(get, path = "/api/v1/cluster/github-app", tag = "cluster",
     operation_id = "getGitHubApp",
     responses((status = 200, body = GitHubApp),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -728,8 +728,8 @@ struct HookAttributes<'a> {
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/manifest", tag = "cluster",
     operation_id = "startGitHubAppManifest", request_body = GitHubManifestRequest,
     responses((status = 200, body = GitHubManifest),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<422>))]
 pub(crate) async fn manifest(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -775,7 +775,7 @@ pub(crate) async fn manifest(
     operation_id = "getGitHubAppForm",
     params(("state" = String, Query, description = "The state `manifest` answered")),
     responses((status = 200, body = GitHubManifestForm),
-              (status = 400, body = Problem, content_type = PROBLEM)))]
+              Problems<400>))]
 pub(crate) async fn form(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,
@@ -811,9 +811,9 @@ pub(crate) async fn form(
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/conversion", tag = "cluster",
     operation_id = "convertGitHubApp", request_body = GitHubConversionRequest,
     responses((status = 200, body = GitHubAppPlan),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<503>))]
 pub(crate) async fn conversion(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -850,9 +850,9 @@ pub(crate) async fn conversion(
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/plan", tag = "cluster",
     operation_id = "planGitHubApp", request_body = GitHubGrantRequest,
     responses((status = 200, body = GitHubAppPlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1228,10 +1228,10 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/apply", tag = "cluster",
     operation_id = "applyGitHubApp", request_body = GitHubAppApply,
     responses((status = 200, body = GitHubAppApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1281,7 +1281,7 @@ pub(crate) async fn apply(
     operation_id = "getProjectGitHubApp",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = ProjectGitHubApp),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<403>))]
 pub(crate) async fn project(
     Person(cluster): Person,
     Path(project): Path<String>,

@@ -44,12 +44,12 @@ pub use deleting::{HeldObject, ProjectDeleting, RemainingContent, RemainingFinal
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
-use zeabur_core::problem::{Denied, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Problem};
 use zeabur_kube::{AccessRules, Cluster, ClusterError, ResourceRef};
 use zeabur_model::{Origin, PodSecurityLevel, ProjectBuildLimits, ProjectDetails};
 
 use crate::account::{AccountRole, role};
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -147,8 +147,8 @@ pub struct ProjectNamespace {
     operation_id = "getProjectNamespace",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = ProjectNamespace),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

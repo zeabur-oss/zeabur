@@ -27,13 +27,13 @@ use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, KubernetesStatus, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, KubernetesStatus, Problem};
 use zeabur_kube::{Cluster, ServicePort, UserToken};
 use zeabur_modules::prometheus_api::{
     self, PrometheusRange, PrometheusRestart, PrometheusSeries, QUERY_RANGE, Query,
 };
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
 use crate::services::proxy::{ZeaburProxy, detail};
@@ -285,7 +285,7 @@ async fn read(
            ("name" = String, Path),
            HistoryParams),
     responses((status = 200, body = ServiceHistory),
-              (status = 400, body = Problem, content_type = PROBLEM)))]
+              Problems<400>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

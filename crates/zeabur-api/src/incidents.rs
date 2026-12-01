@@ -14,7 +14,6 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_gaps::{Reach, Wide};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
@@ -23,7 +22,7 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::Incident;
 
 use crate::cluster::WIDE_LIMIT;
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::ProjectRead;
@@ -124,7 +123,7 @@ pub(crate) async fn of_project(
 #[utoipa::path(get, path = "/api/v1/projects/{project}/incidents", tag = "projects",
     operation_id = "listProjectIncidents",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = IncidentList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = IncidentList), Problems<403>))]
 pub(crate) async fn project(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -142,7 +141,7 @@ pub(crate) async fn project(
 /// they are a project's, see `listProjectIncidents`.
 #[utoipa::path(get, path = "/api/v1/cluster/incidents", tag = "cluster",
     operation_id = "listClusterIncidents",
-    responses((status = 200, body = IncidentList), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = IncidentList), Problems<401>))]
 pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<IncidentList>, ApiError> {
     let cluster = cluster.as_ref();
     let mut unreadable = Vec::new();

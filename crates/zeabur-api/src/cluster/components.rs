@@ -55,7 +55,7 @@ use zeabur_catalog::engine::{
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, InputValue, Release};
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
@@ -73,7 +73,7 @@ use zeabur_model::PodSecurityLevel;
 
 use super::catalog::Catalog;
 use super::node_shells::{require_admin, send, yaml};
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -344,10 +344,10 @@ struct Planned {
     operation_id = "planComponent", request_body = ComponentRequest,
     params(("id" = String, Path)),
     responses((status = 200, body = ComponentPlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<409>,
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -373,10 +373,10 @@ pub(crate) async fn plan(
     operation_id = "applyComponent", request_body = ComponentRequest,
     params(("id" = String, Path)),
     responses((status = 200, body = ComponentApplied),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM),
-              (status = 503, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<409>,
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,

@@ -10,11 +10,10 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_modules::Reading;
 use zeabur_modules::cert_manager::{self as cm, IssuerView};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::ProviderState;
@@ -38,7 +37,7 @@ pub struct ClusterIssuers {
 /// The `ClusterIssuers`, each with its `Ready` condition. Read as the person.
 #[utoipa::path(get, path = "/api/v1/cluster/issuers", tag = "cluster",
     operation_id = "getClusterIssuers",
-    responses((status = 200, body = ClusterIssuers), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ClusterIssuers), Problems<401>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

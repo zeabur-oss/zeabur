@@ -8,12 +8,11 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::Cluster;
 use zeabur_model::Origin;
 use zeabur_modules::reloader;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::Person;
 
@@ -97,7 +96,7 @@ pub(crate) async fn read(cluster: &dyn Cluster) -> (ReloaderState, Vec<Origin>) 
 #[utoipa::path(get, path = "/api/v1/cluster/config-reload", tag = "cluster",
     operation_id = "getConfigReload",
     responses((status = 200, body = ConfigReloadView),
-        (status = 401, body = Problem, content_type = PROBLEM)))]
+        Problems<401>))]
 pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ConfigReloadView>, ApiError> {
     let (reloader, deployments) = read(cluster.as_ref()).await;
     Ok(Json(ConfigReloadView {

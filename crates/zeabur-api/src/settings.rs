@@ -392,7 +392,7 @@ pub(crate) mod store {
     use serde::{Deserialize, Serialize};
     use serde_json::{Value, json};
     use utoipa::ToSchema;
-    use zeabur_core::problem::{Denied, Kind, KubernetesStatus, MEDIA_TYPE as PROBLEM, Problem};
+    use zeabur_core::problem::{Denied, Kind, KubernetesStatus, Problem};
     use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
     use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use zeabur_kube::{
@@ -402,7 +402,7 @@ pub(crate) mod store {
     use zeabur_model::Origin;
 
     use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
-    use crate::error::{ApiError, read_problem};
+    use crate::error::{ApiError, Problems, read_problem};
     use crate::extract::Json;
     use crate::handlers::{AppState, Person};
     use crate::projects::namespace::Permission;
@@ -769,7 +769,7 @@ pub(crate) mod store {
     #[utoipa::path(get, path = "/api/v1/settings/metrics-store", tag = "settings",
         operation_id = "getMetricsStore",
         responses((status = 200, body = MetricsStoreSetting),
-                  (status = 401, body = Problem, content_type = PROBLEM)))]
+                  Problems<401>))]
     pub(crate) async fn get_setting(
         State(state): State<AppState>,
         Person(cluster): Person,
@@ -786,9 +786,9 @@ pub(crate) mod store {
         operation_id = "setMetricsStore",
         request_body = MetricsStoreChange,
         responses((status = 200, body = MetricsStoreSetting),
-                  (status = 400, body = Problem, content_type = PROBLEM),
-                  (status = 403, body = Problem, content_type = PROBLEM),
-                  (status = 409, body = Problem, content_type = PROBLEM)))]
+                  Problems<400>,
+                  Problems<403>,
+                  Problems<409>))]
     pub(crate) async fn set(
         State(state): State<AppState>,
         Person(cluster): Person,

@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_catalog::engine::SOURCE_DIGEST;
 use zeabur_catalog::zeabur;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -43,7 +43,7 @@ use zeabur_modules::alertmanager::{
     ChannelsVerdict, VmAlertmanagerConfig,
 };
 
-use crate::error::{ApiError, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
@@ -374,7 +374,7 @@ async fn answer(
 #[utoipa::path(get, path = "/api/v1/projects/{project}/notifications", tag = "projects",
     operation_id = "getProjectNotifications",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = Notifications), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = Notifications), Problems<401>))]
 pub(crate) async fn project_get(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -404,7 +404,7 @@ pub(crate) async fn cluster_head(Person(cluster): Person) -> axum::http::StatusC
 /// The cluster's channels, in `observability`, and whether Zeabur's alert rules are installed.
 #[utoipa::path(get, path = "/api/v1/cluster/notifications", tag = "cluster",
     operation_id = "getClusterNotifications",
-    responses((status = 200, body = Notifications), (status = 401, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = Notifications), Problems<401>))]
 pub(crate) async fn cluster_get(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1108,10 +1108,10 @@ async fn apply_in(
     operation_id = "planProjectNotifications", request_body = NotificationsPlanRequest,
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = NotificationsPlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn project_plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1129,10 +1129,10 @@ pub(crate) async fn project_plan(
     operation_id = "applyProjectNotifications", request_body = NotificationsApply,
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = NotificationsApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn project_apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1155,10 +1155,10 @@ pub(crate) async fn project_apply(
 #[utoipa::path(post, path = "/api/v1/cluster/notifications/plan", tag = "cluster",
     operation_id = "planClusterNotifications", request_body = NotificationsPlanRequest,
     responses((status = 200, body = NotificationsPlan),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn cluster_plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1179,10 +1179,10 @@ pub(crate) async fn cluster_plan(
 #[utoipa::path(post, path = "/api/v1/cluster/notifications/apply", tag = "cluster",
     operation_id = "applyClusterNotifications", request_body = NotificationsApply,
     responses((status = 200, body = NotificationsApplied),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<409>,
+              Problems<422>))]
 pub(crate) async fn cluster_apply(
     State(state): State<AppState>,
     Person(cluster): Person,

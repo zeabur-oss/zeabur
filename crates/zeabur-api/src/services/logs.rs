@@ -13,11 +13,11 @@
 use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::prometheus_api::{PrometheusRange, pod_pattern};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential};
 use crate::services::proxy::detail;
@@ -206,7 +206,7 @@ fn lines(body: &[u8]) -> Vec<LogHistoryLine> {
            ("name" = String, Path),
            LogHistoryParams),
     responses((status = 200, body = LogHistory),
-              (status = 400, body = Problem, content_type = PROBLEM)))]
+              Problems<400>))]
 pub(crate) async fn history(
     State(state): State<AppState>,
     Credential(handoff): Credential,

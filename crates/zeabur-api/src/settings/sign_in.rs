@@ -18,12 +18,12 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::Cluster;
 use zeabur_model::Origin;
 
 use super::store::{Stored, can_change_config_map, read_config_map, write_config_map_key};
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::members::handlers::you;
@@ -126,7 +126,7 @@ async fn view(cluster: &dyn Cluster, namespace: &str) -> SignInSetting {
 #[utoipa::path(get, path = "/api/v1/settings/sign-in", tag = "settings",
     operation_id = "getSignInSetting",
     responses((status = 200, body = SignInSetting),
-              (status = 401, body = Problem, content_type = PROBLEM)))]
+              Problems<401>))]
 pub(crate) async fn get_setting(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -142,8 +142,8 @@ pub(crate) async fn get_setting(
     operation_id = "setSignInSetting",
     request_body = SignInChange,
     responses((status = 200, body = SignInSetting),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<409>))]
 pub(crate) async fn set(
     State(state): State<AppState>,
     Person(cluster): Person,

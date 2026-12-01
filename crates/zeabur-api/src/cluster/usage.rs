@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -27,7 +26,7 @@ use zeabur_modules::Reading;
 
 use super::capacity::{self, Amount};
 use super::{WIDE_LIMIT, modules, optional, refused};
-use crate::error::{ApiError, list_read};
+use crate::error::{ApiError, Problems, list_read};
 use crate::extract::Json;
 use crate::handlers::Person;
 use crate::views::{MetricsState, PodScan, Resources, UnreadableView};
@@ -195,7 +194,7 @@ fn projects_of(list: Vec<Namespace>) -> BTreeMap<String, Option<String>> {
 /// without the right to read it, `metrics` says so and usage is absent. Without `list` on
 /// namespaces, `adopted` is absent.
 #[utoipa::path(get, path = "/api/v1/cluster/usage", tag = "cluster", operation_id = "getClusterUsage",
-    responses((status = 200, body = ClusterUsage), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ClusterUsage), Problems<403>))]
 pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, ApiError> {
     let (pods, metrics, namespaces) = futures_util::join!(
         cluster.cluster_pods(WIDE_LIMIT),

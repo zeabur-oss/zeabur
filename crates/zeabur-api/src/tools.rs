@@ -64,14 +64,14 @@ use secrecy::zeroize::Zeroizing;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ExecRequest, ExitStatus, WriteRequest};
 use zeabur_plan::terminal::{self as plans, TOOLS_CONTAINER, TOOLS_PROJECT_ANNOTATION, ToolsScope};
 
 use crate::access::Handoff;
-use crate::error::{ApiError, read_problem, review_refusal};
+use crate::error::{ApiError, Problems, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
 use crate::pods::exec::{self, ServerFrame, Terminal};
@@ -402,7 +402,7 @@ fn finished(pod: &Pod, now: Timestamp) -> bool {
     operation_id = "listToolsPods",
     params(("project" = crate::rules::ProjectName, Path)),
     responses((status = 200, body = ToolsStatus),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<403>))]
 pub(crate) async fn status(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -510,9 +510,9 @@ async fn own_pod(
     operation_id = "deleteToolsPod",
     params(("project" = crate::rules::ProjectName, Path), ("name" = String, Path)),
     responses((status = 204, description = "Deleted"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn delete(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -764,8 +764,8 @@ fn after_close(
     operation_id = "openToolsTerminal",
     params(("project" = crate::rules::ProjectName, Path), ("name" = String, Path)),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
-              (status = 401, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+              Problems<401>,
+              Problems<403>))]
 pub(crate) async fn terminal(
     State(state): State<AppState>,
     terminal: Terminal,

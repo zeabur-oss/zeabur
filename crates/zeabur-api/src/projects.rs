@@ -65,7 +65,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use futures_util::StreamExt as _;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
@@ -73,7 +73,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects};
 use zeabur_model::{Origin, ProjectDetails, ProjectHealth, id};
 
-use crate::error::{ApiError, list_read, project_read, read_problem};
+use crate::error::{ApiError, Problems, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::{
@@ -88,7 +88,7 @@ const HEALTH_CONCURRENCY: usize = 8;
 /// The projects you may see, with the health of the adopted ones.
 #[utoipa::path(get, path = "/api/v1/projects", tag = "projects",
     operation_id = "listProjects",
-    responses((status = 200, body = ProjectList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ProjectList), Problems<403>))]
 pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -454,7 +454,7 @@ async fn node_addresses(
 #[utoipa::path(get, path = "/api/v1/projects/{project}", tag = "projects",
     operation_id = "getProject",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectDocument), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ProjectDocument), Problems<403>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

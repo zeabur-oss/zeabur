@@ -95,7 +95,7 @@ use zeabur_kube::{
     Cluster, ClusterExt as _, ExecRequest, ExecSession, ExitStatus, ResourceRef, TerminalSize,
 };
 
-use crate::error::{ApiError, get_read, read_problem, review_refusal};
+use crate::error::{ApiError, Problems, get_read, read_problem, review_refusal};
 use crate::extract::{Path, WebSocketUpgrade};
 use crate::handlers::AppState;
 
@@ -302,8 +302,8 @@ where
     operation_id = "openPodTerminal",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), ExecParams),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
-              (status = 401, body = Problem, content_type = "application/problem+json"),
-              (status = 403, body = Problem, content_type = "application/problem+json")))]
+              Problems<401>,
+              Problems<403>))]
 pub(crate) async fn exec(
     terminal: Terminal,
     Path((project, pod)): Path<(String, String)>,

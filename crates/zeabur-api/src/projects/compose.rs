@@ -5,10 +5,9 @@
 //! and database forms do.
 
 use axum::extract::State;
-use zeabur_core::problem::MEDIA_TYPE as PROBLEM;
 use zeabur_plan::compose::{ComposeRequest, Conversion, convert};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::writes::plan_problem;
@@ -18,7 +17,7 @@ use crate::projects::writes::plan_problem;
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = ComposeRequest,
     responses((status = 200, body = Conversion),
-              (status = 400, body = zeabur_core::problem::Problem, content_type = PROBLEM)))]
+              Problems<400>))]
 pub(crate) async fn convert_compose(
     State(state): State<AppState>,
     Person(_): Person,

@@ -6,10 +6,10 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_plan::{ImageServiceChange, image_service_objects};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::writes::plan_problem;
@@ -26,8 +26,8 @@ pub struct ServiceYaml {
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = ImageServiceChange,
     responses((status = 200, body = ServiceYaml),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 422, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<422>))]
 pub(crate) async fn yaml(
     State(state): State<AppState>,
     Person(_): Person,

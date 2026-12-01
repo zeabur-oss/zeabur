@@ -11,12 +11,11 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::seaweedfs::{self, ObjectStorage};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProviderState, read_all};
@@ -43,7 +42,7 @@ pub struct ProjectObjectStorage {
 #[utoipa::path(get, path = "/api/v1/projects/{project}/object-storage", tag = "projects",
     operation_id = "getProjectObjectStorage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectObjectStorage), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = ProjectObjectStorage), Problems<403>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

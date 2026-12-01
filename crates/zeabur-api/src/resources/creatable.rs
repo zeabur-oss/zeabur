@@ -9,11 +9,10 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::ServedResource;
 
 use super::objects::{GENERATED, ObjectAccess};
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -75,7 +74,7 @@ fn custom(group: &str) -> bool {
 /// belong to the whole cluster.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/creatable", tag = "resources", operation_id = "listCreatable",
     params(("project" = crate::rules::ProjectName, Path)),
-    responses((status = 200, body = CreatableList), (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = CreatableList), Problems<403>))]
 pub(crate) async fn list(
     Person(cluster): Person,
     Path(project): Path<String>,

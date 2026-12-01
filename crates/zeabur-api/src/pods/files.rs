@@ -40,13 +40,13 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::Cluster;
 use zeabur_kube::files::{self, EntryKind, Failure, FileError, FilePath, Target};
 use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Volume};
 use zeabur_plan::terminal::{self, ContainerState};
 
-use crate::error::{ApiError, read_problem};
+use crate::error::{ApiError, Problems, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::pods::exec::{not_running, pick_container};
@@ -797,9 +797,9 @@ async fn reader(
     operation_id = "getFiles",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
     responses((status = 200, body = Files),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -842,9 +842,9 @@ const KUBELET_ENTRY: &str = "..";
     operation_id = "listFiles",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
     responses((status = 200, body = FileList),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn list(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -949,9 +949,9 @@ pub(crate) fn disposition(name: &str) -> HeaderValue {
     operation_id = "downloadFile",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
     responses((status = 200, description = "The file's bytes", content_type = "application/octet-stream"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn download(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -990,9 +990,9 @@ fn is_text(bytes: &[u8]) -> Option<String> {
     operation_id = "previewFile",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
     responses((status = 200, body = FilePreview),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn preview(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -1028,10 +1028,10 @@ pub(crate) async fn preview(
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
     request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 204, description = "Written"),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn upload(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -1102,9 +1102,9 @@ pub(crate) async fn upload(
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path)),
     request_body = FileNewFolder,
     responses((status = 204, description = "Made"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn make_folder(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -1128,10 +1128,10 @@ pub(crate) async fn make_folder(
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path)),
     request_body = FileRename,
     responses((status = 204, description = "Renamed"),
-              (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn rename(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
@@ -1162,9 +1162,9 @@ pub(crate) async fn rename(
     operation_id = "deleteFile",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
     responses((status = 204, description = "Deleted"),
-              (status = 403, body = Problem, content_type = PROBLEM),
-              (status = 404, body = Problem, content_type = PROBLEM),
-              (status = 409, body = Problem, content_type = PROBLEM)))]
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
 pub(crate) async fn delete(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,

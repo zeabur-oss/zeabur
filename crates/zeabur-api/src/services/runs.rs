@@ -6,14 +6,13 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::adapters::controller_of;
 use zeabur_model::{Health, WorkloadKind};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::not_found;
@@ -80,7 +79,7 @@ pub struct TaskRuns {
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "cronjob; any case"),
            ("name" = String, Path)),
-    responses((status = 200, body = TaskRuns), (status = 404, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = TaskRuns), Problems<404>))]
 pub(crate) async fn runs(
     State(state): State<AppState>,
     Person(cluster): Person,

@@ -9,12 +9,12 @@ use std::cmp::Ordering;
 
 use axum::extract::RawQuery;
 use utoipa::IntoParams;
-use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_model::{Origin, id};
 
-use crate::error::{ApiError, list_read, read_problem};
+use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::query::{EventQuery, LimitParams};
@@ -40,8 +40,8 @@ pub(crate) struct EventParams {
 #[utoipa::path(get, path = "/api/v1/projects/{project}/events", tag = "projects",
     operation_id = "listProjectEvents",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"), EventParams, LimitParams),
-    responses((status = 200, body = EventList), (status = 400, body = Problem, content_type = PROBLEM),
-              (status = 403, body = Problem, content_type = PROBLEM)))]
+    responses((status = 200, body = EventList), Problems<400>,
+              Problems<403>))]
 pub(crate) async fn events(
     Person(cluster): Person,
     Path(project): Path<String>,
