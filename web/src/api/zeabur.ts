@@ -804,6 +804,12 @@ export type BackupSchedule = {
   /** What it covers in the project. */
   targets: BackupTarget[]
   /**
+   * The fields of the object that do not read and that only a part of the row needs, such as
+   * the destination or the retention. What they decide is not known; the schedule still
+   * covers its targets.
+   */
+  unread?: ViewGap[]
+  /**
    * The fields of the object that do not read, so the schedule covers no target. A view that
    * fails as a whole is one gap at the root path, and every other field is then empty.
    */

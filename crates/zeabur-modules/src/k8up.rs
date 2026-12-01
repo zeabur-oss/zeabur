@@ -61,7 +61,7 @@ use zeabur_model::{Field, ViewGap};
 use self::view::OPERATOR;
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::view::read_or_gap;
-use crate::{Module, Read, filled, filled_time};
+use crate::{Module, Read, filled};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -141,38 +141,57 @@ fn may_cover(volumes: &[Volume]) -> Vec<Target> {
 }
 
 /// The S3 repository a `Schedule` writes to, as restic names it: `s3:<endpoint>/<bucket>`.
-fn destination(spec: &view::ScheduleSpec) -> Option<String> {
-    let (endpoint, bucket) = s3(spec)?;
-    Some(format!("s3:{}/{bucket}", endpoint.trim_end_matches('/')))
+fn destination(spec: &view::ScheduleSpec, gaps: &mut Vec<ViewGap>) -> Option<String> {
+    let (endpoint, bucket) = s3(spec, gaps)?;
+    Some(repository(endpoint, bucket))
+}
+
+fn repository(endpoint: &str, bucket: &str) -> String {
+    format!("s3:{}/{bucket}", endpoint.trim_end_matches('/'))
 }
 
 /// The endpoint and bucket of the S3 backend a `Schedule`'s backups use: the backup's own backend,
-/// else the schedule's.
-fn s3(spec: &view::ScheduleSpec) -> Option<(&str, &str)> {
+/// else the schedule's. A field that is set and does not read is a gap.
+fn s3<'a>(spec: &'a view::ScheduleSpec, gaps: &mut Vec<ViewGap>) -> Option<(&'a str, &'a str)> {
     let own = spec.backup.value().map(|b| &b.backend);
-    let backend = match own {
-        Some(own) if !matches!(own, Field::Absent) => own.value()?,
-        _ => spec.backend.value()?,
+    let (backend, path) = match own {
+        Some(own) if !matches!(own, Field::Absent) => (own, "spec.backup.backend"),
+        _ => (&spec.backend, "spec.backend"),
     };
-    let s3 = backend.s3.value()?;
-    Some((s3.endpoint.value()?.as_str(), s3.bucket.value()?.as_str()))
+    let s3 = backend
+        .get(path, OPERATOR, gaps)?
+        .s3
+        .get(&format!("{path}.s3"), OPERATOR, gaps)?;
+    let endpoint = s3
+        .endpoint
+        .get(&format!("{path}.s3.endpoint"), OPERATOR, gaps);
+    let bucket = s3.bucket.get(&format!("{path}.s3.bucket"), OPERATOR, gaps);
+    Some((endpoint?.as_str(), bucket?.as_str()))
 }
 
-/// The prune's `keepLast`, `keepDaily`, … as `last`, `daily`, ….
-fn retention(spec: &view::ScheduleSpec) -> BTreeMap<String, i64> {
-    let Some(retention) = spec.prune.value().and_then(|p| p.retention.value()) else {
+/// The prune's `keepLast`, `keepDaily`, … as `last`, `daily`, …. A count that is set and does not
+/// read is a gap, not a missing count.
+fn retention(spec: &view::ScheduleSpec, gaps: &mut Vec<ViewGap>) -> BTreeMap<String, i64> {
+    let Some(retention) = spec
+        .prune
+        .get("spec.prune", OPERATOR, gaps)
+        .and_then(|p| p.retention.get("spec.prune.retention", OPERATOR, gaps))
+    else {
         return BTreeMap::new();
     };
     [
-        ("last", &retention.last),
-        ("hourly", &retention.hourly),
-        ("daily", &retention.daily),
-        ("weekly", &retention.weekly),
-        ("monthly", &retention.monthly),
-        ("yearly", &retention.yearly),
+        ("last", "keepLast", &retention.last),
+        ("hourly", "keepHourly", &retention.hourly),
+        ("daily", "keepDaily", &retention.daily),
+        ("weekly", "keepWeekly", &retention.weekly),
+        ("monthly", "keepMonthly", &retention.monthly),
+        ("yearly", "keepYearly", &retention.yearly),
     ]
     .into_iter()
-    .filter_map(|(period, count)| Some((period.to_owned(), *count.value()?)))
+    .filter_map(|(period, key, count)| {
+        let path = format!("spec.prune.retention.{key}");
+        Some((period.to_owned(), *count.get(&path, OPERATOR, gaps)?))
+    })
     .collect()
 }
 
@@ -238,6 +257,16 @@ struct Condition {
     message: String,
 }
 
+/// When a condition last changed. A time that is set and does not read is a gap: the finish time
+/// of a run decides which run is the latest.
+fn transition_time(field: &Field<String>, gaps: &mut Vec<ViewGap>) -> Option<Timestamp> {
+    let path = "status.conditions[].lastTransitionTime";
+    let text = field.get(path, OPERATOR, gaps)?;
+    text.parse()
+        .map_err(|error| gaps.push(ViewGap::unread(path, OPERATOR, &error)))
+        .ok()
+}
+
 /// How a `Backup` or a `Restore` went, from its true conditions [k8up-status].
 struct Conditions(Vec<Condition>);
 
@@ -259,7 +288,7 @@ impl Conditions {
             let message = c.message.get("status.conditions[].message", OPERATOR, gaps);
             true_ones.push(Condition {
                 kind: kind.cloned().unwrap_or_default(),
-                time: filled_time(c.last_transition_time.value()),
+                time: transition_time(&c.last_transition_time, gaps),
                 reason: reason.cloned().unwrap_or_default(),
                 message: message.cloned().unwrap_or_default(),
             });
@@ -335,7 +364,13 @@ fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> 
         ));
     }
     let spec = spec?;
+    let mut unread = Vec::new();
+    let backend = s3(spec, &mut unread);
+    let destination = backend.map(|(endpoint, bucket)| repository(endpoint, bucket));
+    let endpoint = backend.map(|(endpoint, _)| endpoint.to_owned());
+    let retention = retention(spec, &mut unread);
     Some(Schedule {
+        unread: unread.into_iter().map(|gap| gap.of(object_name)).collect(),
         unreadable: Vec::new(),
         object: Some(SCHEDULES.object(namespace, object_name)),
         name: format!("{namespace}/{object_name}"),
@@ -344,9 +379,9 @@ fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> 
         paused: false,
         targets: covered(selectors, volumes),
         note: None,
-        destination: destination(spec),
-        endpoint: s3(spec).map(|(endpoint, _)| endpoint.to_owned()),
-        retention: retention(spec),
+        destination,
+        endpoint,
+        retention,
         run_now: Some(run_now(object)),
     })
 }
@@ -517,7 +552,13 @@ pub fn snapshots(
     gaps: &mut Vec<ViewGap>,
 ) -> Vec<SnapshotView> {
     let repository = match read_or_gap::<view::Schedule>(schedule, OPERATOR) {
-        Ok(view) => view.spec.as_ref().and_then(destination),
+        Ok(view) => {
+            let mut own = Vec::new();
+            let found = view.spec.as_ref().and_then(|s| destination(s, &mut own));
+            let name = schedule.metadata.name.as_deref().unwrap_or_default();
+            gaps.extend(own.into_iter().map(|gap| gap.of(name)));
+            found
+        }
         Err(gap) => {
             gaps.push(gap);
             None
@@ -884,6 +925,53 @@ mod tests {
             .unwrap();
         assert_eq!(fine.unreadable, Vec::new());
         assert_eq!(fine.cron, "0 3 * * *");
+    }
+
+    #[test]
+    fn a_destination_or_retention_that_does_not_read_is_a_gap_and_the_schedule_still_covers() {
+        let volumes = [claim("uploads", &[])];
+        let found = findings(
+            "shop",
+            &[schedule(json!({
+                "backend": {"s3": {"endpoint": 5, "bucket": "b"}},
+                "backup": {"schedule": "0 3 * * *"},
+                "prune": {"retention": {"keepLast": "five", "keepDaily": 7}}
+            }))],
+            &[],
+            &volumes,
+        );
+        let row = &found.schedules[0];
+        assert_eq!(row.unreadable, Vec::new());
+        assert_eq!(row.targets.len(), 1);
+        assert_eq!(row.destination, None);
+        assert_eq!(row.retention, BTreeMap::from([("daily".to_owned(), 7)]));
+        let paths: Vec<&str> = row.unread.iter().map(|g| g.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["spec.backend.s3.endpoint", "spec.prune.retention.keepLast"]
+        );
+        assert!(
+            row.unread
+                .iter()
+                .all(|g| matches!(g.reason, ViewGapReason::Unread { .. }))
+        );
+    }
+
+    #[test]
+    fn a_condition_time_that_does_not_read_makes_the_run_unreadable() {
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-x", "namespace": "shop"},
+            "spec": {},
+            "status": {"conditions": [
+                {"type": "Completed", "status": "True", "reason": "Succeeded",
+                 "lastTransitionTime": "yesterday"}
+            ]}
+        }));
+        let found = findings("shop", &[], &[backup], &[]);
+        let gap = &found.runs[0].unreadable[0];
+        assert_eq!(gap.path, "status.conditions[].lastTransitionTime");
+        assert!(matches!(gap.reason, ViewGapReason::Unread { .. }));
     }
 
     #[test]

@@ -5418,6 +5418,14 @@ components:
           items:
             $ref: "#/components/schemas/BackupTarget"
           description: What it covers in the project.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: |-
+            The fields of the object that do not read and that only a part of the row needs, such as
+            the destination or the retention. What they decide is not known; the schedule still
+            covers its targets.
         unreadable:
           type: array
           items:
