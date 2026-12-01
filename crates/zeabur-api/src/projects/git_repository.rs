@@ -102,7 +102,7 @@ fn read(url: &str) -> Option<GitRepository> {
 /// What a typed repository URL names, for the forms that build from Git. Reads nothing from the
 /// cluster or the network.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/git-repository", tag = "projects",
-    operation_id = "readGitRepository",
+    operation_id = "inspectGitRepository",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = RepositoryRequest,
     responses((status = 200, body = RepositoryReading)))]

@@ -796,7 +796,7 @@ export const imageInspectionQuery = (project: string, body: Schemas.InspectReque
 export const gitRepositoryQuery = (project: string, url: string) =>
   queryOptions({
     queryKey: ["project", project, "git-repository", url],
-    queryFn: async ({ signal }) => await zeabur.readGitRepository(project, { url }, { signal }),
+    queryFn: async ({ signal }) => await zeabur.inspectGitRepository(project, { url }, { signal }),
     staleTime: Infinity,
     retry: false,
   })

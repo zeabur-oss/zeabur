@@ -2367,7 +2367,7 @@ paths:
       summary: |-
         What a typed repository URL names, for the forms that build from Git. Reads nothing from the
         cluster or the network.
-      operationId: readGitRepository
+      operationId: inspectGitRepository
       parameters:
       - name: project
         in: path

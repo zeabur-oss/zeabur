@@ -13970,7 +13970,7 @@ export const listProjectGateways = async (
   })
 }
 
-export const getReadGitRepositoryUrl = (project: ProjectName) => {
+export const getInspectGitRepositoryUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/git-repository`
 }
 
@@ -13978,12 +13978,12 @@ export const getReadGitRepositoryUrl = (project: ProjectName) => {
  * @summary What a typed repository URL names, for the forms that build from Git. Reads nothing from the
 cluster or the network.
  */
-export const readGitRepository = async (
+export const inspectGitRepository = async (
   project: ProjectName,
   repositoryRequest: RepositoryRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<RepositoryReading> => {
-  return zeaburFetch<RepositoryReading>(getReadGitRepositoryUrl(project), {
+  return zeaburFetch<RepositoryReading>(getInspectGitRepositoryUrl(project), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
