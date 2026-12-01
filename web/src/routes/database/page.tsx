@@ -744,8 +744,6 @@ function Backups({
   operator?: Schemas.ComponentRef
 }) {
   const t = useT()
-  const store = database.backups.store
-  const on = backupsOn(database)
   const unknown = (database.backups.unread?.length ?? 0) > 0
   const pluginMissing = database.engine === "postgresql" && !readable && operator
   if (database.unmanaged)
@@ -766,16 +764,7 @@ function Backups({
         />
       ) : null}
       <ArchiveFailure failure={database.backups.archiveFailure} />
-      {unknown ? (
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t("db.backup.unknown")}</AlertDescription>
-        </Alert>
-      ) : on && store ? (
-        <Target project={project} database={database} />
-      ) : pluginMissing ? null : (
-        <SetUp project={project} database={database} />
-      )}
+      <BackupSetup project={project} database={database} pluginMissing={Boolean(pluginMissing)} />
       <Runs project={project} database={database} />
       {unknown ? null : (
         <Section id="db-restore" title={t("db.restore.action")}>
@@ -784,6 +773,29 @@ function Backups({
       )}
     </div>
   )
+}
+
+/** The setup form, or the target in use; a warning while the backup fields are unknown. */
+function BackupSetup({
+  project,
+  database,
+  pluginMissing,
+}: {
+  project: string
+  database: Database
+  pluginMissing: boolean
+}) {
+  const t = useT()
+  if ((database.backups.unread?.length ?? 0) > 0)
+    return (
+      <Alert variant="warn">
+        <WarningIcon aria-hidden="true" />
+        <AlertDescription>{t("db.backup.unknown")}</AlertDescription>
+      </Alert>
+    )
+  if (backupsOn(database) && database.backups.store)
+    return <Target project={project} database={database} />
+  return pluginMissing ? null : <SetUp project={project} database={database} />
 }
 
 /** Why the write-ahead log does not reach the backup destination, in the operator's words. */

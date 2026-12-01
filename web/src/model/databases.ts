@@ -1000,12 +1000,21 @@ function postgresSchedule(database: Database, target: BackupTarget, suspend: boo
 const paused = (database: Database) => ownSchedule(database)?.paused === true
 const scheduled = (database: Database) => ownSchedule(database) !== undefined
 
+/** The cluster's plugin entries; none when it has none, and nothing when `plugins` is not a list,
+ * which is a gap the writers do not edit over. */
+const pluginList = (spec: Manifest): Manifest[] | undefined =>
+  spec.plugins === undefined
+    ? []
+    : Array.isArray(spec.plugins)
+      ? (spec.plugins as Manifest[])
+      : undefined
+
 /** The cluster archives WAL to `store` through the Barman plugin, the plugin entry keeping its
  * other fields. Without `store`, the entry is disabled, not removed: its parameters, such as the
  * archive's server name, are what restoring and turning backups on again read. */
 function withPlugin(spec: Manifest, store?: string) {
-  if (spec.plugins !== undefined && !Array.isArray(spec.plugins)) return
-  const plugins = (spec.plugins as Manifest[] | undefined) ?? []
+  const plugins = pluginList(spec)
+  if (!plugins) return
   const own = plugins.find((p) => p.name === PLUGIN)
   const entry = store
     ? {

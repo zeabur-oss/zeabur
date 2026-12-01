@@ -297,7 +297,7 @@ fn barman(spec: &view::ClusterSpec, gaps: &mut Vec<ViewGap>) -> Option<Barman> {
     let plugins = spec.plugins.get("spec.plugins", OPERATOR, gaps)?;
     let plugin = plugins.iter().find(|p| {
         p.name
-            .get("spec.plugins[].name", OPERATOR, gaps)
+            .need("spec.plugins[].name", OPERATOR, gaps)
             .is_some_and(|n| n == BARMAN_CLOUD_PLUGIN)
             && p.enabled.get("spec.plugins[].enabled", OPERATOR, gaps) != Some(&false)
     })?;
@@ -962,6 +962,11 @@ fn all_findings(
             if view.spec.is_none() {
                 gaps.push(ViewGap::unset("spec", OPERATOR));
             }
+            // Whether the run succeeded rests on the phase: one that does not read leaves the
+            // run unreadable.
+            if let Some(status) = &view.status {
+                status.phase.get("status.phase", OPERATOR, &mut gaps);
+            }
             view.spec
                 .as_ref()
                 .and_then(|s| s.cluster.need("spec.cluster", OPERATOR, &mut gaps))
@@ -1001,7 +1006,7 @@ fn all_findings(
                 .and_then(|s| field(s).get(path, OPERATOR, &mut unread))
                 .cloned()
         };
-        let phase = text(|s| &s.phase, "status.phase");
+        let phase = status.and_then(|s| s.phase.value()).cloned();
         let started = text(|s| &s.started_at, "status.startedAt");
         let stopped = text(|s| &s.stopped_at, "status.stoppedAt");
         let error = text(|s| &s.error, "status.error");
@@ -1859,6 +1864,32 @@ mod tests {
                 .unread
                 .iter()
                 .any(|gap| gap.path == "spec" && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.backups.unread
+        );
+    }
+
+    #[test]
+    fn a_run_whose_phase_does_not_read_and_a_plugin_without_a_name_are_not_taken_as_none() {
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop"},
+            "spec": {"cluster": {"name": "pg"}}, "status": {"phase": 7}
+        }));
+        let found = findings("shop", &[], &[backup]);
+        assert!(found.runs[0].unreadable.is_some());
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 1, "plugins": [{"isWALArchiver": true,
+                     "parameters": {"barmanObjectName": "pg-backups"}}]}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path == "spec.plugins[].name" && gap.reason == ViewGapReason::Unset),
             "{:?}",
             db.backups.unread
         );
