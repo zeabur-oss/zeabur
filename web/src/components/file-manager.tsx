@@ -617,7 +617,8 @@ export function NameDialog({
     <Confirm
       title={title}
       action={action}
-      busy={busy || !validName(name) || name === initial}
+      busy={busy}
+      ready={validName(name) && name !== initial}
       problem={problem}
       onClose={onClose}
       onConfirm={() => void run(() => onSave(name))}

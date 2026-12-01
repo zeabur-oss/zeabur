@@ -53,6 +53,10 @@ test("a claim's files are listed, previewed, downloaded and changed after a conf
 
   await panel(page).getByRole("button", { name: "New folder", exact: true }).click()
   const create = page.getByRole("dialog", { name: "New folder" })
+  await expect(create.getByRole("button", { name: "Create", exact: true })).toBeDisabled()
+  await create.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(create).toBeHidden()
+  await panel(page).getByRole("button", { name: "New folder", exact: true }).click()
   await create.getByRole("textbox", { name: "Folder name" }).fill("reports")
   await create.getByRole("button", { name: "Create", exact: true }).click()
   await expect(data.getByRole("button", { name: "reports", exact: true })).toBeVisible()
