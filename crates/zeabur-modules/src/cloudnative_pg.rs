@@ -618,10 +618,16 @@ pub fn database(
     backups: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
     let cluster: view::Cluster = read(object, OPERATOR)?;
+    let mut gaps = Gaps::default();
+    if cluster.spec.is_none() {
+        // Without a spec nothing is known of the connection or the backups either.
+        for own in [&mut gaps.connection, &mut gaps.backups] {
+            own.push(ViewGap::unset("spec", OPERATOR));
+        }
+    }
     let spec = cluster.spec.unwrap_or_default();
     let status = cluster.status.unwrap_or_default();
     let name = object.metadata.name.clone().unwrap_or_default();
-    let mut gaps = Gaps::default();
     let barman = barman(&spec, &mut gaps.backups);
     // Only the stores this cluster names, so another cluster's unreadable one does not hide it.
     let wanted_store = barman.as_ref().and_then(|b| b.store.clone());
@@ -1836,6 +1842,25 @@ mod tests {
                     && gap.reason == ViewGapReason::Unset),
             "{:?}",
             db.unread
+        );
+    }
+
+    #[test]
+    fn a_cluster_without_a_spec_leaves_the_connection_and_the_backups_unknown() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.connection.secret, "");
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path == "spec" && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.backups.unread
         );
     }
 }
