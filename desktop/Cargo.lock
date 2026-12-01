@@ -6744,7 +6744,6 @@ dependencies = [
 name = "zeabur-gaps"
 version = "0.3.4"
 dependencies = [
- "gateway-api",
  "k8s-openapi",
  "serde",
  "serde_json",
@@ -6756,7 +6755,6 @@ dependencies = [
 name = "zeabur-graph"
 version = "0.3.4"
 dependencies = [
- "gateway-api",
  "k8s-openapi",
  "serde",
  "serde-saphyr",
@@ -6820,6 +6818,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "zeabur-core",
+ "zeabur-model",
 ]
 
 [[package]]
@@ -6847,6 +6846,7 @@ dependencies = [
  "k8s-openapi",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "sha2 0.11.1",
  "utoipa",
 ]
@@ -6855,7 +6855,6 @@ dependencies = [
 name = "zeabur-modules"
 version = "0.3.4"
 dependencies = [
- "gateway-api",
  "k8s-openapi",
  "kube",
  "serde",
@@ -6872,7 +6871,6 @@ version = "0.3.4"
 dependencies = [
  "base64 0.23.1",
  "bcrypt",
- "gateway-api",
  "json-patch 5.0.0",
  "k8s-openapi",
  "serde",

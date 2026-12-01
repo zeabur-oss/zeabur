@@ -22,7 +22,8 @@ pub const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
 /// An `HTTPRoute`, read through the fields Zeabur uses (`gateway.networking.k8s.io/v1`, Gateway API
 /// 1.4 [gateway-spec]).
 ///
-/// The fields are a read-only view of [`HttpRoute::raw`]: change the object on the raw `Value`.
+/// The other fields are a read-only view of [`HttpRoute::raw`]: change the object on the raw
+/// `Value`.
 ///
 /// [gateway-spec]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +34,8 @@ pub struct HttpRoute {
     pub spec: HttpRouteSpec,
     /// `status`.
     pub status: Option<HttpRouteStatus>,
-    raw: Value,
+    /// The object as listed, with every field it has. A plan writes on it.
+    pub raw: Value,
 }
 
 /// The fields of an `HTTPRoute` that [`HttpRoute`] reads.
@@ -71,12 +73,6 @@ impl HttpRoute {
             status: fields.status,
             raw: object,
         })
-    }
-
-    /// The object as listed, with every field it has.
-    #[must_use]
-    pub const fn raw(&self) -> &Value {
-        &self.raw
     }
 
     /// A copy with `metadata` in place of its own and no status: the spec as listed, with the
@@ -567,7 +563,7 @@ mod tests {
         );
         let status = route.gateway_parent_statuses().next().expect("a status");
         assert!(accepted(status).is_some_and(|c| c.is("Accepted", "True")));
-        assert_eq!(route.raw(), &object);
+        assert_eq!(route.raw, object);
     }
 
     /// A filter, a match type and a field of a newer channel, which the standard channel of the
@@ -610,7 +606,7 @@ mod tests {
         assert_eq!(path.and_then(|p| p.r#type.as_deref()), Some("Wildcard"));
         assert_eq!(route.local_services().collect::<Vec<_>>(), ["web"]);
         // Every field survives for a write.
-        assert_eq!(route.raw(), &object);
+        assert_eq!(route.raw, object);
         assert_eq!(serde_json::to_value(&route).expect("json"), object);
     }
 

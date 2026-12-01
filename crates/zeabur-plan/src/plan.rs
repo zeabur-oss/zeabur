@@ -1535,7 +1535,7 @@ impl<'a> Planner<'a> {
                 ),
             ));
         }
-        let index = self.working(http_route_target(&name), route_json(route)?);
+        let index = self.working(http_route_target(&name), route_json(route));
         self.claim(
             index,
             &[Step::field("spec"), Step::field("hostnames")],
@@ -1577,8 +1577,10 @@ impl<'a> Planner<'a> {
         let namespace = self.input.snapshot.namespace.clone();
         if let Some(parent) = parent {
             let mut parent_ref = json!({"name": parent.name, "namespace": parent.namespace});
-            if let Some(section) = &parent.section_name {
-                parent_ref["sectionName"] = json!(section);
+            if let (Some(fields), Some(section)) =
+                (parent_ref.as_object_mut(), &parent.section_name)
+            {
+                fields.insert("sectionName".to_owned(), json!(section));
             }
             let route = json!({
                 "apiVersion": format!("{GATEWAY_GROUP}/v1"),
@@ -1755,8 +1757,7 @@ impl<'a> Planner<'a> {
                 .http_routes
                 .iter()
                 .find(|r| named(&r.metadata))
-                .map(route_json)
-                .transpose()?,
+                .map(route_json),
         }
         .ok_or_else(|| {
             if self
@@ -2009,8 +2010,8 @@ pub(crate) fn yaml(object: Option<&Value>) -> Option<String> {
 
 /// `route` as the plan's working object: the object as listed, with the `apiVersion` and `kind`
 /// that a list leaves out of its items, and every field Zeabur does not read.
-pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Result<Value, PlanError> {
-    let mut object = route.raw().clone();
+pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Value {
+    let mut object = route.raw.clone();
     if let Some(fields) = object.as_object_mut() {
         fields.insert(
             "apiVersion".to_owned(),
@@ -2018,7 +2019,7 @@ pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Result<Value, PlanErr
         );
         fields.insert("kind".to_owned(), json!("HTTPRoute"));
     }
-    Ok(object)
+    object
 }
 
 pub(crate) fn to_json<T: serde::Serialize>(object: &T) -> Result<Value, PlanError> {

@@ -597,8 +597,7 @@ impl Planner<'_> {
                 .http_routes
                 .iter()
                 .find(|r| r.metadata.name.as_deref() == Some(name))
-                .map(crate::plan::route_json)
-                .transpose()?,
+                .map(crate::plan::route_json),
             _ => None,
         };
         let made = || {
