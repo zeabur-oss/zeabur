@@ -47,7 +47,7 @@ use zeabur_model::adapters::gateway::Attachable;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::Conventions;
 use zeabur_model::{
-    HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind, WorkloadRef,
+    GATEWAY_GROUP, HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind, WorkloadRef,
 };
 
 use crate::access::redirect_rule;
@@ -66,7 +66,6 @@ use crate::error_pages::shows_maintenance;
 use crate::fields::{Step, owners, reapplying_tool};
 use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
-use crate::route::read_http_route;
 use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
 };
@@ -79,8 +78,8 @@ pub const RESTARTED_AT: &str = "kubectl.kubernetes.io/restartedAt";
 pub struct Input<'a> {
     /// The project's objects, as read with the person's credential.
     pub snapshot: &'a Snapshot,
-    /// The project's `HTTPRoute` objects, as JSON.
-    pub http_routes: &'a [Value],
+    /// The project's `HTTPRoute` objects (Gateway API standard channel).
+    pub http_routes: &'a [httproutes::HttpRoute],
     /// The time the plan is made, RFC 3339; the restart annotation's value.
     pub now: &'a str,
     /// What the API read or checked for the request's changes.
@@ -1175,31 +1174,19 @@ impl<'a> Planner<'a> {
 
     // ── Domains ──────────────────────────────────────────────────────────────────────────────
 
-    fn hostname_in_use(&self, hostname: &str) -> Result<bool, PlanError> {
+    fn hostname_in_use(&self, hostname: &str) -> bool {
         let ingress = self.input.snapshot.ingresses.iter().any(|i| {
             i.spec
                 .iter()
                 .flat_map(|s| s.rules.iter().flatten())
                 .any(|r| r.host.as_deref() == Some(hostname))
         });
-        Ok(ingress
+        ingress
             || self
-                .http_routes()?
+                .input
+                .http_routes
                 .iter()
-                .any(|(_, r)| r.spec.hostnames.iter().flatten().any(|h| h == hostname)))
-    }
-
-    /// The project's `HTTPRoutes`, each as read and as the typed view of what Zeabur reads.
-    ///
-    /// # Errors
-    ///
-    /// When a route does not read ([`read_http_route`]): a plan that looks routes up would miss it.
-    fn http_routes(&self) -> Result<Vec<(&'a Value, httproutes::HttpRoute)>, PlanError> {
-        self.input
-            .http_routes
-            .iter()
-            .map(|object| read_http_route(object).map(|route| (object, route)))
-            .collect()
+                .any(|r| r.spec.hostnames.iter().flatten().any(|h| h == hostname))
     }
 
     /// The name "Add domain" gives the route of `hostname`, after the first workload behind
@@ -1223,9 +1210,10 @@ impl<'a> Planner<'a> {
                 .iter()
                 .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
                 || self
-                    .http_routes()?
+                    .input
+                    .http_routes
                     .iter()
-                    .any(|(_, r)| r.route_name() == name)
+                    .any(|r| r.route_name() == name)
                 || self.objects.iter().any(|w| {
                     w.target == ingress_target(&name) || w.target == http_route_target(&name)
                 });
@@ -1294,7 +1282,7 @@ impl<'a> Planner<'a> {
                 ),
             ));
         };
-        if self.hostname_in_use(&hostname)? {
+        if self.hostname_in_use(&hostname) {
             return Err(error(
                 ErrorKind::Conflict,
                 "domain_exists",
@@ -1318,8 +1306,8 @@ impl<'a> Planner<'a> {
         let names: BTreeSet<String> = endpoints.iter().map(|(n, _)| n.clone()).collect();
         let port = port.unwrap_or(80);
         if let Some(parent) = parent {
-            if let Some(object) = self.joinable_http_route(&names, &hostname, Some(parent))? {
-                return self.join_http_route(&object, &hostname);
+            if let Some(route) = self.joinable_http_route(&names, &hostname, Some(parent)) {
+                return self.join_http_route(route, &hostname);
             }
             return self.new_route(reference, &hostname, (&service, port), Some(parent), None);
         }
@@ -1380,9 +1368,9 @@ impl<'a> Planner<'a> {
         // An HTTPRoute that already routes to the workload; a chosen certificate needs an
         // Ingress.
         if certificate.is_none()
-            && let Some(object) = self.joinable_http_route(&names, &hostname, None)?
+            && let Some(route) = self.joinable_http_route(&names, &hostname, None)
         {
-            return self.join_http_route(&object, &hostname);
+            return self.join_http_route(route, &hostname);
         }
         self.new_route(reference, &hostname, (&service, port), None, certificate)
     }
@@ -1436,22 +1424,22 @@ impl<'a> Planner<'a> {
         names: &BTreeSet<String>,
         hostname: &str,
         parent: Option<&GatewayParent>,
-    ) -> Result<Option<Value>, PlanError> {
+    ) -> Option<&'a httproutes::HttpRoute> {
         let namespace = self.input.snapshot.namespace.as_str();
         let server = self.page_server().ok();
-        Ok(self
-            .http_routes()?
-            .into_iter()
-            .filter(|(object, route)| {
+        self.input
+            .http_routes
+            .iter()
+            .filter(|route| {
                 !self.deletes(
                     "HTTPRoute",
-                    meta_of(object).name.unwrap_or_default().as_str(),
+                    route.metadata.name.as_deref().unwrap_or_default(),
                 ) && route.routes_to(|name| names.contains(name))
             })
-            .filter(|(_, route)| {
+            .filter(|route| {
                 redirect_rule(route).is_none() && !shows_maintenance(route, server.as_ref())
             })
-            .filter(|(_, route)| {
+            .filter(|route| {
                 parent.is_none_or(|p| {
                     route.spec.parent_refs.iter().flatten().any(|r| {
                         ParentKey::from(r).gateway(namespace)
@@ -1460,8 +1448,7 @@ impl<'a> Planner<'a> {
                     })
                 })
             })
-            .find(|(_, route)| self.listeners_serve(route, hostname))
-            .map(|(object, _)| object.clone()))
+            .find(|route| self.listeners_serve(route, hostname))
     }
 
     /// Whether a Gateway listener of `route` may serve `hostname`: false only when every Gateway
@@ -1493,12 +1480,21 @@ impl<'a> Planner<'a> {
         })
     }
 
-    fn join_http_route(&mut self, object: &Value, hostname: &str) -> Result<(), PlanError> {
-        let route = read_http_route(object)?;
-        let meta = route.metadata;
+    fn join_http_route(
+        &mut self,
+        route: &httproutes::HttpRoute,
+        hostname: &str,
+    ) -> Result<(), PlanError> {
+        let meta = &route.metadata;
         let name = meta.name.clone().unwrap_or_default();
-        Self::refuse_managed(&meta, "HTTPRoute", &name)?;
-        if route.spec.hostnames.unwrap_or_default().is_empty() {
+        Self::refuse_managed(meta, "HTTPRoute", &name)?;
+        if route
+            .spec
+            .hostnames
+            .as_deref()
+            .unwrap_or_default()
+            .is_empty()
+        {
             return Err(error(
                 ErrorKind::Invalid,
                 "route_matches_every_host",
@@ -1507,7 +1503,7 @@ impl<'a> Planner<'a> {
                 ),
             ));
         }
-        let index = self.working(http_route_target(&name), object.clone());
+        let index = self.working(http_route_target(&name), route_json(route)?);
         self.claim(
             index,
             &[Step::field("spec"), Step::field("hostnames")],
@@ -1534,9 +1530,10 @@ impl<'a> Planner<'a> {
             .iter()
             .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
             || self
-                .http_routes()?
+                .input
+                .http_routes
                 .iter()
-                .any(|(_, r)| r.route_name() == name);
+                .any(|r| r.route_name() == name);
         if taken {
             return Err(error(
                 ErrorKind::Conflict,
@@ -1735,8 +1732,9 @@ impl<'a> Planner<'a> {
                 .input
                 .http_routes
                 .iter()
-                .find(|o| named(&meta_of(o)))
-                .cloned(),
+                .find(|r| named(&r.metadata))
+                .map(route_json)
+                .transpose()?,
         }
         .ok_or_else(|| {
             error(
@@ -1770,7 +1768,7 @@ impl<'a> Planner<'a> {
                 format!("{to:?} is not a hostname."),
             )
         })?;
-        if self.hostname_in_use(&to)? {
+        if self.hostname_in_use(&to) {
             return Err(error(
                 ErrorKind::Conflict,
                 "domain_exists",
@@ -1969,6 +1967,20 @@ pub(crate) fn shown(object: &Value) -> Value {
 /// A shown object as the object's YAML view writes it ([`zeabur_graph::manifest::to_yaml`]).
 pub(crate) fn yaml(object: Option<&Value>) -> Option<String> {
     object.and_then(|o| zeabur_graph::manifest::to_yaml(o).ok())
+}
+
+/// `route` as the plan's working object: the typed route, with the `apiVersion` and `kind` that
+/// a Gateway API type leaves out when it serialises.
+pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Result<Value, PlanError> {
+    let mut object = to_json(route)?;
+    if let Some(fields) = object.as_object_mut() {
+        fields.insert(
+            "apiVersion".to_owned(),
+            json!(format!("{GATEWAY_GROUP}/v1")),
+        );
+        fields.insert("kind".to_owned(), json!("HTTPRoute"));
+    }
+    Ok(object)
 }
 
 pub(crate) fn to_json<T: serde::Serialize>(object: &T) -> Result<Value, PlanError> {

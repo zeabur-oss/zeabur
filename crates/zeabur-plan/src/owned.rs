@@ -22,7 +22,6 @@ use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::Resource as _;
 use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use serde_json::Value;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{Snapshot, ingress_backends, is_machinery_secret, relations, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
@@ -94,7 +93,7 @@ pub fn workload_of(resource: &ResourceRef, name: &str) -> Option<WorkloadRef> {
     clippy::too_many_lines,
     reason = "one pass per kind, read top to bottom"
 )]
-pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef) -> Owned {
+pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &WorkloadRef) -> Owned {
     let mut out = Owned::default();
     let Some(this) = workloads(snapshot)
         .into_iter()
@@ -213,17 +212,8 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
             kept_certificates.extend(tls);
         }
     }
-    for object in http_routes {
-        let Ok(route) = serde_json::from_value::<HttpRoute>(object.clone()) else {
-            continue;
-        };
-        let Some(meta) = object
-            .get("metadata")
-            .cloned()
-            .and_then(|m| serde_json::from_value::<ObjectMeta>(m).ok())
-        else {
-            continue;
-        };
+    for route in http_routes {
+        let meta = &route.metadata;
         let route_object = meta.name.clone().unwrap_or_default();
         let backends: BTreeSet<&str> = route.local_services().collect();
         let made = route
@@ -245,14 +235,14 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[Value], workload: &WorkloadRef)
             .map(|r| r.workload.clone())
             .collect();
         let labelled = label(meta.labels.as_ref(), SERVICE_LABEL) == Some(name);
-        let made = made || from_template(&meta);
+        let made = made || from_template(meta);
         if !(leads_here || labelled) {
             continue;
         }
         let at = Stay::new("HTTPRoute", &route_object);
         if !others.is_empty() {
             out.stays.push(at.shared(others.into_iter().collect()));
-        } else if let Some(tool) = detect_tool(&meta) {
+        } else if let Some(tool) = detect_tool(meta) {
             out.stays.push(at.managed(tool));
         } else if !(made || labelled) {
             out.stays.push(at.because(KeptReason::NotMade));

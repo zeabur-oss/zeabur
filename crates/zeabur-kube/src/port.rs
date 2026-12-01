@@ -797,9 +797,6 @@ pub struct NamespaceObjects {
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
     /// Gateway API HTTPRoutes (standard channel); empty when the CRD is not installed.
     pub http_routes: Vec<HttpRoute>,
-    /// The same routes as the cluster sent them, including the fields the standard channel
-    /// leaves out. The plan works on this wire JSON, an edge.
-    pub http_routes_json: Vec<serde_json::Value>,
     /// Kinds that could not be listed, with kube-apiserver's answer.
     pub unreadable: Vec<Unreadable>,
 }

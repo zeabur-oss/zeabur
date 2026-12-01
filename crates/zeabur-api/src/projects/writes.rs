@@ -208,7 +208,7 @@ async fn compute(
         .namespace_objects(project)
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
-    let routes = objects.http_routes_json.clone();
+    let routes = objects.http_routes.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
     let wants_gateways = request
         .changes

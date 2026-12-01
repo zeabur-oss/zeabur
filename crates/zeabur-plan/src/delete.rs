@@ -592,8 +592,9 @@ impl Planner<'_> {
                 .input
                 .http_routes
                 .iter()
-                .find(|o| meta_of(o).name.as_deref() == Some(name))
-                .cloned(),
+                .find(|r| r.metadata.name.as_deref() == Some(name))
+                .map(crate::plan::route_json)
+                .transpose()?,
             _ => None,
         };
         let made = || {
@@ -633,7 +634,7 @@ impl Planner<'_> {
         }
         let route_api_version = format!("{GATEWAY_GROUP}/v1");
         for route in self.input.http_routes {
-            graph.insert_object(&route_api_version, "HTTPRoute", &meta_of(route));
+            graph.insert_object(&route_api_version, "HTTPRoute", &route.metadata);
         }
         let key = ObjectKey::of_meta(api_version, &target.kind, meta);
         let mut out: Vec<ObjectName> = graph

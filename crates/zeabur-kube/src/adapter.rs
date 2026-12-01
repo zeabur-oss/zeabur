@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
 use gateway_api::gatewayclasses::GatewayClass;
+use gateway_api::httproutes::HttpRoute;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -102,18 +103,38 @@ where
     }
 }
 
-/// Lists one kind that may not be installed, decoded from the answer; the discovery that
-/// tells a missing API from a refusal is [`Cluster::list_raw`]'s.
-async fn list_custom<K: DeserializeOwned>(
+/// Lists the `HTTPRoutes`, each read once as a Gateway API standard-channel route.
+///
+/// A route that does not read, such as one with a filter outside the standard channel, fails the
+/// list and names the route: a plan that went on without it would miss its hostnames and
+/// backends.
+async fn list_routes(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-) -> Result<Listed<K>, ClusterError> {
-    match objects::list_raw(client, resource, Some(namespace)).await {
-        Ok(list) => list.typed().map(Listed::Items),
-        Err(error) => refused(error, name),
-    }
+) -> Result<Listed<HttpRoute>, ClusterError> {
+    let list = match objects::list_raw(client, resource, Some(namespace)).await {
+        Ok(list) => list,
+        Err(error) => return refused(error, name),
+    };
+    read_routes(&list).map(Listed::Items)
+}
+
+fn read_routes(list: &RawList) -> Result<Vec<HttpRoute>, ClusterError> {
+    list.objects()?
+        .into_iter()
+        .map(|object| {
+            let route = object.metadata.name.clone().unwrap_or_default();
+            serde_json::to_value(object)
+                .and_then(serde_json::from_value)
+                .map_err(|e| {
+                    ClusterError::Decode(format!(
+                        "HTTPRoute {route} does not read as a Gateway API standard-channel route: {e}"
+                    ))
+                })
+        })
+        .collect()
 }
 
 /// Lists only the metadata of one kind, for counting and labels.
@@ -469,7 +490,7 @@ impl Cluster for UserClient {
                     Api::<PodDisruptionBudget>::namespaced(ns(client), namespace),
                     "poddisruptionbudgets.policy"
                 ),
-                list_custom::<serde_json::Value>(
+                list_routes(
                     client,
                     &http_routes,
                     namespace,
@@ -486,12 +507,7 @@ impl Cluster for UserClient {
             readable += take(ingresses, &mut objects.ingresses, u);
             readable += take(autoscalers, &mut objects.horizontal_pod_autoscalers, u);
             readable += take(budgets, &mut objects.pod_disruption_budgets, u);
-            readable += take(routes, &mut objects.http_routes_json, u);
-            objects.http_routes = objects
-                .http_routes_json
-                .iter()
-                .filter_map(|route| serde_json::from_value(route.clone()).ok())
-                .collect();
+            readable += take(routes, &mut objects.http_routes, u);
             all_refused(objects, readable)
         })
     }
@@ -1100,6 +1116,24 @@ mod tests {
         .expect("end of file")
         .unwrap();
         assert_eq!(read, b"kubeconfig");
+    }
+
+    /// Given a route with a filter type outside the standard channel, when the list is read, then
+    /// the read fails and names the route.
+    #[test]
+    fn a_route_outside_the_standard_channel_fails_the_read() {
+        let resource =
+            ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
+        let body = serde_json::json!({"items": [
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+             "metadata": {"name": "fine"}, "spec": {"hostnames": ["a.example.test"]}},
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+             "metadata": {"name": "odd"},
+             "spec": {"rules": [{"filters": [{"type": "UnknownFilter"}]}]}},
+        ]});
+        let list = RawList::new(&resource, serde_json::to_vec(&body).unwrap());
+        let error = read_routes(&list).unwrap_err().to_string();
+        assert!(error.contains("HTTPRoute odd"), "{error}");
     }
 
     #[test]
