@@ -210,7 +210,7 @@ const fn tool_key(tool: ManagerTool) -> &'static str {
 /// A `fieldsV1` trie: each key is `f:<field>`, `k:<key>`, `v:<value>` or `.`, over the trie of
 /// what is under it.
 #[derive(Default, Deserialize)]
-struct FieldsTrie(BTreeMap<String, FieldsTrie>);
+struct FieldsTrie(BTreeMap<String, Self>);
 
 impl FieldsTrie {
     /// The names of the `f:` keys under this node.
