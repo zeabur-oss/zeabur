@@ -343,7 +343,7 @@ fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> 
         Err(gap) => return Some(unreadable(vec![gap])),
     };
     let mut gaps = Vec::new();
-    let spec = view.spec.as_ref();
+    let spec = spec_of(view.spec.as_ref(), &mut gaps);
     let backup = spec.and_then(|s| s.backup.get("spec.backup", OPERATOR, &mut gaps));
     let cron = backup
         .and_then(|b| b.schedule.get("spec.backup.schedule", OPERATOR, &mut gaps))
@@ -386,6 +386,14 @@ fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> 
     })
 }
 
+/// The `spec` of an object; a spec that is missing or null is a gap of `gaps`.
+fn spec_of<'a, T>(spec: Option<&'a T>, gaps: &mut Vec<ViewGap>) -> Option<&'a T> {
+    if spec.is_none() {
+        gaps.push(ViewGap::unset("spec", OPERATOR));
+    }
+    spec
+}
+
 /// The row of a `Backup`.
 fn run_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     let object_name = object.metadata.name.clone().unwrap_or_default();
@@ -408,9 +416,7 @@ fn run_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         Err(gap) => return unreadable(vec![gap]),
     };
     let mut gaps = Vec::new();
-    let selectors = view
-        .spec
-        .as_ref()
+    let selectors = spec_of(view.spec.as_ref(), &mut gaps)
         .and_then(|s| {
             s.label_selectors
                 .get("spec.labelSelectors", OPERATOR, &mut gaps)
@@ -517,9 +523,7 @@ pub fn schedule_of<'a>(
         };
         let name = object.metadata.name.as_deref().unwrap_or_default();
         let mut own_gaps = Vec::new();
-        let selectors = view
-            .spec
-            .as_ref()
+        let selectors = spec_of(view.spec.as_ref(), &mut own_gaps)
             .and_then(|s| s.backup.get("spec.backup", OPERATOR, &mut own_gaps))
             .and_then(|b| {
                 b.label_selectors
@@ -554,7 +558,8 @@ pub fn snapshots(
     let repository = match read_or_gap::<view::Schedule>(schedule, OPERATOR) {
         Ok(view) => {
             let mut own = Vec::new();
-            let found = view.spec.as_ref().and_then(|s| destination(s, &mut own));
+            let found =
+                spec_of(view.spec.as_ref(), &mut own).and_then(|s| destination(s, &mut own));
             let name = schedule.metadata.name.as_deref().unwrap_or_default();
             gaps.extend(own.into_iter().map(|gap| gap.of(name)));
             found
@@ -602,11 +607,11 @@ pub fn snapshots(
 fn snapshot_spec(object: &DynamicObject, gaps: &mut Vec<ViewGap>) -> Option<view::SnapshotSpec> {
     match read_or_gap::<view::Snapshot>(object, OPERATOR) {
         Ok(view) => {
-            if view.spec.is_none() {
-                let name = object.metadata.name.as_deref().unwrap_or_default();
-                gaps.push(ViewGap::unset("spec", OPERATOR).of(name));
-            }
-            view.spec
+            let mut own = Vec::new();
+            let spec = spec_of(view.spec.as_ref(), &mut own).is_some();
+            let name = object.metadata.name.as_deref().unwrap_or_default();
+            gaps.extend(own.into_iter().map(|gap| gap.of(name)));
+            if spec { view.spec } else { None }
         }
         Err(gap) => {
             gaps.push(gap);
@@ -691,7 +696,7 @@ pub fn restores(
         };
         let mut own = Vec::new();
         let conditions = Conditions::of(view.status.as_ref(), &mut own);
-        let spec = view.spec.as_ref();
+        let spec = spec_of(view.spec.as_ref(), &mut own);
         let snapshot = spec.and_then(|s| s.snapshot.get("spec.snapshot", OPERATOR, &mut own));
         let delete = spec.and_then(|s| s.delete.get("spec.delete", OPERATOR, &mut own));
         let into = spec
@@ -962,6 +967,34 @@ mod tests {
                 .iter()
                 .all(|g| matches!(g.reason, ViewGapReason::Unread { .. }))
         );
+    }
+
+    #[test]
+    fn a_backup_or_restore_without_a_spec_is_a_gap_not_an_empty_selection() {
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-y", "namespace": "shop"},
+            "status": {"conditions": [
+                {"type": "Completed", "status": "True", "reason": "Succeeded"}
+            ]}
+        }));
+        let found = findings("shop", &[], &[backup], &[claim("uploads", &[])]);
+        let run = &found.runs[0];
+        assert_eq!(run.unreadable.len(), 1);
+        assert_eq!(run.unreadable[0].path, "spec");
+        assert_eq!(run.unreadable[0].reason, ViewGapReason::Unset);
+        assert_eq!(run.outcome, Outcome::Unknown);
+
+        let restore = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Restore",
+            "metadata": {"name": "r", "namespace": "shop",
+                         "labels": {VOLUME_LABEL: "uploads"}}
+        }));
+        let mut gaps = Vec::new();
+        let listed = restores(&[restore], "uploads", &mut gaps);
+        assert_eq!(listed.len(), 0);
+        assert_eq!(gaps.len(), 1);
+        assert_eq!(gaps[0].path, "spec");
     }
 
     #[test]
