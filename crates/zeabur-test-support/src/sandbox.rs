@@ -125,8 +125,8 @@ async fn bound(admin: &Client, namespace: &str, rules: &[PolicyRule]) {
 }
 
 impl Sandbox {
-    /// A new namespace whose person has a Role with `rules` (an array of RBAC `PolicyRule`s,
-    /// as any serde input, a `json!` array for one).
+    /// A new namespace whose person has a Role with `rules` (an array of RBAC `PolicyRule`s).
+    /// `rules` is any serde input, a `json!` array for one: the test's own wire-shaped literal.
     ///
     /// # Panics
     ///
@@ -294,7 +294,8 @@ impl Sandbox {
     }
 }
 
-/// Creates `object` through `api`.
+/// Creates `object` through `api`. `object` is any serde input of `K`'s shape, as a test's
+/// `json!` literal.
 ///
 /// # Panics
 ///

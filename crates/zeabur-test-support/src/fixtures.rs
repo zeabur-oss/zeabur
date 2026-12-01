@@ -1,3 +1,10 @@
+//! Fixture cases: YAML and JSON files read as untyped values.
+//!
+//! The untyped edges are the case files themselves. `input.yaml` holds objects of any kind,
+//! `params` holds any operation's parameters, `expected.json` holds any operation's result, and
+//! [`compare`] and [`Strict`] check one against another by shape. An operation reads them into its
+//! own types ([`FixtureOp::Params`], or the input objects through serde).
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -27,9 +34,9 @@ pub struct Fixture {
     pub dir: PathBuf,
     /// What is tested.
     pub case: Case,
-    /// The Kubernetes objects of `input.yaml`, in file order (empty without the file).
+    /// The objects of `input.yaml`, in file order (empty without the file). Untyped: any kind.
     pub input: Vec<Value>,
-    /// The parsed `expected.json`.
+    /// The parsed `expected.json`. Untyped: any operation's result.
     pub expected: Value,
 }
 
@@ -60,7 +67,7 @@ pub struct Case {
     pub description: String,
     /// The operation, `<area>.<name>`, from the table in `fixtures/README.md`.
     pub operation: String,
-    /// Inputs that are not Kubernetes objects.
+    /// Inputs that are not Kubernetes objects. Untyped: each operation reads its own type.
     #[serde(default)]
     pub params: Value,
 }
