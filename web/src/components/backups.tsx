@@ -165,6 +165,7 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
                   {s.note
                     ? `${t("common.sep")}${t(s.note as "backups.veleroVolumesNeedSnapshots")}`
                     : ""}
+                  {hasGaps(s.unread) ? `${t("common.sep")}${gapsText(t, s.unread)}` : ""}
                 </span>
               </div>
               {s.paused ? (
