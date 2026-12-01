@@ -11,6 +11,7 @@
         {"kind": "PersistentVolumeClaim", "name": "pg-1"},
         {"kind": "Pod", "name": "pg-1"},
         {"kind": "Secret", "name": "pg-app"},
+        {"kind": "Secret", "name": "pg-ca"},
         {"kind": "Service", "name": "pg-rw"},
         {"kind": "StatefulSet", "name": "cache"},
         {"kind": "PodDisruptionBudget", "name": "pg-primary"}

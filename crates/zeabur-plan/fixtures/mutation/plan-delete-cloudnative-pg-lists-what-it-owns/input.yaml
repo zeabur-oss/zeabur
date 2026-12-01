@@ -105,4 +105,19 @@ metadata:
   resourceVersion: "20"
   ownerReferences:
     - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
-    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: other, uid: c-other}
+    - {apiVersion: v1, kind: ConfigMap, name: certs, uid: m-certs}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: certs, namespace: demo, uid: m-certs, resourceVersion: "21"}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-ca
+  namespace: demo
+  uid: x-pg-ca
+  resourceVersion: "22"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: gone, uid: c-gone}

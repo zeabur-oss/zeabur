@@ -99,7 +99,7 @@ pub struct OwnerGraph {
     /// Every object read and every owner named, with its parent.
     parents: BTreeMap<ObjectKey, Option<ObjectKey>>,
     read: BTreeSet<ObjectKey>,
-    /// Every object read, with all its owner references, controller or not.
+    /// Every object the snapshot holds, with all its owner references, controller or not.
     references: BTreeMap<ObjectKey, Vec<ObjectKey>>,
 }
 
@@ -256,10 +256,11 @@ impl OwnerGraph {
             .filter(move |key| *key != root && self.root(key) == root)
     }
 
-    /// What the garbage collector deletes after `key` goes: the objects whose owner references,
-    /// controller or not, all name `key` or another object it deletes, owners before what they
-    /// own, in key order within one level [k8s-gc]. An object with an owner that stays, and a
-    /// claim that only its StatefulSet's claim template names, stay.
+    /// What the garbage collector deletes after `key` goes: the objects with an owner reference,
+    /// controller or not, to `key` or another object it deletes, and no owner left that the
+    /// snapshot holds, owners before what they own, in key order within one level [k8s-gc]. A
+    /// reference to an owner the snapshot does not hold, such as one already deleted, keeps
+    /// nothing. A claim that only its StatefulSet's claim template names stays.
     ///
     /// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/
     #[must_use]
@@ -270,12 +271,13 @@ impl OwnerGraph {
                 .references
                 .iter()
                 .filter(|(child, owners)| {
+                    let goes = |owner: &ObjectKey| owner == key || out.contains(&owner);
                     *child != key
                         && !out.contains(child)
-                        && !owners.is_empty()
+                        && owners.iter().any(goes)
                         && owners
                             .iter()
-                            .all(|owner| owner == key || out.contains(&owner))
+                            .all(|owner| goes(owner) || !self.references.contains_key(owner))
                 })
                 .map(|(child, _)| child)
                 .collect();
