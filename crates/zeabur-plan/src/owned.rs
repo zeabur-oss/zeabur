@@ -344,6 +344,7 @@ impl Stay {
             workloads,
             owner,
             tool,
+            database: None,
         }
     }
 

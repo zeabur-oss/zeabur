@@ -1846,6 +1846,18 @@ export type PublicPortChange = {
 }
 
 /**
+ * A namespaced resource, as a request path names it.
+ */
+export type ResourceRef = {
+  /** The API group; empty for the core group. */
+  group?: string
+  /** The resource (plural). */
+  resource: string
+  /** The version. */
+  version: string
+}
+
+/**
  * Annotations to set.
  */
 export type LabelVolumeChangeAnnotations = { [key: string]: string }
@@ -2028,18 +2040,6 @@ export type Update =
       policy: ImagePolicy
       window?: UpdateWindow | null
     }
-
-/**
- * A namespaced resource, as a request path names it.
- */
-export type ResourceRef = {
-  /** The API group; empty for the core group. */
-  group?: string
-  /** The resource (plural). */
-  resource: string
-  /** The version. */
-  version: string
-}
 
 /**
  * A [`crate::Change::SetBuild`]. The `Build` is named after the workload.
@@ -2330,6 +2330,13 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /** Its name. */
+      name: string
+      op: "restartRoot"
+      /** The root's resource. */
+      resource: ResourceRef
+    }
+  | {
       op: "rollback"
       /** The release to return to. */
       revision: number
@@ -2570,7 +2577,9 @@ export type Change =
       /**
        * For a workload: also delete what the service made and nothing else uses, its
        * Kubernetes Services, routes, ConfigMaps, Secrets and claims (see the `owned` module).
-       * What it uses that stays is named in a warning with the reason.
+       * For any other object, such as a database: also delete what Zeabur made for it and
+       * nothing else names (see the `made` module). What stays is named in a warning with
+       * the reason.
        */
       owned?: boolean
       /** The object's resource. */
@@ -3562,6 +3571,7 @@ export const KeptReason = {
   controlled: "controlled",
   managed: "managed",
   notMade: "notMade",
+  usedByDatabase: "usedByDatabase",
 } as const
 
 /**
@@ -3825,6 +3835,11 @@ export type PlanWarning =
     }
   | {
       code: "stays"
+      /**
+       * The other database that names it, for `usedByDatabase`.
+       * @nullable
+       */
+      database?: string | null
       /** The object. */
       object: ObjectName
       owner?: ObjectName | null
@@ -3833,6 +3848,13 @@ export type PlanWarning =
       tool?: Tool | null
       /** The other workloads that use it, for `shared`. */
       workloads?: WorkloadRef[]
+    }
+  | {
+      code: "madeUnlisted"
+      /** The label of what Zeabur made for the database, as `<key>=<value>`. */
+      label: string
+      /** The resources not listed, as `<plural>` or `<plural>.<group>`. */
+      resources: string[]
     }
   | {
       code: "stillUsed"
@@ -5664,6 +5686,8 @@ export type DatabaseOperator = {
   engine: DatabaseEngine
   /** The operator's module (`cloudnative-pg`). */
   module: string
+  /** Zeabur can restart its databases. */
+  restart?: boolean
   /** Whether its objects could be read. */
   state: ProviderState
   /**

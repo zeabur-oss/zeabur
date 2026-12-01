@@ -27,8 +27,6 @@ import {
   databaseAddress,
   DATABASE_LABEL,
   deleteDatabase,
-  madeObjects,
-  MADE_KINDS,
   addPerThreadCaches,
   eventsOf,
   writeBackups,
@@ -612,6 +610,7 @@ describe("reshaping", () => {
         op: "delete",
         resource: { group: "psmdb.percona.com", version: "v1", resource: "perconaservermongodbs" },
         name: "mongo",
+        owned: true,
       },
     ])
   })
@@ -639,58 +638,6 @@ describe("reshaping", () => {
           .filter((l) => l !== "edit")
           .every((l) => l === "pg"),
       ).toBe(true)
-  })
-
-  test("deleting also removes what Zeabur made for it, but not what a controller owns or another database reads", () => {
-    const kind = (group: string, resource: string, items: { name: string; ownerKind?: string }[]) =>
-      ({ group, version: "v1", resource, kind: resource, items }) as never
-    const copy = {
-      ...postgres,
-      name: "pg-copy",
-      object: { spec: { env: [{ secretKeyRef: { name: "pg-backups-s3" } }] } },
-    } as unknown as Database
-    const { gone, kept } = madeObjects(
-      postgres,
-      [
-        kind("", "secrets", [{ name: "pg-backups-s3" }, { name: "pg-app-copy" }]),
-        kind("postgresql.cnpg.io", "clusters", [{ name: "pg" }]),
-        kind("postgresql.cnpg.io", "scheduledbackups", [{ name: "pg-daily" }]),
-        kind("postgresql.cnpg.io", "backups", [{ name: "pg-1", ownerKind: "ScheduledBackup" }]),
-      ],
-      [postgres, copy],
-    )
-    expect(kept).toEqual([{ name: "pg-backups-s3", by: "pg-copy" }])
-    expect(deleteDatabase(postgres, gone).map((c) => (c.op === "delete" ? c.name : c.op))).toEqual([
-      "pg",
-      "pg-app-copy",
-      "pg-daily",
-    ])
-  })
-  test("deleting a MySQL database also removes the BackupPolicy and ServiceAccount turning off kept", () => {
-    const kind = (group: string, resource: string, items: { name: string }[]) =>
-      ({ group, version: "v1", resource, kind: resource, items }) as never
-    const mysql = {
-      ...postgres,
-      engine: "mysql",
-      resource: "mysqlclusters",
-      apiVersion: "moco.cybozu.com/v1beta2",
-      kind: "MySQLCluster",
-      name: "db",
-    } as Database
-    expect(MADE_KINDS).toContain("core/serviceaccounts")
-    const { gone } = madeObjects(
-      mysql,
-      [
-        kind("moco.cybozu.com", "backuppolicies", [{ name: "db-backups" }]),
-        kind("", "serviceaccounts", [{ name: "db-backup" }]),
-      ],
-      [mysql],
-    )
-    expect(
-      deleteDatabase(mysql, gone).map((c) =>
-        c.op === "delete" ? c.resource.resource + "/" + c.name : c.op,
-      ),
-    ).toEqual(["mysqlclusters/db", "backuppolicies/db-backups", "serviceaccounts/db-backup"])
   })
 })
 

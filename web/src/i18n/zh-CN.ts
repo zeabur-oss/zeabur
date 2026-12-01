@@ -1661,6 +1661,10 @@ export const zhCN: Messages = {
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
   "warn.staysNotMade": (object: string) => `保留 ${object}：服务有用到，但不是跟服务一起创建的`,
+  "warn.staysDatabase": (object: string, database: string) =>
+    `保留 ${object}：数据库 ${database} 还在使用`,
+  "warn.madeUnlisted": (label: string) =>
+    `无法列出 Zeabur 为这个数据库创建的所有对象，部分对象可能留下。可以用 kubectl delete -l ${label} 删除。`,
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
     `集群会删除卷（${claim}）的数据：PersistentVolume ${volume} 的回收策略是 Delete`,
@@ -1678,6 +1682,8 @@ export const zhCN: Messages = {
   // 确认
   "confirm.restartSingle": (name) => `${name} 只有一个副本，重启时可能中断几秒。`,
   "confirm.restartNone": (name) => `${name} 当前没有就绪的副本，重启会替换全部副本。`,
+  "confirm.restartRoot": (name) =>
+    `${name} 的实例会逐个重启，主实例最后。只有一个实例的数据库在重启时会暂停服务。`,
   "confirm.rolling": (name, pods) => `${name} 的 ${pods} 个副本会逐个替换，服务不会中断。`,
   "confirm.rollingSingle": (name) => `${name} 只有一个副本，替换时可能中断几秒。`,
   "confirm.rollingNone": (name) => `${name} 的副本会全部替换。`,
@@ -2883,11 +2889,6 @@ export const zhCN: Messages = {
   "db.membersReady": (ready, total) => `${ready}/${total} 就绪`,
   "db.tab.backups": "备份",
   "db.delete": "删除数据库",
-  "db.delete.made":
-    "也会删除 Zeabur 为这个数据库创建的密码、备份设置等对象。已经存到存储桶的备份会保留。",
-  "db.delete.kept": (name, by) => `保留机密变量 ${name}，因为 ${by} 还在使用。`,
-  "db.delete.unlisted": (label) =>
-    `无法列出 Zeabur 为这个数据库创建的所有对象，部分对象可能留下。可以用 kubectl delete -l ${label} 删除。`,
   "db.settings": "这个数据库的设置",
   "db.computeHint": "实例的数量，以及每个分到的 CPU 和内存。",
   "db.customSize": "目前是对象里手动设置的值，选择规格就会替换。",

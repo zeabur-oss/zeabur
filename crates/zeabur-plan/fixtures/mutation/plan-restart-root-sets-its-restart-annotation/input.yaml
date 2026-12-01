@@ -1,0 +1,9 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: demo
+  uid: c-pg
+  resourceVersion: "10"
+  annotations: {kubectl.kubernetes.io/restartedAt: "2026-11-01T09:00:00Z"}
+spec: {instances: 2}

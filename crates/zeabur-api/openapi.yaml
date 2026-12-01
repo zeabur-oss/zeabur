@@ -6211,6 +6211,27 @@ components:
             description: The workload.
       - type: object
         description: |-
+          Replace the pods of an operator's owner root, as `kubectl cnpg restart` does: set the
+          `kubectl.kubernetes.io/restartedAt` annotation on the root, which the operator copies to
+          each pod and rolls the pods whose copy differs. The API refuses a root whose operator
+          does not restart on this annotation.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: Its name.
+          op:
+            type: string
+            enum:
+            - restartRoot
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The root's resource.
+      - type: object
+        description: |-
           Return a workload's pod template to an earlier release, as `kubectl rollout undo
           --to-revision` does. ConfigMap and Secret contents stay as they are.
         required:
@@ -6816,7 +6837,9 @@ components:
             description: |-
               For a workload: also delete what the service made and nothing else uses, its
               Kubernetes Services, routes, ConfigMaps, Secrets and claims (see the `owned` module).
-              What it uses that stays is named in a warning with the reason.
+              For any other object, such as a database: also delete what Zeabur made for it and
+              nothing else names (see the `made` module). What stays is named in a warning with
+              the reason.
           resource:
             $ref: "#/components/schemas/ResourceRef"
             description: The object's resource.
@@ -9104,6 +9127,9 @@ components:
         module:
           type: string
           description: The operator's module (`cloudnative-pg`).
+        restart:
+          type: boolean
+          description: Zeabur can restart its databases.
         state:
           $ref: "#/components/schemas/ProviderState"
           description: Whether its objects could be read.
@@ -11898,6 +11924,7 @@ components:
       - controlled
       - managed
       - notMade
+      - usedByDatabase
     Kind:
       type: string
       description: |-
@@ -14940,6 +14967,11 @@ components:
             type: string
             enum:
             - stays
+          database:
+            type:
+            - string
+            - "null"
+            description: The other database that names it, for `usedByDatabase`.
           object:
             $ref: "#/components/schemas/ObjectName"
             description: The object.
@@ -14961,6 +14993,27 @@ components:
             items:
               $ref: "#/components/schemas/WorkloadRef"
             description: The other workloads that use it, for `shared`.
+      - type: object
+        description: |-
+          Some resources could not be listed, so objects Zeabur made for the deleted database
+          may stay. `kubectl delete -l <label>` finds them.
+        required:
+        - label
+        - resources
+        - code
+        properties:
+          code:
+            type: string
+            enum:
+            - madeUnlisted
+          label:
+            type: string
+            description: The label of what Zeabur made for the database, as `<key>=<value>`.
+          resources:
+            type: array
+            items:
+              type: string
+            description: The resources not listed, as `<plural>` or `<plural>.<group>`.
       - type: object
         description: |-
           These workloads still use the deleted ConfigMap, Secret or claim: their pods that start

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
+import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import DatabaseIcon from "~icons/ph/database"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
@@ -15,7 +16,7 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, objectQuery, objectsQuery, projectQuery, queryClient } from "@/api/queries"
+import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
@@ -54,8 +55,8 @@ import {
   backupsOn,
   canBackUpNow,
   connectionUri,
-  DATABASE_LABEL,
   deleteDatabase,
+  restartDatabase,
   backupsSummary,
   backUpNowSummary,
   backsUp,
@@ -81,8 +82,6 @@ import {
   lastRun,
   removeBackup,
   removeBackupSummary,
-  MADE_KINDS,
-  madeObjects,
   newBackupTarget,
   presetOf,
   serverContainer,
@@ -177,9 +176,9 @@ export function DatabasePage() {
     <Body
       project={project}
       database={database}
-      others={query.data.items}
       backupsReadable={operator?.backups === "installed"}
       operator={operator?.component ?? undefined}
+      restartable={operator?.restart === true}
       updatedAt={query.dataUpdatedAt}
       failed={query.isRefetchError}
     />
@@ -189,18 +188,18 @@ export function DatabasePage() {
 function Body({
   project,
   database,
-  others,
   backupsReadable,
   operator,
+  restartable,
   updatedAt,
   failed,
 }: {
   project: string
   database: Database
-  others: Database[]
   backupsReadable: boolean
   /** The component that installs the engine's operator and its backup plugin. */
   operator?: Schemas.ComponentRef
+  restartable: boolean
   updatedAt: number
   failed: boolean
 }) {
@@ -214,25 +213,18 @@ function Body({
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const terminalGate = gates("openTerminal")
-  // What Zeabur made for the database goes with it, found by its label.
-  const planDelete = async () => {
-    const label = `${DATABASE_LABEL}=${database.name}`
-    const listed = await queryClient
-      .query(objectsQuery(project, { kinds: MADE_KINDS, label }))
-      .catch(() => undefined)
-    const { gone, kept } = listed
-      ? madeObjects(database, listed.items, others)
-      : { gone: [], kept: [] }
+  const restarter = usePlanner(project)
+  const changeGate = gates("changeDatabases")
+  const restart = () =>
+    restarter.plan({
+      title: t("title.restart", database.name),
+      changes: restartDatabase(database),
+    })
+  const planDelete = () =>
     deleter.plan({
       title: t("title.delete", database.kind, database.name),
-      changes: deleteDatabase(database, gone),
-      notes: [
-        ...(gone.length > 0 ? [t("db.delete.made")] : []),
-        ...kept.map((k) => t("db.delete.kept", k.name, k.by)),
-        ...(!listed || listed.unreadable.length > 0 ? [t("db.delete.unlisted", label)] : []),
-      ],
+      changes: deleteDatabase(database),
     })
-  }
 
   const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
     id,
@@ -300,6 +292,27 @@ function Body({
       actions={
         <>
           {backupsOn(database) ? <BackUpNow project={project} database={database} /> : null}
+          {restartable ? (
+            <>
+              <GateTip gate={changeGate} className="max-sm:hidden">
+                <Button variant="outline" size="sm" className="max-sm:hidden" onClick={restart}>
+                  <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
+                  {t("ops.restart")}
+                </Button>
+              </GateTip>
+              <GateTip gate={changeGate} className="sm:hidden">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="sm:hidden"
+                  aria-label={t("ops.restart")}
+                  onClick={restart}
+                >
+                  <ArrowClockwiseIcon aria-hidden="true" />
+                </Button>
+              </GateTip>
+            </>
+          ) : null}
           <GateTip gate={terminalGate} className="max-sm:hidden">
             <Button
               variant="outline"
@@ -325,13 +338,14 @@ function Body({
           <DatabaseMenu
             project={project}
             database={database}
-            deleteGate={gates("changeDatabases")}
-            onDelete={() => void planDelete()}
+            deleteGate={changeGate}
+            onDelete={planDelete}
           />
         </>
       }
     >
       {deleter.dialog}
+      {restarter.dialog}
     </StoreShell>
   )
 }

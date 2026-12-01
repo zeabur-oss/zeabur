@@ -99,6 +99,8 @@ pub struct OwnerGraph {
     /// Every object read and every owner named, with its parent.
     parents: BTreeMap<ObjectKey, Option<ObjectKey>>,
     read: BTreeSet<ObjectKey>,
+    /// Every object the snapshot holds, with all its owner references, controller or not.
+    references: BTreeMap<ObjectKey, Vec<ObjectKey>>,
 }
 
 impl OwnerGraph {
@@ -134,15 +136,35 @@ impl OwnerGraph {
                 }
                 None => None,
             };
+            graph.reference(&key, meta);
             graph.insert(key, parent, true);
         }
         for owner in &snapshot.owners {
             let key = ObjectKey::of_meta(&owner.api_version, &owner.kind, &owner.metadata);
             let parent = controller_of(&owner.metadata)
                 .map(|parent| ObjectKey::owner(&key.namespace, parent));
+            graph.reference(&key, &owner.metadata);
             graph.insert(key, parent, owner.status.is_some());
         }
         graph
+    }
+
+    /// Adds an object read apart from the snapshot, such as a `ReplicaSet` or an `HTTPRoute`.
+    pub fn insert_object(&mut self, api_version: &str, kind: &str, meta: &ObjectMeta) {
+        let key = ObjectKey::of_meta(api_version, kind, meta);
+        let parent = controller_of(meta).map(|owner| ObjectKey::owner(&key.namespace, owner));
+        self.reference(&key, meta);
+        self.insert(key, parent, true);
+    }
+
+    fn reference(&mut self, key: &ObjectKey, meta: &ObjectMeta) {
+        let owners = meta
+            .owner_references
+            .iter()
+            .flatten()
+            .map(|owner| ObjectKey::owner(&key.namespace, owner))
+            .collect();
+        self.references.insert(key.clone(), owners);
     }
 
     fn insert(&mut self, key: ObjectKey, parent: Option<ObjectKey>, read: bool) {
@@ -232,6 +254,38 @@ impl OwnerGraph {
         self.parents
             .keys()
             .filter(move |key| *key != root && self.root(key) == root)
+    }
+
+    /// What the garbage collector deletes after `key` goes: the objects with an owner reference,
+    /// controller or not, to `key` or another object it deletes, and no owner left that the
+    /// snapshot holds, owners before what they own, in key order within one level [k8s-gc]. A
+    /// reference to an owner the snapshot does not hold, such as one already deleted, keeps
+    /// nothing. A claim that only its StatefulSet's claim template names stays.
+    ///
+    /// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/
+    #[must_use]
+    pub fn deleted_with<'a>(&'a self, key: &ObjectKey) -> Vec<&'a ObjectKey> {
+        let mut out: Vec<&ObjectKey> = Vec::new();
+        loop {
+            let next: Vec<&ObjectKey> = self
+                .references
+                .iter()
+                .filter(|(child, owners)| {
+                    let goes = |owner: &ObjectKey| owner == key || out.contains(&owner);
+                    *child != key
+                        && !out.contains(child)
+                        && owners.iter().any(goes)
+                        && owners
+                            .iter()
+                            .all(|owner| goes(owner) || !self.references.contains_key(owner))
+                })
+                .map(|(child, _)| child)
+                .collect();
+            if next.is_empty() {
+                return out;
+            }
+            out.extend(next);
+        }
     }
 
     /// Whether `key` was read, rather than only named by a dependent.

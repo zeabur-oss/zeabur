@@ -122,6 +122,7 @@ function scaleAction(t: Translate, replicas: number, changes: readonly Change[])
 
 export const workloadOps: OpsOf<
   | "restart"
+  | "restartRoot"
   | "rollback"
   | "scale"
   | "image"
@@ -139,6 +140,10 @@ export const workloadOps: OpsOf<
     sentence: (t, c, podsOf) => rolling(t, c.workload, podsOf, true),
     action: (t, _, changes) =>
       changes.length > 1 ? t("action.restartMany", changes.length) : t("action.restart"),
+  },
+  restartRoot: {
+    sentence: (t, c) => t("confirm.restartRoot", c.name),
+    action: (t) => t("action.restart"),
   },
   rollback: {
     sentence: (t, c) => t("confirm.rollback", c.revision),

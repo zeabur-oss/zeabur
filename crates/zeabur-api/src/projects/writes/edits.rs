@@ -1,7 +1,7 @@
-//! What a plan reads before it edits an object as YAML, or deletes it: the object itself. The
-//! same for the Zeabur Builder `Build` it builds again, changes the options of, or tells of Keel.
-//! A plan that sets or removes a service's `Build` reads every `Build` of the project: whether the
-//! service has one, and which others read its credentials or make its images.
+//! What a plan reads before it edits an object as YAML, deletes it or restarts it: the object
+//! itself. The same for the Zeabur Builder `Build` it builds again, changes the options of, or
+//! tells of Keel. A plan that sets or removes a service's `Build` reads every `Build` of the
+//! project: whether the service has one, and which others read its credentials or make its images.
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_plan::{Change, Fetched, PlanRequest};
@@ -40,6 +40,8 @@ pub(super) async fn edited_objects(
             } else if let Change::Delete { resource, name, .. } = change
                 && resource.resource != "namespaces"
             {
+                (resource, name)
+            } else if let Change::RestartRoot { resource, name } = change {
                 (resource, name)
             } else {
                 continue;

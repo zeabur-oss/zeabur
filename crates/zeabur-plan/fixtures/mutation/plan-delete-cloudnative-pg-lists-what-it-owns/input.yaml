@@ -1,0 +1,123 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: pg, namespace: demo, uid: c-pg, resourceVersion: "10"}
+spec: {instances: 1}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pg-1
+  namespace: demo
+  uid: p-pg-1
+  resourceVersion: "11"
+  labels: {cnpg.io/cluster: pg}
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+spec: {containers: [{name: postgres, image: postgres}]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-1
+  namespace: demo
+  uid: v-pg-1
+  resourceVersion: "12"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pg-rw
+  namespace: demo
+  uid: s-pg-rw
+  resourceVersion: "13"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-app
+  namespace: demo
+  uid: x-pg-app
+  resourceVersion: "14"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pg-primary
+  namespace: demo
+  uid: b-pg-primary
+  resourceVersion: "15"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pg-debug
+  namespace: demo
+  uid: p-pg-debug
+  resourceVersion: "16"
+  labels: {cnpg.io/cluster: pg}
+spec: {containers: [{name: psql, image: postgres}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cache
+  namespace: demo
+  uid: ss-cache
+  resourceVersion: "17"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+spec:
+  selector: {matchLabels: {app: cache}}
+  template:
+    metadata: {labels: {app: cache}}
+    spec: {containers: [{name: cache, image: redis}]}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-cache-0, namespace: demo, uid: v-data-cache-0, resourceVersion: "18"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-init
+  namespace: demo
+  uid: m-pg-init
+  resourceVersion: "19"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shared-ca
+  namespace: demo
+  uid: x-shared-ca
+  resourceVersion: "20"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
+    - {apiVersion: v1, kind: ConfigMap, name: certs, uid: m-certs}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: certs, namespace: demo, uid: m-certs, resourceVersion: "21"}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-ca
+  namespace: demo
+  uid: x-pg-ca
+  resourceVersion: "22"
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg}
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: gone, uid: c-gone}

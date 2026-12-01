@@ -1714,67 +1714,17 @@ function withStorage(claim: Manifest, storage: string): Manifest {
   }
 }
 
-/** The kinds of what Zeabur makes for a database besides its object: passwords and keys, MOCO's
- * setup Job, where backups go, their schedules, runs and restores. */
-export const MADE_KINDS = [
-  "core/secrets",
-  "core/serviceaccounts",
-  "batch/jobs",
-  "barmancloud.cnpg.io/objectstores",
-  "postgresql.cnpg.io/scheduledbackups",
-  "postgresql.cnpg.io/backups",
-  "moco.cybozu.com/backuppolicies",
-  "k8s.mariadb.com/backups",
-  "k8s.mariadb.com/restores",
-  "psmdb.percona.com/perconaservermongodbbackups",
-  "psmdb.percona.com/perconaservermongodbrestores",
-]
-
-type ObjectKind = Schemas.ObjectKind
-type Made = { resource: { group: string; version: string; resource: string }; name: string }
-
-/** Whether `value` holds the string `name` anywhere. */
-function mentions(value: unknown, name: string): boolean {
-  if (value === name) return true
-  if (Array.isArray(value)) return value.some((v) => mentions(v, name))
-  if (value && typeof value === "object") return Object.values(value).some((v) => mentions(v, name))
-  return false
-}
-
-/** What deleting `database` also removes: the objects labelled as made for it (`made`), except
- * those a controller owns, which go with their owner, and a Secret another database still names
- * (a restored copy reading the original's backup keys), which stays. */
-export function madeObjects(database: Database, made: ObjectKind[], others: Database[]) {
-  const address = databaseAddress(database)
-  const own = (kind: ObjectKind) =>
-    !(kind.group === address.group && kind.resource === address.resource)
-  const readerOf = (kind: ObjectKind, name: string) =>
-    kind.resource === "secrets"
-      ? others.find((d) => d.name !== database.name && mentions(d.object, name))
-      : undefined
-  const gone: Made[] = []
-  const kept: { name: string; by: string }[] = []
-  for (const kind of made.filter(own))
-    for (const item of kind.items.filter((i) => !i.ownerKind)) {
-      const by = readerOf(kind, item.name)
-      if (by) kept.push({ name: item.name, by: by.name })
-      else gone.push({ resource: addressOf(kind), name: item.name })
-    }
-  return { gone, kept }
-}
-
-const addressOf = (kind: ObjectKind) => ({
-  group: kind.group,
-  version: kind.version,
-  resource: kind.resource,
-})
-
-/** Deleting the database: its object, which the operator deletes its members and volumes with,
- * then what Zeabur made for it (`madeObjects`). Backups already in object storage stay. */
-export function deleteDatabase(database: Database, gone: Made[] = []): Change[] {
+/** Deleting the database: its object, with what it owns and what Zeabur made for it, which the
+ * plan lists. Backups already in object storage stay. */
+export function deleteDatabase(database: Database): Change[] {
   const { group, version, resource } = databaseAddress(database)
   return [
-    { op: "delete", resource: { group, version, resource }, name: database.name },
-    ...gone.map((m): Change => ({ op: "delete", resource: m.resource, name: m.name })),
+    { op: "delete", resource: { group, version, resource }, name: database.name, owned: true },
   ]
+}
+
+/** Restarting the database: the operator replaces its instances. */
+export function restartDatabase(database: Database): Change[] {
+  const { group, version, resource } = databaseAddress(database)
+  return [{ op: "restartRoot", resource: { group, version, resource }, name: database.name }]
 }
