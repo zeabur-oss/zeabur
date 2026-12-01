@@ -2,7 +2,8 @@
 //! (`config/crd/bases` of <https://github.com/cybozu-go/moco/tree/v0.37.0>).
 //!
 //! Each field names its upstream CRD path. A newer MOCO may add fields and enum values, which
-//! the views ignore or read as text; a field of another shape is a gap (see [`crate::Gaps`]).
+//! the views ignore or read as text; a field of another shape is a gap (see
+//! [`zeabur_model::ViewGap`]).
 
 use std::collections::BTreeMap;
 

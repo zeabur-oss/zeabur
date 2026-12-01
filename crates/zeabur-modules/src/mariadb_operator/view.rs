@@ -4,7 +4,7 @@
 //!
 //! Each field names its upstream CRD path. A newer operator may add fields and enum values,
 //! which the views ignore or read as text; a field of another shape is a gap (see
-//! [`crate::Gaps`]).
+//! [`zeabur_model::ViewGap`]).
 
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::Deserialize;
