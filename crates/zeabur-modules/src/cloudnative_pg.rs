@@ -1123,6 +1123,14 @@ mod tests {
         );
     }
 
+    fn nameless_again() -> DynamicObject {
+        object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "lost", "namespace": "shop"},
+            "spec": {}
+        }))
+    }
+
     #[test]
     fn a_backup_naming_no_cluster_is_unreadable_for_every_database() {
         let nameless = object(serde_json::json!({
@@ -1139,6 +1147,14 @@ mod tests {
         );
         assert_eq!(covered[0].unreadable, ["cloudnative-pg:lost"]);
         assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
+        let claim = Target {
+            kind: TargetKind::Volume,
+            name: "data".to_owned(),
+        };
+        let volume =
+            crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);
+        assert_eq!(volume[0].unreadable, Vec::<String>::new());
+        assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
     }
 
     #[test]
