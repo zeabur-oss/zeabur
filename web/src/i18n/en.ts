@@ -1809,6 +1809,10 @@ export const en = {
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it`,
   "warn.staysNotMade": (object: string) =>
     `${object} stays: the service uses it but was not created with it`,
+  "warn.staysDatabase": (object: string, database: string) =>
+    `${object} stays: database ${database} uses it`,
+  "warn.madeUnlisted": (label: string) =>
+    `Zeabur could not list everything it made for this database, so some objects may stay. Remove them with kubectl delete -l ${label}.`,
   "warn.podReplaced": (pod: string, owner: string) =>
     `${owner} starts a new replica in place of ${pod}`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
@@ -1830,6 +1834,8 @@ export const en = {
     `${name} has one replica, so it may be down for a few seconds while it restarts.`,
   "confirm.restartNone": (name: string) =>
     `No replica of ${name} is ready now; restarting replaces them all.`,
+  "confirm.restartRoot": (name: string) =>
+    `The instances of ${name} restart one at a time, the primary last. A database with one instance is down while it restarts.`,
   "confirm.rolling": (name: string, pods: number) =>
     `The ${pods} replicas of ${name} are replaced one at a time, so the service stays up.`,
   "confirm.rollingSingle": (name: string) =>
@@ -3164,12 +3170,7 @@ export const en = {
   "db.membersReady": (ready: number, total: number) => `${ready}/${total} ready`,
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
-  "db.delete.made":
-    "Also deletes the passwords, backup settings and other objects Zeabur made for it. Backups already in the bucket stay.",
-  "db.delete.kept": (name: string, by: string) =>
-    `Keeps the secret ${name}, which ${by} still uses.`,
-  "db.delete.unlisted": (label: string) =>
-    `Zeabur could not list everything it made for this database, so some objects may stay. Remove them with kubectl delete -l ${label}.`,
+  "db.delete.backupsStay": "Backups already in the bucket stay.",
   "db.settings": "Settings of this database",
   "db.computeHint": "How many instances run, and the CPU and memory each one gets.",
   "db.customSize": "Set by hand in the object; picking a size replaces it.",

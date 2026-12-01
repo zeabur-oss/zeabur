@@ -15,7 +15,7 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, objectQuery, objectsQuery, projectQuery, queryClient } from "@/api/queries"
+import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
@@ -54,7 +54,6 @@ import {
   backupsOn,
   canBackUpNow,
   connectionUri,
-  DATABASE_LABEL,
   deleteDatabase,
   backupsSummary,
   backUpNowSummary,
@@ -81,8 +80,6 @@ import {
   lastRun,
   removeBackup,
   removeBackupSummary,
-  MADE_KINDS,
-  madeObjects,
   newBackupTarget,
   presetOf,
   serverContainer,
@@ -177,7 +174,6 @@ export function DatabasePage() {
     <Body
       project={project}
       database={database}
-      others={query.data.items}
       backupsReadable={operator?.backups === "installed"}
       operator={operator?.component ?? undefined}
       updatedAt={query.dataUpdatedAt}
@@ -189,7 +185,6 @@ export function DatabasePage() {
 function Body({
   project,
   database,
-  others,
   backupsReadable,
   operator,
   updatedAt,
@@ -197,7 +192,6 @@ function Body({
 }: {
   project: string
   database: Database
-  others: Database[]
   backupsReadable: boolean
   /** The component that installs the engine's operator and its backup plugin. */
   operator?: Schemas.ComponentRef
@@ -214,25 +208,12 @@ function Body({
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const terminalGate = gates("openTerminal")
-  // What Zeabur made for the database goes with it, found by its label.
-  const planDelete = async () => {
-    const label = `${DATABASE_LABEL}=${database.name}`
-    const listed = await queryClient
-      .query(objectsQuery(project, { kinds: MADE_KINDS, label }))
-      .catch(() => undefined)
-    const { gone, kept } = listed
-      ? madeObjects(database, listed.items, others)
-      : { gone: [], kept: [] }
+  const planDelete = () =>
     deleter.plan({
       title: t("title.delete", database.kind, database.name),
-      changes: deleteDatabase(database, gone),
-      notes: [
-        ...(gone.length > 0 ? [t("db.delete.made")] : []),
-        ...kept.map((k) => t("db.delete.kept", k.name, k.by)),
-        ...(!listed || listed.unreadable.length > 0 ? [t("db.delete.unlisted", label)] : []),
-      ],
+      changes: deleteDatabase(database),
+      notes: backupsOn(database) ? [t("db.delete.backupsStay")] : [],
     })
-  }
 
   const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
     id,
@@ -326,7 +307,7 @@ function Body({
             project={project}
             database={database}
             deleteGate={gates("changeDatabases")}
-            onDelete={() => void planDelete()}
+            onDelete={planDelete}
           />
         </>
       }

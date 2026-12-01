@@ -1664,6 +1664,10 @@ export const zhTW: Messages = {
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
   "warn.staysNotMade": (object: string) => `保留 ${object}：服務有用到，但不是跟服務一起建立的`,
+  "warn.staysDatabase": (object: string, database: string) =>
+    `保留 ${object}：資料庫 ${database} 還在使用`,
+  "warn.madeUnlisted": (label: string) =>
+    `無法列出 Zeabur 為這個資料庫建立的所有物件，部分物件可能留下。可以用 kubectl delete -l ${label} 刪除。`,
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
     `叢集會刪除磁碟區（${claim}）的資料：PersistentVolume ${volume} 的回收政策是 Delete`,
@@ -1681,6 +1685,8 @@ export const zhTW: Messages = {
   // 確認
   "confirm.restartSingle": (name) => `${name} 只有一個副本，重新啟動時可能中斷幾秒。`,
   "confirm.restartNone": (name) => `${name} 目前沒有就緒的副本，重新啟動會替換全部副本。`,
+  "confirm.restartRoot": (name) =>
+    `${name} 的執行個體會逐一重新啟動，主要執行個體最後。只有一個執行個體的資料庫在重新啟動時會暫停服務。`,
   "confirm.rolling": (name, pods) => `${name} 的 ${pods} 個副本會逐一替換，服務不會中斷。`,
   "confirm.rollingSingle": (name) => `${name} 只有一個副本，替換時可能中斷幾秒。`,
   "confirm.rollingNone": (name) => `${name} 的副本會全部替換。`,
@@ -2890,11 +2896,7 @@ export const zhTW: Messages = {
   "db.membersReady": (ready, total) => `${ready}/${total} 就緒`,
   "db.tab.backups": "備份",
   "db.delete": "刪除資料庫",
-  "db.delete.made":
-    "也會刪除 Zeabur 為這個資料庫建立的密碼、備份設定等物件。已經存到儲存貯體的備份會保留。",
-  "db.delete.kept": (name, by) => `保留機密變數 ${name}，因為 ${by} 還在使用。`,
-  "db.delete.unlisted": (label) =>
-    `無法列出 Zeabur 為這個資料庫建立的所有物件，部分物件可能留下。可以用 kubectl delete -l ${label} 刪除。`,
+  "db.delete.backupsStay": "已經存到儲存貯體的備份會保留。",
   "db.settings": "這個資料庫的設定",
   "db.computeHint": "執行個體的數量，以及每個分到的 CPU 和記憶體。",
   "db.customSize": "目前是物件裡手動設定的值，選擇規格就會取代。",

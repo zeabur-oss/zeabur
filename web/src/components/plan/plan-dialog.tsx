@@ -703,6 +703,8 @@ function warningText(
       )
     case "nodeCapacityUnknown":
       return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
+    case "madeUnlisted":
+      return { text: t("warn.madeUnlisted", warning.label), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
@@ -743,6 +745,8 @@ function staysSentence(
       return t("warn.staysManaged", object, warning.tool ?? "")
     case "notMade":
       return t("warn.staysNotMade", object)
+    case "usedByDatabase":
+      return t("warn.staysDatabase", object, warning.database ?? "")
   }
 }
 
@@ -761,6 +765,7 @@ function warningSentence(
         | "deletesProject"
         | "removesFinalizers"
         | "nodeCapacityUnknown"
+        | "madeUnlisted"
     }
   >,
 ): string {
