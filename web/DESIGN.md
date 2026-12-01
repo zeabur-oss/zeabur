@@ -39,7 +39,7 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
   its unlayered rule beats a utility, so `outline-none` on a link or button hides nothing and stays
   off. `focus-inset` draws that outline inside a row that fills a clipped card. A control that draws its own cue (a field's edge, `focus-within:border-ring`; a list or menu's
   highlighted row) may set `outline-none`. Tab order, Esc and arrow keys work.
-- **Not used** (`scripts/check-ui-styles.sh` fails on them): `uppercase` and wide tracking,
+- **Not used** (`bun run lint` fails on them, rules `ui/no-banned-class` and `ui/no-middle-dot`): `uppercase` and wide tracking,
   `bg-gradient-*`, backdrop blur, Phosphor `duotone`,
   glow rings (`focus-visible:ring-*`, `focus-visible:outline-*`), middle-dot strings, bordered
   pills for facts; also no hover lifts, no icon tiles, no `→` after link text (see Copy).
@@ -212,8 +212,8 @@ the way ([progressive disclosure](https://www.nngroup.com/articles/progressive-d
 - **No subtitle that repeats or explains the heading**, no eyebrow above it, no `→` after link
   text (arrows only for direction in data: domain → service, port → target).
 
-`scripts/check-ui-styles.sh` fails on a `kube=` prop, a middle dot outside comments and a bordered
-pill in small type. Translations: English; Traditional
+`bun run lint` fails on a `kube=` prop on `Panel` or `Section` (`ui/no-kube-heading`) and on a
+middle dot in copy (`ui/no-middle-dot`). Status is a `StatusPill`, anything else plain text. Translations: English; Traditional
 Chinese with Taiwan usage (專案, 服務, 設定, 日誌, 變數, 網域, 元件); Simplified Chinese (项目,
 服务, 设置, 日志, 变量, 域名, 组件).
 

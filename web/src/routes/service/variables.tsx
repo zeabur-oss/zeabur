@@ -1438,6 +1438,7 @@ function FromDatabase({
 
 function Masked() {
   return (
+    // oxlint-disable-next-line ui/no-banned-class -- the bullets are spaced so their count reads at a glance
     <span className="font-mono text-xs tracking-widest text-muted-foreground" translate="no">
       ••••••••
     </span>

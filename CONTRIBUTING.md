@@ -29,7 +29,7 @@ node_modules/.bin/zeabur-oss-levels          # crate levels, modules, pure and i
 ./scripts/check-chart.sh                     # the Helm chart: lint, renderings, refused values
 ./scripts/build-without-ui.sh                # the API-only build, without bun
 (cd web && bun ci && bun run fmt:check)
-./scripts/check-ui-styles.sh && ./scripts/build-ui.sh   # build-ui.sh type-checks too (tsc -b)
+./scripts/build-ui.sh   # build-ui.sh type-checks too (tsc -b)
 (cd web && bun run lint && bun run fallow dead-code --baseline fallow-baseline.json && bun run fallow audit --base main && bun run test && bun run gen:api)
 git diff --exit-code -- web/src/api/zeabur.ts        # the generated API client is up to date
 ./scripts/ui-budget.sh

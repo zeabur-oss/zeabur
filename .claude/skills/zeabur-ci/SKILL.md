@@ -31,6 +31,14 @@ draft's assets). The steps call
 `bun x zeabur-oss-release` (`@zeabur-oss/release`, `package.json`) to push, sign and verify. A failed release run:
 [RELEASE-RECOVERY.md](RELEASE-RECOVERY.md).
 
+## Checks on source code
+
+A rule about source code is a linter rule: oxlint (`web/.oxlintrc.json`, local rules in `web/lint/`)
+for TypeScript, clippy or `[workspace.lints]` for Rust. It runs in the editor and ignores comments
+and strings that are not code, and an exception is a disable comment that gives the reason. Do not
+write a `grep` script for it. `grep` is for the output of a tool, such as a rendered chart,
+`readelf` output or a release archive.
+
 ## Reading a failure
 
 - A failed browser test prints each test's `error-context.md` (the page as Playwright saw it) and
