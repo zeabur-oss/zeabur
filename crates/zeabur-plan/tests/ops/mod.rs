@@ -480,7 +480,7 @@ impl FixtureOp for Plan {
             // Other kinds are read only for YAML edits (`Fetched`).
             let inserted = snapshot.insert(object.clone()).map_err(|e| e.to_string())?;
             if !inserted && object["kind"] == "HTTPRoute" {
-                routes.push(object.clone());
+                routes.push(from_value(object.clone()).map_err(|e| e.to_string())?);
             }
         }
         // Gateway objects, of which the plan sees those that accept a route from the namespace

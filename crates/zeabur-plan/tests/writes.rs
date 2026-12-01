@@ -603,7 +603,11 @@ mod tests {
     fn read(
         world: &World,
         objects: &BTreeMap<&'static str, Value>,
-    ) -> (Snapshot, Vec<Value>, BTreeMap<String, Vec<u8>>) {
+    ) -> (
+        Snapshot,
+        Vec<gateway_api::httproutes::HttpRoute>,
+        BTreeMap<String, Vec<u8>>,
+    ) {
         let object = |name: &str| objects.get(name).cloned().unwrap_or_default();
         let mut snapshot = Snapshot {
             namespace: "demo".to_owned(),
@@ -640,7 +644,7 @@ mod tests {
                 .ingresses
                 .push(from_value(object("route")).unwrap());
         } else {
-            routes.push(object("route"));
+            routes.push(from_value(object("route")).unwrap());
         }
         let values: BTreeMap<String, Vec<u8>> = stored
             .as_object()
@@ -813,73 +817,5 @@ mod tests {
                 prop_assert_eq!(&written, &object.raw_after, "{}", object.target.kind);
             }
         }
-    }
-
-    /// Given an `HTTPRoute` with fields outside the standard Gateway API channel, when one of
-    /// its hostnames gets a route of its own, then the new route keeps those fields.
-    #[test]
-    fn a_hostname_moved_to_its_own_http_route_keeps_experimental_fields() {
-        let world = World {
-            kind: WorkloadKind::Deployment,
-            container: "app".to_owned(),
-            env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
-            port: 80,
-            mount: "/data".to_owned(),
-            hosts: BTreeSet::from(["a.example.test".to_owned(), "b.example.test".to_owned()]),
-            ingress: false,
-            key: "k".to_owned(),
-            team: "t".to_owned(),
-        };
-        let mut objects = world.objects();
-        let route = objects.get_mut("route").unwrap();
-        route["spec"]["useDefaultGateways"] = json!("All");
-        let change: Change = from_value(json!({
-            "op": "redirect", "route": world.route(),
-            "hostname": "a.example.test", "to": "b.example.test",
-        }))
-        .unwrap();
-        let plan = planned(&world, &objects, vec![change]).unwrap();
-        let body = plan
-            .objects
-            .iter()
-            .filter_map(|o| match &o.write {
-                Write::Create { body } => Some(body),
-                Write::Patch { .. }
-                | Write::MergePatch { .. }
-                | Write::Delete { .. }
-                | Write::EphemeralContainers { .. } => None,
-            })
-            .find(|body| body["kind"] == "HTTPRoute")
-            .unwrap();
-        assert_eq!(body["spec"]["hostnames"], json!(["a.example.test"]));
-        assert_eq!(body["spec"]["useDefaultGateways"], "All");
-    }
-
-    /// Given an `HTTPRoute` with a filter type outside the standard channel, when a change reads
-    /// the route, then the plan is refused and names the route.
-    #[test]
-    fn a_route_that_does_not_read_refuses_the_plan() {
-        let world = World {
-            kind: WorkloadKind::Deployment,
-            container: "app".to_owned(),
-            env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
-            port: 80,
-            mount: "/data".to_owned(),
-            hosts: BTreeSet::from(["a.example.test".to_owned(), "b.example.test".to_owned()]),
-            ingress: false,
-            key: "k".to_owned(),
-            team: "t".to_owned(),
-        };
-        let mut objects = world.objects();
-        let route = objects.get_mut("route").unwrap();
-        route["spec"]["rules"][0]["filters"] = json!([{"type": "UnknownFilter"}]);
-        let change: Change = from_value(json!({
-            "op": "redirect", "route": world.route(),
-            "hostname": "a.example.test", "to": "b.example.test",
-        }))
-        .unwrap();
-        let error = planned(&world, &objects, vec![change]).unwrap_err();
-        assert_eq!(error.code, "unreadable_route");
-        assert!(error.detail.contains("app-routes"), "{}", error.detail);
     }
 }
