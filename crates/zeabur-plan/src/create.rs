@@ -105,6 +105,21 @@ fn rank(api_version: &str, kind: &str) -> u8 {
     }
 }
 
+/// The indices of objects, each `(apiVersion, kind)`, in the order they are created.
+///
+/// The same rank as a plan's: ConfigMaps and the like first, then Services, workloads and the
+/// rest, each rank in the order written. A client shows the order before it plans.
+#[must_use]
+pub fn create_order(objects: &[(&str, &str)]) -> Vec<usize> {
+    let mut keyed: Vec<(u8, usize)> = objects
+        .iter()
+        .enumerate()
+        .map(|(index, (api_version, kind))| (rank(api_version, kind), index))
+        .collect();
+    keyed.sort_unstable();
+    keyed.into_iter().map(|(_, index)| index).collect()
+}
+
 /// The indices of `changes` in the order they are planned: every other change as asked, then
 /// the creations in dependency order, each rank in the order written.
 pub(crate) fn order(changes: &[Change]) -> Vec<usize> {
@@ -379,6 +394,18 @@ fn hide(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn objects_are_ordered_by_what_they_need() {
+        let objects = [
+            ("apps/v1", "Deployment"),
+            ("v1", "Service"),
+            ("", ""),
+            ("v1", "Secret"),
+            ("apps/v1", "ReplicaSet"),
+        ];
+        assert_eq!(create_order(&objects), vec![3, 1, 0, 4, 2]);
+    }
 
     #[test]
     fn creations_follow_what_they_need() {

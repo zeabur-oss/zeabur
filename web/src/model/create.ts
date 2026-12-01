@@ -1,6 +1,5 @@
 // Objects written as YAML, read here only to point at lines: the documents, what each names, the
-// line of each field and of a syntax error, and the order the server creates them in
-// (crates/zeabur-plan/src/create.rs). The server reads the YAML itself; what it refuses comes
+// line of each field and of a syntax error. The server reads the YAML itself; what it refuses comes
 // back as a document index and a field or line.
 import { yamlLanguage } from "@codemirror/lang-yaml"
 
@@ -119,28 +118,14 @@ export function lineOf(document: YamlDocument, field: string | undefined): numbe
 
 const groupOf = (apiVersion = "") => (apiVersion.includes("/") ? apiVersion.split("/")[0] : "")
 
-/** Where a kind comes in the order of creation, as the server orders it. */
-function rank(document: YamlDocument): number {
-  const group = groupOf(document.apiVersion)
-  const kind = document.kind ?? ""
-  if (
-    group === "" &&
-    ["ConfigMap", "Secret", "PersistentVolumeClaim", "ServiceAccount"].includes(kind)
-  )
-    return 0
-  if (group === "" && kind === "Service") return 1
-  if (
-    (group === "apps" && ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"].includes(kind)) ||
-    (group === "batch" && ["Job", "CronJob"].includes(kind)) ||
-    (group === "" && ["Pod", "ReplicationController"].includes(kind))
-  )
-    return 2
-  return 3
-}
-
-/** The documents in the order they are created. */
-export function inCreateOrder(documents: readonly YamlDocument[]): YamlDocument[] {
-  return documents.toSorted((a, b) => rank(a) - rank(b) || a.index - b.index)
+/** The documents in the order the server creates them (`order`, from `orderCreation`); as
+ * written until it answers or when it answers for other documents. */
+export function inOrder(
+  documents: readonly YamlDocument[],
+  order: readonly number[] | undefined,
+): YamlDocument[] {
+  if (order?.length !== documents.length) return [...documents]
+  return order.flatMap((index) => documents[index] ?? [])
 }
 
 /** A kind the person may not create, at its line: a hint, for the plan says what the server

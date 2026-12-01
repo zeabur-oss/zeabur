@@ -254,6 +254,7 @@ macro_rules! handlers {
             images::inspect,
             projects::compose::convert_compose,
             projects::image_service::yaml,
+            projects::create_order::order,
             projects::deploy_keys::public,
             projects::network_policy::presets,
             projects::private_address::get,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { check, documentsOf, inCreateOrder, lineOf } from "@/model/create"
+import { check, documentsOf, inOrder, lineOf } from "@/model/create"
 import { present } from "@/test/present"
 
 const deployment = `apiVersion: apps/v1
@@ -74,11 +74,13 @@ describe("documentsOf", () => {
   })
 })
 
-test("creation order follows what workloads need", () => {
+test("the documents are shown in the order the server answers, or as written", () => {
   const docs = documentsOf(
     `${deployment}---\n${service}---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n`,
   )
-  expect(inCreateOrder(docs).map((d) => d.kind)).toEqual(["Secret", "Service", "Deployment"])
+  expect(inOrder(docs, [2, 1, 0]).map((d) => d.kind)).toEqual(["Secret", "Service", "Deployment"])
+  expect(inOrder(docs, undefined).map((d) => d.kind)).toEqual(["Deployment", "Service", "Secret"])
+  expect(inOrder(docs, [0]).map((d) => d.kind)).toEqual(["Deployment", "Service", "Secret"])
 })
 
 test("check points at the kinds the person may not create, and leaves the rest to the server", () => {
