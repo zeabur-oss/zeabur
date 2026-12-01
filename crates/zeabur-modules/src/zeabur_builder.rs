@@ -17,7 +17,6 @@ use zeabur_builder_api::build_run::{self, BuildRun};
 use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, Planner};
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
-use zeabur_kube::DynamicObject;
 
 use crate::{Module, Read, filled};
 
@@ -313,15 +312,12 @@ pub enum AgentCredential {
 }
 
 /// The `agent` `ClusterBuilder` among `objects`; none when the chart did not install it, or when
-/// it is not an `agent` `ClusterBuilder` of the Zeabur Builder release Zeabur is built against.
+/// it does not plan with an agent.
 #[must_use]
-pub fn agent_builder(objects: &[DynamicObject]) -> Option<AgentBuilder> {
+pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     let builder = objects
         .iter()
-        .find(|o| o.metadata.name.as_deref() == Some(AGENT))?
-        .clone()
-        .try_parse::<ClusterBuilder>()
-        .ok()?;
+        .find(|o| o.metadata.name.as_deref() == Some(AGENT))?;
     let Planner::Agent { agent } = &builder.spec.planner else {
         return None;
     };
@@ -399,15 +395,11 @@ fn written<T: Serialize>(value: T) -> Option<String> {
     }
 }
 
-/// The `Build`s, sorted by name, read at `now` (see [`ZeaburBuilderProblem::lasting`]). An object
-/// that is not a `Build` of the Zeabur Builder release Zeabur is built against is left out.
+/// The `Build`s, sorted by name, read at `now` (see [`ZeaburBuilderProblem::lasting`]).
 #[must_use]
-pub fn builds(objects: &[DynamicObject], now: Option<Timestamp>) -> Vec<ZeaburBuilderBuild> {
-    let mut out: Vec<ZeaburBuilderBuild> = objects
-        .iter()
-        .filter_map(|object| object.clone().try_parse::<Build>().ok())
-        .map(|build| read_build(&build, now))
-        .collect();
+pub fn builds(objects: &[Build], now: Option<Timestamp>) -> Vec<ZeaburBuilderBuild> {
+    let mut out: Vec<ZeaburBuilderBuild> =
+        objects.iter().map(|build| read_build(build, now)).collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
@@ -483,13 +475,12 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
     }
 }
 
-/// The `BuildRun`s, newest first. An object that is not a `BuildRun` of the Zeabur Builder
-/// release Zeabur is built against is left out.
+/// The `BuildRun`s, newest first.
 #[must_use]
-pub fn runs(objects: &[DynamicObject]) -> Vec<ZeaburBuilderRun> {
+pub fn runs(objects: &[BuildRun]) -> Vec<ZeaburBuilderRun> {
     let mut out: Vec<ZeaburBuilderRun> = objects
         .iter()
-        .filter_map(|object| object.clone().try_parse::<BuildRun>().ok())
+        .cloned()
         .filter_map(|run| {
             let BuildRun {
                 metadata,
@@ -595,9 +586,11 @@ pub fn built_image(
 
 #[cfg(test)]
 mod tests {
+    use zeabur_kube::DynamicObject;
+
     use super::*;
 
-    fn object(value: serde_json::Value) -> DynamicObject {
+    fn object<K: serde::de::DeserializeOwned>(value: serde_json::Value) -> K {
         serde_json::from_value(value).unwrap()
     }
 
@@ -692,7 +685,7 @@ mod tests {
 
     #[test]
     fn an_object_this_release_does_not_know_is_left_out() {
-        let build = |name: &str, notify: &str| {
+        let build = |name: &str, notify: &str| -> DynamicObject {
             object(serde_json::json!({
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
                 "metadata": {"name": name},
@@ -701,7 +694,10 @@ mod tests {
                     "notify": [{"type": notify, "url": "https://example.com/hook"}]}
             }))
         };
-        let found = builds(&[build("new", "slack"), build("web", "keel")], None);
+        let found = builds(
+            &crate::parsed_valid(&[build("new", "slack"), build("web", "keel")]),
+            None,
+        );
         let names: Vec<&str> = found.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names, ["web"]);
     }
@@ -826,10 +822,10 @@ mod tests {
     fn the_agent_builder_and_what_a_project_needs_to_sign_in() {
         let key =
             serde_json::json!({"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}});
-        let found = agent_builder(&[
+        let found = agent_builder(&crate::parsed_valid(&[
             cluster_builder("railpack", &serde_json::json!({}), "True"),
             cluster_builder("agent", &key, "True"),
-        ])
+        ]))
         .unwrap();
         assert_eq!(
             found,
@@ -846,7 +842,12 @@ mod tests {
         let federation = serde_json::json!({"type": "anthropicFederation",
             "anthropicFederation": {"serviceAccountName": "builder-agent", "federationRuleId": "r",
                 "organizationId": "o"}});
-        let found = agent_builder(&[cluster_builder("agent", &federation, "False")]).unwrap();
+        let found = agent_builder(&crate::parsed_valid(&[cluster_builder(
+            "agent",
+            &federation,
+            "False",
+        )]))
+        .unwrap();
         assert!(!found.ready);
         assert_eq!(
             found.credential,
@@ -855,7 +856,11 @@ mod tests {
             })
         );
         assert_eq!(
-            agent_builder(&[cluster_builder("railpack", &serde_json::json!({}), "True")]),
+            agent_builder(&crate::parsed_valid(&[cluster_builder(
+                "railpack",
+                &serde_json::json!({}),
+                "True"
+            )])),
             None
         );
     }

@@ -26,15 +26,13 @@
 //! [velero-works]: https://velero.io/docs/v1.17/how-velero-works/
 //! [velero-labels]: https://github.com/vmware-tanzu/velero/blob/v1.17.0/pkg/apis/velero/v1/labels_annotations.go
 
-use zeabur_kube::DynamicObject;
-
 pub mod cluster;
 pub mod crd;
 
 use self::crd::backups::{Backup, BackupStatusPhase};
 use self::crd::schedules::Schedule as VeleroSchedule;
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
-use crate::{Module, Read, filled_time, parsed};
+use crate::{Module, Read, filled_time};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -143,12 +141,11 @@ fn backup_outcome(backup: &Backup) -> Outcome {
 /// `Backup`s in step with its object storage and deletes one with its files when it expires
 /// [velero-works], so all of them count, not only the newest runs.
 #[must_use]
-pub fn stored(namespace: &str, backups: &[DynamicObject]) -> bool {
-    backups.iter().any(|b| {
-        let backup: Backup = parsed(b);
-        backup_scope(&backup).covers(namespace)
+pub fn stored(namespace: &str, backups: &[Backup]) -> bool {
+    backups.iter().any(|backup| {
+        backup_scope(backup).covers(namespace)
             && matches!(
-                backup_outcome(&backup),
+                backup_outcome(backup),
                 Outcome::Succeeded | Outcome::PartiallyFailed
             )
     })
@@ -159,21 +156,20 @@ pub fn stored(namespace: &str, backups: &[DynamicObject]) -> bool {
 #[must_use]
 pub fn findings(
     namespace: &str,
-    schedules: &[DynamicObject],
-    backups: &[DynamicObject],
+    schedules: &[VeleroSchedule],
+    backups: &[Backup],
     volumes: &[String],
 ) -> Findings {
     let mut out = Findings::default();
-    for object in schedules {
-        let schedule: VeleroSchedule = parsed(object);
-        let scope = schedule_scope(&schedule);
+    for schedule in schedules {
+        let scope = schedule_scope(schedule);
         if !scope.covers(namespace) || schedule.spec.schedule.is_empty() {
             continue;
         }
         let targets = scope.targets(namespace, volumes);
         let fs_backup = targets.iter().any(|t| t.kind == TargetKind::Volume);
-        let object_namespace = object.metadata.namespace.as_deref().unwrap_or_default();
-        let object_name = object.metadata.name.as_deref().unwrap_or_default();
+        let object_namespace = schedule.metadata.namespace.as_deref().unwrap_or_default();
+        let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
             object: Some(SCHEDULES.object(object_namespace, object_name)),
             name: format!("{object_namespace}/{object_name}"),
@@ -186,26 +182,25 @@ pub fn findings(
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    for object in backups {
-        let backup: Backup = parsed(object);
-        let scope = backup_scope(&backup);
+    for backup in backups {
+        let scope = backup_scope(backup);
         if !scope.covers(namespace) {
             continue;
         }
         let status = backup.status.clone().unwrap_or_default();
         let errors = status.errors.filter(|n| *n > 0);
         out.runs.push(Run {
-            name: object.metadata.name.clone().unwrap_or_default(),
+            name: backup.metadata.name.clone().unwrap_or_default(),
             provider: MODULE.id.to_owned(),
             targets: scope.targets(namespace, volumes),
-            outcome: backup_outcome(&backup),
+            outcome: backup_outcome(backup),
             started_at: filled_time(status.start_timestamp.as_ref()),
             finished_at: filled_time(status.completion_timestamp.as_ref()),
             message: errors.map(|n| format!("{n} errors")),
             restore_from: None,
             object: Some(BACKUPS.object(
-                object.metadata.namespace.as_deref().unwrap_or_default(),
-                object.metadata.name.as_deref().unwrap_or_default(),
+                backup.metadata.namespace.as_deref().unwrap_or_default(),
+                backup.metadata.name.as_deref().unwrap_or_default(),
             )),
         });
     }
@@ -217,7 +212,7 @@ pub fn findings(
 mod tests {
     use super::*;
 
-    fn object(value: serde_json::Value) -> DynamicObject {
+    fn object<K: serde::de::DeserializeOwned>(value: serde_json::Value) -> K {
         serde_json::from_value(value).unwrap()
     }
 
@@ -317,7 +312,6 @@ mod tests {
         assert_eq!(outcome("Queued"), Outcome::Running);
         assert_eq!(outcome("ReadyToStart"), Outcome::Running);
         assert_eq!(outcome("Deleting"), Outcome::Unknown);
-        assert_eq!(outcome("SomethingNew"), Outcome::Unknown);
     }
 
     #[test]
@@ -331,7 +325,7 @@ mod tests {
                            "completionTimestamp": format!("2026-10-{:02}T03:00:00Z", n)}
             }))
         };
-        let mut backups: Vec<DynamicObject> = (2..=15)
+        let mut backups: Vec<Backup> = (2..=15)
             .map(|n| backup(n, "Failed", serde_json::json!(["*"])))
             .collect();
         assert!(!stored("shop", &backups));

@@ -441,7 +441,7 @@ async fn node_metrics(
 
 /// Each node's usage as `(node, cpu, memory)` quantities.
 fn node_usage(objects: &[DynamicObject]) -> Vec<(String, String, String)> {
-    zeabur_modules::metrics_server::node_usage(objects)
+    zeabur_modules::metrics_server::node_usage(&zeabur_modules::parsed_all(objects))
         .into_iter()
         .map(|u| (u.node, u.cpu, u.memory))
         .collect()
@@ -661,7 +661,8 @@ async fn upgrade_plans(
 
 /// The Plans as the version assessment reads them, and as the module's extension.
 fn plan_statuses(objects: &[DynamicObject], extensions: &mut UpgradeExtensions) -> Vec<PlanStatus> {
-    let plans = zeabur_modules::system_upgrade_controller::plans(objects);
+    let plans =
+        zeabur_modules::system_upgrade_controller::plans(&zeabur_modules::parsed_all(objects));
     let statuses = plans
         .iter()
         .map(|p| PlanStatus {

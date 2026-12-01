@@ -3,6 +3,9 @@
 use k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{DynamicObject, ResourceRef};
 
+#[macro_use]
+mod plain_resource;
+
 pub mod alertmanager;
 pub mod backups;
 pub mod cert_manager;
@@ -155,6 +158,27 @@ where
         object.metadata.clone_into(empty.meta_mut());
         empty
     })
+}
+
+/// Each of `objects` as the typed kind `K`, as [`parsed`] reads one.
+#[must_use]
+pub fn parsed_all<K>(objects: &[DynamicObject]) -> Vec<K>
+where
+    K: kube::Resource + Default + serde::de::DeserializeOwned,
+{
+    objects.iter().map(parsed).collect()
+}
+
+/// The objects of `objects` that parse as the typed kind `K`; one that does not is left out.
+#[must_use]
+pub fn parsed_valid<K>(objects: &[DynamicObject]) -> Vec<K>
+where
+    K: kube::Resource + serde::de::DeserializeOwned,
+{
+    objects
+        .iter()
+        .filter_map(|object| object.clone().try_parse().ok())
+        .collect()
 }
 
 /// The name Velero or another controller writes for `value`, a variant of a generated enum.

@@ -1123,13 +1123,36 @@ pub fn inventory(list: &BTreeMap<String, Vec<String>>, namespace: &str) -> Inven
 }
 
 /// An object of one of the [`ROUTES`] kinds, with its spec as read.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Route {
     /// A `networking.k8s.io/v1` `Ingress`.
     Ingress(Ingress),
     /// A `gateway.networking.k8s.io/v1` `HTTPRoute`.
     HttpRoute(HttpRoute),
+}
+
+impl Serialize for Route {
+    /// The object as the cluster takes it, with the `apiVersion` and `kind` that a Gateway API
+    /// type leaves out when it serialises.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Typed<'a> {
+            api_version: &'static str,
+            kind: &'static str,
+            #[serde(flatten)]
+            route: &'a HttpRoute,
+        }
+        match self {
+            Self::Ingress(ingress) => ingress.serialize(serializer),
+            Self::HttpRoute(route) => Typed {
+                api_version: "gateway.networking.k8s.io/v1",
+                kind: "HTTPRoute",
+                route,
+            }
+            .serialize(serializer),
+        }
+    }
 }
 
 impl TryFrom<DynamicObject> for Route {
@@ -1192,31 +1215,31 @@ impl Route {
 /// The copy of `route`, an object of one of the [`ROUTES`] kinds, that `into` gets when its
 /// hostnames move there: the same spec, labels and annotations, without its status and what the
 /// server or `kubectl` set.
-///
-/// The spec is copied as read, not through [`Route`]: a field that Zeabur's types do not know,
-/// such as one of the experimental Gateway API channel, moves with the route. So the route is a
-/// `DynamicObject`, the raw wire object, and this is one of the edges that keep one.
 #[must_use]
-pub fn moved_route(route: &DynamicObject, into: &str) -> DynamicObject {
-    let source = &route.metadata;
+pub fn moved_route(route: &Route, into: &str) -> Route {
+    let source = route.metadata();
     let annotations = source.annotations.clone().and_then(|mut annotations| {
         annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
         (!annotations.is_empty()).then_some(annotations)
     });
-    let mut data = serde_json::Map::new();
-    if let Some(spec) = route.data.get("spec") {
-        data.insert("spec".to_owned(), spec.clone());
-    }
-    DynamicObject {
-        types: route.types.clone(),
-        metadata: ObjectMeta {
-            name: source.name.clone(),
-            namespace: Some(into.to_owned()),
-            labels: source.labels.clone(),
-            annotations,
-            ..ObjectMeta::default()
-        },
-        data: Value::Object(data),
+    let metadata = ObjectMeta {
+        name: source.name.clone(),
+        namespace: Some(into.to_owned()),
+        labels: source.labels.clone(),
+        annotations,
+        ..ObjectMeta::default()
+    };
+    match route {
+        Route::Ingress(ingress) => Route::Ingress(Ingress {
+            metadata,
+            spec: ingress.spec.clone(),
+            status: None,
+        }),
+        Route::HttpRoute(route) => Route::HttpRoute(HttpRoute {
+            metadata,
+            spec: route.spec.clone(),
+            status: None,
+        }),
     }
 }
 
@@ -1739,8 +1762,8 @@ mod tests {
             "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]},
             "status": {"loadBalancer": {}}
         });
-        let moved = json_of(moved_route(&dynamic(ingress.clone()), "shop-2"));
         let ingress: Route = typed(ingress);
+        let moved = json_of(moved_route(&ingress, "shop-2"));
         assert_eq!(
             moved,
             json!({
@@ -1764,17 +1787,18 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_http_route_keeps_fields_zeaburs_types_do_not_know() {
-        let route = dynamic(json!({
+    fn a_moved_http_route_keeps_its_spec_and_names_its_kind() {
+        let route: Route = typed(json!({
             "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
             "metadata": {"name": "web", "namespace": "shop", "uid": "u"},
-            "spec": {"hostnames": ["shop.example.com"], "useDefaultGateways": "All",
-                     "rules": [{"backendRefs": [{"name": "web", "port": 80}],
-                                "sessionPersistence": {"type": "Cookie"}}]},
+            "spec": {"hostnames": ["shop.example.com"],
+                     "rules": [{"backendRefs": [{"name": "web", "port": 80}]}]},
             "status": {"parents": []}
         }));
         let moved = json_of(moved_route(&route, "shop-2"));
         assert_eq!(moved["spec"], json_of(&route)["spec"]);
+        assert_eq!(moved["kind"], "HTTPRoute");
+        assert_eq!(moved["apiVersion"], "gateway.networking.k8s.io/v1");
         assert_eq!(
             moved["metadata"],
             json!({"name": "web", "namespace": "shop-2"})

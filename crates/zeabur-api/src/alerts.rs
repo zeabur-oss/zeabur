@@ -38,6 +38,7 @@ async fn read(
     cluster: &dyn Cluster,
     what: &zeabur_modules::Read,
     namespace: Option<&str>,
+    alerts: fn(&[zeabur_kube::DynamicObject]) -> Vec<Alert>,
 ) -> Result<RuntimeAlerts, ApiError> {
     let reading = crate::cluster::modules::read_in(cluster, what, namespace)
         .await
@@ -45,7 +46,7 @@ async fn read(
     Ok(match reading {
         Reading::Objects(objects) => RuntimeAlerts {
             state: ProviderState::Installed,
-            items: falco::alerts(&objects),
+            items: alerts(&objects),
             unreadable: Vec::new(),
         },
         Reading::NotInstalled => RuntimeAlerts {
@@ -70,9 +71,14 @@ pub(crate) async fn project(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<RuntimeAlerts>, ApiError> {
-    read(cluster.as_ref(), &falco::POLICY_REPORTS, Some(&project))
-        .await
-        .map(Json)
+    read(
+        cluster.as_ref(),
+        &falco::POLICY_REPORTS,
+        Some(&project),
+        |objects| falco::alerts(&zeabur_modules::parsed_all(objects)),
+    )
+    .await
+    .map(Json)
 }
 
 /// Falco's recent alerts that concern no namespace (a node's own processes), newest first, read
@@ -81,7 +87,12 @@ pub(crate) async fn project(
     operation_id = "getClusterAlerts",
     responses((status = 200, body = RuntimeAlerts), Problems<401>))]
 pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<RuntimeAlerts>, ApiError> {
-    read(cluster.as_ref(), &falco::CLUSTER_POLICY_REPORTS, None)
-        .await
-        .map(Json)
+    read(
+        cluster.as_ref(),
+        &falco::CLUSTER_POLICY_REPORTS,
+        None,
+        |objects| falco::cluster_alerts(&zeabur_modules::parsed_all(objects)),
+    )
+    .await
+    .map(Json)
 }
