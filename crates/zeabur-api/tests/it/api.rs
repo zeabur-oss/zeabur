@@ -1147,7 +1147,7 @@ mod tests {
             object["readiness"],
             json!({"status": "failed", "reason": "conditionFailed"})
         );
-        assert_eq!(object["readinessCondition"], "Completed");
+        assert_eq!(object["failedCondition"], "Completed");
     }
 
     #[tokio::test]

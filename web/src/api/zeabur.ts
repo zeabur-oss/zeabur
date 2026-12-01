@@ -8793,6 +8793,11 @@ export type ObjectReadiness = {
  * One object as YAML.
  */
 export type ObjectDocument = {
+  /**
+   * The type of the condition that fails the object, when `readiness` is failed because of one.
+   * @nullable
+   */
+  failedCondition?: string | null
   /** `projects/<p>/objects/<group>/<version>/<resource>/<name>`. */
   id: string
   /** The object. */
@@ -8800,11 +8805,6 @@ export type ObjectDocument = {
   /** The tool that manages it, if any. */
   provenance: Provenance
   readiness?: ObjectReadiness | null
-  /**
-   * The type of the condition that decided `readiness`, when one did.
-   * @nullable
-   */
-  readinessCondition?: string | null
   /** The plural resource name. */
   resource: string
   /**

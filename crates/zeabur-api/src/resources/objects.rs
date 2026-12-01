@@ -213,9 +213,9 @@ pub struct ObjectDocument {
     /// Its kstatus readiness ([`zeabur_model::readiness::generic`]); absent when `status` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readiness: Option<Readiness>,
-    /// The type of the condition that decided `readiness`, when one did.
+    /// The type of the condition that fails the object, when `readiness` is failed because of one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub readiness_condition: Option<String>,
+    pub failed_condition: Option<String>,
     /// A Secret's `data`, each key with its value in base64, as in `yaml`; absent for any other
     /// kind.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -529,19 +529,19 @@ pub(crate) async fn get(
         .and_then(|s| serde_json::from_value::<GenericStatus>(s.clone()).ok())
         .map(|s| {
             let explained = readiness::generic(&object.metadata, &s);
-            (
-                explained.readiness,
-                explained.cause.map(|c| c.condition.to_owned()),
-            )
+            let failed = (explained.readiness.status == readiness::Status::Failed)
+                .then_some(explained.cause)
+                .flatten();
+            (explained.readiness, failed.map(|c| c.condition.to_owned()))
         });
-    let (readiness, readiness_condition) = explained.unzip();
+    let (readiness, failed_condition) = explained.unzip();
     Ok(Json(ObjectDocument {
         id: object_id(&project, &reference, &name),
         resource: reference.resource.clone(),
         yaml,
         status,
         readiness,
-        readiness_condition: readiness_condition.flatten(),
+        failed_condition: failed_condition.flatten(),
         secret_data,
         origin: Origin::complete(
             &reference.api_version(),

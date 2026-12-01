@@ -13944,6 +13944,13 @@ components:
       - origin
       - provenance
       properties:
+        failedCondition:
+          type:
+          - string
+          - "null"
+          description: >-
+            The type of the condition that fails the object, when `readiness` is failed
+            because of one.
         id:
           type: string
           description: "`projects/<p>/objects/<group>/<version>/<resource>/<name>`."
@@ -13960,11 +13967,6 @@ components:
               Its kstatus readiness ([`zeabur_model::readiness::generic`]); absent when
               `status` is.
           - type: "null"
-        readinessCondition:
-          type:
-          - string
-          - "null"
-          description: The type of the condition that decided `readiness`, when one did.
         resource:
           type: string
           description: The plural resource name.

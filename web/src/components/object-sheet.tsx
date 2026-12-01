@@ -96,11 +96,7 @@ export function ObjectSheet({
                   address={address}
                   kind={object.data.origin.kind}
                   status={object.data.status}
-                  failed={
-                    object.data.readiness?.status === "failed"
-                      ? object.data.readinessCondition
-                      : undefined
-                  }
+                  failed={object.data.failedCondition}
                 />
               }
               yaml={
