@@ -43,6 +43,9 @@ describe("ui/no-banned-class", () => {
     ['<div className="focus-visible:ring-2" />', "focus-visible:ring-2"],
     ['<div className="focus:outline-none" />', "focus:outline-none"],
     ['<Icon weight="duotone" />', "duotone"],
+    ['<Icon weight={"duotone"} />', "duotone"],
+    ['<div className="md:focus-visible:ring-2" />', "md:focus-visible:ring-2"],
+    ['<div className="dark:focus:outline-none" />', "dark:focus:outline-none"],
   ])("refuses %s", async (source, token) => {
     expect(
       await lint(

@@ -3,7 +3,7 @@
 // focus outlines; a Kubernetes kind after a heading (`kube=`); a middle dot that joins facts.
 
 const BANNED = /^(uppercase|tracking-wider|tracking-widest|bg-gradient-.*|backdrop-blur.*)$/
-const FOCUS_RING = /^(focus-visible|focus|focus-within):-?(ring|outline)(-|$)/
+const FOCUS_RING = /(^|:)(focus-visible|focus|focus-within):-?(ring|outline)(-|$)/
 const MIDDLE_DOT = String.fromCharCode(0xb7)
 const HEADINGS = new Set(["Panel", "Section"])
 const KUBE_MESSAGE =
@@ -26,7 +26,12 @@ function textOf(node) {
   return node.type === "TemplateElement" ? (node.value.cooked ?? node.value.raw) : node.value
 }
 
-function isDuotone(value) {
+function unwrap(node) {
+  return node?.type === "JSXExpressionContainer" ? node.expression : node
+}
+
+function isDuotone(node) {
+  const value = unwrap(node)
   return value?.type === "Literal" && value.value === "duotone"
 }
 
