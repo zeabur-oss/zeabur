@@ -30,12 +30,11 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::names::{API_TOKENS_NAMESPACE, admin_only_namespace};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ResourceRef};
 
 use super::USER_PREFIX;
 use crate::error::{ApiError, list_read, read_problem};
@@ -229,7 +228,7 @@ fn rolebindings() -> ResourceRef {
 
 /// The bindings among `objects` that Zeabur made for a member: labelled and named as it names
 /// them, so a binding someone else labels is not taken for one.
-pub(crate) fn bindings_of(objects: Vec<DynamicObject>) -> Vec<Binding> {
+pub(crate) fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
     let mut bindings: Vec<Binding> = objects
         .into_iter()
         .filter_map(|object| {
@@ -242,13 +241,9 @@ pub(crate) fn bindings_of(objects: Vec<DynamicObject>) -> Vec<Binding> {
             if object.metadata.name.as_deref() != Some(holder.binding_name().as_str()) {
                 return None;
             }
-            let role = object
-                .data
-                .pointer("/roleRef")
-                .filter(|r| r.get("kind").and_then(Value::as_str) == Some("ClusterRole"))
-                .and_then(|r| r.get("name"))
-                .and_then(Value::as_str)
-                .and_then(ProjectRole::of_cluster_role);
+            let role = Some(&object.role_ref)
+                .filter(|r| r.kind == "ClusterRole")
+                .and_then(|r| ProjectRole::of_cluster_role(&r.name));
             Some(Binding {
                 project: object.metadata.namespace?,
                 uid: object.metadata.uid,
@@ -266,7 +261,14 @@ pub(crate) async fn read(cluster: &dyn Cluster) -> Result<Option<Vec<Binding>>, 
     Ok(cluster
         .list_objects(&rolebindings(), None)
         .await?
-        .map(bindings_of))
+        .map(|objects| {
+            bindings_of(
+                objects
+                    .into_iter()
+                    .filter_map(|o| o.try_parse().ok())
+                    .collect(),
+            )
+        }))
 }
 
 /// The refusal key of the read, as `unreadable` names it.
@@ -400,7 +402,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn value(object: impl Serialize) -> Value {
+    fn value(object: impl Serialize) -> serde_json::Value {
         serde_json::to_value(object).unwrap()
     }
 
@@ -460,7 +462,7 @@ pub(crate) mod tests {
 
     #[test]
     fn only_bindings_named_and_labelled_as_zeabur_makes_them_are_read() {
-        let object = |name: &str, label: &str, role: &str| -> DynamicObject {
+        let object = |name: &str, label: &str, role: &str| -> RoleBinding {
             serde_json::from_value(json!({
                 "apiVersion": ResourceRef::of::<RoleBinding>().api_version(), "kind": "RoleBinding",
                 "metadata": {"name": name, "namespace": "shop", "labels": {MEMBER_LABEL: label}},
