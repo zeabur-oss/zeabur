@@ -13,7 +13,6 @@ import {
 import type { Profile } from "@/model/pod-security"
 
 type Change = Schemas.Change
-type EnvEdit = Schemas.EnvEdit
 
 export type BuildMethod = Schemas.BuildMethod
 const buildMethods: BuildMethod[] = ["railpack", "dockerfile"]
@@ -226,9 +225,6 @@ export function repositoryProblems(form: GitSource, hostChecked: boolean) {
   }
 }
 
-/** The Secret that holds a Build's variables. */
-export const buildEnvSecret = (build: string) => `${build}-build-env`
-
 /** What a service built by Zeabur Builder needs from its form, whatever the source. */
 export type BuiltService = Pick<
   GitService,
@@ -400,62 +396,6 @@ export const buildOptionsOf = (build: Build): BuildOptions => ({
   removed: [],
   set: [],
 })
-
-/** The changes that give `build` these options. Values go to its Secret `<build>-build-env`: a
- * `data` change when a variable already reads from it, else a new Secret. */
-export function buildOptionsChanges(build: Build, options: BuildOptions): Change[] {
-  const secret = buildEnvSecret(build.name)
-  const setNames = new Set(options.set.map((v) => v.name))
-  const wired = (name: string) =>
-    build.env.some((e) => e.name === name && e.secret === secret && e.key === name)
-  const env: EnvEdit[] = [
-    ...options.removed
-      .filter((name) => !setNames.has(name) && build.env.some((e) => e.name === name))
-      .map((name): EnvEdit => ({ op: "remove", name })),
-    ...options.set
-      .filter((v) => !wired(v.name))
-      .map((v): EnvEdit => ({
-        op: "set",
-        name: v.name,
-        valueFrom: { secretName: secret, key: v.name },
-      })),
-  ]
-  const directory = cleanPath(options.directory)
-  const dockerfile = cleanPath(options.dockerfile)
-  const changes: Change[] = []
-  const edit = {
-    ...(directory === (build.contextDir ?? "") ? {} : { contextDir: directory }),
-    ...(dockerfile === (build.dockerfile ?? "") ? {} : { dockerfile }),
-    ...(env.length > 0 ? { env } : {}),
-  }
-  if (Object.keys(edit).length > 0) changes.push({ op: "buildOptions", build: build.name, ...edit })
-  const exists = build.env.some((e) => e.secret === secret)
-  const dropped = options.removed.filter(
-    (name) => !setNames.has(name) && build.env.some((e) => e.name === name && e.secret === secret),
-  )
-  if (exists && (options.set.length > 0 || dropped.length > 0))
-    changes.push({
-      op: "data",
-      kind: "Secret",
-      name: secret,
-      changes: [
-        ...dropped.map((key) => ({ op: "remove", key })),
-        ...options.set.map((v) => ({ op: "set", key: v.name, value: v.value })),
-      ],
-    })
-  else if (!exists && options.set.length > 0)
-    changes.push({
-      op: "create",
-      object: {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: secret, labels: { "app.kubernetes.io/name": build.name } },
-        type: "Opaque",
-        stringData: Object.fromEntries(options.set.map((v) => [v.name, v.value])),
-      },
-    })
-  return changes
-}
 
 /** What "Deploy from Git" lacks in this cluster: components to install, whether Keel is missing
  * with nothing that installs it here, and whether Zeabur's chart names no registry. Unknown counts

@@ -57,7 +57,7 @@ use crate::rules::{EnvEdit, EnvValueFrom};
 /// The tag the Deployment names until the first build.
 const PENDING_TAG: &str = "pending";
 /// The webhook Keel is told of a new image at.
-const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
+pub const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
 /// The longest upload token request.
 const REQUEST_MAX: usize = 63;
 /// The ref Zeabur Builder takes for the repository's default branch.
@@ -444,7 +444,8 @@ fn credentials_name(build: &str) -> String {
 }
 
 /// The Secret that holds a `Build`'s variables.
-fn variables_name(build: &str) -> String {
+#[must_use]
+pub fn variables_name(build: &str) -> String {
     format!("{build}-build-env")
 }
 

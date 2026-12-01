@@ -50,6 +50,8 @@ pub struct ProjectBuild {
     pub refused: Option<RefusedCredentials>,
     /// Its newest build ran out of memory: a higher build memory fixes it.
     pub out_of_memory: bool,
+    /// The Secret that holds the build variables the options form writes.
+    pub env_secret: String,
 }
 
 /// Which credentials a Git host refused.
@@ -121,6 +123,7 @@ fn judged(build: ZeaburBuilderBuild, runs: &[ProjectBuildRun]) -> ProjectBuild {
             r.phase.as_deref() == Some("Failed") && r.reason.as_deref() == Some("OutOfMemory")
         });
     ProjectBuild {
+        env_secret: zeabur_plan::variables_name(&build.name),
         build,
         refused,
         out_of_memory,
@@ -172,6 +175,8 @@ pub struct ProjectBuilds {
     /// is ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<zeabur_builder::AgentBuilder>,
+    /// Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none.
+    pub keel_webhook: String,
     /// What could not be read.
     pub unreadable: Vec<UnreadableView>,
 }
@@ -243,6 +248,7 @@ async fn read(
         runs: Vec::new(),
         building: false,
         agent: None,
+        keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
         unreadable: Vec::new(),
     };
     let builds = match crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)).await? {
@@ -323,6 +329,7 @@ async fn read(
         building: building(&builds, &runs, now),
         builds,
         runs,
+        keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
         unreadable,
     })
 }

@@ -6,8 +6,6 @@ export type BuildRun = Schemas.ProjectBuildRun
 export type Builds = Schemas.ProjectBuilds
 
 /** Where Zeabur tells Keel of new images: the catalog's Keel, by its Service. */
-const KEEL_WEBHOOK = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native"
-
 /**
  * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
  * `library/` spelt out, lower case.
@@ -106,9 +104,9 @@ export function durationOf(run: BuildRun, now: number): number | undefined {
 }
 
 /** The update of the "Auto-deploy new builds" switch, on or off. */
-export const newBuildsUpdate = (build: Build, on: boolean): Schemas.Update =>
+export const newBuildsUpdate = (build: Build, on: boolean, keelWebhook: string): Schemas.Update =>
   on
-    ? { kind: "newBuilds", build: build.name, webhook: build.keelWebhooks[0] ?? KEEL_WEBHOOK }
+    ? { kind: "newBuilds", build: build.name, webhook: build.keelWebhooks[0] ?? keelWebhook }
     : { kind: "off" }
 
 /** A Keel policy set outside Zeabur, to name beside the switch. */

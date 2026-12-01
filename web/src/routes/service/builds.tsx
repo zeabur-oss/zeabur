@@ -161,7 +161,13 @@ function BuildView({
       />
       {build.builder === "agent" ? <AgentPlan build={build} runs={runs} plan={plan} /> : null}
       {isTask(service.kind) ? null : (
-        <AutoUpdate service={service} build={build} managed={managed} plan={plan} />
+        <AutoUpdate
+          service={service}
+          build={build}
+          keelWebhook={data.keelWebhook}
+          managed={managed}
+          plan={plan}
+        />
       )}
       <History project={project} runs={runs} />
     </>
@@ -581,11 +587,13 @@ function SourceFact({ build, branch }: { build: Build; branch: string | undefine
 function AutoUpdate({
   service,
   build,
+  keelWebhook,
   managed,
   plan,
 }: {
   service: Service
   build: Build
+  keelWebhook: string
   managed?: string
   plan: Plan
 }) {
@@ -602,7 +610,7 @@ function AutoUpdate({
         {
           op: "autoUpdate",
           workload: { kind: service.kind, name: service.name },
-          update: newBuildsUpdate(build, enabled),
+          update: newBuildsUpdate(build, enabled, keelWebhook),
         },
       ],
     })

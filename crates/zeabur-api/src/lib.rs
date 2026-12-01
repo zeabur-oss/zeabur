@@ -248,6 +248,7 @@ macro_rules! handlers {
             projects::database_export::export,
             projects::volume_restores::get,
             projects::builds::get,
+            projects::build_options::options,
             projects::source_upload::upload,
             projects::deploy_keys::host_keys,
             cluster::github_app::project,
