@@ -1148,8 +1148,9 @@ fn state() -> State {
                     "uid": "20000000-0000-0000-0000-000000000002",
                     "creationTimestamp": created("sessions")},
                 "spec": {"image": "percona/percona-server-mongodb:8.0.12-4",
-                    "replsets": [{"name": "rs0", "size": 3}]},
-                "status": {"state": "ready", "mongoVersion": "8.0.12-4",
+                    "replsets": [{"name": "rs0", "size": 3,
+                        "volumeSpec": {"persistentVolumeClaim": {"resources": {"requests": {"storage": "5Gi"}}}}}]},
+                "status": {"state": "ready", "ready": 3, "size": 3, "mongoVersion": "8.0.12-4",
                     "replsets": {"rs0": {"ready": 3, "size": 3, "status": "ready"}}}
             })),
             from(json!({
@@ -1169,9 +1170,10 @@ fn state() -> State {
                     "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mongo")},
                 "spec": {"image": "percona/percona-server-mongodb:7.0.43-23",
-                    "replsets": [{"name": "rs0", "size": 1}],
+                    "replsets": [{"name": "rs0", "size": 1,
+                        "volumeSpec": {"persistentVolumeClaim": {"resources": {"requests": {"storage": "5Gi"}}}}}],
                     "users": [{"name": "app", "db": "app", "roles": [{"name": "readWrite", "db": "app"}]}]},
-                "status": {"state": "ready", "mongoVersion": "7.0.43-23",
+                "status": {"state": "ready", "ready": 1, "size": 1, "mongoVersion": "7.0.43-23",
                     "replsets": {"rs0": {"ready": 1, "size": 1, "status": "ready"}}}
             })),
             // Lab's MySQL, backed up nightly and restored into a copy; a MariaDB and a Dragonfly.
@@ -1189,8 +1191,10 @@ fn state() -> State {
                     "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"},
                         "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "local-path",
                             "resources": {"requests": {"storage": "10Gi"}}}}]},
-                "status": {"conditions": [{"type": "Initialized", "status": "True"},
-                    {"type": "Available", "status": "True"}, {"type": "Healthy", "status": "True"}],
+                "status": {"conditions": [
+                    {"type": "Initialized", "status": "True", "reason": "Initialized", "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"},
+                    {"type": "Available", "status": "True", "reason": "Available", "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"},
+                    {"type": "Healthy", "status": "True", "reason": "Healthy", "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"}],
                     "currentPrimaryIndex": 0, "syncedReplicas": 1,
                     "backup": {"time": "2026-10-22T03:00:00Z", "elapsed": "41s", "sourceIndex": 0,
                         "sourceUUID": "x", "uuidSet": {}, "binlogFilename": "binlog.000003",
@@ -1244,8 +1248,10 @@ fn state() -> State {
                     "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"},
                         "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "local-path",
                             "resources": {"requests": {"storage": "10Gi"}}}}]},
-                "status": {"conditions": [{"type": "Initialized", "status": "True"},
-                    {"type": "Available", "status": "True"}, {"type": "Healthy", "status": "True"}],
+                "status": {"conditions": [
+                    {"type": "Initialized", "status": "True", "reason": "Initialized", "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"},
+                    {"type": "Available", "status": "True", "reason": "Available", "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"},
+                    {"type": "Healthy", "status": "True", "reason": "Healthy", "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"}],
                     "currentPrimaryIndex": 0, "syncedReplicas": 1}
             })),
             from(json!({
@@ -1258,7 +1264,8 @@ fn state() -> State {
                     "rootPasswordSecretKeyRef": {"name": "mariadb-root", "key": "password"},
                     "storage": {"size": "10Gi", "storageClassName": "local-path"},
                     "resources": {"requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}}},
-                "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "StatefulSetReady"}],
+                "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "StatefulSetReady",
+                    "lastTransitionTime": "2026-10-22T03:00:00Z", "message": "ok"}],
                     "currentPrimary": "mariadb-0"}
             })),
             from(json!({
