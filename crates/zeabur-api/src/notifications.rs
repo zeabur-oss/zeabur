@@ -527,12 +527,11 @@ fn stored_keys(secret: Option<&DynamicObject>) -> BTreeSet<String> {
     #[derive(Default, Deserialize)]
     struct Keys {
         #[serde(default)]
-        data: BTreeMap<String, serde::de::IgnoredAny>,
+        data: BTreeMap<String, String>,
     }
     secret
         .and_then(|s| Keys::deserialize(&s.data).ok())
-        .map(|k| k.data.into_keys().collect())
-        .unwrap_or_default()
+        .map_or_else(BTreeSet::new, |k| k.data.into_keys().collect())
 }
 
 fn value(object: &impl Serialize) -> Result<Value, ApiError> {
@@ -730,14 +729,26 @@ impl Edit<'_> {
                 ),
             });
         }
+        writes.extend(self.config_write(object, before, &edited)?);
+        Ok(writes)
+    }
+
+    /// The patch of the channel's `VMAlertmanagerConfig` to `edited`, when it changes.
+    fn config_write(
+        &self,
+        object: &DynamicObject,
+        before: Value,
+        edited: &am::Edited,
+    ) -> Result<Option<Planned>, ApiError> {
+        let object_name = am::object_name(self.name);
         let made = Some(value(
-            &am::config(namespace, name, &edited.settings, self.events).spec,
+            &am::config(self.namespace, self.name, &edited.settings, self.events).spec,
         )?);
         let target_path = format!(
             "/metadata/annotations/{}",
             am::TARGET_ANNOTATION.replace('/', "~1")
         );
-        let aim = edited.target;
+        let aim = edited.target.clone();
         let retarget = aim.is_some()
             && object
                 .metadata
@@ -745,32 +756,33 @@ impl Edit<'_> {
                 .as_ref()
                 .and_then(|a| a.get(am::TARGET_ANNOTATION))
                 != aim.as_ref();
-        if object.data.get("spec") != made.as_ref() || retarget {
-            let mut changed = object.clone();
-            changed.data["spec"] = made.clone().unwrap_or_default();
-            let mut patch = vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion",
-                       "value": version(Some(object))}),
-                json!({"op": "replace", "path": "/spec", "value": made}),
-            ];
-            if let Some(aim) = aim.filter(|_| retarget) {
-                changed
-                    .metadata
-                    .annotations
-                    .get_or_insert_default()
-                    .insert(am::TARGET_ANNOTATION.to_owned(), aim.clone());
-                patch.push(json!({"op": "add", "path": target_path, "value": aim}));
-            }
-            let after = value(&changed)?;
-            writes.push(Planned {
-                target: am::CONFIGS.resource().target(namespace, &object_name),
-                body: WriteBody::JsonPatch(Value::Array(patch)),
-                action: NotificationWriteAction::Patch,
-                before: Some(before),
-                shown: Some(after),
-            });
+        if object.data.get("spec") == made.as_ref() && !retarget {
+            return Ok(None);
         }
-        Ok(writes)
+        let mut changed = object.clone();
+        if let Some(fields) = changed.data.as_object_mut() {
+            fields.insert("spec".to_owned(), made.clone().unwrap_or_default());
+        }
+        let mut patch = vec![
+            json!({"op": "test", "path": "/metadata/resourceVersion",
+                   "value": version(Some(object))}),
+            json!({"op": "replace", "path": "/spec", "value": made}),
+        ];
+        if let Some(aim) = aim.filter(|_| retarget) {
+            changed
+                .metadata
+                .annotations
+                .get_or_insert_default()
+                .insert(am::TARGET_ANNOTATION.to_owned(), aim.clone());
+            patch.push(json!({"op": "add", "path": target_path, "value": aim}));
+        }
+        Ok(Some(Planned {
+            target: am::CONFIGS.resource().target(self.namespace, &object_name),
+            body: WriteBody::JsonPatch(Value::Array(patch)),
+            action: NotificationWriteAction::Patch,
+            before: Some(before),
+            shown: Some(value(&changed)?),
+        }))
     }
 }
 
