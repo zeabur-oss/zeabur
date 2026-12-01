@@ -17,6 +17,11 @@
 //!
 //! The Dragonfly server is under the Business Source License 1.1; the operator is Apache-2.0.
 //!
+//!
+//! After generating, `BTreeMap<String, IntOrString>` is replaced with `BTreeMap<String, Quantity>`
+//! (and `pub use crate::Quantity;` added to the generated `prelude`), because the integer of
+//! `IntOrString` is 32 bits and a quantity is not.
+//!
 //! [df-api]: https://github.com/dragonflydb/dragonfly-operator/blob/v1.7.1/api/v1alpha1/dragonfly_types.go
 //! [df-backups]: https://www.dragonflydb.io/docs/managing-dragonfly/backups
 
@@ -159,6 +164,23 @@ mod tests {
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_resource_quantity_written_as_a_large_integer_still_reads() {
+        let db = database(
+            "shop",
+            &object(serde_json::json!({
+                "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
+                "metadata": {"name": "cache", "namespace": "shop"},
+                "spec": {
+                    "replicas": 1,
+                    "resources": {"limits": {"memory": 4_294_967_296_u64}}
+                },
+                "status": {"phase": "Ready"}
+            })),
+        );
+        assert!(db.unreadable.is_none());
     }
 
     #[test]

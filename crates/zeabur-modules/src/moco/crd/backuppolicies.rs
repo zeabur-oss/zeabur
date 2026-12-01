@@ -9,6 +9,8 @@ mod prelude {
     pub use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
     pub use kube::CustomResource;
     pub use serde::{Deserialize, Serialize};
+
+    pub use crate::Quantity;
 }
 
 use self::prelude::*;
@@ -82,17 +84,17 @@ pub struct BackupPolicyJobConfig {
     #[serde(rename = "bucketConfig")]
     pub bucket_config: BackupPolicyJobConfigBucketConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu: Option<IntOrString>,
+    pub cpu: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<BackupPolicyJobConfigEnv>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "envFrom")]
     pub env_from: Option<Vec<BackupPolicyJobConfigEnvFrom>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "maxCpu")]
-    pub max_cpu: Option<IntOrString>,
+    pub max_cpu: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "maxMemory")]
-    pub max_memory: Option<IntOrString>,
+    pub max_memory: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<IntOrString>,
+    pub memory: Option<Quantity>,
     #[serde(rename = "serviceAccountName")]
     pub service_account_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -600,7 +602,7 @@ pub struct BackupPolicyJobConfigEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -966,7 +968,7 @@ pub struct BackupPolicyJobConfigVolumesDownwardApiItemsResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -976,7 +978,7 @@ pub struct BackupPolicyJobConfigVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub medium: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1153,9 +1155,9 @@ pub struct BackupPolicyJobConfigVolumesEphemeralVolumeClaimTemplateSpecDataSourc
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct BackupPolicyJobConfigVolumesEphemeralVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1532,7 +1534,7 @@ pub struct BackupPolicyJobConfigVolumesProjectedSourcesDownwardApiItemsResourceF
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -2072,7 +2074,7 @@ pub struct BackupPolicyJobConfigWorkVolumeDownwardApiItemsResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -2082,7 +2084,7 @@ pub struct BackupPolicyJobConfigWorkVolumeEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub medium: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -2260,9 +2262,9 @@ pub struct BackupPolicyJobConfigWorkVolumeEphemeralVolumeClaimTemplateSpecDataSo
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct BackupPolicyJobConfigWorkVolumeEphemeralVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -2641,7 +2643,7 @@ pub struct BackupPolicyJobConfigWorkVolumeProjectedSourcesDownwardApiItemsResour
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }

@@ -17,7 +17,6 @@
 //! holds the password is named, so the interface can reveal it as the person when asked.
 
 use k8s_openapi::api::batch::v1::{Job, JobCondition};
-use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -629,10 +628,11 @@ pub(crate) fn job_condition<'a>(job: &'a Job, kind: &str) -> Option<&'a JobCondi
 }
 
 /// A quantity as written: a string, or an integer.
-pub(crate) fn quantity(value: &IntOrString) -> Option<String> {
+pub(crate) fn quantity(value: &crate::Quantity) -> Option<String> {
     match value {
-        IntOrString::String(s) => Some(s.clone()).filter(|s| !s.is_empty()),
-        IntOrString::Int(i) => Some(i.to_string()),
+        crate::Quantity::String(s) => Some(s.clone()).filter(|s| !s.is_empty()),
+        crate::Quantity::Int(i) => Some(i.to_string()),
+        crate::Quantity::Float(f) => Some(f.to_string()),
     }
 }
 

@@ -41,6 +41,11 @@
 //! archiving fails. The new `Cluster` names the time as `recoveryTarget.targetTime` in RFC 3339,
 //! and CloudNativePG picks the newest backup that ended before it [cnpg-recovery].
 //!
+//!
+//! After generating, `BTreeMap<String, IntOrString>` is replaced with `BTreeMap<String, Quantity>`
+//! (and `pub use crate::Quantity;` added to the generated `prelude`), because the integer of
+//! `IntOrString` is 32 bits and a quantity is not.
+//!
 //! [cnpg-api]: https://cloudnative-pg.io/docs/devel/cloudnative-pg.v1
 //! [cnpg-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/backup_types.go
 //! [cnpg-cluster-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/api/v1/cluster_types.go

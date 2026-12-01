@@ -9,6 +9,8 @@ mod prelude {
     pub use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
     pub use kube::CustomResource;
     pub use serde::{Deserialize, Serialize};
+
+    pub use crate::Quantity;
 }
 
 use self::prelude::*;
@@ -846,9 +848,9 @@ pub struct PerconaServerMongoDbBackupResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbBackupResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1785,7 +1787,7 @@ pub struct PerconaServerMongoDbLogcollectorEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -2247,9 +2249,9 @@ pub struct PerconaServerMongoDbLogcollectorResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbLogcollectorResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -2672,9 +2674,9 @@ pub struct PerconaServerMongoDbPmmResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbPmmResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -3635,9 +3637,9 @@ pub struct PerconaServerMongoDbReplsetsArbiterResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsArbiterResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -3739,9 +3741,9 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarPvCsSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsArbiterSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -3788,9 +3790,9 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<PerconaServerMongoDbReplsetsArbiterSidecarPvCsStatusConditions>>,
     #[serde(
@@ -4180,7 +4182,7 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarVolumesDownwardApiItemsReso
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -4191,7 +4193,7 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4264,9 +4266,9 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarVolumesEphemeralVolumeClaim
 pub struct PerconaServerMongoDbReplsetsArbiterSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4621,7 +4623,7 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarVolumesProjectedSourcesDown
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -5054,7 +5056,7 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarsEnvValueFromResourceFieldR
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -5443,9 +5445,9 @@ pub struct PerconaServerMongoDbReplsetsArbiterSidecarsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsArbiterSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -6033,7 +6035,7 @@ pub struct PerconaServerMongoDbReplsetsEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -7128,9 +7130,9 @@ pub struct PerconaServerMongoDbReplsetsHiddenResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsHiddenResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -7232,9 +7234,9 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarPvCsSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsHiddenSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -7281,9 +7283,9 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<PerconaServerMongoDbReplsetsHiddenSidecarPvCsStatusConditions>>,
     #[serde(
@@ -7672,7 +7674,7 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarVolumesDownwardApiItemsResou
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -7683,7 +7685,7 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -7755,9 +7757,9 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarVolumesEphemeralVolumeClaimT
 pub struct PerconaServerMongoDbReplsetsHiddenSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -8110,7 +8112,7 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarVolumesProjectedSourcesDownw
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -8543,7 +8545,7 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarsEnvValueFromResourceFieldRe
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -8931,9 +8933,9 @@ pub struct PerconaServerMongoDbReplsetsHiddenSidecarsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsHiddenSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -9329,7 +9331,7 @@ pub struct PerconaServerMongoDbReplsetsHiddenVolumeSpecEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -9417,9 +9419,9 @@ pub struct PerconaServerMongoDbReplsetsHiddenVolumeSpecPersistentVolumeClaimData
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsHiddenVolumeSpecPersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -10532,9 +10534,9 @@ pub struct PerconaServerMongoDbReplsetsNonvotingResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsNonvotingResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -10636,9 +10638,9 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarPvCsSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsNonvotingSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -10685,9 +10687,9 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<PerconaServerMongoDbReplsetsNonvotingSidecarPvCsStatusConditions>>,
     #[serde(
@@ -11077,7 +11079,7 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarVolumesDownwardApiItemsRe
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -11088,7 +11090,7 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -11161,9 +11163,9 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarVolumesEphemeralVolumeCla
 pub struct PerconaServerMongoDbReplsetsNonvotingSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -11519,7 +11521,7 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarVolumesProjectedSourcesDo
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -11953,7 +11955,7 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarsEnvValueFromResourceFiel
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -12344,9 +12346,9 @@ pub struct PerconaServerMongoDbReplsetsNonvotingSidecarsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsNonvotingSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -12744,7 +12746,7 @@ pub struct PerconaServerMongoDbReplsetsNonvotingVolumeSpecEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -12833,9 +12835,9 @@ pub struct PerconaServerMongoDbReplsetsNonvotingVolumeSpecPersistentVolumeClaimD
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsNonvotingVolumeSpecPersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -13123,9 +13125,9 @@ pub struct PerconaServerMongoDbReplsetsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -13795,9 +13797,9 @@ pub struct PerconaServerMongoDbReplsetsSearchResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsSearchResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -13829,7 +13831,7 @@ pub struct PerconaServerMongoDbReplsetsSearchStorageEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -13916,9 +13918,9 @@ pub struct PerconaServerMongoDbReplsetsSearchStoragePersistentVolumeClaimDataSou
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsSearchStoragePersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -14057,9 +14059,9 @@ pub struct PerconaServerMongoDbReplsetsSidecarPvCsSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -14106,9 +14108,9 @@ pub struct PerconaServerMongoDbReplsetsSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<PerconaServerMongoDbReplsetsSidecarPvCsStatusConditions>>,
     #[serde(
@@ -14495,7 +14497,7 @@ pub struct PerconaServerMongoDbReplsetsSidecarVolumesDownwardApiItemsResourceFie
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -14506,7 +14508,7 @@ pub struct PerconaServerMongoDbReplsetsSidecarVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -14608,9 +14610,9 @@ pub struct PerconaServerMongoDbReplsetsSidecarVolumesEphemeralVolumeClaimTemplat
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsSidecarVolumesEphemeralVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -14976,7 +14978,7 @@ pub struct PerconaServerMongoDbReplsetsSidecarVolumesProjectedSourcesDownwardApi
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -15406,7 +15408,7 @@ pub struct PerconaServerMongoDbReplsetsSidecarsEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -15794,9 +15796,9 @@ pub struct PerconaServerMongoDbReplsetsSidecarsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbReplsetsSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -16317,7 +16319,7 @@ pub struct PerconaServerMongoDbReplsetsVolumeSpecEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -16403,9 +16405,9 @@ pub struct PerconaServerMongoDbReplsetsVolumeSpecPersistentVolumeClaimDataSource
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbReplsetsVolumeSpecPersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -17355,9 +17357,9 @@ pub struct PerconaServerMongoDbSearchResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbSearchResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -17388,7 +17390,7 @@ pub struct PerconaServerMongoDbSearchStorageEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -17474,9 +17476,9 @@ pub struct PerconaServerMongoDbSearchStoragePersistentVolumeClaimDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbSearchStoragePersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -18538,9 +18540,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetArbiterResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -18646,9 +18648,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarPvCsSpecDat
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -18687,9 +18689,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarPvCsStatus 
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions:
         Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarPvCsStatusConditions>>,
@@ -19093,7 +19095,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarVolumesDown
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -19104,7 +19106,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarVolumesEmpt
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -19170,9 +19172,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarVolumesEphe
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -19507,7 +19509,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarVolumesProj
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -19958,7 +19960,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarsEnvValueFr
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -20350,9 +20352,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarsResources 
     pub claims:
         Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetArbiterSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -20956,7 +20958,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetEnvValueFromResourceField
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -22073,9 +22075,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetHiddenResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -22180,9 +22182,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarPvCsSpecData
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -22221,9 +22223,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions:
         Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarPvCsStatusConditions>>,
@@ -22623,7 +22625,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarVolumesDownw
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -22634,7 +22636,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarVolumesEmpty
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -22700,9 +22702,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarVolumesEphem
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -23036,7 +23038,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarVolumesProje
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -23487,7 +23489,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarsEnvValueFro
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -23877,9 +23879,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarsResources {
     pub claims:
         Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetHiddenSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -24283,7 +24285,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenVolumeSpecEmptyDir 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -24343,9 +24345,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenVolumeSpecPersisten
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetHiddenVolumeSpecPersistentVolumeClaimResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -25446,9 +25448,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetNonvotingResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -25554,9 +25556,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarPvCsSpecD
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -25595,9 +25597,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarPvCsStatu
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<
         Vec<PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarPvCsStatusConditions>,
@@ -26006,7 +26008,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarVolumesDo
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -26017,7 +26019,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarVolumesEm
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -26083,9 +26085,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarVolumesEp
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -26421,7 +26423,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarVolumesPr
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -26878,7 +26880,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarsEnvValue
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -27278,9 +27280,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarsResource
     pub claims:
         Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetNonvotingSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -27690,7 +27692,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingVolumeSpecEmptyD
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -27750,9 +27752,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingVolumeSpecPersis
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetNonvotingVolumeSpecPersistentVolumeClaimResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -28045,9 +28047,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -28732,9 +28734,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSearchResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetSearchResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -28766,7 +28768,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSearchStorageEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -28861,9 +28863,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSearchStoragePersistentVo
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetSearchStoragePersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -28994,9 +28996,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarPvCsSpecDataSource
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -29044,9 +29046,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions:
         Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetSidecarPvCsStatusConditions>>,
@@ -29437,7 +29439,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarVolumesDownwardApi
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -29448,7 +29450,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -29520,9 +29522,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarVolumesEphemeralVo
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -29855,7 +29857,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarVolumesProjectedSo
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -30298,7 +30300,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarsEnvValueFromResou
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -30692,9 +30694,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetSidecarsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingConfigsvrReplSetSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -31218,7 +31220,7 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetVolumeSpecEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -31311,9 +31313,9 @@ pub struct PerconaServerMongoDbShardingConfigsvrReplSetVolumeSpecPersistentVolum
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingConfigsvrReplSetVolumeSpecPersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -32016,7 +32018,7 @@ pub struct PerconaServerMongoDbShardingMongosEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -32348,9 +32350,9 @@ pub struct PerconaServerMongoDbShardingMongosLogsPersistentVolumeClaimDataSource
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingMongosLogsPersistentVolumeClaimResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -32638,9 +32640,9 @@ pub struct PerconaServerMongoDbShardingMongosResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingMongosResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -32752,9 +32754,9 @@ pub struct PerconaServerMongoDbShardingMongosSidecarPvCsSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PerconaServerMongoDbShardingMongosSidecarPvCsSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -32801,9 +32803,9 @@ pub struct PerconaServerMongoDbShardingMongosSidecarPvCsStatus {
         skip_serializing_if = "Option::is_none",
         rename = "allocatedResources"
     )]
-    pub allocated_resources: Option<BTreeMap<String, IntOrString>>,
+    pub allocated_resources: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<BTreeMap<String, IntOrString>>,
+    pub capacity: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<PerconaServerMongoDbShardingMongosSidecarPvCsStatusConditions>>,
     #[serde(
@@ -33192,7 +33194,7 @@ pub struct PerconaServerMongoDbShardingMongosSidecarVolumesDownwardApiItemsResou
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -33203,7 +33205,7 @@ pub struct PerconaServerMongoDbShardingMongosSidecarVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -33275,9 +33277,9 @@ pub struct PerconaServerMongoDbShardingMongosSidecarVolumesEphemeralVolumeClaimT
 pub struct PerconaServerMongoDbShardingMongosSidecarVolumesEphemeralVolumeClaimTemplateSpecResources
 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -33630,7 +33632,7 @@ pub struct PerconaServerMongoDbShardingMongosSidecarVolumesProjectedSourcesDownw
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -34063,7 +34065,7 @@ pub struct PerconaServerMongoDbShardingMongosSidecarsEnvValueFromResourceFieldRe
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -34451,9 +34453,9 @@ pub struct PerconaServerMongoDbShardingMongosSidecarsResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<PerconaServerMongoDbShardingMongosSidecarsResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -34854,9 +34856,9 @@ pub struct PerconaServerMongoDbStorageScalingAutoscaling {
         skip_serializing_if = "Option::is_none",
         rename = "growthStep"
     )]
-    pub growth_step: Option<IntOrString>,
+    pub growth_step: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "maxSize")]
-    pub max_size: Option<IntOrString>,
+    pub max_size: Option<Quantity>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

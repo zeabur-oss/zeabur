@@ -27,6 +27,11 @@
 //! MOCO keeps every backup: it has no retention [moco-backup]. `status.backup.time` is when the
 //! last backup was taken, which a restore of it names as `spec.restore.restorePoint`.
 //!
+//!
+//! After generating, `BTreeMap<String, IntOrString>` is replaced with `BTreeMap<String, Quantity>`
+//! (and `pub use crate::Quantity;` added to the generated `prelude`), because the integer of
+//! `IntOrString` is 32 bits and a quantity is not.
+//!
 //! [moco-usage]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/usage.md
 //! [moco-crd]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/crd_mysqlcluster_v1beta2.md
 //! [moco-backup]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/backup.md

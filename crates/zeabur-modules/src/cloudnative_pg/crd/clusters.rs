@@ -9,6 +9,8 @@ mod prelude {
     pub use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
     pub use kube::CustomResource;
     pub use serde::{Deserialize, Serialize};
+
+    pub use crate::Quantity;
 }
 
 use self::prelude::*;
@@ -1585,7 +1587,7 @@ pub struct ClusterEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -1719,9 +1721,9 @@ pub struct ClusterEphemeralVolumeSourceVolumeClaimTemplateSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ClusterEphemeralVolumeSourceVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1752,13 +1754,13 @@ pub struct ClusterEphemeralVolumeSourceVolumeClaimTemplateSpecSelectorMatchExpre
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ClusterEphemeralVolumesSizeLimit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shm: Option<IntOrString>,
+    pub shm: Option<Quantity>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         rename = "temporaryData"
     )]
-    pub temporary_data: Option<IntOrString>,
+    pub temporary_data: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -3208,7 +3210,7 @@ pub struct ClusterProbesReadiness {
         skip_serializing_if = "Option::is_none",
         rename = "maximumLag"
     )]
-    pub maximum_lag: Option<IntOrString>,
+    pub maximum_lag: Option<Quantity>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3266,7 +3268,7 @@ pub struct ClusterProbesStartup {
         skip_serializing_if = "Option::is_none",
         rename = "maximumLag"
     )]
-    pub maximum_lag: Option<IntOrString>,
+    pub maximum_lag: Option<Quantity>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3470,7 +3472,7 @@ pub struct ClusterProjectedVolumeTemplateSourcesDownwardApiItemsResourceFieldRef
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -3624,9 +3626,9 @@ pub struct ClusterResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<ClusterResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -3890,9 +3892,9 @@ pub struct ClusterStoragePvcTemplateDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ClusterStoragePvcTemplateResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4035,9 +4037,9 @@ pub struct ClusterTablespacesStoragePvcTemplateDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ClusterTablespacesStoragePvcTemplateResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4225,9 +4227,9 @@ pub struct ClusterWalStoragePvcTemplateDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ClusterWalStoragePvcTemplateResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

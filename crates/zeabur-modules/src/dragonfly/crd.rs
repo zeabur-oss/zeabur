@@ -4,6 +4,11 @@
 //! release the catalog installs, and the file names its command. To move to another release, run
 //! the command again on that release's CRD.
 //!
+//! After generating, `BTreeMap<String, IntOrString>` and the `IntOrString` of quantity fields
+//! (`size`, `memory`, `cpu`, `size_limit`, `divisor` and the like; not ports or percentages) become
+//! `Quantity`, and `pub use crate::Quantity;` is added to the generated `prelude`: the integer of
+//! `IntOrString` is 32 bits, and a quantity is not.
+//!
 //! [df-crds]: https://github.com/dragonflydb/dragonfly-operator/tree/v1.7.1/config/crd/bases
 #![expect(
     missing_docs,

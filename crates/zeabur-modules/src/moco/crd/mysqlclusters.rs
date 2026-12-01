@@ -9,6 +9,8 @@ mod prelude {
     pub use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
     pub use kube::CustomResource;
     pub use serde::{Deserialize, Serialize};
+
+    pub use crate::Quantity;
 }
 
 use self::prelude::*;
@@ -186,9 +188,9 @@ pub struct MySqlClusterPodTemplateOverwriteContainersResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<MySqlClusterPodTemplateOverwriteContainersResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -418,7 +420,7 @@ pub struct MySqlClusterPodTemplateSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<MySqlClusterPodTemplateSpecOs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub overhead: Option<BTreeMap<String, IntOrString>>,
+    pub overhead: Option<BTreeMap<String, Quantity>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1075,7 +1077,7 @@ pub struct MySqlClusterPodTemplateSpecContainersEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -1485,9 +1487,9 @@ pub struct MySqlClusterPodTemplateSpecContainersResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<MySqlClusterPodTemplateSpecContainersResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -2008,7 +2010,7 @@ pub struct MySqlClusterPodTemplateSpecEphemeralContainersEnvValueFromResourceFie
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -2421,9 +2423,9 @@ pub struct MySqlClusterPodTemplateSpecEphemeralContainersResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<MySqlClusterPodTemplateSpecEphemeralContainersResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -2937,7 +2939,7 @@ pub struct MySqlClusterPodTemplateSpecInitContainersEnvValueFromResourceFieldRef
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -3347,9 +3349,9 @@ pub struct MySqlClusterPodTemplateSpecInitContainersResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<MySqlClusterPodTemplateSpecInitContainersResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -3690,9 +3692,9 @@ pub struct MySqlClusterPodTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<MySqlClusterPodTemplateSpecResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4237,7 +4239,7 @@ pub struct MySqlClusterPodTemplateSpecVolumesDownwardApiItemsResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -4247,7 +4249,7 @@ pub struct MySqlClusterPodTemplateSpecVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub medium: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4428,9 +4430,9 @@ pub struct MySqlClusterPodTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecDat
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct MySqlClusterPodTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -4799,7 +4801,7 @@ pub struct MySqlClusterPodTemplateSpecVolumesProjectedSourcesDownwardApiItemsRes
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -5421,17 +5423,17 @@ pub struct MySqlClusterRestoreJobConfig {
     #[serde(rename = "bucketConfig")]
     pub bucket_config: MySqlClusterRestoreJobConfigBucketConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu: Option<IntOrString>,
+    pub cpu: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<MySqlClusterRestoreJobConfigEnv>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "envFrom")]
     pub env_from: Option<Vec<MySqlClusterRestoreJobConfigEnvFrom>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "maxCpu")]
-    pub max_cpu: Option<IntOrString>,
+    pub max_cpu: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "maxMemory")]
-    pub max_memory: Option<IntOrString>,
+    pub max_memory: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<IntOrString>,
+    pub memory: Option<Quantity>,
     #[serde(rename = "serviceAccountName")]
     pub service_account_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5925,7 +5927,7 @@ pub struct MySqlClusterRestoreJobConfigEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -6292,7 +6294,7 @@ pub struct MySqlClusterRestoreJobConfigVolumesDownwardApiItemsResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -6302,7 +6304,7 @@ pub struct MySqlClusterRestoreJobConfigVolumesEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub medium: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -6483,9 +6485,9 @@ pub struct MySqlClusterRestoreJobConfigVolumesEphemeralVolumeClaimTemplateSpecDa
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct MySqlClusterRestoreJobConfigVolumesEphemeralVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -6854,7 +6856,7 @@ pub struct MySqlClusterRestoreJobConfigVolumesProjectedSourcesDownwardApiItemsRe
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -7397,7 +7399,7 @@ pub struct MySqlClusterRestoreJobConfigWorkVolumeDownwardApiItemsResourceFieldRe
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -7407,7 +7409,7 @@ pub struct MySqlClusterRestoreJobConfigWorkVolumeEmptyDir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub medium: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "sizeLimit")]
-    pub size_limit: Option<IntOrString>,
+    pub size_limit: Option<Quantity>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -7564,9 +7566,9 @@ pub struct MySqlClusterRestoreJobConfigWorkVolumeEphemeralVolumeClaimTemplateSpe
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct MySqlClusterRestoreJobConfigWorkVolumeEphemeralVolumeClaimTemplateSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -7938,7 +7940,7 @@ pub struct MySqlClusterRestoreJobConfigWorkVolumeProjectedSourcesDownwardApiItem
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
 }
@@ -8280,9 +8282,9 @@ pub struct MySqlClusterVolumeClaimTemplatesSpecDataSourceRef {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct MySqlClusterVolumeClaimTemplatesSpecResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 use k8s_openapi::jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 use zeabur_kube::{DynamicObject, ResourceRef};
 
 #[macro_use]
@@ -228,7 +229,7 @@ where
 }
 
 /// The name Velero or another controller writes for `value`, a variant of a generated enum.
-pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
+pub(crate) fn wire_name(value: &impl Serialize) -> Option<String> {
     serde_json::to_value(value)
         .ok()?
         .as_str()
@@ -253,6 +254,21 @@ pub(crate) fn text(object: &DynamicObject, pointer: &str) -> Option<String> {
 /// `value` read as an RFC 3339 time; `None` when missing or not a time.
 pub(crate) fn filled_time(value: Option<&String>) -> Option<Timestamp> {
     value.and_then(|s| s.parse().ok())
+}
+
+/// A resource quantity as a manifest writes it: a string such as `4Gi`, or a bare number.
+///
+/// Generated types use it for the quantity maps (`resources.limits`, storage requests) in place
+/// of `IntOrString`, whose integer is 32 bits: a quantity such as `4294967296` is valid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Quantity {
+    /// An integer.
+    Int(i64),
+    /// A number with a fraction.
+    Float(f64),
+    /// A string.
+    String(String),
 }
 
 #[cfg(test)]

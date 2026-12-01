@@ -9,6 +9,8 @@ mod prelude {
     pub use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
     pub use kube::CustomResource;
     pub use serde::{Deserialize, Serialize};
+
+    pub use crate::Quantity;
 }
 
 use self::prelude::*;
@@ -443,7 +445,7 @@ pub struct ObjectStoreInstanceSidecarConfigurationEnvValueFromResourceFieldRef {
     )]
     pub container_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub divisor: Option<IntOrString>,
+    pub divisor: Option<Quantity>,
     pub resource: String,
 }
 
@@ -475,9 +477,9 @@ pub struct ObjectStoreInstanceSidecarConfigurationResources {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<Vec<ObjectStoreInstanceSidecarConfigurationResourcesClaims>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, IntOrString>>,
+    pub limits: Option<BTreeMap<String, Quantity>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

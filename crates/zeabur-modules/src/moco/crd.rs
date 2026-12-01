@@ -4,6 +4,11 @@
 //! catalog installs, and each file names its command. To move to another release, run the commands
 //! again on that release's CRDs.
 //!
+//! After generating, `BTreeMap<String, IntOrString>` and the `IntOrString` of quantity fields
+//! (`size`, `memory`, `cpu`, `size_limit`, `divisor` and the like; not ports or percentages) become
+//! `Quantity`, and `pub use crate::Quantity;` is added to the generated `prelude`: the integer of
+//! `IntOrString` is 32 bits, and a quantity is not.
+//!
 //! [moco-crds]: https://github.com/cybozu-go/moco/tree/v0.37.0/config/crd/bases
 #![expect(
     missing_docs,

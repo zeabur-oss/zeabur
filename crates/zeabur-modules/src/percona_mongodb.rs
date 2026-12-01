@@ -22,6 +22,11 @@
 //! `PerconaServerMongoDBBackup` naming the cluster and the storage, whose `status.state` is
 //! `waiting`, `requested`, `running`, `ready`, `error` or `rejected` [psmdb-backups].
 //!
+//!
+//! After generating, `BTreeMap<String, IntOrString>` is replaced with `BTreeMap<String, Quantity>`
+//! (and `pub use crate::Quantity;` added to the generated `prelude`), because the integer of
+//! `IntOrString` is 32 bits and a quantity is not.
+//!
 //! [psmdb-cr]: https://docs.percona.com/percona-operator-for-mongodb/operator.html
 //! [psmdb-expose]: https://docs.percona.com/percona-operator-for-mongodb/expose.html
 //! [psmdb-users]: https://docs.percona.com/percona-operator-for-mongodb/users.html
