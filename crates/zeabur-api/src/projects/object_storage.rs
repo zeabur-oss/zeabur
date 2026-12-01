@@ -85,14 +85,15 @@ async fn read(
     .map_err(failed)?;
     let (state, mut items) = match read {
         Ok([stores, buckets, credentials, identities, policies, bindings]) => {
-            let buckets = zeabur_modules::parsed_all(&buckets);
-            let credentials = zeabur_modules::parsed_all(&credentials);
-            let identities = zeabur_modules::parsed_all(&identities);
-            let policies = zeabur_modules::parsed_all(&policies);
-            let bindings = zeabur_modules::parsed_all(&bindings);
+            let buckets = zeabur_modules::try_parsed_all(&buckets).map_err(failed)?;
+            let credentials = zeabur_modules::try_parsed_all(&credentials).map_err(failed)?;
+            let identities = zeabur_modules::try_parsed_all(&identities).map_err(failed)?;
+            let policies = zeabur_modules::try_parsed_all(&policies).map_err(failed)?;
+            let bindings = zeabur_modules::try_parsed_all(&bindings).map_err(failed)?;
             (
                 ProviderState::Installed,
-                zeabur_modules::parsed_all(&stores)
+                zeabur_modules::try_parsed_all(&stores)
+                    .map_err(failed)?
                     .iter()
                     .map(|s| {
                         seaweedfs::object_storage(

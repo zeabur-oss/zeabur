@@ -102,8 +102,10 @@ pub(crate) async fn get(
     };
     match read {
         Ok(Reading::Objects(objects)) => {
-            let pods =
-                zeabur_modules::metrics_server::pod_usage(&zeabur_modules::parsed_all(&objects));
+            let pods = zeabur_modules::metrics_server::pod_usage(
+                &zeabur_modules::try_parsed_all(&objects)
+                    .map_err(|e| ApiError::from(e.into_problem(&format!("usage of {project}"))))?,
+            );
             if let Some(newest) = pods.iter().max_by(|a, b| a.sampled_at.cmp(&b.sampled_at)) {
                 usage.sampled_at = newest.sampled_at;
                 usage.window.clone_from(&newest.window);

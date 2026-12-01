@@ -74,9 +74,15 @@ pub(crate) async fn get(
     };
     match found {
         Ok([schedules, snapshots, restores]) => {
-            let schedules = zeabur_modules::parsed_all(&schedules);
-            let snapshots = zeabur_modules::parsed_all(&snapshots);
-            out.restores = k8up::restores(&zeabur_modules::parsed_all(&restores), &claim);
+            let unreadable = |e: zeabur_kube::ClusterError| {
+                ApiError::from(e.into_problem(&format!("volume restores of {project}")))
+            };
+            let schedules = zeabur_modules::try_parsed_all(&schedules).map_err(unreadable)?;
+            let snapshots = zeabur_modules::try_parsed_all(&snapshots).map_err(unreadable)?;
+            out.restores = k8up::restores(
+                &zeabur_modules::try_parsed_all(&restores).map_err(unreadable)?,
+                &claim,
+            );
             if let Some(schedule) = k8up::schedule_of(&schedules, &claim) {
                 out.schedule.clone_from(&schedule.metadata.name);
                 out.snapshots = k8up::snapshots(&snapshots, schedule, &claim);

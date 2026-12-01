@@ -210,8 +210,8 @@ async fn gather(
                     .collect();
                 g.findings.push(k8up::findings(
                     project,
-                    &zeabur_modules::parsed_all(&schedules),
-                    &zeabur_modules::parsed_all(&runs),
+                    &zeabur_modules::try_parsed_all(&schedules)?,
+                    &zeabur_modules::try_parsed_all(&runs)?,
                     &volumes,
                 ));
                 ProviderState::Installed
@@ -233,8 +233,8 @@ async fn gather(
             Ok([schedules, runs]) => {
                 g.findings.push(velero::findings(
                     project,
-                    &zeabur_modules::parsed_all(&schedules),
-                    &zeabur_modules::parsed_all(&runs),
+                    &zeabur_modules::try_parsed_all(&schedules)?,
+                    &zeabur_modules::try_parsed_all(&runs)?,
                     names,
                 ));
                 ProviderState::Installed

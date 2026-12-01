@@ -220,12 +220,18 @@ pub(crate) async fn built_images(
     else {
         return;
     };
-    let builds = zeabur_builder::builds(&zeabur_modules::parsed_valid(&builds), Some(now));
+    let Ok(builds) = zeabur_modules::try_parsed_all(&builds) else {
+        return;
+    };
+    let builds = zeabur_builder::builds(&builds, Some(now));
     if builds.is_empty() {
         return;
     }
     let runs = match crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)).await {
-        Ok(Reading::Objects(runs)) => zeabur_builder::runs(&zeabur_modules::parsed_valid(&runs)),
+        Ok(Reading::Objects(runs)) => match zeabur_modules::try_parsed_all(&runs) {
+            Ok(runs) => zeabur_builder::runs(&runs),
+            Err(_) => return,
+        },
         _ => Vec::new(),
     };
     for service in services {
@@ -276,7 +282,7 @@ async fn read(
             Vec::new()
         }
     };
-    let runs = zeabur_builder::runs(&zeabur_modules::parsed_valid(&runs))
+    let runs = zeabur_builder::runs(&zeabur_modules::try_parsed_all(&runs)?)
         .into_iter()
         .map(|run| {
             let pod = pods
@@ -310,7 +316,7 @@ async fn read(
         })
         .collect::<Vec<_>>();
     let builds: Vec<ProjectBuild> =
-        zeabur_builder::builds(&zeabur_modules::parsed_valid(&builds), Some(now))
+        zeabur_builder::builds(&zeabur_modules::try_parsed_all(&builds)?, Some(now))
             .into_iter()
             .map(|build| judged(build, &runs))
             .collect();
@@ -318,7 +324,7 @@ async fn read(
     // offered the agent, and the form says nothing more.
     let agent = match crate::cluster::modules::read_in(cluster, &CLUSTER_BUILDERS, None).await? {
         Reading::Objects(objects) => {
-            zeabur_builder::agent_builder(&zeabur_modules::parsed_valid(&objects))
+            zeabur_builder::agent_builder(&zeabur_modules::try_parsed_all(&objects)?)
         }
         Reading::NotInstalled | Reading::Refused(_) => None,
     };

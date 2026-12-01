@@ -38,7 +38,7 @@ async fn read(
     cluster: &dyn Cluster,
     what: &zeabur_modules::Read,
     namespace: Option<&str>,
-    alerts: fn(&[zeabur_kube::DynamicObject]) -> Vec<Alert>,
+    alerts: fn(&[zeabur_kube::DynamicObject]) -> Result<Vec<Alert>, zeabur_kube::ClusterError>,
 ) -> Result<RuntimeAlerts, ApiError> {
     let reading = crate::cluster::modules::read_in(cluster, what, namespace)
         .await
@@ -46,7 +46,8 @@ async fn read(
     Ok(match reading {
         Reading::Objects(objects) => RuntimeAlerts {
             state: ProviderState::Installed,
-            items: alerts(&objects),
+            items: alerts(&objects)
+                .map_err(|e| ApiError::from(e.into_problem("runtime alerts")))?,
             unreadable: Vec::new(),
         },
         Reading::NotInstalled => RuntimeAlerts {
@@ -75,7 +76,7 @@ pub(crate) async fn project(
         cluster.as_ref(),
         &falco::POLICY_REPORTS,
         Some(&project),
-        |objects| falco::alerts(&zeabur_modules::parsed_all(objects)),
+        |objects| Ok(falco::alerts(&zeabur_modules::try_parsed_all(objects)?)),
     )
     .await
     .map(Json)
@@ -91,7 +92,11 @@ pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<RuntimeAlert
         cluster.as_ref(),
         &falco::CLUSTER_POLICY_REPORTS,
         None,
-        |objects| falco::cluster_alerts(&zeabur_modules::parsed_all(objects)),
+        |objects| {
+            Ok(falco::cluster_alerts(&zeabur_modules::try_parsed_all(
+                objects,
+            )?))
+        },
     )
     .await
     .map(Json)

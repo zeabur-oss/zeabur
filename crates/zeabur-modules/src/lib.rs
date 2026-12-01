@@ -205,24 +205,24 @@ where
     })
 }
 
-/// Each of `objects` as the typed kind `K`, as [`parsed`] reads one.
-#[must_use]
-pub fn parsed_all<K>(objects: &[DynamicObject]) -> Vec<K>
-where
-    K: kube::Resource + Default + serde::de::DeserializeOwned,
-{
-    objects.iter().map(parsed).collect()
+impl From<NotReadable> for zeabur_kube::ClusterError {
+    fn from(error: NotReadable) -> Self {
+        Self::Decode(error.to_string())
+    }
 }
 
-/// The objects of `objects` that parse as the typed kind `K`; one that does not is left out.
-#[must_use]
-pub fn parsed_valid<K>(objects: &[DynamicObject]) -> Vec<K>
+/// Each of `objects` as the typed kind `K`.
+///
+/// # Errors
+///
+/// The first of `objects` that does not read as a `K`, as [`try_parsed`] says, named by [`NotReadable`].
+pub fn try_parsed_all<K>(objects: &[DynamicObject]) -> Result<Vec<K>, zeabur_kube::ClusterError>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
 {
     objects
         .iter()
-        .filter_map(|object| object.clone().try_parse().ok())
+        .map(|object| try_parsed(object).map_err(zeabur_kube::ClusterError::from))
         .collect()
 }
 

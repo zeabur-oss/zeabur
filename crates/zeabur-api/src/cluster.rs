@@ -440,11 +440,13 @@ async fn node_metrics(
 }
 
 /// Each node's usage as `(node, cpu, memory)` quantities.
-fn node_usage(objects: &[DynamicObject]) -> Vec<(String, String, String)> {
-    zeabur_modules::metrics_server::node_usage(&zeabur_modules::parsed_all(objects))
-        .into_iter()
-        .map(|u| (u.node, u.cpu, u.memory))
-        .collect()
+fn node_usage(objects: &[DynamicObject]) -> Result<Vec<(String, String, String)>, ClusterError> {
+    Ok(
+        zeabur_modules::metrics_server::node_usage(&zeabur_modules::try_parsed_all(objects)?)
+            .into_iter()
+            .map(|u| (u.node, u.cpu, u.memory))
+            .collect(),
+    )
 }
 
 /// The read of `GET /cluster/nodes` that decides whether the Cluster overview opens.
@@ -493,7 +495,10 @@ pub(crate) async fn nodes(
     let pods = optional(pods, "pods", &mut unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?;
     let (usage, metrics) = match usage {
-        Ok(Reading::Objects(objects)) => (Some(node_usage(&objects)), MetricsState::Available),
+        Ok(Reading::Objects(objects)) => node_usage(&objects)
+            .map_or((None, MetricsState::Unavailable), |usage| {
+                (Some(usage), MetricsState::Available)
+            }),
         Ok(Reading::NotInstalled) => (None, MetricsState::NotInstalled),
         Ok(Reading::Refused(refusal)) => {
             unreadable.push(refusal);
@@ -601,7 +606,8 @@ pub(crate) async fn upgrades(
     // Plans refused: `unreadable` names the missing permission. Not installed (no CRD): none.
     let statuses =
         match plans.map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))? {
-            Reading::Objects(objects) => plan_statuses(&objects, &mut extensions),
+            Reading::Objects(objects) => plan_statuses(&objects, &mut extensions)
+                .map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))?,
             Reading::NotInstalled => Vec::new(),
             Reading::Refused(refusal) => {
                 unreadable.push(refusal);
@@ -660,9 +666,12 @@ async fn upgrade_plans(
 }
 
 /// The Plans as the version assessment reads them, and as the module's extension.
-fn plan_statuses(objects: &[DynamicObject], extensions: &mut UpgradeExtensions) -> Vec<PlanStatus> {
+fn plan_statuses(
+    objects: &[DynamicObject],
+    extensions: &mut UpgradeExtensions,
+) -> Result<Vec<PlanStatus>, ClusterError> {
     let plans =
-        zeabur_modules::system_upgrade_controller::plans(&zeabur_modules::parsed_all(objects));
+        zeabur_modules::system_upgrade_controller::plans(&zeabur_modules::try_parsed_all(objects)?);
     let statuses = plans
         .iter()
         .map(|p| PlanStatus {
@@ -672,7 +681,7 @@ fn plan_statuses(objects: &[DynamicObject], extensions: &mut UpgradeExtensions) 
         .collect();
     extensions.system_upgrade_controller =
         Some(zeabur_modules::system_upgrade_controller::Upgrades { plans });
-    statuses
+    Ok(statuses)
 }
 
 /// The parameters of the cluster's events (for the description; parsed by [`EventQuery`]).

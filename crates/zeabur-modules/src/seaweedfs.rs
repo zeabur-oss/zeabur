@@ -619,7 +619,7 @@ mod tests {
         let store = object_storage(
             "shop",
             &seaweed(&serde_json::json!({
-                "conditions": [{"type": "Ready", "status": "True", "message": "ok"}],
+                "conditions": [{"type": "Ready", "status": "True", "message": "ok", "reason": "Checked", "lastTransitionTime": "2026-10-23T08:00:00Z"}],
                 "master": {"replicas": 1, "readyReplicas": 1},
                 "volume": {"replicas": 1, "readyReplicas": 1},
                 "filer": {"replicas": 1, "readyReplicas": 1},
@@ -674,7 +674,8 @@ mod tests {
             "shop",
             &seaweed(&serde_json::json!({
                 "conditions": [{"type": "Ready", "status": "False",
-                    "message": "Master: 0/1 ready, Volume: 0/1 ready"}]
+                    "message": "Master: 0/1 ready, Volume: 0/1 ready",
+                    "reason": "Checked", "lastTransitionTime": "2026-10-23T08:00:00Z"}]
             })),
             &[],
             &[],
