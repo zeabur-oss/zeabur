@@ -277,15 +277,17 @@ async fn databases(
 /// What an unreadable database or backup holds is unknown, so the count of what the deletion
 /// loses would be a guess: refuse, naming the object.
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
-    let Some(database) = databases
-        .iter()
-        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some()))
-    else {
+    let Some(database) = databases.iter().find(|d| {
+        d.unreadable.is_some()
+            || !d.backups.unread.is_empty()
+            || d.backups.runs.iter().any(|r| r.unreadable.is_some())
+    }) else {
         return Ok(());
     };
     let reason = database
         .unreadable
         .clone()
+        .or_else(|| database.backups.unread.first().map(ToString::to_string))
         .or_else(|| {
             database
                 .backups
@@ -657,6 +659,19 @@ mod tests {
             unreadable: Some("invalid type".to_owned()),
         });
         assert!(refuse_unreadable(&[database]).is_err());
+    }
+
+    #[test]
+    fn a_backup_field_that_does_not_read_refuses_the_deletion() {
+        let mut database = unreadable_database();
+        database.unreadable = None;
+        database.backups.unread.push(zeabur_model::ViewGap::unread(
+            "spec.plugins",
+            "CloudNativePG v1.30.1",
+            &"invalid type",
+        ));
+        let text = format!("{:?}", refuse_unreadable(&[database]).unwrap_err());
+        assert!(text.contains("spec.plugins"), "{text}");
     }
 
     #[test]

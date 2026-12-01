@@ -777,9 +777,11 @@ function Backups({
         <SetUp project={project} database={database} />
       )}
       <Runs project={project} database={database} />
-      <Section id="db-restore" title={t("db.restore.action")}>
-        <Restore project={project} database={database} />
-      </Section>
+      {unknown ? null : (
+        <Section id="db-restore" title={t("db.restore.action")}>
+          <Restore project={project} database={database} />
+        </Section>
+      )}
     </div>
   )
 }
