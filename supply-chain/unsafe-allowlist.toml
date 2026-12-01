@@ -359,7 +359,7 @@ approved = "2026-10-28"
 name = "delegate"
 kind = "unsafe"
 reason = "Build time only"
-approved = "pending"
+approved = "2026-12-01"
 
 # --- Kubernetes client (kube-rs, k8s-openapi) and its runtime dependencies. k8s-openapi is flagged native only because it declares `links` for version detection; it has no C code
 [[crate]]
