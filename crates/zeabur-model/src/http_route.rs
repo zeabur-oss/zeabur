@@ -16,6 +16,8 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::{Field, Unread};
+
 /// The Gateway API group.
 pub const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
 
@@ -34,43 +36,81 @@ pub struct HttpRoute {
     pub spec: HttpRouteSpec,
     /// `status`.
     pub status: Option<HttpRouteStatus>,
+    /// The fields that are set and do not read, each with why. The view leaves them out, so a
+    /// conclusion drawn from this route may miss them: a plan that could change what the route
+    /// does stops.
+    pub unread: Vec<Unread>,
     /// The object as listed, with every field it has. A plan writes on it.
     pub raw: Value,
 }
 
-/// The fields of an `HTTPRoute` that [`HttpRoute`] reads.
+/// The fields of an `HTTPRoute` that [`HttpRoute`] reads; one that is set and does not read is
+/// kept as such.
 #[derive(Deserialize)]
 struct HttpRouteFields {
     #[serde(default)]
-    metadata: Option<ObjectMeta>,
+    metadata: Field<ObjectMeta>,
     #[serde(default)]
-    spec: Option<HttpRouteSpec>,
+    spec: Field<SpecFields>,
     #[serde(default)]
-    status: Option<HttpRouteStatus>,
+    status: Field<StatusFields>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SpecFields {
+    #[serde(default)]
+    hostnames: Field<Vec<String>>,
+    #[serde(default)]
+    parent_refs: Field<Vec<HttpRouteParentRefs>>,
+    #[serde(default)]
+    rules: Field<Vec<HttpRouteRules>>,
+}
+
+#[derive(Default, Deserialize)]
+struct StatusFields {
+    #[serde(default)]
+    parents: Field<Vec<HttpRouteStatusParents>>,
 }
 
 impl HttpRoute {
-    /// The route `object` is.
+    /// The route `object` is. A field that is set and does not read (a `hostnames` that is a
+    /// string) is left out of the view and named in [`HttpRoute::unread`]; the rest reads.
     ///
     /// # Errors
     ///
-    /// When a field Zeabur reads has another type than the route's schema gives it, naming the
-    /// field.
+    /// When `object` is not a map, or its `metadata` does not read: the route cannot be named.
     pub fn from_value(object: Value) -> Result<Self, ReadError> {
-        let fields: HttpRouteFields =
-            serde_path_to_error::deserialize(&object).map_err(|e| ReadError {
-                name: object
-                    .pointer("/metadata/name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                field: e.path().to_string(),
-                message: e.inner().to_string(),
-            })?;
+        let name = object
+            .pointer("/metadata/name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let fields: HttpRouteFields = serde_json::from_value(object.clone()).map_err(|e| ReadError {
+            name: name.clone(),
+            message: e.to_string(),
+        })?;
+        let mut unread = Vec::new();
+        let metadata = match fields.metadata {
+            Field::Unread(message) => return Err(ReadError { name, message }),
+            field => field.read("metadata", &mut unread).unwrap_or_default(),
+        };
+        let spec = fields
+            .spec
+            .read("spec", &mut unread)
+            .unwrap_or_default();
+        let status = fields.status.read("status", &mut unread);
         Ok(Self {
-            metadata: fields.metadata.unwrap_or_default(),
-            spec: fields.spec.unwrap_or_default(),
-            status: fields.status,
+            metadata,
+            spec: HttpRouteSpec {
+                hostnames: spec.hostnames.read("spec.hostnames", &mut unread),
+                parent_refs: spec.parent_refs.read("spec.parentRefs", &mut unread),
+                rules: spec.rules.read("spec.rules", &mut unread),
+            },
+            status: status.map(|status| HttpRouteStatus {
+                parents: status.parents.read("status.parents", &mut unread),
+            }),
+            unread,
             raw: object,
         })
     }
@@ -89,8 +129,15 @@ impl HttpRoute {
             metadata,
             spec: self.spec.clone(),
             status: None,
+            unread: self.unread.iter().filter(|u| u.path.starts_with("spec")).cloned().collect(),
             raw,
         }
+    }
+
+    /// Whether every field Zeabur reads of the route read.
+    #[must_use]
+    pub const fn reads(&self) -> bool {
+        self.unread.is_empty()
     }
 }
 
@@ -107,47 +154,22 @@ impl Serialize for HttpRoute {
     }
 }
 
-/// Why an `HTTPRoute` does not read.
+/// Why an `HTTPRoute` cannot be read at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadError {
-    /// The route's name.
+    /// The route's name, when it has one.
     pub name: String,
-    /// The path of the field that does not read (`spec.rules[0].backendRefs`).
-    pub field: String,
     /// What is wrong with it.
     pub message: String,
 }
 
 impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "HTTPRoute {} has a field that does not read, {}: {}",
-            self.name, self.field, self.message
-        )
+        write!(f, "HTTPRoute {} does not read: {}", self.name, self.message)
     }
 }
 
 impl std::error::Error for ReadError {}
-
-/// An `HTTPRoute` that does not read: it is named, and a plan that could change what it does
-/// stops (see [`HttpRoute::from_value`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnreadableRoute {
-    /// The route's name.
-    pub name: String,
-    /// Why it does not read.
-    pub error: String,
-}
-
-impl From<ReadError> for UnreadableRoute {
-    fn from(error: ReadError) -> Self {
-        Self {
-            error: error.to_string(),
-            name: error.name,
-        }
-    }
-}
 
 /// `spec` of an `HTTPRoute` (`HTTPRouteSpec`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -563,6 +585,7 @@ mod tests {
         );
         let status = route.gateway_parent_statuses().next().expect("a status");
         assert!(accepted(status).is_some_and(|c| c.is("Accepted", "True")));
+        assert!(route.reads());
         assert_eq!(route.raw, object);
     }
 
@@ -611,15 +634,29 @@ mod tests {
     }
 
     #[test]
-    fn a_field_of_the_wrong_type_names_the_route_and_the_field() {
-        let error = HttpRoute::from_value(json!({
+    fn a_field_of_the_wrong_type_is_named_and_the_rest_still_reads() {
+        let route = HttpRoute::from_value(json!({
             "metadata": {"name": "broken"},
-            "spec": {"rules": [{"backendRefs": [{"name": "web", "port": "http"}]}]},
+            "spec": {
+                "hostnames": "web.example.test",
+                "parentRefs": [{"name": "edge"}],
+                "rules": [{"backendRefs": [{"name": "web", "port": "http"}]}],
+            },
         }))
-        .expect_err("a port is a number");
-        assert_eq!(error.name, "broken");
-        assert_eq!(error.field, "spec.rules[0].backendRefs[0].port");
-        assert!(error.to_string().contains("HTTPRoute broken"), "{error}");
+        .expect("a route");
+        assert!(!route.reads());
+        let paths: Vec<_> = route.unread.iter().map(|u| u.path.as_str()).collect();
+        assert_eq!(paths, ["spec.hostnames", "spec.rules"]);
+        assert!(route.unread[0].reason.contains("invalid type"), "{:?}", route.unread);
+        assert_eq!(route.spec.parent_refs.as_deref().map(<[_]>::len), Some(1));
+        assert_eq!(route.metadata.name.as_deref(), Some("broken"));
+    }
+
+    #[test]
+    fn a_route_whose_metadata_does_not_read_cannot_be_named() {
+        let error = HttpRoute::from_value(json!({"metadata": {"name": 3}}))
+            .expect_err("a name is text");
+        assert!(error.to_string().contains("does not read"), "{error}");
     }
 
     fn route(backends: &Value) -> HttpRoute {
