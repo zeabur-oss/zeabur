@@ -453,6 +453,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
         pods: Vec::new(),
         restored: databases::restored(cluster),
         unmanaged: false,
+        unreadable: None,
         name,
     }
 }

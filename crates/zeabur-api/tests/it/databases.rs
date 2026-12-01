@@ -125,15 +125,15 @@ mod tests {
                 "spec": {"replicas": 1, "backupPolicyName": "mysql-backups",
                          "podTemplate": {"spec": {"containers": [{"name": "mysqld", "image": "m:8.4.10"}]}},
                          "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"}, "spec": {}}]},
-                "status": {"conditions": [{"type": "Initialized", "status": "True"},
-                                          {"type": "Available", "status": "True"},
-                                          {"type": "Healthy", "status": "True"}],
+                "status": {"conditions": [{"type": "Initialized", "status": "True", "reason": "R", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                                          {"type": "Available", "status": "True", "reason": "R", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                                          {"type": "Healthy", "status": "True", "reason": "R", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}],
                            "currentPrimaryIndex": 0, "syncedReplicas": 1}
             })),
             object(json!({
                 "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
                 "metadata": {"name": "mysql-backups", "namespace": "shop"},
-                "spec": {"schedule": "0 3 * * *", "jobConfig": {"bucketConfig": {"bucketName": "b"}}}
+                "spec": {"schedule": "0 3 * * *", "jobConfig": {"serviceAccountName": "b", "workVolume": {"emptyDir": {}}, "bucketConfig": {"bucketName": "b"}}}
             })),
             object(json!({
                 "apiVersion": "batch/v1", "kind": "Job",
@@ -146,7 +146,7 @@ mod tests {
                 "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
                 "metadata": {"name": "maria", "namespace": "shop", "uid": "uid-maria"},
                 "spec": {"image": "mariadb:11.8.3"},
-                "status": {"conditions": [{"type": "Ready", "status": "True"}]}
+                "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "R", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}]}
             })),
             object(json!({
                 "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",

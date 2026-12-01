@@ -707,7 +707,10 @@ export const backsUp = (engine: Engine): engine is BackupEngine => engine !== "d
 /** Whether the page asks to set up backups: Zeabur backs up the engine, the database is not one
  * Zeabur did not create, and no backup store is in use yet. */
 export const asksForBackups = (database: Database) =>
-  backsUp(database.engine) && !database.unmanaged && !database.backups.store?.inUse
+  backsUp(database.engine) &&
+  !database.unmanaged &&
+  !database.unreadable &&
+  !database.backups.store?.inUse
 
 /** The operators Zeabur creates databases with: not those whose databases it
  * does not create. */

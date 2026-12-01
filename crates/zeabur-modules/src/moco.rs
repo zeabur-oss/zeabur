@@ -33,14 +33,21 @@
 //! [moco-types]: https://github.com/cybozu-go/moco/blob/v0.37.0/api/v1beta2/mysqlcluster_types.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
-use serde_json::Value;
+pub mod crd;
+
+use k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::DynamicObject;
 use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
-use zeabur_model::readiness::{self, Status};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Status};
 
+use self::crd::backuppolicies::BackupPolicy;
+use self::crd::mysqlclusters::{
+    MySqlCluster, MySqlClusterPodTemplateSpecContainers, MySqlClusterStatusConditions,
+    MySqlClusterStatusConditionsStatus, MySqlClusterVolumeClaimTemplates,
+};
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::{Module, Read, text};
+use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -72,23 +79,44 @@ pub const WRITABLE: &str = "moco-writable";
 /// The key of `moco-writable`'s password in the Secret `moco-<cluster>`.
 pub const WRITABLE_KEY: &str = "WRITABLE_PASSWORD";
 
-fn condition<'a>(cluster: &'a DynamicObject, kind: &str) -> Option<&'a Value> {
+/// A condition of the `MySQLCluster`, by its type.
+fn condition<'a>(
+    cluster: &'a MySqlCluster,
+    kind: &str,
+) -> Option<&'a MySqlClusterStatusConditions> {
     cluster
-        .data
-        .pointer("/status/conditions")?
-        .as_array()?
+        .status
+        .as_ref()?
+        .conditions
         .iter()
-        .find(|c| c["type"] == kind)
+        .flatten()
+        .find(|c| c.r#type == kind)
 }
 
 /// The state of a `MySQLCluster`: paused while `spec.offline` holds, else the kstatus generic
 /// rule with `status.reconcileInfo.generation` as the observed generation, then its conditions.
-fn state(cluster: &DynamicObject, members: i64, ready: i64) -> State {
-    if cluster.data.pointer("/spec/offline") == Some(&Value::Bool(true)) {
+fn state(cluster: &MySqlCluster, members: i64, ready: i64) -> State {
+    if cluster.spec.offline == Some(true) {
         return State::Paused;
     }
-    let mut status = databases::generic_status(cluster);
-    status.observed_generation = databases::int(cluster, "/status/reconcileInfo/generation");
+    let status = GenericStatus {
+        observed_generation: cluster
+            .status
+            .as_ref()
+            .and_then(|s| s.reconcile_info.as_ref())
+            .and_then(|r| r.generation),
+        conditions: cluster
+            .status
+            .iter()
+            .flat_map(|s| s.conditions.iter().flatten())
+            .map(|c| Condition {
+                type_: c.r#type.clone(),
+                status: wire_name(&c.status).unwrap_or_default(),
+                reason: Some(c.reason.clone()),
+                message: Some(c.message.clone()),
+            })
+            .collect(),
+    };
     let holds = |kind: &str| {
         status
             .conditions
@@ -107,13 +135,15 @@ fn state(cluster: &DynamicObject, members: i64, ready: i64) -> State {
     }
 }
 
-fn mysqld(cluster: &DynamicObject) -> Option<&Value> {
+fn mysqld(cluster: &MySqlCluster) -> Option<&MySqlClusterPodTemplateSpecContainers> {
     cluster
-        .data
-        .pointer("/spec/podTemplate/spec/containers")?
-        .as_array()?
+        .spec
+        .pod_template
+        .spec
+        .containers
         .iter()
-        .find(|c| c["name"] == "mysqld")
+        .flatten()
+        .find(|c| c.name.as_deref() == Some("mysqld"))
 }
 
 /// The annotation naming the app database and its user.
@@ -121,7 +151,7 @@ pub const APP_DATABASE: &str = "zeabur.com/app-database";
 /// The annotation naming the Secret that holds the app user's password, key `password`.
 pub const APP_SECRET: &str = "zeabur.com/app-secret";
 
-fn app_user(cluster: &DynamicObject) -> Option<AppUser> {
+fn app_user(cluster: &MySqlCluster) -> Option<AppUser> {
     let annotations = cluster.metadata.annotations.as_ref()?;
     let database = annotations.get(APP_DATABASE)?;
     Some(AppUser {
@@ -133,7 +163,7 @@ fn app_user(cluster: &DynamicObject) -> Option<AppUser> {
 }
 
 /// The state with the app setup Job: progressing while it runs, failed when it failed.
-fn with_setup(state: State, name: &str, jobs: &[DynamicObject]) -> (State, Option<String>) {
+fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
     let setup = format!("{name}-app-setup");
     let Some(job) = jobs
         .iter()
@@ -141,9 +171,9 @@ fn with_setup(state: State, name: &str, jobs: &[DynamicObject]) -> (State, Optio
     else {
         return (state, None);
     };
-    if databases::conditions_true(job, "Complete") || state != State::Ready {
+    if databases::job_condition(job, "Complete").is_some() || state != State::Ready {
         (state, None)
-    } else if databases::conditions_true(job, "Failed") {
+    } else if databases::job_condition(job, "Failed").is_some() {
         (
             State::Failed,
             Some(format!(
@@ -155,26 +185,30 @@ fn with_setup(state: State, name: &str, jobs: &[DynamicObject]) -> (State, Optio
     }
 }
 
-fn data_claim(cluster: &DynamicObject) -> Option<&Value> {
+fn data_claim(cluster: &MySqlCluster) -> Option<&MySqlClusterVolumeClaimTemplates> {
     cluster
-        .data
-        .pointer("/spec/volumeClaimTemplates")?
-        .as_array()?
+        .spec
+        .volume_claim_templates
         .iter()
-        .find(|c| c.pointer("/metadata/name").and_then(Value::as_str) == Some("mysql-data"))
+        .find(|c| c.metadata.name.as_deref() == Some("mysql-data"))
+}
+
+/// When the last backup was taken, from `status.backup.time`.
+fn last_backup(cluster: &MySqlCluster) -> Option<String> {
+    filled(cluster.status.as_ref()?.backup.as_ref().map(|b| &b.time))
 }
 
 fn backups_of(
     namespace: &str,
-    cluster: &DynamicObject,
+    cluster: &MySqlCluster,
     name: &str,
     state: State,
-    policies: &[DynamicObject],
-    jobs: &[DynamicObject],
+    policies: &[BackupPolicy],
+    jobs: &[Job],
 ) -> Backups {
     // A policy Zeabur made stays when backups are turned off, and the cluster no longer names it.
-    let named = text(cluster, "/spec/backupPolicyName");
-    let made_for = |p: &DynamicObject| {
+    let named = filled(cluster.spec.backup_policy_name.as_ref());
+    let made_for = |p: &BackupPolicy| {
         let labels = p.metadata.labels.as_ref();
         labels
             .and_then(|l| l.get(DATABASE_LABEL))
@@ -192,23 +226,29 @@ fn backups_of(
     else {
         // A backup taken before the policy went is still in its bucket.
         return Backups {
-            stored: text(cluster, "/status/backup/time").is_some(),
+            stored: last_backup(cluster).is_some(),
             ..Backups::default()
         };
     };
-    let config = |pointer: &str| policy.and_then(|p| text(p, &format!("/spec/jobConfig{pointer}")));
+    let config = policy.map(|p| &p.spec.job_config);
+    let bucket = config.map(|c| &c.bucket_config);
     let store = Store {
         name: wanted.clone(),
-        destination: config("/bucketConfig/bucketName")
+        destination: bucket
+            .and_then(|b| filled(Some(&b.bucket_name)))
             .map(|bucket| format!("s3://{bucket}/moco/{namespace}/{name}")),
-        endpoint: config("/bucketConfig/endpointURL"),
-        secret: config("/envFrom/0/secretRef/name"),
+        endpoint: bucket.and_then(|b| filled(b.endpoint_url.as_ref())),
+        secret: config
+            .and_then(|c| c.env_from.as_ref())
+            .and_then(|e| e.first())
+            .and_then(|e| e.secret_ref.as_ref())
+            .and_then(|r| filled(r.name.as_ref())),
         region: None,
         retention: None,
         in_use: named.is_some() && policy.is_some(),
     };
     let schedules = policy
-        .and_then(|p| text(p, "/spec/schedule"))
+        .and_then(|p| filled(Some(&p.spec.schedule)))
         .map(|cron| Schedule {
             name: format!("{namespace}/{wanted}"),
             provider: MODULE.id.to_owned(),
@@ -224,13 +264,13 @@ fn backups_of(
         .into_iter()
         .collect();
     let mut runs = databases::job_runs(MODULE.id, name, jobs, &[format!("moco-backup-{name}")]);
-    let stored = runs.iter().any(Run::stored) || text(cluster, "/status/backup/time").is_some();
+    let stored = runs.iter().any(Run::stored) || last_backup(cluster).is_some();
     newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of
     // its dump, not the time the Job finished.
     if let (Some(run), Some(time)) = (
         runs.iter_mut().find(|r| r.outcome == Outcome::Succeeded),
-        text(cluster, "/status/backup/time"),
+        last_backup(cluster),
     ) {
         run.restore_from = Some(time);
     }
@@ -252,28 +292,55 @@ fn backups_of(
 }
 
 /// One `MySQLCluster` as a database, with its `BackupPolicy` and the newest twenty backup Jobs.
-#[must_use]
+///
+/// The objects are the cluster port's answers, which become typed here; the `MySQLCluster` also
+/// stays as read for [`Database::object`], so an edit starts from every field the cluster has.
+///
+/// # Errors
+///
+/// When one of the objects does not read as its kind.
 pub fn database(
     namespace: &str,
-    cluster: &DynamicObject,
+    object: &DynamicObject,
     policies: &[DynamicObject],
     jobs: &[DynamicObject],
-) -> Database {
+) -> Result<Database, NotReadable> {
+    let cluster: MySqlCluster = try_parsed(object)?;
     let name = cluster.metadata.name.clone().unwrap_or_default();
-    let members = databases::int(cluster, "/spec/replicas").unwrap_or(1);
-    let ready = databases::int(cluster, "/status/syncedReplicas").unwrap_or(0);
-    let (state, setup_problem) = with_setup(state(cluster, members, ready), &name, jobs);
-    let healthy = condition(cluster, "Healthy");
-    let server = mysqld(cluster);
-    let image = server.and_then(|c| c["image"].as_str()).map(str::to_owned);
-    let claim = data_claim(cluster);
-    let app = app_user(cluster).unwrap_or_else(|| AppUser {
+    // Only this cluster's own policy, so another cluster's unreadable one does not hide this one.
+    let policies = policies
+        .iter()
+        .filter(|p| {
+            let named = cluster.spec.backup_policy_name.as_deref() == p.metadata.name.as_deref();
+            let made_for = p
+                .metadata
+                .labels
+                .as_ref()
+                .and_then(|l| l.get(DATABASE_LABEL))
+                .is_some_and(|database| *database == name);
+            named || made_for
+        })
+        .map(try_parsed)
+        .collect::<Result<Vec<BackupPolicy>, _>>()?;
+    let jobs = jobs
+        .iter()
+        .map(try_parsed)
+        .collect::<Result<Vec<Job>, _>>()?;
+    let members = cluster.spec.replicas.map_or(1, i64::from);
+    let status = cluster.status.as_ref();
+    let ready = status.and_then(|s| s.synced_replicas).unwrap_or(0);
+    let (state, setup_problem) = with_setup(state(&cluster, members, ready), &name, &jobs);
+    let healthy = condition(&cluster, "Healthy");
+    let server = mysqld(&cluster);
+    let image = server.and_then(|c| c.image.clone());
+    let claim = data_claim(&cluster);
+    let app = app_user(&cluster).unwrap_or_else(|| AppUser {
         username: WRITABLE.to_owned(),
         database: None,
         secret: format!("moco-{name}"),
         password_key: WRITABLE_KEY.to_owned(),
     });
-    Database {
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "moco.cybozu.com/v1beta2",
             "MySQLCluster",
@@ -288,33 +355,29 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
-        phase: healthy
-            .and_then(|c| c["reason"].as_str())
-            .map(str::to_owned),
+        phase: healthy.map(|c| c.reason.clone()),
         message: setup_problem.or_else(|| {
             healthy
-                .filter(|c| c["status"] != "True")
-                .and_then(|c| c["message"].as_str())
-                .filter(|m| !m.is_empty())
-                .map(str::to_owned)
+                .filter(|c| c.status != MySqlClusterStatusConditionsStatus::True)
+                .and_then(|c| filled(Some(&c.message)))
         }),
         members,
         ready,
-        primary: databases::int(cluster, "/status/currentPrimaryIndex")
-            .filter(|_| cluster.data.pointer("/status/conditions").is_some())
-            .map(|i| format!("moco-{name}-{i}")),
+        primary: status
+            .filter(|s| s.conditions.is_some())
+            .map(|s| format!("moco-{name}-{}", s.current_primary_index)),
         version: image.as_deref().and_then(databases::tag).map(str::to_owned),
         image,
         storage: claim
-            .and_then(|c| c.pointer("/spec/resources/requests/storage"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        storage_class: claim
-            .and_then(|c| c.pointer("/spec/storageClassName"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+            .and_then(|c| c.spec.resources.as_ref())
+            .and_then(|r| r.requests.as_ref())
+            .and_then(|r| r.get("storage"))
+            .and_then(databases::quantity),
+        storage_class: claim.and_then(|c| filled(c.spec.storage_class_name.as_ref())),
         claims: Vec::new(),
-        resources: server.and_then(|c| c.get("resources")).cloned(),
+        resources: server
+            .and_then(|c| c.resources.as_ref())
+            .and_then(|r| serde_json::to_value(r).ok()),
         connection: Connection {
             host: format!("moco-{name}-primary.{namespace}.svc"),
             port: 3306,
@@ -326,25 +389,48 @@ pub fn database(
             options: None,
         },
         app: Some(app),
-        backups: backups_of(namespace, cluster, &name, state, policies, jobs),
+        backups: backups_of(namespace, &cluster, &name, state, &policies, &jobs),
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        object: databases::written(cluster),
+        object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(cluster),
+        restored: databases::restored(object),
         unmanaged: false,
+        unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
+
+    fn database(
+        namespace: &str,
+        object: &DynamicObject,
+        policies: &[DynamicObject],
+        jobs: &[DynamicObject],
+    ) -> Database {
+        super::database(namespace, object, policies, jobs).unwrap()
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }
 
+    fn backup_status(time: &str) -> Value {
+        serde_json::json!({
+            "binlogFilename": "binlog.000001", "binlogSize": 0, "dumpSize": 0, "elapsed": "1s",
+            "gtidSet": "", "workDirUsage": 0, "sourceIndex": 0, "sourceUUID": "u", "time": time, "warnings": []
+        })
+    }
+
     fn cluster(status: &Value) -> DynamicObject {
+        let mut status = status.clone();
+        if let Some(fields) = status.as_object_mut() {
+            fields.entry("currentPrimaryIndex").or_insert(0.into());
+        }
         object(serde_json::json!({
             "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
             "metadata": {"name": "mysql", "namespace": "shop",
@@ -370,7 +456,7 @@ mod tests {
             "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
             "metadata": {"name": "mysql-backups", "namespace": "shop"},
             "spec": {"schedule": "0 3 * * *", "jobConfig": {
-                "serviceAccountName": "mysql-backup",
+                "serviceAccountName": "mysql-backup", "workVolume": {"emptyDir": {}},
                 "envFrom": [{"secretRef": {"name": "mysql-backups-s3"}}],
                 "bucketConfig": {"bucketName": "b", "endpointURL": "https://s3.example.com"}}}
         }));
@@ -408,11 +494,11 @@ mod tests {
         let db = database(
             "shop",
             &cluster(&serde_json::json!({
-                "conditions": [{"type": "Initialized", "status": "True"},
-                               {"type": "Available", "status": "True"},
-                               {"type": "Healthy", "status": "True", "reason": "Healthy"}],
+                "conditions": [{"type": "Initialized", "status": "True", "reason": "Initialized", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                               {"type": "Available", "status": "True", "reason": "Available", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                               {"type": "Healthy", "status": "True", "reason": "Healthy", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}],
                 "currentPrimaryIndex": 1, "syncedReplicas": 3,
-                "backup": {"time": "2026-10-21T03:00:05Z"}
+                "backup": backup_status("2026-10-21T03:00:05Z")
             })),
             &[policy],
             &jobs,
@@ -465,23 +551,23 @@ mod tests {
         assert_eq!(with(serde_json::json!([])), State::Progressing);
         assert_eq!(
             with(
-                serde_json::json!([{"type": "Initialized", "status": "True"},
-                                    {"type": "Available", "status": "True"},
-                                    {"type": "Healthy", "status": "False"}])
+                serde_json::json!([{"type": "Initialized", "status": "True", "reason": "Initialized", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                                    {"type": "Available", "status": "True", "reason": "Available", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                                    {"type": "Healthy", "status": "False", "reason": "Healthy", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}])
             ),
             State::Degraded
         );
         assert_eq!(
             with(
-                serde_json::json!([{"type": "Initialized", "status": "True"},
-                                    {"type": "Available", "status": "False"}])
+                serde_json::json!([{"type": "Initialized", "status": "True", "reason": "Initialized", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                                    {"type": "Available", "status": "False", "reason": "Available", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}])
             ),
             State::Failed
         );
         let mut changed = cluster(&serde_json::json!({
-            "conditions": [{"type": "Initialized", "status": "True"},
-                           {"type": "Available", "status": "True"},
-                           {"type": "Healthy", "status": "True"}],
+            "conditions": [{"type": "Initialized", "status": "True", "reason": "Initialized", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                           {"type": "Available", "status": "True", "reason": "Available", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                           {"type": "Healthy", "status": "True", "reason": "Healthy", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}],
             "syncedReplicas": 3,
             "reconcileInfo": {"generation": 1}
         }));
@@ -495,9 +581,9 @@ mod tests {
     #[test]
     fn the_app_database_waits_for_its_setup_job() {
         let mut annotated = cluster(&serde_json::json!({
-            "conditions": [{"type": "Initialized", "status": "True"},
-                           {"type": "Available", "status": "True"},
-                           {"type": "Healthy", "status": "True"}],
+            "conditions": [{"type": "Initialized", "status": "True", "reason": "Initialized", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                           {"type": "Available", "status": "True", "reason": "Available", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"},
+                           {"type": "Healthy", "status": "True", "reason": "Healthy", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}],
             "syncedReplicas": 3
         }));
         annotated.metadata.annotations = Some(
@@ -533,6 +619,7 @@ mod tests {
             "metadata": {"name": "mysql-backups", "namespace": "shop",
                          "labels": {"zeabur.com/database": "mysql"}},
             "spec": {"schedule": "0 3 * * *", "jobConfig": {
+                "serviceAccountName": "mysql-backup", "workVolume": {"emptyDir": {}},
                 "envFrom": [{"secretRef": {"name": "mysql-backups-s3"}}],
                 "bucketConfig": {"bucketName": "b"}}}
         }));
@@ -550,9 +637,37 @@ mod tests {
 
     #[test]
     fn the_last_backup_time_says_the_bucket_holds_a_backup_after_its_jobs_are_gone() {
-        let backed_up = cluster(&serde_json::json!({"backup": {"time": "2026-09-01T03:00:00Z"}}));
+        let backed_up =
+            cluster(&serde_json::json!({"backup": backup_status("2026-09-01T03:00:00Z")}));
         assert!(database("shop", &backed_up, &[], &[]).backups.stored);
-        let never = cluster(&serde_json::json!({"backup": {"time": null}}));
+        let never = cluster(&serde_json::json!({}));
         assert!(!database("shop", &never, &[], &[]).backups.stored);
+    }
+
+    #[test]
+    fn a_cluster_that_does_not_match_its_definition_is_not_readable() {
+        let mut broken = cluster(&serde_json::json!({}));
+        broken.data["spec"]
+            .as_object_mut()
+            .unwrap()
+            .remove("podTemplate");
+        let error = super::database("shop", &broken, &[], &[]).unwrap_err();
+        assert_eq!(
+            (error.kind.as_str(), error.name.as_str()),
+            ("MySQLCluster", "mysql")
+        );
+        assert!(error.error.contains("podTemplate"), "{error}");
+    }
+
+    #[test]
+    fn another_clusters_unreadable_policy_does_not_hide_this_one() {
+        let other = object(serde_json::json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
+            "metadata": {"name": "theirs", "namespace": "shop",
+                         "labels": {"zeabur.com/database": "other"}},
+            "spec": {}
+        }));
+        let db = super::database("shop", &cluster(&serde_json::json!({})), &[other], &[]);
+        assert!(db.is_ok());
     }
 }

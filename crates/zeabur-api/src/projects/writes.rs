@@ -420,7 +420,7 @@ pub(crate) async fn plan(
     }
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
-    let preview = preview::read(cluster.as_ref(), &project, &plan, &opened).await;
+    let preview = preview::read(cluster.as_ref(), &project, &plan, &opened).await?;
     let risk = risk::weigh(&request.changes, &ready);
     let gaps = if from_yaml {
         creations::gaps(&project, &plan)

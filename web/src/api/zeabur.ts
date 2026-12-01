@@ -5718,6 +5718,12 @@ export type Database = {
    */
   unmanaged?: boolean
   /**
+   * Why it could not be read, when it does not match its definition. Everything else is then
+   * empty: the row stands for an object that is there, not for a healthy one.
+   * @nullable
+   */
+  unreadable?: string | null
+  /**
    * The server version, as reported, else from the image tag.
    * @nullable
    */

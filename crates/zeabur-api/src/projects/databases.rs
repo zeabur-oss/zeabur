@@ -144,11 +144,10 @@ pub(crate) async fn read(
     for (provider, clusters) in found {
         let (state, backups) = match clusters {
             Ok(clusters) => {
-                items.extend(
-                    clusters
-                        .iter()
-                        .map(|c| (provider.database)(project, c, &with)),
-                );
+                items.extend(clusters.iter().map(|c| {
+                    (provider.database)(project, c, &with)
+                        .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error))
+                }));
                 let backups = with_states
                     .iter()
                     .filter(|(read, _)| provider.with.contains(read))

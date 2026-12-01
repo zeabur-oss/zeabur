@@ -520,6 +520,7 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
+        unreadable: None,
         name,
     }
 }

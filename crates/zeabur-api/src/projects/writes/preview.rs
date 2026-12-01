@@ -46,6 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::apps::v1::{
     DaemonSetUpdateStrategy, DeploymentStrategy, StatefulSetPersistentVolumeClaimRetentionPolicy,
     StatefulSetUpdateStrategy,
@@ -59,6 +60,8 @@ use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
 use zeabur_plan::json::{list_at, read_at};
 use zeabur_plan::{Change, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write};
+
+use crate::error::ApiError;
 
 /// What happens to a workload's pods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -346,7 +349,13 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
 }
 
 /// The databases `plan` creates, and the names of those it deletes.
-fn databases(plan: &Plan) -> (Vec<DatabaseStart>, Vec<String>) {
+///
+/// # Errors
+///
+/// When a database the plan creates does not read as its definition: its members would be a guess.
+fn databases(
+    plan: &Plan,
+) -> Result<(Vec<DatabaseStart>, Vec<String>), zeabur_modules::NotReadable> {
     let mut starts = Vec::new();
     let mut deletes = Vec::new();
     for object in &plan.objects {
@@ -358,11 +367,17 @@ fn databases(plan: &Plan) -> (Vec<DatabaseStart>, Vec<String>) {
             deletes.push(object.target.name.clone());
         } else if let (None, Some(after)) = (&object.before, after_of(object)) {
             let after = DynamicObject {
-                types: None,
-                metadata: ObjectMeta::default(),
+                types: Some(kube::api::TypeMeta {
+                    api_version: object.target.api_version.clone(),
+                    kind: object.target.kind.clone(),
+                }),
+                metadata: ObjectMeta {
+                    name: Some(object.target.name.clone()),
+                    ..ObjectMeta::default()
+                },
                 data: after.clone(),
             };
-            let database = (provider.database)("", &after, &Objects::default());
+            let database = (provider.database)("", &after, &Objects::default())?;
             starts.push(DatabaseStart {
                 name: object.target.name.clone(),
                 engine: provider.engine,
@@ -370,7 +385,7 @@ fn databases(plan: &Plan) -> (Vec<DatabaseStart>, Vec<String>) {
             });
         }
     }
-    (starts, deletes)
+    Ok((starts, deletes))
 }
 
 /// The hosts the Ingresses and `HTTPRoutes` of the namespace serve now.
@@ -520,17 +535,26 @@ fn removals(plan: &Plan, request: &PlanRequest) -> Vec<Removal> {
 }
 
 /// What `plan`, made for `request`, does once applied.
-pub(crate) fn preview(plan: &Plan, request: &PlanRequest, serving: &BTreeSet<String>) -> Preview {
+pub(crate) fn preview(
+    plan: &Plan,
+    request: &PlanRequest,
+    serving: &BTreeSet<String>,
+) -> Result<Preview, ApiError> {
     let rollouts = rollouts(plan);
-    let (databases, deleted_databases) = databases(plan);
-    Preview {
+    let (databases, deleted_databases) = databases(plan).map_err(|error| {
+        ApiError::from(Problem::new(
+            Kind::Invalid,
+            format!("The plan creates a database that cannot be previewed: {error}"),
+        ))
+    })?;
+    Ok(Preview {
         data_loss: data_loss(plan, &rollouts),
         removals: removals(plan, request),
         databases,
         deleted_databases,
         domains: domains(plan, serving),
         rollouts,
-    }
+    })
 }
 
 /// Reads the routes the namespace serves now, when `plan` creates one, and previews it.
@@ -539,7 +563,7 @@ pub(crate) async fn read(
     project: &str,
     plan: &Plan,
     request: &PlanRequest,
-) -> Preview {
+) -> Result<Preview, ApiError> {
     let creates_route = plan
         .objects
         .iter()
@@ -565,7 +589,11 @@ mod tests {
     fn object(api_version: &str, kind: &str, name: &str, write: Write) -> PlannedObject {
         let creates = matches!(write, Write::Create { .. });
         let deletes = matches!(write, Write::Delete { .. });
-        let body = json!({ "spec": { "replicas": 2, "instances": 2 } });
+        let body = json!({ "spec": {
+            "replicas": 2, "instances": 2,
+            "podTemplate": { "spec": { "containers": [] } },
+            "volumeClaimTemplates": []
+        } });
         PlannedObject {
             target: Target {
                 api_version: api_version.to_owned(),
@@ -618,7 +646,7 @@ mod tests {
             .iter()
             .map(|(api, kind, ..)| object(api, kind, "db", create()))
             .collect();
-        let (starts, deletes) = databases(&plan_of(objects));
+        let (starts, deletes) = databases(&plan_of(objects)).unwrap();
         let expected: Vec<_> = kinds
             .iter()
             .map(|(_, _, engine, instances)| (*engine, *instances))
@@ -642,7 +670,8 @@ mod tests {
             object("postgresql.cnpg.io/v1", "Cluster", "edited", patch),
             object("moco.cybozu.com/v1beta2", "MySQLCluster", "gone", delete),
             object("apps/v1", "Deployment", "web", create()),
-        ]));
+        ]))
+        .unwrap();
         assert_eq!(starts, Vec::new());
         assert_eq!(deletes, ["gone"]);
     }
@@ -682,5 +711,16 @@ mod tests {
         assert!(strategy(WorkloadKind::StatefulSet, &json!({"spec": {"replicas": 1}})).1);
         assert!(!strategy(WorkloadKind::StatefulSet, &json!({"spec": {"replicas": 3}})).1);
         assert!(strategy(WorkloadKind::DaemonSet, &json!({"spec": {}})).1);
+    }
+
+    #[test]
+    fn a_database_that_does_not_read_as_its_definition_is_an_error() {
+        let mut broken = object("moco.cybozu.com/v1beta2", "MySQLCluster", "db", create());
+        broken.raw_after = json!({ "spec": { "replicas": 2 } });
+        let error = databases(&plan_of(vec![broken])).unwrap_err();
+        assert_eq!(
+            (error.kind.as_str(), error.name.as_str()),
+            ("MySQLCluster", "db")
+        );
     }
 }

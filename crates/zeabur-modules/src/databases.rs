@@ -16,6 +16,8 @@
 //! may not read Secrets, and the host, port, database and user are not secret. The Secret that
 //! holds the password is named, so the interface can reveal it as the person when asked.
 
+use k8s_openapi::api::batch::v1::{Job, JobCondition};
+use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -23,7 +25,7 @@ use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::GenericStatus;
 
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind};
-use crate::{Module, Read, text, time};
+use crate::{Module, Read};
 
 /// `batch/v1` `Job`, in the project's namespace: MOCO and mariadb-operator take each backup in a
 /// Job.
@@ -90,8 +92,9 @@ pub struct DatabaseProvider {
     /// The other objects of the project its databases are read with: their backups, backup
     /// policies and the Jobs that take backups.
     pub with: &'static [Read],
-    /// One of its databases, in a namespace, from its object and the objects of `with`.
-    pub database: fn(&str, &DynamicObject, &Objects) -> Database,
+    /// One of its databases, in a namespace, from its object and the objects of `with`; an error
+    /// when one of them does not read as its kind.
+    pub database: fn(&str, &DynamicObject, &Objects) -> Result<Database, crate::NotReadable>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
     pub unmanaged: bool,
@@ -151,13 +154,13 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         ],
         database: |namespace, cluster, with| {
             use crate::cloudnative_pg::{BACKUPS, OBJECT_STORES, SCHEDULED_BACKUPS, database};
-            database(
+            Ok(database(
                 namespace,
                 cluster,
                 with.of(&OBJECT_STORES),
                 with.of(&SCHEDULED_BACKUPS),
                 with.of(&BACKUPS),
-            )
+            ))
         },
         unmanaged: false,
         restart: true,
@@ -169,7 +172,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         with: &[crate::percona_mongodb::BACKUPS],
         database: |namespace, cluster, with| {
             use crate::percona_mongodb::{BACKUPS, database};
-            database(namespace, cluster, with.of(&BACKUPS))
+            Ok(database(namespace, cluster, with.of(&BACKUPS)))
         },
         unmanaged: false,
         restart: false,
@@ -179,7 +182,9 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mongodb,
         clusters: crate::mongodb_kubernetes::CLUSTERS,
         with: &[],
-        database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
+        database: |namespace, cluster, _| {
+            Ok(crate::mongodb_kubernetes::database(namespace, cluster))
+        },
         unmanaged: true,
         restart: false,
     },
@@ -217,7 +222,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Dragonfly,
         clusters: crate::dragonfly::STORES,
         with: &[],
-        database: |namespace, store, _| crate::dragonfly::database(namespace, store),
+        database: |namespace, store, _| Ok(crate::dragonfly::database(namespace, store)),
         unmanaged: false,
         restart: false,
     },
@@ -493,6 +498,70 @@ pub struct Database {
     /// export it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
+    /// Why it could not be read, when it does not match its definition. Everything else is then
+    /// empty: the row stands for an object that is there, not for a healthy one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
+}
+
+impl Database {
+    /// A row for `object`, which `provider` could not read because of `error`.
+    #[must_use]
+    pub fn unreadable(
+        provider: &DatabaseProvider,
+        namespace: &str,
+        object: &DynamicObject,
+        error: &crate::NotReadable,
+    ) -> Self {
+        let name = object.metadata.name.clone().unwrap_or_default();
+        let read = &provider.clusters;
+        Self {
+            origin: zeabur_model::Origin::complete(
+                &format!("{}/{}", read.group, read.version),
+                read.kind,
+                Some(namespace),
+                &name,
+            ),
+            engine: provider.engine,
+            provider: provider.module.id.to_owned(),
+            api_version: format!("{}/{}", read.group, read.version),
+            api_group: read.group.to_owned(),
+            api_group_version: read.version.to_owned(),
+            kind: read.kind.to_owned(),
+            resource: read.resource.to_owned(),
+            state: State::Unknown,
+            phase: None,
+            message: Some(error.to_string()),
+            members: 0,
+            ready: 0,
+            primary: None,
+            version: None,
+            image: None,
+            storage: None,
+            storage_class: None,
+            claims: Vec::new(),
+            resources: None,
+            connection: Connection {
+                host: String::new(),
+                port: 0,
+                database: None,
+                username: None,
+                secret: String::new(),
+                username_key: None,
+                password_key: String::new(),
+                options: None,
+            },
+            app: None,
+            backups: Backups::default(),
+            created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+            object: written(object),
+            pods: Vec::new(),
+            restored: None,
+            unmanaged: provider.unmanaged,
+            unreadable: Some(error.to_string()),
+            name,
+        }
+    }
 }
 
 /// The backup `object` was restored from, from Zeabur's annotations.
@@ -507,12 +576,7 @@ pub(crate) fn restored(object: &DynamicObject) -> Option<Restored> {
 
 /// The runs of the backup Jobs whose owner (a `CronJob` or the backup object) is named in
 /// `owners`. The restore point is the time the Job finished.
-pub(crate) fn job_runs(
-    provider: &str,
-    target: &str,
-    jobs: &[DynamicObject],
-    owners: &[String],
-) -> Vec<Run> {
+pub(crate) fn job_runs(provider: &str, target: &str, jobs: &[Job], owners: &[String]) -> Vec<Run> {
     jobs.iter()
         .filter(|job| {
             job.metadata.owner_references.as_ref().is_some_and(|refs| {
@@ -521,11 +585,12 @@ pub(crate) fn job_runs(
             })
         })
         .map(|job| {
-            let finished = text(job, "/status/completionTime");
-            let failed = conditions_true(job, "Failed");
+            let status = job.status.as_ref();
+            let finished = status.and_then(|s| s.completion_time.as_ref()).map(|t| t.0);
+            let failed = job_condition(job, "Failed");
             let outcome = if finished.is_some() {
                 Outcome::Succeeded
-            } else if failed {
+            } else if failed.is_some() {
                 Outcome::Failed
             } else {
                 Outcome::Running
@@ -538,27 +603,37 @@ pub(crate) fn job_runs(
                     name: target.to_owned(),
                 }],
                 outcome,
-                started_at: time(job, "/status/startTime")
+                started_at: status
+                    .and_then(|s| s.start_time.as_ref())
+                    .map(|t| t.0)
                     .or_else(|| job.metadata.creation_timestamp.as_ref().map(|t| t.0)),
-                message: failed.then(|| condition_message(job, "Failed")).flatten(),
-                restore_from: finished.clone(),
-                finished_at: finished.and_then(|t| t.parse().ok()),
+                message: failed
+                    .and_then(|c| c.message.clone())
+                    .filter(|m| !m.is_empty()),
+                restore_from: finished.map(|t| t.to_string()),
+                finished_at: finished,
                 object: None,
             }
         })
         .collect()
 }
 
-/// Whether the condition `kind` is true.
-pub(crate) fn conditions_true(object: &DynamicObject, kind: &str) -> bool {
-    object
-        .data
-        .pointer("/status/conditions")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|all| {
-            all.iter()
-                .any(|c| c["type"] == kind && c["status"] == "True")
-        })
+/// The condition `kind` of a Job, when it is true.
+pub(crate) fn job_condition<'a>(job: &'a Job, kind: &str) -> Option<&'a JobCondition> {
+    job.status
+        .as_ref()?
+        .conditions
+        .iter()
+        .flatten()
+        .find(|c| c.type_ == kind && c.status == "True")
+}
+
+/// A quantity as written: a string, or an integer.
+pub(crate) fn quantity(value: &IntOrString) -> Option<String> {
+    match value {
+        IntOrString::String(s) => Some(s.clone()).filter(|s| !s.is_empty()),
+        IntOrString::Int(i) => Some(i.to_string()),
+    }
 }
 
 /// The message of the condition `kind`, when it has one.
