@@ -5047,6 +5047,11 @@ components:
         name:
           type: string
           description: The provider's object name.
+        object:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectLink"
+            description: "The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`."
+          - type: "null"
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
           description: How it went.
@@ -5108,6 +5113,13 @@ components:
           description: >-
             What else to know about the coverage (an i18n key), such as
             `velero.volumesNeedSnapshots`.
+        object:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectLink"
+            description: |-
+              The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
+              schedule.
+          - type: "null"
         paused:
           type: boolean
           description: The schedule is paused or suspended.
@@ -14042,6 +14054,33 @@ components:
         version:
           type: string
           description: The version.
+    ObjectLink:
+      type: object
+      description: |-
+        Where one object is on the Objects page: the project (its namespace) and the object's API
+        resource and name. The server names it, so the interface does not rebuild it from a kind.
+      required:
+      - namespace
+      - group
+      - version
+      - resource
+      - name
+      properties:
+        group:
+          type: string
+          description: The API group; empty for the core group.
+        name:
+          type: string
+          description: The object's name.
+        namespace:
+          type: string
+          description: The object's namespace, the project it opens in.
+        resource:
+          type: string
+          description: The plural resource name.
+        version:
+          type: string
+          description: The version.
     ObjectList:
       type: object
       description: Every object of a project, by kind.
@@ -20455,6 +20494,7 @@ components:
       - outcome
       - errors
       - warnings
+      - object
       properties:
         bytes:
           type:
@@ -20500,6 +20540,9 @@ components:
           items:
             type: string
           description: The namespaces it covers; empty for every namespace.
+        object:
+          $ref: "#/components/schemas/ObjectLink"
+          description: Where its object is on the Objects page.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
           description: How it went.
@@ -20659,6 +20702,7 @@ components:
       - outcome
       - errors
       - warnings
+      - object
       properties:
         backup:
           type: string
@@ -20687,6 +20731,9 @@ components:
           items:
             type: string
           description: The namespaces it restores; empty for every namespace of the backup.
+        object:
+          $ref: "#/components/schemas/ObjectLink"
+          description: Where its object is on the Objects page.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
           description: How it went.
@@ -20731,6 +20778,7 @@ components:
       - fsBackup
       - validationErrors
       - zeabur
+      - object
       properties:
         cron:
           type: string
@@ -20767,6 +20815,9 @@ components:
           items:
             type: string
           description: The namespaces it covers; empty for every namespace.
+        object:
+          $ref: "#/components/schemas/ObjectLink"
+          description: Where its object is on the Objects page.
         paused:
           type: boolean
           description: No backups run while paused.

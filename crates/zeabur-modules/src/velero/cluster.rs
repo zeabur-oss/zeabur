@@ -81,7 +81,7 @@ use super::crd::downloadrequests::{
 use super::crd::podvolumebackups::PodVolumeBackup;
 use super::crd::restores::{Restore, RestoreResourceModifier, RestoreSpec, RestoreStatusPhase};
 use super::crd::schedules::Schedule;
-use crate::backups::Outcome;
+use crate::backups::{ObjectLink, Outcome};
 use crate::{Read, filled, filled_time, parsed, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
@@ -233,6 +233,8 @@ pub struct ScheduleView {
     pub validation_errors: Vec<String>,
     /// It is the schedule Zeabur sets up ([`SCHEDULE`]).
     pub zeabur: bool,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 /// Why a backup did not finish well, in the words the interface explains.
@@ -295,6 +297,8 @@ pub struct BackupView {
     /// Velero's own words for it (`failureReason`, `validationErrors`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 impl BackupView {
@@ -340,6 +344,8 @@ pub struct RestoreView {
     /// The only kinds it restores (`includedResources`), as `resource.group`; empty for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
+    /// Where its object is on the Objects page.
+    pub object: ObjectLink,
 }
 
 fn namespace(object: &DynamicObject) -> String {
@@ -432,6 +438,7 @@ pub fn schedule(object: &DynamicObject) -> ScheduleView {
         last_backup: filled_time(status.last_backup.as_ref()),
         validation_errors: status.validation_errors.unwrap_or_default(),
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
+        object: super::SCHEDULES.object(&namespace(object), &name(object)),
     }
 }
 
@@ -542,6 +549,7 @@ pub fn backup(
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
+        object: super::BACKUPS.object(&namespace(object), &name),
         name,
     }
 }
@@ -587,6 +595,7 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
+        object: RESTORES.object(&namespace(object), &name(object)),
     }
 }
 
@@ -1251,6 +1260,33 @@ mod tests {
 
     fn typed<K: serde::de::DeserializeOwned>(value: Value) -> K {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_schedule_a_backup_and_a_restore_name_their_own_object() {
+        let at = |resource: &str, name: &str| ObjectLink {
+            namespace: "velero".to_owned(),
+            group: "velero.io".to_owned(),
+            version: "v1".to_owned(),
+            resource: resource.to_owned(),
+            name: name.to_owned(),
+        };
+        let meta = |kind: &str, name: &str| {
+            json!({"apiVersion": API_VERSION, "kind": kind,
+                   "metadata": {"name": name, "namespace": "velero"}, "spec": {}})
+        };
+        assert_eq!(
+            schedule(&object(meta("Schedule", "daily"))).object,
+            at("schedules", "daily")
+        );
+        assert_eq!(
+            backup(&object(meta("Backup", "daily-1")), &BTreeMap::new(), &[]).object,
+            at("backups", "daily-1")
+        );
+        assert_eq!(
+            restore(&object(meta("Restore", "daily-1-copy"))).object,
+            at("restores", "daily-1-copy")
+        );
     }
 
     #[test]

@@ -2534,6 +2534,7 @@ export const en = {
   "clusterBackups.problem.projects": "Choose at least one project.",
   "clusterBackups.schedule": "Schedule",
   "clusterBackups.runs": "Runs",
+  "clusterBackups.object": "Object",
   "clusterBackups.keeps": "Keeps",
   "clusterBackups.keepDays": (days: number) => plural(days, "day", "days"),
   "clusterBackups.covers": "Covers",

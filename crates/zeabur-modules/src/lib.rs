@@ -71,6 +71,19 @@ pub struct Read {
 }
 
 impl Read {
+    /// The address of the object `name` of this resource in `namespace`, where the Objects page
+    /// opens it.
+    #[must_use]
+    pub fn object(&self, namespace: &str, name: &str) -> backups::ObjectLink {
+        backups::ObjectLink {
+            namespace: namespace.to_owned(),
+            group: self.group.to_owned(),
+            version: self.version.to_owned(),
+            resource: self.resource.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
     /// The resource to read.
     #[must_use]
     pub fn resource(&self) -> ResourceRef {

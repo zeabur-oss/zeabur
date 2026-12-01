@@ -14,6 +14,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
+import { objectPlace } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
 
@@ -29,6 +30,28 @@ const outcomeHealth: Record<Outcome, Health> = {
 }
 
 const row = "flex items-center gap-2.5 border-t border-rule py-2.5"
+
+/** A backup object's name, linked to the object on the Objects page when the server names it. */
+export function ObjectName({
+  link,
+  children,
+}: {
+  link?: Schemas.ObjectLink | null
+  children: ReactNode
+}) {
+  if (!link) return children
+  const { project, object } = objectPlace(link)
+  return (
+    <Link
+      to="/projects/$project/objects"
+      params={{ project }}
+      search={{ object }}
+      className="hover:underline"
+    >
+      {children}
+    </Link>
+  )
+}
 
 export function useBackups(project: string) {
   return useQuery(backupsQuery(project))
@@ -126,7 +149,7 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
             <li key={`${s.provider}:${s.name}`} className={row}>
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate type-mono" translate="no">
-                  {s.name}
+                  <ObjectName link={s.object}>{s.name}</ObjectName>
                 </span>
                 <span className="truncate type-meta text-muted-foreground">
                   {s.provider}
@@ -160,7 +183,7 @@ export function RunRow({ run }: { run: Schemas.BackupRun }) {
     <li className={row}>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate type-mono" translate="no">
-          {run.name}
+          <ObjectName link={run.object}>{run.name}</ObjectName>
         </span>
         <span className="truncate type-meta text-muted-foreground" title={run.message ?? undefined}>
           {run.provider}

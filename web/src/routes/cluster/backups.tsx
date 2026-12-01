@@ -14,6 +14,7 @@ import {
   refresh as refreshQuery,
 } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { ObjectName } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
@@ -534,6 +535,11 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
               </StatusPill>
             ) : null}
           </Row>
+          <Row label={t("clusterBackups.object")}>
+            <span className="min-w-0 truncate type-mono" translate="no">
+              <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
+            </span>
+          </Row>
           <Row label={t("clusterBackups.keeps")}>
             {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
           </Row>
@@ -576,7 +582,7 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
               className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-rule py-2.5 type-meta text-muted-foreground"
             >
               <span className="type-mono text-foreground" translate="no">
-                {t("clusterBackups.other", s.name)}
+                <ObjectName link={s.object}>{t("clusterBackups.other", s.name)}</ObjectName>
               </span>
               <Schedule cron={s.cron} />
               <span>{scope(s.namespaces)}</span>
@@ -774,7 +780,7 @@ function BackupRow({
     <li className="flex flex-col gap-0.5 border-t border-rule py-2.5">
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="min-w-0 flex-1 truncate type-mono" translate="no">
-          {backup.name}
+          <ObjectName link={backup.object}>{backup.name}</ObjectName>
         </span>
         <StatusPill health={outcomeHealth[backup.outcome]} size="sm">
           {t(`backups.${backup.outcome}`)}

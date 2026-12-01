@@ -2322,6 +2322,7 @@ export const zhCN: Messages = {
   "clusterBackups.problem.projects": "至少选一个项目。",
   "clusterBackups.schedule": "定时",
   "clusterBackups.runs": "执行时间",
+  "clusterBackups.object": "对象",
   "clusterBackups.keeps": "保留",
   "clusterBackups.keepDays": (days) => `${days} 天`,
   "clusterBackups.covers": "范围",

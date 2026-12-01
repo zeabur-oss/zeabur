@@ -2326,6 +2326,7 @@ export const zhTW: Messages = {
   "clusterBackups.problem.projects": "至少選一個專案。",
   "clusterBackups.schedule": "排程",
   "clusterBackups.runs": "執行時間",
+  "clusterBackups.object": "物件",
   "clusterBackups.keeps": "保留",
   "clusterBackups.keepDays": (days) => `${days} 天`,
   "clusterBackups.covers": "範圍",

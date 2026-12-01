@@ -16,6 +16,7 @@ import {
 } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { Ago } from "@/components/bits"
+import { ObjectName } from "@/components/backups"
 import { useTargets } from "@/components/connect"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
@@ -457,7 +458,7 @@ export function RestoreList({
           <li key={r.name} className="flex flex-col gap-0.5 border-t border-rule py-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="min-w-0 flex-1 truncate type-mono" translate="no">
-                {r.name}
+                <ObjectName link={r.object}>{r.name}</ObjectName>
               </span>
               <StatusPill health={outcomeHealth[r.outcome]} size="sm">
                 {t(`backups.${r.outcome}`)}
