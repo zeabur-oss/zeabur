@@ -507,11 +507,11 @@ fn store(read: &StoreRead<'_>, in_use: bool, gaps: &mut Vec<ViewGap>) -> Store {
             )
         })
         .and_then(|k| {
-            text(
-                Some(&k.name),
+            filled(k.name.need(
                 "spec.configuration.s3Credentials.secretAccessKey.name",
+                PLUGIN,
                 &mut own,
-            )
+            ))
         });
     let retention = text(
         spec.map(|s| &s.retention_policy),
@@ -1792,6 +1792,35 @@ mod tests {
                 db.backups.unread
             );
         }
+    }
+
+    #[test]
+    fn a_credentials_reference_without_a_name_leaves_the_backups_unknown() {
+        let pg = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 1, "storage": {"size": "1Gi"},
+                     "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                                  "parameters": {"barmanObjectName": "pg-backups"}}]},
+            "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                       "conditions": [
+                {"type": "ContinuousArchiving", "status": "True", "lastTransitionTime": "2026-10-22T16:02:32Z"},
+                {"type": "Ready", "status": "True", "lastTransitionTime": "2026-10-22T16:02:41Z"}]}
+        }));
+        let store = object(serde_json::json!({
+            "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+            "metadata": {"name": "pg-backups", "namespace": "shop"},
+            "spec": {"configuration": {"destinationPath": "s3://b/p",
+                                       "s3Credentials": {"secretAccessKey": {"key": "K"}}}}
+        }));
+        let db = database("shop", &pg, &[store], &[], &[]);
+        assert!(
+            db.backups.unread.iter().any(|gap| gap.path
+                == "spec.configuration.s3Credentials.secretAccessKey.name"
+                && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.backups.unread
+        );
     }
 
     #[test]
