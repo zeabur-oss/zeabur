@@ -274,6 +274,35 @@ async fn databases(
     Ok(out)
 }
 
+/// What an unreadable database or backup holds is unknown, so the count of what the deletion
+/// loses would be a guess: refuse, naming the object.
+fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
+    let Some(database) = databases
+        .iter()
+        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some()))
+    else {
+        return Ok(());
+    };
+    let reason = database
+        .unreadable
+        .clone()
+        .or_else(|| {
+            database
+                .backups
+                .runs
+                .iter()
+                .find_map(|r| r.unreadable.clone())
+        })
+        .unwrap_or_default();
+    Err(ApiError::from(Problem::new(
+        Kind::Invalid,
+        format!(
+            "Database {} has an object that does not read as its definition, so Zeabur cannot tell which backups the deletion loses: {reason}",
+            database.name
+        ),
+    )))
+}
+
 /// The project's backups that a store holds: a database's ([`Backups::stored`]), once per store
 /// it may be in (none when no store could be read, so an unread store never counts as kept
 /// outside); a volume's, from K8up's `Snapshot`s, once per claim and endpoint, also when its
@@ -299,28 +328,7 @@ async fn backups(
                 .iter()
                 .map(|u| refused_list(u, Some(project))),
         );
-        // What an unreadable database or backup holds is unknown, so the count of what the
-        // deletion loses would be a guess.
-        if let Some(database) = databases.items.iter().find(|d| {
-            d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some())
-        }) {
-            return Err(ApiError::from(Problem::new(
-                Kind::Invalid,
-                format!(
-                    "Database {} has an object that does not read as its definition, so Zeabur cannot tell which backups the deletion loses: {}",
-                    database.name,
-                    database
-                        .unreadable
-                        .clone()
-                        .or_else(|| database
-                            .backups
-                            .runs
-                            .iter()
-                            .find_map(|r| r.unreadable.clone()))
-                        .unwrap_or_default()
-                ),
-            )));
-        }
+        refuse_unreadable(&databases.items)?;
         for database in databases.items.into_iter().filter(|d| d.backups.stored) {
             let stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
                 vec![BackupStore::Unknown]
@@ -607,5 +615,64 @@ async fn delete_tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project
         if let Err(error) = zeabur.write(&write).await {
             tracing::warn!(%error, pod = name, "a tools pod of a deleted project stays");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeabur_modules::NotReadable;
+    use zeabur_modules::databases::{Database, PROVIDERS};
+
+    use super::*;
+
+    fn unreadable_database() -> Database {
+        let object = serde_json::from_value(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "db", "namespace": "shop"}
+        }))
+        .unwrap();
+        let error = NotReadable {
+            kind: "Cluster".to_owned(),
+            name: "db".to_owned(),
+            error: "missing field `spec`".to_owned(),
+        };
+        Database::unreadable(&PROVIDERS[0], "shop", &object, &error)
+    }
+
+    #[test]
+    fn a_database_that_does_not_read_refuses_the_deletion_naming_it() {
+        let database = unreadable_database();
+        let error = refuse_unreadable(&[database]).unwrap_err();
+        let text = format!("{error:?}");
+        assert!(
+            text.contains("db") && text.contains("missing field"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_backup_run_that_does_not_read_refuses_the_deletion() {
+        let mut database = unreadable_database();
+        database.unreadable = None;
+        database.backups.runs.push(zeabur_modules::backups::Run {
+            name: "odd".to_owned(),
+            provider: "cloudnative-pg".to_owned(),
+            targets: Vec::new(),
+            outcome: zeabur_modules::backups::Outcome::Unknown,
+            started_at: None,
+            finished_at: None,
+            message: None,
+            restore_from: None,
+            object: None,
+            unreadable: Some("invalid type".to_owned()),
+        });
+        assert!(refuse_unreadable(&[database]).is_err());
+    }
+
+    #[test]
+    fn readable_databases_do_not_refuse() {
+        let mut database = unreadable_database();
+        database.unreadable = None;
+        assert!(refuse_unreadable(&[database]).is_ok());
     }
 }

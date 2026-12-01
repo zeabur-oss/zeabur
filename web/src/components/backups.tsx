@@ -81,6 +81,7 @@ export function CoverageRow({
   const t = useT()
   const run = coverage.lastRun
   const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
+  const unreadable = (coverage.unreadable?.length ?? 0) > 0
   return (
     <li className={cn(row, "flex-wrap")}>
       <div className={cn("flex min-w-0 flex-1 flex-col", action && "min-w-48")}>
@@ -88,7 +89,12 @@ export function CoverageRow({
           {coverage.target.kind === "namespace" ? t("backups.namespace") : coverage.target.name}
         </span>
         <span className={cn("type-meta text-muted-foreground", !detail && "truncate")}>
-          {detail ?? (providers.length > 0 ? providers.join(", ") : t("backups.unscheduled"))}
+          {detail ??
+            (unreadable
+              ? t("backups.unreadable", (coverage.unreadable ?? []).join(", "))
+              : providers.length > 0
+                ? providers.join(", ")
+                : t("backups.unscheduled"))}
         </span>
       </div>
       {run ? (
@@ -98,7 +104,7 @@ export function CoverageRow({
           </StatusPill>
           <Ago iso={run.finishedAt ?? run.startedAt} className="type-meta text-muted-foreground" />
         </span>
-      ) : coverage.target.kind !== "namespace" && providers.length === 0 ? (
+      ) : coverage.target.kind !== "namespace" && providers.length === 0 && !unreadable ? (
         <StatusPill health="warn" size="sm" dot={false}>
           {t("backups.none")}
         </StatusPill>

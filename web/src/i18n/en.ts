@@ -2368,6 +2368,7 @@ export const en = {
   "backups.namespace": "All objects in the namespace",
   "backups.unscheduled": "No schedule",
   "backups.none": "Not backed up",
+  "backups.unreadable": (names: string) => `Cannot tell: ${names} does not read as its definition`,
   "backups.noRun": "No backup yet",
   "backups.noProvider": "To back up volumes, install a backup component.",
   "backups.seeComponents": "Open components",

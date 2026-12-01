@@ -2173,6 +2173,7 @@ export const zhTW: Messages = {
   "backups.namespace": "Namespace 內的所有物件",
   "backups.unscheduled": "沒有排程",
   "backups.none": "沒有備份",
+  "backups.unreadable": (names) => `無法判斷：${names} 的內容讀不懂`,
   "backups.noRun": "還沒備份過",
   "backups.noProvider": "要備份磁碟區，請先安裝備份元件。",
   "backups.seeComponents": "開啟元件",

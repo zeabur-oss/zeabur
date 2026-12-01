@@ -931,7 +931,9 @@ export function Backups({ project, bare = false }: { project: string; bare?: boo
   const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
   if (targets.length === 0) return null
   const scheduled = targets.filter((c) => c.scheduledBy.length > 0).length
-  const missing = targets.length - scheduled
+  const missing = targets.filter(
+    (c) => c.scheduledBy.length === 0 && (c.unreadable?.length ?? 0) === 0,
+  ).length
   const rows = shownCoverage(data.coverage)
   const list = (
     <ul className="flex flex-col">

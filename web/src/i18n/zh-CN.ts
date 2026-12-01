@@ -2169,6 +2169,7 @@ export const zhCN: Messages = {
   "backups.namespace": "Namespace 内的所有对象",
   "backups.unscheduled": "没有定时备份",
   "backups.none": "没有备份",
+  "backups.unreadable": (names) => `无法判断：${names} 的内容读不懂`,
   "backups.noRun": "还没备份过",
   "backups.noProvider": "要备份卷，请先安装备份组件。",
   "backups.seeComponents": "打开组件",

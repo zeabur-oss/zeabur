@@ -576,6 +576,10 @@ fn all_findings(
                     object: link,
                     name: format!("{namespace}/{object_name}"),
                     provider: MODULE.id.to_owned(),
+                    targets: cluster_of(object)
+                        .and_then(target_named)
+                        .into_iter()
+                        .collect(),
                     unreadable: Some(error.to_string()),
                     ..Schedule::default()
                 });
@@ -612,7 +616,10 @@ fn all_findings(
                 out.runs.push(Run {
                     name: object_name,
                     provider: MODULE.id.to_owned(),
-                    targets: Vec::new(),
+                    targets: cluster_of(object)
+                        .and_then(target_named)
+                        .into_iter()
+                        .collect(),
                     outcome: Outcome::Unknown,
                     started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
                     finished_at: None,
@@ -1080,9 +1087,39 @@ mod tests {
         let found = findings("shop", &[], &[broken, good]);
         let odd = found.runs.iter().find(|r| r.name == "odd").unwrap();
         assert!(odd.unreadable.is_some());
-        assert_eq!(odd.targets, Vec::new());
+        assert_eq!(odd.targets, vec![target_named("db").unwrap()]);
         assert!(!odd.stored());
         assert_eq!(found.runs.iter().filter(|r| r.stored()).count(), 1);
+    }
+
+    #[test]
+    fn a_database_whose_only_schedule_is_unreadable_is_not_reported_as_unscheduled() {
+        let broken = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+            "metadata": {"name": "nightly", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}, "schedule": 5}
+        }));
+        let broken_run = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "odd", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}, "method": 3}
+        }));
+        let found = findings("shop", &[broken], &[broken_run]);
+        let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
+        let covered = crate::backups::coverage(&targets, &[found]);
+        assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
+        assert!(covered[0].last_run.is_none());
+        assert_eq!(
+            covered[0].unreadable,
+            ["cloudnative-pg:shop/nightly", "cloudnative-pg:odd"]
+        );
+        let gaps = crate::backups::unscheduled(&covered);
+        assert_eq!(
+            gaps.iter()
+                .map(|c| c.target.name.as_str())
+                .collect::<Vec<_>>(),
+            ["other"]
+        );
     }
 
     #[test]

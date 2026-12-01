@@ -616,7 +616,7 @@ export type BackupRun = {
    * @nullable
    */
   startedAt?: string | null
-  /** What it covered. */
+  /** What it covered. For an unreadable run, the cluster it names, when it still says. */
   targets: BackupTarget[]
   /**
    * Why the object could not be read, when it does not match its definition. Every other field
@@ -635,6 +635,12 @@ export type BackupCoverage = {
   scheduledBy: string[]
   /** The target. */
   target: BackupTarget
+  /**
+   * The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
+   * Neither answer above is then certain: the unreadable object may be a schedule or a later
+   * run of it.
+   */
+  unreadable?: string[]
 }
 
 /**
