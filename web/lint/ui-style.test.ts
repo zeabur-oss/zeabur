@@ -43,6 +43,8 @@ describe("ui/no-banned-class", () => {
     ['<div className="focus-visible:ring-2" />', "focus-visible:ring-2"],
     ['<div className="focus:outline-none" />', "focus:outline-none"],
     ['<Icon weight="duotone" />', "duotone"],
+    ["cn({ uppercase: on })", "uppercase"],
+    ["(() => { const c = { uppercase: on }; return <div className={cn(c)} /> })()", "uppercase"],
     [
       '[() => { const c = "uppercase"; return <div className={c} /> }, () => { const c = "flex"; return <div className={c} /> }]',
       "uppercase",

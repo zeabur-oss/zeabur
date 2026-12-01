@@ -22,7 +22,15 @@ function bannedTokens(text) {
   return text.split(/\s+/).map(bannedToken).filter(Boolean)
 }
 
+// An object key written as a bare word (`cn({ uppercase: on })`) is a class name too.
+function bareKey(node) {
+  return node.type === "Property" && !node.computed && node.key.type === "Identifier"
+    ? [node.key]
+    : []
+}
+
 function textOf(node) {
+  if (node.type === "Identifier") return node.name
   return node.type === "TemplateElement" ? (node.value.cooked ?? node.value.raw) : node.value
 }
 
@@ -50,7 +58,11 @@ function childNodes(node) {
 
 function textNodesIn(node) {
   if (!node) return []
-  return [...(isText(node) ? [node] : []), ...childNodes(node).flatMap(textNodesIn)]
+  return [
+    ...(isText(node) ? [node] : []),
+    ...bareKey(node),
+    ...childNodes(node).flatMap(textNodesIn),
+  ]
 }
 
 // The initialiser of the `const` an identifier refers to, found through its scope.
@@ -121,6 +133,7 @@ const noBannedClass = {
       },
       Property(node) {
         if (propertyName(node) === "weight" && isDuotone(node.value)) duotone(node)
+        if (inClasses > 0) bareKey(node).forEach(report)
       },
       Identifier(node) {
         if (inClasses > 0) named.add(definitionOf(context, node))
