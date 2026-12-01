@@ -15,7 +15,7 @@
 //! details come from the objects, and the interface reveals the password, as the person, only
 //! when asked (`POST /projects/{p}/secrets/{name}/reveal`).
 //!
-//! Each database carries the pods and claims it owns ([`Members`]), which its logs, events and
+//! Each database carries the pods and claims it owns (`members.rs`), which its logs, events and
 //! terminal are read from; a refused read leaves them empty.
 //!
 //! Databases are created, changed and backed up through plans like any other change, and the
