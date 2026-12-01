@@ -46,7 +46,8 @@ export function DatabaseSettings({
   onMode: (mode?: ServiceMode) => void
 }) {
   const t = useT()
-  if (database.unmanaged) return <DatabaseYaml project={project} database={database} />
+  if (database.unmanaged || database.unreadable)
+    return <DatabaseYaml project={project} database={database} />
   return (
     <div className="flex flex-col gap-6">
       <ModeSwitch tab="settings" mode={mode} onMode={onMode}>

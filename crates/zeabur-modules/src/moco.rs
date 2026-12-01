@@ -306,15 +306,26 @@ pub fn database(
     jobs: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
     let cluster: MySqlCluster = try_parsed(object)?;
+    let name = cluster.metadata.name.clone().unwrap_or_default();
+    // Only this cluster's own policy, so another cluster's unreadable one does not hide this one.
     let policies = policies
         .iter()
+        .filter(|p| {
+            let named = cluster.spec.backup_policy_name.as_deref() == p.metadata.name.as_deref();
+            let made_for = p
+                .metadata
+                .labels
+                .as_ref()
+                .and_then(|l| l.get(DATABASE_LABEL))
+                .is_some_and(|database| *database == name);
+            named || made_for
+        })
         .map(try_parsed)
         .collect::<Result<Vec<BackupPolicy>, _>>()?;
     let jobs = jobs
         .iter()
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
-    let name = cluster.metadata.name.clone().unwrap_or_default();
     let members = cluster.spec.replicas.map_or(1, i64::from);
     let status = cluster.status.as_ref();
     let ready = status.and_then(|s| s.synced_replicas).unwrap_or(0);
@@ -646,5 +657,17 @@ mod tests {
             ("MySQLCluster", "mysql")
         );
         assert!(error.error.contains("podTemplate"), "{error}");
+    }
+
+    #[test]
+    fn another_clusters_unreadable_policy_does_not_hide_this_one() {
+        let other = object(serde_json::json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
+            "metadata": {"name": "theirs", "namespace": "shop",
+                         "labels": {"zeabur.com/database": "other"}},
+            "spec": {}
+        }));
+        let db = super::database("shop", &cluster(&serde_json::json!({})), &[other], &[]);
+        assert!(db.is_ok());
     }
 }

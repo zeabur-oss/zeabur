@@ -250,15 +250,22 @@ pub fn database(
     jobs: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
     let server: MariaDb = try_parsed(object)?;
+    let name = object.metadata.name.clone().unwrap_or_default();
+    // Only this server's own backups, so another server's unreadable one does not hide this one.
     let backups = backups
         .iter()
+        .filter(|b| {
+            b.data
+                .pointer("/spec/mariaDbRef/name")
+                .and_then(serde_json::Value::as_str)
+                == Some(name.as_str())
+        })
         .map(try_parsed)
         .collect::<Result<Vec<Backup>, _>>()?;
     let jobs = jobs
         .iter()
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
-    let name = server.metadata.name.clone().unwrap_or_default();
     let spec = &server.spec;
     let status = server.status.as_ref();
     let members = spec.replicas.map_or(1, i64::from);
@@ -460,12 +467,27 @@ mod tests {
         }));
         let backup = object(serde_json::json!({
             "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
-            "metadata": {"name": "nightly", "namespace": "shop"}, "spec": {}
+            "metadata": {"name": "nightly", "namespace": "shop"},
+            "spec": {"mariaDbRef": {"name": "maria"}}
         }));
         let error = super::database("shop", &server, &[backup], &[]).unwrap_err();
         assert_eq!(
             (error.kind.as_str(), error.name.as_str()),
             ("Backup", "nightly")
         );
+    }
+
+    #[test]
+    fn another_servers_unreadable_backup_does_not_hide_this_one() {
+        let server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+            "metadata": {"name": "maria", "namespace": "shop"}, "spec": {}
+        }));
+        let other = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
+            "metadata": {"name": "theirs", "namespace": "shop"},
+            "spec": {"mariaDbRef": {"name": "other"}}
+        }));
+        assert!(super::database("shop", &server, &[other], &[]).is_ok());
     }
 }
