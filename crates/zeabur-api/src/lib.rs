@@ -348,10 +348,13 @@ where
 fn openapi_router() -> OpenApiRouter<AppState> {
     macro_rules! describe {
         ($($($segment:ident)::+),+ $(,)?) => {{
-            let router = OpenApiRouter::with_openapi(ApiDoc::openapi());
-            // One closure per handler keeps each description's stack frame apart.
-            $(let router = (|router: OpenApiRouter<AppState>| router.routes(routes!($($segment)::+)))(router);)+
-            router
+            // One function per handler keeps each description's stack frame apart; folding them
+            // keeps one router on this frame, which an unoptimized build would copy per handler.
+            let describe: &[fn(OpenApiRouter<AppState>) -> OpenApiRouter<AppState>] =
+                &[$(|router| router.routes(routes!($($segment)::+))),+];
+            describe
+                .iter()
+                .fold(OpenApiRouter::with_openapi(ApiDoc::openapi()), |router, add| add(router))
         }};
     }
     handlers!(describe)
