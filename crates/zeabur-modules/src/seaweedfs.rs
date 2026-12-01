@@ -17,15 +17,26 @@
 //! [sw-status]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/internal/controller/seaweed_controller.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
-use k8s_openapi::jiff::Timestamp;
-use serde::Serialize;
-use serde_json::Value;
-use utoipa::ToSchema;
-use zeabur_kube::DynamicObject;
-use zeabur_model::readiness::{self, Reason, Status};
+pub mod crd;
 
+use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
+use k8s_openapi::jiff::Timestamp;
+use kube::Resource;
+use serde::Serialize;
+use serde_json::{Value, json};
+use utoipa::ToSchema;
+use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
+
+use self::crd::buckets::{
+    Bucket as BucketObject, BucketReclaimPolicy, BucketStatusConditionsStatus,
+};
+use self::crd::s3credentials::S3Credentials;
+use self::crd::s3identities::S3Identity;
+use self::crd::s3policies::S3Policy;
+use self::crd::s3policybindings::S3PolicyBinding;
+use self::crd::seaweeds::{Seaweed, SeaweedStatusConditionsStatus};
 use crate::databases::{self, Connection, State};
-use crate::{Module, Read, text};
+use crate::{Module, Read, filled, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -92,9 +103,6 @@ pub const CREDENTIALS: Read = Read {
     resource: "s3credentials",
     kind: "S3Credentials",
 };
-
-/// The parts of a `Seaweed`, as its spec and status name them.
-const PARTS: [&str; 4] = ["master", "volume", "filer", "s3"];
 
 /// One bucket.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -192,57 +200,74 @@ pub struct ObjectStorage {
     pub pods: Vec<zeabur_model::PodSummary>,
 }
 
-/// The name of the `Seaweed` an object points at in the same namespace.
-fn store_of(object: &DynamicObject, field: &str) -> Option<String> {
-    let namespace = text(object, &format!("/spec/{field}/namespace"));
-    if namespace.is_some() && namespace != object.metadata.namespace {
+/// The name of the `Seaweed` that a reference points at, from an object of `namespace`; `None`
+/// for a reference into another namespace.
+fn store_in(namespace: Option<&str>, name: &str, ref_namespace: Option<&str>) -> Option<String> {
+    if ref_namespace.is_some() && ref_namespace != namespace {
         return None;
     }
-    text(object, &format!("/spec/{field}/name"))
+    Some(name.to_owned())
 }
 
 /// The `Seaweed` a `Bucket` is in: `seaweedRef`, or `clusterRef`, its deprecated alias that
 /// buckets made before the rename keep, since both fields are immutable.
-fn bucket_store(bucket: &DynamicObject) -> Option<String> {
-    store_of(bucket, "seaweedRef").or_else(|| store_of(bucket, "clusterRef"))
+fn bucket_store(bucket: &BucketObject) -> Option<String> {
+    let namespace = bucket.metadata.namespace.as_deref();
+    let spec = &bucket.spec;
+    spec.seaweed_ref
+        .as_ref()
+        .and_then(|r| store_in(namespace, &r.name, r.namespace.as_deref()))
+        .or_else(|| {
+            let r = spec.cluster_ref.as_ref()?;
+            store_in(namespace, &r.name, r.namespace.as_deref())
+        })
 }
 
-/// The message of the first condition that is not true.
-fn trouble(object: &DynamicObject) -> Option<String> {
-    object
-        .data
-        .pointer("/status/conditions")?
-        .as_array()?
+/// The `Seaweed` an `S3Credentials` is for.
+fn credentials_store(credentials: &S3Credentials) -> Option<String> {
+    let r = &credentials.spec.seaweed_ref;
+    store_in(
+        credentials.metadata.namespace.as_deref(),
+        &r.name,
+        r.namespace.as_deref(),
+    )
+}
+
+/// The message of the first condition of a bucket that is not true.
+fn trouble(bucket: &BucketObject) -> Option<String> {
+    bucket
+        .status
         .iter()
-        .find(|c| c["status"] != "True")
-        .and_then(|c| c["message"].as_str())
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned)
+        .flat_map(|s| s.conditions.iter().flatten())
+        .find(|c| c.status != BucketStatusConditionsStatus::True)
+        .and_then(|c| filled(Some(&c.message)))
 }
 
-fn bucket(namespace: &str, object: &DynamicObject) -> Bucket {
+fn bucket(namespace: &str, object: &BucketObject) -> Bucket {
     let name = object.metadata.name.clone().unwrap_or_default();
+    let status = object.status.as_ref();
     Bucket {
         origin: zeabur_model::Origin::complete(API_VERSION, "Bucket", Some(namespace), &name),
-        s3_name: text(object, "/status/bucketName")
-            .or_else(|| text(object, "/spec/name"))
+        s3_name: status
+            .and_then(|s| filled(s.bucket_name.as_ref()))
+            .or_else(|| filled(object.spec.name.as_ref()))
             .unwrap_or_else(|| name.clone()),
-        phase: text(object, "/status/phase"),
+        phase: status.and_then(|s| wire_name(s.phase.as_ref()?)),
         message: trouble(object),
-        used_bytes: databases::int(object, "/status/usage/sizeBytes"),
-        objects: databases::int(object, "/status/usage/objectCount"),
-        deletes_contents: text(object, "/spec/reclaimPolicy").as_deref() == Some("Delete"),
+        used_bytes: status.and_then(|s| s.usage.as_ref()?.size_bytes),
+        objects: status.and_then(|s| s.usage.as_ref()?.object_count),
+        deletes_contents: object.spec.reclaim_policy == Some(BucketReclaimPolicy::Delete),
         name,
     }
 }
 
 /// The access key of a store: the `S3Credentials` named `<store>-app`, as Zeabur makes it, else the
 /// first by name.
-fn access_key<'a>(store: &str, credentials: &'a [DynamicObject]) -> Option<&'a DynamicObject> {
+fn access_key<'a>(store: &str, credentials: &'a [S3Credentials]) -> Option<&'a S3Credentials> {
     let own = format!("{store}-app");
-    let mut mine: Vec<&DynamicObject> = credentials
+    let mut mine: Vec<&S3Credentials> = credentials
         .iter()
-        .filter(|c| store_of(c, "seaweedRef").as_deref() == Some(store))
+        .filter(|c| credentials_store(c).as_deref() == Some(store))
         .collect();
     mine.sort_by_key(|c| {
         (
@@ -254,23 +279,86 @@ fn access_key<'a>(store: &str, credentials: &'a [DynamicObject]) -> Option<&'a D
 }
 
 /// The pods asked for and ready, over the parts the spec runs.
-fn counts(seaweed: &DynamicObject) -> (i64, i64) {
-    PARTS
-        .iter()
-        .filter(|part| seaweed.data.pointer(&format!("/spec/{part}")).is_some())
-        .fold((0, 0), |(members, ready), part| {
-            let asked = databases::int(seaweed, &format!("/status/{part}/replicas"))
-                .or_else(|| databases::int(seaweed, &format!("/spec/{part}/replicas")))
-                .unwrap_or(1);
-            let up = databases::int(seaweed, &format!("/status/{part}/readyReplicas")).unwrap_or(0);
-            (members + asked, ready + up)
+fn counts(seaweed: &Seaweed) -> (i64, i64) {
+    let spec = &seaweed.spec;
+    let status = seaweed.status.as_ref();
+    // Each part the spec runs: the replicas it asks for, and the status's counts of it.
+    let parts = [
+        (
+            spec.master.as_ref().map(|p| p.replicas),
+            status
+                .and_then(|s| s.master.as_ref())
+                .map(|p| (p.replicas, p.ready_replicas)),
+        ),
+        (
+            spec.volume.as_ref().map(|p| p.replicas),
+            status
+                .and_then(|s| s.volume.as_ref())
+                .map(|p| (p.replicas, p.ready_replicas)),
+        ),
+        (
+            spec.filer.as_ref().map(|p| p.replicas),
+            status
+                .and_then(|s| s.filer.as_ref())
+                .map(|p| (p.replicas, p.ready_replicas)),
+        ),
+        (
+            spec.s3.as_ref().map(|p| p.replicas),
+            status
+                .and_then(|s| s.s3.as_ref())
+                .map(|p| (p.replicas, p.ready_replicas)),
+        ),
+    ];
+    parts
+        .into_iter()
+        .filter_map(|(asked, counted)| Some((asked?, counted)))
+        .fold((0, 0), |(members, ready), (asked, counted)| {
+            let (replicas, up) = counted.unwrap_or_default();
+            (
+                members + replicas.or(Some(asked)).unwrap_or(1),
+                ready + up.unwrap_or(0),
+            )
         })
+}
+
+/// A `Seaweed`'s status as the kstatus generic rule reads it: `observedGeneration` and the
+/// conditions.
+fn generic_status(seaweed: &Seaweed) -> GenericStatus {
+    let status = seaweed.status.as_ref();
+    GenericStatus {
+        observed_generation: status.and_then(|s| s.observed_generation),
+        conditions: status
+            .iter()
+            .flat_map(|s| s.conditions.iter().flatten())
+            .map(|c| Condition {
+                type_: c.r#type.clone(),
+                status: match c.status {
+                    SeaweedStatusConditionsStatus::True => "True",
+                    SeaweedStatusConditionsStatus::False => "False",
+                    SeaweedStatusConditionsStatus::Unknown => "Unknown",
+                }
+                .to_owned(),
+                reason: Some(c.reason.clone()),
+                message: Some(c.message.clone()),
+            })
+            .collect(),
+    }
+}
+
+/// The message of the `Ready` condition of a `Seaweed`, when it has one.
+fn ready_message(seaweed: &Seaweed) -> Option<String> {
+    seaweed
+        .status
+        .iter()
+        .flat_map(|s| s.conditions.iter().flatten())
+        .find(|c| c.r#type == "Ready")
+        .and_then(|c| filled(Some(&c.message)))
 }
 
 /// The state of a `Seaweed` by the kstatus generic rule and its ready members: some ready while
 /// it is not is degraded.
-fn state(seaweed: &DynamicObject, members: i64, ready: i64) -> State {
-    let status = databases::generic_status(seaweed);
+fn state(seaweed: &Seaweed, members: i64, ready: i64) -> State {
+    let status = generic_status(seaweed);
     let readiness = readiness::generic(&seaweed.metadata, &status).readiness;
     match readiness.status {
         Status::Failed => State::Failed,
@@ -283,58 +371,123 @@ fn state(seaweed: &DynamicObject, members: i64, ready: i64) -> State {
     }
 }
 
+/// The IAM objects of a namespace besides its `S3Credentials`.
+#[derive(Debug, Clone, Copy)]
+pub struct Iam<'a> {
+    /// Its `S3Identity` objects.
+    pub identities: &'a [S3Identity],
+    /// Its `S3Policy` objects.
+    pub policies: &'a [S3Policy],
+    /// Its `S3PolicyBinding` objects.
+    pub bindings: &'a [S3PolicyBinding],
+}
+
 fn iam_objects(
     namespace: &str,
     store: &str,
-    credentials: &[DynamicObject],
-    iam: &[&[DynamicObject]],
+    credentials: &[S3Credentials],
+    iam: Iam<'_>,
 ) -> Vec<zeabur_model::Origin> {
-    let mut out: Vec<_> = iam
+    fn of<K: Resource<DynamicType = ()>>(
+        namespace: &str,
+        object: &K,
+        store: &str,
+        reference: (&str, Option<&str>),
+    ) -> Option<zeabur_model::Origin> {
+        let meta = object.meta();
+        (store_in(meta.namespace.as_deref(), reference.0, reference.1).as_deref() == Some(store))
+            .then_some(())?;
+        Some(zeabur_model::Origin::complete(
+            API_VERSION,
+            &K::kind(&()),
+            Some(namespace),
+            meta.name.as_deref()?,
+        ))
+    }
+    let mut out: Vec<_> = credentials
         .iter()
-        .copied()
-        .chain([credentials])
-        .flatten()
-        .filter(|o| store_of(o, "seaweedRef").as_deref() == Some(store))
         .filter_map(|o| {
-            let kind = o.types.as_ref()?.kind.clone();
-            let name = o.metadata.name.as_deref()?;
-            Some(zeabur_model::Origin::complete(
-                API_VERSION,
-                &kind,
-                Some(namespace),
-                name,
-            ))
+            let r = &o.spec.seaweed_ref;
+            of(namespace, o, store, (&r.name, r.namespace.as_deref()))
         })
+        .chain(iam.identities.iter().filter_map(|o| {
+            let r = &o.spec.seaweed_ref;
+            of(namespace, o, store, (&r.name, r.namespace.as_deref()))
+        }))
+        .chain(iam.policies.iter().filter_map(|o| {
+            let r = &o.spec.seaweed_ref;
+            of(namespace, o, store, (&r.name, r.namespace.as_deref()))
+        }))
+        .chain(iam.bindings.iter().filter_map(|o| {
+            let r = &o.spec.seaweed_ref;
+            of(namespace, o, store, (&r.name, r.namespace.as_deref()))
+        }))
         .collect();
     out.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
     out
+}
+
+/// The object as written, without `status` and `managedFields`: the YAML view, whose fields are
+/// the cluster's, so it is JSON.
+fn written<K: Resource<DynamicType = ()> + Serialize>(object: &K) -> Value {
+    let mut value = serde_json::to_value(object).unwrap_or_default();
+    if let Some(map) = value.as_object_mut() {
+        map.remove("status");
+        map.insert("apiVersion".to_owned(), json!(K::api_version(&())));
+        map.insert("kind".to_owned(), json!(K::kind(&())));
+        if let Some(metadata) = map.get_mut("metadata").and_then(Value::as_object_mut) {
+            metadata.remove("managedFields");
+        }
+    }
+    value
+}
+
+/// The quantity of a `requests` entry, as the object states it.
+fn quantity(value: &IntOrString) -> String {
+    match value {
+        IntOrString::Int(n) => n.to_string(),
+        IntOrString::String(s) => s.clone(),
+    }
 }
 
 /// One `Seaweed` as an object store, with its buckets and the access key services use.
 #[must_use]
 pub fn object_storage(
     namespace: &str,
-    seaweed: &DynamicObject,
-    buckets: &[DynamicObject],
-    credentials: &[DynamicObject],
-    iam: &[&[DynamicObject]],
+    seaweed: &Seaweed,
+    buckets: &[BucketObject],
+    credentials: &[S3Credentials],
+    iam: Iam<'_>,
 ) -> ObjectStorage {
     let name = seaweed.metadata.name.clone().unwrap_or_default();
+    let spec = &seaweed.spec;
     let (members, ready) = counts(seaweed);
     let state = state(seaweed, members, ready);
-    let image = text(seaweed, "/spec/image");
-    let port = databases::int(seaweed, "/spec/s3/port")
+    let image = filled(spec.image.as_ref());
+    let port = spec
+        .s3
+        .as_ref()
+        .and_then(|s3| s3.port)
         .and_then(|p| u16::try_from(p).ok())
         .unwrap_or(8333);
     let key = access_key(&name, credentials);
     let secret = key.map(|k| {
+        let reference = k.spec.secret_ref.as_ref();
         (
-            text(k, "/spec/secretRef/name")
+            reference
+                .and_then(|r| filled(r.name.as_ref()))
                 .or_else(|| k.metadata.name.clone())
                 .unwrap_or_default(),
-            text(k, "/spec/secretRef/accessKeyField").unwrap_or_else(|| "accessKey".to_owned()),
-            text(k, "/spec/secretRef/secretKeyField").unwrap_or_else(|| "secretKey".to_owned()),
-            text(k, "/status/identityName").or_else(|| text(k, "/spec/identityRef/name")),
+            reference
+                .and_then(|r| filled(r.access_key_field.as_ref()))
+                .unwrap_or_else(|| "accessKey".to_owned()),
+            reference
+                .and_then(|r| filled(r.secret_key_field.as_ref()))
+                .unwrap_or_else(|| "secretKey".to_owned()),
+            k.status
+                .as_ref()
+                .and_then(|s| filled(s.identity_name.as_ref()))
+                .or_else(|| filled(Some(&k.spec.identity_ref.name))),
         )
     });
     let mut buckets: Vec<Bucket> = buckets
@@ -347,15 +500,23 @@ pub fn object_storage(
         origin: zeabur_model::Origin::complete(API_VERSION, "Seaweed", Some(namespace), &name),
         state,
         message: (state != State::Ready)
-            .then(|| databases::condition_message(seaweed, "Ready"))
+            .then(|| ready_message(seaweed))
             .flatten(),
         members,
         ready,
-        version: text(seaweed, "/spec/version")
+        version: filled(spec.version.as_ref())
             .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned)),
         image,
-        storage: text(seaweed, "/spec/volume/requests/storage"),
-        storage_class: text(seaweed, "/spec/volume/storageClassName"),
+        storage: spec
+            .volume
+            .as_ref()
+            .and_then(|v| v.requests.as_ref()?.get("storage"))
+            .map(quantity)
+            .filter(|s| !s.is_empty()),
+        storage_class: spec
+            .volume
+            .as_ref()
+            .and_then(|v| filled(v.storage_class_name.as_ref())),
         iam: iam_objects(namespace, &name, credentials, iam),
         connection: secret
             .as_ref()
@@ -375,12 +536,15 @@ pub fn object_storage(
                 .as_ref()
                 .and_then(|s| s.3.clone())
                 .unwrap_or_default(),
-            id: text(k, "/status/accessKey"),
-            phase: text(k, "/status/phase"),
+            id: k
+                .status
+                .as_ref()
+                .and_then(|s| filled(s.access_key.as_ref())),
+            phase: k.status.as_ref().and_then(|s| wire_name(s.phase.as_ref()?)),
         }),
         buckets,
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        object: databases::written(seaweed),
+        object: written(seaweed),
         pods: Vec::new(),
         name,
     }
@@ -388,13 +552,15 @@ pub fn object_storage(
 
 #[cfg(test)]
 mod tests {
+    use serde::de::DeserializeOwned;
+
     use super::*;
 
-    fn object(value: Value) -> DynamicObject {
+    fn object<K: DeserializeOwned>(value: Value) -> K {
         serde_json::from_value(value).unwrap()
     }
 
-    fn seaweed(status: &Value) -> DynamicObject {
+    fn seaweed(status: &Value) -> Seaweed {
         object(serde_json::json!({
             "apiVersion": API_VERSION, "kind": "Seaweed",
             "metadata": {"name": "files", "namespace": "shop"},
@@ -461,11 +627,15 @@ mod tests {
             })),
             &buckets,
             &credentials,
-            &[&[object(serde_json::json!({
-                "apiVersion": API_VERSION, "kind": "S3Identity",
-                "metadata": {"name": "files-app", "namespace": "shop"},
-                "spec": {"seaweedRef": {"name": "files"}}
-            }))]],
+            Iam {
+                identities: &[object(serde_json::json!({
+                    "apiVersion": API_VERSION, "kind": "S3Identity",
+                    "metadata": {"name": "files-app", "namespace": "shop"},
+                    "spec": {"seaweedRef": {"name": "files"}}
+                }))],
+                policies: &[],
+                bindings: &[],
+            },
         );
         assert_eq!(
             (store.state, store.members, store.ready),
@@ -508,7 +678,11 @@ mod tests {
             })),
             &[],
             &[],
-            &[],
+            Iam {
+                identities: &[],
+                policies: &[],
+                bindings: &[],
+            },
         );
         assert_eq!((store.state, store.ready), (State::Progressing, 0));
         assert_eq!(

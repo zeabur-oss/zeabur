@@ -1013,8 +1013,8 @@ pub fn with_events(
     config
 }
 
-/// The `VMAlertmanagerConfig` that `object` holds. What does not read as one, such as a field of
-/// another type, is left out.
+/// The `VMAlertmanagerConfig` that `object` holds, the cluster port's answer for a custom resource.
+/// What does not read as one, such as a field of another type, is left out.
 #[must_use]
 pub fn read(object: DynamicObject) -> VmAlertmanagerConfig {
     #[derive(Default, Deserialize)]

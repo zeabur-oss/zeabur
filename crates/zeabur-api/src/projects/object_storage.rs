@@ -84,21 +84,32 @@ async fn read(
     .await
     .map_err(failed)?;
     let (state, mut items) = match read {
-        Ok([stores, buckets, credentials, identities, policies, bindings]) => (
-            ProviderState::Installed,
-            stores
-                .iter()
-                .map(|s| {
-                    seaweedfs::object_storage(
-                        project,
-                        s,
-                        &buckets,
-                        &credentials,
-                        &[&identities, &policies, &bindings],
-                    )
-                })
-                .collect::<Vec<_>>(),
-        ),
+        Ok([stores, buckets, credentials, identities, policies, bindings]) => {
+            let buckets = zeabur_modules::parsed_all(&buckets);
+            let credentials = zeabur_modules::parsed_all(&credentials);
+            let identities = zeabur_modules::parsed_all(&identities);
+            let policies = zeabur_modules::parsed_all(&policies);
+            let bindings = zeabur_modules::parsed_all(&bindings);
+            (
+                ProviderState::Installed,
+                zeabur_modules::parsed_all(&stores)
+                    .iter()
+                    .map(|s| {
+                        seaweedfs::object_storage(
+                            project,
+                            s,
+                            &buckets,
+                            &credentials,
+                            seaweedfs::Iam {
+                                identities: &identities,
+                                policies: &policies,
+                                bindings: &bindings,
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        }
         Err(state) => (state, Vec::new()),
     };
     if !items.is_empty() {
