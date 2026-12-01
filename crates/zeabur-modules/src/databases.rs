@@ -651,14 +651,6 @@ pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
     value
 }
 
-/// An integer field of an object, by JSON pointer.
-pub(crate) fn int(object: &DynamicObject, pointer: &str) -> Option<i64> {
-    object
-        .data
-        .pointer(pointer)
-        .and_then(serde_json::Value::as_i64)
-}
-
 /// The tag of an image reference, when it has one and no digest.
 pub(crate) fn tag(image: &str) -> Option<&str> {
     let last = image.rsplit('/').next()?;
