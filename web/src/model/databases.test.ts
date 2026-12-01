@@ -1490,7 +1490,12 @@ describe("backupUnreadable", () => {
       ...postgres,
       backups: {
         ...postgres.backups,
-        runs: [{ ...postgres.backups.runs[0], unreadable: "invalid type" }],
+        runs: [
+          {
+            ...postgres.backups.runs[0],
+            unreadable: [{ path: "", version: "v", reason: { type: "unread", error: "bad" } }],
+          },
+        ],
       },
     } as Database
     expect(backupFieldsUnknown(odd)).toBe(false)

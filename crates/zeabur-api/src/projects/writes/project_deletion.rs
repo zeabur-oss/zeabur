@@ -277,10 +277,9 @@ async fn databases(
 /// What an unreadable database or backup holds is unknown, so the count of what the deletion
 /// loses would be a guess: refuse, naming the object.
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
-    let Some(database) = databases
-        .iter()
-        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some()))
-    else {
+    let Some(database) = databases.iter().find(|d| {
+        d.unreadable.is_some() || d.backups.runs.iter().any(|r| !r.unreadable.is_empty())
+    }) else {
         return Ok(());
     };
     let reason = database
@@ -291,7 +290,14 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
                 .backups
                 .runs
                 .iter()
-                .find_map(|r| r.unreadable.clone())
+                .find(|r| !r.unreadable.is_empty())
+                .map(|r| {
+                    r.unreadable
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
         })
         .unwrap_or_default();
     Err(ApiError::from(Problem::new(
@@ -367,19 +373,21 @@ async fn backups(
         .map_err(|e| ApiError::from(e.into_problem(&format!("K8up snapshots of {project}"))))?;
     match snapshots {
         Reading::Objects(snapshots) => {
-            out.extend(
-                k8up::stored(&zeabur_modules::try_parsed_all(&snapshots).map_err(|e| {
-                    ApiError::from(e.into_problem(&format!("K8up snapshots of {project}")))
-                })?)
-                .into_iter()
-                .map(|s| ProjectBackup {
+            let mut gaps = Vec::new();
+            out.extend(k8up::stored(&snapshots, &mut gaps).into_iter().map(|s| {
+                ProjectBackup {
                     kind: BackupKind::Volume,
                     name: s.claim,
                     store: s
                         .endpoint
                         .map_or(BackupStore::Unknown, BackupStore::Endpoint),
-                }),
-            );
+                }
+            }));
+            out.extend(gaps.into_iter().map(|gap| ProjectBackup {
+                kind: BackupKind::Volume,
+                name: gap.object.unwrap_or_default(),
+                store: BackupStore::Unknown,
+            }));
         }
         Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),
@@ -669,7 +677,11 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: Some("invalid type".to_owned()),
+            unreadable: vec![zeabur_model::ViewGap::unread(
+                "",
+                "CloudNativePG v1.30.1",
+                &"invalid type",
+            )],
         });
         assert!(refuse_unreadable(&[database]).is_err());
     }

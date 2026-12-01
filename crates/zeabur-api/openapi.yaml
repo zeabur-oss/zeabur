@@ -5339,12 +5339,13 @@ components:
             What it covered. For an unreadable run, the cluster it names, when it still
             says.
         unreadable:
-          type:
-          - string
-          - "null"
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the run counts for no target and for no restore.
+            The fields of the object that do not read, so the run counts for no target and for no
+            restore. A view that fails as a whole is one gap at the root path, and every other field
+            is then empty or unknown.
     BackupSchedule:
       type: object
       description: One backup schedule.
@@ -5418,12 +5419,12 @@ components:
             $ref: "#/components/schemas/BackupTarget"
           description: What it covers in the project.
         unreadable:
-          type:
-          - string
-          - "null"
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty, and the schedule covers no target.
+            The fields of the object that do not read, so the schedule covers no target. A view that
+            fails as a whole is one gap at the root path, and every other field is then empty.
     BackupTarget:
       type: object
       description: One thing a backup covers.
@@ -21595,6 +21596,7 @@ components:
       - snapshots
       - restores
       - unreadable
+      - unread
       properties:
         restores:
           type: array
@@ -21618,6 +21620,13 @@ components:
           description: >-
             A `Restore` with the backup's backend and Pod security, for a snapshot and a
             method.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: |-
+            The fields of K8up's objects that do not read. What they decide is not known: the
+            schedule, snapshots, restores or template left out may be there.
         unreadable:
           type: array
           items:

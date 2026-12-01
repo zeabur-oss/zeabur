@@ -585,6 +585,37 @@ export type BackupTarget = {
 }
 
 /**
+ * Why a field could not be used.
+ */
+export type ViewGapReason =
+  | {
+      type: "unset"
+    }
+  | {
+      /** What the reader said. */
+      error: string
+      type: "unread"
+    }
+
+/**
+ * A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
+ * not known. The page words it.
+ */
+export type ViewGap = {
+  /**
+   * The object it is a field of, when it is not the database itself (an `ObjectStore`).
+   * @nullable
+   */
+  object?: string | null
+  /** The field's path in the operator's CRD, such as `spec.instances`. */
+  path: string
+  /** Why it could not be used. */
+  reason: ViewGapReason
+  /** The operator release the path is of, such as `CloudNativePG v1.30.1`. */
+  version: string
+}
+
+/**
  * One backup run.
  */
 export type BackupRun = {
@@ -619,11 +650,11 @@ export type BackupRun = {
   /** What it covered. For an unreadable run, the cluster it names, when it still says. */
   targets: BackupTarget[]
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the run counts for no target and for no restore.
-   * @nullable
+   * The fields of the object that do not read, so the run counts for no target and for no
+   * restore. A view that fails as a whole is one gap at the root path, and every other field
+   * is then empty or unknown.
    */
-  unreadable?: string | null
+  unreadable?: ViewGap[]
 }
 
 /**
@@ -773,11 +804,10 @@ export type BackupSchedule = {
   /** What it covers in the project. */
   targets: BackupTarget[]
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty, and the schedule covers no target.
-   * @nullable
+   * The fields of the object that do not read, so the schedule covers no target. A view that
+   * fails as a whole is one gap at the root path, and every other field is then empty.
    */
-  unreadable?: string | null
+  unreadable?: ViewGap[]
 }
 
 /**
@@ -12089,6 +12119,11 @@ export type VolumeRestores = {
   state: ProviderState
   /** A `Restore` with the backup's backend and Pod security, for a snapshot and a method. */
   template?: unknown
+  /**
+   * The fields of K8up's objects that do not read. What they decide is not known: the
+   * schedule, snapshots, restores or template left out may be there.
+   */
+  unread: ViewGap[]
   /** What could not be read. */
   unreadable: UnreadableView[]
 }

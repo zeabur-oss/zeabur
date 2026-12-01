@@ -16,7 +16,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, WorkloadRef};
+use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, ViewGap, WorkloadRef};
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -106,10 +106,11 @@ pub struct Run {
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the run counts for no target and for no restore.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    /// The fields of the object that do not read, so the run counts for no target and for no
+    /// restore. A view that fails as a whole is one gap at the root path, and every other field
+    /// is then empty or unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<ViewGap>,
 }
 
 impl Run {
@@ -163,10 +164,10 @@ pub struct Schedule {
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty, and the schedule covers no target.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    /// The fields of the object that do not read, so the schedule covers no target. A view that
+    /// fails as a whole is one gap at the root path, and every other field is then empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<ViewGap>,
 }
 
 /// What one provider found for a project.
@@ -230,13 +231,13 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             let scheduled_by = findings
                 .iter()
                 .flat_map(|f| &f.schedules)
-                .filter(|s| !s.paused && s.unreadable.is_none() && s.targets.contains(target))
+                .filter(|s| !s.paused && s.unreadable.is_empty() && s.targets.contains(target))
                 .map(|s| format!("{}:{}", s.provider, s.name))
                 .collect();
             let last_run = findings
                 .iter()
                 .flat_map(|f| &f.runs)
-                .filter(|r| r.unreadable.is_none() && r.targets.contains(target))
+                .filter(|r| r.unreadable.is_empty() && r.targets.contains(target))
                 .max_by(|a, b| a.time().cmp(&b.time()))
                 .cloned();
             let unreadable = findings
@@ -246,7 +247,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .schedules
                         .iter()
                         .filter(|s| {
-                            s.unreadable.is_some()
+                            !s.unreadable.is_empty()
                                 && (s.targets.contains(target)
                                     || s.targets.is_empty() && target.kind == TargetKind::Database)
                         })
@@ -255,7 +256,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .runs
                         .iter()
                         .filter(|r| {
-                            r.unreadable.is_some()
+                            !r.unreadable.is_empty()
                                 && (r.targets.contains(target)
                                     || r.targets.is_empty() && target.kind == TargetKind::Database)
                         })
@@ -397,7 +398,7 @@ pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     runs.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
     let mut readable = 0;
     runs.retain(|r| {
-        if r.unreadable.is_some() {
+        if !r.unreadable.is_empty() {
             return true;
         }
         readable += 1;
@@ -423,14 +424,18 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: unreadable.then(|| "bad".to_owned()),
+            unreadable: if unreadable {
+                vec![ViewGap::unread("", "p", &"bad")]
+            } else {
+                Vec::new()
+            },
         };
         let mut runs: Vec<Run> = (1..=25)
             .map(|d| run(&format!("ok{d}"), false, d + 10))
             .collect();
         runs.push(run("odd", true, 1));
         newest(&mut runs, 20);
-        assert_eq!(runs.iter().filter(|r| r.unreadable.is_none()).count(), 20);
+        assert_eq!(runs.iter().filter(|r| r.unreadable.is_empty()).count(), 20);
         assert!(runs.iter().any(|r| r.name == "odd"));
     }
 
