@@ -2188,7 +2188,7 @@ export type ImageServiceChange = {
 }
 
 /**
- * The Secret to create, as for `create`; `stringData` holds its other keys.
+ * The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else.
  */
 export type CopyS3KeysChangeObject = { [key: string]: unknown }
 
@@ -2200,7 +2200,7 @@ export type CopyS3KeysChange = {
   accessKeyId: string
   /** The destination's name. */
   destination: string
-  /** The Secret to create, as for `create`; `stringData` holds its other keys. */
+  /** The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else. */
   object: CopyS3KeysChangeObject
   /** The key the secret access key goes under. */
   secretAccessKey: string
@@ -8971,7 +8971,10 @@ export type PlannedWrite =
       type: "patch"
     }
   | {
-      /** The patch, `{"data": {key: base64 or null}}`. */
+      /**
+       * The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
+       * in, and the labels and annotations it sets or removes.
+       */
       body: { [key: string]: unknown }
       type: "mergePatch"
     }

@@ -15,9 +15,10 @@
 //! its keys. Zeabur's chart lets everyone signed in read the ConfigMaps there, and nobody the
 //! Secrets.
 //!
-//! The list is only a picker. A backup never reads a destination: a plan copies the keys into a
-//! Secret of the backup's own namespace (`open` and `keys`), labels that Secret with [`LABEL`] and
-//! the destination's name, and names the keys that hold them in the annotation [`KEYS`]. Backups
+//! The list is only a picker. A backup never reads a destination: a plan writes a copy of the keys
+//! into a Secret of the backup's own namespace ([`zeabur_plan::Change::CopyS3Keys`]), labels that
+//! Secret with [`LABEL`] and the destination's name, and names the keys that hold them in the
+//! annotation [`KEYS`]; the apply reads the keys as the person (`keys`) and writes them. Backups
 //! keep running when Zeabur or the list is removed.
 //!
 //! A plan that changes a destination's keys finds the copies with one list of Secrets in every
@@ -33,8 +34,6 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -50,7 +49,7 @@ use zeabur_kube::{
 use zeabur_model::Origin;
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
 use zeabur_modules::velero::cluster as v;
-use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind, PlanRequest};
+use zeabur_plan::{Change, PlanRequest};
 
 use crate::error::{ApiError, get_read, list_read, read_problem, to_json};
 use crate::extract::Json;
@@ -62,12 +61,7 @@ use crate::views::UnreadableView;
 
 /// The namespace the destinations are kept in.
 pub const NAMESPACE: &str = "zeabur-s3-destinations";
-/// The label of a destination's objects, and the annotation of a Secret its keys were copied
-/// into; the value is the destination's name.
-pub const LABEL: &str = "zeabur.com/s3-destination";
-/// The annotation of a copy that names the keys holding the access key ID and the secret access
-/// key, `ID,SECRET`; one key holds an AWS shared credentials file.
-pub const KEYS: &str = "zeabur.com/s3-destination-keys";
+pub use zeabur_model::kernel::s3::{KEYS, LABEL};
 const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
 const PREFIX: &str = "s3d1.";
@@ -453,90 +447,23 @@ pub(crate) fn mark_ops(existing: &Value, destination: Option<&str>, keys: &str) 
     ops
 }
 
-/// `request` with each `copyS3Keys` change opened into the write of its Secret in `namespace`,
-/// with the destination's keys read as the person; the request as it is when it has none.
+/// Refuses `request` when the person may not read the keys of a destination it copies, so a
+/// plan the apply cannot carry out is not offered. The keys read are dropped; the apply reads them
+/// again.
 ///
 /// # Errors
 ///
-/// What [`keys`] refuses, `422` for an object that is not a Secret, and the problem of reading
-/// the Secret.
-pub(crate) async fn open(
+/// What [`keys`] refuses.
+pub(crate) async fn check_copies(
     cluster: &dyn Cluster,
-    namespace: &str,
-    request: PlanRequest,
-) -> Result<PlanRequest, ApiError> {
-    let mut changes = Vec::with_capacity(request.changes.len());
-    for change in request.changes {
-        changes.push(match change {
-            Change::CopyS3Keys(copy) => match copy_into(cluster, namespace, copy).await? {
-                Some(change) => change,
-                None => continue,
-            },
-            Change::Data {
-                kind: DataKind::Secret,
-                name,
-                changes: edits,
-            } => detach(cluster, namespace, name, edits).await?,
-            other @ (Change::Env { .. }
-            | Change::Data { .. }
-            | Change::AddDomain { .. }
-            | Change::RenameDomain { .. }
-            | Change::RemoveDomain { .. }
-            | Change::Redirect(_)
-            | Change::BasicAuth(_)
-            | Change::ErrorPageHtml(_)
-            | Change::PageServer(_)
-            | Change::Template(_)
-            | Change::ErrorPages(_)
-            | Change::IpAllow(_)
-            | Change::EgressLimit(_)
-            | Change::Maintenance(_)
-            | Change::Certificate(_)
-            | Change::EnvImport(_)
-            | Change::PublicPort(_)
-            | Change::Restart { .. }
-            | Change::Rollback { .. }
-            | Change::ExpandVolume { .. }
-            | Change::LabelVolume(_)
-            | Change::AddVolume { .. }
-            | Change::EditMount { .. }
-            | Change::RemoveVolume { .. }
-            | Change::SwapClaim { .. }
-            | Change::Probe { .. }
-            | Change::Port { .. }
-            | Change::ConfigReload { .. }
-            | Change::Image { .. }
-            | Change::Rebuild { .. }
-            | Change::UploadToken { .. }
-            | Change::ArchiveDigest { .. }
-            | Change::BuildOptions(_)
-            | Change::AutoUpdate { .. }
-            | Change::Group { .. }
-            | Change::Scale { .. }
-            | Change::Resources { .. }
-            | Change::SecurityProfile { .. }
-            | Change::Edit { .. }
-            | Change::Create { .. }
-            | Change::CreateBuiltService(_)
-            | Change::SetBuild(_)
-            | Change::RemoveBuild { .. }
-            | Change::CreateImageService(_)
-            | Change::Delete { .. }
-            | Change::Adopt
-            | Change::Unadopt
-            | Change::DeleteProject
-            | Change::ForceDeleteProject
-            | Change::CreateProject { .. }
-            | Change::Details { .. }
-            | Change::BuildLimits { .. }
-            | Change::ScheduleTask { .. }
-            | Change::RunTask { .. }
-            | Change::EditTask { .. }
-            | Change::DebugContainer { .. }
-            | Change::ClusterTools) => other,
-        });
+    request: &PlanRequest,
+) -> Result<(), ApiError> {
+    for change in &request.changes {
+        if let Change::CopyS3Keys(copy) = change {
+            keys(cluster, &copy.destination).await?;
+        }
     }
-    Ok(PlanRequest { changes })
+    Ok(())
 }
 
 /// Sets the string at `path` in `object`, making the maps on the way; a field on the way that is
@@ -560,199 +487,6 @@ pub(crate) fn set(object: &mut Value, path: &[&str], value: String) {
     if let Some(map) = at.as_object_mut() {
         map.insert((*last).to_owned(), Value::String(value));
     }
-}
-
-/// The Secret `name` as read, with its keys' values in `data`; `None` when it does not exist.
-async fn read_with_data(
-    cluster: &dyn Cluster,
-    namespace: &str,
-    name: &str,
-) -> Result<Option<Value>, ApiError> {
-    let denied = |e| {
-        read_problem(
-            e,
-            &format!("Secret {name} in {namespace}"),
-            get_read("", "secrets", Some(namespace), name),
-        )
-    };
-    let Some(existing) = cluster
-        .find_object(&secrets(), Some(namespace), name)
-        .await
-        .map_err(denied)?
-    else {
-        return Ok(None);
-    };
-    let mut edited = serde_json::to_value(&existing).map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("Zeabur could not read Secret {name}: {e}"),
-        ))
-    })?;
-    let values = cluster
-        .reveal_secret(namespace, name)
-        .await
-        .map_err(denied)?;
-    let mut data = serde_json::Map::new();
-    data.extend(
-        values
-            .into_iter()
-            .map(|(key, bytes)| (key, Value::String(BASE64.encode(bytes)))),
-    );
-    if let Some(map) = edited.as_object_mut() {
-        map.insert("data".to_owned(), Value::Object(data));
-    }
-    Ok(Some(edited))
-}
-
-fn secret_edit(name: String, edited: &Value) -> Change {
-    Change::Edit {
-        resource: zeabur_plan::ResourceRef {
-            group: String::new(),
-            version: "v1".to_owned(),
-            resource: "secrets".to_owned(),
-        },
-        name,
-        yaml: edited.to_string(),
-        spec_only: false,
-    }
-}
-
-/// The `create` of the Secret, or, when it exists, an `edit` that sets the copied keys and the
-/// marks and keeps its other keys as read. The edit compares the Secret as read, values included,
-/// so only the copied keys and the marks are written. `None` when the Secret already is that
-/// copy, so the request has nothing to write for it.
-async fn copy_into(
-    cluster: &dyn Cluster,
-    namespace: &str,
-    copy: CopyS3KeysChange,
-) -> Result<Option<Change>, ApiError> {
-    let name = copy
-        .object
-        .pointer("/metadata/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let existing = read_with_data(cluster, namespace, &name).await?;
-    let object = copied(cluster, copy).await?;
-    let Some(mut edited) = existing else {
-        return Ok(Some(Change::Create { object, yaml: None }));
-    };
-    let before = edited.clone();
-    for field in ["labels", "annotations"] {
-        let marks = object
-            .pointer(&format!("/metadata/{field}"))
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        for (key, value) in marks {
-            if let Some(value) = value.as_str() {
-                set(&mut edited, &["metadata", field, &key], value.to_owned());
-            }
-        }
-    }
-    if let Some(keys) = object.get("stringData").and_then(Value::as_object) {
-        for (key, value) in keys {
-            if let Some(value) = value.as_str() {
-                set(&mut edited, &["data", key], BASE64.encode(value));
-            }
-        }
-    }
-    if edited == before {
-        return Ok(None);
-    }
-    Ok(Some(secret_edit(name, &edited)))
-}
-
-/// A change of keys of the Secret `name`. When the Secret is a copy of a destination and the
-/// change sets or removes the copied keys, the keys are the person's own from now on: an `edit`
-/// that applies the change and drops the marks, so a later rotation leaves them. Any other change
-/// stays as it is. The marks come from a metadata-only `list`, so a key change of a Secret the
-/// person may not `get` still needs no `get`; only a copied key reads the Secret.
-async fn detach(
-    cluster: &dyn Cluster,
-    namespace: &str,
-    name: String,
-    edits: Vec<DataEdit>,
-) -> Result<Change, ApiError> {
-    let unchanged = |name, edits| Change::Data {
-        kind: DataKind::Secret,
-        name,
-        changes: edits,
-    };
-    let listed = cluster
-        .list_metadata(&secrets(), Some(namespace))
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("the Secrets in {namespace}"),
-                list_read("", "secrets", Some(namespace)),
-            )
-        })?
-        .unwrap_or_default();
-    let Some(found) = listed
-        .into_iter()
-        .find(|m| m.name.as_deref() == Some(name.as_str()))
-    else {
-        return Ok(unchanged(name, edits));
-    };
-    let marked = found.labels.is_some_and(|l| l.contains_key(LABEL));
-    let keys = found
-        .annotations
-        .and_then(|mut a| a.remove(KEYS))
-        .unwrap_or_default();
-    let copied: Vec<&str> = keys.split(',').collect();
-    if !marked || !edits.iter().any(|e| copied.contains(&e.key.as_str())) {
-        return Ok(unchanged(name, edits));
-    }
-    let Some(mut edited) = read_with_data(cluster, namespace, &name).await? else {
-        return Ok(unchanged(name, edits));
-    };
-    for edit in &edits {
-        match edit.op.as_str() {
-            "set" => set(
-                &mut edited,
-                &["data", &edit.key],
-                BASE64.encode(edit.value.as_deref().unwrap_or_default()),
-            ),
-            "remove" => {
-                if let Some(data) = edited.pointer_mut("/data").and_then(Value::as_object_mut) {
-                    data.remove(&edit.key);
-                }
-            }
-            _ => return Ok(unchanged(name, edits)),
-        }
-    }
-    for (field, key) in [("labels", LABEL), ("annotations", KEYS)] {
-        if let Some(map) = edited
-            .pointer_mut(&format!("/metadata/{field}"))
-            .and_then(Value::as_object_mut)
-        {
-            map.remove(key);
-        }
-    }
-    Ok(secret_edit(name, &edited))
-}
-
-async fn copied(cluster: &dyn Cluster, copy: CopyS3KeysChange) -> Result<Value, ApiError> {
-    let CopyS3KeysChange {
-        destination,
-        mut object,
-        access_key_id,
-        secret_access_key,
-    } = copy;
-    if object.get("kind").and_then(Value::as_str) != Some("Secret") {
-        return Err(invalid("The keys of an S3 destination go into a Secret."));
-    }
-    let (access, secret) = keys(cluster, &destination).await?;
-    mark(
-        &mut object,
-        &destination,
-        &format!("{access_key_id},{secret_access_key}"),
-    );
-    set(&mut object, &["stringData", &access_key_id], access);
-    set(&mut object, &["stringData", &secret_access_key], secret);
-    Ok(object)
 }
 
 /// What is wrong with `fields`, in words for the person.

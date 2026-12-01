@@ -40,7 +40,9 @@ use zeabur_graph::Workload;
 use zeabur_model::{ImageUpdates, PodSecurityLevel, UpdateSetting, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
-use crate::change::{BuildMethod, DataEdit, DataKind, NameValue, ServiceSize, Update};
+use crate::change::{
+    BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, ServiceSize, Update,
+};
 use crate::checks::ResourceRef;
 use crate::fields::Step;
 use crate::image_service::{
@@ -121,11 +123,6 @@ pub enum BuildSource {
         branch: Option<String>,
         /// How Zeabur Builder reads the repository.
         access: GitAccess,
-        /// The deploy key the API makes for [`GitAccess::DeployKey`], before the planner sees
-        /// the change.
-        #[serde(skip)]
-        #[cfg_attr(feature = "openapi", schema(ignore))]
-        deploy_key: Option<DeployKeySecret>,
     },
     /// A folder the client uploads after the plan.
     #[serde(rename_all = "camelCase")]
@@ -229,21 +226,6 @@ impl std::fmt::Debug for GitAccess {
                 .field("installation_id", installation_id)
                 .finish(),
         }
-    }
-}
-
-/// The values of a deploy key's Secret.
-#[derive(Clone, PartialEq, Eq)]
-pub struct DeployKeySecret {
-    /// The private key, or a stand-in for a plan.
-    pub private_key: String,
-    /// The host keys the key trusts, as `known_hosts` lines.
-    pub known_hosts: String,
-}
-
-impl std::fmt::Debug for DeployKeySecret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("DeployKeySecret")
     }
 }
 
@@ -475,13 +457,14 @@ fn secrets() -> ResourceRef {
 }
 
 /// The credentials Secret `<name>-git` for `access`, if it needs one, and the Git source that
-/// reads `repository` with them.
+/// reads `repository` with them. A deploy key's Secret trusts the host's lines in `known_hosts`
+/// and holds [`FILLED_AT_APPLY`] for its private key.
 fn credentials(
     name: &str,
     url: &str,
     branch: Option<&str>,
     access: &GitAccess,
-    deploy_key: Option<&DeployKeySecret>,
+    known_hosts: &BTreeMap<String, String>,
     repository: &Repository,
 ) -> Result<(Option<Secret>, GitSource), PlanError> {
     let secret_name = credentials_name(name);
@@ -527,11 +510,11 @@ fn credentials(
             None,
         ),
         GitAccess::DeployKey { .. } => {
-            let Some(key) = deploy_key else {
+            let Some(lines) = deploy_key_host(url).and_then(|host| known_hosts.get(&host)) else {
                 return Err(error(
                     ErrorKind::BadRequest,
-                    "unresolved_deploy_key",
-                    "The API makes a deploy key before planning; this change has none.",
+                    "unchecked_host_keys",
+                    "The API checks the host keys of a deploy key before planning; this host has none.",
                 ));
             };
             let ssh = if over_https(url) {
@@ -547,8 +530,8 @@ fn credentials(
                 Some(secret(
                     SSH_AUTH,
                     [
-                        (SSH_PRIVATE_KEY, key.private_key.as_str()),
-                        ("known_hosts", key.known_hosts.as_str()),
+                        (SSH_PRIVATE_KEY, FILLED_AT_APPLY),
+                        ("known_hosts", lines.as_str()),
                     ],
                 )),
                 ssh,
@@ -571,7 +554,8 @@ fn credentials(
 
 const BASIC_AUTH: &str = "kubernetes.io/basic-auth";
 const SSH_AUTH: &str = "kubernetes.io/ssh-auth";
-const SSH_PRIVATE_KEY: &str = "ssh-privatekey";
+/// The key of a deploy key's Secret that holds its private key.
+pub const SSH_PRIVATE_KEY: &str = "ssh-privatekey";
 
 impl BuildInput {
     /// Refuses what the `Build` would refuse.
@@ -609,8 +593,13 @@ impl BuildInput {
         self.method.builder_ref()
     }
 
-    /// `spec.source` of the `Build` `name`, and the credentials Secret it reads, if any.
-    fn source(&self, name: &str) -> Result<(SourceSpec, Option<Secret>), PlanError> {
+    /// `spec.source` of the `Build` `name`, and the credentials Secret it reads, if any, with the
+    /// checked host keys of a deploy key.
+    fn source(
+        &self,
+        name: &str,
+        known_hosts: &BTreeMap<String, String>,
+    ) -> Result<(SourceSpec, Option<Secret>), PlanError> {
         let (kind, secret) = match &self.source {
             BuildSource::Upload { .. } => (
                 SourceKind::Archive {
@@ -622,7 +611,6 @@ impl BuildInput {
                 url,
                 branch,
                 access,
-                deploy_key,
             } => {
                 let repository = check_git(url, branch.as_deref(), access)?;
                 let (secret, git) = credentials(
@@ -630,7 +618,7 @@ impl BuildInput {
                     url,
                     branch.as_deref(),
                     access,
-                    deploy_key.as_ref(),
+                    known_hosts,
                     &repository,
                 )?;
                 (SourceKind::Git { git }, secret)
@@ -770,9 +758,9 @@ impl<'a> Planner<'a> {
         check_host(change.host.as_deref(), change.port)?;
         change.build.check()?;
         let repository = self.repository(name)?;
-        let (source, credentials) = change.build.source(name)?;
+        let (source, credentials) = change.build.source(name, self.input.reads.known_hosts)?;
         if let Some(secret) = credentials {
-            self.create_object(&to_json(&secret)?, index)?;
+            self.create_credentials(&secret, index)?;
         }
         self.build_variables(name, &change.build.build_variables, false, index)?;
         let mut variables = change.variables.clone();
@@ -832,7 +820,7 @@ impl<'a> Planner<'a> {
             found.meta().annotations.as_ref().is_some_and(|a| {
                 ImageUpdates::read(a, []).setting == Some(UpdateSetting::NewBuilds)
             });
-        let (source, credentials) = change.build.source(name)?;
+        let (source, credentials) = change.build.source(name, self.input.reads.known_hosts)?;
         let current = self
             .builds_read()?
             .into_iter()
@@ -853,7 +841,7 @@ impl<'a> Planner<'a> {
         } else {
             let pushes_to = self.repository(name)?;
             if let Some(secret) = credentials {
-                self.create_object(&to_json(&secret)?, index)?;
+                self.create_credentials(&secret, index)?;
             }
             self.build_variables(name, &change.build.build_variables, false, index)?;
             let build = change.build.build(name, pushes_to.clone(), source, details);
@@ -984,6 +972,16 @@ impl<'a> Planner<'a> {
         Ok((pushes_to, changed))
     }
 
+    /// Creates the credentials Secret `secret`; the apply fills in a deploy key's private key.
+    fn create_credentials(&mut self, secret: &Secret, index: usize) -> Result<(), PlanError> {
+        self.create_object(&to_json(secret)?, index)?;
+        if secret.type_.as_deref() == Some(SSH_AUTH) {
+            self.fills
+                .insert(self.objects.len().saturating_sub(1), Fill::DeployKey);
+        }
+        Ok(())
+    }
+
     /// Writes the credentials Secret `<name>-git` the `Build` reads from now on, or deletes it when
     /// it reads none and no other `Build` reads it. A deploy key stays, so the key the person added
     /// to the Git host keeps working. A Secret of that name the `Build` does not read (`reads`) is
@@ -1004,7 +1002,7 @@ impl<'a> Planner<'a> {
             .map(|s| s.type_.clone().unwrap_or_default());
         match (wanted, existing) {
             (Some(secret), None) => {
-                self.create_object(&to_json(&secret)?, index)?;
+                self.create_credentials(&secret, index)?;
                 Ok(true)
             }
             (Some(_), Some(_)) if !reads => Err(refused(

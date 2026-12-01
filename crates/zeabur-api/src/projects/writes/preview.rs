@@ -627,6 +627,7 @@ mod tests {
             change: None,
             warnings: Vec::new(),
             raw_after: if deletes { Value::Null } else { body },
+            fill: None,
         }
     }
 

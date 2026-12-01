@@ -19,7 +19,7 @@ mod tests {
     use zeabur_plan::builds::builds;
     use zeabur_plan::{
         BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, Change,
-        ClusterFacts, DeployKeySecret, Fetched, GitAccess, Input, NameValue, Plan, PlanError,
+        ClusterFacts, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan, PlanError,
         PlanRequest, PlanSettings, Reads, ServedKind, ServiceSize, SetBuildChange, Write, plan,
     };
 
@@ -264,7 +264,6 @@ mod tests {
                 url: url.to_owned(),
                 branch: None,
                 access,
-                deploy_key: None,
             },
             ..upload("unused")
         }
@@ -278,24 +277,16 @@ mod tests {
     }
 
     /// The fields of a Git source, to change in a test.
-    fn git_fields(
-        build: &mut BuildInput,
-    ) -> (
-        &mut String,
-        &mut Option<String>,
-        &mut GitAccess,
-        &mut Option<DeployKeySecret>,
-    ) {
+    fn git_fields(build: &mut BuildInput) -> (&mut String, &mut Option<String>, &mut GitAccess) {
         let BuildSource::Git {
             url,
             branch,
             access,
-            deploy_key,
         } = &mut build.source
         else {
             panic!("a Git source");
         };
-        (url, branch, access, deploy_key)
+        (url, branch, access)
     }
 
     fn service() -> BuiltServiceChange {
@@ -336,8 +327,13 @@ mod tests {
             kind("networking.k8s.io", "Ingress", "ingresses"),
             kind("builder.zeabur.com", "Build", "builds"),
         ];
+        let known_hosts = github_host_keys();
         plan(
             Input {
+                reads: Reads {
+                    known_hosts: &known_hosts,
+                    ..Reads::default()
+                },
                 cluster: ClusterFacts {
                     kinds: &kinds,
                     ..ClusterFacts::default()
@@ -353,6 +349,15 @@ mod tests {
                 changes: vec![Change::CreateBuiltService(change)],
             },
         )
+    }
+
+    /// The host keys the API checked for github.com.
+    fn github_host_keys() -> std::collections::BTreeMap<String, String> {
+        [(
+            "github.com".to_owned(),
+            "github.com ssh-ed25519 AAAA\n".to_owned(),
+        )]
+        .into()
     }
 
     fn created(plan: &Plan, kind: &str) -> Option<Value> {
@@ -648,20 +653,13 @@ mod tests {
         fits_the_crd(&build);
     }
 
-    /// A deploy key reads the repository over SSH, from the Secret the API made.
+    /// A deploy key reads the repository over SSH. Its Secret trusts the host keys the API
+    /// checked and leaves the private key to the apply; a host the API did not check is refused.
     #[test]
     fn a_deploy_key_reads_over_ssh() {
         let mut change = git();
         *git_fields(&mut change.build).2 = GitAccess::DeployKey { known_hosts: None };
-        assert_eq!(
-            git_plan(change.clone()).unwrap_err().code,
-            "unresolved_deploy_key"
-        );
-        *git_fields(&mut change.build).3 = Some(DeployKeySecret {
-            private_key: "KEY".to_owned(),
-            known_hosts: "github.com ssh-ed25519 AAAA\n".to_owned(),
-        });
-        let plan = git_plan(change).unwrap();
+        let plan = git_plan(change.clone()).unwrap();
         let build = created(&plan, "Build").unwrap();
         assert_eq!(
             build["spec"]["source"]["git"]["url"],
@@ -674,6 +672,20 @@ mod tests {
         fits_the_crd(&build);
         let secret = created(&plan, "Secret").unwrap();
         assert_eq!(secret["type"], "kubernetes.io/ssh-auth");
+        assert_eq!(secret["stringData"]["ssh-privatekey"], FILLED_AT_APPLY);
+        assert_eq!(
+            secret["stringData"]["known_hosts"],
+            "github.com ssh-ed25519 AAAA\n"
+        );
+        let planned = plan
+            .objects
+            .iter()
+            .find(|o| o.target.kind == "Secret")
+            .unwrap();
+        assert_eq!(planned.fill, Some(Fill::DeployKey));
+
+        *git_fields(&mut change.build).0 = "https://gitlab.com/acme/site".to_owned();
+        assert_eq!(git_plan(change).unwrap_err().code, "unchecked_host_keys");
     }
 
     /// A repository the GitHub App reads names its installation and no Secret.
@@ -893,10 +905,12 @@ mod tests {
             kind("batch", "CronJob", "cronjobs"),
             kind("builder.zeabur.com", "Build", "builds"),
         ];
+        let known_hosts = github_host_keys();
         plan(
             Input {
                 reads: Reads {
                     objects: &objects,
+                    known_hosts: &known_hosts,
                     ..Reads::default()
                 },
                 cluster: ClusterFacts {
@@ -1124,14 +1138,10 @@ mod tests {
         // "glpat_2", base64.
         assert_eq!(body["data"]["password"], "Z2xwYXRfMg==");
 
-        let mut key = repository(
+        let key = repository(
             "https://github.com/acme/site",
             GitAccess::DeployKey { known_hosts: None },
         );
-        *git_fields(&mut key).3 = Some(DeployKeySecret {
-            private_key: "KEY".to_owned(),
-            known_hosts: "github.com ssh-ed25519 AAAA\n".to_owned(),
-        });
         let refused = on_cluster(
             set_build(key),
             running(LATEST, true),
@@ -1534,7 +1544,7 @@ mod tests {
     fn a_git_repository_makes_this_build() {
         let build = |access: GitAccess, branch: Option<&str>| {
             let mut change = git();
-            let (_, b, a, _) = git_fields(&mut change.build);
+            let (_, b, a) = git_fields(&mut change.build);
             *a = access;
             *b = branch.map(str::to_owned);
             created(&git_plan(change).unwrap(), "Build").unwrap()

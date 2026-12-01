@@ -29,6 +29,7 @@ pub mod releases;
 mod reload;
 mod route;
 pub mod rules;
+mod s3_keys;
 mod settings;
 mod shared;
 mod tasks;
@@ -36,17 +37,17 @@ pub mod terminal;
 pub mod token;
 
 pub use built_service::{
-    BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, DeployKeySecret, GitAccess,
-    Repository, SetBuildChange, deploy_key_host, parse_repository,
+    BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, GitAccess, Repository,
+    SSH_PRIVATE_KEY, SetBuildChange, deploy_key_host, parse_repository,
 };
 pub use certificates::{CheckedCertificate, IssuerRead, own_secret_name};
 pub use change::{
     AddDomainChange, BasicAuthUser, BuildMethod, BuildOptionsChange, CertificateChange,
     CertificateSource, Change, ConnectionRef, CopyS3KeysChange, DataEdit, DataKind,
-    EgressLimitChange, EnvImportChange, ErrorPageHtml, FieldOwners, GatewayParent, HttpOnlyReason,
-    IpAllowChange, KeptReason, LabelVolumeChange, NameValue, ObjectName, Plan, PlanRequest,
-    PlannedObject, ProbeKind, PublicPortChange, RouteKind, RouteRef, ServiceSize, Target,
-    TemplateChange, Update, Warning, Write,
+    EgressLimitChange, EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldOwners, Fill,
+    GatewayParent, HttpOnlyReason, IpAllowChange, KeptReason, LabelVolumeChange, NameValue,
+    ObjectName, Plan, PlanRequest, PlannedObject, ProbeKind, PublicPortChange, RouteKind, RouteRef,
+    S3Keys, ServiceSize, Target, TemplateChange, Update, Warning, Write,
 };
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
 pub use create::{ServedKind, created_object, resolve};
