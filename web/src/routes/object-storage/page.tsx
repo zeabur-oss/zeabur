@@ -20,6 +20,7 @@ import { GateTip, useGate } from "@/components/gate"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
+import { Column } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import {
@@ -49,11 +50,10 @@ import type { Event } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
 import { ObjectStorageSettings } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
-import { StoreMenu, StoreShell, useStorePage } from "@/routes/store/shell"
+import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import {
   SummaryCard,
   SummaryCardAside,
@@ -63,7 +63,6 @@ import {
   SummaryCardStatus,
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
-import { TabsContent } from "@zeabur-oss/design-system/components/tabs"
 
 const route = getRouteApi("/projects/$project/object-storage/$name")
 
@@ -114,14 +113,6 @@ export function ObjectStoragePage() {
   )
 }
 
-function Column({ children }: { children: ReactNode }) {
-  return (
-    <PageColumn width="content" className="my-6 md:my-8">
-      {children}
-    </PageColumn>
-  )
-}
-
 function Body({
   project,
   store,
@@ -138,10 +129,17 @@ function Body({
   const page = useStorePage(project, search.tab, objectStorageTabs)
   const { tab, shown, gates, unreadable, deleter, setTab, setPod } = page
   const events = storeEvents(useProjectEvents(project), store)
+  const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
+    id,
+    icon: tabIcons[id],
+    label: t(tabLabel[id]),
+    when: shown.includes(id),
+    render,
+  })
   return (
     <StoreShell
       project={project}
-      icon={HardDrivesIcon}
+      icon={<HardDrivesIcon aria-hidden="true" className="size-5" />}
       name={store.name}
       state={<ObjectStorageState store={store} size="md" />}
       kind={`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`}
@@ -149,7 +147,35 @@ function Body({
       updatedAt={updatedAt}
       failed={failed}
       tab={tab}
-      tabs={shown.map((value) => ({ value, icon: tabIcons[value], label: t(tabLabel[value]) }))}
+      tabs={[
+        entry("overview", () => (
+          <Overview
+            project={project}
+            store={store}
+            events={events}
+            onEvents={() => setTab("events")}
+          />
+        )),
+        entry("logs", () => (
+          <MemberLogs
+            project={project}
+            source={{ name: store.name, pods: store.pods, containers: [] }}
+            pod={search.pod}
+            onPodChange={setPod}
+          />
+        )),
+        entry("events", () => (
+          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
+        )),
+        entry("settings", () => (
+          <ObjectStorageSettings
+            project={project}
+            store={store}
+            mode={search.mode}
+            onMode={page.setMode}
+          />
+        )),
+      ]}
       tabsLabel={t("s3.tabs")}
       onTab={setTab}
       actions={
@@ -166,41 +192,6 @@ function Body({
         />
       }
     >
-      <TabsContent value="overview">
-        {tab === "overview" ? (
-          <Overview
-            project={project}
-            store={store}
-            events={events}
-            onEvents={() => setTab("events")}
-          />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="logs" className={tab === "logs" ? "flex min-h-0 flex-col" : undefined}>
-        {tab === "logs" ? (
-          <MemberLogs
-            project={project}
-            source={{ name: store.name, pods: store.pods, containers: [] }}
-            pod={search.pod}
-            onPodChange={setPod}
-          />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="events">
-        {tab === "events" ? (
-          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="settings">
-        {tab === "settings" ? (
-          <ObjectStorageSettings
-            project={project}
-            store={store}
-            mode={search.mode}
-            onMode={page.setMode}
-          />
-        ) : null}
-      </TabsContent>
       {deleter.dialog}
     </StoreShell>
   )

@@ -1,5 +1,6 @@
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
+import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 export function LoadingRows({
@@ -18,5 +19,14 @@ export function LoadingRows({
         <Skeleton key={i} delay={delay} className="h-10 w-full" />
       ))}
     </output>
+  )
+}
+
+/** The page's column, for what shows before a page has its data: loading, an error, not found. */
+export function Column({ children }: { children: ReactNode }) {
+  return (
+    <PageColumn width="content" className="my-6 md:my-8">
+      {children}
+    </PageColumn>
   )
 }
