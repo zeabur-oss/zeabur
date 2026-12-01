@@ -174,6 +174,7 @@ describe("changing a Git service's source", () => {
       build({
         gitUrl: "git@github.com:acme/site.git",
         credentials: { name: "site-git", own: true },
+        access: "deployKey",
       }),
     )
     expect(ssh.access).toBe("deployKey")
@@ -185,7 +186,9 @@ describe("changing a Git service's source", () => {
         },
       },
     })
-    const token = gitSourceOf(build({ credentials: { name: "site-git", own: true } }))
+    const token = gitSourceOf(
+      build({ credentials: { name: "site-git", own: true }, access: "token" }),
+    )
     expect(token).toMatchObject({ access: "token", token: "" })
     expect(repositoryProblems(token, true, { reading: false }).token).toBe(true)
   })

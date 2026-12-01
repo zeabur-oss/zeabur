@@ -5850,6 +5850,13 @@ components:
           description: >-
             Whether it is the one Zeabur made for this `Build` (`<name>-git`), which goes
             with it.
+    BuildGitAccess:
+      type: string
+      description: How a `Build` reads its Git repository.
+      enum:
+      - public
+      - token
+      - deployKey
     BuildInput:
       type: object
       description: One `Build`'s settings, whatever its source.
@@ -22027,6 +22034,11 @@ components:
       - suspended
       - keelWebhooks
       properties:
+        access:
+          oneOf:
+          - $ref: "#/components/schemas/BuildGitAccess"
+            description: How it reads the repository; none for an uploaded folder.
+          - type: "null"
         archive:
           type: boolean
           description: "Built from an uploaded folder (`spec.source.type: archive`) instead of a Git ref."

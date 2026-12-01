@@ -1101,6 +1101,17 @@ export type BuildCredentials = {
 }
 
 /**
+ * How a `Build` reads its Git repository.
+ */
+export type BuildGitAccess = (typeof BuildGitAccess)[keyof typeof BuildGitAccess]
+
+export const BuildGitAccess = {
+  public: "public",
+  token: "token",
+  deployKey: "deployKey",
+} as const
+
+/**
  * A variable and its value.
  */
 export type NameValue = {
@@ -10074,6 +10085,7 @@ export type ZeaburBuilderProblem = {
  * A `Build`.
  */
 export type ZeaburBuilderBuild = {
+  access?: BuildGitAccess | null
   /** Built from an uploaded folder (`spec.source.type: archive`) instead of a Git ref. */
   archive: boolean
   /**

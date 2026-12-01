@@ -97,8 +97,6 @@ export const buildProfile = (method: BuildMethod, folderDockerfile: boolean | un
 
 const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
 
-const overHttps = (url: string) => /^https?:/i.test(url.trim())
-
 /** What is wrong with the URL, as the server read it: `reading` until it answers. */
 function urlProblem(
   url: string,
@@ -287,8 +285,7 @@ const branchField = (ref: string | null | undefined) =>
 export function gitSourceOf(build: Build | undefined): GitSource {
   if (!build) return newGitSource()
   const url = build.gitUrl ?? ""
-  const access: Access =
-    url && !overHttps(url) ? "deployKey" : url && build.credentials ? "token" : "public"
+  const access: Access = build.access ?? "public"
   return {
     ...newGitSource(methodOf(build)),
     url,

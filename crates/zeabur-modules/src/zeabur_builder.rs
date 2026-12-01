@@ -91,6 +91,8 @@ pub struct ZeaburBuilderBuild {
     pub resolved_ref: Option<String>,
     /// The Secret it reads the repository's credentials from.
     pub credentials: Option<BuildCredentials>,
+    /// How it reads the repository; none for an uploaded folder.
+    pub access: Option<BuildGitAccess>,
     /// The build context inside the repository or folder; none for its root.
     pub context_dir: Option<String>,
     /// The Dockerfile, relative to the context; none for `Dockerfile`.
@@ -372,6 +374,33 @@ pub fn repository(image: &str) -> &str {
     }
 }
 
+/// How a `Build` reads its Git repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BuildGitAccess {
+    /// Over HTTP or HTTPS with no credentials.
+    Public,
+    /// Over HTTP or HTTPS with a token or password in a Secret.
+    Token,
+    /// Over SSH, with a deploy key.
+    DeployKey,
+}
+
+fn access_of(url: Option<&str>, credentials: bool) -> Option<BuildGitAccess> {
+    let url = url?.trim();
+    let web = ["http:", "https:"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    });
+    Some(if !web {
+        BuildGitAccess::DeployKey
+    } else if credentials {
+        BuildGitAccess::Token
+    } else {
+        BuildGitAccess::Public
+    })
+}
+
 /// The Secret a `Build` reads its repository's credentials from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct BuildCredentials {
@@ -424,7 +453,9 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
         });
     let upload_token = status.upload_token.as_ref();
     let text = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(str::to_owned);
+    let git_url = git.and_then(|g| filled(Some(&g.url)));
     ZeaburBuilderBuild {
+        access: access_of(git_url.as_deref(), credentials.is_some()),
         credentials,
         name,
         repository: spec
@@ -432,7 +463,7 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
             .as_ref()
             .and_then(|o| filled(o.image.as_ref()))
             .or_else(|| latest_image.as_deref().map(|i| repository(i).to_owned())),
-        git_url: git.and_then(|g| filled(Some(&g.url))),
+        git_url,
         git_ref: git.and_then(|g| filled(Some(&g.git_ref))),
         resolved_ref: filled(status.resolved_ref.as_ref()),
         archive: archive.is_some(),
@@ -642,6 +673,27 @@ mod tests {
             !serde_json::to_string(&found[0])
                 .unwrap()
                 .contains("production")
+        );
+    }
+
+    #[test]
+    fn a_build_says_how_it_reads_its_repository() {
+        assert_eq!(access_of(None, false), None);
+        assert_eq!(
+            access_of(Some("https://h/a"), false),
+            Some(BuildGitAccess::Public)
+        );
+        assert_eq!(
+            access_of(Some("HTTP://h/a"), true),
+            Some(BuildGitAccess::Token)
+        );
+        assert_eq!(
+            access_of(Some("git@h:a/b"), true),
+            Some(BuildGitAccess::DeployKey)
+        );
+        assert_eq!(
+            access_of(Some("ssh://git@h/a"), false),
+            Some(BuildGitAccess::DeployKey)
         );
     }
 
