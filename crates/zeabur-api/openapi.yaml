@@ -5193,6 +5193,13 @@ components:
           items:
             $ref: "#/components/schemas/BackupTarget"
           description: What it covered.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty or unknown, and the run counts for no target and for no restore.
     BackupSchedule:
       type: object
       description: One backup schedule.
@@ -5265,6 +5272,13 @@ components:
           items:
             $ref: "#/components/schemas/BackupTarget"
           description: What it covers in the project.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty, and the schedule covers no target.
     BackupTarget:
       type: object
       description: One thing a backup covers.

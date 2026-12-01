@@ -215,6 +215,10 @@ fn find(databases: Vec<Database>, project: &str, name: &str) -> Result<Option<Da
         (Some(_), Some(_)) => Err(format!(
             "Project {project} has more than one database named {name}. Connect to it from the cluster instead."
         )),
+        (Some(database), None) if database.unreadable.is_some() => Err(format!(
+            "{name} does not read as its definition, so its address is unknown: {}",
+            database.unreadable.unwrap_or_default()
+        )),
         (one, _) => Ok(one),
     }
 }

@@ -106,6 +106,10 @@ pub struct Run {
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
+    /// Why the object could not be read, when it does not match its definition. Every other field
+    /// is then empty or unknown, and the run counts for no target and for no restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
 }
 
 impl Run {
@@ -159,6 +163,10 @@ pub struct Schedule {
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
+    /// Why the object could not be read, when it does not match its definition. Every other field
+    /// is then empty, and the schedule covers no target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
 }
 
 /// What one provider found for a project.

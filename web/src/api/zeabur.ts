@@ -618,6 +618,12 @@ export type BackupRun = {
   startedAt?: string | null
   /** What it covered. */
   targets: BackupTarget[]
+  /**
+   * Why the object could not be read, when it does not match its definition. Every other field
+   * is then empty or unknown, and the run counts for no target and for no restore.
+   * @nullable
+   */
+  unreadable?: string | null
 }
 
 /**
@@ -760,6 +766,12 @@ export type BackupSchedule = {
   runNow?: BackupScheduleRunNow
   /** What it covers in the project. */
   targets: BackupTarget[]
+  /**
+   * Why the object could not be read, when it does not match its definition. Every other field
+   * is then empty, and the schedule covers no target.
+   * @nullable
+   */
+  unreadable?: string | null
 }
 
 /**

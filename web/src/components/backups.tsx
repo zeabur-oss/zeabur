@@ -154,7 +154,7 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
                 <span className="truncate type-meta text-muted-foreground">
                   {s.provider}
                   {t("common.sep")}
-                  <Schedule cron={s.cron} />
+                  {s.unreadable ?? <Schedule cron={s.cron} />}
                   {s.note
                     ? `${t("common.sep")}${t(s.note as "backups.veleroVolumesNeedSnapshots")}`
                     : ""}
@@ -185,9 +185,14 @@ export function RunRow({ run }: { run: Schemas.BackupRun }) {
         <span className="truncate type-mono" translate="no">
           <ObjectName link={run.object}>{run.name}</ObjectName>
         </span>
-        <span className="truncate type-meta text-muted-foreground" title={run.message ?? undefined}>
+        <span
+          className="truncate type-meta text-muted-foreground"
+          title={run.unreadable ?? run.message ?? undefined}
+        >
           {run.provider}
-          {run.message ? `${t("common.sep")}${run.message}` : ""}
+          {(run.unreadable ?? run.message)
+            ? `${t("common.sep")}${run.unreadable ?? run.message}`
+            : ""}
         </span>
       </div>
       <StatusPill health={outcomeHealth[run.outcome]} size="sm">

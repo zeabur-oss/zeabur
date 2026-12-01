@@ -299,6 +299,28 @@ async fn backups(
                 .iter()
                 .map(|u| refused_list(u, Some(project))),
         );
+        // What an unreadable database or backup holds is unknown, so the count of what the
+        // deletion loses would be a guess.
+        if let Some(database) = databases.items.iter().find(|d| {
+            d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some())
+        }) {
+            return Err(ApiError::from(Problem::new(
+                Kind::Invalid,
+                format!(
+                    "Database {} has an object that does not read as its definition, so Zeabur cannot tell which backups the deletion loses: {}",
+                    database.name,
+                    database
+                        .unreadable
+                        .clone()
+                        .or_else(|| database
+                            .backups
+                            .runs
+                            .iter()
+                            .find_map(|r| r.unreadable.clone()))
+                        .unwrap_or_default()
+                ),
+            )));
+        }
         for database in databases.items.into_iter().filter(|d| d.backups.stored) {
             let stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
                 vec![BackupStore::Unknown]
