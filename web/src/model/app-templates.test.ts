@@ -19,6 +19,7 @@ import {
   type AppTemplate,
   type TemplateInput,
 } from "@/model/app-templates"
+import { present } from "@/test/present"
 
 /** The catalog's templates; the Nix dev shell sets the directory. */
 const templates = resolve(process.env.ZEABUR_CATALOG ?? "", "templates")
@@ -117,14 +118,19 @@ const shownWords = (c: WordsCase) => {
 
 describe("app templates", () => {
   test("a generated value matches its input's pattern in every template", () => {
-    const generated = catalogInputs.filter(({ input }) => input.generate?.type === "random")
+    const generated = catalogInputs.flatMap(({ template, input }) => {
+      if (input.generate?.type !== "random") return []
+      const name = `${template}.${input.name}`
+      const generate = {
+        bytes: present(input.generate.bytes, `${name} bytes`),
+        encoding: present(input.generate.encoding, `${name} encoding`),
+      }
+      return [{ template, input, generate }]
+    })
     expect(generated.length).toBeGreaterThan(0)
     const refused = generated
-      .filter(({ input }) => {
-        const value = generate({
-          bytes: input.generate!.bytes!,
-          encoding: input.generate!.encoding!,
-        })
+      .filter(({ input, generate: how }) => {
+        const value = generate(how)
         return !new RegExp(input.validation?.pattern ?? "").test(value)
       })
       .map(({ template, input }) => `${template}.${input.name}`)

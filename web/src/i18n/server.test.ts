@@ -5,6 +5,7 @@ import { join, resolve } from "node:path"
 import { en, type Messages } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
+import { present } from "@/test/present"
 
 const crates = resolve(import.meta.dir, "../../../crates")
 const scopes = /^(diagnosis|gap|trace|incident|problem)\./
@@ -20,8 +21,8 @@ function sentKeys() {
   const found = new Set<string>()
   const read = (dir: string, pattern: RegExp) => {
     for (const file of files(dir))
-      for (const match of readFileSync(file, "utf8").matchAll(pattern))
-        if (scopes.test(match[1]!)) found.add(match[1]!)
+      for (const [, key] of readFileSync(file, "utf8").matchAll(pattern))
+        if (key !== undefined && scopes.test(key)) found.add(key)
   }
   for (const crate of ["zeabur-modules", "zeabur-plan", "zeabur-api"])
     read(join(crates, crate, "src"), /Message::new\("([^"]+)"/g)
@@ -32,9 +33,11 @@ function sentKeys() {
 
 const dictionaries = { en, "zh-TW": zhTW, "zh-CN": zhCN } as Record<string, Messages>
 const say = (language: string, key: string, params: Record<string, string>) =>
-  (dictionaries[language]![`sentence.${key}` as keyof Messages] as (p: typeof params) => string)(
-    params,
-  )
+  (
+    present(dictionaries[language], language)[`sentence.${key}` as keyof Messages] as (
+      p: typeof params,
+    ) => string
+  )(params)
 
 describe("server sentences", () => {
   test("every key the Rust code and fixtures send has words in every language", () => {

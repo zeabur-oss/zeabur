@@ -23,6 +23,7 @@ import {
   projectUsage,
   service as serviceOf,
 } from "@/test/fixtures"
+import { present } from "@/test/present"
 
 const pod = (name: string, extra: Partial<Pod> = {}) => podOf({ name, ...extra })
 
@@ -85,7 +86,7 @@ describe("live usage", () => {
     const rows = measured(web, usage([["web-1", 40, 100 * MiB]]))
     expect(sumUsage(rows)).toStrictEqual({ cpu: 40, memory: 100 * MiB, pods: 1 })
     expect(
-      notesFor(rows[1]!, { memory: 128 * MiB }, { memory: 256 * MiB }).map((n) => n.kind),
+      notesFor(present(rows[1]), { memory: 128 * MiB }, { memory: 256 * MiB }).map((n) => n.kind),
     ).toStrictEqual(["no-sample"])
   })
 

@@ -25,7 +25,11 @@ function random(seed: number): Random {
   const int = (min: number, max: number) => min + Math.floor(next() * (max - min + 1))
   return {
     int,
-    pick: (items) => items[int(0, items.length - 1)]!,
+    pick: (items) => {
+      const item = items[int(0, items.length - 1)]
+      if (item === undefined) throw new Error("pick needs a non-empty list")
+      return item
+    },
     list: (max, make) => Array.from({ length: int(0, max) }, make),
   }
 }

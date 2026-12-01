@@ -11,6 +11,7 @@ import {
   sharedRules,
   showsRules,
 } from "@/model/reach"
+import { present } from "@/test/present"
 
 type Reach = Schemas.NetworkPolicyService
 type Access = Schemas.NetworkPolicyAccess
@@ -59,11 +60,11 @@ describe("reachSummary", () => {
     const s = reachSummary(reach(accesses), nameOf)
     expect(s.few).toBe(false)
     const [blocked, allowed] = s.groups
-    expect(namesShown(blocked!)).toEqual({
+    expect(namesShown(present(blocked))).toEqual({
       names: ["s32", "s33", "s34", "s35", "s36"],
       more: 10,
     })
-    expect(namesShown(allowed!)).toEqual({ names: [], more: 32 })
+    expect(namesShown(present(allowed))).toEqual({ names: [], more: 32 })
   })
 
   test("the threshold is inclusive", () => {
@@ -91,8 +92,10 @@ describe("rules per peer", () => {
 
   test("each peer keeps the rules that decide it", () => {
     const [blocked, allowed] = reachSummary(reach(["allowed", "blocked"]), nameOf).groups
-    expect(blocked!.peers).toEqual([{ id: "p/deployment/s01", name: "s01", via: ["default-deny"] }])
-    expect(allowed!.peers[0]!.via).toEqual(["allow-s0"])
+    expect(present(blocked).peers).toEqual([
+      { id: "p/deployment/s01", name: "s01", via: ["default-deny"] },
+    ])
+    expect(present(present(allowed).peers[0]).via).toEqual(["allow-s0"])
   })
 
   test("peers decided by the same rules are said together, in name order", () => {
@@ -124,6 +127,6 @@ test("filterPeers matches part of a name, ignoring case and spaces", () => {
     { id: "a", name: "Billing-Sync", via: [] },
     { id: "b", name: "db", via: [] },
   ]
-  expect(filterPeers(peers, " sync ")).toEqual([peers[0]!])
+  expect(filterPeers(peers, " sync ")).toEqual([present(peers[0])])
   expect(filterPeers(peers, "")).toEqual(peers)
 })

@@ -64,9 +64,11 @@ describe("hunks", () => {
       expect(shown[0]).not.toBe(null)
       expect(shown.at(-1)).not.toBe(null)
       expect(shown.every((line, i) => line !== null || shown[i + 1] !== null)).toBeTruthy()
-      for (let i = 1; i < shown.length; i++)
-        if (shown[i - 1] && shown[i])
-          expect(diff.indexOf(shown[i]!)).toBe(diff.indexOf(shown[i - 1]!) + 1)
+      for (let i = 1; i < shown.length; i++) {
+        const before = shown[i - 1]
+        const line = shown[i]
+        if (before && line) expect(diff.indexOf(line)).toBe(diff.indexOf(before) + 1)
+      }
     })
   })
 })

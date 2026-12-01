@@ -38,6 +38,7 @@ import {
   type GitService,
 } from "@/model/git-service"
 import { build as buildOf, buildRun, capability } from "@/test/fixtures"
+import { present } from "@/test/present"
 
 /** The repository a change's Build reads. */
 const source = (change: Schemas.BuiltServiceChange) =>
@@ -87,13 +88,15 @@ describe("repository addresses", () => {
     expect(keyscanCommand("git.example.com:2222")).toBe(
       "ssh-keyscan -t ed25519,ecdsa -p 2222 git.example.com",
     )
-    expect(deployKeyPage(parseRepository("https://github.com/acme/site")!)).toBe(
+    expect(deployKeyPage(present(parseRepository("https://github.com/acme/site")))).toBe(
       "https://github.com/acme/site/settings/keys/new",
     )
-    expect(deployKeyPage(parseRepository("git@gitlab.com:g/app.git")!)).toBe(
+    expect(deployKeyPage(present(parseRepository("git@gitlab.com:g/app.git")))).toBe(
       "https://gitlab.com/g/app/-/settings/repository#js-deploy-keys-settings",
     )
-    expect(deployKeyPage(parseRepository("https://git.example.com/acme/site")!)).toBeUndefined()
+    expect(
+      deployKeyPage(present(parseRepository("https://git.example.com/acme/site"))),
+    ).toBeUndefined()
     expect(tokenUser("github.com")).toBe("x-access-token")
     expect(tokenUser("gitlab.com")).toBe("oauth2")
     expect(tokenUser("git.example.com")).toBe("")

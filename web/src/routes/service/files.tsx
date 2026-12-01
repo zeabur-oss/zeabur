@@ -1395,7 +1395,9 @@ function UploadDialog({
       state: "waiting",
     }))
     const update = (index: number, change: Partial<Upload>) => {
-      state[index] = { ...state[index]!, ...change }
+      const current = state[index]
+      if (!current) return
+      state[index] = { ...current, ...change }
       onProgress([...state])
     }
     onProgress([...state])

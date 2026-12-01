@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { check, documentsOf, inCreateOrder, lineOf } from "@/model/create"
+import { present } from "@/test/present"
 
 const deployment = `apiVersion: apps/v1
 kind: Deployment
@@ -61,10 +62,10 @@ describe("documentsOf", () => {
       [1, "Service", "api", 16],
     ])
     expect(docs[1]?.namespace).toBe("prod")
-    expect(lineOf(docs[0]!, "spec.template.spec.containers[0].image")).toBe(12)
-    expect(lineOf(docs[1]!, "spec.ports[0].port")).toBe(22)
-    expect(lineOf(docs[1]!, "metadata.labels[app]")).toBe(18)
-    expect(lineOf(docs[1]!, "nothing.here")).toBe(16)
+    expect(lineOf(present(docs[0]), "spec.template.spec.containers[0].image")).toBe(12)
+    expect(lineOf(present(docs[1]), "spec.ports[0].port")).toBe(22)
+    expect(lineOf(present(docs[1]), "metadata.labels[app]")).toBe(18)
+    expect(lineOf(present(docs[1]), "nothing.here")).toBe(16)
   })
 
   test("a document that does not read names its line", () => {
