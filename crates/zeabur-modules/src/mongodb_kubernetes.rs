@@ -62,6 +62,10 @@ const DATA_VOLUME: &str = "data-volume";
 const MONGOD: &str = "mongod";
 
 /// The fields of a `MongoDBCommunity` that Zeabur reads [mck-crd].
+///
+/// This is a view, not a generated kind: the CRD leaves `spec.additionalMongodConfig` and
+/// `spec.statefulSet.spec` free-form, so a generated type would hold them as maps of JSON values
+/// and Zeabur would read the same fields from them.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct View {

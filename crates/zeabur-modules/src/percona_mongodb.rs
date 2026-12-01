@@ -27,16 +27,17 @@
 //! [psmdb-users]: https://docs.percona.com/percona-operator-for-mongodb/users.html
 //! [psmdb-backups]: https://docs.percona.com/percona-operator-for-mongodb/backups.html
 
+pub mod crd;
+
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::core::v1::PersistentVolumeClaimSpec;
-use serde::Deserialize;
-use serde_json::Value;
 use zeabur_kube::DynamicObject;
 
+use self::crd::perconaservermongodbbackups::PerconaServerMongoDbBackup;
+use self::crd::perconaservermongodbs::{PerconaServerMongoDb, PerconaServerMongoDbBackupStorages};
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::{Module, Read, filled, filled_time, read_as};
+use crate::{Module, NotReadable, Read, filled, filled_time, try_parsed};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -93,164 +94,27 @@ fn outcome(word: Option<&str>) -> Outcome {
     }
 }
 
-/// The fields of a `PerconaServerMongoDB` that Zeabur reads [psmdb-cr].
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ClusterView {
-    spec: ClusterSpec,
-    status: ClusterStatus,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ClusterSpec {
-    image: Option<String>,
-    replsets: Vec<Replset>,
-    secrets: Secrets,
-    backup: BackupSpec,
-    users: Vec<User>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Replset {
-    name: Option<String>,
-    size: Option<i64>,
-    volume_spec: Option<VolumeSpec>,
-    resources: Option<Value>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct VolumeSpec {
-    persistent_volume_claim: Option<PersistentVolumeClaimSpec>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Secrets {
-    users: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct BackupSpec {
+fn s3_store(
+    name: &str,
+    storage: &PerconaServerMongoDbBackupStorages,
     enabled: bool,
-    tasks: Vec<Task>,
-    storages: BTreeMap<String, Storage>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Task {
-    name: Option<String>,
-    schedule: Option<String>,
-    enabled: Option<bool>,
-    storage_name: Option<String>,
-    retention: Option<Retention>,
-    keep: Option<i64>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Retention {
-    count: Option<i64>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Storage {
-    s3: S3,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct S3 {
-    bucket: Option<String>,
-    prefix: Option<String>,
-    endpoint_url: Option<String>,
-    credentials_secret: Option<String>,
-    region: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct User {
-    name: Option<String>,
-    db: Option<String>,
-    password_secret_ref: Option<PasswordRef>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct PasswordRef {
-    name: Option<String>,
-    key: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct ClusterStatus {
-    state: Option<String>,
-    message: Option<String>,
-    mongo_version: Option<String>,
-    observed_generation: Option<i64>,
-    replsets: BTreeMap<String, ReplsetStatus>,
-    conditions: Vec<Condition>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ReplsetStatus {
-    ready: Option<i64>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Condition {
-    #[serde(rename = "type")]
-    type_: String,
-    status: String,
-}
-
-/// The fields of a `PerconaServerMongoDBBackup` that Zeabur reads [psmdb-backups].
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct BackupView {
-    spec: BackupObjectSpec,
-    status: BackupStatus,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct BackupObjectSpec {
-    cluster_name: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct BackupStatus {
-    state: Option<String>,
-    start: Option<String>,
-    completed: Option<String>,
-    error: Option<String>,
-    destination: Option<String>,
-}
-
-fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<String>) -> Store {
-    let s3 = &storage.s3;
-    let destination = filled(s3.bucket.as_ref()).map(|bucket| {
-        filled(s3.prefix.as_ref()).map_or_else(
-            || format!("s3://{bucket}"),
-            |prefix| format!("s3://{bucket}/{prefix}"),
-        )
-    });
+    retention: Option<String>,
+) -> Store {
+    let s3 = storage.s3.as_ref();
+    let destination = s3
+        .and_then(|s3| filled(Some(&s3.bucket)).map(|bucket| (bucket, s3)))
+        .map(|(bucket, s3)| {
+            filled(s3.prefix.as_ref()).map_or_else(
+                || format!("s3://{bucket}"),
+                |prefix| format!("s3://{bucket}/{prefix}"),
+            )
+        });
     Store {
         name: name.to_owned(),
         destination,
-        endpoint: filled(s3.endpoint_url.as_ref()),
-        secret: filled(s3.credentials_secret.as_ref()),
-        region: filled(s3.region.as_ref()),
+        endpoint: s3.and_then(|s| filled(s.endpoint_url.as_ref())),
+        secret: s3.and_then(|s| filled(s.credentials_secret.as_ref())),
+        region: s3.and_then(|s| filled(s.region.as_ref())),
         retention,
         in_use: enabled,
     }
@@ -259,30 +123,27 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
 /// The cluster's backups: where they go, the scheduled tasks, and the newest twenty runs.
 fn backups_of(
     namespace: &str,
-    cluster: &DynamicObject,
-    view: &ClusterView,
+    cluster: &PerconaServerMongoDb,
     name: &str,
-    backups: &[DynamicObject],
+    backups: &[PerconaServerMongoDbBackup],
 ) -> Backups {
-    let backup = &view.spec.backup;
-    let enabled = backup.enabled;
+    let spec = cluster.spec.backup.as_ref();
+    let enabled = spec.is_some_and(|b| b.enabled);
+    let tasks = spec.and_then(|b| b.tasks.as_deref()).unwrap_or_default();
+    let storages = spec.and_then(|b| b.storages.as_ref());
     let target = Target {
         kind: TargetKind::Database,
         name: name.to_owned(),
     };
-    let mut schedules: Vec<Schedule> = backup
-        .tasks
+    let mut schedules: Vec<Schedule> = tasks
         .iter()
         .filter_map(|task| {
             let cron = task.schedule.as_ref()?;
             Some(Schedule {
-                name: format!(
-                    "{namespace}/{name}/{}",
-                    task.name.as_deref().unwrap_or_default()
-                ),
+                name: format!("{namespace}/{name}/{}", task.name),
                 provider: MODULE.id.to_owned(),
                 cron: cron.clone(),
-                paused: !enabled || task.enabled == Some(false),
+                paused: !enabled || !task.enabled,
                 targets: vec![target.clone()],
                 note: None,
                 ..Schedule::default()
@@ -290,13 +151,10 @@ fn backups_of(
         })
         .collect();
     schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    let store = backup
-        .storages
-        .get_key_value(STORAGE)
-        .or_else(|| backup.storages.iter().next())
+    let store = storages
+        .and_then(|all| all.get_key_value(STORAGE).or_else(|| all.iter().next()))
         .map(|(storage_name, storage)| {
-            let retention = backup
-                .tasks
+            let retention = tasks
                 .iter()
                 .find(|t| t.storage_name.as_ref() == Some(storage_name))
                 .and_then(|t| t.retention.as_ref().and_then(|r| r.count).or(t.keep))
@@ -305,24 +163,22 @@ fn backups_of(
         });
     let mut runs: Vec<Run> = backups
         .iter()
-        .filter_map(|b| {
-            let run: BackupView = read_as(b);
-            (run.spec.cluster_name.as_deref() == Some(name)).then_some((b, run.status))
-        })
-        .map(|(b, status)| {
-            let outcome = outcome(status.state.as_deref());
+        .filter(|b| b.spec.cluster_name.as_deref() == Some(name))
+        .map(|b| {
+            let status = b.status.as_ref();
+            let outcome = outcome(status.and_then(|s| s.state.as_deref()));
             Run {
                 unreadable: None,
                 name: b.metadata.name.clone().unwrap_or_default(),
                 provider: MODULE.id.to_owned(),
                 targets: vec![target.clone()],
                 outcome,
-                started_at: filled_time(status.start.as_ref())
+                started_at: filled_time(status.and_then(|s| s.start.as_ref()))
                     .or_else(|| b.metadata.creation_timestamp.as_ref().map(|t| t.0)),
-                finished_at: filled_time(status.completed.as_ref()),
-                message: filled(status.error.as_ref()),
+                finished_at: filled_time(status.and_then(|s| s.completed.as_ref())),
+                message: filled(status.and_then(|s| s.error.as_ref())),
                 restore_from: (outcome == Outcome::Succeeded)
-                    .then(|| filled(status.destination.as_ref()))
+                    .then(|| filled(status.and_then(|s| s.destination.as_ref())))
                     .flatten(),
                 object: None,
             }
@@ -332,19 +188,24 @@ fn backups_of(
     newest(&mut runs, 20);
     // The operator has seen this spec, restarted the members with the backup agents and given
     // them the storage: `PBMReady` is "PBMConfigurationIsUpToDate".
+    let status = cluster.status.as_ref();
     let seen = cluster.metadata.generation.is_some()
-        && view.status.observed_generation == cluster.metadata.generation;
-    let pbm = view
-        .status
-        .conditions
-        .iter()
-        .any(|c| c.type_ == "PBMReady" && c.status == "True");
-    let ready = enabled && seen && pbm && view.status.state.as_deref() == Some("ready");
+        && status.and_then(|s| s.observed_generation) == cluster.metadata.generation;
+    let pbm = status
+        .and_then(|s| s.conditions.as_ref())
+        .is_some_and(|all| {
+            all.iter()
+                .any(|c| c.r#type == "PBMReady" && c.status == "True")
+        });
+    let ready = enabled && seen && pbm && status.and_then(|s| s.state.as_deref()) == Some("ready");
     Backups {
-        endpoints: backup
-            .storages
-            .values()
-            .map(|s| filled(s.s3.endpoint_url.as_ref()))
+        endpoints: storages
+            .into_iter()
+            .flat_map(BTreeMap::values)
+            .map(|s| {
+                s.s3.as_ref()
+                    .and_then(|s3| filled(s3.endpoint_url.as_ref()))
+            })
             .collect(),
         store,
         schedules,
@@ -359,14 +220,12 @@ fn backups_of(
 /// The first user of `spec.users`. Without `passwordSecretRef` the operator keeps its password in
 /// `<cluster>-custom-user-secret` under the user's name, letters and digits only
 /// (`pkg/controller/perconaservermongodb/custom_users.go`, `pkg/psmdb/secret/secret.go`, v1.23.1).
-fn app_user(view: &ClusterView, name: &str) -> Option<AppUser> {
-    let user = view.spec.users.first()?;
-    let username = user.name.clone()?;
+fn app_user(cluster: &PerconaServerMongoDb, name: &str) -> Option<AppUser> {
+    let user = cluster.spec.users.as_ref()?.first()?;
+    let username = user.name.clone();
     let database = Some(user.db.clone().unwrap_or_else(|| "admin".to_owned()));
     let reference = user.password_secret_ref.as_ref();
-    let secret = reference
-        .and_then(|r| r.name.clone())
-        .unwrap_or_else(|| format!("{name}-custom-user-secret"));
+    let secret = reference.map_or_else(|| format!("{name}-custom-user-secret"), |r| r.name.clone());
     let password_key = reference.map_or_else(
         || username.clone(),
         |r| r.key.clone().unwrap_or_else(|| "password".to_owned()),
@@ -383,31 +242,52 @@ fn app_user(view: &ClusterView, name: &str) -> Option<AppUser> {
 const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 
 /// One `PerconaServerMongoDB` as a database, with its backups. Runs are the newest twenty.
-#[must_use]
-pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObject]) -> Database {
+///
+/// The objects are the cluster port's answers, which become typed here; the cluster also stays as
+/// read for [`Database::object`], so an edit starts from every field the cluster has.
+///
+/// # Errors
+///
+/// When one of the objects does not read as its kind.
+pub fn database(
+    namespace: &str,
+    object: &DynamicObject,
+    backups: &[DynamicObject],
+) -> Result<Database, NotReadable> {
+    let cluster: PerconaServerMongoDb = try_parsed(object)?;
+    let own = object.metadata.name.as_deref();
+    // Only this cluster's own backups, so another cluster's unreadable one does not hide this one.
+    let backups = backups
+        .iter()
+        .filter(|b| {
+            b.data
+                .pointer("/spec/clusterName")
+                .and_then(serde_json::Value::as_str)
+                == own
+        })
+        .map(try_parsed)
+        .collect::<Result<Vec<PerconaServerMongoDbBackup>, _>>()?;
     let name = cluster.metadata.name.clone().unwrap_or_default();
-    let read: ClusterView = read_as(cluster);
-    let replset = read.spec.replsets.first();
+    let spec = &cluster.spec;
+    let status = cluster.status.as_ref();
+    let replset = spec.replsets.iter().flatten().next();
     let rs = replset
         .and_then(|r| r.name.clone())
         .unwrap_or_else(|| "rs0".to_owned());
-    let members = replset.and_then(|r| r.size).unwrap_or(3);
-    let ready = read
-        .status
-        .replsets
-        .get(&rs)
+    let members = replset.map_or(3, |r| i64::from(r.size));
+    let ready = status
+        .and_then(|s| s.replsets.as_ref())
+        .and_then(|all| all.get(&rs))
         .and_then(|r| r.ready)
-        .unwrap_or(0);
-    let word = filled(read.status.state.as_ref());
-    let image = filled(read.spec.image.as_ref());
-    let version = filled(read.status.mongo_version.as_ref())
+        .map_or(0, i64::from);
+    let word = filled(status.and_then(|s| s.state.as_ref()));
+    let image = filled(Some(&spec.image));
+    let version = filled(status.and_then(|s| s.mongo_version.as_ref()))
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let secret = filled(read.spec.secrets.users.as_ref())
+    let secret = filled(spec.secrets.as_ref().and_then(|s| s.users.as_ref()))
         .unwrap_or_else(|| OPERATOR_USERS_SECRET.to_owned());
-    let claim = replset
-        .and_then(|r| r.volume_spec.as_ref())
-        .and_then(|v| v.persistent_volume_claim.as_ref());
-    Database {
+    let claim = replset.and_then(|r| r.volume_spec.persistent_volume_claim.as_ref());
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "psmdb.percona.com/v1",
             "PerconaServerMongoDB",
@@ -423,7 +303,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
         resource: CLUSTERS.resource.to_owned(),
         state: state(word.as_deref(), members, ready),
         phase: word,
-        message: filled(read.status.message.as_ref()),
+        message: filled(status.and_then(|s| s.message.as_ref())),
         members,
         ready,
         primary: None,
@@ -433,10 +313,12 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
             .and_then(|c| c.resources.as_ref())
             .and_then(|r| r.requests.as_ref())
             .and_then(|r| r.get("storage"))
-            .map(|q| q.0.clone()),
+            .and_then(databases::quantity),
         storage_class: claim.and_then(|c| c.storage_class_name.clone()),
         claims: Vec::new(),
-        resources: replset.and_then(|r| r.resources.clone()),
+        resources: replset
+            .and_then(|r| r.resources.as_ref())
+            .and_then(|r| serde_json::to_value(r).ok()),
         connection: Connection {
             host: format!("{name}-{rs}.{namespace}.svc"),
             port: 27017,
@@ -447,21 +329,27 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
             password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
             options: Some(format!("replicaSet={rs}")),
         },
-        app: app_user(&read, &name),
-        backups: backups_of(namespace, cluster, &read, &name, backups),
+        app: app_user(&cluster, &name),
+        backups: backups_of(namespace, &cluster, &name, &backups),
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        object: databases::written(cluster),
+        object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(cluster),
+        restored: databases::restored(object),
         unmanaged: false,
         unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
+
+    fn database(namespace: &str, object: &DynamicObject, backups: &[DynamicObject]) -> Database {
+        super::database(namespace, object, backups).unwrap()
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -479,7 +367,7 @@ mod tests {
                     "storageClassName": "local-path",
                     "resources": {"requests": {"storage": "2Gi"}}}}}],
                 "backup": {
-                    "enabled": true,
+                    "enabled": true, "image": "b:1",
                     "storages": {"backups": {"type": "s3", "s3": {
                         "bucket": "b", "prefix": "shop", "endpointUrl": "http://s3:8333",
                         "credentialsSecret": "mongo-backups-s3"}}},
@@ -488,7 +376,7 @@ mod tests {
                                "retention": {"type": "count", "count": 7, "deleteFromStorage": true}}]
                 }
             },
-            "status": {"state": "ready", "mongoVersion": "8.0.32-14", "observedGeneration": 2,
+            "status": {"state": "ready", "ready": 1, "size": 1, "mongoVersion": "8.0.32-14", "observedGeneration": 2,
                        "conditions": [{"type": "PBMReady", "status": "True"}],
                        "replsets": {"rs0": {"ready": 1, "size": 1, "status": "ready"}}}
         }));
@@ -536,7 +424,7 @@ mod tests {
         let cluster = object(serde_json::json!({
             "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
             "metadata": {"name": "mongo", "namespace": "shop"},
-            "spec": {"image": "x:1", "replsets": [{"name": "rs0", "size": 3}],
+            "spec": {"image": "x:1", "replsets": [{"name": "rs0", "size": 3, "volumeSpec": {"emptyDir": {}}}],
                      "secrets": {"users": "mongo-secrets"}},
         }));
         assert_eq!(
@@ -550,9 +438,9 @@ mod tests {
         let cluster = object(serde_json::json!({
             "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
             "metadata": {"name": "mongo", "namespace": "shop"},
-            "spec": {"image": "x:1", "replsets": [{"name": "rs0", "size": 3}],
-                     "backup": {"enabled": false, "tasks": [{"name": "d", "schedule": "0 3 * * *"}]}},
-            "status": {"state": "initializing"}
+            "spec": {"image": "x:1", "replsets": [{"name": "rs0", "size": 3, "volumeSpec": {"emptyDir": {}}}],
+                     "backup": {"enabled": false, "image": "b:1", "tasks": [{"name": "d", "enabled": true, "schedule": "0 3 * * *"}]}},
+            "status": {"state": "initializing", "ready": 0, "size": 3}
         }));
         let db = database("shop", &cluster, &[]);
         assert_eq!(db.state, State::Progressing);
@@ -570,7 +458,7 @@ mod tests {
                 &object(serde_json::json!({
                     "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
                     "metadata": {"name": "mongo", "namespace": "shop"},
-                    "spec": {"replsets": [{"name": "rs0", "size": 1}], "users": users}
+                    "spec": {"image": "x:1", "replsets": [{"name": "rs0", "size": 1, "volumeSpec": {"emptyDir": {}}}], "users": users}
                 })),
                 &[],
             )
@@ -588,11 +476,26 @@ mod tests {
             ("mongo-custom-user-secret", "app")
         );
         let own = with(serde_json::json!([{"name": "shop", "db": "shop",
-            "passwordSecretRef": {"name": "shop-login", "key": "pw"}}]))
+            "passwordSecretRef": {"name": "shop-login", "key": "pw"},
+            "roles": [{"name": "readWrite", "db": "shop"}]}]))
         .unwrap();
         assert_eq!(
             (own.secret.as_str(), own.password_key.as_str()),
             ("shop-login", "pw")
+        );
+    }
+
+    #[test]
+    fn a_cluster_that_does_not_match_its_definition_is_not_readable() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "spec": {"replsets": [{"name": "rs0", "size": 3}]}
+        }));
+        let error = super::database("shop", &cluster, &[]).unwrap_err();
+        assert_eq!(
+            (error.kind.as_str(), error.name.as_str()),
+            ("PerconaServerMongoDB", "mongo")
         );
     }
 }

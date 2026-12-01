@@ -171,7 +171,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         with: &[crate::percona_mongodb::BACKUPS],
         database: |namespace, cluster, with| {
             use crate::percona_mongodb::{BACKUPS, database};
-            Ok(database(namespace, cluster, with.of(&BACKUPS)))
+            database(namespace, cluster, with.of(&BACKUPS))
         },
         unmanaged: false,
         restart: false,
@@ -221,7 +221,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Dragonfly,
         clusters: crate::dragonfly::STORES,
         with: &[],
-        database: |namespace, store, _| Ok(crate::dragonfly::database(namespace, store)),
+        database: |namespace, store, _| crate::dragonfly::database(namespace, store),
         unmanaged: false,
         restart: false,
     },

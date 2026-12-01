@@ -20,11 +20,13 @@
 //! [df-api]: https://github.com/dragonflydb/dragonfly-operator/blob/v1.7.1/api/v1alpha1/dragonfly_types.go
 //! [df-backups]: https://www.dragonflydb.io/docs/managing-dragonfly/backups
 
-use serde_json::Value;
+pub mod crd;
+
 use zeabur_kube::DynamicObject;
 
+use self::crd::dragonflies::Dragonfly;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
-use crate::{Module, Read, text};
+use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -53,22 +55,36 @@ fn state(phase: Option<&str>, members: i64) -> State {
 }
 
 /// One `Dragonfly` as a database.
-#[must_use]
-pub fn database(namespace: &str, store: &DynamicObject) -> Database {
+///
+/// The object is the cluster port's answer, which becomes typed here; it also stays as read for
+/// [`Database::object`], so an edit starts from every field the store has.
+///
+/// # Errors
+///
+/// When one of the objects does not read as its kind.
+pub fn database(namespace: &str, object: &DynamicObject) -> Result<Database, NotReadable> {
+    let store: Dragonfly = try_parsed(object)?;
     let name = store.metadata.name.clone().unwrap_or_default();
-    let members = databases::int(store, "/spec/replicas").unwrap_or(1);
-    let phase = text(store, "/status/phase");
+    let spec = &store.spec;
+    let members = spec.replicas.map_or(1, i64::from);
+    let phase = filled(store.status.as_ref().and_then(|s| s.phase.as_ref()));
     let state = state(phase.as_deref(), members);
-    let image = text(store, "/spec/image");
-    let claim = store
-        .data
-        .pointer("/spec/snapshot/persistentVolumeClaimSpec");
+    let image = filled(spec.image.as_ref());
+    let claim = spec
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.persistent_volume_claim_spec.as_ref());
+    let password_ref = spec
+        .authentication
+        .as_ref()
+        .and_then(|a| a.password_from_secret.as_ref());
     let password = (
-        text(store, "/spec/authentication/passwordFromSecret/name"),
-        text(store, "/spec/authentication/passwordFromSecret/key")
+        password_ref.and_then(|r| filled(r.name.as_ref())),
+        password_ref
+            .and_then(|r| filled(Some(&r.key)))
             .unwrap_or_else(|| "password".to_owned()),
     );
-    Database {
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "dragonflydb.io/v1alpha1",
             "Dragonfly",
@@ -94,15 +110,16 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Database {
             .map(|t| t.trim_start_matches('v').to_owned()),
         image,
         storage: claim
-            .and_then(|c| c.pointer("/resources/requests/storage"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        storage_class: claim
-            .and_then(|c| c.get("storageClassName"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+            .and_then(|c| c.resources.as_ref())
+            .and_then(|r| r.requests.as_ref())
+            .and_then(|r| r.get("storage"))
+            .and_then(databases::quantity),
+        storage_class: claim.and_then(|c| filled(c.storage_class_name.as_ref())),
         claims: Vec::new(),
-        resources: store.data.pointer("/spec/resources").cloned(),
+        resources: spec
+            .resources
+            .as_ref()
+            .and_then(|r| serde_json::to_value(r).ok()),
         connection: Connection {
             host: format!("{name}.{namespace}.svc"),
             port: 6379,
@@ -121,18 +138,24 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Database {
         }),
         backups: Backups::default(),
         created_at: store.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        object: databases::written(store),
+        object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(store),
+        restored: databases::restored(object),
         unmanaged: false,
         unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
+
+    fn database(namespace: &str, object: &DynamicObject) -> Database {
+        super::database(namespace, object).unwrap()
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()

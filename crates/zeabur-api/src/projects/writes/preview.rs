@@ -592,7 +592,9 @@ mod tests {
         let body = json!({ "spec": {
             "replicas": 2, "instances": 2,
             "podTemplate": { "spec": { "containers": [] } },
-            "volumeClaimTemplates": []
+            "volumeClaimTemplates": [],
+            "image": "x:1",
+            "replsets": [{ "name": "rs0", "size": 3, "volumeSpec": { "emptyDir": {} } }]
         } });
         PlannedObject {
             target: Target {
