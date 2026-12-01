@@ -867,6 +867,9 @@ fn all_findings(
         let object_view = read::<view::ScheduledBackup>(object, OPERATOR);
         let fields = object_view.as_ref().ok().map(|view| {
             let spec = view.spec.as_ref();
+            if spec.is_none() {
+                gaps.push(ViewGap::unset("spec", OPERATOR));
+            }
             let schedule = spec
                 .and_then(|s| s.schedule.need("spec.schedule", OPERATOR, &mut gaps))
                 .cloned();
@@ -926,6 +929,9 @@ fn all_findings(
         let mut gaps = Vec::new();
         let object_view = read::<view::Backup>(object, OPERATOR);
         let cluster = object_view.as_ref().ok().and_then(|view| {
+            if view.spec.is_none() {
+                gaps.push(ViewGap::unset("spec", OPERATOR));
+            }
             view.spec
                 .as_ref()
                 .and_then(|s| s.cluster.need("spec.cluster", OPERATOR, &mut gaps))
@@ -1695,5 +1701,22 @@ mod tests {
         assert!(run.finished_at.is_some());
         assert_eq!(run.restore_from.as_deref(), Some("20261201T100000"));
         assert!(run.message.as_deref().unwrap().contains("status.startedAt"));
+    }
+
+    #[test]
+    fn a_schedule_or_run_without_a_spec_is_unreadable_not_dropped() {
+        let schedule = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+            "metadata": {"name": "nightly", "namespace": "shop"}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop"}, "spec": null
+        }));
+        let found = findings("shop", &[schedule], &[backup]);
+        assert_eq!(found.schedules.len(), 1);
+        assert!(found.schedules[0].unreadable.is_some());
+        assert_eq!(found.runs.len(), 1);
+        assert!(found.runs[0].unreadable.is_some());
     }
 }
