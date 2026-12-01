@@ -15,7 +15,6 @@ declare global {
   }
 
   interface Window {
-    reportCspViolation: (text: string) => void
     motionFrames: Frame[]
     motionDone: boolean
     documentSeen: Set<string>
