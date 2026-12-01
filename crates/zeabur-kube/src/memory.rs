@@ -677,6 +677,10 @@ impl Cluster for MemoryCluster {
                     "secrets" => objects.secrets.clear(),
                     "persistentvolumeclaims" => objects.persistent_volume_claims.clear(),
                     "ingresses.networking.k8s.io" => objects.ingresses.clear(),
+                    "horizontalpodautoscalers.autoscaling" => {
+                        objects.horizontal_pod_autoscalers.clear();
+                    }
+                    "poddisruptionbudgets.policy" => objects.pod_disruption_budgets.clear(),
                     "httproutes.gateway.networking.k8s.io" => objects.http_routes.clear(),
                     // Not part of a namespace's objects: refused where it is read.
                     _ => continue,
