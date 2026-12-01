@@ -38,8 +38,9 @@ pub mod terminal;
 pub mod token;
 
 pub use built_service::{
-    BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, GitAccess, KEEL_WEBHOOK,
-    Repository, SSH_PRIVATE_KEY, SetBuildChange, deploy_key_host, parse_repository, variables_name,
+    BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, GIT_HOST_PATTERN,
+    GIT_SCHEME_PATTERN, GIT_SEGMENT_PATTERN, GitAccess, KEEL_WEBHOOK, Repository, SSH_PRIVATE_KEY,
+    SetBuildChange, deploy_key_host, parse_repository, variables_name,
 };
 pub use certificates::{CheckedCertificate, IssuerRead, own_secret_name};
 pub use change::{

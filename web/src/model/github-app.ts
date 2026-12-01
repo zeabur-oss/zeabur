@@ -2,6 +2,7 @@
 // the browser back, and the repositories a project may pick from.
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
+import { parseRepository } from "@/model/git-service"
 
 /** Cluster → GitHub, where GitHub sends the browser back after making the App. */
 export const CALLBACK_PATH = "/cluster/github-app"
@@ -74,8 +75,9 @@ export const withProject = (namespaces: readonly string[], project: string): str
 /** The granted repository a typed URL names, which the App can then read. */
 export function grantedRepository(
   repositories: readonly GitHubRepository[],
-  repo: Pick<Schemas.GitRepository, "host" | "path"> | undefined,
+  url: string,
 ): GitHubRepository | undefined {
+  const repo = parseRepository(url)
   if (repo?.host !== "github.com") return undefined
   const name = repo.path.toLowerCase()
   return repositories.find((r) => r.fullName.toLowerCase() === name)

@@ -777,16 +777,6 @@ export const imageInspectionQuery = (project: string, body: Schemas.InspectReque
     retry: false,
   })
 
-/** What a typed repository URL names, read on the server. A `POST`, since the URL may carry a
- * token the person pasted. */
-export const gitRepositoryQuery = (project: string, url: string) =>
-  queryOptions({
-    queryKey: ["project", project, "git-repository", url],
-    queryFn: async ({ signal }) => await zeabur.inspectGitRepository(project, { url }, { signal }),
-    staleTime: Infinity,
-    retry: 3,
-  })
-
 /** The role to ask an administrator for so a cluster page may list what it reads. `warning` opens
  * the YAML as comments when the role reads Secrets. */
 export const clusterRoleQuery = (role: Schemas.ClusterRole, warning: string) =>
@@ -805,7 +795,6 @@ export const terminalAccessQuery = (project: string) =>
     staleTime: Infinity,
   })
 
-/** The `kubectl drain` command for a node and the flags chosen. */
 export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],

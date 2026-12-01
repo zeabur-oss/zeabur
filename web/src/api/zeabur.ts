@@ -7210,31 +7210,22 @@ export type GitHubManifestRequest = {
 }
 
 /**
- * A repository a URL names.
+ * The host of a Git repository URL, in lower case, with its port when it names one.
+ * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\d{1,5})?$
  */
-export type GitRepository = {
-  /** The SSH host a deploy key for the repository is for, with `:port` from an `ssh://` URL. */
-  deployKeyHost: string
-  /**
-   * Where the host takes a deploy key for the repository; left out for any host but GitHub
-   * and GitLab.
-   * @nullable
-   */
-  deployKeyPage?: string | null
-  /** The host, with `:port` when the URL names one. */
-  host: string
-  /** The command that prints the deploy key host's keys in the types Zeabur Builder takes. */
-  keyscanCommand: string
-  /** `owner/repo`, or deeper for GitLab groups; no `.git`. */
-  path: string
-  /** Whether Zeabur pins the deploy key host's keys, so the person need not give them. */
-  pinned: boolean
-  /**
-   * The user name the host takes with an access token as the password; empty for any host but
-   * GitHub and GitLab.
-   */
-  tokenUser: string
-}
+export type GitRepositoryHost = string
+
+/**
+ * One segment of a Git repository's path.
+ * @pattern ^[A-Za-z0-9._-]+$
+ */
+export type GitRepositoryPathSegment = string
+
+/**
+ * The scheme of a Git repository URL.
+ * @pattern ^(https?|ssh)$
+ */
+export type GitUrlScheme = string
 
 /**
  * What a service is doing, in one word for a person. An open set: clients must show an unknown
@@ -9179,6 +9170,12 @@ export const Phase = {
 } as const
 
 /**
+ * A Git host whose SSH host keys Zeabur pins; any other host takes the person's known_hosts.
+ * @pattern ^(github\.com|gitlab\.com)$
+ */
+export type PinnedGitHost = string
+
+/**
  * The managers that own a field a write touches.
  */
 export type PlanFieldOwners = {
@@ -10912,21 +10909,6 @@ export type ReleaseRef = {
   name: string
   /** Its number. */
   revision: number
-}
-
-/**
- * The answer: the repository, or none when the URL is not one Zeabur Builder can read.
- */
-export type RepositoryReading = {
-  repository?: GitRepository | null
-}
-
-/**
- * The URL to read.
- */
-export type RepositoryRequest = {
-  /** `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or `ssh://git@host/owner/repo.git`. */
-  url: string
 }
 
 /**
@@ -14044,27 +14026,6 @@ export const listProjectGateways = async (
   return zeaburFetch<ProjectGateways>(getListProjectGatewaysUrl(project), {
     ...options,
     method: "GET",
-  })
-}
-
-export const getInspectGitRepositoryUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/git-repository`
-}
-
-/**
- * @summary What a typed repository URL names, for the forms that build from Git. Reads nothing from the
-cluster or the network.
- */
-export const inspectGitRepository = async (
-  project: ProjectName,
-  repositoryRequest: RepositoryRequest,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<RepositoryReading> => {
-  return zeaburFetch<RepositoryReading>(getInspectGitRepositoryUrl(project), {
-    ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(repositoryRequest),
   })
 }
 

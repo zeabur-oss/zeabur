@@ -18,7 +18,6 @@ import {
   useGitSource,
   type DeployKeyReveal,
 } from "@/components/add/git-source-fields"
-import { readRepository } from "@/components/add/git-repository"
 import { repositoryUrl, useGitHubSource } from "@/components/add/repository-field"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
@@ -26,8 +25,10 @@ import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import {
   createGitService,
+  deployKeyPage,
   builtProblems,
   newGitService,
+  parseRepository,
   type GitService,
 } from "@/model/git-service"
 import { builtName } from "@/model/image-service"
@@ -40,7 +41,7 @@ export function GitDrawer({ project, onClose }: { project: string; onClose: () =
   const navigate = useNavigate()
   const github = useGitHubSource(project)
   const built = useBuiltForm<GitService>(project, newGitService, (f, taken) => {
-    const repo = readRepository(project)(repositoryUrl(github, f.url))
+    const repo = parseRepository(repositoryUrl(github, f.url))
     return builtName(repo?.path.split("/").at(-1) ?? "", taken)
   })
   const { form, set, shown, options, name } = built
@@ -84,7 +85,7 @@ export function GitDrawer({ project, onClose }: { project: string; onClose: () =
         applying={key.stage === "applying"}
         reveal={key.reveal}
         host={keyHost}
-        page={repo?.deployKeyPage ?? undefined}
+        page={repo && deployKeyPage(repo)}
         onOpen={openService}
         onClose={onClose}
       />

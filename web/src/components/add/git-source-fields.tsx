@@ -17,8 +17,16 @@ import {
 import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { useT } from "@/i18n"
-import { useGitRepository } from "@/components/add/git-repository"
-import { repositoryProblems, type Access, type GitSource } from "@/model/git-service"
+import {
+  deployKeyHost,
+  keyscanCommand,
+  parseRepository,
+  pinnedHost,
+  repositoryProblems,
+  tokenUser,
+  type Access,
+  type GitSource,
+} from "@/model/git-service"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { CopyInput } from "@zeabur-oss/design-system/components/copy-input"
@@ -43,24 +51,17 @@ export function useGitSource<F extends GitSource>(
   const [userSet, setUserSet] = useState(false)
   const [checked, setChecked] = useState<CheckedHost>()
   const url = repositoryUrl(github, form.url)
-  const reading = useGitRepository(github.project, url)
-  const repo = reading.repository
-  const keyHost = repo?.deployKeyHost
-  const readByApp = appRepository(github, repo)
+  const repo = parseRepository(url)
+  const keyHost = deployKeyHost(url)
+  const readByApp = appRepository(github, form.url)
   const access = accessOf(form.access, {
     fromGitHub: github.source === "github",
     readByApp: readByApp !== undefined,
     secrets,
     keyHost,
   })
-  const username = userSet ? form.username : (repo?.tokenUser ?? "")
-  const resolved = {
-    url,
-    access,
-    installationId: readByApp?.installationId,
-    username,
-    knownHosts: repo?.pinned ? "" : form.knownHosts,
-  }
+  const username = userSet ? form.username : tokenUser(repo?.host)
+  const resolved = { url, access, installationId: readByApp?.installationId, username }
   return {
     project: github.project,
     form,
@@ -81,8 +82,7 @@ export function useGitSource<F extends GitSource>(
     resolved,
     problems: repositoryProblems(
       { ...form, ...resolved },
-      hostChecked(checked, repo, form.knownHosts),
-      reading,
+      hostChecked(checked, keyHost, form.knownHosts),
     ),
   }
 }
@@ -107,10 +107,10 @@ export function RepositoryFields({
         github={github}
         url={form.url}
         onUrl={(next) => set({ url: next })}
-        errors={shown(problems.url !== "reading" && (problems.url || problems.installation), () =>
+        errors={shown(problems.url || problems.installation, () =>
           github.source === "github"
             ? t("add.problem.githubRepository")
-            : t(`add.problem.repository.${problems.url === "invalid" ? "invalid" : "empty"}`),
+            : t(`add.problem.repository.${problems.url ?? "empty"}`),
         )}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -160,10 +160,10 @@ export function AccessFields({
         keyHost={keyHost}
         onAccess={(next) => set({ access: next })}
       />
-      {access === "deployKey" && git.repo ? (
+      {access === "deployKey" && keyHost ? (
         <DeployKeyFields
           project={git.project}
-          repo={git.repo}
+          host={keyHost}
           knownHosts={form.knownHosts}
           onKnownHosts={(knownHosts) => set({ knownHosts })}
           checked={git.checked}
@@ -195,11 +195,8 @@ export function useDeployKeyReveal(project: string, build: string) {
 export type DeployKeyReveal = UseMutationResult<Schemas.DeployKeyPublic, Error, void>
 
 /** No deploy key, a host Zeabur pins, or keys checked for these very lines. */
-const hostChecked = (
-  checked: CheckedHost | undefined,
-  repo: Schemas.GitRepository | undefined,
-  lines: string,
-) => !repo || repo.pinned || (checked?.host === repo.deployKeyHost && checked.knownHosts === lines)
+const hostChecked = (checked: CheckedHost | undefined, host: string | undefined, lines: string) =>
+  !host || pinnedHost(host) || (checked?.host === host && checked.knownHosts === lines)
 
 function AccessChoice({
   access,
@@ -295,7 +292,7 @@ function accessOf(
  * first. */
 function DeployKeyFields({
   project,
-  repo,
+  host,
   knownHosts,
   onKnownHosts,
   checked,
@@ -303,7 +300,7 @@ function DeployKeyFields({
   onChecked,
 }: {
   project: string
-  repo: Schemas.GitRepository
+  host: string
   knownHosts: string
   onKnownHosts: (value: string) => void
   checked?: CheckedHost
@@ -311,23 +308,18 @@ function DeployKeyFields({
   onChecked: (checked: CheckedHost) => void
 }) {
   const t = useT()
-  const host = repo.deployKeyHost
   const check = useMutation({
     mutationFn: async (lines: string) =>
       await zeabur.inspectDeployKeyHost(project, { host, knownHosts: lines }),
     onSuccess: ({ hostKeys }, lines) => onChecked({ host, knownHosts: lines, hostKeys }),
   })
-  if (repo.pinned)
+  if (pinnedHost(host))
     return <p className="pt-2 type-meta text-muted-foreground">{t("add.deployKeyLater")}</p>
   return (
     <div className="flex flex-col gap-2 pt-2">
       <div className="flex flex-col gap-1.5">
-        <KnownHostsFields
-          command={repo.keyscanCommand}
-          value={knownHosts}
-          onChange={onKnownHosts}
-        />
-        {checked && hostChecked(checked, repo, knownHosts) ? (
+        <KnownHostsFields host={host} value={knownHosts} onChange={onKnownHosts} />
+        {checked && hostChecked(checked, host, knownHosts) ? (
           <HostKeys hostKeys={checked.hostKeys} />
         ) : (
           <Button
@@ -357,11 +349,11 @@ function DeployKeyFields({
 
 /** The command that prints the host's keys, and where its output goes. */
 function KnownHostsFields({
-  command,
+  host,
   value,
   onChange,
 }: {
-  command: string
+  host: string
   value: string
   onChange: (value: string) => void
 }) {
@@ -369,7 +361,7 @@ function KnownHostsFields({
   return (
     <div className="flex flex-col gap-4 pb-1.5">
       <FormField label={t("add.keyscan")} hint={t("add.keyscanHint")}>
-        <CopyInput value={command} copyLabel={t("common.copy")} />
+        <CopyInput value={keyscanCommand(host)} copyLabel={t("common.copy")} />
       </FormField>
       <FormField label={t("add.knownHosts")} hint={t("add.knownHostsHint")}>
         <Textarea

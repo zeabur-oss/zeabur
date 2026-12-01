@@ -68,6 +68,17 @@ const KEEL_NEVER: &str = "never";
 /// have no lookahead, so a branch ending in `.lock` is refused by the server only.
 pub const BRANCH_PATTERN: &str = r"^(\.?[A-Za-z0-9_-])+\.?(/(\.?[A-Za-z0-9_-])+\.?)*$";
 
+/// A Git repository's host as [`parse_repository`] takes it, for the API's description: a lower
+/// case name, with `:port` when it names one.
+pub const GIT_HOST_PATTERN: &str = r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\d{1,5})?$";
+
+/// One segment of a Git repository's path as [`parse_repository`] takes it.
+pub const GIT_SEGMENT_PATTERN: &str = r"^[A-Za-z0-9._-]+$";
+
+/// The schemes of a repository URL as [`parse_repository`] takes them; `user@host:path` is the
+/// scp-like form of `ssh`.
+pub const GIT_SCHEME_PATTERN: &str = "^(https?|ssh)$";
+
 /// One `Build`'s settings, whatever its source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

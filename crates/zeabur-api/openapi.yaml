@@ -2359,33 +2359,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/git-repository":
-    post:
-      tags:
-      - projects
-      summary: |-
-        What a typed repository URL names, for the forms that build from Git. Reads nothing from the
-        cluster or the network.
-      operationId: inspectGitRepository
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RepositoryRequest"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepositoryReading"
   "/api/v1/projects/{project}/github-app":
     get:
       tags:
@@ -11477,50 +11450,20 @@ components:
           description: >-
             Builder's webhook URL, `https://<host>/hooks/github-app`; empty when its
             receiver is off.
-    GitRepository:
-      type: object
-      description: A repository a URL names.
-      required:
-      - host
-      - path
-      - deployKeyHost
-      - pinned
-      - keyscanCommand
-      - tokenUser
-      properties:
-        deployKeyHost:
-          type: string
-          description: >-
-            The SSH host a deploy key for the repository is for, with `:port` from an
-            `ssh://` URL.
-        deployKeyPage:
-          type:
-          - string
-          - "null"
-          description: |-
-            Where the host takes a deploy key for the repository; left out for any host but GitHub
-            and GitLab.
-        host:
-          type: string
-          description: The host, with `:port` when the URL names one.
-        keyscanCommand:
-          type: string
-          description: >-
-            The command that prints the deploy key host's keys in the types Zeabur Builder
-            takes.
-        path:
-          type: string
-          description: "`owner/repo`, or deeper for GitLab groups; no `.git`."
-        pinned:
-          type: boolean
-          description: >-
-            Whether Zeabur pins the deploy key host's keys, so the person need not give
-            them.
-        tokenUser:
-          type: string
-          description: |-
-            The user name the host takes with an access token as the password; empty for any host but
-            GitHub and GitLab.
+    GitRepositoryHost:
+      type: string
+      description: >-
+        The host of a Git repository URL, in lower case, with its port when it names
+        one.
+      pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\d{1,5})?$
+    GitRepositoryPathSegment:
+      type: string
+      description: One segment of a Git repository's path.
+      pattern: ^[A-Za-z0-9._-]+$
+    GitUrlScheme:
+      type: string
+      description: The scheme of a Git repository URL.
+      pattern: ^(https?|ssh)$
     Headline:
       oneOf:
       - type: object
@@ -14988,6 +14931,12 @@ components:
       - Completed
       - Failed
       - Unknown
+    PinnedGitHost:
+      type: string
+      description: >-
+        A Git host whose SSH host keys Zeabur pins; any other host takes the person's
+        known_hosts.
+      pattern: ^(github\.com|gitlab\.com)$
     Plan:
       type: object
       description: What a plan will do.
@@ -17946,24 +17895,6 @@ components:
           type: integer
           format: int32
           description: Ready (or, for a Job, succeeded) pods.
-    RepositoryReading:
-      type: object
-      description: "The answer: the repository, or none when the URL is not one Zeabur Builder can read."
-      properties:
-        repository:
-          oneOf:
-          - $ref: "#/components/schemas/GitRepository"
-            description: What the URL names.
-          - type: "null"
-    RepositoryRequest:
-      type: object
-      description: The URL to read.
-      required:
-      - url
-      properties:
-        url:
-          type: string
-          description: "`https://host/owner/repo(.git)`, `git@host:owner/repo.git` or `ssh://git@host/owner/repo.git`."
     Requests:
       type: object
       description: CPU and memory.
