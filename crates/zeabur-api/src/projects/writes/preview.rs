@@ -565,7 +565,11 @@ mod tests {
     fn object(api_version: &str, kind: &str, name: &str, write: Write) -> PlannedObject {
         let creates = matches!(write, Write::Create { .. });
         let deletes = matches!(write, Write::Delete { .. });
-        let body = json!({ "spec": { "replicas": 2, "instances": 2 } });
+        let body = json!({ "spec": {
+            "replicas": 2, "instances": 2,
+            "podTemplate": { "spec": { "containers": [] } },
+            "volumeClaimTemplates": []
+        } });
         PlannedObject {
             target: Target {
                 api_version: api_version.to_owned(),
