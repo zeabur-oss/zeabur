@@ -11,7 +11,7 @@
 //! the pods' logs (`pods/log`); Viewers do not.
 
 use axum::extract::{RawQuery, State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -161,25 +161,32 @@ fn request(project: &str, query: &str, start: i64, limit: u32) -> String {
     format!("/logs/select/logsql/query?{encoded}")
 }
 
+/// One line of VictoriaLogs' answer; a field it lacks reads as empty.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Entry {
+    #[serde(rename = "_time")]
+    time: String,
+    #[serde(rename = "kubernetes.pod_name")]
+    pod: String,
+    #[serde(rename = "kubernetes.container_name")]
+    container: String,
+    #[serde(rename = "_msg")]
+    message: String,
+}
+
 /// The lines of VictoriaLogs' answer (one JSON object per line), oldest first. Lines that are
 /// not such objects are skipped.
 fn lines(body: &[u8]) -> Vec<LogHistoryLine> {
-    let field = |entry: &serde_json::Value, name: &str| {
-        entry
-            .get(name)
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
     let mut lines: Vec<LogHistoryLine> = body
         .split(|&b| b == b'\n')
-        .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+        .filter_map(|line| serde_json::from_slice::<Entry>(line).ok())
         .filter_map(|entry| {
             Some(LogHistoryLine {
-                written_at: field(&entry, "_time").parse().ok()?,
-                pod: field(&entry, "kubernetes.pod_name"),
-                container: field(&entry, "kubernetes.container_name"),
-                message: field(&entry, "_msg"),
+                written_at: entry.time.parse().ok()?,
+                pod: entry.pod,
+                container: entry.container,
+                message: entry.message,
             })
         })
         .collect();

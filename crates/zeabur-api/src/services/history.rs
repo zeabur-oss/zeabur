@@ -149,6 +149,9 @@ fn proxy_refused(project: &str, message: String) -> UnreadableView {
 }
 
 /// `GET path_and_query` of the store's Prometheus API, as the person.
+///
+/// The answer is a raw wire format and an edge: the store's JSON, which
+/// [`prometheus_api::series`] decodes.
 async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Result<Value, Missed> {
     match source {
         Source::Store(cluster, service) => {

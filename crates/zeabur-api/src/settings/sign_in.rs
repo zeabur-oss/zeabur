@@ -200,7 +200,7 @@ mod tests {
 
     fn stored(data: &serde_json::Value) -> Stored {
         Stored {
-            object: Some(json!({"data": data})),
+            object: Some(serde_json::from_value(json!({"data": data})).unwrap()),
             unreadable: None,
         }
     }

@@ -376,6 +376,28 @@ pub trait ClusterExt: Cluster {
         }
     }
 
+    /// One object of the built-in kind `K`, decoded; `None` when it does not exist. A Secret's
+    /// values are hidden ([`crate::objects`]).
+    fn find<K>(
+        &self,
+        namespace: Option<&str>,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<K>, ClusterError>> + Send
+    where
+        K: k8s_openapi::Resource + DeserializeOwned,
+    {
+        let resource = ResourceRef::of::<K>();
+        async move {
+            let Some(object) = self.find_object(&resource, namespace, name).await? else {
+                return Ok(None);
+            };
+            serde_json::to_value(object)
+                .and_then(serde_json::from_value)
+                .map(Some)
+                .map_err(|e| ClusterError::Decode(e.to_string()))
+        }
+    }
+
     /// The Gateway API `Gateway` objects of every namespace, which a new `HTTPRoute` can attach
     /// to, sorted; empty when the API is not installed, `None` when the person may not list
     /// them.
