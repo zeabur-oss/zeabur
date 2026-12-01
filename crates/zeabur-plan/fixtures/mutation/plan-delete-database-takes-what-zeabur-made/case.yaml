@@ -1,0 +1,11 @@
+description: "Deleting a database with what was made for it also deletes the objects labelled zeabur.com/database with its name that no owner reference ties to it. A Secret another database's object names stays, and the resources that could not be listed are named."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}
+        name: pg
+        owned: true
+  unlisted:
+    - {group: k8s.mariadb.com, version: v1alpha1, resource: backups}

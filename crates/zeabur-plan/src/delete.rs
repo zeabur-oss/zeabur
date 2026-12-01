@@ -196,6 +196,11 @@ impl Planner<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        let api_version = object
+            .get("apiVersion")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         let namespace = &self.input.snapshot.namespace;
         if meta.namespace.as_deref() != Some(namespace.as_str()) {
             return Err(error(
@@ -266,11 +271,6 @@ impl Planner<'_> {
             kind: kind.clone(),
             name: name.to_owned(),
         };
-        let api_version = object
-            .get("apiVersion")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
         let mut dependents = self.dependents(&this, &api_version, &meta);
         let operator_deletes_claims = meta
             .finalizers
@@ -342,14 +342,7 @@ impl Planner<'_> {
     /// names what it uses that stays (the `owned` module).
     fn delete_owned(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
         let Some(workload) = crate::owned::workload_of(resource, name) else {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "owned_of_workload_only",
-                format!(
-                    "Only a workload's objects are deleted with it; {} is not one.",
-                    resource.resource
-                ),
-            ));
+            return self.delete_made(resource, name);
         };
         let owned = crate::owned::owned(self.input.snapshot, self.input.http_routes, &workload);
         let at = self.warnings.len();
@@ -389,6 +382,48 @@ impl Planner<'_> {
             );
         }
         self.warnings.extend(owned.stays);
+        Ok(())
+    }
+
+    /// Deletes what Zeabur made for root `name` and nothing else names, after the root itself,
+    /// and names what stays (the `made` module).
+    fn delete_made(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
+        let Some(reads) = self.input.reads.made else {
+            return Ok(());
+        };
+        let made = crate::made::made(reads, resource, name);
+        let at = self.warnings.len();
+        let mut objects = Vec::new();
+        for (resource, object) in &made.deleted {
+            let kind = self.deletable_object(resource, object).map(|o| {
+                o.get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            })?;
+            if self.deletes(&kind, object) {
+                continue;
+            }
+            self.delete(resource, object, None)?;
+            objects.push(ObjectName::of(&kind, object));
+        }
+        if !objects.is_empty() {
+            let kind = self
+                .objects
+                .iter()
+                .find(|w| {
+                    w.deleted && w.target.plural == resource.resource && w.target.name == name
+                })
+                .map_or_else(String::new, |w| w.target.kind.clone());
+            self.warnings.insert(
+                at,
+                Warning::DeletesOwned {
+                    target: ObjectName::of(&kind, name),
+                    objects,
+                },
+            );
+        }
+        self.warnings.extend(made.warnings);
         Ok(())
     }
 
@@ -537,9 +572,18 @@ impl Planner<'_> {
                 .cloned(),
             _ => None,
         };
+        let made = || {
+            self.input
+                .reads
+                .made
+                .into_iter()
+                .flat_map(|m| &m.objects)
+                .find(|f| &f.resource == resource && f.name == name)
+                .map(|f| f.object.clone())
+        };
         // A listed object is typed, so it carries its `apiVersion` and `kind`: k8s-openapi writes
         // them whenever it serialises one.
-        fetched.or(listed).ok_or_else(|| {
+        fetched.or(listed).or_else(made).ok_or_else(|| {
             error(
                 ErrorKind::NotFound,
                 "unknown_object",
@@ -552,7 +596,12 @@ impl Planner<'_> {
     /// `meta`: what it owns in the owner graph, with the `ReplicaSets` and routes read apart, and
     /// what those own, owners first. A workload's pods are added by the rule that ties them to
     /// it, for a Deployment whose `ReplicaSets` could not be read.
-    fn dependents(&self, target: &ObjectName, api_version: &str, meta: &ObjectMeta) -> Vec<ObjectName> {
+    fn dependents(
+        &self,
+        target: &ObjectName,
+        api_version: &str,
+        meta: &ObjectMeta,
+    ) -> Vec<ObjectName> {
         let snapshot = self.input.snapshot;
         let mut graph = OwnerGraph::new(snapshot);
         for set in self.input.reads.replica_sets {

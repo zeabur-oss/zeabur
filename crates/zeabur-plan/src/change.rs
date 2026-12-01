@@ -414,7 +414,9 @@ pub enum Change {
         resource_version: Option<String>,
         /// For a workload: also delete what the service made and nothing else uses, its
         /// Kubernetes Services, routes, ConfigMaps, Secrets and claims (see the `owned` module).
-        /// What it uses that stays is named in a warning with the reason.
+        /// For any other object, such as a database: also delete what Zeabur made for it and
+        /// nothing else names (see the `made` module). What stays is named in a warning with
+        /// the reason.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owned: bool,
     },
@@ -1427,6 +1429,18 @@ pub enum Warning {
         /// The tool that manages it, for `managed`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<zeabur_model::kernel::tool::Tool>,
+        /// The other database that names it, for `usedByDatabase`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        database: Option<String>,
+    },
+    /// Some resources could not be listed, so objects Zeabur made for the deleted database
+    /// may stay. `kubectl delete -l <label>` finds them.
+    #[serde(rename_all = "camelCase")]
+    MadeUnlisted {
+        /// The label of what Zeabur made for the database, as `<key>=<value>`.
+        label: String,
+        /// The resources not listed, as `<plural>` or `<plural>.<group>`.
+        resources: Vec<String>,
     },
     /// These workloads still use the deleted ConfigMap, Secret or claim: their pods that start
     /// after it is gone fail to start, and a claim in use stays until no pod uses it
@@ -1663,6 +1677,8 @@ pub enum KeptReason {
     /// The service uses it but did not make it: neither the service's label nor a name Zeabur
     /// gives it.
     NotMade,
+    /// Another database, or what Zeabur made for one, names it.
+    UsedByDatabase,
 }
 
 /// Why a new hostname gets no HTTPS.

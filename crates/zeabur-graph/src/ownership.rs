@@ -267,7 +267,9 @@ impl OwnerGraph {
                 .parents
                 .iter()
                 .filter(|(child, parent)| {
-                    parent.as_ref().is_some_and(|parent| level.contains(&parent))
+                    parent
+                        .as_ref()
+                        .is_some_and(|parent| level.contains(&parent))
                         && !self.named_by_template.contains(*child)
                         && *child != key
                         && !out.contains(child)

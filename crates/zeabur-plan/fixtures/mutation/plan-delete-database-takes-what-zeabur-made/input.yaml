@@ -1,0 +1,67 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: pg, namespace: demo, uid: c-pg, resourceVersion: "10"}
+spec: {instances: 1, plugins: [{name: barman-cloud.cloudnative-pg.io, parameters: {barmanObjectName: pg-backups}}]}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-app
+  namespace: demo
+  uid: x-pg-app
+  resourceVersion: "11"
+  labels: {zeabur.com/database: pg}
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: c-pg, controller: true}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pg-backups
+  namespace: demo
+  uid: o-pg-backups
+  resourceVersion: "12"
+  labels: {zeabur.com/database: pg}
+spec: {configuration: {s3Credentials: {accessKeyId: {name: shared-s3, key: ACCESS_KEY_ID}}}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-daily
+  namespace: demo
+  uid: s-pg-daily
+  resourceVersion: "13"
+  labels: {zeabur.com/database: pg}
+spec: {schedule: "0 0 3 * * *", cluster: {name: pg}}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shared-s3
+  namespace: demo
+  uid: x-shared-s3
+  resourceVersion: "14"
+  labels: {zeabur.com/database: pg}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: orders-backups
+  namespace: demo
+  uid: o-orders-backups
+  resourceVersion: "15"
+  labels: {zeabur.com/database: orders}
+spec: {configuration: {s3Credentials: {accessKeyId: {name: shared-s3, key: ACCESS_KEY_ID}}}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: orders, namespace: demo, uid: c-orders, resourceVersion: "16"}
+spec: {instances: 1}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: other-s3
+  namespace: demo
+  uid: x-other-s3
+  resourceVersion: "17"

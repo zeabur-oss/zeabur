@@ -247,6 +247,7 @@ async fn compute(
                 issuers: &issuers,
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
+                made: None,
             },
             cluster: ClusterFacts {
                 gateways: gateways.as_deref(),

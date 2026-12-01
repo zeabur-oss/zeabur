@@ -8,10 +8,12 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Value, from_value, json, to_value};
 use zeabur_graph::Snapshot;
 use zeabur_model::WorkloadRef;
+use zeabur_model::adapters::operators::database_engine;
 use zeabur_plan::checks::{
     ProbeRequest, ResourceRef, VolumeRequest, probe_config, reconcile_identity, resource_allowed,
     validate_storage,
 };
+use zeabur_plan::made::MadeReads;
 use zeabur_plan::rules::{EnvEdit, diff, route_name, validate_env, validate_hostname};
 use zeabur_plan::{
     Attachable, CheckedCertificate, ClusterFacts, Fetched, Input, IssuerRead, PlanRequest,
@@ -398,6 +400,9 @@ struct PlanParams {
     certificates: BTreeMap<String, Timestamp>,
     #[serde(default)]
     build_registry: Option<String>,
+    /// The resources the made objects of databases could not be listed from.
+    #[serde(default)]
+    unlisted: Vec<ResourceRef>,
 }
 
 /// The resource (plural) of a kind, for the fixtures' objects.
@@ -430,6 +435,28 @@ fn fetched(input: &[Value]) -> Vec<Fetched> {
             })
         })
         .collect()
+}
+
+/// What Zeabur made for the input's databases: every object labelled `zeabur.com/database`, and
+/// every object of a database kind as a database.
+fn made_reads(objects: &[Fetched], unlisted: Vec<ResourceRef>) -> MadeReads {
+    let labelled = |f: &&Fetched| {
+        f.object
+            .pointer("/metadata/labels/zeabur.com~1database")
+            .is_some()
+    };
+    let database = |f: &&Fetched| {
+        f.object
+            .get("kind")
+            .and_then(Value::as_str)
+            .and_then(|kind| database_engine(&f.resource.group, kind))
+            .is_some()
+    };
+    MadeReads {
+        objects: objects.iter().filter(labelled).cloned().collect(),
+        databases: objects.iter().filter(database).cloned().collect(),
+        unlisted,
+    }
 }
 
 impl FixtureOp for Plan {
@@ -478,6 +505,7 @@ impl FixtureOp for Plan {
             Listed::Absent => Some(Vec::new()),
         };
         let objects = fetched(input);
+        let made = made_reads(&objects, params.unlisted.clone());
         let replica_sets: Vec<ReplicaSet> = input
             .iter()
             .filter(|o| o["kind"] == "ReplicaSet")
@@ -516,6 +544,7 @@ impl FixtureOp for Plan {
                     deletion: None,
                     issuers: &issuers,
                     certificates: &certificates,
+                    made: Some(&made),
                     ..Reads::default()
                 },
                 cluster: ClusterFacts {

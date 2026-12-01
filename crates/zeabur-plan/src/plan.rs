@@ -119,6 +119,9 @@ pub struct Reads<'a> {
     /// The checked `known_hosts` lines of each host a deploy key of the request is for, by host
     /// as [`crate::deploy_key_host`] names it.
     pub known_hosts: &'a BTreeMap<String, String>,
+    /// What Zeabur made for the project's databases, when the request deletes an object other
+    /// than a workload with what was made for it.
+    pub made: Option<&'a crate::made::MadeReads>,
 }
 
 impl Default for Reads<'_> {
@@ -141,6 +144,7 @@ impl Default for Reads<'_> {
             issuers: &NO_ISSUERS,
             certificates: &NO_CERTIFICATES,
             known_hosts: &NO_KNOWN_HOSTS,
+            made: None,
         }
     }
 }
