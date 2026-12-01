@@ -1176,35 +1176,35 @@ impl Route {
         out.dedup();
         out
     }
+}
 
-    /// The copy of the route that `into` gets when its hostnames move there: the same spec,
-    /// labels and annotations, without its status and what the server or `kubectl` set.
-    #[must_use]
-    pub fn moved(&self, into: &str) -> Self {
-        let source = self.metadata();
-        let annotations = source.annotations.clone().and_then(|mut annotations| {
-            annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
-            (!annotations.is_empty()).then_some(annotations)
-        });
-        let metadata = ObjectMeta {
+/// The copy of `route`, an object of one of the [`ROUTES`] kinds, that `into` gets when its
+/// hostnames move there: the same spec, labels and annotations, without its status and what the
+/// server or `kubectl` set.
+///
+/// The spec is copied as read, not through [`Route`]: a field that Zeabur's types do not know,
+/// such as one of the experimental Gateway API channel, moves with the route.
+#[must_use]
+pub fn moved_route(route: &DynamicObject, into: &str) -> DynamicObject {
+    let source = &route.metadata;
+    let annotations = source.annotations.clone().and_then(|mut annotations| {
+        annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
+        (!annotations.is_empty()).then_some(annotations)
+    });
+    let mut data = serde_json::Map::new();
+    if let Some(spec) = route.data.get("spec") {
+        data.insert("spec".to_owned(), spec.clone());
+    }
+    DynamicObject {
+        types: route.types.clone(),
+        metadata: ObjectMeta {
             name: source.name.clone(),
             namespace: Some(into.to_owned()),
             labels: source.labels.clone(),
             annotations,
             ..ObjectMeta::default()
-        };
-        match self {
-            Self::Ingress(ingress) => Self::Ingress(Ingress {
-                metadata,
-                spec: ingress.spec.clone(),
-                status: None,
-            }),
-            Self::HttpRoute(route) => Self::HttpRoute(HttpRoute {
-                metadata,
-                spec: route.spec.clone(),
-                status: None,
-            }),
-        }
+        },
+        data: Value::Object(data),
     }
 }
 
@@ -1696,8 +1696,8 @@ mod tests {
             "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]},
             "status": {"loadBalancer": {}}
         });
+        let moved = json_of(moved_route(&object(ingress.clone()), "shop-2"));
         let ingress: Route = typed(ingress);
-        let moved = json_of(ingress.moved("shop-2"));
         assert_eq!(
             moved,
             json!({
@@ -1718,6 +1718,22 @@ mod tests {
             "apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"}
         }));
         assert!(other.is_err());
+    }
+
+    #[test]
+    fn a_moved_http_route_keeps_fields_zeaburs_types_do_not_know() {
+        let route = object(json!({
+            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "u"},
+            "spec": {"hostnames": ["shop.example.com"], "useDefaultGateways": "All",
+                     "rules": [{"backendRefs": [{"name": "web", "port": 80}],
+                                "sessionPersistence": {"type": "Cookie"}}]},
+            "status": {"parents": []}
+        }));
+        let moved = json_of(moved_route(&route, "shop-2"));
+        assert_eq!(moved["spec"], json_of(&route)["spec"]);
+        assert_eq!(moved["metadata"], json!({"name": "web", "namespace": "shop-2"}));
+        assert_eq!(moved.get("status"), None);
     }
 
     #[test]

@@ -22,7 +22,6 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::httproutes;
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
@@ -459,25 +458,28 @@ impl Planner<'_> {
         }
         let services = RouteKind::HttpRoute.services(&object);
         let own = self.own_route_name(&services, name, hostname)?;
-        let read: httproutes::HttpRoute = serde_json::from_value(object)
-            .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
-        let mut annotations = read.metadata.annotations.unwrap_or_default();
+        let meta = meta_of(&object);
+        let mut annotations = meta.annotations.unwrap_or_default();
         annotations.remove(LAST_APPLIED);
         let metadata = ObjectMeta {
             name: Some(own.clone()),
             namespace: Some(self.input.snapshot.namespace.clone()),
-            labels: read.metadata.labels,
+            labels: meta.labels,
             annotations: (!annotations.is_empty()).then_some(annotations),
             ..ObjectMeta::default()
         };
-        let body = to_json(&httproutes::HttpRoute {
-            metadata,
-            spec: httproutes::HttpRouteSpec {
-                hostnames: Some(vec![hostname.to_owned()]),
-                ..read.spec
-            },
-            status: None,
-        })?;
+        // The spec is copied as read, not through `httproutes::HttpRoute`: a field outside
+        // the standard channel moves with the hostname.
+        let mut spec = object.get("spec").cloned().unwrap_or_default();
+        if let Some(map) = spec.as_object_mut() {
+            map.insert("hostnames".to_owned(), json!([hostname]));
+        }
+        let body = json!({
+            "apiVersion": "gateway.networking.k8s.io/v1",
+            "kind": "HTTPRoute",
+            "metadata": to_json(&metadata)?,
+            "spec": spec,
+        });
         let route = RouteRef {
             kind: RouteKind::HttpRoute,
             name: name.to_owned(),
