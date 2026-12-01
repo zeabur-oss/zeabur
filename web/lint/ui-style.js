@@ -35,6 +35,24 @@ function isDuotone(node) {
   return value?.type === "Literal" && value.value === "duotone"
 }
 
+function isText(node) {
+  return (
+    node.type === "TemplateElement" || (node.type === "Literal" && typeof node.value === "string")
+  )
+}
+
+function childNodes(node) {
+  return Object.entries(node)
+    .filter(([key]) => key !== "parent")
+    .flatMap(([, child]) => (Array.isArray(child) ? child : [child]))
+    .filter((child) => typeof child?.type === "string")
+}
+
+function textNodesIn(node) {
+  if (!node) return []
+  return [...(isText(node) ? [node] : []), ...childNodes(node).flatMap(textNodesIn)]
+}
+
 function attributeName(node) {
   return node.name.type === "JSXIdentifier" ? node.name.name : null
 }
@@ -59,11 +77,22 @@ const noBannedClass = {
     const duotone = (node) =>
       context.report({ node, message: "Phosphor's `duotone` weight is banned (web/DESIGN.md)." })
 
-    function checkText(node) {
-      if (inClasses === 0) return
+    // A class string declared apart (`const triggerClass = "..."`) is checked where a class
+    // position names it.
+    const declared = new Map()
+    const named = new Set()
+    const reported = new Set()
+
+    function report(node) {
+      if (reported.has(node)) return
+      reported.add(node)
       for (const token of bannedTokens(textOf(node))) {
         context.report({ node, message: `\`${token}\` is a banned style (web/DESIGN.md).` })
       }
+    }
+
+    function checkText(node) {
+      if (inClasses > 0) report(node)
     }
 
     return {
@@ -83,10 +112,19 @@ const noBannedClass = {
       Property(node) {
         if (propertyName(node) === "weight" && isDuotone(node.value)) duotone(node)
       },
+      VariableDeclarator(node) {
+        if (node.id.type === "Identifier" && node.init) declared.set(node.id.name, node.init)
+      },
+      Identifier(node) {
+        if (inClasses > 0) named.add(node.name)
+      },
       Literal(node) {
         if (typeof node.value === "string") checkText(node)
       },
       TemplateElement: checkText,
+      "Program:exit"() {
+        for (const name of named) textNodesIn(declared.get(name)).forEach(report)
+      },
     }
   },
 }
