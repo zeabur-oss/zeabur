@@ -1,4 +1,5 @@
 import type { Schemas } from "@/api/client"
+import { rules } from "@/api/rules"
 import type { PublicRoute } from "@/model/service"
 
 /** Distinct host names, and how many of them serve plain HTTP. */
@@ -53,11 +54,7 @@ export function wildcardFor(host: string, suffixes: readonly string[] = []): str
 }
 
 /** sslip.io and nip.io names resolve to the address they carry, with no record to add. */
-export const isSslip = (host: string) => /\.(sslip|nip)\.io$/.test(host)
-
-/** A name that ends in a digit right before a dotted address, which reads as part of it. */
-const digitBeforeAddress = (host: string) =>
-  /\d\.\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\.(sslip|nip)\.io$/.test(host)
+export const isSslip = (host: string) => new RegExp(rules.SslipName.pattern).test(host)
 
 /** What a domain's DNS needs, Vercel-style: fine, or the records to add and why. */
 export type DnsSetup =
@@ -69,7 +66,7 @@ export type DnsSetup =
 
 export function dnsSetup(host: string, check: DomainCheck, suffixes?: readonly string[]): DnsSetup {
   if (check.dns === "pointsHere") return { as: "valid" }
-  if (digitBeforeAddress(host) && check.dns === "elsewhere")
+  if (check.readAsAddress && check.dns === "elsewhere")
     return { as: "name", resolved: check.resolved ?? [] }
   const records = recordsFor(wildcardFor(host, suffixes) ?? host, check.target)
   if (check.dns === "missing") return { as: "missing", records }

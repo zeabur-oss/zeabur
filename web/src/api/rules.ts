@@ -165,6 +165,9 @@ export const rules = {
     maxLength: 63,
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
   },
+  SslipName: {
+    pattern: "\\.(sslip|nip)\\.io$",
+  },
   "VolumeRequest.claimName": {
     maxLength: 253,
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",

@@ -213,6 +213,41 @@ pub struct DomainCheck {
     pub certificate: Option<CertificateCheck>,
     /// How far its setup is, from `dns` and `certificate`.
     pub setup: DomainSetup,
+    /// An sslip.io or nip.io name, which resolves to the address it carries and needs no record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
+    /// A name whose last label ends in a digit right before the dotted address, which reads as
+    /// part of the address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_as_address: bool,
+}
+
+/// Whether `host` is an sslip.io or nip.io name.
+#[must_use]
+pub fn is_sslip(host: &str) -> bool {
+    host.ends_with(".sslip.io") || host.ends_with(".nip.io")
+}
+
+/// Whether `host` is an sslip.io or nip.io name with a digit right before its dotted address
+/// (`web-5.203.0.113.7.sslip.io`), which reads as part of the address.
+#[must_use]
+pub fn reads_as_address(host: &str) -> bool {
+    let Some(rest) = host
+        .strip_suffix(".sslip.io")
+        .or_else(|| host.strip_suffix(".nip.io"))
+    else {
+        return false;
+    };
+    let labels: Vec<&str> = rest.split('.').collect();
+    let Some((before, address)) = labels.len().checked_sub(4).map(|at| labels.split_at(at)) else {
+        return false;
+    };
+    address
+        .iter()
+        .all(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+        && before
+            .last()
+            .is_some_and(|l| l.ends_with(|c: char| c.is_ascii_digit()))
 }
 
 impl RouteTrace {
@@ -226,6 +261,19 @@ impl RouteTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_sslip_name_is_told_from_one_that_reads_as_part_of_its_address() {
+        assert!(is_sslip("web.203-0-113-7.sslip.io"));
+        assert!(is_sslip("a.nip.io"));
+        assert!(!is_sslip("sslip.io.example.com"));
+        assert!(reads_as_address("web-5.203.0.113.7.sslip.io"));
+        assert!(reads_as_address("5.203.0.113.7.nip.io"));
+        assert!(!reads_as_address("web.203.0.113.7.sslip.io"));
+        assert!(!reads_as_address("203.0.113.7.sslip.io"));
+        assert!(!reads_as_address("web-5.203-0-113-7.sslip.io"));
+        assert!(!reads_as_address("web-5.203.0.113.7.example.com"));
+    }
 
     #[test]
     fn a_domain_setup_names_a_missing_record_or_failed_certificate_first() {

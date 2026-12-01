@@ -79,3 +79,25 @@ impl ToSchema for DrainPodSelector {
         Cow::Borrowed("DrainPodSelector")
     }
 }
+
+/// An sslip.io or nip.io name, which resolves to the address it carries and needs no DNS record.
+#[derive(Debug)]
+pub struct SslipName;
+
+impl PartialSchema for SslipName {
+    fn schema() -> RefOr<Schema> {
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .description(Some(
+                "An sslip.io or nip.io name, which needs no DNS record.",
+            ))
+            .pattern(Some(r"\.(sslip|nip)\.io$"))
+            .into()
+    }
+}
+
+impl ToSchema for SslipName {
+    fn name() -> Cow<'static, str> {
+        Cow::Borrowed("SslipName")
+    }
+}

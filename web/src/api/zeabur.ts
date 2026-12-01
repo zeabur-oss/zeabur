@@ -6285,10 +6285,17 @@ export type DomainCheck = {
   certificate?: CertificateCheck | null
   /** Whether it points there. */
   dns: DnsState
+  /**
+   * A name whose last label ends in a digit right before the dotted address, which reads as
+   * part of the address.
+   */
+  readAsAddress?: boolean
   /** The addresses it resolved to. */
   resolved?: string[]
   /** How far its setup is, from `dns` and `certificate`. */
   setup: DomainSetup
+  /** An sslip.io or nip.io name, which resolves to the address it carries and needs no record. */
+  shared?: boolean
   /**
    * The addresses the domain's DNS should point to: the route's `status.loadBalancer`, or
    * another route's of the same class while it has none. Empty when none is known.
@@ -11546,6 +11553,12 @@ export type SignInSetting = {
   /** The ConfigMap, when it could not be read. */
   unreadable: UnreadableView[]
 }
+
+/**
+ * An sslip.io or nip.io name, which needs no DNS record.
+ * @pattern \.(sslip|nip)\.io$
+ */
+export type SslipName = string
 
 /**
  * A Plan, reduced to what an upgrade overview needs.

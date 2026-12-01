@@ -121,7 +121,7 @@ describe("sslip.io", () => {
   })
 
   test("a wrong sslip.io name is a problem with the name, not a record to add", () => {
-    const wrong = check({ dns: "elsewhere", resolved: ["5.172.238.20"] })
+    const wrong = check({ dns: "elsewhere", resolved: ["5.172.238.20"], readAsAddress: true })
     expect(dnsSetup("web-5.172.238.20.4.sslip.io", wrong)).toEqual({
       as: "name",
       resolved: ["5.172.238.20"],
