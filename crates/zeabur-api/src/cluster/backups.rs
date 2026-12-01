@@ -32,7 +32,6 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::k8s_openapi::api::apps::v1::DaemonSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef, WriteBody,
@@ -753,7 +752,8 @@ fn right_in(
     }
 }
 
-/// One write of a plan.
+/// One write of a plan. `before` and `shown` are the JSON the plan shows as YAML, and `body` is
+/// what the write sends: these stay `Value`, as the wire format.
 struct Planned {
     target: ObjectTarget,
     body: WriteBody,
@@ -776,12 +776,10 @@ struct Computed {
     modifier: Option<ObjectTarget>,
 }
 
-fn version(object: Option<&Value>) -> String {
+fn version(object: Option<&DynamicObject>) -> String {
     object
-        .and_then(|o| o.pointer("/metadata/resourceVersion"))
-        .and_then(Value::as_str)
+        .and_then(|o| o.metadata.resource_version.clone())
         .unwrap_or_default()
-        .to_owned()
 }
 
 pub(crate) fn value(object: &impl Serialize) -> Result<Value, ApiError> {
@@ -800,16 +798,17 @@ fn invalid(detail: String) -> ApiError {
 }
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
-/// changed since it was read; `None` when nothing changes.
+/// changed since it was read; `None` when nothing changes. The `spec` compared and patched is
+/// the object's own JSON, as the patch sends it.
 fn change(
     resource: &ResourceRef,
     namespace: &str,
     name: &str,
-    before: Option<Value>,
+    before: Option<&DynamicObject>,
     after: Value,
-) -> Option<Planned> {
+) -> Result<Option<Planned>, ApiError> {
     let target = resource.target(namespace, name);
-    match before {
+    Ok(match before {
         None => Some(Planned {
             target,
             body: WriteBody::Create(after.clone()),
@@ -817,29 +816,29 @@ fn change(
             before: None,
             shown: after,
         }),
-        Some(before) if before.get("spec") == after.get("spec") => None,
+        Some(before) if before.data.get("spec") == after.get("spec") => None,
         Some(before) => {
             let operations = json!([
                 {"op": "test", "path": "/metadata/resourceVersion",
-                 "value": version(Some(&before))},
+                 "value": version(Some(before))},
                 {"op": "add", "path": "/spec", "value": after.get("spec")},
             ]);
             Some(Planned {
                 target,
                 body: WriteBody::JsonPatch(operations),
                 action: BackupWriteAction::Patch,
-                before: Some(before),
+                before: Some(value(before)?),
                 shown: after,
             })
         }
-    }
+    })
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
 pub(crate) fn chosen_location(locations: &[DynamicObject]) -> Option<&DynamicObject> {
     locations
         .iter()
-        .find(|l| l.data.pointer("/spec/default").and_then(Value::as_bool) == Some(true))
+        .find(|l| v::location(l).default)
         .or_else(|| {
             locations
                 .iter()
@@ -883,7 +882,7 @@ async fn location_writes(
         return Err(invalid(problem));
     }
     let namespace = objects.namespace.as_str();
-    let current = chosen_location(&objects.locations).map(value).transpose()?;
+    let current = chosen_location(&objects.locations);
     if current.is_none() && keys.is_none() {
         return Err(invalid(
             "Enter the access key ID and the secret access key of the bucket.".to_owned(),
@@ -900,9 +899,7 @@ async fn location_writes(
                     &format!("Secret {} in {namespace}", v::CREDENTIALS),
                     get_read("", "secrets", Some(namespace), v::CREDENTIALS),
                 )
-            })?
-            .map(|s| value(&s))
-            .transpose()?;
+            })?;
         versions.insert(
             format!("Secret/{}", v::CREDENTIALS),
             version(existing.as_ref()),
@@ -928,7 +925,7 @@ async fn location_writes(
                            "value": { v::CREDENTIALS_KEY: &file }}),
                 ];
                 operations.extend(s3_destinations::mark_ops(
-                    existing,
+                    &value(existing)?,
                     destination,
                     v::CREDENTIALS_KEY,
                 ));
@@ -950,20 +947,15 @@ async fn location_writes(
         writes.push(ca_write(cluster, namespace, pem, versions).await?);
     }
     let name = current
-        .as_ref()
-        .and_then(|c| c.pointer("/metadata/name"))
-        .and_then(Value::as_str)
-        .unwrap_or(v::LOCATION)
-        .to_owned();
-    versions.insert(
-        format!("BackupStorageLocation/{name}"),
-        version(current.as_ref()),
-    );
+        .and_then(|c| c.metadata.name.clone())
+        .unwrap_or_else(|| v::LOCATION.to_owned());
+    versions.insert(format!("BackupStorageLocation/{name}"), version(current));
     if current.is_none() {
         writes.extend(backup_key_write(cluster, namespace, versions).await?);
     }
+    let before = current.map(value).transpose()?;
     let after = value(
-        &v::location_object(namespace, current.as_ref(), request, keys.is_some())
+        &v::location_object(namespace, before.as_ref(), request, keys.is_some())
             .map_err(|e| unreadable(&e))?,
     )?;
     writes.extend(change(
@@ -972,7 +964,7 @@ async fn location_writes(
         &name,
         current,
         after,
-    ));
+    )?);
     Ok(writes)
 }
 
@@ -993,9 +985,7 @@ async fn ca_write(
                 &format!("Secret {} in {namespace}", v::CA),
                 get_read("", "secrets", Some(namespace), v::CA),
             )
-        })?
-        .map(|s| value(&s))
-        .transpose()?;
+        })?;
     versions.insert(format!("Secret/{}", v::CA), version(existing.as_ref()));
     let shown = value(&v::ca_secret(namespace, pem))?;
     let (body, action) = existing.as_ref().map_or_else(
@@ -1033,9 +1023,7 @@ async fn backup_key_write(
                 &format!("Secret {} in {namespace}", v::BACKUP_KEY),
                 get_read("", "secrets", Some(namespace), v::BACKUP_KEY),
             )
-        })?
-        .map(|s| value(&s))
-        .transpose()?;
+        })?;
     versions.insert(
         format!("Secret/{}", v::BACKUP_KEY),
         version(existing.as_ref()),
@@ -1065,7 +1053,10 @@ fn namespaces() -> ResourceRef {
     ResourceRef::new("", "v1", "namespaces", "Namespace")
 }
 
-async fn namespace_object(cluster: &dyn Cluster, name: &str) -> Result<Option<Value>, ApiError> {
+async fn namespace_object(
+    cluster: &dyn Cluster,
+    name: &str,
+) -> Result<Option<DynamicObject>, ApiError> {
     cluster
         .find_object(&namespaces(), None, name)
         .await
@@ -1075,16 +1066,14 @@ async fn namespace_object(cluster: &dyn Cluster, name: &str) -> Result<Option<Va
                 &format!("namespace {name}"),
                 get_read("", "namespaces", None, name),
             )
-        })?
-        .map(|n| value(&n))
-        .transpose()
+        })
 }
 
 /// The routes of `namespace` as JSON with their `apiVersion` and `kind`, read as the person.
 async fn routes_of(
     cluster: &dyn Cluster,
     namespace: &str,
-) -> Result<Vec<(ResourceRef, Value)>, ApiError> {
+) -> Result<Vec<(ResourceRef, DynamicObject)>, ApiError> {
     let mut out = Vec::new();
     for resource in routes() {
         let listed = cluster
@@ -1102,7 +1091,7 @@ async fn routes_of(
                 api_version: resource.api_version(),
                 kind: resource.kind.clone(),
             });
-            out.push((resource.clone(), value(&route)?));
+            out.push((resource.clone(), route));
         }
     }
     Ok(out)
@@ -1110,40 +1099,37 @@ async fn routes_of(
 
 /// The namespace of a copy: a project like a new one, at the Pod Security level of the
 /// original, so its pods run there as they ran in the original.
-fn copy_namespace(into: &str, source: &Value) -> Value {
-    let mut namespace = zeabur_plan::project_namespace(
+fn copy_namespace(into: &str, source: &DynamicObject) -> Result<Value, ApiError> {
+    let made = zeabur_plan::project_namespace(
         &zeabur_plan::Conventions::ZEABUR,
         into,
         None,
         PodSecurityLevel::Restricted,
     );
+    let mut namespace: Namespace = serde_json::from_value(made).map_err(|e| unreadable(&e))?;
     let enforce = source
-        .pointer(&format!(
-            "/metadata/labels/{}",
-            PodSecurityLevel::ENFORCE.replace('/', "~1")
-        ))
-        .and_then(Value::as_str)
+        .metadata
+        .labels
+        .as_ref()
+        .and_then(|labels| labels.get(PodSecurityLevel::ENFORCE))
+        .map(String::as_str)
         .and_then(PodSecurityLevel::parse);
-    if let Some(labels) = namespace
-        .pointer_mut("/metadata/labels")
-        .and_then(Value::as_object_mut)
-    {
-        for key in [
-            PodSecurityLevel::ENFORCE,
-            PodSecurityLevel::AUDIT,
-            PodSecurityLevel::WARN,
-        ] {
-            match enforce {
-                Some(level) => {
-                    labels.insert(key.to_owned(), json!(level.as_str()));
-                }
-                None => {
-                    labels.remove(key);
-                }
+    let labels = namespace.metadata.labels.get_or_insert_default();
+    for key in [
+        PodSecurityLevel::ENFORCE,
+        PodSecurityLevel::AUDIT,
+        PodSecurityLevel::WARN,
+    ] {
+        match enforce {
+            Some(level) => {
+                labels.insert(key.to_owned(), level.as_str().to_owned());
+            }
+            None => {
+                labels.remove(key);
             }
         }
     }
-    namespace
+    value(&namespace)
 }
 
 /// The backup `backup` in Velero's namespace `namespace`, once it has finished and holds
@@ -1180,7 +1166,7 @@ async fn finished_backup(
     if let Some(problem) = v::restore_problem(&view.namespaces, source) {
         return Err(invalid(problem));
     }
-    versions.insert(format!("Backup/{backup}"), version(Some(&value(&found)?)));
+    versions.insert(format!("Backup/{backup}"), version(Some(&found)));
     Ok(())
 }
 
@@ -1225,8 +1211,8 @@ async fn restore_writes(
                 "",
                 into,
                 None,
-                copy_namespace(into, original),
-            ));
+                copy_namespace(into, original)?,
+            )?);
             let modifier = value(&v::paused_cron_jobs(namespace, name, source))?;
             writes.extend(change(
                 &ResourceRef::of::<ConfigMap>(),
@@ -1234,7 +1220,7 @@ async fn restore_writes(
                 name,
                 None,
                 modifier,
-            ));
+            )?);
             computed.modifier = Some(ResourceRef::of::<ConfigMap>().target(namespace, name));
             Some(into)
         }
@@ -1253,7 +1239,7 @@ async fn restore_writes(
         name,
         None,
         object,
-    ));
+    )?);
     Ok(writes)
 }
 
@@ -1339,7 +1325,7 @@ async fn attach_writes(
     let name = made.unwrap_or_default();
     let object = value(&v::domains_restore(namespace, name, backup, source, to))?;
     Ok(
-        change(&v::RESTORES.resource(), namespace, name, None, object)
+        change(&v::RESTORES.resource(), namespace, name, None, object)?
             .into_iter()
             .collect(),
     )
@@ -1369,18 +1355,10 @@ async fn move_writes(
     let mut hosts = Vec::new();
     let mut managed = Vec::new();
     for (resource, before) in routes_of(cluster, from).await? {
-        let text = |pointer: &str| {
-            before
-                .pointer(pointer)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        };
         let kind = &resource.kind;
-        let name = text("/metadata/name").unwrap_or_default();
-        let metadata: ObjectMeta =
-            serde_json::from_value(before.get("metadata").cloned().unwrap_or_default())
-                .unwrap_or_default();
-        if zeabur_model::adapters::provenance::detect_tool(&metadata).is_some() {
+        let metadata = &before.metadata;
+        let name = metadata.name.clone().unwrap_or_default();
+        if zeabur_model::adapters::provenance::detect_tool(metadata).is_some() {
             managed.push(format!("{kind}/{name}"));
             continue;
         }
@@ -1401,7 +1379,8 @@ async fn move_writes(
             )));
         }
         versions.insert(format!("{kind}/{from}/{name}"), version(Some(&before)));
-        hosts.extend(v::route_hosts(&before).map_err(|e| unreadable(&e))?);
+        let route = value(&before)?;
+        hosts.extend(v::route_hosts(&route).map_err(|e| unreadable(&e))?);
         writes.push(Planned {
             target: resource.target(from, &name),
             body: WriteBody::Delete(zeabur_kube::Preconditions {
@@ -1411,11 +1390,11 @@ async fn move_writes(
                 foreground: false,
             }),
             action: BackupWriteAction::Delete,
-            before: Some(before.clone()),
+            before: Some(route.clone()),
             shown: Value::Null,
         });
-        let moved = value(&v::moved_route(&before, to).map_err(|e| unreadable(&e))?)?;
-        writes.extend(change(&resource, to, &name, None, moved));
+        let moved = value(&v::moved_route(&route, to).map_err(|e| unreadable(&e))?)?;
+        writes.extend(change(&resource, to, &name, None, moved)?);
     }
     hosts.sort();
     hosts.dedup();
@@ -1452,7 +1431,8 @@ async fn compute(
         held: Vec::new(),
         modifier: None,
     };
-    let schedule = zeabur_schedule(&objects.schedules).map(value).transpose()?;
+    let schedule = zeabur_schedule(&objects.schedules);
+    let schedule_json = schedule.map(value).transpose()?;
     let writes = match request {
         BackupsPlanRequest::Location {
             bucket,
@@ -1532,14 +1512,11 @@ async fn compute(
             if let Some(problem) = v::schedule_problem(&request) {
                 return Err(invalid(problem));
             }
-            versions.insert(
-                format!("Schedule/{}", v::SCHEDULE),
-                version(schedule.as_ref()),
-            );
+            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(schedule));
             let after = value(
                 &v::schedule_object(
                     namespace,
-                    schedule.as_ref(),
+                    schedule_json.as_ref(),
                     &request,
                     node_agent(cluster, namespace).await,
                 )
@@ -1551,33 +1528,33 @@ async fn compute(
                 v::SCHEDULE,
                 schedule,
                 after,
-            )
+            )?
             .into_iter()
             .collect()
         }
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
-            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(&current)));
-            let after = value(&v::paused(&current, *paused).map_err(|e| unreadable(&e))?)?;
+            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
+            let after = value(&v::paused(&value(current)?, *paused).map_err(|e| unreadable(&e))?)?;
             change(
                 &velero::SCHEDULES.resource(),
                 namespace,
                 v::SCHEDULE,
                 Some(current),
                 after,
-            )
+            )?
             .into_iter()
             .collect()
         }
         BackupsPlanRequest::BackupNow => {
             let current = schedule.ok_or_else(no_schedule)?;
-            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(&current)));
+            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let name = made.unwrap_or_default();
             let made = value(
-                &v::backup_now(&current, name, node_agent(cluster, namespace).await)
+                &v::backup_now(&value(current)?, name, node_agent(cluster, namespace).await)
                     .map_err(|e| unreadable(&e))?,
             )?;
-            change(&velero::BACKUPS.resource(), namespace, name, None, made)
+            change(&velero::BACKUPS.resource(), namespace, name, None, made)?
                 .into_iter()
                 .collect()
         }
