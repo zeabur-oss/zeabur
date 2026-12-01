@@ -7,7 +7,7 @@ use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{ObjectBuilder, Schema, SchemaType, Type};
 use utoipa::{PartialSchema, ToSchema};
 use zeabur_model::kernel::dns::{DNS_LABEL_PATTERN, LABEL_MAX, RFC1035_LABEL_PATTERN};
-use zeabur_model::kernel::names::DATABASE_NAME_MAX;
+use zeabur_model::kernel::names::{DATABASE_NAME_MAX, TOOLS_LABEL};
 
 /// A project's name, which is its namespace's: a DNS label. Names starting with `kube-` are
 /// Kubernetes' own, and a plan that creates one is refused.
@@ -52,5 +52,30 @@ impl PartialSchema for DatabaseName {
 impl ToSchema for DatabaseName {
     fn name() -> Cow<'static, str> {
         Cow::Borrowed("DatabaseName")
+    }
+}
+
+/// The `kubectl drain` flag that leaves Zeabur's terminal pods out, so the drain does not evict
+/// the terminal it runs in.
+#[derive(Debug)]
+pub struct DrainPodSelector;
+
+impl PartialSchema for DrainPodSelector {
+    fn schema() -> RefOr<Schema> {
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .description(Some(
+                "The drain flag that leaves Zeabur's terminal pods out.",
+            ))
+            .default(Some(serde_json::Value::String(format!(
+                "--pod-selector='!{TOOLS_LABEL}'"
+            ))))
+            .into()
+    }
+}
+
+impl ToSchema for DrainPodSelector {
+    fn name() -> Cow<'static, str> {
+        Cow::Borrowed("DrainPodSelector")
     }
 }

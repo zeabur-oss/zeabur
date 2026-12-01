@@ -592,6 +592,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_server_writes_the_roles_asked_of_an_administrator() {
+        let cluster = cluster();
+        let role = get(
+            &cluster,
+            "/api/v1/cluster/roles/components?warning=Reads%20Secrets",
+        )
+        .await;
+        assert_eq!(role["readsSecrets"], true);
+        let yaml = role["yaml"].as_str().unwrap();
+        assert!(yaml.starts_with("# Reads Secrets\n#\n"), "{yaml}");
+        assert!(yaml.contains("name: zeabur-cluster-components\n"), "{yaml}");
+        let overview = get(
+            &cluster,
+            "/api/v1/cluster/roles/overview?warning=Reads%20Secrets",
+        )
+        .await;
+        assert!(!overview["yaml"].as_str().unwrap().starts_with('#'));
+        let terminal = get(&cluster, "/api/v1/projects/shop/terminal-access").await;
+        assert!(terminal["yaml"].as_str().unwrap().contains("kind: Role\n"));
+    }
+
+    #[tokio::test]
     async fn the_isolation_changes_create_and_delete_the_projects_policies() {
         let cluster = cluster();
         let isolate = get(&cluster, "/api/v1/projects/shop/network-policy/isolate").await;

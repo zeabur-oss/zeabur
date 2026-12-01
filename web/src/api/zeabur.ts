@@ -3619,6 +3619,42 @@ export type ClusterNameSetting = {
 }
 
 /**
+ * A cluster page whose reads may be refused.
+ */
+export type ClusterRole = (typeof ClusterRole)[keyof typeof ClusterRole]
+
+export const ClusterRole = {
+  overview: "overview",
+  components: "components",
+  backups: "backups",
+} as const
+
+/**
+ * What a role lists.
+ */
+export type RoleRule = {
+  /** The API group; empty for the core group. */
+  group: string
+  /** The resources it lists. */
+  resources: string[]
+}
+
+/**
+ * The role to ask an administrator for.
+ */
+export type ClusterRoleRequest = {
+  /**
+   * It lists Secrets in every namespace, which returns every Secret's data: an administrator's
+   * read.
+   */
+  readsSecrets: boolean
+  /** What the role lists, to show what is missing. */
+  rules: RoleRule[]
+  /** A `ClusterRole` and its `ClusterRoleBinding` to the person, as YAML ready to apply. */
+  yaml: string
+}
+
+/**
  * What an apply did.
  */
 export type ClusterToolsApplied = {
@@ -6334,6 +6370,11 @@ export type DomainsSetting = {
   /** What could not be read. */
   unreadable: UnreadableView[]
 }
+
+/**
+ * The drain flag that leaves Zeabur's terminal pods out.
+ */
+export type DrainPodSelector = string
 
 /**
  * The encoding of a generated value.
@@ -11725,6 +11766,14 @@ export type TemplateList = {
 }
 
 /**
+ * The role to open a terminal in the project.
+ */
+export type TerminalAccessRequest = {
+  /** A `Role` and its `RoleBinding` to the person, as YAML ready to apply. */
+  yaml: string
+}
+
+/**
  * Who wrote, as far as `managedFields` say.
  */
 export type Writer = {
@@ -12198,6 +12247,14 @@ export type ListClusterEventsParams = {
 export type GetGitHubAppFormParams = {
   /** The state `manifest` answered */
   state: string
+}
+
+export type GetClusterRoleRequestParams = {
+  /**
+   * Opens the YAML as comments when the role reads Secrets, so the warning reaches the
+   * administrator who applies it.
+   */
+  warning?: string
 }
 
 export type UploadBuildSourceParams = {
@@ -13177,6 +13234,40 @@ export const planClusterNotifications = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(notificationsPlanRequest),
+  })
+}
+
+export const getGetClusterRoleRequestUrl = (
+  role: ClusterRole,
+  params?: GetClusterRoleRequestParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/cluster/roles/${encodeURIComponent(String(role))}?${stringifiedParams}`
+    : `/api/v1/cluster/roles/${encodeURIComponent(String(role))}`
+}
+
+/**
+ * @summary The role that lets the person list what a cluster page reads, and the binding to them, to ask
+an administrator for. Nothing is written.
+ */
+export const getClusterRoleRequest = async (
+  role: ClusterRole,
+  params?: GetClusterRoleRequestParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterRoleRequest> => {
+  return zeaburFetch<ClusterRoleRequest>(getGetClusterRoleRequestUrl(role, params), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -15102,6 +15193,25 @@ export const getProjectStorage = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectStorage> => {
   return zeaburFetch<ProjectStorage>(getGetProjectStorageUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetTerminalAccessRequestUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/terminal-access`
+}
+
+/**
+ * @summary The role that lets the person open a terminal in the project, to ask an administrator for.
+Both verbs on `pods/exec`: a WebSocket handshake is a GET, so RBAC checks `get`; `kubectl exec`
+and kube-apiserver from 1.31 also require `create`. Nothing is written.
+ */
+export const getTerminalAccessRequest = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TerminalAccessRequest> => {
+  return zeaburFetch<TerminalAccessRequest>(getGetTerminalAccessRequestUrl(project), {
     ...options,
     method: "GET",
   })

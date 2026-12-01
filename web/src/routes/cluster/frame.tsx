@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
 import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 import { useT } from "@/i18n"
-import { Forbidden, overviewRole } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
 import { ZeaburVersionBadges } from "@/routes/cluster/zeabur-version"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -106,7 +106,7 @@ function Heading() {
         <Forbidden
           what={t("cluster.whatUpgrades")}
           missing={[{ group: "upgrade.cattle.io", resources: ["plans"] }]}
-          role={overviewRole}
+          role="overview"
         />
       ) : null}
     </PageHeader>

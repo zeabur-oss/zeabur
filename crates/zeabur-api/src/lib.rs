@@ -59,6 +59,7 @@ pub mod releases;
 pub mod resolve;
 pub mod resources;
 pub mod rights;
+mod role_yaml;
 pub mod rules;
 pub mod services;
 pub mod settings;
@@ -124,9 +125,11 @@ promised a stable `/api/v1`.",
         (name = "settings", description = "Zeabur's own settings"),
     ),
     components(schemas(
+        cluster::admin_asks::ClusterRole,
         pods::exec::ClientFrame,
         pods::exec::ServerFrame,
         rules::DatabaseName,
+        rules::DrainPodSelector,
         rules::ProjectName
     ))
 )]
@@ -189,6 +192,8 @@ macro_rules! handlers {
             cluster::tools::apply,
             cluster::tools::delete,
             cluster::tools::terminal,
+            cluster::admin_asks::role,
+            cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,
             cluster::nodes,

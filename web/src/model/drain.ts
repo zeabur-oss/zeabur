@@ -1,3 +1,5 @@
+import { rules } from "@/api/rules"
+
 /** The `kubectl drain` flags the node menu offers. */
 export interface DrainOptions {
   ignoreDaemonsets: boolean
@@ -18,8 +20,7 @@ export const defaultDrain: DrainOptions = {
 export const validTimeout = (timeout: string) =>
   timeout === "" || /^(\d+h)?(\d+m)?(\d+s)?$/.test(timeout)
 
-/** Leaves out Zeabur's terminal pods, so the drain does not evict the terminal it runs in. */
-const NOT_TOOLS = "--pod-selector='!zeabur.com/tools'"
+const NOT_TOOLS = rules.DrainPodSelector.default
 
 /** The command typed into the kubectl terminal. */
 export function drainCommand(node: string, options: DrainOptions): string {

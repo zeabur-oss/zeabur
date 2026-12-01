@@ -63,7 +63,7 @@ import {
 } from "@/routes/cluster/backup-restore"
 import { BackupCoverage } from "@/routes/cluster/backup-coverage"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { Forbidden, type Role } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { CaField, S3DestinationsSection } from "@/routes/cluster/s3-destinations"
 import { FormButtons, Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -86,16 +86,6 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 type Data = Schemas.ClusterBackups
 type Request = Schemas.BackupsPlanRequest
 type OnPlan = (request: Request, title: string, action?: string) => void
-
-export const backupsRole: Role = {
-  name: "zeabur-cluster-backups",
-  rules: [
-    {
-      group: "velero.io",
-      resources: ["backupstoragelocations", "schedules", "backups", "podvolumebackups", "restores"],
-    },
-  ],
-}
 
 const refresh = () => {
   void refreshQuery(clusterBackupsQuery)
@@ -122,8 +112,7 @@ function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
       <Forbidden
         error={backups.error ?? undefined}
         what={t("clusterBackups.what")}
-        missing={backupsRole.rules}
-        role={backupsRole}
+        role="backups"
       />
     )
   if (backups.isPending) return <LoadingRows label={t("cluster.backups")} rows={4} />

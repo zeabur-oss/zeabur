@@ -45,7 +45,7 @@ import {
 import { severity } from "@/model/severity"
 import { ProjectCollection, ProjectViewSwitch } from "@/components/project-card"
 import { AttentionRow, useAttention, type ClusterItem } from "@/routes/cluster/attention"
-import { Forbidden, overviewRole } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
 import { OtherNamespaces } from "@/routes/projects"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -518,7 +518,7 @@ function ProjectsSection({
             error={error}
             what={t("cluster.whatProjects")}
             missing={[{ group: "", resources: ["namespaces"] }]}
-            role={overviewRole}
+            role="overview"
           />
         ) : (
           <Problem error={error} />

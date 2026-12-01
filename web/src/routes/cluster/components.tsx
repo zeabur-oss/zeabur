@@ -41,7 +41,7 @@ import { docsUrl } from "@/lib/docs"
 import { formatAgo } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
 import { buttonOf } from "@/model/component-button"
-import { componentsRole, Forbidden } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Section } from "@/routes/cluster/section"
 
@@ -118,8 +118,7 @@ export function ComponentsPage() {
         <Forbidden
           error={capabilities.error}
           what={t("cluster.whatComponents")}
-          missing={componentsRole.rules}
-          role={componentsRole}
+          role="components"
         />
       </ClusterFrame>
     )

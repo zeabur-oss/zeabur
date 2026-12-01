@@ -77,6 +77,9 @@ export const rules = {
     maxLength: 30,
     pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$",
   },
+  DrainPodSelector: {
+    default: "--pod-selector='!zeabur.com/tools'",
+  },
   "GitHubManifestRequest.name": {
     maxLength: 34,
     minLength: 1,

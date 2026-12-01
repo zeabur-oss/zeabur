@@ -4,62 +4,11 @@ import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 import WarningIcon from "~icons/ph/warning"
 
-import { toProblem } from "@/api/client"
-import { whoamiQuery } from "@/api/queries"
+import { toProblem, type Schemas } from "@/api/client"
+import { clusterRoleQuery } from "@/api/queries"
 import { permission, Refused } from "@/components/refused"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
-import { roleYaml } from "@/model/rbac"
-
-export interface Rule {
-  group: string
-  resources: string[]
-}
-
-export const overviewRole: Role = {
-  name: "zeabur-cluster-overview",
-  rules: [
-    { group: "", resources: ["nodes", "namespaces", "pods"] },
-    { group: "events.k8s.io", resources: ["events"] },
-    { group: "metrics.k8s.io", resources: ["nodes", "pods"] },
-    { group: "upgrade.cattle.io", resources: ["plans"] },
-  ],
-}
-
-export interface Role {
-  name: string
-  rules: Rule[]
-  /** `list secrets` in every namespace returns every Secret's data: an administrator's read. */
-  readsSecrets?: boolean
-}
-
-/** Listing Helm's release Secrets cluster-wide is close to reading every Secret. */
-export const componentsRole: Role = {
-  name: "zeabur-cluster-components",
-  readsSecrets: true,
-  rules: [
-    { group: "", resources: ["nodes", "secrets"] },
-    { group: "apps", resources: ["deployments", "statefulsets", "daemonsets"] },
-    { group: "apiextensions.k8s.io", resources: ["customresourcedefinitions"] },
-    { group: "apiregistration.k8s.io", resources: ["apiservices"] },
-    { group: "networking.k8s.io", resources: ["ingressclasses"] },
-    { group: "gateway.networking.k8s.io", resources: ["gatewayclasses"] },
-    { group: "helm.cattle.io", resources: ["helmcharts"] },
-  ],
-}
-
-function clusterRoleYaml(role: Role, username: string, warning?: string): string {
-  return roleYaml({
-    name: role.name,
-    rules: role.rules.map((rule) => ({
-      apiGroup: rule.group,
-      resources: rule.resources,
-      verbs: ["list"],
-    })),
-    username,
-    warning,
-  })
-}
 
 export function Forbidden({
   what,
@@ -70,18 +19,18 @@ export function Forbidden({
   /** None for a part the answer marked `unreadable`. */
   error?: unknown
   what: string
-  missing: Rule[]
-  role: Role
+  /** What the page lacks; the role's own rules when left out. */
+  missing?: Schemas.RoleRule[]
+  role: Schemas.ClusterRole
 }) {
   const t = useT()
-  const whoami = useQuery(whoamiQuery)
+  const ask = useQuery(clusterRoleQuery(role, t("cluster.roleReadsSecrets")))
   const [copied, setCopied] = useState(false)
-  const warning = role.readsSecrets ? t("cluster.roleReadsSecrets") : undefined
+  const warning = ask.data?.readsSecrets ? t("cluster.roleReadsSecrets") : undefined
   const copy = async () => {
+    if (!ask.data) return
     try {
-      await navigator.clipboard.writeText(
-        clusterRoleYaml(role, whoami.data?.username ?? "", warning),
-      )
+      await navigator.clipboard.writeText(ask.data.yaml)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     } catch {
@@ -92,7 +41,7 @@ export function Forbidden({
     <Refused
       refusal={error === undefined ? "unreadable" : toProblem(error)}
       what={t("refused.see", what)}
-      missing={missing.flatMap((rule) =>
+      missing={(missing ?? ask.data?.rules ?? []).flatMap((rule) =>
         rule.resources.map((r) => permission("list", r, rule.group)),
       )}
     >
@@ -103,7 +52,7 @@ export function Forbidden({
         </p>
       ) : null}
       <div>
-        <Button variant="outline" size="sm" onClick={() => void copy()}>
+        <Button variant="outline" size="sm" disabled={!ask.data} onClick={() => void copy()}>
           {copied ? (
             <CheckIcon aria-hidden="true" data-icon="inline-start" />
           ) : (

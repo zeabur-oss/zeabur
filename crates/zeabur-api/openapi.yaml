@@ -1114,6 +1114,35 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/roles/{role}":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The role that lets the person list what a cluster page reads, and the binding to them, to ask
+        an administrator for. Nothing is written.
+      operationId: getClusterRoleRequest
+      parameters:
+      - name: role
+        in: path
+        description: The page
+        required: true
+        schema:
+          $ref: "#/components/schemas/ClusterRole"
+      - name: warning
+        in: query
+        description: |-
+          Opens the YAML as comments when the role reads Secrets, so the warning reaches the
+          administrator who applies it.
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterRoleRequest"
   /api/v1/cluster/s3-destinations:
     get:
       tags:
@@ -4211,6 +4240,28 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/terminal-access":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The role that lets the person open a terminal in the project, to ask an administrator for.
+        Both verbs on `pods/exec`: a WebSocket handshake is a GET, so RBAC checks `get`; `kubectl exec`
+        and kube-apiserver from 1.31 also require `create`. Nothing is written.
+      operationId: getTerminalAccessRequest
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerminalAccessRequest"
   "/api/v1/projects/{project}/timeline":
     get:
       tags:
@@ -7900,6 +7951,36 @@ components:
         deleteNodes:
           $ref: "#/components/schemas/Permission"
           description: "Remove nodes: `delete` on nodes."
+    ClusterRole:
+      type: string
+      description: A cluster page whose reads may be refused.
+      enum:
+      - overview
+      - components
+      - backups
+    ClusterRoleRequest:
+      type: object
+      description: The role to ask an administrator for.
+      required:
+      - rules
+      - readsSecrets
+      - yaml
+      properties:
+        readsSecrets:
+          type: boolean
+          description: |-
+            It lists Secrets in every namespace, which returns every Secret's data: an administrator's
+            read.
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleRule"
+          description: What the role lists, to show what is missing.
+        yaml:
+          type: string
+          description: >-
+            A `ClusterRole` and its `ClusterRoleBinding` to the person, as YAML ready to
+            apply.
     ClusterToolsApplied:
       type: object
       description: What an apply did.
@@ -9972,6 +10053,10 @@ components:
           items:
             $ref: "#/components/schemas/UnreadableView"
           description: What could not be read.
+    DrainPodSelector:
+      type: string
+      description: The drain flag that leaves Zeabur's terminal pods out.
+      default: --pod-selector='!zeabur.com/tools'
     EgressLimitChange:
       type: object
       description: A [`Change::EgressLimit`].
@@ -18271,6 +18356,21 @@ components:
       - isolates
       - opensPort
       - deletes
+    RoleRule:
+      type: object
+      description: What a role lists.
+      required:
+      - group
+      - resources
+      properties:
+        group:
+          type: string
+          description: The API group; empty for the core group.
+        resources:
+          type: array
+          items:
+            type: string
+          description: The resources it lists.
     Rollout:
       type: object
       description: One workload whose pods a plan changes.
@@ -20368,6 +20468,15 @@ components:
         version:
           type: string
           description: The application's version (`2.2.0`).
+    TerminalAccessRequest:
+      type: object
+      description: The role to open a terminal in the project.
+      required:
+      - yaml
+      properties:
+        yaml:
+          type: string
+          description: A `Role` and its `RoleBinding` to the person, as YAML ready to apply.
     Threshold:
       type: object
       description: The shares at which a fill turns amber and red.

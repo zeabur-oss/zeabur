@@ -17,7 +17,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@zeabur-oss/design-system/components/card"
 import { useT } from "@/i18n"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { Forbidden, overviewRole } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { AttentionRow, useAttention } from "@/routes/cluster/attention"
 import { DomainsSection } from "@/routes/cluster/domains"
 import { HealthSection } from "@/routes/cluster/health"
@@ -143,7 +143,7 @@ function WarningsSection() {
             error={warnings.error}
             what={t("cluster.whatWarnings")}
             missing={[{ group: "events.k8s.io", resources: ["events"] }]}
-            role={overviewRole}
+            role="overview"
           />
         ) : (
           <Problem error={warnings.error} />
