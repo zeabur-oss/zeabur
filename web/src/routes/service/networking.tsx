@@ -743,10 +743,11 @@ function PrivateAddressFields({
   const gate = useHintGate("createServices", rightsOf(creatable)("", "services"))
   const number = Number(port)
   const valid = port.trim() !== "" && isPort(number)
-  const made = useQuery({
+  const preview = useQuery({
     ...privateAddressQuery(project, service, number),
     enabled: valid,
-  }).data
+  })
+  const made = preview.data
   const [failure, setFailure] = useState<unknown>(undefined)
   const review = (chosen: number) => {
     setFailure(undefined)
@@ -790,6 +791,16 @@ function PrivateAddressFields({
         </div>
         <PrivateHint made={made} />
         {failure ? <Problem error={failure} /> : null}
+        {preview.isError ? (
+          <Problem
+            error={preview.error}
+            action={
+              <Button type="button" size="xs" onClick={() => void preview.refetch()}>
+                {t("common.retry")}
+              </Button>
+            }
+          />
+        ) : null}
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
         {made ? <KubectlInstead command={made.command} /> : null}
       </form>
