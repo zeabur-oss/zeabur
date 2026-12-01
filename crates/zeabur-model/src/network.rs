@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::field::Unread;
 use crate::provenance::Provenance;
 use crate::source::Origin;
 
@@ -204,6 +205,11 @@ pub struct Route {
     /// The Secret that holds each HTTPS host's certificate, from `spec.tls`, sorted by host.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tls: Vec<RouteTls>,
+    /// The fields of the object that are set and do not read. The route is shown without them, so
+    /// what it says about hostnames and backends may be incomplete, and a change that could
+    /// depend on them is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<Unread>,
     /// The tool that manages the Ingress, if any.
     pub provenance: Provenance,
     /// The Ingress object.

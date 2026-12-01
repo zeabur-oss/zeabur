@@ -623,6 +623,7 @@ export const zhCN: Messages = {
   "events.warningsCount": (n) => `${n} 个警告`,
   "domains.withoutHttps": (n) => `${n} 个没有 HTTPS`,
   "domains.filter": "筛选域名",
+  "domains.unreadable": (route, fields) => `无法判断 ${route} 的域名：${fields} 的内容读不懂`,
   "domains.noMatch": "没有匹配的域名。",
   "storage.onVolumes": (size, n) => `${n} 个卷共 ${size}`,
   "storage.other": "其他卷",

@@ -209,7 +209,6 @@ async fn compute(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let routes = objects.http_routes.clone();
-    let unreadable_routes = objects.unreadable_routes.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
     let wants_gateways = request
         .changes
@@ -246,7 +245,6 @@ async fn compute(
         Input {
             snapshot: &snapshot,
             http_routes: &routes,
-            unreadable_routes: &unreadable_routes,
             now,
             reads: Reads {
                 secret_values: &secret_values,

@@ -44,10 +44,10 @@ use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::adapters::error_pages::maintenance_of;
 use zeabur_model::adapters::gateway::Attachable;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::http_route::{self as httproutes, UnreadableRoute};
 use zeabur_model::kernel::names::Conventions;
 use zeabur_model::{
-    GATEWAY_GROUP, HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind, WorkloadRef,
+    GATEWAY_GROUP, HttpRouteExt, Message, ParentKey, Project, SourceKind, WorkloadKind,
+    WorkloadRef, http_route as httproutes,
 };
 
 use crate::access::redirect_rule;
@@ -78,11 +78,10 @@ pub const RESTARTED_AT: &str = "kubectl.kubernetes.io/restartedAt";
 pub struct Input<'a> {
     /// The project's objects, as read with the person's credential.
     pub snapshot: &'a Snapshot,
-    /// The project's `HTTPRoute` objects.
+    /// The project's `HTTPRoute` objects. A plan that could change what a route that does not
+    /// read ([`httproutes::HttpRoute::spec_reads`]) does stops, naming it: a hostname, or a
+    /// Service it sends to, is unknown.
     pub http_routes: &'a [httproutes::HttpRoute],
-    /// The project's `HTTPRoute` objects that do not read. A plan that could change what one of
-    /// them does stops, naming it: a hostname, or a Service it sends to, is unknown.
-    pub unreadable_routes: &'a [UnreadableRoute],
     /// The time the plan is made, RFC 3339; the restart annotation's value.
     pub now: &'a str,
     /// What the API read or checked for the request's changes.
@@ -219,7 +218,6 @@ impl<'a> Input<'a> {
         Self {
             snapshot,
             http_routes: &[],
-            unreadable_routes: &[],
             now,
             reads: Reads::default(),
             cluster: ClusterFacts::default(),
@@ -1185,15 +1183,16 @@ impl<'a> Planner<'a> {
     ///
     /// When a route of the project does not read; the error names each.
     pub(crate) fn refuse_unreadable_routes(&self, what: &str) -> Result<(), PlanError> {
-        if self.input.unreadable_routes.is_empty() {
-            return Ok(());
-        }
         let names: Vec<&str> = self
             .input
-            .unreadable_routes
+            .http_routes
             .iter()
-            .map(|r| r.name.as_str())
+            .filter(|r| !r.spec_reads())
+            .map(HttpRouteExt::route_name)
             .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
         Err(error(
             ErrorKind::Invalid,
             "unreadable_route",
@@ -1244,7 +1243,6 @@ impl<'a> Planner<'a> {
                     .http_routes
                     .iter()
                     .any(|r| r.route_name() == name)
-                || self.input.unreadable_routes.iter().any(|r| r.name == name)
                 || self.objects.iter().any(|w| {
                     w.target == ingress_target(&name) || w.target == http_route_target(&name)
                 });
@@ -1565,8 +1563,7 @@ impl<'a> Planner<'a> {
                 .input
                 .http_routes
                 .iter()
-                .any(|r| r.route_name() == name)
-            || self.input.unreadable_routes.iter().any(|r| r.name == name);
+                .any(|r| r.route_name() == name);
         if taken {
             return Err(error(
                 ErrorKind::Conflict,
@@ -1752,29 +1749,28 @@ impl<'a> Planner<'a> {
                 .find(|i| named(&i.metadata))
                 .map(to_json)
                 .transpose()?,
-            RouteKind::HttpRoute => self
-                .input
-                .http_routes
-                .iter()
-                .find(|r| named(&r.metadata))
-                .map(route_json),
+            RouteKind::HttpRoute => {
+                let found = self.input.http_routes.iter().find(|r| named(&r.metadata));
+                if let Some(unread) = found.filter(|r| !r.spec_reads()) {
+                    return Err(error(
+                        ErrorKind::Invalid,
+                        "unreadable_route",
+                        format!(
+                            "HTTPRoute {} does not read ({}), so Zeabur cannot change it. Fix the route with kubectl first.",
+                            route.name,
+                            unread
+                                .unread
+                                .iter()
+                                .map(|u| u.path.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    ));
+                }
+                found.map(route_json)
+            }
         }
         .ok_or_else(|| {
-            if self
-                .input
-                .unreadable_routes
-                .iter()
-                .any(|r| r.name == route.name && route.kind == RouteKind::HttpRoute)
-            {
-                return error(
-                    ErrorKind::Invalid,
-                    "unreadable_route",
-                    format!(
-                        "HTTPRoute {} does not read, so Zeabur cannot change it. Fix the route with kubectl first.",
-                        route.name
-                    ),
-                );
-            }
             error(
                 ErrorKind::NotFound,
                 "unknown_route",

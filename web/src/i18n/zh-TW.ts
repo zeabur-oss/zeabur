@@ -622,6 +622,7 @@ export const zhTW: Messages = {
   "events.warningsCount": (n) => `${n} 個警告`,
   "domains.withoutHttps": (n) => `${n} 個沒有 HTTPS`,
   "domains.filter": "篩選網域",
+  "domains.unreadable": (route, fields) => `無法判斷 ${route} 的網域：${fields} 的內容讀不懂`,
   "domains.noMatch": "沒有符合的網域。",
   "storage.onVolumes": (size, n) => `${n} 個磁碟區共 ${size}`,
   "storage.other": "其他磁碟區",

@@ -569,12 +569,9 @@ impl State {
             "Secret" => objects
                 .secrets
                 .retain(|s| s.secret.metadata.name.as_deref() != Some(name)),
-            "HTTPRoute" => {
-                objects
-                    .http_routes
-                    .retain(|r| r.metadata.name.as_deref() != Some(name));
-                objects.unreadable_routes.retain(|r| r.name != name);
-            }
+            "HTTPRoute" => objects
+                .http_routes
+                .retain(|r| r.metadata.name.as_deref() != Some(name)),
             _ => {}
         }
     }
@@ -698,10 +695,7 @@ impl Cluster for MemoryCluster {
                         objects.horizontal_pod_autoscalers.clear();
                     }
                     "poddisruptionbudgets.policy" => objects.pod_disruption_budgets.clear(),
-                    "httproutes.gateway.networking.k8s.io" => {
-                        objects.http_routes.clear();
-                        objects.unreadable_routes.clear();
-                    }
+                    "httproutes.gateway.networking.k8s.io" => objects.http_routes.clear(),
                     // Not part of a namespace's objects: refused where it is read.
                     _ => continue,
                 }

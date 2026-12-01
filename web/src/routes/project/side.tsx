@@ -526,6 +526,20 @@ function DomainList({
   )
 }
 
+/** A route that does not read stays in the list; its fields that do not read, and why. */
+function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
+  const t = useT()
+  return routes.map((route) => (
+    <p
+      key={route.name}
+      className="type-meta text-muted-foreground"
+      title={(route.unread ?? []).map((u) => `${u.path}: ${u.reason}`).join("\n")}
+    >
+      {t("domains.unreadable", route.name, (route.unread ?? []).map((u) => u.path).join(", "))}
+    </p>
+  ))
+}
+
 export function Domains({
   project,
   data,
@@ -541,11 +555,13 @@ export function Domains({
   const t = useT()
   const [query, setQuery] = useState("")
   const domains = byException(projectDomains(data))
-  if (domains.length === 0 && refused.length === 0) return null
+  const unread = data.routes.filter((r) => (r.unread?.length ?? 0) > 0)
+  if (domains.length === 0 && refused.length === 0 && unread.length === 0) return null
   if (bare)
     return (
       <div className="flex flex-col gap-3">
         <RefusedKinds unreadable={refused} line />
+        <UnreadRoutes routes={unread} />
         <FilterBox value={query} onChange={setQuery} label={t("domains.filter")} />
         <DomainList project={project} domains={domains} needle={query.trim().toLowerCase()} />
       </div>
@@ -556,6 +572,7 @@ export function Domains({
     <section aria-labelledby="project-domains" className="flex flex-col gap-1">
       <Heading id="project-domains" title={t("common.domains")} count={domains.length} />
       <RefusedKinds unreadable={refused} line />
+      <UnreadRoutes routes={unread} />
       {shown.length < domains.length && insecure > 0 ? (
         <p className="flex items-center gap-1.5 pb-1.5 type-meta text-muted-foreground">
           <LockSimpleOpenIcon className="size-3.5" aria-hidden="true" />

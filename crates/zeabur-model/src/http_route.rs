@@ -86,19 +86,18 @@ impl HttpRoute {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let fields: HttpRouteFields = serde_json::from_value(object.clone()).map_err(|e| ReadError {
-            name: name.clone(),
-            message: e.to_string(),
-        })?;
+        let fields: HttpRouteFields =
+            serde_json::from_value(object.clone()).map_err(|e| ReadError {
+                name: name.clone(),
+                message: e.to_string(),
+            })?;
         let mut unread = Vec::new();
         let metadata = match fields.metadata {
             Field::Unread(message) => return Err(ReadError { name, message }),
-            field => field.read("metadata", &mut unread).unwrap_or_default(),
+            Field::Read(metadata) => metadata,
+            Field::Absent => ObjectMeta::default(),
         };
-        let spec = fields
-            .spec
-            .read("spec", &mut unread)
-            .unwrap_or_default();
+        let spec = fields.spec.read("spec", &mut unread).unwrap_or_default();
         let status = fields.status.read("status", &mut unread);
         Ok(Self {
             metadata,
@@ -129,7 +128,12 @@ impl HttpRoute {
             metadata,
             spec: self.spec.clone(),
             status: None,
-            unread: self.unread.iter().filter(|u| u.path.starts_with("spec")).cloned().collect(),
+            unread: self
+                .unread
+                .iter()
+                .filter(|u| u.path.starts_with("spec"))
+                .cloned()
+                .collect(),
             raw,
         }
     }
@@ -138,6 +142,13 @@ impl HttpRoute {
     #[must_use]
     pub const fn reads(&self) -> bool {
         self.unread.is_empty()
+    }
+
+    /// Whether the spec read: where the route sends and which hostnames it answers to. A plan that
+    /// could change either needs it; the status only says what a controller made of the spec.
+    #[must_use]
+    pub fn spec_reads(&self) -> bool {
+        self.unread.iter().all(|u| u.path.starts_with("status"))
     }
 }
 
@@ -647,15 +658,19 @@ mod tests {
         assert!(!route.reads());
         let paths: Vec<_> = route.unread.iter().map(|u| u.path.as_str()).collect();
         assert_eq!(paths, ["spec.hostnames", "spec.rules"]);
-        assert!(route.unread[0].reason.contains("invalid type"), "{:?}", route.unread);
+        assert!(
+            route.unread[0].reason.contains("invalid type"),
+            "{:?}",
+            route.unread
+        );
         assert_eq!(route.spec.parent_refs.as_deref().map(<[_]>::len), Some(1));
         assert_eq!(route.metadata.name.as_deref(), Some("broken"));
     }
 
     #[test]
     fn a_route_whose_metadata_does_not_read_cannot_be_named() {
-        let error = HttpRoute::from_value(json!({"metadata": {"name": 3}}))
-            .expect_err("a name is text");
+        let error =
+            HttpRoute::from_value(json!({"metadata": {"name": 3}})).expect_err("a name is text");
         assert!(error.to_string().contains("does not read"), "{error}");
     }
 

@@ -311,6 +311,7 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         },
         issuer,
         tls,
+        unread: Vec::new(),
         provenance: provenance(&object.metadata),
         origin: Origin::object("Ingress", name),
     }
@@ -379,6 +380,7 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         error_pages: None,
         issuer: None,
         tls: Vec::new(),
+        unread: object.unread.clone(),
         provenance: provenance(meta),
         origin: Origin::object("HTTPRoute", &name),
         name,
