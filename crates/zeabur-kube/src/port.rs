@@ -14,12 +14,14 @@ use std::pin::Pin;
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
+use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
     ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service,
 };
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
@@ -765,6 +767,10 @@ pub struct NamespaceObjects {
     pub persistent_volume_claims: Vec<PersistentVolumeClaim>,
     /// Ingresses.
     pub ingresses: Vec<Ingress>,
+    /// `HorizontalPodAutoscalers` (`autoscaling/v2`).
+    pub horizontal_pod_autoscalers: Vec<HorizontalPodAutoscaler>,
+    /// `PodDisruptionBudgets` (`policy/v1`).
+    pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
     /// Gateway API HTTPRoutes, as JSON (no typed bindings ship with k8s-openapi); empty when
     /// the CRD is not installed.
     pub http_routes: Vec<serde_json::Value>,

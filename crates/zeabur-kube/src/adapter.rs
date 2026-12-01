@@ -13,11 +13,13 @@ use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
 use gateway_api::gatewayclasses::GatewayClass;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
+use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
     ConfigMap, Namespace, Node, PersistentVolumeClaim, Pod, Secret, Service, ServiceAccount,
 };
 use k8s_openapi::api::networking::v1::{Ingress, IngressClass};
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status};
 use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
@@ -428,7 +430,17 @@ impl Cluster for UserClient {
             let ns = |c: &kube::Client| c.clone();
             let http_routes =
                 ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
-            let (workloads, services, config_maps, secrets, claims, ingresses, routes) = futures_util::try_join!(
+            let (
+                workloads,
+                services,
+                config_maps,
+                secrets,
+                claims,
+                ingresses,
+                autoscalers,
+                budgets,
+                routes,
+            ) = futures_util::try_join!(
                 workloads(client, namespace),
                 list_kind(
                     Api::<Service>::namespaced(ns(client), namespace),
@@ -447,6 +459,14 @@ impl Cluster for UserClient {
                     Api::<Ingress>::namespaced(ns(client), namespace),
                     "ingresses.networking.k8s.io"
                 ),
+                list_kind(
+                    Api::<HorizontalPodAutoscaler>::namespaced(ns(client), namespace),
+                    "horizontalpodautoscalers.autoscaling"
+                ),
+                list_kind(
+                    Api::<PodDisruptionBudget>::namespaced(ns(client), namespace),
+                    "poddisruptionbudgets.policy"
+                ),
                 list_values(
                     client,
                     &http_routes,
@@ -462,6 +482,8 @@ impl Cluster for UserClient {
             readable += take(secrets, &mut objects.secrets, u);
             readable += take(claims, &mut objects.persistent_volume_claims, u);
             readable += take(ingresses, &mut objects.ingresses, u);
+            readable += take(autoscalers, &mut objects.horizontal_pod_autoscalers, u);
+            readable += take(budgets, &mut objects.pod_disruption_budgets, u);
             readable += take(routes, &mut objects.http_routes, u);
             all_refused(objects, readable)
         })

@@ -12,6 +12,9 @@
 //! (CONTRIBUTING.md, "Tests"); the admin connection only prepares the namespace and the person.
 
 #[cfg(test)]
+#[path = "kubernetes/autoscaling.rs"]
+mod autoscaling;
+#[cfg(test)]
 #[path = "kubernetes/cnpg.rs"]
 mod cnpg;
 #[cfg(test)]
