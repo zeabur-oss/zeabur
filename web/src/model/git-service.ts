@@ -99,13 +99,19 @@ const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
 
 const overHttps = (url: string) => /^https?:/i.test(url.trim())
 
-/** What is wrong with the URL, as the server read it: `reading` until it answers. */
+/** What is wrong with the URL, as the server read it: `reading` until it answers, `failed` when
+ * the request did, which says nothing of the URL. */
 function urlProblem(
   url: string,
-  { repository, reading }: { repository?: Schemas.GitRepository; reading: boolean },
-): "empty" | "reading" | "invalid" | undefined {
+  {
+    repository,
+    reading,
+    failure,
+  }: { repository?: Schemas.GitRepository; reading: boolean; failure?: unknown },
+): "empty" | "reading" | "failed" | "invalid" | undefined {
   if (url.trim() === "") return "empty"
   if (reading) return "reading"
+  if (failure) return "failed"
   return repository ? undefined : "invalid"
 }
 
@@ -152,7 +158,7 @@ export function builtProblems(
 export function repositoryProblems(
   form: GitSource,
   hostChecked: boolean,
-  repository: { repository?: Schemas.GitRepository; reading: boolean },
+  repository: { repository?: Schemas.GitRepository; reading: boolean; failure?: unknown },
 ) {
   return {
     url: urlProblem(form.url, repository),

@@ -12,6 +12,8 @@ export interface RepositoryReading {
   repository?: Schemas.GitRepository
   /** The URL was typed and the server has not answered for it yet. */
   reading: boolean
+  /** The request failed, after its retries: the network or the server, not the URL. */
+  failure?: { error: Error; retry: () => void }
 }
 
 /** What the server says the typed repository URL names, once the URL stops changing. */
@@ -28,9 +30,14 @@ export function useGitRepository(project: string, url: string): RepositoryReadin
     placeholderData: keepPreviousData,
   })
   if (typed === "") return { reading: false }
+  const waiting = settled !== typed || query.isPending || query.isPlaceholderData
   return {
     repository: query.data?.repository ?? undefined,
-    reading: settled !== typed || query.isPending || query.isPlaceholderData,
+    reading: waiting,
+    failure:
+      !waiting && query.isError
+        ? { error: query.error, retry: () => void query.refetch() }
+        : undefined,
   }
 }
 

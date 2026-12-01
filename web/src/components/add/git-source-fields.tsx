@@ -14,6 +14,7 @@ import {
   repositoryUrl,
   type GitHubSource,
 } from "@/components/add/repository-field"
+import { Problem } from "@/components/problem"
 import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { useT } from "@/i18n"
@@ -79,6 +80,7 @@ export function useGitSource<F extends GitSource>(
       set({ username: next } as Partial<F>)
     },
     resolved,
+    failure: reading.failure,
     problems: repositoryProblems(
       { ...form, ...resolved },
       hostChecked(checked, repo, form.knownHosts),
@@ -101,18 +103,29 @@ export function RepositoryFields({
 }) {
   const t = useT()
   const { github, form, set, problems } = git
+  const typed = problems.url === "empty" || problems.url === "invalid"
   return (
     <>
       <RepositoryField
         github={github}
         url={form.url}
         onUrl={(next) => set({ url: next })}
-        errors={shown(problems.url !== "reading" && (problems.url || problems.installation), () =>
+        errors={shown(typed || problems.installation, () =>
           github.source === "github"
             ? t("add.problem.githubRepository")
             : t(`add.problem.repository.${problems.url === "invalid" ? "invalid" : "empty"}`),
         )}
       />
+      {git.failure ? (
+        <Problem
+          error={git.failure.error}
+          action={
+            <Button type="button" size="xs" onClick={git.failure.retry}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
+      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField
           label={t("add.field.branch")}

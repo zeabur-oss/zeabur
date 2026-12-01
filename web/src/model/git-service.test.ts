@@ -57,6 +57,9 @@ describe("the repository a URL names", () => {
     const problem = (url: string, reading: Parameters<typeof repositoryProblems>[2]) =>
       repositoryProblems({ ...newGitSource(), url }, true, reading).url
     expect(problem("", { reading: false })).toBe("empty")
+    expect(problem("https://github.com/acme/site", { reading: false, failure: new Error() })).toBe(
+      "failed",
+    )
     expect(problem("https://github.com/acme/site", { reading: true, repository })).toBe("reading")
     expect(problem("github.com/acme/site", { reading: false })).toBe("invalid")
     expect(problem("https://github.com/acme/site", { reading: false, repository })).toBeUndefined()
