@@ -820,14 +820,6 @@ export const terminalAccessQuery = (project: string) =>
   })
 
 /** The `kubectl drain` command for a node and the flags chosen. */
-export const drainCommandQuery = (node: string, params: Schemas.GetDrainCommandParams) =>
-  queryOptions({
-    queryKey: ["cluster", "drain", node, params],
-    queryFn: async ({ signal }) => await zeabur.getDrainCommand(node, params, { signal }),
-    staleTime: Infinity,
-    retry: false,
-  })
-
 export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],

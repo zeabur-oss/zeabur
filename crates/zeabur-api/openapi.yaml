@@ -926,56 +926,6 @@ paths:
           description: None of its reads is allowed.
         "503":
           description: Whether it is allowed could not be checked.
-  "/api/v1/cluster/nodes/{node}/drain":
-    get:
-      tags:
-      - cluster
-      summary: |-
-        The `kubectl drain` command for the node and flags given, for the kubectl terminal. Nothing is
-        run.
-      operationId: getDrainCommand
-      parameters:
-      - name: node
-        in: path
-        description: The node's name
-        required: true
-        schema:
-          type: string
-      - name: ignoreDaemonsets
-        in: query
-        description: "`--ignore-daemonsets`."
-        required: false
-        schema:
-          type: boolean
-      - name: deleteEmptydirData
-        in: query
-        description: "`--delete-emptydir-data`."
-        required: false
-        schema:
-          type: boolean
-      - name: force
-        in: query
-        description: "`--force`."
-        required: false
-        schema:
-          type: boolean
-      - name: timeout
-        in: query
-        description: "`--timeout`, a duration such as `90s`, `5m` or `1h30m`."
-        required: false
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DrainCommand"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/nodes/{node}/maintenance/apply":
     post:
       tags:
@@ -10103,15 +10053,10 @@ components:
           items:
             $ref: "#/components/schemas/UnreadableView"
           description: What could not be read.
-    DrainCommand:
-      type: object
-      description: The command that drains a node.
-      required:
-      - command
-      properties:
-        command:
-          type: string
-          description: "`kubectl drain …`, for the kubectl terminal."
+    DrainPodSelector:
+      type: string
+      description: The drain flag that leaves Zeabur's terminal pods out.
+      default: --pod-selector='!zeabur.com/tools'
     EgressLimitChange:
       type: object
       description: A [`Change::EgressLimit`].

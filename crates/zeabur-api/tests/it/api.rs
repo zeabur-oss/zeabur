@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_server_writes_the_roles_and_the_drain_command_asked_of_an_administrator() {
+    async fn the_server_writes_the_roles_asked_of_an_administrator() {
         let cluster = cluster();
         let role = get(
             &cluster,
@@ -611,22 +611,6 @@ mod tests {
         assert!(!overview["yaml"].as_str().unwrap().starts_with('#'));
         let terminal = get(&cluster, "/api/v1/projects/shop/terminal-access").await;
         assert!(terminal["yaml"].as_str().unwrap().contains("kind: Role\n"));
-        let drain = get(
-            &cluster,
-            "/api/v1/cluster/nodes/vps-1/drain?ignoreDaemonsets=true&timeout=5m",
-        )
-        .await;
-        assert_eq!(
-            drain["command"],
-            "kubectl drain vps-1 --ignore-daemonsets --timeout=5m --pod-selector='!zeabur.com/tools'"
-        );
-        for url in [
-            "/api/v1/cluster/nodes/vps-1/drain?timeout=soon",
-            "/api/v1/cluster/nodes/a%3Bb/drain",
-        ] {
-            let (status, ..) = call(app(&cluster), "GET", url).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
-        }
     }
 
     #[tokio::test]

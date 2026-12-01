@@ -6372,12 +6372,9 @@ export type DomainsSetting = {
 }
 
 /**
- * The command that drains a node.
+ * The drain flag that leaves Zeabur's terminal pods out.
  */
-export type DrainCommand = {
-  /** `kubectl drain …`, for the kubectl terminal. */
-  command: string
-}
+export type DrainPodSelector = string
 
 /**
  * The encoding of a generated value.
@@ -12252,17 +12249,6 @@ export type GetGitHubAppFormParams = {
   state: string
 }
 
-export type GetDrainCommandParams = {
-  /** `--ignore-daemonsets`. */
-  ignoreDaemonsets?: boolean
-  /** `--delete-emptydir-data`. */
-  deleteEmptydirData?: boolean
-  /** `--force`. */
-  force?: boolean
-  /** `--timeout`, a duration such as `90s`, `5m` or `1h30m`. */
-  timeout?: string
-}
-
 export type GetClusterRoleRequestParams = {
   /**
    * Opens the YAML as comments when the role reads Secrets, so the warning reaches the
@@ -13135,37 +13121,6 @@ export const checkClusterNodes = async (
   return zeaburFetch<void>(getCheckClusterNodesUrl(), {
     ...options,
     method: "HEAD",
-  })
-}
-
-export const getGetDrainCommandUrl = (node: string, params?: GetDrainCommandParams) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/drain?${stringifiedParams}`
-    : `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/drain`
-}
-
-/**
- * @summary The `kubectl drain` command for the node and flags given, for the kubectl terminal. Nothing is
-run.
- */
-export const getDrainCommand = async (
-  node: string,
-  params?: GetDrainCommandParams,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<DrainCommand> => {
-  return zeaburFetch<DrainCommand>(getGetDrainCommandUrl(node, params), {
-    ...options,
-    method: "GET",
   })
 }
 

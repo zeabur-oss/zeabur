@@ -129,6 +129,7 @@ promised a stable `/api/v1`.",
         pods::exec::ClientFrame,
         pods::exec::ServerFrame,
         rules::DatabaseName,
+        rules::DrainPodSelector,
         rules::ProjectName
     ))
 )]
@@ -192,7 +193,6 @@ macro_rules! handlers {
             cluster::tools::delete,
             cluster::tools::terminal,
             cluster::admin_asks::role,
-            cluster::admin_asks::drain,
             cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,

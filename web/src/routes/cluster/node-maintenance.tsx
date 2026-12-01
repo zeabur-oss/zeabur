@@ -1,7 +1,7 @@
 // A node's menu: stop or resume scheduling and remove the node, each a plan the person reviews;
 // drain, as a kubectl command typed into the cluster's kubectl terminal.
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
-import { useEffect, useState, type ComponentType } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useState, type ComponentType } from "react"
 import ArrowsOutCardinalIcon from "~icons/ph/arrows-out-cardinal"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import PauseCircleIcon from "~icons/ph/pause-circle"
@@ -12,7 +12,6 @@ import type { Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import {
   applyNodeMaintenance,
-  drainCommandQuery,
   nodeMaintenancePlanQuery,
   nodesQuery,
   refresh as refreshQuery,
@@ -25,7 +24,7 @@ import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { openClusterKubectl } from "@/lib/dock"
-import { defaultDrain, type DrainOptions } from "@/model/drain"
+import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -134,25 +133,9 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
   const t = useT()
   const [options, setOptions] = useState<DrainOptions>(defaultDrain)
   const set = (patch: Partial<DrainOptions>) => setOptions({ ...options, ...patch })
-  const [timeout, setTimeoutSettled] = useState(options.timeout)
-  useEffect(() => {
-    const timer = setTimeout(() => setTimeoutSettled(options.timeout), 400)
-    return () => clearTimeout(timer)
-  }, [options.timeout])
-  const drain = useQuery({
-    ...drainCommandQuery(node, {
-      ignoreDaemonsets: options.ignoreDaemonsets,
-      deleteEmptydirData: options.deleteEmptydirData,
-      force: options.force,
-      timeout: timeout || undefined,
-    }),
-    placeholderData: keepPreviousData,
-  })
-  const command = drain.data?.command
-  const ready = command !== undefined && timeout === options.timeout && !drain.isPlaceholderData
+  const timeoutOk = validTimeout(options.timeout)
   const open = (run: boolean) => {
-    if (!command) return
-    openClusterKubectl({ command, run })
+    openClusterKubectl({ command: drainCommand(node, options), run })
     onClose()
   }
   const flag = (key: "ignoreDaemonsets" | "deleteEmptydirData" | "force", name: string) => (
@@ -179,10 +162,10 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
-          <Button variant="outline" size="sm" disabled={!ready} onClick={() => open(false)}>
+          <Button variant="outline" size="sm" disabled={!timeoutOk} onClick={() => open(false)}>
             {t("maint.drain.open")}
           </Button>
-          <Button size="sm" disabled={!ready} onClick={() => open(true)}>
+          <Button size="sm" disabled={!timeoutOk} onClick={() => open(true)}>
             {t("maint.drain.run")}
           </Button>
         </>
@@ -199,7 +182,7 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
           className="w-32"
           placeholder="5m"
           value={options.timeout}
-          aria-invalid={drain.isError}
+          aria-invalid={!timeoutOk}
           onChange={(event) => set({ timeout: event.target.value.trim() })}
         />
       </div>
@@ -207,9 +190,8 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
         className="rounded-md bg-muted px-3 py-2 break-all whitespace-pre-wrap type-mono"
         translate="no"
       >
-        {command}
+        {drainCommand(node, options)}
       </pre>
-      {drain.isError && !drain.isFetching && <Problem error={drain.error} />}
     </Frame>
   )
 }
