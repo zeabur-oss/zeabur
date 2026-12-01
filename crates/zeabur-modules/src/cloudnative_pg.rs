@@ -53,24 +53,22 @@
 //! [cnpg-hibernation]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/declarative_hibernation.md
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
-pub mod crd;
+mod view;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
+use zeabur_model::{Field, ViewGap};
 
-use self::crd::backups::Backup;
-use self::crd::clusters::{
-    Cluster, ClusterPlugins, ClusterStatus, ClusterStatusConditions, ClusterStatusConditionsStatus,
-};
-use self::crd::objectstores::{ObjectStore, ObjectStoreStatusServerRecoveryWindow};
-use self::crd::scheduledbackups::ScheduledBackup;
+use self::view::{OPERATOR, PLUGIN};
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::{Module, NotReadable, Read, filled, filled_time, try_parsed, wire_name};
+use crate::view::read;
+use crate::{Module, NotReadable, Read, filled};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -150,19 +148,108 @@ pub fn databases(clusters: &[DynamicObject]) -> Vec<Target> {
 
 const HIBERNATION: &str = "cnpg.io/hibernation";
 
+/// What a `Cluster`, or an object of its backups, says that Zeabur could not read, by what it
+/// would have decided. Each entry names the field and the operator version.
+#[derive(Default)]
+struct Gaps {
+    /// The instance count and the conditions: without them the state is not known.
+    state: Vec<ViewGap>,
+    /// The application user and the Service: without them there is no connection to give.
+    connection: Vec<ViewGap>,
+    /// Shown values: the phase, the image, the storage and the resources.
+    shown: Vec<ViewGap>,
+    /// Whether a backup can start, what is stored and the times to recover to.
+    backups: Vec<ViewGap>,
+}
+
+/// `gaps` worded, without repeats.
+fn join(gaps: &[ViewGap]) -> String {
+    unique(gaps)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// `gaps` without repeats, in order.
+fn unique(gaps: &[ViewGap]) -> Vec<ViewGap> {
+    let mut out: Vec<ViewGap> = Vec::new();
+    for gap in gaps {
+        if !out.contains(gap) {
+            out.push(gap.clone());
+        }
+    }
+    out
+}
+
+/// A condition of a `Cluster` that read.
+struct Cond {
+    kind: String,
+    status: String,
+    reason: Option<String>,
+    message: Option<String>,
+    since: Option<Timestamp>,
+}
+
+/// The conditions of a `Cluster`. One whose type or status does not read is left out, and
+/// without it neither the state nor the backups are known.
+fn conditions(status: &view::ClusterStatus, gaps: &mut Gaps) -> Vec<Cond> {
+    let mut seen = Vec::new();
+    let list = status
+        .conditions
+        .get("status.conditions", OPERATOR, &mut seen)
+        .map_or(&[][..], Vec::as_slice);
+    let mut out = Vec::new();
+    for c in list {
+        let kind = c.kind.need("status.conditions[].type", OPERATOR, &mut seen);
+        let state = c
+            .status
+            .need("status.conditions[].status", OPERATOR, &mut seen);
+        let (Some(kind), Some(state)) = (kind, state) else {
+            continue;
+        };
+        let since = c
+            .last_transition_time
+            .get(
+                "status.conditions[].lastTransitionTime",
+                OPERATOR,
+                &mut seen,
+            )
+            .and_then(|t| match t.parse() {
+                Ok(time) => Some(time),
+                Err(e) => {
+                    seen.push(ViewGap::unread(
+                        "status.conditions[].lastTransitionTime",
+                        OPERATOR,
+                        &e,
+                    ));
+                    None
+                }
+            });
+        out.push(Cond {
+            kind: kind.clone(),
+            status: state.clone(),
+            reason: c.reason.value().cloned(),
+            message: c.message.value().cloned(),
+            since,
+        });
+    }
+    gaps.state.extend(seen.iter().cloned());
+    gaps.backups.extend(seen);
+    out
+}
+
 /// The conditions of a `Cluster`, as the kstatus generic rule reads them.
-fn generic_status(status: Option<&ClusterStatus>) -> GenericStatus {
+fn generic_status(conditions: &[Cond]) -> GenericStatus {
     GenericStatus {
         observed_generation: None,
-        conditions: status
-            .and_then(|s| s.conditions.as_ref())
-            .into_iter()
-            .flatten()
+        conditions: conditions
+            .iter()
             .map(|c| Condition {
-                type_: c.r#type.clone(),
-                status: wire_name(&c.status).unwrap_or_default(),
-                reason: Some(c.reason.clone()),
-                message: Some(c.message.clone()),
+                type_: c.kind.clone(),
+                status: c.status.clone(),
+                reason: Some(c.reason.clone().unwrap_or_default()),
+                message: Some(c.message.clone().unwrap_or_default()),
             })
             .collect(),
     }
@@ -170,8 +257,14 @@ fn generic_status(status: Option<&ClusterStatus>) -> GenericStatus {
 
 /// The state of a `Cluster` by the kstatus generic rule and its ready instances. A hibernated
 /// `Cluster` is paused, and one with a phase but no `Ready` condition yet is progressing.
-fn state(cluster: &Cluster, members: i64, ready: i64) -> State {
-    let status = generic_status(cluster.status.as_ref());
+fn state(
+    metadata: &ObjectMeta,
+    conditions: &[Cond],
+    has_phase: bool,
+    members: i64,
+    ready: i64,
+) -> State {
+    let status = generic_status(conditions);
     if status
         .conditions
         .iter()
@@ -179,42 +272,43 @@ fn state(cluster: &Cluster, members: i64, ready: i64) -> State {
     {
         return State::Paused;
     }
-    let readiness = readiness::generic(&cluster.metadata, &status).readiness;
+    let readiness = readiness::generic(metadata, &status).readiness;
     match readiness.status {
         Status::Failed => State::Failed,
         Status::InProgress => State::Progressing,
         Status::Current if readiness.reason == Reason::Ready => {
             databases::by_members(members, ready)
         }
-        Status::Current if cluster.status.as_ref().is_some_and(|s| s.phase.is_some()) => {
-            State::Progressing
-        }
+        Status::Current if has_phase => State::Progressing,
         Status::Current => State::Unknown,
     }
 }
 
+/// The Barman Cloud plugin as a `Cluster` sets it up.
+struct Barman {
+    /// `parameters.barmanObjectName`: the `ObjectStore` the `Cluster` archives to.
+    store: Option<String>,
+    /// `parameters.serverName`: the server the plugin names its backups after.
+    server: Option<String>,
+}
+
 /// The Barman Cloud plugin's entry of this `Cluster`'s `spec.plugins`, when it is enabled.
-fn plugin(cluster: &Cluster) -> Option<&ClusterPlugins> {
-    cluster
-        .spec
-        .plugins
-        .iter()
-        .flatten()
-        .find(|p| p.name == BARMAN_CLOUD_PLUGIN && p.enabled != Some(false))
-}
-
-/// A parameter of the Barman Cloud plugin's entry.
-fn plugin_parameter<'a>(cluster: &'a Cluster, key: &str) -> Option<&'a str> {
-    plugin(cluster)?
+fn barman(spec: &view::ClusterSpec, gaps: &mut Vec<ViewGap>) -> Option<Barman> {
+    let plugins = spec.plugins.get("spec.plugins", OPERATOR, gaps)?;
+    let plugin = plugins.iter().find(|p| {
+        p.name
+            .need("spec.plugins[].name", OPERATOR, gaps)
+            .is_some_and(|n| n == BARMAN_CLOUD_PLUGIN)
+            && p.enabled.get("spec.plugins[].enabled", OPERATOR, gaps) != Some(&false)
+    })?;
+    let parameters = plugin
         .parameters
-        .as_ref()?
-        .get(key)
-        .map(String::as_str)
-}
-
-/// The `ObjectStore` this `Cluster` archives to through the Barman Cloud plugin.
-fn plugin_store(cluster: &Cluster) -> Option<String> {
-    plugin_parameter(cluster, "barmanObjectName").map(str::to_owned)
+        .get("spec.plugins[].parameters", OPERATOR, gaps);
+    let parameter = |key: &str| parameters.and_then(|p| p.get(key)).cloned();
+    Some(Barman {
+        store: parameter("barmanObjectName"),
+        server: parameter("serverName"),
+    })
 }
 
 /// A PostgreSQL time setting such as `5min` or `300` (seconds) in seconds.
@@ -236,21 +330,76 @@ fn seconds(setting: &str) -> Option<u64> {
     number.checked_mul(factor)
 }
 
+/// An `ObjectStore` of the `Cluster`'s namespace, as read.
+struct StoreRead<'a> {
+    object: &'a DynamicObject,
+    view: view::ObjectStore,
+}
+
+impl StoreRead<'_> {
+    fn name(&self) -> &str {
+        self.object.metadata.name.as_deref().unwrap_or_default()
+    }
+
+    /// The recovery window of `server`, from the plugin's `status.serverRecoveryWindow`.
+    fn window(&self, server: &str, gaps: &mut Vec<ViewGap>) -> Option<&view::RecoveryWindow> {
+        self.view
+            .status
+            .as_ref()?
+            .server_recovery_window
+            .get("status.serverRecoveryWindow", PLUGIN, gaps)?
+            .get(server)
+    }
+}
+
 /// The times a new database can start from: see the module's "Recovery window".
-fn recovery_window(cluster: &Cluster, store: Option<&ObjectStore>) -> Option<RecoveryWindow> {
-    true_since(cluster, "ContinuousArchiving")?;
-    let first = server_window(cluster, store?)?
+fn recovery_window(
+    spec: &view::ClusterSpec,
+    conditions: &[Cond],
+    server: &str,
+    store: Option<&StoreRead<'_>>,
+    gaps: &mut Vec<ViewGap>,
+) -> Option<RecoveryWindow> {
+    true_since(conditions, "ContinuousArchiving")?;
+    let first = store?
+        .window(server, gaps)?
         .first_recoverability_point
-        .as_ref()?
-        .parse()
-        .ok()?;
-    let lag_seconds = cluster
-        .spec
+        .get(
+            "status.serverRecoveryWindow.<server>.firstRecoverabilityPoint",
+            PLUGIN,
+            gaps,
+        )?;
+    let first = match first.parse() {
+        Ok(time) => time,
+        Err(e) => {
+            gaps.push(ViewGap::unread(
+                "status.serverRecoveryWindow.<server>.firstRecoverabilityPoint",
+                PLUGIN,
+                &e,
+            ));
+            return None;
+        }
+    };
+    let archive_timeout = spec
         .postgresql
-        .as_ref()
-        .and_then(|p| p.parameters.as_ref())
-        .and_then(|p| filled(p.get("archive_timeout")))
-        .map_or(Some(300), |t| seconds(&t))
+        .get("spec.postgresql", OPERATOR, gaps)
+        .and_then(|p| {
+            p.parameters
+                .get("spec.postgresql.parameters", OPERATOR, gaps)
+        })
+        .and_then(|p| filled(p.get("archive_timeout")));
+    let lag_seconds = archive_timeout
+        .map_or(Some(300), |setting| {
+            let lag = seconds(&setting);
+            if lag.is_none() {
+                gaps.push(ViewGap::unread(
+                    "spec.postgresql.parameters.archive_timeout",
+                    OPERATOR,
+                    &format!("{setting:?} is not a time"),
+                ));
+            }
+            lag
+        })
         .filter(|s| *s > 0)?;
     Some(RecoveryWindow {
         earliest_at: first,
@@ -258,65 +407,51 @@ fn recovery_window(cluster: &Cluster, store: Option<&ObjectStore>) -> Option<Rec
     })
 }
 
-/// The `ObjectStore`'s recovery window of the `Cluster`'s server: the plugin's `serverName`, else
-/// the `Cluster`'s name.
-fn server_window<'a>(
-    cluster: &Cluster,
-    store: &'a ObjectStore,
-) -> Option<&'a ObjectStoreStatusServerRecoveryWindow> {
-    let server = plugin_parameter(cluster, "serverName").or(cluster.metadata.name.as_deref())?;
-    store
-        .status
-        .as_ref()?
-        .server_recovery_window
-        .as_ref()?
-        .get(server)
-}
-
 /// The store holds a backup of the `Cluster`: its recovery window has a first point or a last
 /// successful backup [barman-cloud-api].
-fn store_holds_backup(cluster: &Cluster, store: &ObjectStore) -> bool {
-    server_window(cluster, store).is_some_and(|w| {
-        w.first_recoverability_point.is_some() || w.last_successful_backup_time.is_some()
+fn store_holds_backup(server: &str, store: &StoreRead<'_>, gaps: &mut Vec<ViewGap>) -> bool {
+    store.window(server, gaps).is_some_and(|w| {
+        let first = w
+            .first_recoverability_point
+            .get(
+                "status.serverRecoveryWindow.<server>.firstRecoverabilityPoint",
+                PLUGIN,
+                gaps,
+            )
+            .is_some();
+        let last = w
+            .last_successful_backup_time
+            .get(
+                "status.serverRecoveryWindow.<server>.lastSuccessfulBackupTime",
+                PLUGIN,
+                gaps,
+            )
+            .is_some();
+        first || last
     })
 }
 
 /// The condition `kind` of a `Cluster` with `status`.
-fn condition_of<'a>(
-    cluster: &'a Cluster,
-    kind: &str,
-    status: &ClusterStatusConditionsStatus,
-) -> Option<&'a ClusterStatusConditions> {
-    cluster
-        .status
-        .as_ref()?
-        .conditions
+fn condition_of<'a>(conditions: &'a [Cond], kind: &str, status: &str) -> Option<&'a Cond> {
+    conditions
         .iter()
-        .flatten()
-        .find(|c| c.r#type == kind && c.status == *status)
+        .find(|c| c.kind == kind && c.status == status)
 }
 
 /// When the condition `kind` last turned true, if it is true.
-fn true_since(cluster: &Cluster, kind: &str) -> Option<Timestamp> {
-    condition_of(cluster, kind, &ClusterStatusConditionsStatus::True)?
-        .last_transition_time
-        .parse()
-        .ok()
+fn true_since(conditions: &[Cond], kind: &str) -> Option<Timestamp> {
+    condition_of(conditions, kind, "True")?.since
 }
 
 /// Archiving fails: `ContinuousArchiving` is `False`, with the operator's message and the
 /// destination the `Cluster` archives to. The message is the archiver's exit status; the S3 error
 /// itself is only in the plugin's log, which no Kubernetes object carries.
-fn archive_failure(cluster: &Cluster, store: Option<&Store>) -> Option<ArchiveFailure> {
-    let failing = condition_of(
-        cluster,
-        "ContinuousArchiving",
-        &ClusterStatusConditionsStatus::False,
-    )?;
+fn archive_failure(conditions: &[Cond], store: Option<&Store>) -> Option<ArchiveFailure> {
+    let failing = condition_of(conditions, "ContinuousArchiving", "False")?;
     Some(ArchiveFailure {
-        message: Some(failing.message.clone()).filter(|m| !m.is_empty()),
+        message: failing.message.clone().filter(|m| !m.is_empty()),
         destination: store.and_then(|s| s.destination.clone()),
-        since: failing.last_transition_time.parse().ok(),
+        since: failing.since,
     })
 }
 
@@ -324,30 +459,74 @@ fn archive_failure(cluster: &Cluster, store: Option<&Store>) -> Option<ArchiveFa
 /// true even without an archiver, so the cluster must also have become ready again after the
 /// store was made (the operator restarts the instances to add the sidecar), or have finished a
 /// backup since.
-fn backups_ready(cluster: &Cluster, store_created: Option<Timestamp>, runs: &[Run]) -> bool {
+fn backups_ready(conditions: &[Cond], store_created: Option<Timestamp>, runs: &[Run]) -> bool {
     let Some(created) = store_created else {
-        return true_since(cluster, "ContinuousArchiving").is_some();
+        return true_since(conditions, "ContinuousArchiving").is_some();
     };
-    true_since(cluster, "ContinuousArchiving").is_some()
-        && (true_since(cluster, "Ready").is_some_and(|t| t > created)
+    true_since(conditions, "ContinuousArchiving").is_some()
+        && (true_since(conditions, "Ready").is_some_and(|t| t > created)
             || runs
                 .iter()
                 .any(|r| r.outcome == Outcome::Succeeded && r.time().is_some_and(|t| t > created)))
 }
 
-fn store(object: &ObjectStore, in_use: bool) -> Store {
-    let configuration = &object.spec.configuration;
+/// The store as the page shows it. A field of the `ObjectStore` that does not read leaves its
+/// value out, and is a gap of the backups.
+fn store(read: &StoreRead<'_>, in_use: bool, gaps: &mut Vec<ViewGap>) -> Store {
+    let mut own = Vec::new();
+    let spec = read.view.spec.as_ref();
+    if spec.is_none() {
+        own.push(ViewGap::unset("spec", PLUGIN));
+    }
+    let configuration =
+        spec.and_then(|s| s.configuration.need("spec.configuration", PLUGIN, &mut own));
+    let text = |field: Option<&Field<String>>, path: &str, own: &mut Vec<ViewGap>| {
+        filled(field.and_then(|f| f.get(path, PLUGIN, own)))
+    };
+    let destination = configuration
+        .and_then(|c| {
+            c.destination_path
+                .need("spec.configuration.destinationPath", PLUGIN, &mut own)
+        })
+        .and_then(|d| filled(Some(d)));
+    let endpoint = text(
+        configuration.map(|c| &c.endpoint_url),
+        "spec.configuration.endpointURL",
+        &mut own,
+    );
+    let secret = configuration
+        .and_then(|c| {
+            c.s3_credentials
+                .get("spec.configuration.s3Credentials", PLUGIN, &mut own)
+        })
+        .and_then(|c| {
+            c.secret_access_key.get(
+                "spec.configuration.s3Credentials.secretAccessKey",
+                PLUGIN,
+                &mut own,
+            )
+        })
+        .and_then(|k| {
+            filled(k.name.need(
+                "spec.configuration.s3Credentials.secretAccessKey.name",
+                PLUGIN,
+                &mut own,
+            ))
+        });
+    let retention = text(
+        spec.map(|s| &s.retention_policy),
+        "spec.retentionPolicy",
+        &mut own,
+    );
+    let name = read.name();
+    gaps.extend(own.into_iter().map(|gap| gap.of(name)));
     Store {
-        name: object.metadata.name.clone().unwrap_or_default(),
-        destination: filled(Some(&configuration.destination_path)),
-        endpoint: filled(configuration.endpoint_url.as_ref()),
-        secret: configuration
-            .s3_credentials
-            .as_ref()
-            .and_then(|c| c.secret_access_key.as_ref())
-            .and_then(|k| filled(Some(&k.name))),
+        name: name.to_owned(),
+        destination,
+        endpoint,
+        secret,
         region: None,
-        retention: filled(object.spec.retention_policy.as_ref()),
+        retention,
         in_use,
     }
 }
@@ -368,19 +547,65 @@ fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Op
     })
 }
 
+/// The application user and database the `initdb` bootstrap made, and the Secret with its
+/// credentials: `None` when the bootstrap does not read, so neither is guessed.
+struct Application {
+    database: String,
+    username: String,
+    own_secret: Option<String>,
+}
+
+/// The `initdb` bootstrap of `spec`; the user and the database are `app` unless it says otherwise.
+fn application(spec: &view::ClusterSpec, gaps: &mut Vec<ViewGap>) -> Application {
+    let bootstrap = spec.bootstrap.get("spec.bootstrap", OPERATOR, gaps);
+    let initdb = bootstrap.and_then(|b| b.initdb.get("spec.bootstrap.initdb", OPERATOR, gaps));
+    let text = |field: Option<&Field<String>>, path: &str, gaps: &mut Vec<ViewGap>| {
+        filled(field.and_then(|f| f.get(path, OPERATOR, gaps)))
+    };
+    let database = text(
+        initdb.map(|i| &i.database),
+        "spec.bootstrap.initdb.database",
+        gaps,
+    );
+    let owner = text(
+        initdb.map(|i| &i.owner),
+        "spec.bootstrap.initdb.owner",
+        gaps,
+    );
+    let own_secret = initdb
+        .and_then(|i| i.secret.get("spec.bootstrap.initdb.secret", OPERATOR, gaps))
+        .and_then(|s| {
+            filled(
+                s.name
+                    .need("spec.bootstrap.initdb.secret.name", OPERATOR, gaps),
+            )
+        });
+    let database = database.unwrap_or_else(|| "app".to_owned());
+    Application {
+        username: owner.unwrap_or_else(|| database.clone()),
+        database,
+        own_secret,
+    }
+}
+
 /// One `Cluster` as a database, with its backups from the namespace's `ObjectStore`s,
 /// `ScheduledBackup`s and `Backup`s. Runs are the newest twenty.
 ///
 /// The store is the `ObjectStore` the `Cluster` names; else the one Zeabur names for it
 /// ([`store_name`]), not yet in use, so a half-applied setup shows as such.
 ///
-/// The objects are the cluster port's answers, which become typed here; the `Cluster` also stays
-/// as read for [`Database::object`], so an edit starts from every field the cluster has.
+/// The objects are the cluster port's answers, read here through the views of the fields Zeabur
+/// uses; the `Cluster` also stays as read for [`Database::object`], so an edit starts from every
+/// field the cluster has.
+///
+/// A field that does not read leaves out only what needs it: without the instance count or the
+/// conditions the state is unknown, without the plugin or the store's fields the backups are, and
+/// the database's `message` and `backups.unread` say which field.
 ///
 /// # Errors
 ///
-/// When the cluster, or an object store it names, does not read as its kind. Its own backups that
-/// do not stay in `backups` as rows marked unreadable.
+/// When the cluster, or an object store it names, is not the shape of its kind at all. Its own
+/// backups that are not stay in `backups` as rows marked unreadable.
 #[expect(
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
@@ -392,10 +617,21 @@ pub fn database(
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
-    let cluster: Cluster = try_parsed(object)?;
-    let name = cluster.metadata.name.clone().unwrap_or_default();
+    let cluster: view::Cluster = read(object, OPERATOR)?;
+    let mut gaps = Gaps::default();
+    if cluster.spec.is_none() {
+        // Without a spec nothing is known of the connection or the backups either.
+        for own in [&mut gaps.connection, &mut gaps.backups] {
+            own.push(ViewGap::unset("spec", OPERATOR));
+        }
+    }
+    let spec = cluster.spec.unwrap_or_default();
+    let status = cluster.status.unwrap_or_default();
+    let name = object.metadata.name.clone().unwrap_or_default();
+    let barman = barman(&spec, &mut gaps.backups);
     // Only the stores this cluster names, so another cluster's unreadable one does not hide it.
-    let wanted_stores = [Some(store_name(&name)), plugin_store(&cluster)];
+    let wanted_store = barman.as_ref().and_then(|b| b.store.clone());
+    let wanted_stores = [Some(store_name(&name)), wanted_store.clone()];
     let stores = stores
         .iter()
         .filter(|s| {
@@ -404,66 +640,120 @@ pub fn database(
                 .as_ref()
                 .is_some_and(|n| wanted_stores.iter().flatten().any(|w| w == n))
         })
-        .map(try_parsed)
-        .collect::<Result<Vec<ObjectStore>, _>>()?;
-    let spec = &cluster.spec;
-    let status = cluster.status.as_ref();
-    let members = spec.instances;
-    let ready = status.and_then(|s| s.ready_instances).unwrap_or(0);
-    let phase = filled(status.and_then(|s| s.phase.as_ref()));
-    let image =
-        filled(status.and_then(|s| s.image.as_ref())).or_else(|| filled(spec.image_name.as_ref()));
+        .map(|object| read(object, PLUGIN).map(|view| StoreRead { object, view }))
+        .collect::<Result<Vec<_>, _>>()?;
+    let conditions = conditions(&status, &mut gaps);
+    let members = spec
+        .instances
+        .need("spec.instances", OPERATOR, &mut gaps.state)
+        .copied();
+    let ready = status
+        .ready_instances
+        .get("status.readyInstances", OPERATOR, &mut gaps.state)
+        .copied()
+        .unwrap_or(0);
+    let phase = filled(status.phase.get("status.phase", OPERATOR, &mut gaps.shown));
+    let primary = filled(status.current_primary.get(
+        "status.currentPrimary",
+        OPERATOR,
+        &mut gaps.shown,
+    ));
+    let image = filled(status.image.get("status.image", OPERATOR, &mut gaps.shown)).or_else(|| {
+        filled(
+            spec.image_name
+                .get("spec.imageName", OPERATOR, &mut gaps.shown),
+        )
+    });
     let version = image
         .as_deref()
         .and_then(databases::tag)
         .and_then(|t| t.split('-').next())
         .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
         .map(str::to_owned);
-    let initdb = spec.bootstrap.as_ref().and_then(|b| b.initdb.as_ref());
-    let database =
-        filled(initdb.and_then(|i| i.database.as_ref())).unwrap_or_else(|| "app".to_owned());
-    let username =
-        filled(initdb.and_then(|i| i.owner.as_ref())).unwrap_or_else(|| database.clone());
-    let own_secret = initdb
-        .and_then(|i| i.secret.as_ref())
-        .and_then(|s| filled(Some(&s.name)));
-    let app = app_user(&name, own_secret.as_deref(), &username, &database);
-    let secret = own_secret.unwrap_or_else(|| format!("{name}-app"));
-    let service = filled(status.and_then(|s| s.write_service.as_ref()))
-        .unwrap_or_else(|| format!("{name}-rw"));
-    let named = |wanted: &str| {
-        stores
-            .iter()
-            .find(|s| s.metadata.name.as_deref() == Some(wanted))
-    };
-    let store = plugin_store(&cluster).map_or_else(
-        || named(&store_name(&name)).map(|s| store(s, false)),
-        |wanted| {
-            Some(named(&wanted).map_or_else(
-                || Store {
-                    name: wanted.clone(),
-                    destination: None,
-                    endpoint: None,
-                    secret: None,
-                    region: None,
-                    retention: None,
-                    in_use: true,
-                },
-                |s| store(s, true),
-            ))
-        },
+    let application = application(&spec, &mut gaps.connection);
+    let own_secret = application.own_secret.clone();
+    let app = app_user(
+        &name,
+        own_secret.as_deref(),
+        &application.username,
+        &application.database,
     );
+    let service = filled(status.write_service.get(
+        "status.writeService",
+        OPERATOR,
+        &mut gaps.connection,
+    ))
+    .unwrap_or_else(|| format!("{name}-rw"));
+    let named = |wanted: &str| stores.iter().find(|s| s.name() == wanted);
+    let store = match wanted_store.as_ref() {
+        None => named(&store_name(&name)).map(|s| store(s, false, &mut gaps.backups)),
+        Some(wanted) => Some(named(wanted).map_or_else(
+            || Store {
+                name: wanted.clone(),
+                destination: None,
+                endpoint: None,
+                secret: None,
+                region: None,
+                retention: None,
+                in_use: true,
+            },
+            |s| store(s, true, &mut gaps.backups),
+        )),
+    };
     let mut found = all_findings(namespace, scheduled, backups, Some(&name));
-    let in_use = plugin_store(&cluster).and_then(|wanted| named(&wanted));
+    let in_use = wanted_store.as_deref().and_then(named);
+    let server = barman
+        .as_ref()
+        .and_then(|b| b.server.clone())
+        .unwrap_or_else(|| name.clone());
     let has_backup = found.runs.iter().any(Run::stored)
-        || in_use.is_some_and(|s| store_holds_backup(&cluster, s));
+        || in_use.is_some_and(|s| store_holds_backup(&server, s, &mut gaps.backups));
     newest(&mut found.runs, 20);
-    let state = state(&cluster, members, ready);
+    let storage = spec.storage.get("spec.storage", OPERATOR, &mut gaps.shown);
+    let storage_size = storage.and_then(|s| {
+        filled(
+            s.size
+                .get("spec.storage.size", OPERATOR, &mut gaps.shown)
+                .map(|q| &q.0),
+        )
+    });
+    let storage_class = storage.and_then(|s| {
+        filled(
+            s.storage_class
+                .get("spec.storage.storageClass", OPERATOR, &mut gaps.shown),
+        )
+    });
+    let resources = spec
+        .resources
+        .get("spec.resources", OPERATOR, &mut gaps.shown)
+        .and_then(|r| match serde_json::to_value(r) {
+            Ok(value) => Some(value),
+            Err(e) => {
+                gaps.shown
+                    .push(ViewGap::unread("spec.resources", OPERATOR, &e));
+                None
+            }
+        });
+    let members_known = members.is_some() && gaps.state.is_empty();
+    let state = if members_known {
+        state(
+            &object.metadata,
+            &conditions,
+            phase.is_some(),
+            members.unwrap_or(0),
+            ready,
+        )
+    } else {
+        State::Unknown
+    };
     let store_created = in_use
-        .and_then(|s| s.metadata.creation_timestamp.as_ref())
+        .and_then(|s| s.object.metadata.creation_timestamp.as_ref())
         .map(|t| t.0);
-    let recovery_window = recovery_window(&cluster, in_use);
-    let archive_failure = archive_failure(&cluster, store.as_ref());
+    let recovery_window = recovery_window(&spec, &conditions, &server, in_use, &mut gaps.backups);
+    let archive_failure = archive_failure(&conditions, store.as_ref());
+    let backups_unread = unique(&gaps.backups);
+    let unread = unique(&[gaps.state, gaps.shown, gaps.connection.clone()].concat());
+    let connected = gaps.connection.is_empty();
     Ok(Database {
         origin: zeabur_model::Origin::complete(
             "postgresql.cnpg.io/v1",
@@ -479,35 +769,45 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
-        message: filled(status.and_then(|s| s.phase_reason.as_ref())),
+        message: filled(status.phase_reason.value()),
         phase,
-        members,
+        members: members.unwrap_or(0),
         ready,
-        primary: filled(status.and_then(|s| s.current_primary.as_ref())),
+        primary,
         version,
         image,
-        storage: filled(spec.storage.as_ref().and_then(|s| s.size.as_ref())),
-        storage_class: filled(spec.storage.as_ref().and_then(|s| s.storage_class.as_ref())),
+        storage: storage_size,
+        storage_class,
         claims: Vec::new(),
-        resources: spec
-            .resources
-            .as_ref()
-            .and_then(|r| serde_json::to_value(r).ok()),
+        resources,
         connection: Connection {
-            host: format!("{service}.{namespace}.svc"),
-            port: 5432,
-            database: Some(database),
-            username: Some(username),
-            secret,
-            username_key: Some("username".to_owned()),
-            password_key: "password".to_owned(),
+            host: if connected {
+                format!("{service}.{namespace}.svc")
+            } else {
+                String::new()
+            },
+            port: if connected { 5432 } else { 0 },
+            database: connected.then(|| application.database.clone()),
+            username: connected.then(|| application.username.clone()),
+            secret: if connected {
+                own_secret.unwrap_or_else(|| format!("{name}-app"))
+            } else {
+                String::new()
+            },
+            username_key: connected.then(|| "username".to_owned()),
+            password_key: if connected {
+                "password".to_owned()
+            } else {
+                String::new()
+            },
             options: None,
         },
-        app,
+        app: app.filter(|_| connected),
         backups: Backups {
-            ready: state == State::Ready
+            ready: backups_unread.is_empty()
+                && state == State::Ready
                 && store.as_ref().is_some_and(|s| s.in_use)
-                && backups_ready(&cluster, store_created, &found.runs),
+                && backups_ready(&conditions, store_created, &found.runs),
             endpoints: store
                 .iter()
                 .filter(|s| s.destination.is_some())
@@ -517,14 +817,16 @@ pub fn database(
             schedules: found.schedules,
             runs: found.runs,
             stored: has_backup,
-            recovery_window,
+            recovery_window: recovery_window.filter(|_| backups_unread.is_empty()),
             archive_failure,
+            unread: backups_unread,
         },
-        created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
+        unread,
         unreadable: None,
         name,
     })
@@ -546,8 +848,8 @@ pub fn findings(
     out
 }
 
-/// The cluster `object` is for, from its raw `spec.cluster.name`: an object that does not parse
-/// can still say whose it is.
+/// The cluster `object` is for, from its raw `spec.cluster.name`: an object that does not read
+/// can still say whose it is. This is an edge: the object is the cluster port's answer.
 fn cluster_of(object: &DynamicObject) -> Option<&str> {
     object
         .data
@@ -555,8 +857,29 @@ fn cluster_of(object: &DynamicObject) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
+/// Why `object` does not read, as one message.
+fn not_readable(object: &DynamicObject, gaps: &[ViewGap]) -> String {
+    NotReadable {
+        kind: object
+            .types
+            .as_ref()
+            .map_or_else(String::new, |t| t.kind.clone()),
+        name: object.metadata.name.clone().unwrap_or_default(),
+        error: join(gaps),
+    }
+    .to_string()
+}
+
 /// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that names
 /// no cluster might be any cluster's: it stays, and does not read, so it is unreadable for each.
+///
+/// A schedule is unreadable when its schedule, its cluster or its `suspend` does not read: what
+/// it covers is then not known. A run is when its cluster does not read; a status field that
+/// does not read leaves out only that value, and the run's message says so.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the schedules, then the runs, each read top to bottom"
+)]
 fn all_findings(
     namespace: &str,
     scheduled: &[DynamicObject],
@@ -570,26 +893,48 @@ fn all_findings(
     {
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         let link = Some(SCHEDULED_BACKUPS.object(namespace, object_name));
-        let schedule = match try_parsed::<ScheduledBackup>(object) {
-            Ok(schedule) => schedule,
-            Err(error) => {
-                out.schedules.push(Schedule {
-                    object: link,
-                    name: format!("{namespace}/{object_name}"),
-                    provider: MODULE.id.to_owned(),
-                    targets: cluster_of(object)
-                        .and_then(target_named)
-                        .into_iter()
-                        .collect(),
-                    unreadable: Some(error.to_string()),
-                    ..Schedule::default()
-                });
-                continue;
+        let mut gaps = Vec::new();
+        let object_view = read::<view::ScheduledBackup>(object, OPERATOR);
+        let fields = object_view.as_ref().ok().map(|view| {
+            let spec = view.spec.as_ref();
+            if spec.is_none() {
+                gaps.push(ViewGap::unset("spec", OPERATOR));
             }
+            let schedule = spec
+                .and_then(|s| s.schedule.need("spec.schedule", OPERATOR, &mut gaps))
+                .cloned();
+            let cluster = spec
+                .and_then(|s| s.cluster.need("spec.cluster", OPERATOR, &mut gaps))
+                .and_then(|c| c.name.need("spec.cluster.name", OPERATOR, &mut gaps))
+                .cloned();
+            let suspend = spec
+                .and_then(|s| s.suspend.get("spec.suspend", OPERATOR, &mut gaps))
+                .copied()
+                .unwrap_or(false);
+            (schedule, cluster, suspend)
+        });
+        let (Some((schedule, cluster, paused)), true) = (fields, gaps.is_empty()) else {
+            out.schedules.push(Schedule {
+                object: link,
+                name: format!("{namespace}/{object_name}"),
+                provider: MODULE.id.to_owned(),
+                targets: cluster_of(object)
+                    .and_then(target_named)
+                    .into_iter()
+                    .collect(),
+                unreadable: Some(
+                    object_view
+                        .as_ref()
+                        .err()
+                        .map_or_else(|| not_readable(object, &gaps), ToString::to_string),
+                ),
+                ..Schedule::default()
+            });
+            continue;
         };
         let (Some(cron), Some(target)) = (
-            filled(Some(&schedule.spec.schedule)),
-            target_named(&schedule.spec.cluster.name),
+            schedule.filter(|s| !s.is_empty()),
+            cluster.as_deref().and_then(target_named),
         ) else {
             continue;
         };
@@ -598,7 +943,7 @@ fn all_findings(
             name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
             cron,
-            paused: schedule.spec.suspend.unwrap_or(false),
+            paused,
             targets: vec![target],
             note: None,
             ..Schedule::default()
@@ -611,47 +956,90 @@ fn all_findings(
     {
         let object_name = object.metadata.name.clone().unwrap_or_default();
         let link = Some(BACKUPS.object(namespace, &object_name));
-        let backup = match try_parsed::<Backup>(object) {
-            Ok(backup) => backup,
-            Err(error) => {
-                out.runs.push(Run {
-                    name: object_name,
-                    provider: MODULE.id.to_owned(),
-                    targets: cluster_of(object)
-                        .and_then(target_named)
-                        .into_iter()
-                        .collect(),
-                    outcome: Outcome::Unknown,
-                    started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-                    finished_at: None,
-                    message: None,
-                    restore_from: None,
-                    object: link,
-                    unreadable: Some(error.to_string()),
-                });
-                continue;
+        let mut gaps = Vec::new();
+        let object_view = read::<view::Backup>(object, OPERATOR);
+        let cluster = object_view.as_ref().ok().and_then(|view| {
+            if view.spec.is_none() {
+                gaps.push(ViewGap::unset("spec", OPERATOR));
             }
-        };
-        let Some(target) = target_named(&backup.spec.cluster.name) else {
+            // Whether the run succeeded rests on the phase: one that does not read leaves the
+            // run unreadable.
+            if let Some(status) = &view.status {
+                status.phase.get("status.phase", OPERATOR, &mut gaps);
+            }
+            view.spec
+                .as_ref()
+                .and_then(|s| s.cluster.need("spec.cluster", OPERATOR, &mut gaps))
+                .and_then(|c| c.name.need("spec.cluster.name", OPERATOR, &mut gaps))
+                .cloned()
+        });
+        let (Ok(view), true) = (&object_view, gaps.is_empty()) else {
+            out.runs.push(Run {
+                name: object_name,
+                provider: MODULE.id.to_owned(),
+                targets: cluster_of(object)
+                    .and_then(target_named)
+                    .into_iter()
+                    .collect(),
+                outcome: Outcome::Unknown,
+                started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+                finished_at: None,
+                message: None,
+                restore_from: None,
+                object: link,
+                unreadable: Some(
+                    object_view
+                        .as_ref()
+                        .err()
+                        .map_or_else(|| not_readable(object, &gaps), ToString::to_string),
+                ),
+            });
             continue;
         };
-        let status = backup.status.as_ref();
-        let outcome = match status.and_then(|s| s.phase.as_deref()) {
+        let Some(target) = cluster.as_deref().and_then(target_named) else {
+            continue;
+        };
+        let status = view.status.as_ref();
+        let mut unread = Vec::new();
+        let mut text = |field: fn(&view::BackupStatus) -> &Field<String>, path: &str| {
+            status
+                .and_then(|s| field(s).get(path, OPERATOR, &mut unread))
+                .cloned()
+        };
+        let phase = status.and_then(|s| s.phase.value()).cloned();
+        let started = text(|s| &s.started_at, "status.startedAt");
+        let stopped = text(|s| &s.stopped_at, "status.stoppedAt");
+        let error = text(|s| &s.error, "status.error");
+        let backup_id = text(|s| &s.backup_id, "status.backupId");
+        let outcome = match phase.as_deref() {
             Some("completed") => Outcome::Succeeded,
             Some("failed" | "walArchivingFailing" | "invalid backup definition") => Outcome::Failed,
             Some("pending" | "started" | "running" | "finalizing") => Outcome::Running,
             _ => Outcome::Unknown,
         };
+        let time = |value: Option<String>, path: &str, unread: &mut Vec<ViewGap>| {
+            value.and_then(|t| match t.parse() {
+                Ok(time) => Some(time),
+                Err(e) => {
+                    unread.push(ViewGap::unread(path, OPERATOR, &e));
+                    None
+                }
+            })
+        };
+        let started_at = time(started, "status.startedAt", &mut unread);
+        let finished_at = time(stopped, "status.stoppedAt", &mut unread);
+        let message = filled(error.as_ref())
+            .or_else(|| (!unread.is_empty()).then(|| format!("Cannot tell: {}", join(&unread))));
         out.runs.push(Run {
             name: object_name,
             provider: MODULE.id.to_owned(),
             targets: vec![target],
             outcome,
-            started_at: filled_time(status.and_then(|s| s.started_at.as_ref())),
-            finished_at: filled_time(status.and_then(|s| s.stopped_at.as_ref())),
-            message: filled(status.and_then(|s| s.error.as_ref())),
+            started_at,
+            finished_at,
+            message,
             restore_from: (outcome == Outcome::Succeeded)
-                .then(|| filled(status.and_then(|s| s.backup_id.as_ref())))
+                .then(|| filled(backup_id.as_ref()))
                 .flatten(),
             object: link,
             unreadable: None,
@@ -662,6 +1050,8 @@ fn all_findings(
 
 #[cfg(test)]
 mod tests {
+    use zeabur_model::ViewGapReason;
+
     use super::*;
 
     fn database(
@@ -950,37 +1340,46 @@ mod tests {
 
     #[test]
     fn conditions_and_ready_instances_decide_the_state() {
-        let cluster = |status: serde_json::Value| {
-            try_parsed::<Cluster>(&object(serde_json::json!({
+        let state = |status: serde_json::Value| {
+            let cluster = object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "shop"},
                 "spec": {"instances": 3},
                 "status": status
-            })))
-            .unwrap()
+            }));
+            database("shop", &cluster, &[], &[], &[]).state
         };
         let condition = |kind: &str, status: &str| {
             serde_json::json!({"type": kind, "status": status, "reason": "Reason",
-                "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-22T16:02:02Z"})
+                "message": "", "lastTransitionTime": "2026-10-22T16:02:02Z"})
         };
         let ready = |status: &str| condition("Ready", status);
-        let healthy = cluster(serde_json::json!({
-            "phase": "Cluster in healthy state", "conditions": [ready("True")]
-        }));
-        assert_eq!(state(&healthy, 3, 2), State::Degraded);
-        let unrecoverable = cluster(serde_json::json!({
-            "phase": "Cluster is unrecoverable and needs manual intervention",
-            "conditions": [ready("False")]
-        }));
-        assert_eq!(state(&unrecoverable, 3, 0), State::Progressing);
-        let hibernated = cluster(serde_json::json!({
-            "phase": "Cluster in healthy state",
-            "conditions": [ready("False"), condition("cnpg.io/hibernation", "True")]
-        }));
-        assert_eq!(state(&hibernated, 3, 0), State::Paused);
-        let setting_up = cluster(serde_json::json!({"phase": "Setting up primary"}));
-        assert_eq!(state(&setting_up, 3, 0), State::Progressing);
-        assert_eq!(state(&cluster(serde_json::json!({})), 3, 0), State::Unknown);
+        assert_eq!(
+            state(serde_json::json!({
+                "phase": "Cluster in healthy state", "readyInstances": 2,
+                "conditions": [ready("True")]
+            })),
+            State::Degraded
+        );
+        assert_eq!(
+            state(serde_json::json!({
+                "phase": "Cluster is unrecoverable and needs manual intervention",
+                "conditions": [ready("False")]
+            })),
+            State::Progressing
+        );
+        assert_eq!(
+            state(serde_json::json!({
+                "phase": "Cluster in healthy state",
+                "conditions": [ready("False"), condition("cnpg.io/hibernation", "True")]
+            })),
+            State::Paused
+        );
+        assert_eq!(
+            state(serde_json::json!({"phase": "Setting up primary"})),
+            State::Progressing
+        );
+        assert_eq!(state(serde_json::json!({})), State::Unknown);
     }
 
     #[test]
@@ -1077,7 +1476,7 @@ mod tests {
         let broken = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
             "metadata": {"name": "odd", "namespace": "shop"},
-            "spec": {"cluster": {"name": "db"}, "method": 3}
+            "spec": {"cluster": {"name": "db"}}, "status": 7
         }));
         let good = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
@@ -1103,7 +1502,7 @@ mod tests {
         let broken_run = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
             "metadata": {"name": "odd", "namespace": "shop"},
-            "spec": {"cluster": {"name": "db"}, "method": 3}
+            "spec": {"cluster": {"name": "db"}}, "status": 7
         }));
         let found = findings("shop", &[broken], &[broken_run]);
         let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
@@ -1158,10 +1557,10 @@ mod tests {
     }
 
     #[test]
-    fn a_cluster_that_does_not_match_its_definition_is_not_readable() {
+    fn a_cluster_that_is_not_the_shape_of_its_kind_is_not_readable() {
         let cluster = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
-            "metadata": {"name": "db", "namespace": "shop"}, "spec": {}
+            "metadata": {"name": "db", "namespace": "shop"}, "spec": "oops"
         }));
         let error = super::database("shop", &cluster, &[], &[], &[]).unwrap_err();
         assert_eq!(
@@ -1181,5 +1580,347 @@ mod tests {
             "metadata": {"name": "theirs-backups", "namespace": "shop"}, "spec": {}
         }));
         assert!(super::database("shop", &cluster, &[other], &[], &[]).is_ok());
+    }
+
+    fn upstream(yaml: &str) -> DynamicObject {
+        serde_saphyr::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn the_examples_of_the_pinned_release_read() {
+        let cluster = upstream(include_str!(
+            "../fixtures/upstream/cloudnative-pg-v1.30.1/cluster-example-full.yaml"
+        ));
+        let schedule = upstream(include_str!(
+            "../fixtures/upstream/cloudnative-pg-v1.30.1/scheduled-backup-example.yaml"
+        ));
+        let backup = upstream(include_str!(
+            "../fixtures/upstream/cloudnative-pg-v1.30.1/backup-example.yaml"
+        ));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.members, 3);
+        assert_eq!(db.version.as_deref(), Some("18.6"));
+        assert_eq!(db.storage.as_deref(), Some("1Gi"));
+        assert_eq!(db.storage_class.as_deref(), Some("standard"));
+        assert_eq!(db.connection.secret, "cluster-example-app-user");
+        assert!(db.resources.is_some());
+        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        let found = findings("shop", &[schedule], &[backup]);
+        assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
+        assert_eq!(found.schedules[0].unreadable, None);
+        assert_eq!(
+            found.runs[0].targets,
+            vec![target_named("pg-backup").unwrap()]
+        );
+        assert_eq!(found.runs[0].unreadable, None);
+    }
+
+    #[test]
+    fn extra_fields_and_a_new_enum_value_still_read() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 2, "somethingNew": {"a": [1, 2]},
+                     "storage": {"size": "5Gi", "newKnob": true}},
+            "status": {"phase": "A phase a later release adds", "readyInstances": 2,
+                       "conditions": [
+                           {"type": "Ready", "status": "True", "observedGeneration": 4},
+                           {"type": "ADifferentCondition", "status": "Unknown"}]}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop"},
+            "spec": {"cluster": {"name": "pg"}, "method": "aNewMethod", "extra": 1},
+            "status": {"phase": "aNewPhase", "extra": {"x": 1}}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.storage.as_deref(), Some("5Gi"));
+        assert_eq!(db.message, None);
+        let found = findings("shop", &[], &[backup]);
+        assert_eq!(found.runs[0].unreadable, None);
+        assert_eq!(found.runs[0].outcome, Outcome::Unknown);
+    }
+
+    #[test]
+    fn a_quantity_above_the_range_of_a_32_bit_integer_reads_as_a_number() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 1, "storage": {"size": 10_000_000_000_u64}}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.storage.as_deref(), Some("10000000000"));
+        assert_eq!(db.message, None);
+    }
+
+    #[test]
+    fn a_field_that_does_not_read_leaves_out_only_what_needs_it() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": "three", "plugins": "oops",
+                     "storage": {"size": "5Gi", "storageClass": "longhorn"}},
+            "status": {"phase": "Cluster in healthy state", "currentPrimary": "pg-1",
+                       "image": "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie"}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.state, State::Unknown);
+        assert!(
+            db.unread.iter().any(|gap| gap.path == "spec.instances"
+                && matches!(gap.reason, ViewGapReason::Unread { .. })),
+            "{:?}",
+            db.unread
+        );
+        assert_eq!(db.storage.as_deref(), Some("5Gi"));
+        assert_eq!(db.storage_class.as_deref(), Some("longhorn"));
+        assert_eq!(db.primary.as_deref(), Some("pg-1"));
+        assert_eq!(db.version.as_deref(), Some("18"));
+        assert_eq!(db.connection.host, "pg-rw.shop.svc");
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path == "spec.plugins"
+                    && matches!(gap.reason, ViewGapReason::Unread { .. })),
+            "{:?}",
+            db.backups.unread
+        );
+        assert!(!db.backups.ready);
+    }
+
+    #[test]
+    fn a_bootstrap_that_does_not_read_gives_no_connection_to_guess() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 1, "bootstrap": {"initdb": {"owner": 5}}}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.connection.username, None);
+        assert_eq!(db.connection.secret, "");
+        assert!(db.app.is_none());
+        assert!(
+            db.unread
+                .iter()
+                .any(|gap| gap.path == "spec.bootstrap.initdb.owner"),
+            "{:?}",
+            db.unread
+        );
+    }
+
+    #[test]
+    fn a_schedule_whose_pause_does_not_read_is_unreadable_and_a_run_keeps_its_other_values() {
+        let schedule = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+            "metadata": {"name": "nightly", "namespace": "shop"},
+            "spec": {"schedule": "0 0 3 * * *", "cluster": {"name": "pg"}, "suspend": "yes"}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop"},
+            "spec": {"cluster": {"name": "pg"}},
+            "status": {"phase": "completed", "startedAt": 5, "stoppedAt": "2026-12-01T10:00:00Z",
+                       "backupId": "20261201T100000"}
+        }));
+        let found = findings("shop", &[schedule], &[backup]);
+        let error = found.schedules[0].unreadable.as_deref().unwrap();
+        assert!(
+            error.contains("spec.suspend (CloudNativePG v1.30.1)"),
+            "{error}"
+        );
+        let run = &found.runs[0];
+        assert_eq!(run.unreadable, None);
+        assert_eq!(run.outcome, Outcome::Succeeded);
+        assert!(run.finished_at.is_some());
+        assert_eq!(run.restore_from.as_deref(), Some("20261201T100000"));
+        assert!(run.message.as_deref().unwrap().contains("status.startedAt"));
+    }
+
+    #[test]
+    fn a_schedule_or_run_without_a_spec_is_unreadable_not_dropped() {
+        let schedule = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+            "metadata": {"name": "nightly", "namespace": "shop"}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop"}, "spec": null
+        }));
+        let found = findings("shop", &[schedule], &[backup]);
+        assert_eq!(found.schedules.len(), 1);
+        assert!(found.schedules[0].unreadable.is_some());
+        assert_eq!(found.runs.len(), 1);
+        assert!(found.runs[0].unreadable.is_some());
+    }
+
+    #[test]
+    fn a_store_without_its_destination_leaves_the_backups_unknown() {
+        let pg = |name: &str| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "pg", "namespace": "shop"},
+                "spec": {"instances": 1, "storage": {"size": "1Gi"},
+                         "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                                      "parameters": {"barmanObjectName": name}}]},
+                "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                           "conditions": [
+                    {"type": "ContinuousArchiving", "status": "True", "lastTransitionTime": "2026-10-22T16:02:32Z"},
+                    {"type": "Ready", "status": "True", "lastTransitionTime": "2026-10-22T16:02:41Z"}]}
+            }))
+        };
+        for spec in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!({"configuration": {}}),
+        ] {
+            let store = object(serde_json::json!({
+                "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+                "metadata": {"name": "pg-backups", "namespace": "shop"},
+                "spec": spec
+            }));
+            let db = database("shop", &pg("pg-backups"), &[store], &[], &[]);
+            assert!(!db.backups.ready, "{spec}");
+            assert!(
+                db.backups
+                    .unread
+                    .iter()
+                    .any(|gap| gap.reason == ViewGapReason::Unset
+                        && gap.object.as_deref() == Some("pg-backups")),
+                "{:?}",
+                db.backups.unread
+            );
+        }
+    }
+
+    #[test]
+    fn a_credentials_reference_without_a_name_leaves_the_backups_unknown() {
+        let pg = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 1, "storage": {"size": "1Gi"},
+                     "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                                  "parameters": {"barmanObjectName": "pg-backups"}}]},
+            "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                       "conditions": [
+                {"type": "ContinuousArchiving", "status": "True", "lastTransitionTime": "2026-10-22T16:02:32Z"},
+                {"type": "Ready", "status": "True", "lastTransitionTime": "2026-10-22T16:02:41Z"}]}
+        }));
+        let store = object(serde_json::json!({
+            "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+            "metadata": {"name": "pg-backups", "namespace": "shop"},
+            "spec": {"configuration": {"destinationPath": "s3://b/p",
+                                       "s3Credentials": {"secretAccessKey": {"key": "K"}}}}
+        }));
+        let db = database("shop", &pg, &[store], &[], &[]);
+        assert!(
+            db.backups.unread.iter().any(|gap| gap.path
+                == "spec.configuration.s3Credentials.secretAccessKey.name"
+                && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.backups.unread
+        );
+    }
+
+    #[test]
+    fn an_unreadable_recovery_window_or_secret_name_is_not_taken_as_none() {
+        let pg = |initdb: serde_json::Value| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "pg", "namespace": "shop"},
+                "spec": {"instances": 1, "storage": {"size": "1Gi"}, "bootstrap": {"initdb": initdb},
+                         "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                                      "parameters": {"barmanObjectName": "pg-backups"}}]},
+                "status": {"phase": "Cluster in healthy state", "readyInstances": 1, "currentPrimary": "pg-1"}
+            }))
+        };
+        let store = |window: serde_json::Value| {
+            object(serde_json::json!({
+                "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+                "metadata": {"name": "pg-backups", "namespace": "shop"},
+                "spec": {"configuration": {"destinationPath": "s3://b/p"}},
+                "status": {"serverRecoveryWindow": {"pg": window}}
+            }))
+        };
+        let db = database(
+            "shop",
+            &pg(serde_json::json!({})),
+            &[store(serde_json::json!({"lastSuccessfulBackupTime": 5}))],
+            &[],
+            &[],
+        );
+        assert!(!db.backups.stored);
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path.ends_with("lastSuccessfulBackupTime")
+                    && matches!(gap.reason, ViewGapReason::Unread { .. })),
+            "{:?}",
+            db.backups.unread
+        );
+        let db = database(
+            "shop",
+            &pg(serde_json::json!({"secret": {}})),
+            &[],
+            &[],
+            &[],
+        );
+        assert!(db.app.is_none());
+        assert_eq!(db.connection.secret, "");
+        assert!(
+            db.unread
+                .iter()
+                .any(|gap| gap.path == "spec.bootstrap.initdb.secret.name"
+                    && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.unread
+        );
+    }
+
+    #[test]
+    fn a_cluster_without_a_spec_leaves_the_connection_and_the_backups_unknown() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.connection.secret, "");
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path == "spec" && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.backups.unread
+        );
+    }
+
+    #[test]
+    fn a_run_whose_phase_does_not_read_and_a_plugin_without_a_name_are_not_taken_as_none() {
+        let backup = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop"},
+            "spec": {"cluster": {"name": "pg"}}, "status": {"phase": 7}
+        }));
+        let found = findings("shop", &[], &[backup]);
+        assert!(found.runs[0].unreadable.is_some());
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop"},
+            "spec": {"instances": 1, "plugins": [{"isWALArchiver": true,
+                     "parameters": {"barmanObjectName": "pg-backups"}}]}
+        }));
+        let db = database("shop", &cluster, &[], &[], &[]);
+        assert!(
+            db.backups
+                .unread
+                .iter()
+                .any(|gap| gap.path == "spec.plugins[].name" && gap.reason == ViewGapReason::Unset),
+            "{:?}",
+            db.backups.unread
+        );
     }
 }

@@ -11,6 +11,8 @@ import {
   backUpNowSummary,
   backupKeys,
   backupName,
+  backupFieldsUnknown,
+  backupUnreadable,
   backupsNotes,
   backupsSummary,
   currentTarget,
@@ -1428,5 +1430,71 @@ describe("changing backups", () => {
     const resumed = edits(writeBackups(paused, { ...kept, keepDays: 3 }, true))["db-scheduled"].spec
     expect(resumed.schedule).toEqual({ suspend: null })
     expect(resumed.maxRetention).toBe("72h")
+  })
+})
+
+describe("backupUnreadable", () => {
+  test("a field of the database that does not read means its backups cannot be told", () => {
+    const base = postgres
+    expect(backupUnreadable(base)).toBe(false)
+    expect(
+      backupUnreadable({
+        ...base,
+        backups: {
+          ...base.backups,
+          unread: [
+            {
+              path: "spec.plugins",
+              version: "CloudNativePG v1.30.1",
+              reason: { type: "unread", error: "invalid type" },
+            },
+          ],
+        },
+      }),
+    ).toBe(true)
+  })
+
+  test("no backup change is written while the backup fields are unknown", () => {
+    const unknown = {
+      ...postgres,
+      object: { ...postgres.object, spec: { instances: 1, plugins: "oops" } },
+      backups: {
+        ...postgres.backups,
+        unread: [
+          {
+            path: "spec.plugins",
+            version: "CloudNativePG v1.30.1",
+            reason: { type: "unread", error: "invalid type" },
+          },
+        ],
+      },
+    } as Database
+    expect(writeBackups(unknown, newBackupTarget())).toEqual([])
+    expect(turnOffBackups(unknown)).toEqual([])
+  })
+
+  test("a cluster whose plugins is null still gets the backup plugin", () => {
+    const odd = {
+      ...postgres,
+      object: { ...postgres.object, spec: { instances: 1, plugins: null } },
+    } as Database
+    const edit = writeBackups(odd, { ...target, path: "/shop/", region: "garage" }).find(
+      (c) => c.op === "edit",
+    )
+    if (edit?.op !== "edit") throw new Error("expected an edit")
+    expect(JSON.parse(edit.yaml).spec.plugins[0].name).toBe("barman-cloud.cloudnative-pg.io")
+  })
+
+  test("a run that does not read does not stop a change to the backups", () => {
+    const odd = {
+      ...postgres,
+      backups: {
+        ...postgres.backups,
+        runs: [{ ...postgres.backups.runs[0], unreadable: "invalid type" }],
+      },
+    } as Database
+    expect(backupFieldsUnknown(odd)).toBe(false)
+    expect(backupUnreadable(odd)).toBe(true)
+    expect(writeBackups(odd, newBackupTarget()).length).toBeGreaterThan(0)
   })
 })

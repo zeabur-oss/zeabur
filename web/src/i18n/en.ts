@@ -3312,6 +3312,12 @@ export const en = {
     "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
   "db.backup.none": "Not backed up",
   "db.backup.unreadable": "Some backup objects cannot be read",
+  "db.gap.unset": (field: string, version: string) => `${field} is not set (${version})`,
+  "db.gap.unread": (field: string, version: string, error: string) =>
+    `${field} cannot be read (${version}): ${error}`,
+  "db.backup.unknown":
+    "Zeabur cannot tell how backups are set up, so it does not change them. The fields it could not read are listed above.",
+  "db.gap.title": "Zeabur cannot tell",
   "db.backup.last": "Last backup",
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",

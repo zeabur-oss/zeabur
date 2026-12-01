@@ -353,6 +353,7 @@ fn backups_of(
         ready,
         recovery_window: None,
         archive_failure: None,
+        unread: Vec::new(),
     }
 }
 
@@ -454,6 +455,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
         pods: Vec::new(),
         restored: databases::restored(cluster),
         unmanaged: false,
+        unread: Vec::new(),
         unreadable: None,
         name,
     }

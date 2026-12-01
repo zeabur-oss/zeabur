@@ -22,6 +22,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
+use zeabur_model::ViewGap;
 
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind};
 use crate::{Module, Read};
@@ -368,6 +369,10 @@ pub struct Backups {
     /// `ready` is false then, and this tells it apart from a database that is still starting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_failure: Option<ArchiveFailure>,
+    /// The fields of the database or of its store that do not read, so what backups can do is not
+    /// known. The answers above that need them are then empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
 }
 
 /// Why a database cannot archive its write-ahead log.
@@ -497,6 +502,10 @@ pub struct Database {
     /// export it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
+    /// The fields that do not read, each leaving out only what needs it: the state without the
+    /// instance count, the connection without the bootstrap, a shown value without its field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
     /// Why it could not be read, when it does not match its definition. Everything else is then
     /// empty: the row stands for an object that is there, not for a healthy one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -557,6 +566,7 @@ impl Database {
             pods: Vec::new(),
             restored: None,
             unmanaged: provider.unmanaged,
+            unread: Vec::new(),
             unreadable: Some(error.to_string()),
             name,
         }

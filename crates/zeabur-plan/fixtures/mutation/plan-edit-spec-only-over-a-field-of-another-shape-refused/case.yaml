@@ -1,0 +1,3 @@
+description: "A spec-only edit that would replace a list with a map, or the other way, stops: the stored value is not the shape the edit was made for, as when an operator of another version defines the field differently."
+operation: mutation.plan
+params: {"request": {"changes": [{"op": "edit", "resource": {"group": "postgresql.cnpg.io", "version": "v1", "resource": "clusters"}, "name": "pg", "specOnly": true, "yaml": "{\"apiVersion\": \"postgresql.cnpg.io/v1\", \"kind\": \"Cluster\", \"metadata\": {\"name\": \"pg\"}, \"spec\": {\"plugins\": [{\"name\": \"barman-cloud.cloudnative-pg.io\"}]}}"}]}}

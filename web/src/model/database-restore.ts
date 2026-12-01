@@ -129,7 +129,7 @@ export function keptSecret(source: Database): { name: string; suffix: string } |
 /** Where the original archives: its object store and the server name its backups are under,
  * its own name unless set. */
 function archiveOf(spec: Spec, source: Database, store?: Store) {
-  const plugins = (spec.plugins as Manifest[] | undefined) ?? []
+  const plugins = Array.isArray(spec.plugins) ? (spec.plugins as Manifest[]) : []
   const parameters = (plugins.find((p) => p.name === PLUGIN)?.parameters ?? {}) as Manifest
   return {
     barmanObjectName: parameters.barmanObjectName ?? store?.name,

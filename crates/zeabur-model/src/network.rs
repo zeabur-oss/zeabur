@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::field::Unread;
+use crate::field::ViewGap;
 use crate::provenance::Provenance;
 use crate::source::Origin;
 
@@ -209,7 +209,7 @@ pub struct Route {
     /// what it says about hostnames and backends may be incomplete, and a change that could
     /// depend on them is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<Unread>,
+    pub unread: Vec<ViewGap>,
     /// The tool that manages the Ingress, if any.
     pub provenance: Provenance,
     /// The Ingress object.

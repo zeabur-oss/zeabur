@@ -45,6 +45,7 @@ import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
+import { gapText } from "@/lib/gap"
 import { useQuantityFormat } from "@/lib/quantity"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
@@ -72,6 +73,7 @@ import {
   engineName,
   eventsOf,
   asksForBackups,
+  backupFieldsUnknown,
   backupNames,
   exportTool,
   exportUrl,
@@ -511,6 +513,7 @@ function Overview({
           </SummaryCardAside>
         ) : null}
       </SummaryCard>
+      <Gaps gaps={[...(database.unread ?? []), ...(database.backups.unread ?? [])]} />
       <Cautions project={project} database={database} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} database={database} />
@@ -742,8 +745,7 @@ function Backups({
   operator?: Schemas.ComponentRef
 }) {
   const t = useT()
-  const store = database.backups.store
-  const on = backupsOn(database)
+  const unknown = backupFieldsUnknown(database)
   const pluginMissing = database.engine === "postgresql" && !readable && operator
   if (database.unmanaged)
     return (
@@ -763,17 +765,38 @@ function Backups({
         />
       ) : null}
       <ArchiveFailure failure={database.backups.archiveFailure} />
-      {on && store ? (
-        <Target project={project} database={database} />
-      ) : pluginMissing ? null : (
-        <SetUp project={project} database={database} />
-      )}
+      <BackupSetup project={project} database={database} pluginMissing={Boolean(pluginMissing)} />
       <Runs project={project} database={database} />
-      <Section id="db-restore" title={t("db.restore.action")}>
-        <Restore project={project} database={database} />
-      </Section>
+      {unknown ? null : (
+        <Section id="db-restore" title={t("db.restore.action")}>
+          <Restore project={project} database={database} />
+        </Section>
+      )}
     </div>
   )
+}
+
+/** The setup form, or the target in use; a warning while the backup fields are unknown. */
+function BackupSetup({
+  project,
+  database,
+  pluginMissing,
+}: {
+  project: string
+  database: Database
+  pluginMissing: boolean
+}) {
+  const t = useT()
+  if (backupFieldsUnknown(database))
+    return (
+      <Alert variant="warn">
+        <WarningIcon aria-hidden="true" />
+        <AlertDescription>{t("db.backup.unknown")}</AlertDescription>
+      </Alert>
+    )
+  if (backupsOn(database) && database.backups.store)
+    return <Target project={project} database={database} />
+  return pluginMissing ? null : <SetUp project={project} database={database} />
 }
 
 /** Why the write-ahead log does not reach the backup destination, in the operator's words. */
@@ -1111,5 +1134,23 @@ function FormNotes({ project, database }: { project: string; database: Database 
         <p className="type-meta text-muted-foreground">{t("db.backup.keepsEverything")}</p>
       ) : null}
     </>
+  )
+}
+
+/** The fields of the operator's objects Zeabur could not use, so what needs them is not known. */
+function Gaps({ gaps }: { gaps: Schemas.ViewGap[] }) {
+  const t = useT()
+  if (gaps.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1 border-t border-rule py-2.5">
+      <p className="type-meta text-muted-foreground">{t("db.gap.title")}</p>
+      <ul className="flex flex-col gap-0.5 text-sm wrap-anywhere">
+        {gaps.map((gap) => (
+          <li key={`${gap.object ?? ""}|${gap.path}|${gap.version}|${gap.reason.type}`}>
+            {gapText(t, gap)}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

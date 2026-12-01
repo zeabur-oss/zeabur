@@ -1,0 +1,10 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: demo
+  resourceVersion: "12"
+spec:
+  instances: 1
+  plugins:
+    name: not-a-list

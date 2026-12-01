@@ -47,6 +47,7 @@ import {
 import { storageRows, type StorageRow } from "@/model/database-parts"
 import { engineName } from "@/model/databases"
 import { useSentence, useT, type Translate } from "@/i18n"
+import { gapText } from "@/lib/gap"
 import { databaseLink, podEventsLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
@@ -533,7 +534,7 @@ function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
     <p
       key={route.name}
       className="type-meta text-muted-foreground"
-      title={(route.unread ?? []).map((u) => `${u.path}: ${u.reason}`).join("\n")}
+      title={(route.unread ?? []).map((u) => gapText(t, u)).join("\n")}
     >
       {t("domains.unreadable", route.name, (route.unread ?? []).map((u) => u.path).join(", "))}
     </p>

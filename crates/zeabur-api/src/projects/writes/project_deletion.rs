@@ -303,6 +303,37 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
     )))
 }
 
+/// The backups of `databases` the deletion may lose: where each is stored. A backup field that
+/// does not read leaves what a database stores, and where, unknown: the review says so, and the
+/// deletion is not refused.
+fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<ProjectBackup> {
+    let mut out = Vec::new();
+    for database in databases
+        .iter()
+        .filter(|d| d.backups.stored || !d.backups.unread.is_empty())
+    {
+        let mut stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
+            vec![BackupStore::Unknown]
+        } else {
+            database
+                .backups
+                .endpoints
+                .iter()
+                .map(|e| e.clone().map_or(BackupStore::Aws, BackupStore::Endpoint))
+                .collect()
+        };
+        if !database.backups.unread.is_empty() && !stores.contains(&BackupStore::Unknown) {
+            stores.push(BackupStore::Unknown);
+        }
+        out.extend(stores.into_iter().map(|store| ProjectBackup {
+            kind: BackupKind::Database,
+            name: database.name.clone(),
+            store,
+        }));
+    }
+    out
+}
+
 /// The project's backups that a store holds: a database's ([`Backups::stored`]), once per store
 /// it may be in (none when no store could be read, so an unread store never counts as kept
 /// outside); a volume's, from K8up's `Snapshot`s, once per claim and endpoint, also when its
@@ -329,23 +360,7 @@ async fn backups(
                 .map(|u| refused_list(u, Some(project))),
         );
         refuse_unreadable(&databases.items)?;
-        for database in databases.items.into_iter().filter(|d| d.backups.stored) {
-            let stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
-                vec![BackupStore::Unknown]
-            } else {
-                database
-                    .backups
-                    .endpoints
-                    .into_iter()
-                    .map(|e| e.map_or(BackupStore::Aws, BackupStore::Endpoint))
-                    .collect()
-            };
-            out.extend(stores.into_iter().map(|store| ProjectBackup {
-                kind: BackupKind::Database,
-                name: database.name.clone(),
-                store,
-            }));
-        }
+        out.extend(database_backups(&databases.items));
     }
     let snapshots = crate::cluster::modules::read_in(cluster, &k8up::SNAPSHOTS, Some(project))
         .await
@@ -657,6 +672,21 @@ mod tests {
             unreadable: Some("invalid type".to_owned()),
         });
         assert!(refuse_unreadable(&[database]).is_err());
+    }
+
+    #[test]
+    fn a_backup_field_that_does_not_read_leaves_the_backups_unknown_and_does_not_refuse() {
+        let mut database = unreadable_database();
+        database.unreadable = None;
+        database.backups.unread.push(zeabur_model::ViewGap::unread(
+            "spec.plugins",
+            "CloudNativePG v1.30.1",
+            &"invalid type",
+        ));
+        assert!(refuse_unreadable(std::slice::from_ref(&database)).is_ok());
+        let backups = database_backups(&[database]);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].store, BackupStore::Unknown);
     }
 
     #[test]

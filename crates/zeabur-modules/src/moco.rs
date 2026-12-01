@@ -288,6 +288,7 @@ fn backups_of(
         stored,
         recovery_window: None,
         archive_failure: None,
+        unread: Vec::new(),
     }
 }
 
@@ -395,6 +396,7 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
+        unread: Vec::new(),
         unreadable: None,
         name,
     })

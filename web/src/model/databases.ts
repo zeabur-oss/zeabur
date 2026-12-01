@@ -1000,11 +1000,21 @@ function postgresSchedule(database: Database, target: BackupTarget, suspend: boo
 const paused = (database: Database) => ownSchedule(database)?.paused === true
 const scheduled = (database: Database) => ownSchedule(database) !== undefined
 
+/** The cluster's plugin entries; none when it has none, and nothing when `plugins` is not a list,
+ * which is a gap the writers do not edit over. */
+const pluginList = (spec: Manifest): Manifest[] | undefined =>
+  spec.plugins === undefined || spec.plugins === null
+    ? []
+    : Array.isArray(spec.plugins)
+      ? (spec.plugins as Manifest[])
+      : undefined
+
 /** The cluster archives WAL to `store` through the Barman plugin, the plugin entry keeping its
  * other fields. Without `store`, the entry is disabled, not removed: its parameters, such as the
  * archive's server name, are what restoring and turning backups on again read. */
 function withPlugin(spec: Manifest, store?: string) {
-  const plugins = (spec.plugins as Manifest[] | undefined) ?? []
+  const plugins = pluginList(spec)
+  if (!plugins) return
   const own = plugins.find((p) => p.name === PLUGIN)
   const entry = store
     ? {
@@ -1198,6 +1208,7 @@ export function writeBackups(
   keysExist = false,
   regionSaved = keysExist,
 ): Change[] {
+  if (backupFieldsUnknown(database)) return []
   const current = ownBackups(database) ? currentTarget(database) : undefined
   return madeFor(
     database.name,
@@ -1242,7 +1253,9 @@ const TURN_OFF: Record<BackupEngine, (database: Database, current: BackupTarget)
  * MariaDB's schedule pauses, MongoDB's storage and tasks, which keep the schedule and retention
  * for turning backups on again, and MOCO's BackupPolicy stay. */
 export const turnOffBackups = (database: Database): Change[] =>
-  TURN_OFF[backupEngine(database)](database, currentTarget(database))
+  backupFieldsUnknown(database)
+    ? []
+    : TURN_OFF[backupEngine(database)](database, currentTarget(database))
 
 /** Engines whose database restarts once its backups are turned on or off: a sidecar or new
  * arguments. */
@@ -1453,8 +1466,17 @@ export const backupsOn = (database: Database) => database.backups.store?.inUse =
 /** The newest run that read, if any. */
 export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.unreadable)
 
-/** Whether a schedule or run of the database does not read, so what it last backed up is unknown. */
+/** Whether a field of the database or its store that says how backups are set up does not read,
+ * so no backup change is made over it. */
+export const backupFieldsUnknown = (database: Database) =>
+  (database.backups.unread?.length ?? 0) > 0
+
+/**
+ * Whether a schedule, a run or a field of the database or its store does not read, so what it last
+ * backed up is unknown.
+ */
 export const backupUnreadable = (database: Database) =>
+  backupFieldsUnknown(database) ||
   database.backups.runs.some((r) => r.unreadable) ||
   database.backups.schedules.some((s) => s.unreadable)
 

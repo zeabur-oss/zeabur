@@ -1045,6 +1045,17 @@ impl<'a> Planner<'a> {
             ));
         };
         let edited = if spec_only {
+            if let (Some(stored), Some(patch)) = (object.get("spec"), edited.get("spec"))
+                && let Some(path) = replaced_shape(stored, patch, "spec")
+            {
+                return Err(error(
+                    ErrorKind::Invalid,
+                    "unreadable_field",
+                    format!(
+                        "{path} is set to another kind of value than the edit gives, so Zeabur cannot tell what it holds. Fix it with kubectl first."
+                    ),
+                ));
+            }
             let mut whole = object.clone();
             if let (Some(map), Some(spec)) = (whole.as_object_mut(), edited.get("spec")) {
                 json_patch::merge(map.entry("spec").or_insert(Value::Null), spec);
@@ -1115,6 +1126,29 @@ impl<'a> Planner<'a> {
         }
         Ok(())
     }
+}
+
+/// The first path where the merge patch `patch` gives a list, a map or a text where `stored` holds
+/// another of the three: the stored value is not the shape the edit was made for, and the patch
+/// would replace it unseen. A number and a text count as one, as a quantity may be either.
+fn replaced_shape(stored: &Value, patch: &Value, at: &str) -> Option<String> {
+    let class = |value: &Value| match value {
+        Value::Array(_) => Some(0),
+        Value::Object(_) => Some(1),
+        Value::String(_) | Value::Number(_) => Some(2),
+        Value::Null | Value::Bool(_) => None,
+    };
+    if let (Some(from), Some(to)) = (class(stored), class(patch))
+        && from != to
+    {
+        return Some(at.to_owned());
+    }
+    let (Value::Object(stored), Value::Object(patch)) = (stored, patch) else {
+        return None;
+    };
+    patch
+        .iter()
+        .find_map(|(key, value)| replaced_shape(stored.get(key)?, value, &format!("{at}.{key}")))
 }
 
 /// The pod spec's pointer, from one of its containers'.
