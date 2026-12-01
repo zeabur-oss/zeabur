@@ -76,18 +76,6 @@ export const HOW = {
   zeaburctl: "update.how.zeaburctl",
 } as const satisfies Record<Schemas.InstallMethod, string>
 
-/** The commands of an upgrade to `version`, where the way Zeabur was installed has them. */
-export function upgradeCommands(by: Schemas.InstallMethod | undefined, version: string): string[] {
-  switch (by) {
-    case "helm":
-      return [
-        `helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \\\n  --version ${version} \\\n  --namespace zeabur --reset-then-reuse-values`,
-      ]
-    default:
-      return []
-  }
-}
-
 /** "How to upgrade", opening the steps for the way Zeabur was installed. */
 export function UpgradeButton({
   zeabur,
@@ -149,7 +137,7 @@ function UpgradeDialog({
         <DialogBody>
           <div className="flex flex-col gap-3 type-body">
             {by ? <p className="text-pretty">{t(HOW[by])}</p> : null}
-            {upgradeCommands(by, newer.latest.version).map((command) => (
+            {newer.upgrade.map((command) => (
               <Command key={command} text={command} />
             ))}
             <span className="flex flex-wrap gap-x-4 gap-y-2">

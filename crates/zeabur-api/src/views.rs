@@ -172,6 +172,9 @@ pub struct ZeaburNewer {
     pub security: Vec<ZeaburRelease>,
     /// Red while a release fixes vulnerabilities the running version has, else amber.
     pub health: Health,
+    /// The commands that upgrade to `latest`, where the way Zeabur was installed has them; empty
+    /// otherwise.
+    pub upgrade: Vec<String>,
 }
 
 /// A published release.

@@ -7,7 +7,6 @@ import { en } from "@/i18n/en"
 import type { Release } from "@/model/update-check"
 import type { Schemas } from "@/api/client"
 import { componentsBehind, eolItem, skewItem, updateItem } from "@/routes/cluster/attention"
-import { upgradeCommands } from "@/routes/cluster/zeabur-version"
 
 const t = translator(en)
 const release = (version: string): Release => ({
@@ -20,7 +19,12 @@ const running = { version: "0.1.1", updateCheck: true, installedBy: "helm" } as 
 
 describe("updateItem", () => {
   test("a normal release is a warning that stays off Home", () => {
-    const item = updateItem(t, running, { latest: release("0.2.0"), security: [], health: "warn" })
+    const item = updateItem(t, running, {
+      latest: release("0.2.0"),
+      security: [],
+      health: "warn",
+      upgrade: [],
+    })
     expect(item.health).toBe("warn")
     expect(item.text).toBe("Zeabur 0.2.0 is out")
     expect(item.detail).toBe("Run helm upgrade with the new chart version.")
@@ -34,6 +38,7 @@ describe("updateItem", () => {
       latest: release("0.2.0"),
       security: fixes,
       health: "fail",
+      upgrade: [],
     })
     expect(item.health).toBe("fail")
     expect(item.text).toBe("Zeabur 0.1.1 has known security problems")
@@ -48,6 +53,7 @@ describe("updateItem", () => {
       latest: release("0.2.0"),
       security: fixes,
       health: "fail",
+      upgrade: [],
     })
     const html = renderToStaticMarkup(createElement(Fragment, null, item.link))
     expect(html).toContain('href="https://example.test/0.1.3"')
@@ -57,7 +63,12 @@ describe("updateItem", () => {
 
   test("zeaburctl is named as itself and has no install step beyond its own", () => {
     const local = { ...running, installedBy: "zeaburctl" } as const
-    const item = updateItem(t, local, { latest: release("0.2.0"), security: [], health: "warn" })
+    const item = updateItem(t, local, {
+      latest: release("0.2.0"),
+      security: [],
+      health: "warn",
+      upgrade: [],
+    })
     expect(item.text).toBe("zeaburctl 0.2.0 is out")
     expect(item.detail).toBe("Update zeaburctl and run zeaburctl ui again.")
   })
@@ -70,6 +81,7 @@ describe("updateItem", () => {
         latest: release("0.2.0"),
         security: [],
         health: "warn",
+        upgrade: [],
       },
     )
     expect(item.detail).toBe("")
@@ -80,14 +92,6 @@ describe("componentsBehind", () => {
   test("nothing behind is no item", () => {
     expect(componentsBehind({ items: [{ installations: [] }] }, t)).toBeUndefined()
     expect(componentsBehind(undefined, t)).toBeUndefined()
-  })
-})
-
-describe("upgradeCommands", () => {
-  test("give Helm's steps to the new version", () => {
-    expect(upgradeCommands("helm", "0.2.0")[0]).toContain("--version 0.2.0")
-    for (const by of ["argo-cd", "flux", "zeaburctl", undefined] as const)
-      expect(upgradeCommands(by, "0.2.0")).toEqual([])
   })
 })
 

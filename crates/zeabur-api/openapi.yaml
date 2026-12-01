@@ -5832,7 +5832,7 @@ components:
           - "null"
           format: int32
           description: "The port the app listens on. Left out: a worker, which takes no connections."
-          minimum: 0
+          minimum: 1
         security:
           oneOf:
           - $ref: "#/components/schemas/PodSecurityLevel"
@@ -21891,6 +21891,7 @@ components:
       - latest
       - security
       - health
+      - upgrade
       properties:
         health:
           $ref: "#/components/schemas/Health"
@@ -21907,6 +21908,13 @@ components:
           description: |-
             The newer normal releases that fix vulnerabilities, newest first: the running version has
             them.
+        upgrade:
+          type: array
+          items:
+            type: string
+          description: |-
+            The commands that upgrade to `latest`, where the way Zeabur was installed has them; empty
+            otherwise.
     ZeaburRelease:
       type: object
       description: A published release.
