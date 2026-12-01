@@ -56,7 +56,6 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::selector::{is_empty, matches};
 use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
 use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, WorkloadKind};
@@ -266,7 +265,7 @@ pub struct Input<'a> {
     /// Its services.
     pub workloads: &'a [Workload],
     /// Its NetworkPolicy objects.
-    pub policies: &'a [DynamicObject],
+    pub policies: &'a [NetworkPolicy],
     /// The connections to check, `(from, to)` by service id.
     pub connections: &'a [(String, String)],
 }
@@ -280,12 +279,9 @@ struct Pod<'a> {
     labels: Option<&'a BTreeMap<String, String>>,
 }
 
-/// Parses the objects that are `NetworkPolicy` objects, sorted by name; others are skipped.
-fn policies(objects: &[DynamicObject]) -> Vec<NetworkPolicy> {
-    let mut out: Vec<NetworkPolicy> = objects
-        .iter()
-        .filter_map(|o| o.clone().try_parse().ok())
-        .collect();
+/// The policies sorted by name.
+fn policies(objects: &[NetworkPolicy]) -> Vec<NetworkPolicy> {
+    let mut out = objects.to_vec();
     out.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
     out
 }
@@ -747,7 +743,7 @@ pub struct Opened {
 /// [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 #[must_use]
 pub fn opened_without(input: Input<'_>, name: &str) -> Opened {
-    let rest: Vec<DynamicObject> = input
+    let rest: Vec<NetworkPolicy> = input
         .policies
         .iter()
         .filter(|p| p.metadata.name.as_deref() != Some(name))
@@ -1213,7 +1209,7 @@ mod tests {
         }
     }
 
-    fn object(value: Value) -> DynamicObject {
+    fn object(value: Value) -> NetworkPolicy {
         serde_json::from_value(value).unwrap()
     }
 
@@ -1230,7 +1226,7 @@ mod tests {
             "spec": {"podSelector": {"matchLabels": {"app": "db"}},
                 "ingress": [{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}], "ports": [{"port": 5432}]}]}
         }));
-        let blocked = |policies: &[DynamicObject]| {
+        let blocked = |policies: &[NetworkPolicy]| {
             blocks_internet(
                 Input {
                     namespace: "shop",
@@ -1301,7 +1297,7 @@ mod tests {
                 .unwrap();
             object(serde_json::to_value(found.object).unwrap())
         };
-        let from_traefik = |policies: &[DynamicObject]| {
+        let from_traefik = |policies: &[NetworkPolicy]| {
             reachability(input(&workloads, policies, &[])).services[0].from_ingress_controller
         };
         let isolate = preset("isolate");
@@ -1322,7 +1318,7 @@ mod tests {
 
     fn input<'a>(
         workloads: &'a [Workload],
-        policies: &'a [DynamicObject],
+        policies: &'a [NetworkPolicy],
         connections: &'a [(String, String)],
     ) -> Input<'a> {
         Input {
@@ -1333,7 +1329,7 @@ mod tests {
         }
     }
 
-    fn deny(name: &str, selector: &Value) -> DynamicObject {
+    fn deny(name: &str, selector: &Value) -> NetworkPolicy {
         object(json!({
             "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": name, "namespace": "shop"},
@@ -1401,7 +1397,7 @@ mod tests {
         assert_eq!(gap.fix.kind, FixKind::Plan);
         let objects: Vec<Value> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
         assert_eq!(objects, [project_policy("shop")]);
-        let applied: Vec<DynamicObject> = objects.into_iter().map(object).collect();
+        let applied: Vec<NetworkPolicy> = objects.into_iter().map(object).collect();
         let r = reachability(input(&workloads, &applied, &connections));
         assert!(r.project_policy);
         assert_eq!(r.connections[0].access, Access::Allowed);
@@ -1435,7 +1431,7 @@ mod tests {
         assert_eq!(objects, [project_policy("shop")]);
     }
 
-    fn allow_from(name: &str, from: &Value) -> DynamicObject {
+    fn allow_from(name: &str, from: &Value) -> NetworkPolicy {
         object(json!({
             "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": name, "namespace": "shop"},
@@ -1510,7 +1506,7 @@ mod tests {
         assert_eq!(r.services[0].from_other_namespaces, Access::Limited);
     }
 
-    fn allow(name: &str, to: &str, from: &str, ports: Option<Value>) -> DynamicObject {
+    fn allow(name: &str, to: &str, from: &str, ports: Option<Value>) -> NetworkPolicy {
         let mut rule = json!({"from": [{"podSelector": {"matchLabels": {"app": from}}}]});
         if let Some(ports) = ports {
             rule["ports"] = ports;

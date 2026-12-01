@@ -9,6 +9,7 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_model::Origin;
 use zeabur_modules::reloader;
 
@@ -75,7 +76,7 @@ pub(crate) async fn read(cluster: &dyn Cluster) -> (ReloaderState, Vec<Origin>) 
             name,
         ));
         match cluster.get_object(&resource, Some(namespace), name).await {
-            Ok(Some(object)) => deployments.push(object),
+            Ok(Some(object)) => deployments.extend(object.try_parse::<Deployment>().ok()),
             Ok(None) => {}
             Err(_) => return (ReloaderState::Unknown, origins),
         }

@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Value, from_value, to_value};
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
-use zeabur_kube::DynamicObject;
 use zeabur_modules::{backups, cloudnative_pg, k8up, network_policy, velero};
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 
@@ -29,7 +28,11 @@ fn wire<T: serde::Serialize>(value: T) -> Result<Value, String> {
 }
 
 /// The input objects of a kind whose `apiVersion` is in `api_group`.
-fn objects(input: &[Value], kind: &str, api_group: &str) -> Result<Vec<DynamicObject>, String> {
+fn objects<K: serde::de::DeserializeOwned>(
+    input: &[Value],
+    kind: &str,
+    api_group: &str,
+) -> Result<Vec<K>, String> {
     let mut found = Vec::new();
     for object in input {
         let version = object["apiVersion"].as_str().unwrap_or_default();
