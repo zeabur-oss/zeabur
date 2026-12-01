@@ -1004,6 +1004,7 @@ const scheduled = (database: Database) => ownSchedule(database) !== undefined
  * other fields. Without `store`, the entry is disabled, not removed: its parameters, such as the
  * archive's server name, are what restoring and turning backups on again read. */
 function withPlugin(spec: Manifest, store?: string) {
+  if (spec.plugins !== undefined && !Array.isArray(spec.plugins)) return
   const plugins = (spec.plugins as Manifest[] | undefined) ?? []
   const own = plugins.find((p) => p.name === PLUGIN)
   const entry = store
@@ -1198,6 +1199,7 @@ export function writeBackups(
   keysExist = false,
   regionSaved = keysExist,
 ): Change[] {
+  if (backupUnreadable(database)) return []
   const current = ownBackups(database) ? currentTarget(database) : undefined
   return madeFor(
     database.name,
@@ -1242,7 +1244,9 @@ const TURN_OFF: Record<BackupEngine, (database: Database, current: BackupTarget)
  * MariaDB's schedule pauses, MongoDB's storage and tasks, which keep the schedule and retention
  * for turning backups on again, and MOCO's BackupPolicy stay. */
 export const turnOffBackups = (database: Database): Change[] =>
-  TURN_OFF[backupEngine(database)](database, currentTarget(database))
+  backupUnreadable(database)
+    ? []
+    : TURN_OFF[backupEngine(database)](database, currentTarget(database))
 
 /** Engines whose database restarts once its backups are turned on or off: a sidecar or new
  * arguments. */

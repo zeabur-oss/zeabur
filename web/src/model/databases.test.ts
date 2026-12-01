@@ -1452,4 +1452,23 @@ describe("backupUnreadable", () => {
       }),
     ).toBe(true)
   })
+
+  test("no backup change is written while the backup fields are unknown", () => {
+    const unknown = {
+      ...postgres,
+      object: { ...postgres.object, spec: { instances: 1, plugins: "oops" } },
+      backups: {
+        ...postgres.backups,
+        unread: [
+          {
+            path: "spec.plugins",
+            version: "CloudNativePG v1.30.1",
+            reason: { type: "unread", error: "invalid type" },
+          },
+        ],
+      },
+    } as Database
+    expect(writeBackups(unknown, newBackupTarget())).toEqual([])
+    expect(turnOffBackups(unknown)).toEqual([])
+  })
 })
