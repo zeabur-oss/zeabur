@@ -81,6 +81,8 @@ describe("repository addresses", () => {
     expect(deployKeyHost("git@git.example.com:acme/site.git")).toBe("git.example.com")
     expect(deployKeyHost("not a url")).toBeUndefined()
     expect(pinnedHost("github.com")).toBe(true)
+    expect(pinnedHost("github.com:22")).toBe(true)
+    expect(pinnedHost("github.com:2222")).toBe(false)
     expect(pinnedHost("git.example.com")).toBe(false)
     expect(keyscanCommand("git.example.com")).toBe("ssh-keyscan -t ed25519,ecdsa git.example.com")
     expect(keyscanCommand("git.example.com:2222")).toBe(

@@ -148,8 +148,8 @@ export function deployKeyHost(url: string): string | undefined {
   return overHttps(url) ? repo.host.replace(/:\d+$/, "") : repo.host
 }
 
-/** Zeabur knows the host key, so the person need not give it. */
-export const pinnedHost = (host: string) => PINNED_HOST.test(host)
+/** Zeabur knows the host key, so the person need not give it; the SSH port 22 is the default. */
+export const pinnedHost = (host: string) => PINNED_HOST.test(host.replace(/:22$/, ""))
 
 /** The command that prints `host`'s keys in the types Zeabur Builder takes. */
 export function keyscanCommand(host: string): string {
