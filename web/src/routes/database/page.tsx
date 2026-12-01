@@ -38,6 +38,7 @@ import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { cn } from "@/lib/utils"
 import { useNow } from "@/lib/page-visible"
+import { Column } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
@@ -98,11 +99,10 @@ import { Outside } from "@/routes/database/outside"
 import { Restore, Restored } from "@/routes/database/restore"
 import { DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
-import { StoreMenu, StoreShell, useStorePage } from "@/routes/store/shell"
+import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import {
   Popover,
   PopoverContent,
@@ -119,7 +119,6 @@ import {
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
-import { TabsContent } from "@zeabur-oss/design-system/components/tabs"
 import { claimObjectLink, databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
@@ -187,14 +186,6 @@ export function DatabasePage() {
   )
 }
 
-function Column({ children }: { children: ReactNode }) {
-  return (
-    <PageColumn width="content" className="my-6 md:my-8">
-      {children}
-    </PageColumn>
-  )
-}
-
 function Body({
   project,
   database,
@@ -243,10 +234,17 @@ function Body({
     })
   }
 
+  const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
+    id,
+    icon: tabIcons[id],
+    label: t(tabLabel[id]),
+    when: shown.includes(id),
+    render,
+  })
   return (
     <StoreShell
       project={project}
-      icon={DatabaseIcon}
+      icon={<DatabaseIcon aria-hidden="true" className="size-5" />}
       name={database.name}
       state={<DatabaseState database={database} size="md" />}
       kind={`${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`}
@@ -254,11 +252,49 @@ function Body({
       updatedAt={updatedAt}
       failed={failed}
       tab={tab}
-      tabs={shown.map((value) => ({
-        value,
-        icon: tabIcons[value],
-        label: t(tabLabel[value]),
-      }))}
+      tabs={[
+        entry("overview", () => (
+          <Overview
+            project={project}
+            database={database}
+            events={events}
+            onEvents={() => setTab("events")}
+            onLogs={logsOf}
+          />
+        )),
+        entry("logs", () => (
+          <MemberLogs
+            project={project}
+            source={{
+              name: database.name,
+              pods: database.pods,
+              containers: [serverContainer[database.engine]],
+              shell,
+            }}
+            pod={search.pod}
+            onPodChange={setPod}
+          />
+        )),
+        entry("backups", () => (
+          <Backups
+            project={project}
+            database={database}
+            readable={backupsReadable}
+            operator={operator}
+          />
+        )),
+        entry("events", () => (
+          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
+        )),
+        entry("settings", () => (
+          <DatabaseSettings
+            project={project}
+            database={database}
+            mode={search.mode}
+            onMode={setMode}
+          />
+        )),
+      ]}
       tabsLabel={t("db.tabs")}
       onTab={setTab}
       actions={
@@ -295,57 +331,6 @@ function Body({
         </>
       }
     >
-      <TabsContent value="overview">
-        {tab === "overview" ? (
-          <Overview
-            project={project}
-            database={database}
-            events={events}
-            onEvents={() => setTab("events")}
-            onLogs={logsOf}
-          />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="logs" className={tab === "logs" ? "flex min-h-0 flex-col" : undefined}>
-        {tab === "logs" ? (
-          <MemberLogs
-            project={project}
-            source={{
-              name: database.name,
-              pods: database.pods,
-              containers: [serverContainer[database.engine]],
-              shell,
-            }}
-            pod={search.pod}
-            onPodChange={setPod}
-          />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="backups">
-        {tab === "backups" ? (
-          <Backups
-            project={project}
-            database={database}
-            readable={backupsReadable}
-            operator={operator}
-          />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="events">
-        {tab === "events" ? (
-          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
-        ) : null}
-      </TabsContent>
-      <TabsContent value="settings">
-        {tab === "settings" ? (
-          <DatabaseSettings
-            project={project}
-            database={database}
-            mode={search.mode}
-            onMode={setMode}
-          />
-        ) : null}
-      </TabsContent>
       {deleter.dialog}
     </StoreShell>
   )
