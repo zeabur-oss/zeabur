@@ -393,8 +393,7 @@ struct DataView {
 fn data_of(object: Option<&DynamicObject>) -> BTreeMap<String, String> {
     object
         .and_then(|o| DataView::deserialize(&o.data).ok())
-        .map(|view| view.data)
-        .unwrap_or_default()
+        .map_or_default(|view| view.data)
 }
 
 /// The namespaces of a grant: `(namespaces, every)`.

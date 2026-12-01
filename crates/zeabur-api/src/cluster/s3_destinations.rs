@@ -287,9 +287,7 @@ struct DataView {
 }
 
 fn data_of(object: &DynamicObject) -> BTreeMap<String, String> {
-    DataView::deserialize(&object.data)
-        .map(|view| view.data)
-        .unwrap_or_default()
+    DataView::deserialize(&object.data).map_or_default(|view| view.data)
 }
 
 fn text(object: &DynamicObject, key: &str) -> String {
@@ -438,9 +436,7 @@ struct MetaView {
 /// keys in `keys`, or remove the marks when `destination` is `None`. The operations are the
 /// patch body, so they stay `Value`s.
 pub(crate) fn mark_ops(existing: &Value, destination: Option<&str>, keys: &str) -> Vec<Value> {
-    let metadata = MetaView::deserialize(existing)
-        .map(|view| view.metadata)
-        .unwrap_or_default();
+    let metadata = MetaView::deserialize(existing).map_or_default(|view| view.metadata);
     let mut ops = Vec::new();
     for (field, key, value, current) in [
         ("labels", LABEL, destination, metadata.labels),
