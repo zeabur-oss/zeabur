@@ -306,6 +306,7 @@ pub(super) fn gaps(project: &str, plan: &Plan) -> Vec<Gap> {
             services_readable: true,
             cluster: &traits,
         },
+        Vec::new(),
     )
 }
 

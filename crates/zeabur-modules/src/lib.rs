@@ -1,7 +1,6 @@
 #![doc = include_str!("../README.md")]
 
 use k8s_openapi::jiff::Timestamp;
-use serde::Serialize;
 use zeabur_kube::{DynamicObject, ResourceRef};
 
 pub mod alertmanager;
@@ -24,18 +23,6 @@ pub mod seaweedfs;
 pub mod system_upgrade_controller;
 pub mod velero;
 pub mod zeabur_builder;
-
-/// One gap a module finds.
-///
-/// Modules cannot implement `zeabur-gaps`' rule trait (the core never depends on a module, and a
-/// module never on a crate above it), so a module's rule is a pure function returning these, and
-/// the composer wraps it as a rule next to the built-in ones.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Finding {
-    /// The gap.
-    pub gap: zeabur_model::Gap,
-}
 
 /// One integration: a provider of a capability, and what it reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
