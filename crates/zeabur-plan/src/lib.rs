@@ -51,7 +51,7 @@ pub use change::{
     S3Keys, ServiceSize, Target, TemplateChange, Update, Warning, Write,
 };
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
-pub use create::{ServedKind, created_object, resolve};
+pub use create::{ServedKind, create_order, created_object, resolve};
 pub use delete::{MONGODB_CLAIMS_FINALIZER, data_claims};
 pub use image_service::{
     HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,

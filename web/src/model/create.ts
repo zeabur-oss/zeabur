@@ -1,6 +1,5 @@
 // Objects written as YAML, read here only to point at lines: the documents, what each names, the
-// line of each field and of a syntax error, and the order the server creates them in
-// (crates/zeabur-plan/src/create.rs). The server reads the YAML itself; what it refuses comes
+// line of each field and of a syntax error. The server reads the YAML itself; what it refuses comes
 // back as a document index and a field or line.
 import { yamlLanguage } from "@codemirror/lang-yaml"
 
@@ -62,32 +61,32 @@ function read(text: string, start: number, index: number): YamlDocument {
       : node.name === "Literal"
         ? text.slice(node.from, node.to).trim()
         : undefined
+  const pairOf = (pair: Node, path: string) => {
+    const key = pair.getChild("Key")?.firstChild
+    const name = key ? scalar(key) : undefined
+    if (name === undefined) return
+    const at = path ? `${path}.${name}` : name
+    lines.set(at, lineAt(pair.from))
+    const value = pair.lastChild
+    if (!value || value.name === "Key" || value.name === ":") return
+    const plain = scalar(value)
+    if (plain !== undefined) values.set(at, plain)
+    walk(value, at)
+  }
+  const itemOf = (item: Node, i: number, path: string) => {
+    const at = `${path}[${i}]`
+    lines.set(at, lineAt(item.from))
+    walk(item.firstChild, at)
+  }
   const walk = (node: Node | null, path: string) => {
     if (!node) return
     if (node.name === "BlockMapping" || node.name === "FlowMapping") {
-      for (const pair of node.getChildren("Pair")) {
-        const key = pair.getChild("Key")?.firstChild
-        const name = key ? scalar(key) : undefined
-        if (name === undefined) continue
-        const at = path ? `${path}.${name}` : name
-        lines.set(at, lineAt(pair.from))
-        const value = pair.lastChild
-        if (!value || value.name === "Key" || value.name === ":") continue
-        const plain = scalar(value)
-        if (plain !== undefined) values.set(at, plain)
-        walk(value, at)
-      }
-      return
+      node.getChildren("Pair").forEach((pair) => pairOf(pair, path))
+    } else if (node.name === "BlockSequence" || node.name === "FlowSequence") {
+      node.getChildren("Item").forEach((item, i) => itemOf(item, i, path))
+    } else {
+      for (let child = node.firstChild; child; child = child.nextSibling) walk(child, path)
     }
-    if (node.name === "BlockSequence" || node.name === "FlowSequence") {
-      node.getChildren("Item").forEach((item, i) => {
-        const at = `${path}[${i}]`
-        lines.set(at, lineAt(item.from))
-        walk(item.firstChild, at)
-      })
-      return
-    }
-    for (let child = node.firstChild; child; child = child.nextSibling) walk(child, path)
   }
   walk(tree.topNode, "")
   return {
@@ -119,28 +118,14 @@ export function lineOf(document: YamlDocument, field: string | undefined): numbe
 
 const groupOf = (apiVersion = "") => (apiVersion.includes("/") ? apiVersion.split("/")[0] : "")
 
-/** Where a kind comes in the order of creation, as the server orders it. */
-function rank(document: YamlDocument): number {
-  const group = groupOf(document.apiVersion)
-  const kind = document.kind ?? ""
-  if (
-    group === "" &&
-    ["ConfigMap", "Secret", "PersistentVolumeClaim", "ServiceAccount"].includes(kind)
-  )
-    return 0
-  if (group === "" && kind === "Service") return 1
-  if (
-    (group === "apps" && ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"].includes(kind)) ||
-    (group === "batch" && ["Job", "CronJob"].includes(kind)) ||
-    (group === "" && ["Pod", "ReplicationController"].includes(kind))
-  )
-    return 2
-  return 3
-}
-
-/** The documents in the order they are created. */
-export function inCreateOrder(documents: readonly YamlDocument[]): YamlDocument[] {
-  return documents.toSorted((a, b) => rank(a) - rank(b) || a.index - b.index)
+/** The documents in the order the server creates them (`order`, from `previewCreateOrder`); as
+ * written until it answers or when it answers for other documents. */
+export function inOrder(
+  documents: readonly YamlDocument[],
+  order: readonly number[] | undefined,
+): YamlDocument[] {
+  if (order?.length !== documents.length) return [...documents]
+  return order.flatMap((index) => documents[index] ?? [])
 }
 
 /** A kind the person may not create, at its line: a hint, for the plan says what the server

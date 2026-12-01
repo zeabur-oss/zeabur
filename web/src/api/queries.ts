@@ -83,6 +83,20 @@ export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change
     ...reviewOnce,
   })
 
+/** The positions of objects written as YAML in the order a plan creates them. */
+export const createOrderQuery = (
+  project: string,
+  objects: readonly { apiVersion?: string; kind?: string }[],
+) => {
+  const kinds = objects.map(({ apiVersion, kind }) => ({ apiVersion, kind }))
+  return queryOptions({
+    queryKey: ["project", project, "create-order", kinds],
+    queryFn: async ({ signal }) =>
+      await zeabur.previewCreateOrder(project, { objects: kinds }, { signal }),
+    staleTime: Infinity,
+  })
+}
+
 const POLL = 5_000
 
 export interface PollOptions {

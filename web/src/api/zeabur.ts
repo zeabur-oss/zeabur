@@ -5285,6 +5285,41 @@ export type CreatableList = {
 }
 
 /**
+ * The order of creation.
+ */
+export type CreateOrder = {
+  /**
+   * The positions of the objects in `objects`, first created first.
+   * @items.minimum 0
+   */
+  order: number[]
+}
+
+/**
+ * What an object says it is.
+ */
+export type OrderedObject = {
+  /**
+   * Its `apiVersion`; left out when the object has none yet.
+   * @nullable
+   */
+  apiVersion?: string | null
+  /**
+   * Its `kind`; left out when the object has none yet.
+   * @nullable
+   */
+  kind?: string | null
+}
+
+/**
+ * The objects to order.
+ */
+export type CreateOrderRequest = {
+  /** The objects in written order. */
+  objects: OrderedObject[]
+}
+
+/**
  * What kind of data a plan loses.
  */
 export type DataLossKind = (typeof DataLossKind)[keyof typeof DataLossKind]
@@ -13587,6 +13622,26 @@ export const listCreatable = async (
   return zeaburFetch<CreatableList>(getListCreatableUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPreviewCreateOrderUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/create-order`
+}
+
+/**
+ * @summary The positions of objects in the order a plan creates them.
+ */
+export const previewCreateOrder = async (
+  project: ProjectName,
+  createOrderRequest: CreateOrderRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<CreateOrder> => {
+  return zeaburFetch<CreateOrder>(getPreviewCreateOrderUrl(project), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(createOrderRequest),
   })
 }
 
