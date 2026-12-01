@@ -143,7 +143,7 @@ where
 }
 
 /// The name Velero or another controller writes for `value`, a variant of a generated enum.
-pub(crate) fn wire_name(value: &impl Serialize) -> Option<String> {
+pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
     serde_json::to_value(value)
         .ok()?
         .as_str()
