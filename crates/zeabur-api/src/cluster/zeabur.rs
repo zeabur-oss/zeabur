@@ -29,7 +29,10 @@ pub(crate) async fn get(
     }))
 }
 
-pub(crate) async fn installed_by(cluster: &dyn Cluster, settings: &Settings) -> Option<InstallMethod> {
+pub(crate) async fn installed_by(
+    cluster: &dyn Cluster,
+    settings: &Settings,
+) -> Option<InstallMethod> {
     let Some(namespace) = settings.namespace.as_deref() else {
         return Some(InstallMethod::Zeaburctl);
     };
