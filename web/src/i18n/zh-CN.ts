@@ -2889,7 +2889,6 @@ export const zhCN: Messages = {
   "db.membersReady": (ready, total) => `${ready}/${total} 就绪`,
   "db.tab.backups": "备份",
   "db.delete": "删除数据库",
-  "db.delete.backupsStay": "已经存到存储桶的备份会保留。",
   "db.settings": "这个数据库的设置",
   "db.computeHint": "实例的数量，以及每个分到的 CPU 和内存。",
   "db.customSize": "目前是对象里手动设置的值，选择规格就会替换。",

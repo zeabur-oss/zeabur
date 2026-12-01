@@ -2896,7 +2896,6 @@ export const zhTW: Messages = {
   "db.membersReady": (ready, total) => `${ready}/${total} 就緒`,
   "db.tab.backups": "備份",
   "db.delete": "刪除資料庫",
-  "db.delete.backupsStay": "已經存到儲存貯體的備份會保留。",
   "db.settings": "這個資料庫的設定",
   "db.computeHint": "執行個體的數量，以及每個分到的 CPU 和記憶體。",
   "db.customSize": "目前是物件裡手動設定的值，選擇規格就會取代。",

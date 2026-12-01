@@ -1119,7 +1119,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "orders", "namespace": "shop",
-                    "uid": "20000000-0000-0000-0000-000000000001",
+                    "uid": "20000000-0000-0000-0000-000000000001", "resourceVersion": "1",
                     "creationTimestamp": created("orders")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
                     "storage": {"size": "5Gi"}},

@@ -3170,7 +3170,6 @@ export const en = {
   "db.membersReady": (ready: number, total: number) => `${ready}/${total} ready`,
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
-  "db.delete.backupsStay": "Backups already in the bucket stay.",
   "db.settings": "Settings of this database",
   "db.computeHint": "How many instances run, and the CPU and memory each one gets.",
   "db.customSize": "Set by hand in the object; picking a size replaces it.",

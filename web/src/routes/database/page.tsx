@@ -224,7 +224,6 @@ function Body({
     deleter.plan({
       title: t("title.delete", database.kind, database.name),
       changes: deleteDatabase(database),
-      notes: backupsOn(database) ? [t("db.delete.backupsStay")] : [],
     })
 
   const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
