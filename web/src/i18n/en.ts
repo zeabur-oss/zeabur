@@ -2368,6 +2368,7 @@ export const en = {
   "backups.namespace": "All objects in the namespace",
   "backups.unscheduled": "No schedule",
   "backups.none": "Not backed up",
+  "backups.unreadable": (names: string) => `Cannot tell: ${names} does not read as its definition`,
   "backups.noRun": "No backup yet",
   "backups.noProvider": "To back up volumes, install a backup component.",
   "backups.seeComponents": "Open components",
@@ -3302,6 +3303,7 @@ export const en = {
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
   "db.backup.none": "Not backed up",
+  "db.backup.unreadable": "Some backup objects cannot be read",
   "db.backup.last": "Last backup",
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",

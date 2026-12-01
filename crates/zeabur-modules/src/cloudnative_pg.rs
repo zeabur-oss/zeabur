@@ -70,7 +70,7 @@ use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
-use crate::{Module, Read, filled, filled_time, parsed, wire_name};
+use crate::{Module, NotReadable, Read, filled, filled_time, try_parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -376,7 +376,11 @@ fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Op
 ///
 /// The objects are the cluster port's answers, which become typed here; the `Cluster` also stays
 /// as read for [`Database::object`], so an edit starts from every field the cluster has.
-#[must_use]
+///
+/// # Errors
+///
+/// When the cluster, or an object store it names, does not read as its kind. Its own backups that
+/// do not stay in `backups` as rows marked unreadable.
 #[expect(
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
@@ -387,10 +391,21 @@ pub fn database(
     stores: &[DynamicObject],
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
-) -> Database {
-    let cluster: Cluster = parsed(object);
-    let stores: Vec<ObjectStore> = stores.iter().map(parsed).collect();
+) -> Result<Database, NotReadable> {
+    let cluster: Cluster = try_parsed(object)?;
     let name = cluster.metadata.name.clone().unwrap_or_default();
+    // Only the stores this cluster names, so another cluster's unreadable one does not hide it.
+    let wanted_stores = [Some(store_name(&name)), plugin_store(&cluster)];
+    let stores = stores
+        .iter()
+        .filter(|s| {
+            s.metadata
+                .name
+                .as_ref()
+                .is_some_and(|n| wanted_stores.iter().flatten().any(|w| w == n))
+        })
+        .map(try_parsed)
+        .collect::<Result<Vec<ObjectStore>, _>>()?;
     let spec = &cluster.spec;
     let status = cluster.status.as_ref();
     let members = spec.instances;
@@ -438,17 +453,7 @@ pub fn database(
             ))
         },
     );
-    let scheduled: Vec<ScheduledBackup> = scheduled
-        .iter()
-        .map(parsed::<ScheduledBackup>)
-        .filter(|o| o.spec.cluster.name == name)
-        .collect();
-    let backups: Vec<Backup> = backups
-        .iter()
-        .map(parsed::<Backup>)
-        .filter(|o| o.spec.cluster.name == name)
-        .collect();
-    let mut found = all_findings(namespace, &scheduled, &backups);
+    let mut found = all_findings(namespace, scheduled, backups, Some(&name));
     let in_use = plugin_store(&cluster).and_then(|wanted| named(&wanted));
     let has_backup = found.runs.iter().any(Run::stored)
         || in_use.is_some_and(|s| store_holds_backup(&cluster, s));
@@ -459,7 +464,7 @@ pub fn database(
         .map(|t| t.0);
     let recovery_window = recovery_window(&cluster, in_use);
     let archive_failure = archive_failure(&cluster, store.as_ref());
-    Database {
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "postgresql.cnpg.io/v1",
             "Cluster",
@@ -522,37 +527,74 @@ pub fn database(
         unmanaged: false,
         unreadable: None,
         name,
-    }
+    })
 }
 
 /// What CloudNativePG's objects of one namespace say about its databases. Runs are the newest
 /// ten.
+///
+/// An object that does not read as its kind stays as a row marked unreadable with the reason: it
+/// covers no database, and no run of it counts as a backup.
 #[must_use]
 pub fn findings(
     namespace: &str,
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
 ) -> Findings {
-    let scheduled: Vec<ScheduledBackup> = scheduled.iter().map(parsed).collect();
-    let backups: Vec<Backup> = backups.iter().map(parsed).collect();
-    let mut out = all_findings(namespace, &scheduled, &backups);
+    let mut out = all_findings(namespace, scheduled, backups, None);
     newest(&mut out.runs, 10);
     out
 }
 
-/// Every schedule and run; the runs unsorted.
-fn all_findings(namespace: &str, scheduled: &[ScheduledBackup], backups: &[Backup]) -> Findings {
+/// The cluster `object` is for, from its raw `spec.cluster.name`: an object that does not parse
+/// can still say whose it is.
+fn cluster_of(object: &DynamicObject) -> Option<&str> {
+    object
+        .data
+        .pointer("/spec/cluster/name")
+        .and_then(serde_json::Value::as_str)
+}
+
+/// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that names
+/// no cluster might be any cluster's: it stays, and does not read, so it is unreadable for each.
+fn all_findings(
+    namespace: &str,
+    scheduled: &[DynamicObject],
+    backups: &[DynamicObject],
+    only: Option<&str>,
+) -> Findings {
     let mut out = Findings::default();
-    for schedule in scheduled {
+    for object in scheduled
+        .iter()
+        .filter(|o| only.is_none() || cluster_of(o).is_none_or(|c| Some(c) == only))
+    {
+        let object_name = object.metadata.name.as_deref().unwrap_or_default();
+        let link = Some(SCHEDULED_BACKUPS.object(namespace, object_name));
+        let schedule = match try_parsed::<ScheduledBackup>(object) {
+            Ok(schedule) => schedule,
+            Err(error) => {
+                out.schedules.push(Schedule {
+                    object: link,
+                    name: format!("{namespace}/{object_name}"),
+                    provider: MODULE.id.to_owned(),
+                    targets: cluster_of(object)
+                        .and_then(target_named)
+                        .into_iter()
+                        .collect(),
+                    unreadable: Some(error.to_string()),
+                    ..Schedule::default()
+                });
+                continue;
+            }
+        };
         let (Some(cron), Some(target)) = (
             filled(Some(&schedule.spec.schedule)),
             target_named(&schedule.spec.cluster.name),
         ) else {
             continue;
         };
-        let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            object: Some(SCHEDULED_BACKUPS.object(namespace, object_name)),
+            object: link,
             name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
             cron,
@@ -563,7 +605,33 @@ fn all_findings(namespace: &str, scheduled: &[ScheduledBackup], backups: &[Backu
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    for backup in backups {
+    for object in backups
+        .iter()
+        .filter(|o| only.is_none() || cluster_of(o).is_none_or(|c| Some(c) == only))
+    {
+        let object_name = object.metadata.name.clone().unwrap_or_default();
+        let link = Some(BACKUPS.object(namespace, &object_name));
+        let backup = match try_parsed::<Backup>(object) {
+            Ok(backup) => backup,
+            Err(error) => {
+                out.runs.push(Run {
+                    name: object_name,
+                    provider: MODULE.id.to_owned(),
+                    targets: cluster_of(object)
+                        .and_then(target_named)
+                        .into_iter()
+                        .collect(),
+                    outcome: Outcome::Unknown,
+                    started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+                    finished_at: None,
+                    message: None,
+                    restore_from: None,
+                    object: link,
+                    unreadable: Some(error.to_string()),
+                });
+                continue;
+            }
+        };
         let Some(target) = target_named(&backup.spec.cluster.name) else {
             continue;
         };
@@ -575,7 +643,7 @@ fn all_findings(namespace: &str, scheduled: &[ScheduledBackup], backups: &[Backu
             _ => Outcome::Unknown,
         };
         out.runs.push(Run {
-            name: backup.metadata.name.clone().unwrap_or_default(),
+            name: object_name,
             provider: MODULE.id.to_owned(),
             targets: vec![target],
             outcome,
@@ -585,10 +653,8 @@ fn all_findings(namespace: &str, scheduled: &[ScheduledBackup], backups: &[Backu
             restore_from: (outcome == Outcome::Succeeded)
                 .then(|| filled(status.and_then(|s| s.backup_id.as_ref())))
                 .flatten(),
-            object: Some(BACKUPS.object(
-                namespace,
-                backup.metadata.name.as_deref().unwrap_or_default(),
-            )),
+            object: link,
+            unreadable: None,
         });
     }
     out
@@ -597,6 +663,16 @@ fn all_findings(namespace: &str, scheduled: &[ScheduledBackup], backups: &[Backu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn database(
+        namespace: &str,
+        object: &DynamicObject,
+        stores: &[DynamicObject],
+        scheduled: &[DynamicObject],
+        backups: &[DynamicObject],
+    ) -> Database {
+        super::database(namespace, object, stores, scheduled, backups).unwrap()
+    }
 
     fn object(value: serde_json::Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -875,12 +951,13 @@ mod tests {
     #[test]
     fn conditions_and_ready_instances_decide_the_state() {
         let cluster = |status: serde_json::Value| {
-            parsed::<Cluster>(&object(serde_json::json!({
+            try_parsed::<Cluster>(&object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "shop"},
                 "spec": {"instances": 3},
                 "status": status
             })))
+            .unwrap()
         };
         let condition = |kind: &str, status: &str| {
             serde_json::json!({"type": kind, "status": status, "reason": "Reason",
@@ -993,5 +1070,116 @@ mod tests {
                 .backups
                 .stored
         );
+    }
+
+    #[test]
+    fn an_unreadable_backup_stays_as_a_row_that_counts_for_nothing() {
+        let broken = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "odd", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}, "method": 3}
+        }));
+        let good = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "fine", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}},
+            "status": {"phase": "completed", "backupId": "20261201T000000"}
+        }));
+        let found = findings("shop", &[], &[broken, good]);
+        let odd = found.runs.iter().find(|r| r.name == "odd").unwrap();
+        assert!(odd.unreadable.is_some());
+        assert_eq!(odd.targets, vec![target_named("db").unwrap()]);
+        assert!(!odd.stored());
+        assert_eq!(found.runs.iter().filter(|r| r.stored()).count(), 1);
+    }
+
+    #[test]
+    fn a_database_whose_only_schedule_is_unreadable_is_not_reported_as_unscheduled() {
+        let broken = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+            "metadata": {"name": "nightly", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}, "schedule": 5}
+        }));
+        let broken_run = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "odd", "namespace": "shop"},
+            "spec": {"cluster": {"name": "db"}, "method": 3}
+        }));
+        let found = findings("shop", &[broken], &[broken_run]);
+        let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
+        let covered = crate::backups::coverage(&targets, &[found]);
+        assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
+        assert!(covered[0].last_run.is_none());
+        assert_eq!(
+            covered[0].unreadable,
+            ["cloudnative-pg:shop/nightly", "cloudnative-pg:odd"]
+        );
+        let gaps = crate::backups::unscheduled(&covered);
+        assert_eq!(
+            gaps.iter()
+                .map(|c| c.target.name.as_str())
+                .collect::<Vec<_>>(),
+            ["other"]
+        );
+    }
+
+    fn nameless_again() -> DynamicObject {
+        object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "lost", "namespace": "shop"},
+            "spec": {}
+        }))
+    }
+
+    #[test]
+    fn a_backup_naming_no_cluster_is_unreadable_for_every_database() {
+        let nameless = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "lost", "namespace": "shop"},
+            "spec": {}
+        }));
+        let found = all_findings("shop", &[], std::slice::from_ref(&nameless), Some("db"));
+        assert_eq!(found.runs.len(), 1);
+        assert!(found.runs[0].unreadable.is_some());
+        let covered = crate::backups::coverage(
+            &[target_named("db").unwrap()],
+            &[findings("shop", &[], &[nameless])],
+        );
+        assert_eq!(covered[0].unreadable, ["cloudnative-pg:lost"]);
+        assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
+        let claim = Target {
+            kind: TargetKind::Volume,
+            name: "data".to_owned(),
+        };
+        let volume =
+            crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);
+        assert_eq!(volume[0].unreadable, Vec::<String>::new());
+        assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
+    }
+
+    #[test]
+    fn a_cluster_that_does_not_match_its_definition_is_not_readable() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "db", "namespace": "shop"}, "spec": {}
+        }));
+        let error = super::database("shop", &cluster, &[], &[], &[]).unwrap_err();
+        assert_eq!(
+            (error.kind.as_str(), error.name.as_str()),
+            ("Cluster", "db")
+        );
+    }
+
+    #[test]
+    fn another_clusters_unreadable_store_does_not_hide_this_one() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "db", "namespace": "shop"}, "spec": {"instances": 1}
+        }));
+        let other = object(serde_json::json!({
+            "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+            "metadata": {"name": "theirs-backups", "namespace": "shop"}, "spec": {}
+        }));
+        assert!(super::database("shop", &cluster, &[other], &[], &[]).is_ok());
     }
 }

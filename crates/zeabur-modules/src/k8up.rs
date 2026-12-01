@@ -379,6 +379,7 @@ pub fn findings(
         };
         let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
+            unreadable: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
@@ -404,6 +405,7 @@ pub fn findings(
             _ => Outcome::Unknown,
         };
         out.runs.push(Run {
+            unreadable: None,
             name: backup.metadata.name.clone().unwrap_or_default(),
             provider: MODULE.id.to_owned(),
             targets: covered(&backup_selectors(backup), volumes),

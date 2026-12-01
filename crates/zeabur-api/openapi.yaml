@@ -5159,6 +5159,14 @@ components:
         target:
           $ref: "#/components/schemas/BackupTarget"
           description: The target.
+        unreadable:
+          type: array
+          items:
+            type: string
+          description: |-
+            The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
+            Neither answer above is then certain: the unreadable object may be a schedule or a later
+            run of it.
     BackupDeletion:
       type: object
       description: A backup of the project, and whether it goes with it.
@@ -5277,7 +5285,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BackupTarget"
-          description: What it covered.
+          description: >-
+            What it covered. For an unreadable run, the cluster it names, when it still
+            says.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty or unknown, and the run counts for no target and for no restore.
     BackupSchedule:
       type: object
       description: One backup schedule.
@@ -5350,6 +5367,13 @@ components:
           items:
             $ref: "#/components/schemas/BackupTarget"
           description: What it covers in the project.
+        unreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why the object could not be read, when it does not match its definition. Every other field
+            is then empty, and the schedule covers no target.
     BackupTarget:
       type: object
       description: One thing a backup covers.

@@ -312,6 +312,7 @@ fn backups_of(
         .map(|(b, status)| {
             let outcome = outcome(status.state.as_deref());
             Run {
+                unreadable: None,
                 name: b.metadata.name.clone().unwrap_or_default(),
                 provider: MODULE.id.to_owned(),
                 targets: vec![target.clone()],

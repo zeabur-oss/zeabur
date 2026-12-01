@@ -81,6 +81,7 @@ export function CoverageRow({
   const t = useT()
   const run = coverage.lastRun
   const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
+  const unreadable = (coverage.unreadable?.length ?? 0) > 0
   return (
     <li className={cn(row, "flex-wrap")}>
       <div className={cn("flex min-w-0 flex-1 flex-col", action && "min-w-48")}>
@@ -88,7 +89,12 @@ export function CoverageRow({
           {coverage.target.kind === "namespace" ? t("backups.namespace") : coverage.target.name}
         </span>
         <span className={cn("type-meta text-muted-foreground", !detail && "truncate")}>
-          {detail ?? (providers.length > 0 ? providers.join(", ") : t("backups.unscheduled"))}
+          {detail ??
+            (unreadable
+              ? t("backups.unreadable", (coverage.unreadable ?? []).join(", "))
+              : providers.length > 0
+                ? providers.join(", ")
+                : t("backups.unscheduled"))}
         </span>
       </div>
       {run ? (
@@ -98,7 +104,7 @@ export function CoverageRow({
           </StatusPill>
           <Ago iso={run.finishedAt ?? run.startedAt} className="type-meta text-muted-foreground" />
         </span>
-      ) : coverage.target.kind !== "namespace" && providers.length === 0 ? (
+      ) : coverage.target.kind !== "namespace" && providers.length === 0 && !unreadable ? (
         <StatusPill health="warn" size="sm" dot={false}>
           {t("backups.none")}
         </StatusPill>
@@ -154,7 +160,7 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
                 <span className="truncate type-meta text-muted-foreground">
                   {s.provider}
                   {t("common.sep")}
-                  <Schedule cron={s.cron} />
+                  {s.unreadable ?? <Schedule cron={s.cron} />}
                   {s.note
                     ? `${t("common.sep")}${t(s.note as "backups.veleroVolumesNeedSnapshots")}`
                     : ""}
@@ -185,9 +191,14 @@ export function RunRow({ run }: { run: Schemas.BackupRun }) {
         <span className="truncate type-mono" translate="no">
           <ObjectName link={run.object}>{run.name}</ObjectName>
         </span>
-        <span className="truncate type-meta text-muted-foreground" title={run.message ?? undefined}>
+        <span
+          className="truncate type-meta text-muted-foreground"
+          title={run.unreadable ?? run.message ?? undefined}
+        >
           {run.provider}
-          {run.message ? `${t("common.sep")}${run.message}` : ""}
+          {(run.unreadable ?? run.message)
+            ? `${t("common.sep")}${run.unreadable ?? run.message}`
+            : ""}
         </span>
       </div>
       <StatusPill health={outcomeHealth[run.outcome]} size="sm">

@@ -2169,6 +2169,7 @@ export const zhCN: Messages = {
   "backups.namespace": "Namespace 内的所有对象",
   "backups.unscheduled": "没有定时备份",
   "backups.none": "没有备份",
+  "backups.unreadable": (names) => `无法判断：${names} 的内容读不懂`,
   "backups.noRun": "还没备份过",
   "backups.noProvider": "要备份卷，请先安装备份组件。",
   "backups.seeComponents": "打开组件",
@@ -3012,6 +3013,7 @@ export const zhCN: Messages = {
   "db.backup.unmanaged":
     "这个数据库由 MongoDB Controllers for Kubernetes 运行，而它不提供 MongoDBCommunity 数据库的备份。Zeabur 无法备份或还原这个数据库。",
   "db.backup.none": "没有备份",
+  "db.backup.unreadable": "有备份对象读不懂",
   "db.backup.last": "上次备份",
   "db.backup.noRun": "还没有备份",
   "db.backup.setUp": "设置备份",

@@ -2173,6 +2173,7 @@ export const zhTW: Messages = {
   "backups.namespace": "Namespace 內的所有物件",
   "backups.unscheduled": "沒有排程",
   "backups.none": "沒有備份",
+  "backups.unreadable": (names) => `無法判斷：${names} 的內容讀不懂`,
   "backups.noRun": "還沒備份過",
   "backups.noProvider": "要備份磁碟區，請先安裝備份元件。",
   "backups.seeComponents": "開啟元件",
@@ -3019,6 +3020,7 @@ export const zhTW: Messages = {
   "db.backup.unmanaged":
     "這個資料庫由 MongoDB Controllers for Kubernetes 執行，而它不提供 MongoDBCommunity 資料庫的備份。Zeabur 無法備份或還原這個資料庫。",
   "db.backup.none": "沒有備份",
+  "db.backup.unreadable": "有備份物件讀不懂",
   "db.backup.last": "上次備份",
   "db.backup.noRun": "還沒有備份",
   "db.backup.setUp": "設定備份",

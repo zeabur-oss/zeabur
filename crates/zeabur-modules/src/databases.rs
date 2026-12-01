@@ -153,13 +153,13 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         ],
         database: |namespace, cluster, with| {
             use crate::cloudnative_pg::{BACKUPS, OBJECT_STORES, SCHEDULED_BACKUPS, database};
-            Ok(database(
+            database(
                 namespace,
                 cluster,
                 with.of(&OBJECT_STORES),
                 with.of(&SCHEDULED_BACKUPS),
                 with.of(&BACKUPS),
-            ))
+            )
         },
         unmanaged: false,
         restart: true,
@@ -595,6 +595,7 @@ pub(crate) fn job_runs(provider: &str, target: &str, jobs: &[Job], owners: &[Str
                 Outcome::Running
             };
             Run {
+                unreadable: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
                 targets: vec![Target {

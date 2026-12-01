@@ -1450,8 +1450,13 @@ export const stateHealth: Record<Schemas.DatabaseState, Health> = {
 /** Whether backups can be taken now: a target is set and in use. */
 export const backupsOn = (database: Database) => database.backups.store?.inUse === true
 
-/** The newest run, if any. */
-export const lastRun = (database: Database) => database.backups.runs[0]
+/** The newest run that read, if any. */
+export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.unreadable)
+
+/** Whether a schedule or run of the database does not read, so what it last backed up is unknown. */
+export const backupUnreadable = (database: Database) =>
+  database.backups.runs.some((r) => r.unreadable) ||
+  database.backups.schedules.some((s) => s.unreadable)
 
 const SCHEMES: Record<Engine, string> = {
   postgresql: "postgresql",
