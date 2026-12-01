@@ -59,7 +59,7 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 3 | [`zeabur-modules`](../../crates/zeabur-modules) | each installed component's resources and what Zeabur OSS makes of them (one module per provider) |
 | 3 | [`zeabur-gaps`](../../crates/zeabur-gaps) | gap rules and plain-language diagnostics |
 | 3 | [`zeabur-plan`](../../crates/zeabur-plan) | change plans, minimal apply bodies, impact |
-| 3 | [`zeabur-catalog`](../../crates/zeabur-catalog) | the recommendations bundle and install suggestions |
+| 3 | [`zeabur-catalog`](../../crates/zeabur-catalog) | capability detection, install guides and templates from the Zeabur Catalog API |
 | 4 | [`zeabur-api`](../../crates/zeabur-api) | the HTTP API and its OpenAPI document |
 | 5 | [`zeabur-local`](../../crates/zeabur-local) | the local service: the API with a person's kubeconfig and the web interface on a loopback port, as `zeaburctl ui` starts it |
 | 5 | [`zeabur`](../../crates/zeabur) | **binary**: the in-cluster server |

@@ -35,8 +35,8 @@ pub(crate) struct Opened {
 /// # Errors
 ///
 /// `422` when a template's domain or inputs fail the catalogue's checks, or the template needs a
-/// `ClusterIssuer` and Zeabur has none; `404` for a template this build does not carry; `500`
-/// when a template this build carries does not read.
+/// `ClusterIssuer` and Zeabur has none; `404` for a template Zeabur does not offer; `500` when a
+/// template it offers does not render.
 pub(crate) fn open(
     catalog: &Catalog,
     namespace: &str,
@@ -309,6 +309,10 @@ mod tests {
 
     use super::*;
 
+    fn fixture() -> Catalog {
+        Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
+    }
+
     fn created(request: &PlanRequest) -> Vec<Value> {
         request
             .changes
@@ -333,11 +337,7 @@ mod tests {
                 ..ErrorPageHtml::default()
             })],
         };
-        let objects = created(
-            &open(&Catalog::embedded(), "shop", None, request)
-                .unwrap()
-                .request,
-        );
+        let objects = created(&open(&fixture(), "shop", None, request).unwrap().request);
         let named = |kind: &str, name: &str| {
             objects.iter().find(|o| {
                 o["kind"] == kind
@@ -372,7 +372,7 @@ mod tests {
                 inputs: [("adminEmail".to_owned(), "nope".to_owned())].into(),
             })],
         };
-        let problem = open(&Catalog::embedded(), "shop", Some("letsencrypt"), request)
+        let problem = open(&fixture(), "shop", Some("letsencrypt"), request)
             .unwrap_err()
             .0;
         assert_eq!(problem.kind, Kind::Invalid);
@@ -383,7 +383,7 @@ mod tests {
     }
 
     fn miniflux(secret: &Value) -> PlanRequest {
-        let catalog = Catalog::embedded();
+        let catalog = fixture();
         let revision = catalog.template("miniflux").unwrap().revision;
         serde_json::from_value(json!({"changes": [
             secret,
@@ -406,10 +406,7 @@ mod tests {
         ];
         for (position, secret) in cases.iter().enumerate() {
             let request = miniflux(secret);
-            assert!(
-                check_forms(&Catalog::embedded(), &request).is_ok(),
-                "form {position}"
-            );
+            assert!(check_forms(&fixture(), &request).is_ok(), "form {position}");
         }
     }
 
@@ -425,7 +422,7 @@ mod tests {
             "kind": "Secret", "metadata": {"name": "old-secrets"},
             "stringData": {"admin-password": "a"}}}));
         for (request, kind) in [(stale, Kind::Conflict), (renamed, Kind::Invalid)] {
-            let problem = check_forms(&Catalog::embedded(), &request).unwrap_err().0;
+            let problem = check_forms(&fixture(), &request).unwrap_err().0;
             assert_eq!(problem.kind, kind, "{problem:?}");
             assert_eq!(problem.at.map(|a| a.change), Some(1));
         }
@@ -435,7 +432,7 @@ mod tests {
     /// the template's objects, opened and planned as a deploy from the form is.
     #[test]
     fn an_export_is_what_the_plan_of_the_form_writes() {
-        let catalog = Catalog::embedded();
+        let catalog = fixture();
         let inputs: BTreeMap<String, String> =
             [("adminEmail".to_owned(), "me@example.com".to_owned())].into();
         let exported = catalog

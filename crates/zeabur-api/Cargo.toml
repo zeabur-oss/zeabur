@@ -56,12 +56,19 @@ tracing.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 
+[features]
+# `cluster::catalog::Fixture`: Zeabur Catalog's API from the files of zeabur-catalog's tests.
+fixture = ["zeabur-catalog/fixture"]
+
 [[example]]
 name = "demo"
 # The tests check that demo-data/ parses into Kubernetes types.
 test = true
 
 [dev-dependencies]
+# Zeabur Catalog's API as files, for the tests and the demo.
+zeabur-api = { workspace = true, features = ["fixture"] }
+zeabur-catalog = { workspace = true, features = ["fixture"] }
 # A fake GitHub's App key in the GitHub App tests.
 aws-lc-rs.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }

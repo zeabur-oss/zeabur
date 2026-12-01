@@ -126,19 +126,19 @@ Zeabur OSS and `zeaburctl` tell you when a newer version is out and how to upgra
 
 ## Template updates
 
-Zeabur OSS offers newer templates without an upgrade. It reads Zeabur Catalog's API and offers the templates there in place of the ones it was built with. Components, and how Zeabur OSS finds them in your cluster, stay as they were built. Services you already deployed from a template don't change. This is separate from the experience program and the update check, and on by default.
+Zeabur OSS offers newer templates without an upgrade. It reads its templates from Zeabur Catalog's API, together with the components. Services you already deployed from a template don't change. This is separate from the experience program and the update check, and on by default.
 
-**What is fetched.** From `https://oss-catalog.zeabur.com/v1/`: `catalog.json`, which lists each template with a digest of its files, and `templates/<id>.json` for each template whose digest isn't the one Zeabur OSS offers now.
+**What is fetched.** From `https://oss-catalog.zeabur.com/v1/`: `catalog.json`, which lists each component and template with a digest of its files, and `templates/<id>.json` for each template whose digest changed since the last read.
 
-**What Zeabur OSS trusts.** The address it fetches from: `https://oss-catalog.zeabur.com/v1/`, whose HTTPS certificate it checks, or the mirror you set. The files carry no signature, so whoever controls that address decides which templates Zeabur OSS offers. Zeabur OSS then checks each template on its own: it must read, it must be the revision `catalog.json` lists, and the components it needs must be ones this Zeabur OSS knows. A template that fails isn't offered; the one offered before stays, if there is one, and Zeabur OSS asks for it again at the next fetch. When a fetch fails, nothing changes.
+**What Zeabur OSS trusts.** The address it fetches from: `https://oss-catalog.zeabur.com/v1/`, whose HTTPS certificate it checks, or the mirror you set. The files carry no signature, so whoever controls that address decides which templates Zeabur OSS offers. Zeabur OSS then checks each template on its own: it must read, it must be the revision `catalog.json` lists, and the components it needs must be in the catalog. A template that fails isn't offered, and Zeabur OSS asks for it again at the next read. When a read fails, Zeabur OSS keeps what it read last.
 
-**When it runs.** When someone opens the template list, at most once every 6 hours, or 10 minutes after a failure. The Zeabur OSS server fetches; browsers don't. The templates are kept in memory only: after a restart, Zeabur OSS offers the ones it was built with until the next fetch. `zeaburctl ui` doesn't fetch. If a template changes after you open its form, or after you plan it, Zeabur OSS refuses the change; open the form again.
+**When it runs.** When someone opens a page that needs the catalog, at most once every 10 minutes, or a minute after a failure. The Zeabur OSS server reads; browsers don't. The server keeps what it read in the ConfigMap `zeabur-catalog` in its namespace, so after a restart it offers the same templates until the next read. `zeaburctl ui` and `zeaburctl templates export` read the API themselves and keep it in memory only. If a template changes after you open its form, or after you plan it, Zeabur OSS refuses the change; open the form again.
 
 **What is sent.** Plain requests with no ID or cookie. The Zeabur OSS server sends `zeabur` as its user agent. GitHub Pages, which serves `oss-catalog.zeabur.com`, sees the IP address they come from. Nothing about your cluster or its people is sent, so `DO_NOT_TRACK` doesn't turn this off.
 
 **Use a mirror.** For a cluster without internet access, serve a Zeabur Catalog release and set `catalog.url` to it, as [Use a mirror](../cluster/components.mdx#use-a-mirror) describes. Templates come from the same address as components. Zeabur OSS trusts the mirror as it trusts `oss-catalog.zeabur.com`. To trust a release rather than a server, verify its signature before you copy it, as Zeabur Catalog's [Releases and the API](https://oss.zeabur.com/docs/catalog/reference/releases/#verify-and-read-a-release) describes.
 
-**Turn it off.** Any one of these is enough. Once it's off, Zeabur OSS offers only the templates it was built with and makes no request for them.
+**Turn it off.** Any one of these is enough. Once it's off, Zeabur OSS reads no template file and offers no templates. Components still come from the API.
 
 - With Helm, set `templateFetch.enabled=false`.
 - Set `ZEABUR_TEMPLATE_FETCH=false` in Zeabur OSS's environment.

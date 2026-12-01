@@ -8,6 +8,7 @@ use axum::Router;
 use axum::http::request::Parts;
 use secrecy::SecretString;
 use zeabur_api::access::{ClusterAccess, Handoff, SingleCluster};
+pub(crate) use zeabur_api::cluster::catalog::Fixture as FixtureCatalog;
 use zeabur_api::images::Inspector;
 use zeabur_api::plan_token::PlanKey;
 use zeabur_api::services::proxy::ZeaburProxy;
@@ -48,7 +49,10 @@ impl TestApi {
         Self {
             cluster: Arc::new(cluster.clone()),
             token: None,
-            options: Options::default(),
+            options: Options {
+                catalog: Some(Arc::new(FixtureCatalog::default())),
+                ..Options::default()
+            },
         }
     }
 
@@ -93,11 +97,6 @@ impl TestApi {
 
     pub(crate) const fn with_terminal_idle(mut self, idle: Duration) -> Self {
         self.options.terminal_idle = idle;
-        self
-    }
-
-    pub(crate) fn with_templates(mut self, catalog: zeabur_catalog::Catalog) -> Self {
-        self.options.templates = Some(catalog);
         self
     }
 
@@ -164,8 +163,13 @@ impl ClusterAccess for Signed {
     }
 }
 
-/// Zeabur Catalog v0.6.1 with one component, Velero's file, that provides the registry `host`
-/// with its CA in the `ca.crt` of the Secret `zot/zot-tls`.
+/// The templates of [`FixtureCatalog`] Zeabur offers.
+pub(crate) fn fixture_templates() -> zeabur_catalog::Catalog {
+    zeabur_catalog::Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
+}
+
+/// Zeabur Catalog v0.6.1 with one component and no templates: Velero's file, that provides the
+/// registry `host` with its CA in the `ca.crt` of the Secret `zot/zot-tls`.
 pub(crate) struct RegistryCatalog {
     pub(crate) host: String,
 }
@@ -187,6 +191,7 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
                     .as_array_mut()
                     .unwrap()
                     .retain(|c| c["id"] == "velero");
+                index["templates"] = serde_json::json!([]);
                 serde_json::to_vec(&index).unwrap()
             } else {
                 let mut file: serde_json::Value = serde_json::from_slice(include_bytes!(

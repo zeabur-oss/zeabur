@@ -10,8 +10,7 @@
 # shell loads libraries from /nix/store, which a user's machine does not have. So it uses bash and
 # the runner's own tools, not the shell's rg or yq. It needs on PATH
 # cargo and rustc of the nightly flake.lock pins and cargo-tauri; in the environment
-# ZEABUR_CATALOG_RELEASE, ZEABUR_CATALOG_COMMIT and ZEABUR_UI_DIST, as the dev shell sets them; and
-# desktop/web/dist built. The prepare job of .github/workflows/release.yml prepares all of
+# ZEABUR_UI_DIST, as the dev shell sets it; and desktop/web/dist built. The prepare job of .github/workflows/release.yml prepares all of
 # this.
 #
 # Signing:
@@ -34,12 +33,10 @@ out=$(cd "$5" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
 name="zeabur-desktop-$version-$os-$arch"
 
-for var in ZEABUR_CATALOG_RELEASE ZEABUR_CATALOG_COMMIT ZEABUR_UI_DIST; do
-  if [[ -z "${!var:-}" ]]; then
-    echo "error: $var is not set" >&2
-    exit 1
-  fi
-done
+if [[ -z "${ZEABUR_UI_DIST:-}" ]]; then
+  echo "error: ZEABUR_UI_DIST is not set" >&2
+  exit 1
+fi
 if [[ ! -f "$root/desktop/web/dist/index.html" ]]; then
   echo "error: desktop/web/dist is not built" >&2
   exit 1

@@ -3620,6 +3620,7 @@ async fn main() -> std::io::Result<()> {
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
         terminals,
+        catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         ..zeabur_api::Options::default()
     };
     let app = zeabur_api::router_with(Arc::new(access), options).fallback_service(

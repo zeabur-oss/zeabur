@@ -15,14 +15,22 @@
       url = "github:sysprog21/zhtw-mcp/37995816d042b58b3670a63fdd673cd556a2ce20";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Zeabur Catalog at a release tag, the same tag as zeabur-catalog-format in Cargo.toml (a test
-    # in zeabur-catalog checks it). zeabur-catalog embeds the bundle that the catalog's `release`
-    # output builds there, and a release build checks that bundle against the signed release at
-    # that commit (scripts/release-pins.sh).
+    # Zeabur Catalog's source at a release tag, the same tag as zeabur-catalog-format in
+    # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
+    # the catalog only from its API.
     catalog = {
       url = "github:zeabur-oss/catalog/v0.6.3";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
+    };
+    # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
+    catalog-api = {
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/api-v1.tar.gz";
+      flake = false;
+    };
+    catalog-bundle = {
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/bundle.tar.gz";
+      flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
@@ -121,11 +129,11 @@
               # Mozilla's CA bundle (MPL-2.0), copied into the image for outgoing TLS (Zeabur Identity's
               # discovery and token endpoints); pinned with nixpkgs.
               ZEABUR_CA_BUNDLE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-              # Zeabur Catalog at the commit in flake.lock: its source (scripts/render-chart-corpus.sh)
-              # and its release file, bundle.tar.gz (zeabur-catalog).
+              # Zeabur Catalog's source at the commit in flake.lock (scripts/render-chart-corpus.sh,
+              # the conformance tests).
               ZEABUR_CATALOG = "${inputs.catalog}";
-              ZEABUR_CATALOG_COMMIT = inputs.catalog.rev or "dirty";
-              ZEABUR_CATALOG_RELEASE = "${inputs.catalog.packages.${system}.release}";
+              ZEABUR_CATALOG_API = "${inputs.catalog-api}";
+              ZEABUR_CATALOG_BUNDLE = "${inputs.catalog-bundle}";
               # Browser tests (scripts/e2e-ui.sh) and screenshots (scripts/docs-shots.sh): Chromium
               # from nixpkgs, matching the @playwright/test version pinned in web/package.json
               # (playwright-driver.version).

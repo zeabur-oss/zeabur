@@ -477,7 +477,9 @@ mod tests {
                 person: "0123456789abcdef0123456789abcdef".to_owned(),
                 mode: Mode::InCluster,
             }),
-            Event::FeatureUsed(used(Feature::ServiceCreated(Source::Template("wordpress")))),
+            Event::FeatureUsed(used(Feature::ServiceCreated(Source::Template(
+                "wordpress".to_owned(),
+            )))),
             Event::FeatureUsed(used(Feature::ServiceCreated(Source::Git))),
             Event::FeatureUsed(used(Feature::DatabaseCreated(DatabaseKind::ObjectStorage))),
             Event::FeatureUsed(used(Feature::DomainAdded(DomainKind::Custom))),

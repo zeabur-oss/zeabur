@@ -620,9 +620,9 @@ stringData:
         );
     }
 
-    /// A template this build carries answers with its id; any other is not found.
+    /// A template Zeabur offers answers with its id; any other is not found.
     #[tokio::test]
-    async fn only_a_carried_template_is_found() {
+    async fn only_an_offered_template_is_found() {
         let cluster = cluster();
         let app = app(&cluster);
         let (status, template) =

@@ -1,18 +1,16 @@
 //! What a template's or a component's pods use when idle.
 //!
-//! The numbers come from Zeabur Catalog's `measurements/templates/<id>.json` and
-//! `measurements/components/<id>.json`, which its nightly end-to-end run writes. Only passed runs
-//! count. A run lists one pod of each workload; every template runs one pod per workload
+//! The numbers come from the `measurements` of Zeabur Catalog's `templates/<id>.json` and
+//! `components/<id>.json` ([`crate::api`]), which its nightly end-to-end run records. Only passed
+//! runs count. A run lists one pod of each workload; every template runs one pod per workload
 //! (`replicas: 1`, `instances: 1`), so the rows are the template's pods.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_catalog_format::api::{Environment, MeasuredDistribution, MeasurementFile, RunResult};
+use zeabur_catalog_format::api::{Environment, MeasuredDistribution, RunResult};
 use zeabur_catalog_format::common::Profile;
 use zeabur_kube::k8s_openapi::jiff::civil::Date;
 use zeabur_model::kernel::quantity;
-
-use crate::bundle;
 
 /// What a template's or a component's pods used once idle, on a fresh cluster after its smoke
 /// checks.
@@ -59,26 +57,6 @@ fn environment(run: &Environment) -> String {
         name.push_str(version);
     }
     name
-}
-
-/// What the template `id` uses when idle, as the embedded catalogue measured it; `None` when it
-/// has no measurement.
-#[must_use]
-pub fn template_idle(id: &str) -> Option<IdleUse> {
-    bundle::TEMPLATE_MEASUREMENTS
-        .iter()
-        .find(|(name, _)| *name == id)
-        .and_then(|(_, text)| idle_from(text))
-}
-
-/// What the component `id` uses when idle, as the embedded catalogue measured it; `None` when it
-/// has no measurement.
-#[must_use]
-pub fn component_idle(id: &str) -> Option<IdleUse> {
-    bundle::COMPONENT_MEASUREMENTS
-        .iter()
-        .find(|(name, _)| *name == id)
-        .and_then(|(_, text)| idle_from(text))
 }
 
 /// The memory a component uses: its measured idle use plus one unit of its heaviest work.
@@ -129,12 +107,13 @@ pub fn component_memory(
     }
 }
 
-/// The newest passed run of a measurement file on a single-node kind cluster on linux/amd64, else
-/// its newest passed run.
-fn idle_from(text: &str) -> Option<IdleUse> {
-    let file: MeasurementFile = serde_json::from_str(text).ok()?;
-    let passed = file
-        .environments
+/// What a template's or a component's pods use when idle, from its `measurements`.
+///
+/// Reads the newest passed run on a single-node kind cluster on linux/amd64, else its newest
+/// passed run; `None` when no passed run reads.
+#[must_use]
+pub fn idle(measurements: &[Environment]) -> Option<IdleUse> {
+    let passed = measurements
         .iter()
         .filter(|e| e.result == RunResult::Passed);
     let preferred = |e: &&Environment| {
@@ -190,13 +169,13 @@ mod tests {
         })
     }
 
-    fn bundle_of(environments: &[Value]) -> String {
-        json!({"template": "ghost", "environments": environments}).to_string()
+    fn measured(environments: &[Value]) -> Vec<Environment> {
+        serde_json::from_value(json!(environments)).unwrap()
     }
 
     #[test]
     fn takes_the_newest_passed_single_node_kind_amd64_run() {
-        let text = bundle_of(&[
+        let text = measured(&[
             run("k3s", "amd64", "900Mi", "passed", "2026-10-26"),
             run("kind", "amd64", "300Mi", "passed", "2026-10-11"),
             run("kind", "amd64", "300Mi", "passed", "2026-10-25"),
@@ -204,7 +183,7 @@ mod tests {
             run("kind", "arm64", "280Mi", "passed", "2026-10-28"),
         ]);
         assert_eq!(
-            idle_from(&text),
+            idle(&text),
             Some(IdleUse {
                 memory_bytes: 310 * 1024 * 1024,
                 cpu_millicores: 4,
@@ -228,11 +207,11 @@ mod tests {
 
     #[test]
     fn the_newest_day_wins_and_reads_back_as_a_date() {
-        let text = bundle_of(&[
+        let text = measured(&[
             run("kind", "amd64", "300Mi", "passed", "2026-11-10"),
             run("kind", "amd64", "900Mi", "passed", "2026-11-09"),
         ]);
-        let idle = idle_from(&text).unwrap();
+        let idle = idle(&text).unwrap();
         assert_eq!(idle.measured_at, date(2026, 11, 10));
         assert_eq!(
             serde_json::to_value(idle.measured_at).unwrap(),
@@ -242,36 +221,47 @@ mod tests {
 
     #[test]
     fn falls_back_to_another_passed_run() {
-        let text = bundle_of(&[
+        let text = measured(&[
             run("k3s", "arm64", "12Mi", "passed", "2026-10-11"),
             run("kind", "amd64", "0", "skipped", "2026-10-12"),
         ]);
-        let idle = idle_from(&text).unwrap();
+        let idle = idle(&text).unwrap();
         assert_eq!(idle.environment, "k3s-single-node-arm64-v1.36.4");
         assert_eq!(idle.memory_bytes, 22 * 1024 * 1024);
     }
 
     #[test]
-    fn every_embedded_passed_run_reads() {
-        for (id, text) in bundle::TEMPLATE_MEASUREMENTS {
-            if text.contains(r#""result":"passed""#) || text.contains(r#""result": "passed""#) {
-                let idle = idle_from(text);
-                assert!(idle.is_some_and(|i| i.memory_bytes > 0), "{id}");
+    fn every_passed_run_of_the_fixture_reads() {
+        let snapshot = crate::api::fixture().unwrap();
+        let components = snapshot
+            .components
+            .values()
+            .map(|c| (&c.id, &c.measurements));
+        let templates = snapshot
+            .templates
+            .values()
+            .map(|t| (&t.id, &t.measurements));
+        for (id, measurements) in components.chain(templates) {
+            if measurements.iter().any(|m| m.result == RunResult::Passed) {
+                assert!(
+                    idle(measurements).is_some_and(|i| i.memory_bytes > 0),
+                    "{id}"
+                );
             }
         }
     }
 
     /// The rows are the template's pods only while each workload runs one pod.
     #[test]
-    fn every_embedded_template_runs_one_pod_per_workload() {
-        for (id, _, manifests) in bundle::TEMPLATES {
-            for line in manifests.lines() {
+    fn every_template_of_the_fixture_runs_one_pod_per_workload() {
+        for template in crate::api::fixture().unwrap().templates.values() {
+            for line in template.manifests.lines() {
                 let line = line.trim();
                 if let Some(count) = line
                     .strip_prefix("replicas:")
                     .or_else(|| line.strip_prefix("instances:"))
                 {
-                    assert_eq!(count.trim(), "1", "{id}: {line}");
+                    assert_eq!(count.trim(), "1", "{}: {line}", template.id);
                 }
             }
         }
@@ -284,7 +274,7 @@ mod tests {
 
     #[test]
     fn a_component_uses_its_idle_memory_plus_its_heaviest_work() {
-        let idle = idle_from(&bundle_of(&[run(
+        let idle = idle(&measured(&[run(
             "k3s",
             "amd64",
             "40Mi",
@@ -316,11 +306,10 @@ mod tests {
     }
 
     /// `docs/deploy/git.mdx` gives the memory Zeabur Builder uses with one build running, rounded
-    /// up to 100 MiB, and must give the figure the embedded catalogue works out.
+    /// up to 100 MiB, and must give the figure the fixture's catalogue works out.
     #[test]
     fn the_git_docs_give_the_builder_figure_of_the_catalogue() {
-        let builder = crate::catalogue()
-            .unwrap()
+        let builder = crate::catalogue(&crate::api::fixture().unwrap())
             .into_iter()
             .find(|c| c.id == "zeabur-builder")
             .unwrap();
@@ -345,9 +334,8 @@ mod tests {
 
     #[test]
     fn nothing_without_a_readable_measurement() {
-        assert_eq!(idle_from(&bundle_of(&[])), None);
-        assert_eq!(idle_from("{"), None);
+        assert_eq!(idle(&measured(&[])), None);
         let unreadable = run("kind", "amd64", "lots", "passed", "2026-10-11");
-        assert_eq!(idle_from(&bundle_of(&[unreadable])), None);
+        assert_eq!(idle(&measured(&[unreadable])), None);
     }
 }

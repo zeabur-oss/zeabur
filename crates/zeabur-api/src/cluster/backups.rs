@@ -617,10 +617,11 @@ pub(crate) async fn get(
     crate::head::require(cluster, &reads(), "the cluster's backups").await?;
     let mut unreadable = Vec::new();
     let k8up = k8up_state(cluster, &mut unreadable).await?;
+    let components = crate::cluster::catalog::current(&state).await.components;
     let providers = |velero_state| {
         vec![
-            provider(&state.catalogue, &k8up::MODULE, k8up),
-            provider(&state.catalogue, &velero::MODULE, velero_state),
+            provider(&components, &k8up::MODULE, k8up),
+            provider(&components, &velero::MODULE, velero_state),
         ]
     };
     let Some(schedules) =

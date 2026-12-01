@@ -6,18 +6,14 @@
 //!
 //! [template-clients]: https://github.com/zeabur-oss/catalog/blob/main/docs/reference/template-clients.mdx
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
-use zeabur_catalog_format::api::{Entry, TemplateFile};
+use zeabur_catalog_format::api::{Environment, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
 use zeabur_catalog_format::template;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
@@ -25,7 +21,8 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::adapters::documentation as documentation_of;
 use zeabur_model::kernel::dns::{is_dns_label, is_hostname};
 
-use crate::bundle;
+use crate::api::Snapshot;
+use crate::measured::{self, IdleUse};
 
 /// The labels the catalogue's renderer adds to every object of an install.
 const INSTANCE_LABEL: &str = "app.kubernetes.io/instance";
@@ -277,23 +274,34 @@ pub enum Reference {
     Component(String),
 }
 
-/// The templates Zeabur offers: the ones this build carries ([`Catalog::embedded`]), or those
-/// Zeabur Catalog's API lists now ([`Catalog::updated`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The templates Zeabur offers: those of the catalog snapshot it read ([`Catalog::new`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
     sources: BTreeMap<String, Source>,
 }
 
-/// A template's `template.yaml` (or why it does not read), its `manifests.yaml` and its
-/// revision.
+/// A template's `template.yaml` (or why it does not read), its `manifests.yaml`, its revision and
+/// its measured runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Source {
     file: Result<template::Template, String>,
-    manifests: Cow<'static, str>,
+    manifests: String,
     revision: String,
+    measurements: Vec<Environment>,
 }
 
-/// A template the API lists that Zeabur does not offer as listed, and why.
+impl From<TemplateFile> for Source {
+    fn from(file: TemplateFile) -> Self {
+        Self {
+            file: Ok(file.template),
+            manifests: file.manifests,
+            revision: file.source_digest,
+            measurements: file.measurements,
+        }
+    }
+}
+
+/// A template the catalog lists that Zeabur does not offer, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dropped {
     /// The template's id.
@@ -303,71 +311,44 @@ pub struct Dropped {
 }
 
 impl Catalog {
-    /// The templates this build carries.
+    /// The templates of `snapshot`. A template is dropped when its file does not decode, when it
+    /// does not read, or when it requires a component the snapshot does not have.
     #[must_use]
-    pub fn embedded() -> Self {
-        let sources = bundle::TEMPLATES
+    pub fn new(snapshot: &Snapshot) -> (Self, Vec<Dropped>) {
+        let mut dropped: Vec<Dropped> = snapshot
+            .template_problems
             .iter()
-            .map(|(id, file, manifests)| {
-                let source = Source {
-                    file: serde_saphyr::from_str(file).map_err(|e| e.to_string()),
-                    manifests: Cow::Borrowed(manifests),
-                    revision: source_digest(file, manifests),
-                };
-                ((*id).to_owned(), source)
+            .map(|(id, reason)| Dropped {
+                id: id.clone(),
+                reason: reason.clone(),
             })
             .collect();
-        Self { sources }
-    }
-
-    /// The ids `listed` (the templates of `catalog.json`) names whose `sourceDigest` is not the
-    /// revision offered here: the `templates/<id>.json` to fetch for [`Self::updated`]. An id
-    /// that is not a DNS label is left out.
-    pub fn stale<'a>(&self, listed: &'a [Entry]) -> impl Iterator<Item = &'a str> {
-        listed
-            .iter()
-            .filter(|entry| is_dns_label(&entry.id))
-            .filter(|entry| {
-                self.sources
-                    .get(&entry.id)
-                    .is_none_or(|source| source.revision != entry.source_digest)
-            })
-            .map(|entry| entry.id.as_str())
-    }
-
-    /// The templates `listed` names, each from its `templates/<id>.json` in `files` when it is
-    /// there and as offered here otherwise. A file is dropped when it does not read, is not the
-    /// revision `listed` names, or requires a component this build does not carry, and the
-    /// template offered here stays in its place.
-    #[must_use]
-    pub fn updated(
-        &self,
-        listed: &[Entry],
-        files: &BTreeMap<String, Vec<u8>>,
-    ) -> (Self, Vec<Dropped>) {
         let mut sources = BTreeMap::new();
-        let mut dropped = Vec::new();
-        for Entry { id, source_digest } in listed {
-            let fetched = files.get(id).map(|file| {
-                read_fetched(id, file)
-                    .and_then(|source| listed_revision(source, source_digest))
-                    .and_then(|source| offerable(id, source))
-            });
-            if let Some(Err(reason)) = &fetched {
-                dropped.push(Dropped {
+        for (id, file) in &snapshot.templates {
+            match offerable(id, Source::from(file.clone()), snapshot) {
+                Ok(source) => {
+                    sources.insert(id.clone(), source);
+                }
+                Err(reason) => dropped.push(Dropped {
                     id: id.clone(),
-                    reason: reason.clone(),
-                });
-            }
-            let source = match fetched {
-                Some(Ok(source)) => Some(source),
-                Some(Err(_)) | None => self.sources.get(id).cloned(),
-            };
-            if let Some(source) = source {
-                sources.insert(id.clone(), source);
+                    reason,
+                }),
             }
         }
         (Self { sources }, dropped)
+    }
+
+    /// The id of the template `id` as the catalog spells it; `None` for one it does not offer.
+    #[must_use]
+    pub fn id(&self, id: &str) -> Option<&str> {
+        self.sources.get_key_value(id).map(|(id, _)| id.as_str())
+    }
+
+    /// What the template `id` uses when idle, as the catalog measured it; `None` when it has no
+    /// measurement.
+    #[must_use]
+    pub fn idle(&self, id: &str) -> Option<IdleUse> {
+        measured::idle(&self.sources.get(id)?.measurements)
     }
 
     /// The templates Zeabur can deploy, sorted by id. A template with an input this build cannot
@@ -375,8 +356,7 @@ impl Catalog {
     ///
     /// # Errors
     ///
-    /// When a template does not read. A test reads every embedded one, and a fetched one is
-    /// checked before it is offered.
+    /// When a template does not read; [`Catalog::new`] offers only templates that read.
     pub fn templates(&self) -> Result<Vec<Template>, RenderError> {
         let mut templates = Vec::with_capacity(self.sources.len());
         for (id, source) in &self.sources {
@@ -477,75 +457,26 @@ impl Source {
     }
 }
 
-/// Zeabur Catalog's `sourceDigest` of a template directory that holds `template.yaml` and
-/// `manifests.yaml`: Go's `dirhash.Hash1`, the SHA-256 of one `<SHA-256 in hex>  <name>` line per
-/// file in name order, in base64 after `h1:`.
-fn source_digest(file: &str, manifests: &str) -> String {
-    let mut summary = Sha256::new();
-    for (name, text) in [("manifests.yaml", manifests), ("template.yaml", file)] {
-        summary.update(format!("{}  {name}\n", hex::encode(Sha256::digest(text))));
-    }
-    format!("h1:{}", STANDARD.encode(summary.finalize()))
-}
-
-/// The template in `templates/<id>.json`.
-fn read_fetched(id: &str, file: &[u8]) -> Result<Source, String> {
-    let file: TemplateFile = serde_json::from_slice(file).map_err(|e| e.to_string())?;
-    if file.id != id {
-        return Err(format!("its file names the template {}", file.id));
-    }
-    Ok(Source {
-        file: Ok(file.template),
-        manifests: Cow::Owned(file.manifests),
-        revision: file.source_digest,
-    })
-}
-
-/// `source`, when it is the revision `catalog.json` lists. A mirror updated file by file can
-/// serve a newer list with an older template.
-fn listed_revision(source: Source, listed: &str) -> Result<Source, String> {
-    if source.revision == listed {
-        Ok(source)
-    } else {
-        Err(format!(
-            "its file is revision {}, but catalog.json lists {listed}",
-            source.revision
-        ))
-    }
-}
-
-/// `source`, once it reads and needs only components this build carries.
-fn offerable(id: &str, source: Source) -> Result<Source, String> {
+/// `source`, once it reads and needs only components `snapshot` has.
+fn offerable(id: &str, source: Source, snapshot: &Snapshot) -> Result<Source, String> {
     let template = source.read(id).map_err(|e| e.to_string())?;
     for wanted in &template.requires {
-        if !carries(wanted) {
+        if !has(snapshot, wanted) {
             let (Reference::Capability(name) | Reference::Component(name)) = wanted;
             return Err(format!(
-                "it requires {name}, which this build of Zeabur does not carry"
+                "it requires {name}, which the catalog does not have"
             ));
         }
     }
     Ok(source)
 }
 
-/// Whether this build carries a component `wanted` names.
-fn carries(wanted: &Reference) -> bool {
-    crate::catalogue().is_ok_and(|components| {
-        components.iter().any(|c| match wanted {
-            Reference::Capability(name) => c.capability == *name,
-            Reference::Component(name) => c.id == *name,
-        })
+/// Whether `snapshot` has a component `wanted` names.
+fn has(snapshot: &Snapshot, wanted: &Reference) -> bool {
+    snapshot.components.values().any(|c| match wanted {
+        Reference::Capability(name) => c.declaration.capability() == Some(name.as_str()),
+        Reference::Component(name) => c.id == *name,
     })
-}
-
-/// The ID of the template `id` as the embedded catalogue spells it; `None` for a name it does not
-/// carry.
-#[must_use]
-pub fn template_id(id: &str) -> Option<&'static str> {
-    bundle::TEMPLATES
-        .iter()
-        .find(|(name, ..)| *name == id)
-        .map(|(name, ..)| *name)
 }
 
 #[expect(clippy::too_many_lines, reason = "one pass over the file's parts")]
@@ -997,16 +928,20 @@ fn execute(nodes: &[Node], values: &Values<'_>, out: &mut String) -> Result<(), 
 mod tests {
     use super::*;
 
+    fn catalog() -> Catalog {
+        Catalog::new(&crate::api::fixture().unwrap()).0
+    }
+
     fn templates() -> Result<Vec<Template>, RenderError> {
-        Catalog::embedded().templates()
+        catalog().templates()
     }
 
     fn template(id: &str) -> Result<Template, RenderError> {
-        Catalog::embedded().template(id)
+        catalog().template(id)
     }
 
     fn render(id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
-        Catalog::embedded().render(id, options)
+        catalog().render(id, options)
     }
 
     fn run(text: &str, inputs: &[(&str, &str)]) -> Result<String, String> {
@@ -1188,11 +1123,8 @@ mod tests {
     }
 
     fn recorded() -> BTreeMap<String, Recorded> {
-        serde_json::from_str(include_str!(concat!(
-            env!("OUT_DIR"),
-            "/bundle/crosscheck.json"
-        )))
-        .unwrap()
+        let file = concat!(env!("ZEABUR_CATALOG_BUNDLE"), "/crosscheck.json");
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
     }
 
     #[test]
@@ -1349,8 +1281,9 @@ mod tests {
                 serde_json::from_value(options["inputs"].clone()).unwrap_or_default();
             let source = Source {
                 file: Ok(file),
-                manifests: Cow::Owned(manifests.to_owned()),
+                manifests: manifests.to_owned(),
                 revision: String::new(),
+                measurements: Vec::new(),
             };
             let got = render_source(
                 id,
@@ -1412,8 +1345,9 @@ mod tests {
         let read = |manifests: &'static str| {
             Source {
                 file: serde_saphyr::from_str(file).map_err(|e| e.to_string()),
-                manifests: Cow::Borrowed(manifests),
+                manifests: manifests.to_owned(),
                 revision: String::new(),
+                measurements: Vec::new(),
             }
             .read("miniflux")
             .unwrap()
@@ -1462,26 +1396,23 @@ metadata:
         assert!(objects.iter().any(|o| o["kind"] == "Deployment"));
     }
 
-    /// Zeabur Catalog's API from its v0.6.1 release (`api-v1.tar.gz`): `catalog.json`, two
-    /// template files, and the two files of Miniflux they were made from, at the same commit.
-    const INDEX: &str = include_str!("../tests/api/catalog.json");
+    /// A template file of Zeabur Catalog v0.6.1's API, and the two files of Miniflux it was made
+    /// from, at the same commit.
     const MINIFLUX: &str = include_str!("../tests/catalog-api/v1/templates/miniflux.json");
-    const OLLAMA: &str = include_str!("../tests/catalog-api/v1/templates/ollama.json");
 
     #[test]
     fn a_template_from_the_api_reads_and_renders_as_its_files_do() {
-        let file = include_str!("../tests/catalog-api/miniflux/template.yaml");
-        let manifests = include_str!("../tests/catalog-api/miniflux/manifests.yaml");
+        let fetched = Source::from(serde_json::from_str::<TemplateFile>(MINIFLUX).unwrap());
         let written = Source {
-            file: serde_saphyr::from_str(file).map_err(|e| e.to_string()),
-            manifests: Cow::Borrowed(manifests),
-            revision: source_digest(file, manifests),
+            file: serde_saphyr::from_str(include_str!(
+                "../tests/catalog-api/miniflux/template.yaml"
+            ))
+            .map_err(|e| e.to_string()),
+            manifests: include_str!("../tests/catalog-api/miniflux/manifests.yaml").to_owned(),
+            revision: fetched.revision.clone(),
+            measurements: Vec::new(),
         };
-        let fetched = read_fetched("miniflux", MINIFLUX.as_bytes()).unwrap();
         assert_eq!(fetched.read("miniflux"), written.read("miniflux"));
-        let index = crate::api::index(INDEX.as_bytes()).unwrap();
-        let listed = index.templates.iter().find(|t| t.id == "miniflux").unwrap();
-        assert_eq!(written.revision, listed.source_digest);
 
         let inputs = BTreeMap::new();
         let options = RenderOptions {
@@ -1496,128 +1427,64 @@ metadata:
         );
     }
 
-    /// The `sourceDigest` that `templates/<id>.json` names.
-    fn digest(file: &str) -> String {
-        serde_json::from_str::<TemplateFile>(file)
-            .unwrap()
-            .source_digest
-    }
-
-    fn listed(entries: &[(&str, &str)]) -> Vec<Entry> {
-        entries
-            .iter()
-            .map(|(id, digest)| Entry {
-                id: (*id).to_owned(),
-                source_digest: (*digest).to_owned(),
-            })
-            .collect()
-    }
-
     #[test]
-    fn only_a_listed_template_with_another_revision_is_fetched() {
-        let embedded = Catalog::embedded();
-        let ghost = embedded.template("ghost").unwrap().revision;
-        let index = listed(&[
-            ("ghost", &ghost),
-            ("ollama", "h1:newer"),
-            ("brand-new", "h1:new"),
-            ("../catalog.json", "h1:x"),
-        ]);
-        let stale: Vec<&str> = embedded.stale(&index).collect();
-        assert_eq!(stale, ["ollama", "brand-new"]);
-    }
-
-    #[test]
-    fn the_listed_templates_are_offered_and_a_bad_file_keeps_the_one_offered() {
-        let embedded = Catalog::embedded();
-        let revision = |id: &str| embedded.template(id).unwrap().revision;
-        let index = listed(&[
-            ("ollama", &digest(OLLAMA)),
-            ("miniflux", &digest(MINIFLUX)),
-            ("ghost", "h1:newer"),
-            ("error-pages", &revision("error-pages")),
-            ("brand-new", "h1:new"),
-        ]);
-        let unknown = MINIFLUX.replace(
-            r#""component": "traefik""#,
-            r#""component": "not-in-zeabur""#,
-        );
-        let files = BTreeMap::from([
-            ("ollama".to_owned(), OLLAMA.as_bytes().to_vec()),
-            ("miniflux".to_owned(), unknown.into_bytes()),
-            ("ghost".to_owned(), b"{".to_vec()),
-            ("brand-new".to_owned(), OLLAMA.as_bytes().to_vec()),
-        ]);
-        let (catalog, dropped) = embedded.updated(&index, &files);
-
-        let ollama: TemplateFile = serde_json::from_str(OLLAMA).unwrap();
-        assert_eq!(
-            catalog.template("ollama").unwrap().revision,
-            ollama.source_digest
-        );
-        for id in ["miniflux", "ghost", "error-pages"] {
-            assert_eq!(catalog.template(id), embedded.template(id), "{id}");
-        }
-        for id in ["brand-new", "hermes-agent"] {
-            assert_eq!(
-                catalog.template(id).map_err(|e| e.code()),
-                Err("unknown_template"),
-                "{id}"
-            );
-        }
-        let dropped: BTreeSet<&str> = dropped.iter().map(|d| d.id.as_str()).collect();
-        assert_eq!(dropped, BTreeSet::from(["miniflux", "ghost", "brand-new"]));
-        assert!(catalog.templates().is_ok());
-    }
-
-    #[test]
-    fn a_fetched_template_that_needs_components_this_build_carries_is_offered() {
-        let embedded = Catalog::embedded();
-        let index = listed(&[("miniflux", &digest(MINIFLUX))]);
-        let files = BTreeMap::from([("miniflux".to_owned(), MINIFLUX.as_bytes().to_vec())]);
-        let (catalog, dropped) = embedded.updated(&index, &files);
-
+    fn every_template_of_the_snapshot_is_offered_with_its_revision_and_measurements() {
+        let snapshot = crate::api::fixture().unwrap();
+        let (catalog, dropped) = Catalog::new(&snapshot);
         assert_eq!(dropped, []);
-        let miniflux: TemplateFile = serde_json::from_str(MINIFLUX).unwrap();
+        let offered: Vec<String> = catalog
+            .templates()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
         assert_eq!(
-            catalog.template("miniflux").unwrap().revision,
-            miniflux.source_digest
+            offered,
+            snapshot.templates.keys().cloned().collect::<Vec<_>>()
         );
+        assert_eq!(
+            catalog.template("ghost").unwrap().revision,
+            snapshot.templates["ghost"].source_digest
+        );
+        assert!(
+            catalog
+                .idle("ghost")
+                .is_some_and(|idle| idle.memory_bytes > 0)
+        );
+        assert_eq!(catalog.id("ghost"), Some("ghost"));
+        assert_eq!(catalog.id("not-a-template"), None);
     }
 
     #[test]
-    fn a_fetched_template_that_needs_a_component_this_build_lacks_keeps_the_one_offered() {
-        let embedded = Catalog::embedded();
-        let unknown = MINIFLUX.replace(r#""cloudnative-pg""#, r#""not-in-this-build""#);
-        let index = listed(&[("miniflux", &digest(MINIFLUX))]);
-        let files = BTreeMap::from([("miniflux".to_owned(), unknown.into_bytes())]);
-        let (catalog, dropped) = embedded.updated(&index, &files);
-
-        assert_eq!(dropped.len(), 1, "{dropped:?}");
-        assert!(
-            dropped[0].reason.contains("not-in-this-build"),
-            "{dropped:?}"
-        );
+    fn a_template_that_needs_a_component_the_catalog_lacks_is_dropped() {
+        let mut snapshot = crate::api::fixture().unwrap();
+        snapshot.components.remove("cloudnative-pg");
+        let (catalog, dropped) = Catalog::new(&snapshot);
+        let miniflux = dropped.iter().find(|d| d.id == "miniflux").unwrap();
+        assert!(miniflux.reason.contains("cloudnative-pg"), "{dropped:?}");
         assert_eq!(
-            catalog.template("miniflux").unwrap().revision,
-            embedded.template("miniflux").unwrap().revision
+            catalog.template("miniflux").map_err(|e| e.code()),
+            Err("unknown_template")
         );
+        assert!(catalog.template("nginx").is_ok());
     }
 
     #[test]
-    fn a_fetched_file_of_another_revision_than_listed_keeps_the_one_offered() {
-        let embedded = Catalog::embedded();
-        let older = OLLAMA.replacen(r#""sourceDigest": ""#, r#""sourceDigest": "h1:older-"#, 1);
-        let index = listed(&[("ollama", "h1:newer-than-the-file")]);
-        let files = BTreeMap::from([("ollama".to_owned(), older.into_bytes())]);
-        let (catalog, dropped) = embedded.updated(&index, &files);
-
-        assert_eq!(dropped.len(), 1, "{dropped:?}");
-        assert!(
-            dropped[0].reason.contains("h1:newer-than-the-file"),
-            "{dropped:?}"
+    fn a_template_file_that_does_not_decode_is_dropped_with_why() {
+        let mut snapshot = crate::api::fixture().unwrap();
+        snapshot.templates.remove("ghost");
+        snapshot
+            .template_problems
+            .insert("ghost".to_owned(), "expected a sequence".to_owned());
+        let (catalog, dropped) = Catalog::new(&snapshot);
+        assert_eq!(
+            dropped,
+            [Dropped {
+                id: "ghost".to_owned(),
+                reason: "expected a sequence".to_owned(),
+            }]
         );
-        assert_eq!(catalog.template("ollama"), embedded.template("ollama"));
+        assert!(catalog.template("ghost").is_err());
     }
 
     fn export(id: &str, inputs: &[(&str, &str)]) -> Result<Vec<Value>, RenderError> {
@@ -1625,7 +1492,7 @@ metadata:
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        Catalog::embedded().export(
+        catalog().export(
             id,
             &RenderOptions {
                 namespace: "shop",

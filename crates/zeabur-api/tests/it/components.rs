@@ -100,8 +100,8 @@ mod tests {
         ]
     }
 
-    /// Zeabur Catalog v0.6.1 with the components of `FIXTURES`, or no answer at all; `tampered`
-    /// answers each manifest file with other bytes than the catalog's digest. With
+    /// Zeabur Catalog v0.6.1 with the components of `FIXTURES` and no templates, or no answer at
+    /// all; `tampered` answers each manifest file with other bytes than the catalog's digest. With
     /// `contributes` adds values to another component.
     #[derive(Default)]
     struct Api {
@@ -153,6 +153,7 @@ mod tests {
                         .as_array_mut()
                         .unwrap()
                         .retain(|c| FIXTURES.iter().any(|(id, _)| c["id"] == *id));
+                    index["templates"] = json!([]);
                     serde_json::to_vec(&index).unwrap()
                 } else {
                     let id = url.rsplit('/').next().unwrap().trim_end_matches(".json");

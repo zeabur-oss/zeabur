@@ -68,7 +68,6 @@ pub mod node_shells;
 pub mod object_store;
 pub mod restore_copy;
 pub mod s3_destinations;
-pub mod template_fetch;
 pub mod templates;
 pub mod tools;
 pub mod update;
@@ -241,9 +240,14 @@ pub(crate) async fn capabilities(
         problem.deny(list_read_of_key(&refused.resource));
         return Err(ApiError::from(problem));
     }
-    let mut capabilities = zeabur_catalog::detect(&state.catalogue, &facts);
+    let current = catalog::current(&state).await;
+    let mut capabilities = zeabur_catalog::detect(&current.components, &facts);
     capabilities.sort_by(|a, b| a.name.cmp(&b.name));
-    if let Some(snapshot) = catalog::current(&state).await.snapshot {
+    let catalogue_commit = current
+        .snapshot
+        .as_ref()
+        .map_or_else(String::new, |s| s.index.catalog.commit.clone());
+    if let Some(snapshot) = current.snapshot {
         for component in capabilities.iter_mut().flat_map(|c| &mut c.components) {
             component.unsupported =
                 zeabur_catalog::engine::unsupported_in(&snapshot, &component.id);
@@ -262,7 +266,7 @@ pub(crate) async fn capabilities(
         .filter(|c| c.suggestion == Some(zeabur_catalog::Suggestion::Recommended))
         .count();
     Ok(Json(CapabilityList {
-        catalogue_commit: zeabur_catalog::CATALOGUE_COMMIT.to_owned(),
+        catalogue_commit,
         items: capabilities,
         installed,
         recommended,

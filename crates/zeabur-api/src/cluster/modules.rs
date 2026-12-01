@@ -79,7 +79,7 @@ pub(crate) fn component(
 mod tests {
     #[test]
     fn every_module_names_a_component_of_the_catalogue() {
-        let catalogue = zeabur_catalog::catalogue().unwrap();
+        let catalogue = zeabur_catalog::catalogue(&zeabur_catalog::api::fixture().unwrap());
         for module in zeabur_modules::modules() {
             if let Some(id) = module.component {
                 assert!(

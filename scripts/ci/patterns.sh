@@ -35,6 +35,13 @@ rule image-import-script 'scripts/** .github/**' '^[^#]*(k3d image import|ctr[^|
 rule image-import-xtask 'xtask/**/*.rs' '"images?",\s*"import"|"ctr"' \
   '.args(["image", "import"])' "$registry"
 
+embedded="Zeabur reads the catalog only from its API (crates/zeabur-catalog/src/api.rs); tests read fixtures in crates/zeabur-catalog/tests"
+rule catalog-embed 'crates/**/*.rs' 'include_(str|bytes)!\(concat!\(env!\("(OUT_DIR|ZEABUR_CATALOG)|^\s*(pub(\(crate\))? )?mod bundle\b' \
+  'mod bundle {' "$embedded"
+# shellcheck disable=SC2016 # the example is Nix text, not a shell expansion
+rule catalog-release 'crates/** flake.nix' 'ZEABUR_CATALOG_(RELEASE|COMMIT)' \
+  'ZEABUR_CATALOG_RELEASE = "${inputs.catalog.packages.${system}.release}";' "$embedded"
+
 if ((failures > 0)); then
   exit 1
 fi

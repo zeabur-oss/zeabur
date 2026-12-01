@@ -411,11 +411,6 @@ pub struct Options {
     /// Reads images' configurations; `None` connects to registries at `reach`, trusting
     /// `settings.trusted_ca`.
     pub images: Option<Arc<images::Inspector>>,
-    /// The templates offered; `None` offers the ones this build carries and fetches newer ones
-    /// from `settings.catalog_url` when `settings.template_fetch` is set.
-    pub templates: Option<zeabur_catalog::Catalog>,
-    /// What a template uses when idle.
-    pub template_idle: fn(&str) -> Option<zeabur_catalog::IdleUse>,
     /// Which addresses registries, buckets and GitHub may be reached at.
     pub reach: zeabur_http::Reach,
     /// Zeabur's own service account in the terminal namespace (see [`tools`]).
@@ -441,8 +436,6 @@ impl Default for Options {
             sign_in: Arc::new(account::Fixed(None)),
             zeabur_proxy: None,
             images: None,
-            templates: None,
-            template_idle: zeabur_catalog::template_idle,
             reach: zeabur_http::Reach::Any,
             terminals: None,
             used: None,
@@ -476,15 +469,12 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         sign_in,
         zeabur_proxy,
         images,
-        templates,
-        template_idle,
         reach,
         terminals,
         used,
         changes,
         catalog,
     } = options;
-    let catalogue = Arc::new(zeabur_catalog::catalogue().unwrap_or_default());
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
     let images = images.unwrap_or_else(|| {
         Arc::new(images::Inspector::connected(
@@ -514,24 +504,12 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         settings.catalog_url.clone(),
         catalog,
         cache,
+        settings.template_fetch,
     ));
-    let templates = match (templates, settings.template_fetch, &tls) {
-        (Some(catalog), ..) => cluster::template_fetch::Templates::fixed(catalog),
-        (None, true, Ok(tls)) => cluster::template_fetch::Templates::fetching(
-            settings.catalog_url.clone(),
-            zeabur_http::Https::new(reach, tls),
-        ),
-        (None, ..) => {
-            cluster::template_fetch::Templates::fixed(zeabur_catalog::Catalog::embedded())
-        }
-    };
     let trusted_ca = settings.trusted_ca.clone();
     let state = AppState {
         access,
-        catalogue,
         catalog,
-        templates: Arc::new(templates),
-        template_idle,
         plan_key,
         clock,
         terminal_idle,

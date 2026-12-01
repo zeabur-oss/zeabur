@@ -11594,7 +11594,7 @@ export type TemplateView = {
 }
 
 /**
- * The templates this build carries.
+ * The templates Zeabur offers.
  */
 export type TemplateList = {
   /** Every template, by id. */
@@ -13100,7 +13100,7 @@ export const getListTemplatesUrl = () => {
 }
 
 /**
- * @summary The templates this build carries, with what each one needs and whether the cluster has the
+ * @summary The templates Zeabur offers, with what each one needs and whether the cluster has the
 components for it, read as the person.
  */
 export const listTemplates = async (
@@ -13117,7 +13117,7 @@ export const getGetTemplateUrl = (template: string) => {
 }
 
 /**
- * @summary A template this build carries, what it needs, and what its pods use when idle, so a deploy can
+ * @summary A template Zeabur offers, what it needs, and what its pods use when idle, so a deploy can
 say whether the cluster has room for it. Readable by every signed-in person.
  */
 export const getTemplate = async (

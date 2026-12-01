@@ -53,15 +53,16 @@ string after its key; `.zhtw-mcp.toml` holds the rules, the catalogue's chosen t
 for each rule or term it relaxes. Any warning fails the check. The term chosen for each concept
 and how each interface element reads are in [docs/internal/wording.md](docs/internal/wording.md).
 
-Zeabur Catalog comes in as a flake input: `flake.lock` pins its commit, and the dev shell builds
-the catalog's `release` output there, the same `bundle.tar.gz` and `index.json` that its release
-signs. `zeabur-catalog` embeds that bundle. To move the pin, run `nix flake update catalog`; to try
-an unpushed catalog, add `--override-input catalog git+file://$PWD/../catalog` to `nix develop`.
-A release checks the bundle against the catalog's signed release at that commit
-(`scripts/release-pins.sh`). Tests read the catalog at the pin too, so moving it goes in a pull
-request of its own, with no change in behaviour: `flake.lock`, the `fixtures/charts` corpus
-(`scripts/render-chart-corpus.sh`) and the files generated from the catalog
-(`ZEABUR_UPDATE_GOLDEN=1 cargo nextest run`, then `cargo xtask openapi`). The files vendored for
+Zeabur reads Zeabur Catalog only from its API at run time; the binaries carry no catalog data,
+and `scripts/ci/patterns.sh` fails if an embedded copy comes back. Three flake inputs bring in
+one Zeabur Catalog release, the tag of `zeabur-catalog-format` in `Cargo.toml`: its source
+(`catalog`, for the conformance tests and the chart corpus), its API (`catalog-api`, the catalog
+the tests read) and its bundle (`catalog-bundle`, for `crosscheck.json`). To move the pin, change
+the tag in all three in `flake.nix` and run `nix flake lock`; to try an unpushed catalog, add
+`--override-input catalog git+file://$PWD/../catalog` to `nix develop`. Moving it goes in a pull
+request of its own, with no change in behaviour: `flake.nix`, `flake.lock`, the format crate's
+tag, the `fixtures/charts` corpus (`scripts/render-chart-corpus.sh`) and the files
+generated from the catalog (`ZEABUR_UPDATE_GOLDEN=1 cargo nextest run`, then `cargo xtask openapi`). The files vendored for
 the interface's styles are checked in
 [zeabur-oss/design-system](https://github.com/zeabur-oss/design-system), which publishes
 `@zeabur-oss/design-system` to npm; Renovate moves its version.

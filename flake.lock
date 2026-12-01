@@ -26,6 +26,30 @@
         "type": "github"
       }
     },
+    "catalog-api": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-1vDyFew9vDDwcVci8ypVH9JNgT3YYwDuL0T0h0A97B0=",
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/api-v1.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/api-v1.tar.gz"
+      }
+    },
+    "catalog-bundle": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-3W5tfswCpsmPED/0QSTCCBi37ODdhRTCT+OCYS/h4Bo=",
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/bundle.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/bundle.tar.gz"
+      }
+    },
     "fenix": {
       "inputs": {
         "nixpkgs": [
@@ -127,6 +151,8 @@
     "root": {
       "inputs": {
         "catalog": "catalog",
+        "catalog-api": "catalog-api",
+        "catalog-bundle": "catalog-bundle",
         "nixpkgs": "nixpkgs",
         "oss": "oss",
         "rust-overlay": "rust-overlay_2",

@@ -90,7 +90,7 @@ bcrypt = { version = "0.19", default-features = false, features = ["alloc"] }
 # `ws` and `tracing` are added where they are used (zeabur-api).
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 clap = { version = "4", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
-# Reading Velero backups (zeabur-api) and the catalog bundle (zeabur-catalog).
+# Reading Velero backups (zeabur-api).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "io", "async-await-macro"] }

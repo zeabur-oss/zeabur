@@ -10,11 +10,18 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
+use zeabur_api::cluster::catalog::Fixture;
 use zeabur_kube::Cluster;
 
-/// The API over `cluster`, with the default settings.
+/// The API over `cluster`, with the default settings and the catalog fixture.
 pub(crate) fn app<C: Cluster + Clone + 'static>(cluster: &C) -> Router {
-    zeabur_api::router(Arc::new(SingleCluster(Arc::new(cluster.clone()))))
+    zeabur_api::router_with(
+        Arc::new(SingleCluster(Arc::new(cluster.clone()))),
+        zeabur_api::Options {
+            catalog: Some(Arc::new(Fixture::default())),
+            ..zeabur_api::Options::default()
+        },
+    )
 }
 
 /// Sends one request, with `body` as JSON; the status and the answer as JSON (`null` when it is

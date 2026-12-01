@@ -388,7 +388,7 @@ pub(crate) async fn plan(
         handoff: handoff.as_ref(),
         zeabur: state.terminals.as_deref(),
     };
-    let catalog = state.templates.current();
+    let catalog = crate::cluster::catalog::current(&state).await.templates;
     templates::check_forms(&catalog, &request)?;
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
     let templates::Opened {
@@ -543,7 +543,7 @@ async fn apply_claims(
         zeabur: state.terminals.as_deref(),
     };
     let opened = templates::open_as_planned(
-        &state.templates.current(),
+        &crate::cluster::catalog::current(state).await.templates,
         project,
         state.settings.domains.cluster_issuer.as_deref(),
         claims.request.clone(),
@@ -656,7 +656,8 @@ async fn report_used(
     via: Option<Via>,
 ) {
     let Some(used) = &state.used else { return };
-    crate::used::report(used, cluster, &state.settings, changes).await;
+    let templates = crate::cluster::catalog::current(state).await.templates;
+    crate::used::report(used, cluster, &state.settings, &templates, changes).await;
     match via {
         Some(Via::Compose) => used(zeabur_telemetry::Feature::Compose),
         Some(Via::Suggestion) => used(zeabur_telemetry::Feature::SuggestionApplied),

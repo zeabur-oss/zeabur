@@ -225,7 +225,7 @@ export const nodesQuery = queryOptions({
   retryOnMount: false,
 })
 
-/** The templates of Zeabur Catalog this build carries, with whether the cluster serves the
+/** The templates of Zeabur Catalog that Zeabur offers, with whether the cluster serves the
  * components each one needs. */
 export const templatesQuery = queryOptions({
   queryKey: ["cluster", "templates"],

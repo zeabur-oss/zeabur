@@ -381,9 +381,14 @@ pub(crate) async fn project_get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<Notifications>, ApiError> {
-    answer(cluster.as_ref(), &state.catalogue, &project, Scope::Project)
-        .await
-        .map(Json)
+    answer(
+        cluster.as_ref(),
+        &crate::cluster::catalog::current(&state).await.components,
+        &project,
+        Scope::Project,
+    )
+    .await
+    .map(Json)
 }
 
 /// The read of `GET /cluster/notifications` that decides whether the page opens.
@@ -418,7 +423,7 @@ pub(crate) async fn cluster_get(
     .await?;
     answer(
         cluster.as_ref(),
-        &state.catalogue,
+        &crate::cluster::catalog::current(&state).await.components,
         am::CLUSTER_NAMESPACE,
         Scope::Cluster,
     )

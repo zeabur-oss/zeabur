@@ -123,7 +123,7 @@ pub struct SignedIn {
 }
 
 /// How a service was made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Source {
     /// From a Git repository.
     Git,
@@ -131,13 +131,12 @@ pub enum Source {
     Upload,
     /// From a container image.
     Image,
-    /// From a template of Zeabur Catalog, by its ID. A `&'static str`, so only an ID the
-    /// embedded catalog carries can be named.
-    Template(&'static str),
+    /// From a template of Zeabur Catalog, by the ID the catalog lists; never a name someone typed.
+    Template(String),
 }
 
 impl Source {
-    const fn name(self) -> &'static str {
+    const fn name(&self) -> &'static str {
         match self {
             Self::Git => "git",
             Self::Upload => "upload",

@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -14,7 +15,7 @@ mod tests {
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
     use crate::common::send;
-    use crate::support::TestApi;
+    use crate::support::{FixtureCatalog, TestApi, fixture_templates};
 
     fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
@@ -57,10 +58,7 @@ mod tests {
     }
 
     fn revision(template: &str) -> String {
-        zeabur_catalog::Catalog::embedded()
-            .template(template)
-            .unwrap()
-            .revision
+        fixture_templates().template(template).unwrap().revision
     }
 
     /// What the browser sends for Miniflux: the Secret of its generated input, then the template.
@@ -270,7 +268,7 @@ mod tests {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let secrets = zeabur_catalog::Catalog::embedded()
+        let secrets = fixture_templates()
             .template("wordpress")
             .unwrap()
             .inputs
@@ -292,34 +290,22 @@ mod tests {
         assert_eq!(problem["at"]["field"], "inputs.adminEmail", "{problem}");
     }
 
-    /// The embedded templates as Zeabur Catalog's API would list them after Ollama changed:
-    /// Ollama from the API, with another version, and the others as embedded.
-    fn newer_ollama() -> zeabur_catalog::Catalog {
-        let embedded = zeabur_catalog::Catalog::embedded();
-        let templates: Vec<Value> = embedded
-            .templates()
-            .unwrap()
-            .into_iter()
-            .map(|t| {
-                let digest = if t.id == "ollama" {
-                    "h1:newer"
-                } else {
-                    &t.revision
-                };
-                json!({"id": t.id, "sourceDigest": digest})
-            })
-            .collect();
-        let listed: Vec<zeabur_catalog::format::api::Entry> =
-            serde_json::from_value(json!(templates)).unwrap();
-        let ollama =
-            include_str!("../../../zeabur-catalog/tests/catalog-api/v1/templates/ollama.json")
-                .replacen(r#""version": ""#, r#""version": "0.0.1-"#, 1);
-        let mut ollama: Value = serde_json::from_str(&ollama).unwrap();
-        ollama["sourceDigest"] = json!("h1:newer");
-        let files = [("ollama".to_owned(), serde_json::to_vec(&ollama).unwrap())].into();
-        let (catalog, dropped) = embedded.updated(&listed, &files);
-        assert_eq!(dropped, []);
-        catalog
+    /// Zeabur Catalog's API after Ollama changed: another version, under another digest.
+    fn newer_ollama(name: &str, bytes: Vec<u8>) -> Vec<u8> {
+        let text = String::from_utf8(bytes).unwrap();
+        let text = match name {
+            "catalog.json" | "templates/ollama.json" => text.replace(
+                "h1:ovtpEdAcRTZb26pEf9AWs3jtjpyfSf+COsgjsLUMBPo=",
+                "h1:newer",
+            ),
+            _ => text,
+        };
+        let text = if name == "templates/ollama.json" {
+            text.replacen(r#""version": ""#, r#""version": "0.0.1-"#, 1)
+        } else {
+            text
+        };
+        text.into_bytes()
     }
 
     #[tokio::test]
@@ -336,17 +322,17 @@ mod tests {
         for (name, request, want) in cases {
             let cluster = cluster();
             serve_cloudnative_pg(&cluster);
-            let replica = |catalog| {
+            let replica = |catalog: FixtureCatalog| {
                 TestApi::new(&cluster)
                     .with_settings(settings())
                     .with_plan_key(zeabur_api::plan_token::PlanKey::from_bytes([7; 32]))
-                    .with_templates(catalog)
+                    .with_catalog(Arc::new(catalog))
                     .router()
             };
-            let embedded = replica(zeabur_catalog::Catalog::embedded());
-            let fetched = replica(newer_ollama());
+            let current = replica(FixtureCatalog::default());
+            let fetched = replica(FixtureCatalog(newer_ollama));
             let (status, planned) = send(
-                &embedded,
+                &current,
                 "POST",
                 "/api/v1/projects/shop/plan",
                 Some(&request),

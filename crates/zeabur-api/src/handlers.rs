@@ -19,15 +19,9 @@ use crate::error::ApiError;
 pub struct AppState {
     /// How each request reaches the cluster as its person.
     pub access: Arc<dyn ClusterAccess>,
-    /// The embedded Zeabur Catalog.
-    pub catalogue: Arc<Vec<zeabur_catalog::Component>>,
-    /// Zeabur Catalog from its API (see [`crate::cluster::catalog`]).
+    /// Zeabur Catalog from its API, with its components and templates (see
+    /// [`crate::cluster::catalog`]).
     pub catalog: Arc<crate::cluster::catalog::Catalog>,
-    /// The templates offered, embedded or fetched (see [`crate::cluster::template_fetch`]).
-    pub templates: Arc<crate::cluster::template_fetch::Templates>,
-    /// What a template uses when idle: [`zeabur_catalog::template_idle`], or made-up use in the
-    /// demo.
-    pub template_idle: fn(&str) -> Option<zeabur_catalog::IdleUse>,
     /// The key plan tokens are sealed with; `None` when none could be made.
     pub plan_key: Option<Arc<crate::plan_token::PlanKey>>,
     /// The time now: `Timestamp::now`, or a fixed time in tests, so answers that depend on the

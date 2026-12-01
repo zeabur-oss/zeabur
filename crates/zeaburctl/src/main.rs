@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod answer;
+mod catalog;
 mod components;
 mod connect;
 mod doctor;
@@ -77,7 +78,7 @@ async fn main() -> ExitCode {
         Command::Doctor(doctor_args) => doctor::run(&doctor_args).await,
         Command::Up(up_args) => up::run(&up_args).await,
         Command::Connect(connect_args) => connect::run(&connect_args).await,
-        Command::Components(components_args) => components::run(&components_args),
+        Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
         Command::Telemetry(telemetry_args) => telemetry::run(&telemetry_args),
     };
