@@ -130,7 +130,8 @@ promised a stable `/api/v1`.",
         pods::exec::ServerFrame,
         rules::DatabaseName,
         rules::DrainPodSelector,
-        rules::ProjectName
+        rules::ProjectName,
+        rules::SslipName
     ))
 )]
 struct ApiDoc;

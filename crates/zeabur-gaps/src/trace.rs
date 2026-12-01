@@ -51,7 +51,7 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
     AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
     DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
-    Origin, RouteTrace, Service,
+    Origin, RouteTrace, Service, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::fault;
@@ -287,6 +287,8 @@ fn domain_check(
         resolved,
         certificate: certificate.cloned(),
         setup: DomainSetup::of(dns, certificate.map(|c| c.state)),
+        shared: is_sslip(host),
+        read_as_address: reads_as_address(host),
     })
 }
 

@@ -60,7 +60,7 @@ pub use reload::ConfigReload;
 pub use source::{ObjectRef, Origin, Source, SourceKind};
 pub use trace::{
     AddressKind, CertificateCheck, CertificateState, DnsState, DomainCheck, DomainSetup, Hop,
-    HopStatus, HopStep, RouteTrace,
+    HopStatus, HopStep, RouteTrace, is_sslip, reads_as_address,
 };
 pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{

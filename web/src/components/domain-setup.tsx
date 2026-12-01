@@ -108,7 +108,7 @@ export function DomainSetup({
           </p>
           {limited ? (
             <p className="text-secondary">
-              {isSslip(host) ? t("domain.cert.rateLimitedShared") : t("domain.cert.rateLimited")}
+              {check.shared ? t("domain.cert.rateLimitedShared") : t("domain.cert.rateLimited")}
             </p>
           ) : null}
           {certTrouble.message ? (

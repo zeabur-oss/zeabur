@@ -9947,6 +9947,11 @@ components:
         dns:
           $ref: "#/components/schemas/DnsState"
           description: Whether it points there.
+        readAsAddress:
+          type: boolean
+          description: |-
+            A name whose last label ends in a digit right before the dotted address, which reads as
+            part of the address.
         resolved:
           type: array
           items:
@@ -9955,6 +9960,11 @@ components:
         setup:
           $ref: "#/components/schemas/DomainSetup"
           description: How far its setup is, from `dns` and `certificate`.
+        shared:
+          type: boolean
+          description: >-
+            An sslip.io or nip.io name, which resolves to the address it carries and needs
+            no record.
         target:
           type: array
           items:
@@ -19905,6 +19915,10 @@ components:
       - PodField
       - ResourceField
       - File
+    SslipName:
+      type: string
+      description: An sslip.io or nip.io name, which needs no DNS record.
+      pattern: \.(sslip|nip)\.io$
     StatusCause:
       type: string
       description: What a failing pod's reason means for a person. An open set.
