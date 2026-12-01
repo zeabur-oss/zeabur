@@ -92,7 +92,7 @@ export const createOrderQuery = (
   return queryOptions({
     queryKey: ["project", project, "create-order", kinds],
     queryFn: async ({ signal }) =>
-      await zeabur.orderCreation(project, { objects: kinds }, { signal }),
+      await zeabur.previewCreateOrder(project, { objects: kinds }, { signal }),
     staleTime: Infinity,
   })
 }

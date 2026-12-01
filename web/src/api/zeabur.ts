@@ -13625,19 +13625,19 @@ export const listCreatable = async (
   })
 }
 
-export const getOrderCreationUrl = (project: ProjectName) => {
+export const getPreviewCreateOrderUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/create-order`
 }
 
 /**
  * @summary The positions of objects in the order a plan creates them.
  */
-export const orderCreation = async (
+export const previewCreateOrder = async (
   project: ProjectName,
   createOrderRequest: CreateOrderRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CreateOrder> => {
-  return zeaburFetch<CreateOrder>(getOrderCreationUrl(project), {
+  return zeaburFetch<CreateOrder>(getPreviewCreateOrderUrl(project), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),

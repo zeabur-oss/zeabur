@@ -41,7 +41,7 @@ pub struct CreateOrder {
 
 /// The positions of objects in the order a plan creates them.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/create-order", tag = "projects",
-    operation_id = "orderCreation",
+    operation_id = "previewCreateOrder",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = CreateOrderRequest,
     responses((status = 200, body = CreateOrder), Problems<400>))]
