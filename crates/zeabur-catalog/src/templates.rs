@@ -20,6 +20,8 @@ use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Entry, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
 use zeabur_catalog_format::template;
+use zeabur_kube::k8s_openapi::api::core::v1::Secret;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::adapters::documentation as documentation_of;
 use zeabur_model::kernel::dns::{is_dns_label, is_hostname};
 
@@ -396,7 +398,8 @@ impl Catalog {
         self.find(id)?.read(id)
     }
 
-    /// The objects of the template `id` for `options`, in the order of its `manifests.yaml`.
+    /// The objects of the template `id` for `options`, in the order of its `manifests.yaml`. They
+    /// are the template author's YAML of any kind, so they stay untyped, an edge.
     ///
     /// # Errors
     ///
@@ -721,9 +724,10 @@ fn documentation(nodes: &[Node]) -> Option<String> {
 }
 
 /// One Secret for each name the generated inputs share, with a new value for each, as the web
-/// interface creates them in the plan that deploys the template.
+/// interface creates them in the plan that deploys the template. Each is a typed `Secret`, written
+/// as the JSON object the caller gets with the rendered ones.
 fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
-    let mut secrets: BTreeMap<&str, serde_json::Map<String, Value>> = BTreeMap::new();
+    let mut secrets: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
     for input in &template.inputs {
         let (Some(generate), Some(secret)) = (input.generate, &input.secret) else {
             continue;
@@ -741,20 +745,27 @@ fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
         secrets
             .entry(secret.name.as_str())
             .or_default()
-            .insert(secret.key.clone(), json!(value));
+            .insert(secret.key.clone(), value);
     }
-    Ok(secrets
+    secrets
         .into_iter()
         .map(|(name, data)| {
-            json!({
-                "apiVersion": "v1",
-                "kind": "Secret",
-                "metadata": {"name": name, "labels": template.labels},
-                "type": "Opaque",
-                "stringData": data,
+            serde_json::to_value(Secret {
+                metadata: ObjectMeta {
+                    name: Some(name.to_owned()),
+                    labels: Some(template.labels.clone()),
+                    ..ObjectMeta::default()
+                },
+                type_: Some("Opaque".to_owned()),
+                string_data: Some(data),
+                ..Secret::default()
+            })
+            .map_err(|e| RenderError::Broken {
+                template: template.id.clone(),
+                detail: e.to_string(),
             })
         })
-        .collect())
+        .collect()
 }
 
 /// The objects of the template `id` read from `source`, for `options`.
