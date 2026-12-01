@@ -830,7 +830,8 @@ fn invalid(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
-/// The creation of the object `after` as the write of a plan.
+/// The creation of the object `after` as the write of a plan. `after` is the body the write sends,
+/// so it is a `Value`: an edge.
 fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> Planned {
     Planned {
         target: resource.target(namespace, name),
@@ -843,7 +844,7 @@ fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> 
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
 /// changed since it was read; `None` when nothing changes. The `spec` compared and patched is
-/// the object's own JSON, as the patch sends it.
+/// the object's own JSON, as the patch sends it, so `after` and the patch are `Value`s: an edge.
 fn change<K>(
     resource: &ResourceRef,
     namespace: &str,
@@ -1151,7 +1152,8 @@ async fn routes_of(
 }
 
 /// The namespace of a copy: a project like a new one, at the Pod Security level of the
-/// original, so its pods run there as they ran in the original.
+/// original, so its pods run there as they ran in the original. The body of the create is a
+/// `Value`: an edge.
 fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
     let made = zeabur_plan::project_namespace(
         &zeabur_plan::Conventions::ZEABUR,
@@ -1646,6 +1648,7 @@ async fn compute(
     Ok(computed)
 }
 
+/// The YAML a plan shows for a JSON `object`: an edge, the view of a write.
 fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
