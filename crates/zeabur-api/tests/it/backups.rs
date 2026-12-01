@@ -553,6 +553,36 @@ mod tests {
         assert!(found["verdict"].get("backup").is_none());
     }
 
+    #[tokio::test]
+    async fn a_size_with_an_unreadable_volume_backup_is_unknown_not_the_readable_half() {
+        let volume = |name: &str, bytes: i64| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "PodVolumeBackup",
+                "metadata": {"name": name, "namespace": "velero",
+                    "labels": {"velero.io/backup-name": "good"}},
+                "spec": {"node": "n", "pod": {"name": "p", "namespace": "shop"},
+                    "volume": "data", "backupStorageLocation": "default",
+                    "repoIdentifier": "r", "tags": {}},
+                "status": {"progress": {"bytesDone": bytes, "totalBytes": bytes}}
+            }))
+        };
+        let mut broken = volume("pvb-2", 7);
+        broken.data["status"]["progress"]["bytesDone"] = json!("seven");
+        let cluster = velero(vec![
+            location(),
+            schedule(),
+            backup("good", "Completed"),
+            volume("pvb-1", 5),
+            broken,
+        ]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let row = &found["backups"][0];
+        assert_eq!(row["name"], "good");
+        assert!(row.get("bytes").is_none(), "{row}");
+        assert!(row["bytesUnreadable"].as_str().unwrap().contains("pvb-2"));
+    }
+
     fn backup(name: &str, phase: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Backup",

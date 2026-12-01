@@ -875,7 +875,11 @@ function useBackupFacts(backup: Schemas.VeleroBackup) {
   return [
     scope(backup.namespaces),
     backup.items != null ? t("clusterBackups.items", backup.items, backup.totalItems) : "",
-    backup.bytes ? memory(backup.bytes) : "",
+    backup.bytesUnreadable
+      ? t("clusterBackups.sizeUnknown")
+      : backup.bytes
+        ? memory(backup.bytes)
+        : "",
     backup.errors > 0 ? t("clusterBackups.errors", backup.errors) : "",
     backup.warnings > 0 ? t("clusterBackups.warnings", backup.warnings) : "",
     backup.expiresAt ? t("clusterBackups.keptUntil", formatDate(backup.expiresAt, locale)) : "",

@@ -551,6 +551,7 @@ struct Unparsed {
     namespace: String,
     name: String,
     error: String,
+    labels: BTreeMap<String, String>,
 }
 
 impl<K> Default for Parsed<K> {
@@ -569,6 +570,24 @@ impl<K> Parsed<K> {
             .iter()
             .filter(|u| u.namespace == namespace)
             .collect()
+    }
+}
+
+/// A backup's size is a sum over its volume backups, so one that does not read makes the sum
+/// unknown, not smaller. A volume backup that names no backup could belong to any.
+fn unknown_size_if_volumes_unreadable(backup: &mut v::BackupView, unparsed: &[Unparsed]) {
+    let errors: Vec<String> = unparsed
+        .iter()
+        .filter(|u| {
+            u.labels
+                .get(v::BACKUP_LABEL)
+                .is_none_or(|name| *name == backup.name)
+        })
+        .map(|u| format!("{}: {}", u.name, u.error))
+        .collect();
+    if !errors.is_empty() {
+        backup.bytes = None;
+        backup.bytes_unreadable = Some(errors.join("; "));
     }
 }
 
@@ -629,6 +648,7 @@ where
                         namespace: object.metadata.namespace.clone().unwrap_or_default(),
                         name: object.metadata.name.clone().unwrap_or_default(),
                         error: error.to_string(),
+                        labels: object.metadata.labels.clone().unwrap_or_default(),
                     }),
                 }
             }
@@ -742,6 +762,9 @@ pub(crate) async fn get(
         .iter()
         .map(|b| v::backup(b, &bytes, &readable_locations))
         .collect();
+    for backup in &mut listed {
+        unknown_size_if_volumes_unreadable(backup, &volumes.unparsed);
+    }
     listed.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
     let total_backups = listed.len();
     listed.truncate(SHOWN);

@@ -20737,6 +20737,13 @@ components:
           format: int64
           description: Bytes its file-system backups copied.
           minimum: 0
+        bytesUnreadable:
+          type:
+          - string
+          - "null"
+          description: |-
+            Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
+            of the others would be too small.
         errors:
           type: integer
           format: int64

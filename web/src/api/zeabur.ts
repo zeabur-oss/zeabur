@@ -3036,6 +3036,12 @@ export type VeleroBackup = {
    */
   bytes?: number | null
   /**
+   * Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
+   * of the others would be too small.
+   * @nullable
+   */
+  bytesUnreadable?: string | null
+  /**
    * Errors Velero counted.
    * @minimum 0
    */

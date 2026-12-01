@@ -144,7 +144,8 @@ pub const BACKUP_KEY: &str = "velero-backup-key";
 pub const BACKUP_KEY_KEY: &str = "key";
 /// The label Velero puts on a schedule's backups.
 pub const SCHEDULE_LABEL: &str = "velero.io/schedule-name";
-const BACKUP_LABEL: &str = "velero.io/backup-name";
+/// The label Velero puts on a volume backup, naming its backup.
+pub const BACKUP_LABEL: &str = "velero.io/backup-name";
 const API_VERSION: &str = "velero.io/v1";
 
 /// Whether Velero can reach a location.
@@ -299,6 +300,10 @@ pub struct BackupView {
     /// Bytes its file-system backups copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
+    /// Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
+    /// of the others would be too small.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_unreadable: Option<String>,
     /// Why it did not finish well.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
@@ -332,6 +337,7 @@ impl BackupView {
             errors: 0,
             warnings: 0,
             bytes: None,
+            bytes_unreadable: None,
             failure: None,
             reason: None,
             unreadable: Some(error.to_owned()),
@@ -657,6 +663,7 @@ pub fn backup(
         errors,
         warnings: count(status.warnings).unwrap_or(0),
         bytes: bytes.get(&name).copied(),
+        bytes_unreadable: None,
         reason: reason(
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
