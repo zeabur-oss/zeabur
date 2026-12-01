@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# MOCO and mariadb-operator objects are read by their own schemas
+# MOCO and mariadb-operator objects read through the fields Zeabur uses
 
-Zeabur now reads MOCO MySQL clusters and backup policies, and mariadb-operator servers and backups, with types made from the CRDs of MOCO v0.37.0 and mariadb-operator 26.10.2. An object that does not match its definition, such as a MOCO cluster whose conditions lack a reason or a MariaDB without a condition time, is listed as unreadable with the reason, and a plan that creates one stops with an error naming the object, instead of showing guessed details.
+Zeabur now reads MOCO MySQL clusters and backup policies, and mariadb-operator servers and backups, through the fields it uses. A newer operator that adds a field or a value of an enum no longer makes the object unreadable. A field of another shape than its CRD gives it leaves out only what needs it, such as the state or the connection, and the database page names the field.

@@ -8,6 +8,7 @@
 
 use serde::de::DeserializeOwned;
 use zeabur_kube::DynamicObject;
+use zeabur_model::ViewGap;
 
 use crate::NotReadable;
 
@@ -29,4 +30,15 @@ pub(crate) fn read<V: DeserializeOwned>(
         name: object.metadata.name.clone().unwrap_or_default(),
         error: format!("{e} ({version})"),
     })
+}
+
+/// `gaps` without repeats, in order.
+pub(crate) fn unique(gaps: &[ViewGap]) -> Vec<ViewGap> {
+    let mut out: Vec<ViewGap> = Vec::new();
+    for gap in gaps {
+        if !out.contains(gap) {
+            out.push(gap.clone());
+        }
+    }
+    out
 }
