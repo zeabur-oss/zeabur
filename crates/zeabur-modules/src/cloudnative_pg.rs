@@ -460,16 +460,20 @@ fn backups_ready(conditions: &[Cond], store_created: Option<Timestamp>, runs: &[
 fn store(read: &StoreRead<'_>, in_use: bool, gaps: &mut Vec<ViewGap>) -> Store {
     let mut own = Vec::new();
     let spec = read.view.spec.as_ref();
+    if spec.is_none() {
+        own.push(ViewGap::unset("spec", PLUGIN));
+    }
     let configuration =
-        spec.and_then(|s| s.configuration.get("spec.configuration", PLUGIN, &mut own));
+        spec.and_then(|s| s.configuration.need("spec.configuration", PLUGIN, &mut own));
     let text = |field: Option<&Field<String>>, path: &str, own: &mut Vec<ViewGap>| {
         filled(field.and_then(|f| f.get(path, PLUGIN, own)))
     };
-    let destination = text(
-        configuration.map(|c| &c.destination_path),
-        "spec.configuration.destinationPath",
-        &mut own,
-    );
+    let destination = configuration
+        .and_then(|c| {
+            c.destination_path
+                .need("spec.configuration.destinationPath", PLUGIN, &mut own)
+        })
+        .and_then(|d| filled(Some(d)));
     let endpoint = text(
         configuration.map(|c| &c.endpoint_url),
         "spec.configuration.endpointURL",
@@ -1718,5 +1722,44 @@ mod tests {
         assert!(found.schedules[0].unreadable.is_some());
         assert_eq!(found.runs.len(), 1);
         assert!(found.runs[0].unreadable.is_some());
+    }
+
+    #[test]
+    fn a_store_without_its_destination_leaves_the_backups_unknown() {
+        let pg = |name: &str| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "pg", "namespace": "shop"},
+                "spec": {"instances": 1, "storage": {"size": "1Gi"},
+                         "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                                      "parameters": {"barmanObjectName": name}}]},
+                "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                           "conditions": [
+                    {"type": "ContinuousArchiving", "status": "True", "lastTransitionTime": "2026-10-22T16:02:32Z"},
+                    {"type": "Ready", "status": "True", "lastTransitionTime": "2026-10-22T16:02:41Z"}]}
+            }))
+        };
+        for spec in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!({"configuration": {}}),
+        ] {
+            let store = object(serde_json::json!({
+                "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+                "metadata": {"name": "pg-backups", "namespace": "shop"},
+                "spec": spec
+            }));
+            let db = database("shop", &pg("pg-backups"), &[store], &[], &[]);
+            assert!(!db.backups.ready, "{spec}");
+            assert!(
+                db.backups
+                    .unread
+                    .iter()
+                    .any(|gap| gap.reason == ViewGapReason::Unset
+                        && gap.object.as_deref() == Some("pg-backups")),
+                "{:?}",
+                db.backups.unread
+            );
+        }
     }
 }
