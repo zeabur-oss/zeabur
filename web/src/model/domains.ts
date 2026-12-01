@@ -55,18 +55,6 @@ export function wildcardFor(host: string, suffixes: readonly string[] = []): str
 /** sslip.io and nip.io names resolve to the address they carry, with no record to add. */
 export const isSslip = (host: string) => /\.(sslip|nip)\.io$/.test(host)
 
-/** The sslip.io suffix for `address`: dashes, so URLs under it stay one label deep. */
-export const sslipSuffix = (address: string) => `${address.replaceAll(/[.:]/g, "-")}.sslip.io`
-
-/** A dotted address suffix (`203.0.113.7.sslip.io`) written with dashes. A name that ends in a
- * digit before a dotted address is read as part of it (`web-5.203.0.113.7.sslip.io` is
- * `5.203.0.113`); dashes keep the address apart. */
-export const dashedSuffix = (suffix: string) =>
-  suffix.replace(
-    /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(sslip|nip)\.io$/,
-    "$1-$2-$3-$4.$5.io",
-  )
-
 /** A name that ends in a digit right before a dotted address, which reads as part of it. */
 const digitBeforeAddress = (host: string) =>
   /\d\.\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\.(sslip|nip)\.io$/.test(host)

@@ -98,6 +98,36 @@ pub fn sslip_address(suffix: &str) -> Option<String> {
         .map(|v6| v6.to_string())
 }
 
+/// The sslip.io suffix that carries `address`, with dashes so a name under it stays one label
+/// deep: `203-0-113-7.sslip.io`, `2001-db8--1.sslip.io`. `None` when `address` is not an IP
+/// address.
+#[must_use]
+pub fn sslip_suffix(address: &str) -> Option<String> {
+    let ip: std::net::IpAddr = address.parse().ok()?;
+    let dashed = ip.to_string().replace(['.', ':'], "-");
+    Some(format!("{dashed}.sslip.io"))
+}
+
+/// `suffix` with an address written as dots (`203.0.113.7.sslip.io`) written with dashes.
+///
+/// A name that ends in a digit before a dotted address reads as part of it
+/// (`web-5.203.0.113.7.sslip.io` is `5.203.0.113`), so the dashes keep the address apart.
+#[must_use]
+pub fn dashed_suffix(suffix: &str) -> String {
+    let Some((rest, service)) = suffix
+        .strip_suffix(".sslip.io")
+        .map(|rest| (rest, "sslip"))
+        .or_else(|| suffix.strip_suffix(".nip.io").map(|rest| (rest, "nip")))
+    else {
+        return suffix.to_owned();
+    };
+    if rest.parse::<Ipv4Addr>().is_ok() {
+        format!("{}.{service}.io", rest.replace('.', "-"))
+    } else {
+        suffix.to_owned()
+    }
+}
+
 /// The suffixes in use for this person, and where they come from.
 pub(crate) async fn effective(
     cluster: &dyn Cluster,
@@ -133,6 +163,10 @@ pub struct SuffixCheck {
     /// For an sslip.io or nip.io suffix, the address it carries.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sslip: Option<String>,
+    /// For an sslip.io or nip.io suffix whose address is no longer the ingress's, the sslip.io
+    /// suffix that carries the ingress's first address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
 }
 
 /// The domains new URLs are suggested under.
@@ -224,12 +258,19 @@ fn check(name: &str, probe: String, answer: Option<&Resolved>, target: &[String]
         Some(Resolved::NotFound(_)) => (DnsState::Missing, Vec::new()),
         _ => (DnsState::Unknown, Vec::new()),
     };
+    let sslip = sslip_address(name);
+    let moved_to = sslip
+        .as_ref()
+        .filter(|address| !target.contains(address))
+        .and_then(|_| target.first())
+        .and_then(|first| sslip_suffix(first));
     SuffixCheck {
         name: name.to_owned(),
         probe,
         dns,
         resolved,
-        sslip: sslip_address(name),
+        sslip,
+        moved_to,
     }
 }
 
@@ -358,6 +399,44 @@ mod tests {
         );
         assert_eq!(sslip_address("apps.sslip.io"), None);
         assert_eq!(sslip_address("apps.example.com"), None);
+    }
+
+    #[test]
+    fn a_suffix_writes_its_address_in_one_label() {
+        assert_eq!(
+            sslip_suffix("203.0.113.7").as_deref(),
+            Some("203-0-113-7.sslip.io")
+        );
+        assert_eq!(
+            sslip_suffix("2001:db8::1").as_deref(),
+            Some("2001-db8--1.sslip.io")
+        );
+        assert_eq!(sslip_suffix("lb.example.com"), None);
+        assert_eq!(
+            dashed_suffix("172.238.20.4.sslip.io"),
+            "172-238-20-4.sslip.io"
+        );
+        assert_eq!(dashed_suffix("10.0.0.1.nip.io"), "10-0-0-1.nip.io");
+        assert_eq!(
+            dashed_suffix("203-0-113-7.sslip.io"),
+            "203-0-113-7.sslip.io"
+        );
+        assert_eq!(dashed_suffix("apps.example.com"), "apps.example.com");
+    }
+
+    #[test]
+    fn a_sslip_suffix_names_where_to_move_when_its_address_is_no_longer_the_ingress() {
+        let target = vec!["198.51.100.1".to_owned()];
+        let moved = check("203-0-113-7.sslip.io", String::new(), None, &target);
+        assert_eq!(moved.moved_to.as_deref(), Some("198-51-100-1.sslip.io"));
+        let here = check("198-51-100-1.sslip.io", String::new(), None, &target);
+        assert_eq!(here.moved_to, None);
+        let plain = check("apps.example.com", String::new(), None, &target);
+        assert_eq!(plain.moved_to, None);
+        assert_eq!(
+            check("203-0-113-7.sslip.io", String::new(), None, &[]).moved_to,
+            None
+        );
     }
 
     #[test]

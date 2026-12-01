@@ -174,7 +174,10 @@ pub(crate) async fn get(
         distribution: distribution(&version),
         kubernetes_version: version,
         domains: crate::settings::DomainSettings {
-            suffixes,
+            suffixes: suffixes
+                .iter()
+                .map(|suffix| crate::settings::domains::dashed_suffix(suffix))
+                .collect(),
             ..state.settings.domains.clone()
         },
         builds: state.settings.builds.clone(),

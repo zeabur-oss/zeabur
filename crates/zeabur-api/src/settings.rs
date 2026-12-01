@@ -145,7 +145,8 @@ impl Default for GitHubSettings {
 pub struct DomainSettings {
     /// The domains a new URL is suggested under, as `<service>-<project>.<suffix>`, the first by
     /// default; a wildcard DNS record sends each to the cluster's ingress. Empty: people type the
-    /// whole host. The list chosen on the cluster page, when there is one (see [`domains`]).
+    /// whole host. The list chosen on the cluster page, when there is one (see [`domains`]). A
+    /// sslip.io or nip.io address is written with dashes (`203-0-113-7.sslip.io`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suffixes: Vec<String>,
     /// The cert-manager `ClusterIssuer` a new URL's certificate comes from. `None`: a new URL

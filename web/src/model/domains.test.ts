@@ -7,8 +7,6 @@ import {
   isSslip,
   plainFirst,
   recordsFor,
-  dashedSuffix,
-  sslipSuffix,
   wildcardFor,
 } from "@/model/domains"
 import type { PublicRoute } from "@/model/service"
@@ -117,18 +115,9 @@ describe("wildcardFor", () => {
 })
 
 describe("sslip.io", () => {
-  test("a suffix keeps the address in one label", () => {
-    expect(sslipSuffix("203.0.113.7")).toBe("203-0-113-7.sslip.io")
-    expect(sslipSuffix("2001:db8::1")).toBe("2001-db8--1.sslip.io")
+  test("a name under an sslip.io suffix is one", () => {
     expect(isSslip("web-shop.203-0-113-7.sslip.io")).toBe(true)
     expect(isSslip("web.example.com")).toBe(false)
-  })
-
-  test("a dotted suffix is written with dashes, so a name that ends in a digit stays apart", () => {
-    expect(dashedSuffix("172.238.20.4.sslip.io")).toBe("172-238-20-4.sslip.io")
-    expect(dashedSuffix("10.0.0.1.nip.io")).toBe("10-0-0-1.nip.io")
-    expect(dashedSuffix("203-0-113-7.sslip.io")).toBe("203-0-113-7.sslip.io")
-    expect(dashedSuffix("apps.example.com")).toBe("apps.example.com")
   })
 
   test("a wrong sslip.io name is a problem with the name, not a record to add", () => {
