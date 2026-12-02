@@ -1,6 +1,8 @@
-//! A Service that only the cluster reaches, reached from this computer through kube-apiserver
-//! with the person's own rights (`pods/portforward`), as `kubectl port-forward` does: to a ready
-//! pod of the Service, at the pod's port for the Service port.
+//! A port-forward to a Service that only the cluster reaches.
+//!
+//! This computer reaches it through kube-apiserver with the person's own rights
+//! (`pods/portforward`), as `kubectl port-forward` does: to a ready pod of the Service, at the
+//! pod's port for the Service port.
 
 use k8s_openapi::api::core::v1::Service;
 use k8s_openapi::api::discovery::v1::EndpointSlice;

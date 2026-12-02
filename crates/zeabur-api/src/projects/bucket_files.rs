@@ -421,7 +421,7 @@ async fn forward_to(
                 &what,
                 list_read("discovery.k8s.io", "endpointslices", Some(namespace)),
             ),
-            other => ApiError::from(Problem::new(
+            other @ (NoPod::NoPort(_) | NoPod::NotReady) => ApiError::from(Problem::new(
                 Kind::Unavailable,
                 format!("The store's S3 gateway {name} cannot be reached: {other}."),
             )),
