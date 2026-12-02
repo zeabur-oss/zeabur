@@ -81,6 +81,7 @@ import {
   keepsEverything,
   rseqNote,
   isStalled,
+  runNote,
   lastRun,
   removeBackup,
   removeBackupSummary,
@@ -960,7 +961,7 @@ function Runs({ project, database }: { project: string; database: Database }) {
         <ul className="flex flex-col">
           {runs.map((r) => {
             const stalled = isStalled(database, r, now)
-            const note = stalled ? t("db.backup.stalledNote") : r.message
+            const note = stalled ? t("db.backup.stalledNote") : runNote(r)
             return (
               <li
                 key={r.name}

@@ -17,6 +17,7 @@ import {
   backupsSummary,
   currentTarget,
   isStalled,
+  runNote,
   removeBackup,
   turnOffBackups,
   turnOffSummary,
@@ -897,6 +898,22 @@ describe("the review of a backup form", () => {
       lines: ["db.backup.saidNow(pg, s3://backups/pg)"],
       action: "db.backup.now",
     })
+  })
+})
+
+describe("a backup run's note", () => {
+  const run = {
+    name: "pg-1",
+    outcome: "unknown",
+    message: "from the provider",
+  } as Schemas.BackupRun
+
+  test("an unreadable run says why, before the provider's message", () => {
+    expect(runNote({ ...run, unreadable: "status.phase: invalid type" })).toBe(
+      "status.phase: invalid type",
+    )
+    expect(runNote(run)).toBe("from the provider")
+    expect(runNote({ name: "pg-2", outcome: "succeeded" } as Schemas.BackupRun)).toBeUndefined()
   })
 })
 
