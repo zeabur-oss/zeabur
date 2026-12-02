@@ -127,8 +127,9 @@ pub(crate) const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
             | BackupPhase::WaitingForPluginOperationsPartiallyFailed
             | BackupPhase::Finalizing
             | BackupPhase::FinalizingPartiallyFailed,
-        ) => Outcome::Running,
-        Some(BackupPhase::Deleting) | None => Outcome::Unknown,
+        )
+        | None => Outcome::Running,
+        Some(BackupPhase::Deleting) => Outcome::Unknown,
     }
 }
 
@@ -361,6 +362,17 @@ mod tests {
         assert_eq!(outcome("Queued"), Outcome::Running);
         assert_eq!(outcome("ReadyToStart"), Outcome::Running);
         assert_eq!(outcome("Deleting"), Outcome::Unknown);
+    }
+
+    #[test]
+    fn a_backup_velero_has_not_picked_up_yet_is_running() {
+        let fresh = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Backup",
+            "metadata": {"name": "daily-1", "namespace": "velero"},
+            "spec": {"includedNamespaces": ["shop"]}
+        }));
+        let found = findings("shop", &[], &[fresh], &[]);
+        assert_eq!(found.runs[0].outcome, Outcome::Running);
     }
 
     #[test]

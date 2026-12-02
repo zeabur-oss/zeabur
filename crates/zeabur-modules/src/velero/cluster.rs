@@ -1917,4 +1917,99 @@ mod tests {
         assert_eq!(keep_days("36h0m0s"), None);
         assert_eq!(ttl(7), "168h0m0s");
     }
+
+    /// The object `kind` named `pending`, with `spec` and no status, and the one named `odd`,
+    /// with `status`.
+    fn without_and_with_status(kind: &str, spec: &Value, status: &Value) -> [DynamicObject; 2] {
+        let one = |name: &str| {
+            json!({"apiVersion": API_VERSION, "kind": kind,
+                "metadata": {"name": name, "namespace": "velero",
+                             "labels": {BACKUP_LABEL: "zeabur-1"}},
+                "spec": spec})
+        };
+        let mut odd = one("odd");
+        odd["status"] = status.clone();
+        [dynamic(one("pending")), dynamic(odd)]
+    }
+
+    fn unread<K: kube::Resource + serde::de::DeserializeOwned>(object: &DynamicObject) -> bool {
+        crate::try_parsed::<K>(object).is_err()
+    }
+
+    #[test]
+    fn a_backup_without_status_runs_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "Backup",
+            &json!({"includedNamespaces": ["*"]}),
+            &json!({"phase": "Done"}),
+        );
+        let view = backup(&crate::try_parsed(&pending).unwrap(), &BTreeMap::new(), &[]);
+        assert_eq!(view.outcome, Outcome::Running);
+        assert_eq!(view.phase, None);
+        assert!(unread::<Backup>(&odd));
+    }
+
+    #[test]
+    fn a_schedule_without_status_has_no_backup_yet_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "Schedule",
+            &json!({"schedule": "0 3 * * *", "template": {}}),
+            &json!({"lastBackup": "last night"}),
+        );
+        let view = schedule(&crate::try_parsed(&pending).unwrap());
+        assert_eq!(view.last_backup, None);
+        assert_eq!(view.unreadable, None);
+        assert!(unread::<Schedule>(&odd));
+    }
+
+    #[test]
+    fn a_location_without_status_is_not_checked_yet_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "BackupStorageLocation",
+            &json!({"provider": "aws", "objectStorage": {"bucket": "backups"}}),
+            &json!({"phase": "Reachable"}),
+        );
+        let view = location(&crate::try_parsed(&pending).unwrap());
+        assert_eq!(view.phase, LocationPhase::Unknown);
+        assert!(unread::<BackupStorageLocation>(&odd));
+    }
+
+    #[test]
+    fn a_volume_backup_without_status_copied_nothing_yet_and_one_whose_status_does_not_read_is_a_gap()
+     {
+        let [pending, odd] = without_and_with_status(
+            "PodVolumeBackup",
+            &json!({"backupStorageLocation": "default", "node": "node-1", "volume": "data",
+                    "pod": {"name": "api-0", "namespace": "shop"}, "repoIdentifier": ""}),
+            &json!({"progress": {"bytesDone": "1 KiB"}}),
+        );
+        let bytes = volume_bytes(&[crate::try_parsed(&pending).unwrap()]);
+        assert_eq!(bytes.get("zeabur-1"), Some(&0));
+        assert!(unread::<PodVolumeBackup>(&odd));
+    }
+
+    #[test]
+    fn a_restore_without_status_runs_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "Restore",
+            &json!({"backupName": "zeabur-1"}),
+            &json!({"phase": "Done"}),
+        );
+        let view = restore(&crate::try_parsed(&pending).unwrap());
+        assert_eq!(view.outcome, Outcome::Running);
+        assert_eq!(view.phase, None);
+        assert!(unread::<Restore>(&odd));
+    }
+
+    #[test]
+    fn a_download_without_status_has_no_url_yet_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "DownloadRequest",
+            &json!({"target": {"kind": "BackupContents", "name": "zeabur-1"}}),
+            &json!({"phase": "Processed", "downloadURL": "https://s3.example.com/x",
+                    "expiration": "in an hour"}),
+        );
+        assert_eq!(download_url(&crate::try_parsed(&pending).unwrap()), None);
+        assert!(unread::<DownloadRequest>(&odd));
+    }
 }

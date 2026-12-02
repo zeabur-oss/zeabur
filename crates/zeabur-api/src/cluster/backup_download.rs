@@ -86,8 +86,10 @@ async fn signed_url(
                 super::backups::right(verb, "downloadrequests", namespace, None),
             )
         })?;
+        // A request whose status does not read fails here, not at the timeout.
         let signed = state
-            .and_then(|o| typed::<DownloadRequest>(o).ok())
+            .map(typed::<DownloadRequest>)
+            .transpose()?
             .and_then(|o| v::download_url(&o));
         if let Some((url, _)) = signed {
             return Ok(url);

@@ -351,7 +351,8 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         Some(Reason::Succeeded) => Outcome::Succeeded,
         Some(Reason::Failed) => Outcome::Failed,
         None if holds(status, ConditionType::Progressing).is_some()
-            || holds(status, ConditionType::Ready).is_some() =>
+            || holds(status, ConditionType::Ready).is_some()
+            || status.is_none_or(|s| s.conditions.is_empty()) =>
         {
             Outcome::Running
         }
@@ -841,6 +842,22 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_k8up_has_not_picked_up_yet_is_running() {
+        let mut no_status = backup("fresh", json!([]));
+        no_status.data.as_object_mut().unwrap().remove("status");
+        let found = findings(
+            "shop",
+            &[],
+            &[no_status, backup("empty", json!([]))],
+            &[claim("uploads")],
+        );
+        for run in &found.runs {
+            assert_eq!(run.unreadable, None, "{}", run.name);
+            assert_eq!(run.outcome, Outcome::Running, "{}", run.name);
+        }
+    }
+
+    #[test]
     fn a_backup_whose_conditions_or_spec_do_not_read_is_unreadable_not_a_run() {
         let condition = |field: &str, value: Value| {
             let mut c = completed("Succeeded");
@@ -1049,6 +1066,20 @@ mod tests {
         assert_eq!(listed[0].into.as_deref(), Some("uploads"));
         let names: Vec<&str> = unread.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(names, ["odd", "no-reason", "no-spec"]);
+    }
+
+    #[test]
+    fn a_restore_k8up_has_not_picked_up_yet_is_running() {
+        let fresh = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Restore",
+            "metadata": {"name": "fresh", "namespace": "shop",
+                         "labels": {VOLUME_LABEL: "uploads"}},
+            "spec": {"snapshot": "aaaaaaaa"}
+        }));
+        let mut unread = Vec::new();
+        let listed = restores(&[fresh], "uploads", &mut unread);
+        assert_eq!(unread, Vec::new());
+        assert_eq!(listed[0].outcome, Outcome::Running);
     }
 
     #[test]
