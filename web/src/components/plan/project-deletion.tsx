@@ -8,7 +8,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
-import { CoverageRow, useBackups, type Coverage } from "@/components/backups"
+import { CoverageRow, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { bounded } from "@/components/plan/groups"
 import type { PlanAsk } from "@/components/plan/planner"
@@ -31,7 +31,7 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
   const found = data?.coverage.find(
     (c) => c.target.kind === target.kind && c.target.name === target.name,
   )
-  return found ?? { target, scheduledBy: [] }
+  return found ?? { target, state: "unknown", scheduledBy: [], points: [] }
 }
 
 function fateText(t: Translate, volume: Schemas.VolumeDeletion): string {
@@ -152,7 +152,7 @@ function Deletion({
   )
   const databaseAction = (name: string, coverage: Coverage): ReactNode => {
     const database = databases.find((d) => d.name === name)
-    if (recentBackup(coverage.lastRun) || !database) return null
+    if (recentBackup(lastOf(coverage)) || !database) return null
     if (!canBackUpNow(database.engine) || !database.backups.ready) return null
     return backUp({
       title: t("db.backup.planNow", database.name),
@@ -162,7 +162,7 @@ function Deletion({
   }
   const volumeAction = (claim: string, coverage: Coverage): ReactNode => {
     const schedule = backups ? scheduleOf(backups, claim) : undefined
-    if (recentBackup(coverage.lastRun) || !schedule) return null
+    if (recentBackup(lastOf(coverage)) || !schedule) return null
     const changes = backUpVolumeNow(schedule, claim, now)
     return changes.length > 0 ? backUp({ title: t("deletion.backUpVolume", claim), changes }) : null
   }

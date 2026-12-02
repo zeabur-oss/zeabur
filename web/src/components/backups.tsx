@@ -1,18 +1,11 @@
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { backupsQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
-import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
 import { objectPlace } from "@/lib/objects"
 import { cn } from "@/lib/utils"
@@ -61,10 +54,61 @@ function providerOf(scheduledBy: string) {
   return scheduledBy.split(":")[0] ?? scheduledBy
 }
 
+/** A target's newest backup that reads. */
+export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.unreadable)
+
+/** A target's newest finished backup that reads: the one its state rests on. */
+const finishedOf = (coverage: Coverage) =>
+  coverage.points.find((r) => !r.unreadable && r.outcome !== "running")
+
 /** A namespace row with nothing backing it up would only repeat the provider note. */
 export function shownCoverage(coverage: Coverage[]) {
   return coverage.filter(
-    (c) => c.target.kind !== "namespace" || c.scheduledBy.length > 0 || c.lastRun,
+    (c) => c.target.kind !== "namespace" || c.scheduledBy.length > 0 || c.points.length > 0,
+  )
+}
+
+/** The targets whose newest finished backup failed, for Needs attention. */
+export const failingCoverage = (coverage: Coverage[]) =>
+  coverage.filter((c) => c.state === "failing")
+
+/** A target's state as the server worked it out: a pill, or a note when nothing has run. */
+export function CoverageState({ coverage }: { coverage: Coverage }) {
+  const t = useT()
+  const finished = finishedOf(coverage)
+  switch (coverage.state) {
+    case "unscheduled":
+      if (coverage.target.kind !== "namespace" && !finished)
+        return (
+          <StatusPill health="warn" size="sm" dot={false}>
+            {t("backups.none")}
+          </StatusPill>
+        )
+      break
+    case "waiting":
+      return (
+        <span className="shrink-0 type-meta text-muted-foreground">
+          {lastOf(coverage)?.outcome === "running" ? t("backups.running") : t("backups.noRun")}
+        </span>
+      )
+    case "unknown":
+      if (!finished) return null
+      break
+    case "ok":
+    case "failing":
+      break
+  }
+  if (!finished) return null
+  return (
+    <span className="flex shrink-0 items-center gap-2">
+      <StatusPill health={outcomeHealth[finished.outcome]} size="sm">
+        {t(`backups.${finished.outcome}`)}
+      </StatusPill>
+      <Ago
+        iso={finished.finishedAt ?? finished.startedAt}
+        className="type-meta text-muted-foreground"
+      />
+    </span>
   )
 }
 
@@ -79,7 +123,6 @@ export function CoverageRow({
   action?: ReactNode
 }) {
   const t = useT()
-  const run = coverage.lastRun
   const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
   const unreadable = (coverage.unreadable?.length ?? 0) > 0
   return (
@@ -97,21 +140,43 @@ export function CoverageRow({
                 : t("backups.unscheduled"))}
         </span>
       </div>
-      {run ? (
-        <span className="flex shrink-0 items-center gap-2">
-          <StatusPill health={outcomeHealth[run.outcome]} size="sm">
-            {t(`backups.${run.outcome}`)}
-          </StatusPill>
-          <Ago iso={run.finishedAt ?? run.startedAt} className="type-meta text-muted-foreground" />
-        </span>
-      ) : coverage.target.kind !== "namespace" && providers.length === 0 && !unreadable ? (
-        <StatusPill health="warn" size="sm" dot={false}>
-          {t("backups.none")}
-        </StatusPill>
-      ) : (
-        <span className="shrink-0 type-meta text-muted-foreground">{t("backups.noRun")}</span>
-      )}
+      <CoverageState coverage={coverage} />
       {action}
+    </li>
+  )
+}
+
+/** A target's own backups, newest first: when, how it went, and the provider's message. */
+export function PointList({ points }: { points: Schemas.BackupRun[] }) {
+  if (points.length === 0) return null
+  return (
+    <ul className="flex flex-col pl-3">
+      {points.map((r) => (
+        <PointRow key={`${r.provider}:${r.name}`} run={r} />
+      ))}
+    </ul>
+  )
+}
+
+function PointRow({ run }: { run: Schemas.BackupRun }) {
+  const t = useT()
+  const note = run.unreadable ?? run.message
+  return (
+    <li className={row}>
+      <span className="shrink-0 type-meta">
+        <ObjectName link={run.object}>
+          <Ago iso={run.finishedAt ?? run.startedAt} />
+        </ObjectName>
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate type-meta text-muted-foreground"
+        title={note ?? undefined}
+      >
+        {note ?? ""}
+      </span>
+      <StatusPill health={outcomeHealth[run.outcome]} size="sm">
+        {t(`backups.${run.outcome}`)}
+      </StatusPill>
     </li>
   )
 }
@@ -137,74 +202,5 @@ export function ProviderNotes({ data }: { data: Schemas.ProjectBackups }) {
         </p>
       ))}
     </>
-  )
-}
-
-export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
-  const t = useT()
-  if (data.schedules.length === 0 && data.runs.length === 0) return null
-  return (
-    <Collapsible className="mt-1">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("backups.details")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="flex flex-col">
-          {data.schedules.map((s) => (
-            <li key={`${s.provider}:${s.name}`} className={row}>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate type-mono" translate="no">
-                  <ObjectName link={s.object}>{s.name}</ObjectName>
-                </span>
-                <span className="truncate type-meta text-muted-foreground">
-                  {s.provider}
-                  {t("common.sep")}
-                  {s.unreadable ?? <Schedule cron={s.cron} />}
-                  {s.note
-                    ? `${t("common.sep")}${t(s.note as "backups.veleroVolumesNeedSnapshots")}`
-                    : ""}
-                </span>
-              </div>
-              {s.paused ? (
-                <StatusPill health="idle" size="sm" dot={false}>
-                  {t("backups.paused")}
-                </StatusPill>
-              ) : null}
-            </li>
-          ))}
-          {data.runs.map((r) => (
-            <RunRow key={`${r.provider}:${r.name}`} run={r} />
-          ))}
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
-/** One backup run: its object, the provider and its message, and how it went. */
-export function RunRow({ run }: { run: Schemas.BackupRun }) {
-  const t = useT()
-  return (
-    <li className={row}>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate type-mono" translate="no">
-          <ObjectName link={run.object}>{run.name}</ObjectName>
-        </span>
-        <span
-          className="truncate type-meta text-muted-foreground"
-          title={run.unreadable ?? run.message ?? undefined}
-        >
-          {run.provider}
-          {(run.unreadable ?? run.message)
-            ? `${t("common.sep")}${run.unreadable ?? run.message}`
-            : ""}
-        </span>
-      </div>
-      <StatusPill health={outcomeHealth[run.outcome]} size="sm">
-        {t(`backups.${run.outcome}`)}
-      </StatusPill>
-      <Ago iso={run.finishedAt ?? run.startedAt} className="type-meta text-muted-foreground" />
-    </li>
   )
 }

@@ -8,6 +8,7 @@ import TreeStructureIcon from "~icons/ph/tree-structure"
 import type { Schemas } from "@/api/client"
 import { projectGapsQuery, projectIncidentsQuery, projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
+import { CoverageRow, failingCoverage, useBackups, type Coverage } from "@/components/backups"
 import { useDatabases } from "@/components/databases"
 import { AddMenu } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
@@ -269,21 +270,24 @@ function Problems({ project, services }: { project: string; services: Service[] 
   const incidents = useQuery(projectIncidentsQuery(project)).data?.items ?? []
   const down = takenDown(incidents)
   const groups = groupProblems(services.filter((s) => !isTakenDown(down, project, s)))
-  if (groups.length === 0 && incidents.length === 0) return null
-  return <ProblemsCard project={project} incidents={incidents} groups={groups} />
+  const backups = failingCoverage(useBackups(project).data?.coverage ?? [])
+  if (groups.length === 0 && incidents.length === 0 && backups.length === 0) return null
+  return <ProblemsCard project={project} incidents={incidents} groups={groups} backups={backups} />
 }
 
 function ProblemsCard({
   project,
   incidents,
   groups,
+  backups,
 }: {
   project: string
   incidents: Schemas.Incident[]
   groups: ProblemGroup[]
+  backups: Coverage[]
 }) {
   const t = useT()
-  const broken = groups.reduce((sum, g) => sum + g.services.length, 0)
+  const broken = groups.reduce((sum, g) => sum + g.services.length, 0) + backups.length
   return (
     <section aria-labelledby="project-problems">
       <Card variant="list">
@@ -299,6 +303,13 @@ function ProblemsCard({
         </CardHeader>
         <CardContent>
           <ProblemList project={project} incidents={incidents} groups={groups} />
+          {backups.length > 0 ? (
+            <ul className="flex flex-col px-2" aria-label={t("backups.title")}>
+              {backups.map((c) => (
+                <CoverageRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
+              ))}
+            </ul>
+          ) : null}
         </CardContent>
       </Card>
     </section>

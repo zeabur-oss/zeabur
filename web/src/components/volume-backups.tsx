@@ -2,11 +2,12 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
+import CaretRightIcon from "~icons/ph/caret-right"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
-import { BackupDetails, CoverageRow, RunRow, useBackups } from "@/components/backups"
+import { CoverageRow, ObjectName, PointList, useBackups } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
@@ -24,7 +25,6 @@ import {
   k8upState,
   labelable,
   newVolumeTarget,
-  runsOf,
   scheduleOf,
   ownSchedule,
   scheduleVolumeBackups,
@@ -34,6 +34,11 @@ import {
 } from "@/model/volume-backups"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 
 type ProjectBackups = Schemas.ProjectBackups
 type Service = Schemas.Service
@@ -45,7 +50,7 @@ const userNote = (t: Translate, user: BackupUser) =>
       ? t("backups.volume.imageUser")
       : t("backups.volume.user", user.user)
 
-const RUNS_SHOWN = 5
+const POINTS_SHOWN = 5
 const BACKUP_COMMAND = "https://docs.k8up.io/k8up/2.16/how-tos/application-aware-backups.html"
 
 /** The backups of a service's volumes, with K8up's schedule and on-demand backup per volume. */
@@ -69,9 +74,8 @@ export function VolumeBackups({
   const rows = data.coverage.filter(
     (c) => c.target.kind === "volume" && claims.includes(c.target.name),
   )
-  const runs = data.runs
-    .filter((r) => claims.some((c) => runsOf(data, c).includes(r)))
-    .slice(0, RUNS_SHOWN)
+  const projectRow = data.coverage.find((c) => c.target.kind === "namespace")
+  const inProject = projectRow && projectRow.scheduledBy.some((s) => s.startsWith("velero:"))
   return (
     <section aria-labelledby="storage-backups" className="flex flex-col">
       <h2 id="storage-backups" className="mb-1 flex items-baseline gap-1.5 text-sm font-medium">
@@ -89,6 +93,11 @@ export function VolumeBackups({
           />
         ))}
       </ul>
+      {inProject ? (
+        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+          {t("backups.volume.inProject")}
+        </p>
+      ) : null}
       {state === "not-installed" ? (
         <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
           {t("backups.volume.notInstalled")}
@@ -106,16 +115,6 @@ export function VolumeBackups({
           {t("backups.refused", "k8up")}
         </p>
       ) : null}
-      {runs.length > 0 ? (
-        <>
-          <h3 className="mt-4 mb-1 type-meta text-muted-foreground">{t("backups.volume.runs")}</h3>
-          <ul className="flex flex-col">
-            {runs.map((r) => (
-              <RunRow key={`${r.provider}:${r.name}`} run={r} />
-            ))}
-          </ul>
-        </>
-      ) : null}
       {claims
         .filter((c) => scheduleOf(data, c))
         .map((c) => (
@@ -127,7 +126,6 @@ export function VolumeBackups({
             mount={mounts?.[c]}
           />
         ))}
-      <BackupDetails data={data} />
     </section>
   )
 }
@@ -158,9 +156,6 @@ function ClaimRow({
       {keeps.length > 0
         ? `${t("common.sep")}${t("backups.volume.keeps", t("common.list", keeps))}`
         : ""}
-      {t("common.sep")}
-      {schedule.provider}
-      {from ? `${t("common.sep")}${t("s3d.from", from)}` : ""}
     </>
   ) : undefined
   const action = schedule ? (
@@ -173,7 +168,13 @@ function ClaimRow({
   ) : installed ? (
     <SetUpBackups project={project} claim={claim} user={user} />
   ) : null
-  return <CoverageRow coverage={coverage} detail={detail} action={action} />
+  return (
+    <>
+      <CoverageRow coverage={coverage} detail={detail} action={action} />
+      <PointList points={coverage.points.slice(0, POINTS_SHOWN)} />
+      {schedule ? <ScheduleSettings schedule={schedule} from={from} /> : null}
+    </>
+  )
 }
 
 function BackUpNow({
@@ -380,5 +381,38 @@ function ScheduleDrawer({
         </S3Fields>
       </ReviewForm>
     </PlanDrawer>
+  )
+}
+
+/** Where the schedule keeps the backups and what runs them, one disclosure away. */
+function ScheduleSettings({ schedule, from }: { schedule: Schemas.BackupSchedule; from?: string }) {
+  const t = useT()
+  return (
+    <Collapsible className="ml-3">
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("backups.settings")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="flex flex-col gap-1 py-1.5 type-meta">
+          <li className="flex gap-4">
+            <span className="text-muted-foreground">{t("backups.settings.object")}</span>
+            <span className="min-w-0 truncate type-mono" translate="no">
+              <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
+            </span>
+          </li>
+          <li className="flex gap-4">
+            <span className="text-muted-foreground">{t("backups.settings.provider")}</span>
+            <span translate="no">{schedule.provider}</span>
+          </li>
+          {from ? (
+            <li className="flex gap-4">
+              <span className="text-muted-foreground">{t("backups.settings.keys")}</span>
+              <span>{t("s3d.from", from)}</span>
+            </li>
+          ) : null}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }

@@ -2187,7 +2187,11 @@ export const zhTW: Messages = {
   "backups.noProvider": "要備份磁碟區，請先安裝備份元件。",
   "backups.seeComponents": "開啟元件",
   "backups.refused": (module) => `沒有權限讀取 ${module} 的備份。`,
-  "backups.details": "排程與紀錄",
+  "backups.settings": "備份設定",
+  "backups.settings.object": "排程",
+  "backups.settings.provider": "由誰執行",
+  "backups.settings.keys": "金鑰",
+  "backups.volume.inProject": "專案備份也會備份這個磁碟區。",
   "backups.paused": "已暫停",
   "backups.succeeded": "成功",
   "backups.partiallyFailed": "部分失敗",
@@ -2229,7 +2233,6 @@ export const zhTW: Messages = {
   "backups.volume.keep.weekly": (n) => `每週 ${n} 份`,
   "backups.volume.keep.monthly": (n) => `每月 ${n} 份`,
   "backups.volume.keep.yearly": (n) => `每年 ${n} 份`,
-  "backups.volume.runs": "這些磁碟區的備份",
 
   "backups.volume.liveFiles":
     "資料庫執行中寫入的檔案，直接複製可能不完整。資料庫請用自己的備份功能，或用這個註解讓 K8up 改備份匯出的資料：",
