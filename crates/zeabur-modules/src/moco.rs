@@ -264,14 +264,38 @@ struct PolicyRead {
     gaps: Vec<ViewGap>,
 }
 
-fn read_policy(object: &DynamicObject) -> Result<PolicyRead, NotReadable> {
-    let view: Policy = read(object, VERSION)?;
+/// `object` as a policy. One that is not the shape of its kind reads as a gap at `spec`, so only
+/// the backups of the cluster that names it are unknown.
+fn read_policy(object: &DynamicObject) -> PolicyRead {
+    let name = object.metadata.name.clone();
+    let labels_database = object
+        .metadata
+        .labels
+        .as_ref()
+        .and_then(|l| l.get(DATABASE_LABEL))
+        .cloned();
+    let view: Policy = match read(object, VERSION) {
+        Ok(view) => view,
+        Err(error) => {
+            return PolicyRead {
+                gaps: vec![
+                    ViewGap::unread("spec", VERSION, &error.error)
+                        .of(name.as_deref().unwrap_or_default()),
+                ],
+                name,
+                labels_database,
+                schedule: None,
+                bucket: None,
+                endpoint: None,
+                secret: None,
+            };
+        }
+    };
     let mut gaps = Vec::new();
     if view.spec.is_none() {
         gaps.push(ViewGap::unset("spec", VERSION));
     }
     let policy_spec = view.spec.unwrap_or_default();
-    let name = object.metadata.name.clone();
     let schedule = policy_spec
         .schedule
         .get("spec.schedule", VERSION, &mut gaps)
@@ -281,14 +305,9 @@ fn read_policy(object: &DynamicObject) -> Result<PolicyRead, NotReadable> {
         .get("spec.jobConfig", VERSION, &mut gaps);
     let bucket = config.and_then(|c| c.bucket_config.as_ref());
     let policy = name.clone().unwrap_or_default();
-    Ok(PolicyRead {
+    PolicyRead {
         name,
-        labels_database: object
-            .metadata
-            .labels
-            .as_ref()
-            .and_then(|l| l.get(DATABASE_LABEL))
-            .cloned(),
+        labels_database,
         schedule,
         bucket: bucket.and_then(|b| filled(b.bucket_name.as_ref())),
         endpoint: bucket.and_then(|b| filled(b.endpoint_url.as_ref())),
@@ -298,7 +317,7 @@ fn read_policy(object: &DynamicObject) -> Result<PolicyRead, NotReadable> {
             .and_then(|e| e.secret_ref.as_ref())
             .and_then(|r| filled(r.name.as_ref())),
         gaps: gaps.into_iter().map(|gap| gap.of(&policy)).collect(),
-    })
+    }
 }
 
 fn backups_of(
@@ -397,7 +416,7 @@ fn backups_of(
 ///
 /// # Errors
 ///
-/// When one of the objects is not the shape of its kind at all.
+/// When the cluster or one of its backup Jobs is not the shape of its kind at all.
 #[expect(
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
@@ -427,7 +446,7 @@ pub fn database(
             named || made_for
         })
         .map(read_policy)
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Vec<_>>();
     let jobs = jobs
         .iter()
         .map(crate::try_parsed)
@@ -792,6 +811,31 @@ mod tests {
         let mut none = cluster(&serde_json::json!({}));
         none.data.as_object_mut().unwrap().remove("spec");
         assert_eq!(database("shop", &none, &[], &[]).state, State::Unknown);
+    }
+
+    #[test]
+    fn a_policy_that_is_not_a_map_leaves_out_only_the_backups() {
+        let mut named = cluster(&serde_json::json!({}));
+        named.data["spec"]["backupPolicyName"] = serde_json::json!("daily");
+        let policy = object(serde_json::json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
+            "metadata": {"name": "daily", "namespace": "shop"},
+            "spec": "daily"
+        }));
+        let plain = database("shop", &named, &[], &[]);
+        let db = database("shop", &named, &[policy], &[]);
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.state, plain.state);
+        assert_eq!(db.connection.host, plain.connection.host);
+        assert_eq!(db.unread, plain.unread);
+        assert!(!db.backups.ready);
+        let gap = &db.backups.unread[0];
+        assert_eq!(gap.path, "spec");
+        assert_eq!(gap.object.as_deref(), Some("daily"));
+        assert!(matches!(
+            gap.reason,
+            zeabur_model::ViewGapReason::Unread { .. }
+        ));
     }
 
     #[test]
