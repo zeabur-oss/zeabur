@@ -127,8 +127,10 @@ fn spec(properties: Value) -> Value {
 
 #[test]
 fn a_field_the_crd_does_not_have_fails_with_its_path() {
-    let ours = spec(json!({"selectors": {"type": "array", "items": {"type": "object",
-        "properties": {"matchLabel": {"type": "object"}}}}}));
+    let ours = spec(
+        json!({"selectors": {"type": "array", "items": {"type": "object",
+        "properties": {"matchLabel": {"type": "object"}}}}}),
+    );
     assert_eq!(
         subset(&ours, &crd()),
         ["spec.selectors[].matchLabel: not in the CRD"]

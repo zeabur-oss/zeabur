@@ -123,7 +123,6 @@ pub struct Volume {
     pub annotations: BTreeMap<String, String>,
 }
 
-
 /// The claims a backup with `selectors` covers.
 fn covered(selectors: &[LabelSelector], volumes: &[Volume]) -> Vec<Target> {
     volumes
@@ -279,12 +278,8 @@ pub fn findings(
         let schedule = match try_parsed::<K8upSchedule>(object) {
             Ok(schedule) => schedule,
             Err(error) => {
-                out.schedules.push(unreadable_schedule(
-                    namespace,
-                    object,
-                    volumes,
-                    error.error,
-                ));
+                out.schedules
+                    .push(unreadable_schedule(namespace, object, volumes, error.error));
                 continue;
             }
         };
@@ -680,7 +675,12 @@ mod tests {
             "prune": {"schedule": "0 4 * * *",
                       "retention": {"keepLast": 5, "keepDaily": 7, "tags": ["x"]}}
         }));
-        let found = findings("shop", &[schedule], &[], &[claim("uploads"), claim("cache")]);
+        let found = findings(
+            "shop",
+            &[schedule],
+            &[],
+            &[claim("uploads"), claim("cache")],
+        );
         let schedule = &found.schedules[0];
         assert_eq!(schedule.unreadable, None);
         assert_eq!(schedule.targets.len(), 1);
@@ -803,7 +803,10 @@ mod tests {
         let found = findings(
             "shop",
             &[],
-            &[backup("nightly-x", conditions), backup("nightly-y", completed("Succeeded"))],
+            &[
+                backup("nightly-x", conditions),
+                backup("nightly-y", completed("Succeeded")),
+            ],
             &[claim("uploads")],
         );
         let odd = found.runs.iter().find(|r| r.name == "nightly-x").unwrap();
@@ -842,7 +845,10 @@ mod tests {
             let mut c = completed("Succeeded");
             match value {
                 Value::Null => c[0].as_object_mut().unwrap().remove(field),
-                value => c[0].as_object_mut().unwrap().insert(field.to_owned(), value),
+                value => c[0]
+                    .as_object_mut()
+                    .unwrap()
+                    .insert(field.to_owned(), value),
             };
             c
         };
@@ -852,7 +858,10 @@ mod tests {
             backup("no-reason", condition("reason", Value::Null)),
             backup("no-message", condition("message", Value::Null)),
             backup("bool-status", condition("status", json!(true))),
-            backup("bad-time", condition("lastTransitionTime", json!("yesterday"))),
+            backup(
+                "bad-time",
+                condition("lastTransitionTime", json!("yesterday")),
+            ),
             backup("not-a-list", json!("Completed")),
         ];
         odd.push(object(json!({
