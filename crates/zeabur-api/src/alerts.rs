@@ -30,6 +30,9 @@ pub struct RuntimeAlerts {
     /// Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
     /// Falco), so older ones may be gone.
     pub items: Vec<Alert>,
+    /// Fields that could not be read, so what an alert shows is not known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<zeabur_model::ViewGap>,
     /// What could not be read.
     pub unreadable: Vec<UnreadableView>,
 }
@@ -38,26 +41,33 @@ async fn read(
     cluster: &dyn Cluster,
     what: &zeabur_modules::Read,
     namespace: Option<&str>,
-    alerts: fn(&[zeabur_kube::DynamicObject]) -> Result<Vec<Alert>, zeabur_kube::ClusterError>,
+    alerts: fn(&[zeabur_kube::DynamicObject]) -> Result<falco::Alerts, zeabur_modules::NotReadable>,
 ) -> Result<RuntimeAlerts, ApiError> {
     let reading = crate::cluster::modules::read_in(cluster, what, namespace)
         .await
         .map_err(|e| ApiError::from(e.into_problem("runtime alerts")))?;
     Ok(match reading {
-        Reading::Objects(objects) => RuntimeAlerts {
-            state: ProviderState::Installed,
-            items: alerts(&objects)
-                .map_err(|e| ApiError::from(e.into_problem("runtime alerts")))?,
-            unreadable: Vec::new(),
-        },
+        Reading::Objects(objects) => {
+            let found = alerts(&objects).map_err(|e| {
+                ApiError::from(zeabur_kube::ClusterError::from(e).into_problem("runtime alerts"))
+            })?;
+            RuntimeAlerts {
+                state: ProviderState::Installed,
+                items: found.items,
+                unread: found.unread,
+                unreadable: Vec::new(),
+            }
+        }
         Reading::NotInstalled => RuntimeAlerts {
             state: ProviderState::NotInstalled,
             items: Vec::new(),
+            unread: Vec::new(),
             unreadable: Vec::new(),
         },
         Reading::Refused(refusal) => RuntimeAlerts {
             state: ProviderState::Refused,
             items: Vec::new(),
+            unread: Vec::new(),
             unreadable: vec![refusal],
         },
     })
@@ -76,7 +86,7 @@ pub(crate) async fn project(
         cluster.as_ref(),
         &falco::POLICY_REPORTS,
         Some(&project),
-        |objects| Ok(falco::alerts(&zeabur_modules::try_parsed_all(objects)?)),
+        falco::alerts,
     )
     .await
     .map(Json)
@@ -92,11 +102,7 @@ pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<RuntimeAlert
         cluster.as_ref(),
         &falco::CLUSTER_POLICY_REPORTS,
         None,
-        |objects| {
-            Ok(falco::cluster_alerts(&zeabur_modules::try_parsed_all(
-                objects,
-            )?))
-        },
+        falco::cluster_alerts,
     )
     .await
     .map(Json)

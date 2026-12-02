@@ -92,9 +92,13 @@ pub(super) async fn issuers(
             .find_object(&cert_manager::CLUSTER_ISSUERS.resource(), None, name)
             .await
         {
-            Ok(Some(found)) => IssuerRead::Found {
-                wildcards: cert_manager::issuer(&found).wildcards,
-            },
+            Ok(Some(found)) => {
+                cert_manager::issuer(&found).map_or(IssuerRead::Unreadable, |issuer| {
+                    IssuerRead::Found {
+                        wildcards: issuer.wildcards,
+                    }
+                })
+            }
             Ok(None) => IssuerRead::Missing,
             Err(_) => IssuerRead::Unreadable,
         };

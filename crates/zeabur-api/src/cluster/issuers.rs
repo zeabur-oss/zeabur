@@ -52,7 +52,13 @@ pub(crate) async fn get(
         Reading::NotInstalled => (ProviderState::NotInstalled, Vec::new(), Vec::new()),
         Reading::Refused(refusal) => (ProviderState::Refused, Vec::new(), vec![refusal]),
     };
-    let mut issuers: Vec<IssuerView> = objects.iter().map(cm::issuer).collect();
+    let mut issuers = objects
+        .iter()
+        .map(cm::issuer)
+        .collect::<Result<Vec<IssuerView>, _>>()
+        .map_err(|e| {
+            ApiError::from(zeabur_kube::ClusterError::from(e).into_problem(&resource.key()))
+        })?;
     issuers.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(ClusterIssuers {
         state: state_now,

@@ -3546,6 +3546,37 @@ export const Readiness = {
 } as const
 
 /**
+ * Why a field could not be used.
+ */
+export type ViewGapReason =
+  | {
+      type: "unset"
+    }
+  | {
+      /** What the reader said. */
+      error: string
+      type: "unread"
+    }
+
+/**
+ * A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
+ * not known. The page words it.
+ */
+export type ViewGap = {
+  /**
+   * The object it is a field of, when it is not the database itself (an `ObjectStore`).
+   * @nullable
+   */
+  object?: string | null
+  /** The field's path in the operator's CRD, such as `spec.instances`. */
+  path: string
+  /** Why it could not be used. */
+  reason: ViewGapReason
+  /** The operator release the path is of, such as `CloudNativePG v1.30.1`. */
+  version: string
+}
+
+/**
  * One `ClusterIssuer`.
  */
 export type IssuerView = {
@@ -3562,7 +3593,9 @@ export type IssuerView = {
   solvers: string[]
   /** It uses Let's Encrypt's staging server. */
   staging: boolean
-  /** It can issue wildcard certificates. */
+  /** Fields that could not be read, so a conclusion above is not known. */
+  unread?: ViewGap[]
+  /** It can issue wildcard certificates. `false` when its solvers cannot be read. */
   wildcards: boolean
 }
 
@@ -5534,37 +5567,6 @@ export type DatabaseBackupStore = {
    * @nullable
    */
   secret?: string | null
-}
-
-/**
- * Why a field could not be used.
- */
-export type ViewGapReason =
-  | {
-      type: "unset"
-    }
-  | {
-      /** What the reader said. */
-      error: string
-      type: "unread"
-    }
-
-/**
- * A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
- * not known. The page words it.
- */
-export type ViewGap = {
-  /**
-   * The object it is a field of, when it is not the database itself (an `ObjectStore`).
-   * @nullable
-   */
-  object?: string | null
-  /** The field's path in the operator's CRD, such as `spec.instances`. */
-  path: string
-  /** Why it could not be used. */
-  reason: ViewGapReason
-  /** The operator release the path is of, such as `CloudNativePG v1.30.1`. */
-  version: string
 }
 
 /**
@@ -11213,6 +11215,8 @@ export type RuntimeAlerts = {
   items: FalcoAlert[]
   /** Whether the reports could be read. */
   state: ProviderState
+  /** Fields that could not be read, so what an alert shows is not known. */
+  unread?: ViewGap[]
   /** What could not be read. */
   unreadable: UnreadableView[]
 }
@@ -11586,6 +11590,8 @@ export type SystemUpgradeControllerPlan = {
   name: string
   /** Its namespace. */
   namespace: string
+  /** Fields that could not be read, so a conclusion above is not known. */
+  unread?: ViewGap[]
   /**
    * `spec.version`: a fixed target version.
    * @nullable

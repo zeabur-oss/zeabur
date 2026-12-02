@@ -679,7 +679,7 @@ fn plan_statuses(
     extensions: &mut UpgradeExtensions,
 ) -> Result<Vec<PlanStatus>, ClusterError> {
     let plans =
-        zeabur_modules::system_upgrade_controller::plans(&zeabur_modules::try_parsed_all(objects)?);
+        zeabur_modules::system_upgrade_controller::plans(objects).map_err(ClusterError::from)?;
     let statuses = plans
         .iter()
         .map(|p| PlanStatus {
