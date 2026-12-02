@@ -2,6 +2,222 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.5 (2026-12-02)
+
+### Features
+
+#### Browse and change a bucket's files
+
+An object store's page has a **Files** tab for its buckets: open folders, preview text and images, download, upload (larger files in parts), make a folder, rename a file and delete a file or a folder. Zeabur reads and writes through the store's S3 gateway with the store's keys, which stay on the server. Browsing needs the right to read the keys' Secret; changes also need the right to change the bucket. The API has the same operations under `/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/`.
+
+#### `zeaburctl` for Windows
+
+Releases have `zeaburctl` for Windows (`zeaburctl-v<version>-windows-amd64.zip`, with `zeaburctl.exe`), beside the Linux and macOS builds. The database page lists the steps to connect from outside the cluster with `zeaburctl connect`.
+
+### Fixes
+
+#### The fresh-plan switch lines up with the auto-deploy switch
+
+On the Builds tab of a service built by the agent, the "Plan again on every build" switch is its own row with the same spacing as "Auto-deploy new builds", and the plan facts no longer sit an extra 16 px below the line above them.
+
+#### Objects a service's workload controls show inside the service
+
+A ConfigMap, Secret, volume claim, Service or Ingress whose owner references lead to a workload now belongs to that workload's service, even when the workload does not reference it. Before, such an object was listed among the project's other resources.
+
+#### Backup rows name their object
+
+Each K8up, Velero and CloudNativePG schedule and backup in the project backups answer, and each Velero schedule, backup and restore in the cluster backups answer, carries `object`: the namespace, API group, version, resource and name of the object it comes from, for the Objects page to open.
+
+#### The server builds the changes of a Build's options
+
+A service's build settings now ask the server for the changes that give its Build a new directory, Dockerfile or variables. The review dialog shows the same changes as before. A request that fails shows its problem under the form.
+
+#### Zeabur reads its components and templates only from Zeabur Catalog's API
+
+Zeabur no longer carries a copy of Zeabur Catalog. The server reads the components, the templates and their measured idle use from the catalog's API together, and keeps what it read in the ConfigMap `zeabur-catalog`, so a restart offers the same templates until the next read. `zeaburctl components export` and `zeaburctl templates export` read the API too. With `templateFetch.enabled=false`, Zeabur offers no templates.
+
+#### CloudNativePG objects are read by their own schemas
+
+Zeabur now reads CloudNativePG clusters, scheduled backups, backups and Barman Cloud object stores with types made from the CRDs of CloudNativePG v1.30.1 and plugin-barman-cloud v0.15.1. An object that does not match its definition, such as a cluster without `spec.instances` or a condition without a reason, shows only its name, labels and annotations, without the details read from its spec or status.
+
+#### A CloudNativePG object that does not match its definition is shown as unreadable
+
+A CloudNativePG cluster that does not match its definition is now listed as unreadable with the reason, instead of as a database with default values. A scheduled backup or backup that does not match stays in the backups list marked unreadable, and counts for no database and no restore. Deleting a project that holds an unreadable database or backup stops with an error naming it, and `zeaburctl connect` refuses an unreadable database.
+
+#### A CloudNativePG field Zeabur cannot read leaves out only what needs it
+
+A CloudNativePG database whose object has a field of another shape than Zeabur expects, such as one a newer operator version changed, now shows the rest of its values. Before, the whole database could not be read. The instance count and the conditions decide the state, and the plugin and store fields decide the backups. When one of them does not read, the database page lists the field and the operator version under "Zeabur cannot tell", and the backups answer lists the same.
+
+#### A component install goes on after its dialog closes
+
+The tab now runs a component install, not its dialog. **Hide** closes the dialog while the install goes on, a line at the bottom of every page shows the step it is on, and clicking it opens the dialog again. Closing or reloading the tab during an install asks first. On **Cluster** → **Backups**, a backup tool with a step not started shows "installation incomplete" instead of installed.
+
+#### Create from YAML lists the documents as you wrote them
+
+The list beside the editor shows the documents in the order you wrote them, with no wait after an edit. The review shows the order Zeabur creates them in.
+
+#### The order of a YAML create comes from the server
+
+The list on the Create page that shows the order objects are created in now asks the server, which uses the rule the plan uses. It looks the same as before.
+
+#### A database's backup list says why a run cannot be read
+
+On a database's Backups tab, a backup run that Zeabur cannot read now shows the reason under its name, as the cluster's backup list does.
+
+#### A database shows even when its backups cannot be read
+
+When you may list a project's databases but not their backups, backup policies or backup Jobs, the databases page now lists the databases and says their backups could not be read. Before, the whole engine showed as refused. Exporting a Dragonfly database now says that Dragonfly has no dump to export, instead of that the database could not be found.
+
+#### A database lists every pod and volume its operator made for it
+
+A database's members are now the pods and volume claims whose owner references lead to the database's object, whatever their labels. Click the instance count on the database's overview to see each pod with its logs and YAML, and the database's volumes. Before, Zeabur found them by each operator's naming convention and missed the ones that did not follow it.
+
+#### A Job that failed hours ago says why
+
+The diagnosis of a failed task now reads the Job's `Failed` condition, what the container printed when it stopped and what the object that runs it (a K8up `Prune`, for example) recorded, before the cluster's events, which the cluster deletes after an hour. Objects shows a condition that is `True` with reason `Failed` as a problem, not as healthy.
+
+#### The Files tab shows a stopped container's mounts
+
+When a container is not running, for example in `CrashLoopBackOff`, the Files tab no longer shows an error. It names the container's state, lists its mounts from the replica spec with each mount's `subPath` key, and opens the ConfigMap or Secret behind a mount, so a broken configuration can be fixed. Browsing files still waits until the container runs. The Files API answers such a container with the reader `notRunning` and its `reason`, and a mount's `part` flag is replaced by its `subPath`.
+
+#### HTTPRoutes are read as the Gateway API standard channel defines them
+
+A route that sets only `useDefaultGateways` and lists no `parentRefs` is now reported as attached to nothing, because that field is part of the experimental channel. Routes are read through the standard-channel types, so a route whose status lacks a field the API requires, such as a condition's `lastTransitionTime`, is not read.
+
+#### The Git forms check the repository URL as you type
+
+The repository URL is checked at once again, with no wait after typing and no blocked Review while it reads.
+
+#### A route with a filter Zeabur does not know no longer refuses the project
+
+An HTTPRoute with a filter or a field outside the standard Gateway API channel now reads, so the project page and its plans work. A route with a field that does not read at all stays on the project page with that field named, and a plan stops only when it could change that route, a hostname, or a Service the route may send to.
+
+#### One K8up object that does not read no longer fails the backups page
+
+Zeabur reads K8up's schedules, backups, restores and snapshots through types that list only the fields it uses, checked against the CRDs of the K8up release the catalogue installs. A schedule or run that does not read is one row that says why and counts as possibly covering every annotated volume; the other objects still show. Before, one such object made the whole backups answer fail. A snapshot or restore that does not read is named on the volume's restore panel, and a snapshot that does not read leaves the backups a project deletion would lose unknown, not none.
+
+#### A K8up schedule that cannot be copied is refused, not run without its backend
+
+When Zeabur builds a K8up Backup or Restore from a Schedule and cannot copy the backend, Pod security context or Pod config, it now names the field and refuses the request. The volume restore shows the problem, and the schedule shows as unreadable with no run-now action. Before, the Backup or Restore was written without the schedule's backend.
+
+#### A slow cluster no longer holds a page open
+
+Every call to kube-apiserver now has a 30-second deadline. A call that passes it answers as a problem that says kube-apiserver did not answer in time, instead of waiting for up to five minutes. Opening a terminal, running a command and following logs are not cut off.
+
+#### A large cluster's pods and events load in full
+
+The 30-second deadline on a cluster call now applies to each page of the cluster-wide pod and event lists, not to the whole list. A large cluster whose pages keep arriving no longer fails the read.
+
+#### Sign in with kubectl after a chart install
+
+The chart now registers `kubectl` with Zeabur Identity, next to `zeabur`: a public client for kubelogin on `http://127.0.0.1:8000/`, so signing in with kubectl works right after `helm install` or `helm upgrade`. A `kubectl` client you registered yourself with `zeabur-identityctl` stays as it is. [Sign in with kubectl](https://oss.zeabur.com/docs/zeabur/deploy/from-outside/#sign-in-with-kubectl) now holds the whole kubeconfig for a chart install, where to find the CA certificate on K3s and RKE2, and a prompt that lets a coding agent write it for you.
+
+#### Object storage files in Zeabur Desktop and `zeaburctl ui`
+
+The **Files** tab of object storage now works in Zeabur Desktop and `zeaburctl ui` with a cluster on another machine. Zeabur reaches the store's S3 gateway through a port-forward to one of its ready pods, with your rights, like `kubectl port-forward`. Without `create pods/portforward` in the project, the tab says that this right is missing.
+
+#### A MOCO or mariadb-operator object without a spec is unknown
+
+A MOCO cluster or backup policy, or a mariadb-operator server, with a missing or null `spec` no longer shows as a database with no backups. Its state, connection and backups are unknown, and the database page names the missing `spec`.
+
+#### MOCO and mariadb-operator objects read through the fields Zeabur uses
+
+Zeabur now reads MOCO MySQL clusters and backup policies, and mariadb-operator servers and backups, through the fields it uses. A newer operator that adds a field or a value of an enum no longer makes the object unreadable. A field of another shape than its CRD gives it leaves out only what needs it, such as the state or the connection, and the database page names the field.
+
+#### A MOCO backup policy that does not read leaves out only the backups
+
+A MOCO cluster whose backup policy is not a map, or has the wrong shape, stays in the list with its state and connection. Only what backups can do is unknown, and the database page names the policy.
+
+#### The node shell opens on a node without bash
+
+A node shell on a node that has no `bash`, such as a k3d node, now starts `sh`. Before, the session ended at once with status 127.
+
+#### Objects and diagnosis read one readiness answer
+
+An object's page now shows the failure that the server's readiness answer names, and the diagnosis of a failed task reads the same answer for the object that runs it. A `Completed` condition that is `True` with reason `Failed` (a failed K8up `Prune`) now also marks the owner as failed in the project page.
+
+#### Saved browser choices are read one way
+
+The web now reads every choice it saves in the browser (locale, dock height, project view, recent items, pinned kinds, sidebar and list state, last known cluster) through one checked reader. A saved value that no longer parses gives the default again. Choices saved by an earlier version are read once more as defaults.
+
+#### Percona MongoDB and Dragonfly objects read through the fields Zeabur uses
+
+A Percona MongoDB cluster or backup, or a Dragonfly store, with a field of another shape than its CRD gives it now stays in the list. Only what needs the field is left out, such as the state or the connection, and the database page names the field. A newer operator that adds a field or a value of an enum still reads.
+
+#### Domain changes read HTTPRoutes as the Gateway API standard channel defines them
+
+Adding, redirecting and removing a domain, and the maintenance page, now read a route through the standard-channel types. A route that does not read as one, such as a rule with an unknown filter type, is treated as having no rules or hostnames instead of being read field by field.
+
+#### The server builds the private address Service
+
+The Networking tab asks the server for the Service of a workload's private address, and the review and the "Use kubectl instead" box show that same Service. The box now always shows `kubectl apply` with the Service as YAML, never `kubectl expose`, and it appears once the port is valid.
+
+#### The API description writes its standard problem responses once
+
+The routes of Zeabur OSS's API are listed in `openapi.yaml` only. The crate documentation no longer keeps a second route table by hand. The description itself does not change.
+
+#### The project document names the owners of its objects
+
+The project document now lists, in `owners`, the objects that its objects name as their controller, of any kind, up to the roots: a CronJob, a K8up `Schedule` and its `Backup` and `Prune` objects, a database operator's cluster. Each owner has its kstatus readiness, absent when you may not read it, and a `rollup`: the worst health of the owner and the objects below it, where only the newest run of each kind counts. Every workload names its `ownerReferences`. Jobs that another object controls are in the document, and the project's service list, health counts and project list leave them out, as they did for a CronJob's runs.
+
+#### The private address form and the node shell no longer show a kubectl command
+
+The private address form no longer looks up the address while you type the port, and the "Use kubectl instead" box is gone. Review shows the address. The node shell's review no longer shows "The same with kubectl".
+
+#### Restart a PostgreSQL database, and see what deleting a database takes with it
+
+A PostgreSQL database page has a Restart button. It sets the restart annotation on the CloudNativePG `Cluster`, as `kubectl cnpg restart` does, and the operator restarts the instances one at a time. Other engines do not show the button yet.
+
+The delete plan of any object lists every object whose owner references lead to it, of any kind, such as a PodDisruptionBudget or a custom resource. Deleting a database now also lists the objects Zeabur made for it (passwords, backup settings and schedules), which the server finds, and names a Secret that another database still uses, which stays.
+
+#### A plan over an HTTPRoute that does not read is refused
+
+A route with a field the Gateway API standard channel does not define, such as a filter of an unknown type, used to read as a route without rules and hostnames, so adding, renaming, redirecting or removing a domain could miss it. The plan is now refused, and the problem names the route and what failed to read.
+
+#### A route outside the Gateway API standard channel fails the read of its project
+
+An `HTTPRoute` that does not read as a standard-channel route, such as one with a filter type from the experimental channel, now fails the read of its project and the error names the route. Before, the project views left it out and only a change that looked routes up refused.
+
+#### SeaweedFS objects read through the fields Zeabur uses
+
+Zeabur now reads SeaweedFS stores, buckets and access keys through the fields it uses. A newer operator that adds a field or a value of an enum no longer makes the object storage page fail. A field of another shape than its CRD gives it leaves out only what needs it, such as the state, the connection or whether deleting a bucket deletes its files, and the store page names the field.
+
+#### The sidebar folds workloads under the objects that made them
+
+Inside each role group, the project sidebar lists the objects at the top of each controller chain. A K8up `Schedule` now shows under 批次工作 as `Schedule db-data`, with its Backup and Prune runs folded under it, newest first. Each run shows its kind and age, older runs are dimmed, and the Schedule's dot shows the newest run of each kind. A service page made by another object names the chain under **Created by**, for example `Prune db-data-prune-drhxr ← Schedule db-data`, and each name opens that object on the Objects page. A CronJob and its runs look as before.
+
+#### cert-manager, Falco and system-upgrade-controller objects read through the fields Zeabur uses
+
+Zeabur now reads cert-manager issuers, Falco's policy reports and system-upgrade-controller plans through the fields it uses. A newer operator that adds a field or a value no longer makes the issuers, alerts or upgrades page fail. A field of another shape leaves out only what needs it, such as whether an issuer can issue wildcard certificates, and the response lists the field.
+
+#### The project snapshot reads autoscalers and disruption budgets
+
+Zeabur now lists a namespace's HorizontalPodAutoscalers and PodDisruptionBudgets with the person's credential and attributes each to the workload it names or selects. A person who may not list one of these kinds sees it under `unreadable`, as with the other kinds.
+
+#### Templates and services link to their documentation
+
+A workload or template object with the annotation `org.opencontainers.image.documentation`, set to an https URL, now links to that page. The service overview shows it as Documentation, and the template drawer as Setup guide. The API names it in a service's and a template's `documentation`.
+
+#### Builds, volumes, members and notification channels are read as typed objects
+
+Zeabur OSS reads uploaded-folder Builds, PersistentVolumes, member bindings and Users, and notification channels through typed fields. A field of another type in one of these objects no longer shows as a value Zeabur OSS guessed at; it reads as missing.
+
+#### The upgrade command comes from the server
+
+The update dialog on the cluster page shows the Helm upgrade command the server sends with the newer release. It reads the same as before.
+
+#### Velero, k3s and cert-manager objects are read by their own schemas
+
+Zeabur now reads Velero backups and schedules, k3s Helm charts, system-upgrade-controller plans and cert-manager cluster issuers with types made from each tool's own definitions, and writes HTTPRoutes with the Gateway API project's types. What you see changes in a few places:
+
+- On **Cluster** → **Backups**, a backup that Velero has queued or is about to start shows as running. A backup that Velero is deleting shows as unknown.
+- A schedule, pause or **Back up now** plan is refused when the Velero schedule it changes does not match Velero's definition, instead of writing to it. Plans for the backup location still work.
+- An object that does not match its tool's definition shows only its name, labels and annotations, without the details read from its spec or status.
+
+#### A Velero object that does not match its definition is shown as unreadable
+
+On the cluster Backups tab, a Velero location, schedule, backup or restore that does not match its definition now shows as a row with the reason, instead of a row with default values. The tab says it cannot tell how backups are doing, and the row counts for no backup total, no main location, no schedule and no latest backup. A backup whose volume backup does not match its definition shows its size as unknown, not as the sum of the others.
+
 ## 0.3.4 (2026-11-30)
 
 ### Features
