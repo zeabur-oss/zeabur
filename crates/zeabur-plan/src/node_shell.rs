@@ -98,7 +98,9 @@ pub const EVENT_NAMESPACE: &str = "default";
 /// The Event's `reason`.
 pub const EVENT_REASON: &str = "NodeShellOpened";
 /// The login shell a session runs on the host: `bash` where the host has it.
-pub const SHELL: &str = "exec bash -l 2>/dev/null || exec sh -l";
+///
+/// A failed `exec` ends a non-interactive `sh`, so the shell checks for `bash` first.
+pub const SHELL: &str = "command -v bash >/dev/null 2>&1 && exec bash -l; exec sh -l";
 /// The container's command, run as `sh -c WATCH node-shell <pod> <first> <proc> <interval>`.
 ///
 /// It waits up to `$2` seconds for a process whose environment under `$3` holds the pod's
@@ -643,10 +645,32 @@ mod tests {
                 "ZEABUR_NODE_SHELL=/zeabur-node-shell-vps-1-abc123/",
                 "sh",
                 "-c",
-                "exec bash -l 2>/dev/null || exec sh -l",
+                SHELL,
             ]
         );
         assert!(WATCH.contains(&format!("{MARKER}=/$1/")));
+    }
+
+    #[test]
+    fn a_host_without_bash_gets_sh() {
+        let bin = std::env::temp_dir().join(format!("zeabur-node-shell-sh-{}", std::process::id()));
+        let _fresh = std::fs::remove_dir_all(&bin);
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", bin.join("sh")).unwrap();
+        let mut shell = std::process::Command::new("/bin/sh")
+            .args(["-c", SHELL])
+            .env_clear()
+            .env("PATH", &bin)
+            .env("HOME", &bin)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(shell.stdin.as_mut().unwrap(), b"echo started-sh\n").unwrap();
+        let output = shell.wait_with_output().unwrap();
+        let _gone = std::fs::remove_dir_all(&bin);
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("started-sh"));
     }
 
     /// A process table of `environ` files, as `/proc` shows it.
