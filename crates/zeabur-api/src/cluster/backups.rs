@@ -1243,6 +1243,10 @@ async fn finished_backup(
             "Backup {backup} has not finished, so it cannot be restored."
         )));
     }
+    // An empty scope means every namespace, so a scope that does not read proves nothing.
+    if let Some(gap) = view.unread.iter().find(|g| g.path.starts_with("spec")) {
+        return Err(unreadable(gap));
+    }
     if let Some(problem) = v::restore_problem(&view.namespaces, source) {
         return Err(invalid(problem));
     }

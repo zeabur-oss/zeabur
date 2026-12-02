@@ -396,14 +396,18 @@ async fn backups(
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
-        Reading::Objects(backups) if velero::stored(project, &backups, &mut Vec::new()) => {
-            out.push(ProjectBackup {
-                kind: BackupKind::Project,
-                name: project.to_owned(),
-                store: BackupStore::Unknown,
-            });
+        Reading::Objects(backups) => {
+            // A backup whose scope or phase does not read may hold the project.
+            let mut gaps = Vec::new();
+            if velero::stored(project, &backups, &mut gaps) || !gaps.is_empty() {
+                out.push(ProjectBackup {
+                    kind: BackupKind::Project,
+                    name: project.to_owned(),
+                    store: BackupStore::Unknown,
+                });
+            }
         }
-        Reading::Objects(_) | Reading::NotInstalled => {}
+        Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, None)),
     }
     Ok(out)

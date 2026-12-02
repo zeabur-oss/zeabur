@@ -1283,6 +1283,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_restore_from_a_backup_whose_scope_does_not_read_plans_no_write() {
+        let mut broken = backup("zeabur-1", "Completed");
+        broken.data["spec"]["includedNamespaces"] = json!("shop");
+        let cluster = velero(vec![location(), schedule(), broken]);
+        let (status, planned) = plan(
+            &app(&cluster),
+            &json!({"op": "restore", "backup": "zeabur-1", "namespace": "other"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{planned}");
+        assert!(planned.to_string().contains("spec.includedNamespaces"));
+    }
+
+    #[tokio::test]
     async fn a_project_restore_is_sent_after_it_is_written() {
         let cluster = velero(vec![
             location(),
