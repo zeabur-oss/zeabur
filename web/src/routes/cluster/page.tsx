@@ -6,6 +6,7 @@ import CaretDownIcon from "~icons/ph/caret-down"
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterWarningsQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
+import { Gaps } from "@/components/view-gaps"
 import { folded } from "@/model/alerts"
 import { Ago } from "@/components/bits"
 import { GapList } from "@/components/gaps"
@@ -54,6 +55,7 @@ function NodeAlerts() {
       <div className="flex flex-col gap-2">
         <AlertList alerts={data.items} limit={ALERTS_SHOWN} />
         <RecentNote />
+        <Gaps gaps={data.unread ?? []} />
       </div>
     </Section>
   )
