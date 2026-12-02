@@ -280,7 +280,7 @@ impl Conditions {
             .map_or(&[][..], Vec::as_slice);
         let mut true_ones = Vec::new();
         for c in list {
-            let kind = c.r#type.get("status.conditions[].type", OPERATOR, gaps);
+            let kind = c.r#type.need("status.conditions[].type", OPERATOR, gaps);
             let status = c.status.need("status.conditions[].status", OPERATOR, gaps);
             if status.map(String::as_str) != Some("True") {
                 continue;
@@ -995,6 +995,21 @@ mod tests {
         assert_eq!(listed.len(), 0);
         assert_eq!(gaps.len(), 1);
         assert_eq!(gaps[0].path, "spec");
+    }
+
+    #[test]
+    fn a_condition_without_a_type_makes_the_run_unreadable() {
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-z", "namespace": "shop"},
+            "spec": {},
+            "status": {"conditions": [{"status": "True", "reason": "Succeeded",
+                "message": "done", "lastTransitionTime": "2026-10-14T02:01:00Z"}]}
+        }));
+        let found = findings("shop", &[], &[backup], &[]);
+        let gap = &found.runs[0].unread[0];
+        assert_eq!(gap.path, "status.conditions[].type");
+        assert_eq!(gap.reason, ViewGapReason::Unset);
     }
 
     #[test]
