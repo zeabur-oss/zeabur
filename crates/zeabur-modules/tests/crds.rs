@@ -1,0 +1,180 @@
+//! The kinds of other products that Zeabur reads and writes against the CRDs of the chart release
+//! the catalogue installs (`fixtures/crds`): each field Zeabur declares is in the CRD, with its
+//! type and enum values.
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use kube::CustomResourceExt;
+    use serde_json::{Value, json};
+    use zeabur_modules::k8up;
+
+    #[test]
+    fn the_k8up_kinds_are_in_its_crds() {
+        aligned::<k8up::crd::Schedule>("k8up");
+        aligned::<k8up::crd::Backup>("k8up");
+        aligned::<k8up::crd::Restore>("k8up");
+        aligned::<k8up::crd::Snapshot>("k8up");
+    }
+
+    /// Panics with every field of `K` that its CRD in `fixtures/crds/<component>.yaml` does not
+    /// have.
+    fn aligned<K: CustomResourceExt>(component: &str) {
+        let ours = K::crd();
+        let version = &ours.spec.versions[0];
+        let ours =
+            serde_json::to_value(&version.schema.as_ref().unwrap().open_api_v3_schema).unwrap();
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/crds")
+            .join(format!("{component}.yaml"));
+        let crds: Vec<Value> =
+            serde_saphyr::from_multiple(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let name = K::crd_name();
+        let crd = crds
+            .iter()
+            .find(|c| c["metadata"]["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is not in {}", file.display()));
+        let theirs = crd["spec"]["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == version.name.as_str())
+            .unwrap_or_else(|| panic!("{name} has no version {}", version.name));
+        let errors = subset(&ours, &theirs["schema"]["openAPIV3Schema"]);
+        assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
+    }
+
+    /// Where `ours` asks for a field, a type or an enum value that `theirs` does not have.
+    fn subset(ours: &Value, theirs: &Value) -> Vec<String> {
+        let mut errors = Vec::new();
+        walk(ours, theirs, "", &mut errors);
+        errors
+    }
+
+    fn walk(ours: &Value, theirs: &Value, path: &str, errors: &mut Vec<String>) {
+        let shaped = |s: &Value| {
+            ["type", "properties", "items", "enum"]
+                .iter()
+                .any(|k| s.get(k).is_some())
+                || s.get("additionalProperties").is_some_and(Value::is_object)
+        };
+        // A `Value` field, copied as it is: only its path counts.
+        if !shaped(ours) {
+            return;
+        }
+        let open = theirs["x-kubernetes-preserve-unknown-fields"] == true;
+        if open && !shaped(theirs) {
+            return;
+        }
+        for key in ["allOf", "anyOf", "oneOf"] {
+            for alternative in ours[key].as_array().into_iter().flatten() {
+                walk(alternative, theirs, path, errors);
+            }
+        }
+        let at = if path.is_empty() { "." } else { path };
+        if let (Some(a), Some(b)) = (ours["type"].as_str(), theirs["type"].as_str())
+            && a != b
+        {
+            errors.push(format!("{at}: {a}, the CRD says {b}"));
+        }
+        if let Some(allowed) = theirs["enum"].as_array() {
+            for value in ours["enum"].as_array().into_iter().flatten() {
+                if !value.is_null() && !allowed.contains(value) {
+                    errors.push(format!("{at}: {value} is not in the CRD's enum"));
+                }
+            }
+        }
+        for (name, sub) in ours["properties"].as_object().into_iter().flatten() {
+            let below = if path.is_empty() {
+                name.clone()
+            } else {
+                format!("{path}.{name}")
+            };
+            match theirs["properties"].get(name) {
+                Some(their) => walk(sub, their, &below, errors),
+                None if open => {}
+                None => errors.push(format!("{below}: not in the CRD")),
+            }
+        }
+        if let Some(items) = ours.get("items") {
+            match theirs.get("items") {
+                Some(their) => walk(items, their, &format!("{path}[]"), errors),
+                None if open => {}
+                None => errors.push(format!("{path}[]: not in the CRD")),
+            }
+        }
+        if let Some(values) = ours.get("additionalProperties").filter(|v| v.is_object()) {
+            match theirs.get("additionalProperties").filter(|v| v.is_object()) {
+                Some(their) => walk(values, their, &format!("{path}{{}}"), errors),
+                None if open => {}
+                None => errors.push(format!("{path}{{}}: not in the CRD")),
+            }
+        }
+    }
+
+    fn crd() -> Value {
+        json!({"type": "object", "properties": {
+            "spec": {"type": "object", "properties": {
+                "keepLast": {"type": "integer"},
+                "selectors": {"type": "array", "items": {"type": "object", "properties": {
+                    "matchLabels": {"type": "object", "additionalProperties": {"type": "string"}}
+                }}},
+                "pod": {"type": "object", "x-kubernetes-preserve-unknown-fields": true},
+                "status": {"type": "string", "enum": ["True", "False", "Unknown"]}
+            }}
+        }})
+    }
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the cases pass a `json!` literal"
+    )]
+    fn spec(properties: Value) -> Value {
+        json!({"type": "object", "properties": {"spec": {"type": "object", "properties": properties}}})
+    }
+
+    #[test]
+    fn a_field_the_crd_does_not_have_fails_with_its_path() {
+        let ours = spec(
+            json!({"selectors": {"type": "array", "items": {"type": "object",
+            "properties": {"matchLabel": {"type": "object"}}}}}),
+        );
+        assert_eq!(
+            subset(&ours, &crd()),
+            ["spec.selectors[].matchLabel: not in the CRD"]
+        );
+    }
+
+    #[test]
+    fn a_type_the_crd_does_not_have_fails_with_its_path() {
+        let ours = spec(json!({"keepLast": {"type": "string"},
+            "selectors": {"type": "array", "items": {"type": "object", "properties": {
+                "matchLabels": {"type": "object", "additionalProperties": {"type": "integer"}}}}}}));
+        assert_eq!(
+            subset(&ours, &crd()),
+            [
+                "spec.keepLast: string, the CRD says integer",
+                "spec.selectors[].matchLabels{}: integer, the CRD says string",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_enum_value_the_crd_does_not_have_fails_with_its_path() {
+        let ours = spec(json!({"status": {"type": "string", "enum": ["True", "Maybe", null]}}));
+        assert_eq!(
+            subset(&ours, &crd()),
+            [r#"spec.status: "Maybe" is not in the CRD's enum"#]
+        );
+    }
+
+    #[test]
+    fn a_value_field_counts_by_its_path_and_an_open_object_takes_anything() {
+        let ours = spec(json!({"keepLast": {}, "pod": {"type": "object",
+            "properties": {"runAsUser": {"type": "integer"}}}}));
+        assert_eq!(subset(&ours, &crd()), Vec::<String>::new());
+        let ours = spec(json!({"keepFirst": {}}));
+        assert_eq!(subset(&ours, &crd()), ["spec.keepFirst: not in the CRD"]);
+    }
+}

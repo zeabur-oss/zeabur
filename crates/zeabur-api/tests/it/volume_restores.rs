@@ -155,4 +155,41 @@ mod tests {
         assert_eq!(body["restores"][0]["outcome"], "failed");
         assert!(!body.to_string().contains(SECRET_KEY));
     }
+
+    #[tokio::test]
+    async fn an_object_that_does_not_read_is_named_and_the_others_are_still_offered() {
+        let endpoint = "http://seaweedfs:8333";
+        let repository = format!("s3:{endpoint}/backups/shop/data");
+        let mut odd = snapshot(
+            "bbbbbbbb2222",
+            "2026-10-25T03:00:00Z",
+            &repository,
+            "/data/data",
+        );
+        odd.data["spec"]["date"] = json!("yesterday");
+        let cluster = k8up(vec![
+            schedule(endpoint),
+            snapshot(
+                "aaaaaaaa1111",
+                "2026-10-24T03:00:00Z",
+                &repository,
+                "/data/data",
+            ),
+            odd,
+        ]);
+        let app = app(&cluster);
+        let (status, body) = send(
+            &app,
+            "GET",
+            "/api/v1/projects/shop/volumes/data/restores",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["snapshots"][0]["id"], "aaaaaaaa1111");
+        assert_eq!(body["snapshots"].as_array().unwrap().len(), 1);
+        assert_eq!(body["undecoded"][0]["origin"]["kind"], "Snapshot");
+        assert_eq!(body["undecoded"][0]["origin"]["name"], "bbbbbbbb");
+        assert!(body["template"].is_object());
+    }
 }

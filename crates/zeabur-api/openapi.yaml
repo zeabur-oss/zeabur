@@ -22281,6 +22281,7 @@ components:
       - snapshots
       - restores
       - unreadable
+      - undecoded
       properties:
         restores:
           type: array
@@ -22304,6 +22305,11 @@ components:
           description: >-
             A `Restore` with the backup's backend and Pod security, for a snapshot and a
             method.
+        undecoded:
+          type: array
+          items:
+            $ref: "#/components/schemas/UndecodedView"
+          description: The K8up objects that do not read; each leaves out only itself.
         unreadable:
           type: array
           items:

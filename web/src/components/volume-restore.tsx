@@ -14,6 +14,7 @@ import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
+import { Undecoded } from "@/components/undecoded"
 import { type Translate, useI18n, useT } from "@/i18n"
 import { plainAmount } from "@/lib/quantity"
 import type { Messages } from "@/i18n/en"
@@ -50,11 +51,37 @@ export function VolumeRestore({
   claim: string
   mount?: Mount
 }) {
-  const t = useT()
   const data = useQuery(volumeRestoresQuery(project, claim)).data
+  if (!data || data.state !== "installed") return null
+  if (data.template) {
+    return (
+      <Restorable project={project} service={service} claim={claim} mount={mount} data={data} />
+    )
+  }
+  if (data.undecoded.length === 0) return null
+  return (
+    <div className="border-t border-rule py-2.5">
+      <Undecoded undecoded={data.undecoded} />
+    </div>
+  )
+}
+
+function Restorable({
+  project,
+  service,
+  claim,
+  mount,
+  data,
+}: {
+  project: string
+  service: Service
+  claim: string
+  mount?: Mount
+  data: Restores
+}) {
+  const t = useT()
   const gate = useGate(project, "restoreVolumes")
   const [mode, setMode] = useState<Mode | undefined>(undefined)
-  if (!data || data.state !== "installed" || !data.template) return null
   // A StatefulSet's volumes come from its claim templates: a new claim cannot take their place.
   const stateful = service.kind === "StatefulSet"
   const points = data.snapshots.length > 0
@@ -85,6 +112,7 @@ export function VolumeRestore({
           <p>{t("volumeRestore.warnRepo")}</p>
         </div>
       ) : null}
+      <Undecoded undecoded={data.undecoded} />
       {data.restores.length > 0 ? (
         <ul className="flex flex-col">
           {data.restores.slice(0, SHOWN).map((r) => (
