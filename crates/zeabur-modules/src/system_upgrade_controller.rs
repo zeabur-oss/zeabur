@@ -98,11 +98,9 @@ fn plan(object: &DynamicObject) -> Result<Plan, NotReadable> {
             filled(spec.version.get("spec.version", VERSION, &mut gaps)),
         ),
     };
+    // No `status` is a plan the controller has not reported on yet.
     let (latest_version, applying) = match &parsed.status {
-        None => {
-            gaps.push(ViewGap::unset("status", VERSION));
-            (None, Vec::new())
-        }
+        None => (None, Vec::new()),
         Some(status) => (
             filled(
                 status
@@ -154,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_spec_or_status_and_a_field_of_another_shape_are_gaps() {
+    fn a_missing_spec_and_a_field_of_another_shape_are_gaps_and_a_missing_status_is_not() {
         let plans = plans(&[
             object(json!({
                 "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
@@ -174,7 +172,7 @@ mod tests {
                 .map(|g| g.path.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(paths(&plans[0]), ["spec", "status"]);
+        assert_eq!(paths(&plans[0]), ["spec"]);
         assert_eq!(paths(&plans[1]), ["status.applying"]);
         assert_eq!(plans[1].latest_version.as_deref(), Some("v1.36.5+k3s1"));
         assert_eq!(plans[1].applying, Vec::<String>::new());
@@ -191,8 +189,7 @@ mod tests {
         assert_eq!(plans[0].name, "k3s-agent");
         assert_eq!(plans[0].version.as_deref(), Some("v1.20.11+k3s1"));
         // An example has no `status`: the controller writes it.
-        assert_eq!(plans[0].unread.len(), 1);
-        assert_eq!(plans[0].unread[0].path, "status");
+        assert_eq!(plans[0].unread, []);
     }
 
     #[test]

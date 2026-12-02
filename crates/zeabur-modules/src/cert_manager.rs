@@ -114,13 +114,13 @@ pub fn issuer(object: &DynamicObject) -> Result<IssuerView, NotReadable> {
             },
         ),
     };
-    let (ready, message) = match &parsed.status {
-        None => {
-            gaps.push(ViewGap::unset("status", VERSION));
-            (Readiness::Unknown, None)
-        }
-        Some(status) => ready(status, &mut gaps),
-    };
+    // No `status` is an issuer cert-manager has not reported on yet.
+    let (ready, message) = parsed
+        .status
+        .as_ref()
+        .map_or((Readiness::Unknown, None), |status| {
+            ready(status, &mut gaps)
+        });
     Ok(IssuerView {
         name: object.metadata.name.clone().unwrap_or_default(),
         staging,
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_spec_or_status_is_a_gap_not_a_default() {
+    fn a_missing_spec_is_a_gap_and_a_missing_status_is_not() {
         let view = issuer(&object(json!({
             "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
             "metadata": {"name": "bare"}
@@ -239,7 +239,7 @@ mod tests {
         assert!(!view.wildcards);
         assert_eq!(view.ready, Readiness::Unknown);
         let paths: Vec<&str> = view.unread.iter().map(|g| g.path.as_str()).collect();
-        assert_eq!(paths, ["spec", "status"]);
+        assert_eq!(paths, ["spec"]);
     }
 
     #[test]
@@ -251,8 +251,7 @@ mod tests {
         let view = issuer(&example).unwrap();
         assert_eq!(view.solvers, ["dns01:route53"]);
         assert!(view.wildcards);
-        assert_eq!(view.unread.len(), 1);
-        assert_eq!(view.unread[0].path, "status");
+        assert_eq!(view.unread, []);
     }
 
     #[test]
