@@ -72,10 +72,10 @@ You need [kubelogin](https://github.com/int128/kubelogin) (`kubectl oidc-login`)
 
    `kubectl` is the client that Zeabur OSS registers with Zeabur Identity for kubelogin. Keep `--oidc-use-access-token`: kube-apiserver accepts Zeabur Identity's access tokens, not its ID tokens.
 
-3. Sign in. The first command opens the Zeabur Identity sign-in page in your browser.
+3. Sign in. The first kubectl command opens the Zeabur Identity sign-in page in your browser.
 
    ```sh
-   export KUBECONFIG=~/.kube/prod.yaml
+   export KUBECONFIG=~/.kube/$CLUSTER.yaml
    kubectl auth whoami
    kubectl auth can-i --list
    ```

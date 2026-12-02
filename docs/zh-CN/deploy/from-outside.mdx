@@ -25,8 +25,8 @@ description: 用自己的账号登录，在电脑上用 psql 或 DBeaver 打开�
 
 1. 准备四个值：
 
-   - **集群的名称**，例如 `prod`。kubeconfig 的集群、用户和 context 都用这个名称，不会和你其他集群的重名。
-   - **API 地址**，例如 `https://203.0.113.10:6443`。如何找到见[找到 API 地址](../reference/api-tokens.mdx#找到-api-地址)。
+   - **集群的名称**，例如 `prod`。kubeconfig 的集群、用户和 context 都用这个名称，不会和你的其他集群重名。
+   - **API 地址**，例如 `https://203.0.113.10:6443`。查找方法见[找到 API 地址](../reference/api-tokens.mdx#找到-api-地址)。
    - **签发者**，也就是 Zeabur Identity 的地址。Zeabur 开源版在 `https://zeabur.example.com` 时，签发者就是 `https://identity.example.com`，也是你登录 Zeabur 开源版时看到的那个页面。
    - **集群的 CA 证书**。在服务器节点上，它是 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2）中的 `certificate-authority-data`。可以在电脑上通过 SSH 读取，或者请管理员提供：
 
@@ -72,10 +72,10 @@ description: 用自己的账号登录，在电脑上用 psql 或 DBeaver 打开�
 
    `kubectl` 是 Zeabur 开源版为 kubelogin 在 Zeabur Identity 注册的客户端。要保留 `--oidc-use-access-token`，kube-apiserver 只接受 Zeabur Identity 的访问令牌，不接受 ID 令牌。
 
-3. 登录。第一条命令会在浏览器中打开 Zeabur Identity 的登录页。
+3. 登录。第一条 kubectl 命令会在浏览器中打开 Zeabur Identity 的登录页。
 
    ```sh
-   export KUBECONFIG=~/.kube/prod.yaml
+   export KUBECONFIG=~/.kube/$CLUSTER.yaml
    kubectl auth whoami
    kubectl auth can-i --list
    ```
