@@ -234,7 +234,7 @@ got=$(helm template zeabur "$sslip_chart" -f "$chart/ci/minimal-values.yaml" --s
 rm -rf "$(dirname "$sslip_chart")"
 
 # A client secret from a Secret of one's own: Identity gets the given hash, and the chart makes no Secret.
-own_client='[(select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.volumes[] | select(.name == "client-secret") | .secret.secretName), (select(.kind == "OAuthClient") | .spec.secretHash), (select(.kind == "Secret" and (.metadata.name | test("-client$"))) | .metadata.name)] | join(",")'
+own_client='[(select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.volumes[] | select(.name == "client-secret") | .secret.secretName), (select(.kind == "OAuthClient" and .metadata.name == "zeabur") | .spec.secretHash), (select(.kind == "Secret" and (.metadata.name | test("-client$"))) | .metadata.name)] | join(",")'
 client_hash="sha256:$(printf '%064d' 0)"
 expect "own client secret" "$(render -f "$chart/ci/minimal-values.yaml" --set issuer.clientSecret.existingSecret=zeabur-client \
   --set issuer.clientSecret.hash="$client_hash")" "$own_client" "zeabur-client,$client_hash"
@@ -363,9 +363,12 @@ expect telemetry "$out" "$telemetry_env | length" 0
 expect telemetry "$out" "[$id_map] | length" 0
 
 # With Zeabur Identity, the chart registers Zeabur as its client: the redirect URI at the public
-# URL, the hash of the client secret Zeabur reads, and the addresses under global.domain.
+# URL, the hash of the client secret Zeabur reads, and the addresses under global.domain. It also
+# registers kubectl, a public client for kubelogin on 127.0.0.1:8000.
 out=$(render_all -f "$chart/ci/minimal-values.yaml")
-client='select(.kind == "OAuthClient")'
+client='select(.kind == "OAuthClient" and .metadata.name == "zeabur")'
+expect identity "$out" 'select(.kind == "OAuthClient" and .metadata.name == "kubectl") | [.metadata.namespace, .spec.type, .spec.redirectUris[0], (.spec.audiences | join(",")), has("secretHash")] | join(" ")' \
+  "zeabur-identity Public http://127.0.0.1:8000/ kubernetes false"
 expect identity "$out" "$client | [.metadata.namespace, .metadata.name, .spec.type, .spec.redirectUris[0], .spec.homeUrl, (.spec.audiences | join(\",\"))] | join(\" \")" \
   "zeabur-identity zeabur Confidential https://zeabur.example.test/auth/callback https://zeabur.example.test/ kubernetes"
 secret=$(query "$out" 'select(.kind == "Secret" and .metadata.name == "zeabur-client") | .data["client-secret"]' | base64 -d)
