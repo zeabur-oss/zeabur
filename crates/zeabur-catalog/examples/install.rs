@@ -19,7 +19,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let [file, profile, inputs @ ..] = args.as_slice() else {
         return Err("usage: install <components/<id>.json> <profile> [<input>=<value>...]".into());
     };
-    let file: ComponentFile = serde_json::from_slice(&std::fs::read(file)?)?;
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let file: ComponentFile = serde_json::from_slice(&bytes).map_err(|e| format!("{file}: {e}"))?;
     let component = &file.id;
     let mut text = guide(&file, profile, "zeabur")?
         .formats
