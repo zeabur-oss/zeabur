@@ -26,6 +26,7 @@ const kinds = [
   "too-many-requests",
   "unavailable",
   "internal",
+  "cluster-error",
 ] as const satisfies Kind[]
 
 const known = new Set<string>(kinds)
@@ -37,6 +38,7 @@ const detailExplains = new Set<string>([
   "conflict",
   "managed",
   "internal",
+  "cluster-error",
 ] satisfies Kind[])
 
 export interface ProblemText {

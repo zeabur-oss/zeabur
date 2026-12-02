@@ -87,6 +87,7 @@ pub(crate) async fn refine(
         | Kind::TooManyRequests
         | Kind::Unavailable
         | Kind::Internal
+        | Kind::ClusterError
         | Kind::Unknown => problem,
     }
 }

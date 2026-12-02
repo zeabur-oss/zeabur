@@ -46,6 +46,12 @@ const references: Partial<Record<Schemas.Kind, { title: string; href: string }[]
       href: `${docs}/concepts/overview/working-with-objects/namespaces/#initial-namespaces`,
     },
   ],
+  "cluster-error": [
+    {
+      title: "Dynamic Admission Control",
+      href: `${docs}/reference/access-authn-authz/extensible-admission-controllers/`,
+    },
+  ],
   "too-many-requests": [
     {
       title: "API Priority and Fairness",
