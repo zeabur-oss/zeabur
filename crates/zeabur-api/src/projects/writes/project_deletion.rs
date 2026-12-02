@@ -367,19 +367,21 @@ async fn backups(
         .map_err(|e| ApiError::from(e.into_problem(&format!("K8up snapshots of {project}"))))?;
     match snapshots {
         Reading::Objects(snapshots) => {
-            out.extend(
-                k8up::stored(&zeabur_modules::try_parsed_all(&snapshots).map_err(|e| {
-                    ApiError::from(e.into_problem(&format!("K8up snapshots of {project}")))
-                })?)
-                .into_iter()
-                .map(|s| ProjectBackup {
+            let mut unread = Vec::new();
+            out.extend(k8up::stored(&snapshots, &mut unread).into_iter().map(|s| {
+                ProjectBackup {
                     kind: BackupKind::Volume,
                     name: s.claim,
                     store: s
                         .endpoint
                         .map_or(BackupStore::Unknown, BackupStore::Endpoint),
-                }),
-            );
+                }
+            }));
+            out.extend(unread.into_iter().map(|n| ProjectBackup {
+                kind: BackupKind::Volume,
+                name: n.name,
+                store: BackupStore::Unknown,
+            }));
         }
         Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),

@@ -107,8 +107,9 @@ Third-party content in this repository:
 - Kubernetes' release schedule in `crates/zeabur-catalog/src/versions.rs`, from
   [kubernetes/website](https://github.com/kubernetes/website) `data/releases` (CC BY 4.0, The
   Kubernetes Authors).
-- Rendered manifests of upstream Helm charts in `fixtures/charts`, test input only, each under
-  its chart's license (Apache-2.0 or MIT; listed in `fixtures/charts/README.md`).
+- Rendered manifests of upstream Helm charts in `fixtures/charts`, and the CRDs of some of them
+  in `fixtures/crds`, test input only, each under its chart's license (Apache-2.0 or MIT; listed
+  in `fixtures/charts/README.md` and `fixtures/crds/README.md`).
 
 The web interface is built with [@zeabur-oss/design-system](https://github.com/zeabur-oss/design-system)
 (Apache-2.0), which contains shadcn/ui's components, theme and base styles (MIT), the Inter and

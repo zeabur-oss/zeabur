@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Renders the chart corpus in fixtures/charts/ from Zeabur Catalog at the commit in flake.lock
 # (ZEABUR_CATALOG, set by the dev shell): every component's single-node profile, rendered by the
-# catalogue's own `catalog render` (helm template with the release values, the profile, CI test
-# inputs and contributions; `urls` releases downloaded, `manifests` releases as written), for the
-# newest Kubernetes version in its config/kubernetes.yaml. CustomResourceDefinitions and empty
-# documents are removed; everything else is kept verbatim.
+# catalogue's own `zeabur-catalog render` (helm template with the release values, the profile, CI
+# test inputs and contributions; `urls` releases downloaded, `manifests` releases as written), for
+# the newest Kubernetes version in its config/kubernetes.yaml. CustomResourceDefinitions and empty
+# documents are removed; everything else is kept verbatim. The CustomResourceDefinitions of the
+# kinds Zeabur reads or writes through its own types (crd_names below) go verbatim into CRD_DIR.
 #
-# Needs network access to the chart registries. OUT_DIR defaults to fixtures/charts next to this
-# script. The catalogue is rendered twice and the script fails if the two renders differ, so the
-# corpus contains no random values.
+# Needs network access to the chart registries. OUT_DIR defaults to fixtures/charts and CRD_DIR to
+# fixtures/crds next to this script. The catalogue is rendered twice and the script fails if the
+# two renders differ, so the corpus contains no random values.
 #
-#   nix develop -c scripts/render-chart-corpus.sh [OUT_DIR]
+#   nix develop -c scripts/render-chart-corpus.sh [OUT_DIR [CRD_DIR]]
 set -euo pipefail
 
 : "${ZEABUR_CATALOG:?run inside nix develop}"
@@ -18,6 +19,7 @@ PROFILE=single-node
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 commit=$(jq -r .nodes.catalog.locked.rev "$script_dir/../flake.lock")
 out_dir=${1:-$script_dir/../fixtures/charts}
+crd_dir=${2:-$script_dir/../fixtures/crds}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -26,13 +28,13 @@ src=$work/catalog
 cp -R "$ZEABUR_CATALOG" "$src"
 chmod -R u+w "$src"
 
-# catalog render: every component, both profiles, every Kubernetes version, twice. Its exit
+# zeabur-catalog render: every component, both profiles, every Kubernetes version, twice. Its exit
 # status also covers kubeconform, which is not this corpus's concern, so it is reported and
 # missing files are caught below instead.
 for run in 1 2; do
-  if ! (cd "$src" && nix develop -c go run ./tools/cmd/catalog render -out "$work/render-$run") \
+  if ! (cd "$src" && nix develop -c cargo run --locked -p zeabur-catalog -- render --out "$work/render-$run") \
     >"$work/render-$run.log" 2>&1; then
-    echo "warning: catalog render run $run exited non-zero; see the tail of its log:" >&2
+    echo "warning: zeabur-catalog render run $run exited non-zero; see the tail of its log:" >&2
     tail -n 20 "$work/render-$run.log" >&2
   fi
 done
@@ -45,14 +47,22 @@ if ! diff -r "$work/render-1/$kube_version/$PROFILE" "$work/render-2/$kube_versi
   exit 1
 fi
 
-# Removes CustomResourceDefinition documents and documents with nothing but blank lines and
-# comments; prints every other document verbatim after a `---` line.
+# Prints documents of the files verbatim, each after a `---` line. With `-` as the first argument:
+# every document but CustomResourceDefinitions and documents with nothing but blank lines and
+# comments. Otherwise: only the CustomResourceDefinitions the first argument names, separated by
+# spaces.
 filter() {
-  local file line doc="" crd=0 content=0
+  local want=$1 file line doc="" crd=0 content=0 name=""
+  shift
   local separator='^---([[:blank:]].*)?$' kind='^kind:[[:blank:]]*"?CustomResourceDefinition"?[[:blank:]]*$' blank='^[[:blank:]]*(#.*)?$'
+  local named='^  name:[[:blank:]]*"?([^"[:blank:]]+)"?[[:blank:]]*$'
   flush() {
-    if [[ -n $doc && $crd == 0 && $content == 1 ]]; then printf -- '---\n%s' "$doc"; fi
-    doc="" crd=0 content=0
+    if [[ $want == - ]]; then
+      if [[ -n $doc && $crd == 0 && $content == 1 ]]; then printf -- '---\n%s' "$doc"; fi
+    elif [[ $crd == 1 && " $want " == *" $name "* ]]; then
+      printf -- '---\n%s' "$doc"
+    fi
+    doc="" crd=0 content=0 name=""
   }
   # A new input file starts a new document, even if the previous file did not end with `---`.
   for file in "$@"; do
@@ -63,10 +73,19 @@ filter() {
       fi
       doc+=$line$'\n'
       if [[ $line =~ $kind ]]; then crd=1; fi
+      if [[ -z $name && $line =~ $named ]]; then name=${BASH_REMATCH[1]}; fi
       if [[ ! $line =~ $blank ]]; then content=1; fi
     done <"$file"
     flush
   done
+}
+
+# The CustomResourceDefinitions of each component whose kinds Zeabur reads or writes through its
+# own types; tests check the types against them.
+crd_names() {
+  case $1 in
+  k8up) echo "backups.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
+  esac
 }
 
 # The licence of each component's sources, as read in its chart's or manifests' repository (the
@@ -133,11 +152,12 @@ licence() {
 }
 
 # Keeps the licence notices (LICENSE-*.txt), which are written by hand, not rendered.
-mkdir -p "$out_dir"
-rm -f "$out_dir"/*.yaml "$out_dir/README.md"
-rows=$work/rows
+mkdir -p "$out_dir" "$crd_dir"
+rm -f "$out_dir"/*.yaml "$out_dir/README.md" "$crd_dir"/*.yaml "$crd_dir/README.md"
+rows=$work/rows crd_rows=$work/crd-rows
 failed=()
 : >"$rows"
+: >"$crd_rows"
 for path in "$src"/components/*/component.yaml; do
   component=$(basename "$(dirname "$path")")
   rel=components/$component/component.yaml
@@ -159,8 +179,18 @@ for path in "$src"/components/*/component.yaml; do
     failed+=("$component (no licence entry)")
     continue
   fi
-  filter "${rendered[@]}" >"$out_dir/$file"
+  filter - "${rendered[@]}" >"$out_dir/$file"
   versions=$(yq -r '[.releases[] | .name + "@" + (.version // "inline")] | join(", ")' "$rel")
+  names=$(crd_names "$component")
+  if [[ -n $names ]]; then
+    filter "$names" "${rendered[@]}" >"$crd_dir/$file"
+    found=$(rg -c '^kind: CustomResourceDefinition$' "$crd_dir/$file" || echo 0)
+    if ((found != $(wc -w <<<"$names"))); then
+      failed+=("$component (found $found of the CRDs $names)")
+    fi
+    printf '| %s | %s | %s | %s | %s |\n' "$component" "\`$file\`" "$versions" \
+      "$(sed 's/[^ ][^ ]*/`&`/g; s/ /, /g' <<<"$names")" "$licence_cell" >>"$crd_rows"
+  fi
   docs=$(rg -c '^---$' "$out_dir/$file" || echo 0)
   bytes=$(wc -c <"$out_dir/$file")
   printf '| %s | %s | %s | %s | %s | %s |\n' "$component" "\`$file\`" \
@@ -181,14 +211,14 @@ order as one multi-document YAML stream.
 - Source: \`zeabur-oss/catalog\` at commit \`$commit\`.
 - Profile: \`$PROFILE\`, Kubernetes version \`$kube_version\` (the newest in its
   \`config/kubernetes.yaml\`).
-- Rendered by the catalogue's own \`catalog render\`: \`helm template --include-crds\` with the
-  release's values, the profile, the components' CI test inputs (\`testValue\`/\`default\`) and
+- Rendered by the catalogue's own \`zeabur-catalog render\`: \`helm template --include-crds\`
+  with the release's values, the profile, the components' CI test inputs (\`testValue\`/\`default\`) and
   values contributed by other components (CrowdSec's Traefik middleware). \`urls\` releases are
   the downloaded upstream manifests; \`manifests\` releases are the inline objects.
 - CustomResourceDefinition documents and empty documents are removed. Everything else is
   verbatim, including Helm's \`# Source:\` comments.
 - Deterministic: the catalogue is rendered twice and the script fails if the renders differ.
-  The catalogue forbids generated secrets and certificates in charts (\`catalog render\` checks
+  The catalogue forbids generated secrets and certificates in charts (\`zeabur-catalog render\` checks
   it too), so no value had to be replaced.
 
 Each file keeps the licence of the chart or manifests it was rendered from, named in the table
@@ -210,6 +240,31 @@ EOF
   echo
   echo "Total: $total bytes."
 } >"$out_dir/README.md"
+
+{
+  cat <<EOF
+# CRD corpus
+
+The CustomResourceDefinitions of the third-party kinds Zeabur reads or writes through its own
+types, one file per component of the [Zeabur Catalog](https://github.com/zeabur-oss/catalog).
+Tests check each type against the \`openAPIV3Schema\` here, so a type follows the chart release
+the catalogue installs.
+
+- Source: \`zeabur-oss/catalog\` at commit \`$commit\`,
+  profile \`$PROFILE\`, Kubernetes version \`$kube_version\`, rendered as \`../charts\` is (see its README).
+- Only the CRDs that \`crd_names\` in \`scripts/render-chart-corpus.sh\` lists, verbatim.
+
+Regenerate with network access to the chart registries:
+
+\`\`\`sh
+nix develop -c scripts/render-chart-corpus.sh
+\`\`\`
+
+| Component | File | Releases (name@version) | CRDs | Licence |
+| --- | --- | --- | --- | --- |
+EOF
+  cat "$crd_rows"
+} >"$crd_dir/README.md"
 
 echo "rendered $(wc -l <"$rows") components into $out_dir ($total bytes)"
 if ((${#failed[@]})); then

@@ -12221,6 +12221,8 @@ export type VolumeRestores = {
   state: ProviderState
   /** A `Restore` with the backup's backend and Pod security, for a snapshot and a method. */
   template?: unknown
+  /** The K8up objects that do not read; each leaves out only itself. */
+  undecoded: UndecodedView[]
   /** What could not be read. */
   unreadable: UnreadableView[]
 }

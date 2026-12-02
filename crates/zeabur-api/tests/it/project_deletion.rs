@@ -283,6 +283,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_snapshot_that_does_not_read_leaves_its_backup_unknown_not_absent() {
+        let cluster = cluster(namespace("shop", &json!({})));
+        let snapshot = |name: &str, spec: Value| -> DynamicObject {
+            serde_json::from_value(json!({
+                "apiVersion": "k8up.io/v1", "kind": "Snapshot",
+                "metadata": {"name": name, "namespace": "shop"},
+                "spec": spec}))
+            .unwrap()
+        };
+        cluster.update(|s| {
+            s.served.push(k8up_snapshots());
+            s.dynamic.push(snapshot(
+                "aaaaaaaa",
+                json!({"id": "aaaaaaaa", "date": "2026-09-01T03:00:00Z",
+                       "repository": "s3:https://s3.example.com/shop", "paths": ["/data/uploads"]}),
+            ));
+            s.dynamic.push(snapshot(
+                "bbbbbbbb",
+                json!({"id": "bbbbbbbb", "repository": "s3:https://s3.example.com/shop",
+                       "paths": ["/data/cache"]}),
+            ));
+        });
+        let app = app(&cluster);
+        let (status, plan) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes": [{"op": "deleteProject"}]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let backups = deletes_project(&plan)["backups"].as_array().unwrap();
+        assert!(
+            backups.contains(&json!({"kind": "volume", "name": "uploads", "fate": "stays"})),
+            "{backups:?}"
+        );
+        assert!(
+            backups.contains(&json!({"kind": "volume", "name": "bbbbbbbb", "fate": "unknown"})),
+            "{backups:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_project_being_deleted_says_what_holds_it_and_is_not_deleted_twice() {
         let terminating = namespace(
             "shop",

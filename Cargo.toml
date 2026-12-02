@@ -146,6 +146,9 @@ serde_ignored = "0.1"
 regex = { version = "1.13", default-features = false, features = ["std", "unicode-perl"] }
 # Process settings that keep a person's tokens out of core dumps (zeabur-core's `secret`).
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
+# The JSON Schemas of the third-party kinds Zeabur reads and writes, which tests check against
+# their CRDs (zeabur-modules). Already in the graph through kube.
+schemars = "1"
 secrecy = { version = "0.10", features = ["serde"] }
 # SemVer 2.0.0 precedence for the update check and the install record. Already in the graph.
 semver = { version = "1", default-features = false }

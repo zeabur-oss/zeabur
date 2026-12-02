@@ -10,7 +10,8 @@ result out. Any implementation, in any language, can run them.
 Each crate keeps the cases it is tested with, so a packaged crate carries them:
 `crates/zeabur-graph/fixtures/{graph,projection}`, `crates/zeabur-plan/fixtures/mutation`,
 `crates/zeabur-gaps/fixtures/gaps` and `crates/zeabur-modules/fixtures/modules`. This directory
-keeps the format, the operations and the chart corpus (`charts/`).
+keeps the format, the operations, the chart corpus (`charts/`) and the CRDs of the kinds that
+`zeabur-modules` reads and writes (`crds/`).
 
 ```
 crates/<crate>/fixtures/<area>/<case>/

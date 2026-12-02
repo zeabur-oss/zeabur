@@ -210,8 +210,8 @@ async fn gather(
                     .collect();
                 g.findings.push(k8up::findings(
                     project,
-                    &zeabur_modules::try_parsed_all(&schedules)?,
-                    &zeabur_modules::try_parsed_all(&runs)?,
+                    &schedules,
+                    &runs,
                     &volumes,
                 ));
                 ProviderState::Installed

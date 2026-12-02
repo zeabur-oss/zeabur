@@ -13,12 +13,14 @@ workspace = true
 [dependencies]
 zeabur-model.workspace = true
 zeabur-kube.workspace = true
-k8s-openapi.workspace = true
-# The `CustomResource` derive of the kopium-generated types (`velero::crd` and others).
+# `schemars`: the JSON Schema of `LabelSelector` and `Time` in the K8up kinds.
+k8s-openapi = { workspace = true, features = ["schemars"] }
+# The `CustomResource` derive of the third-party kinds (`k8up::crd`, `velero::crd` and others).
 kube = { workspace = true, features = ["derive"] }
 zeabur-builder-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+schemars.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
