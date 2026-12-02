@@ -105,6 +105,7 @@ export const zhTW: Messages = {
   "problem.title.too-many-requests": "叢集忙碌中",
   "problem.title.unavailable": "無法連上叢集",
   "problem.title.internal": "Zeabur 發生錯誤",
+  "problem.title.cluster-error": "叢集無法完成這項要求",
   "problem.fix.bad-request": "檢查請求後再試一次。",
   "problem.fix.unauthenticated": "重新登入。",
   "problem.fix.signed-out": "重新登入。",
@@ -125,6 +126,7 @@ export const zhTW: Messages = {
   "problem.fix.too-many-requests": "稍等一下再試一次。",
   "problem.fix.unavailable": "確認叢集正在運作，而且這台機器連得到叢集。",
   "problem.fix.internal": "再試一次。如果一直發生，請附上細節回報。",
+  "problem.fix.cluster-error": "看一下詳細資訊。叢集裡可能有元件停了，例如 admission webhook。",
   "problem.detail": "Zeabur 的訊息",
   "problem.about": "這類問題的說明",
   "problem.retryAfter": (s) => `叢集要求等 ${waitZh(s, ["秒", "分鐘", "小時"])}。`,
@@ -167,6 +169,8 @@ export const zhTW: Messages = {
   "problemPage.rule.unavailable":
     "Zeabur 連不到叢集的 API 伺服器：API 伺服器可能停機或正在重新啟動，也可能從 Zeabur 執行的地方連不過去。",
   "problemPage.rule.internal": "出錯的是 Zeabur 本身，不是叢集。詳細資料裡有 Zeabur 知道的資訊。",
+  "problemPage.rule.cluster-error":
+    "叢集處理要求時，裡面有元件出錯，例如 admission webhook 沒有正在執行的 Pod。出錯的是叢集，不是 Zeabur。詳細資訊會引用叢集的訊息。",
   "refused.rights": "這需要更多權限。",
   "refused.rightsFor": (what) => `${what}${latinEnd(what)}需要更多權限。`,
   "refused.ask": "請洽叢集管理員。",
@@ -3641,6 +3645,8 @@ export const zhTW: Messages = {
     "把 github-app Secret 裡的 api-url 改成 GitHub API 的 https 網址。",
   "sentence.problem.summary.unavailable": () => "連不到叢集。",
   "sentence.problem.summary.internal": () => "Zeabur 內部發生錯誤。",
+  "sentence.problem.summary.cluster-error": (p) =>
+    p.name ? `叢集無法完成和 ${p.name} 有關的要求。` : "叢集無法完成這項要求。",
   "sentence.problem.summary.quota-exceeded": (p) =>
     p.name ? `變更 ${p.name} 會超過專案的用量上限。` : "這會超過專案的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>

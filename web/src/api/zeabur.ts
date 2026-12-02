@@ -6147,6 +6147,7 @@ export const Kind = {
   "too-many-requests": "too-many-requests",
   unavailable: "unavailable",
   internal: "internal",
+  "cluster-error": "cluster-error",
 } as const
 
 /**

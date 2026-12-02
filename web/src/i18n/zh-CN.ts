@@ -105,6 +105,7 @@ export const zhCN: Messages = {
   "problem.title.too-many-requests": "集群繁忙",
   "problem.title.unavailable": "无法连接集群",
   "problem.title.internal": "Zeabur 出错了",
+  "problem.title.cluster-error": "集群无法完成这个请求",
   "problem.fix.bad-request": "检查请求后重试。",
   "problem.fix.unauthenticated": "重新登录。",
   "problem.fix.signed-out": "重新登录。",
@@ -126,6 +127,7 @@ export const zhCN: Messages = {
   "problem.fix.too-many-requests": "稍等片刻再重试。",
   "problem.fix.unavailable": "确认集群正在运行，并且这台机器能连接到集群。",
   "problem.fix.internal": "再试一次。如果问题持续出现，请附上详细信息反馈。",
+  "problem.fix.cluster-error": "看一下详细信息。集群里可能有组件停了，例如 admission webhook。",
   "problem.detail": "Zeabur 的消息",
   "problem.about": "这类问题的说明",
   "problem.retryAfter": (s) => `集群要求等待 ${waitZh(s, ["秒", "分钟", "小时"])}。`,
@@ -168,6 +170,8 @@ export const zhCN: Messages = {
   "problemPage.rule.unavailable":
     "Zeabur 连不上集群的 API 服务器：API 服务器可能停机或正在重启，也可能从 Zeabur 运行的地方连不过去。",
   "problemPage.rule.internal": "出错的是 Zeabur 本身，不是集群。详细信息里有 Zeabur 知道的情况。",
+  "problemPage.rule.cluster-error":
+    "集群处理请求时，里面有组件出错，例如 admission webhook 没有正在运行的 Pod。出错的是集群，不是 Zeabur。详细信息会引用集群的消息。",
   "refused.rights": "这需要更多权限。",
   "refused.rightsFor": (what) => `${what}${latinEnd(what)}需要更多权限。`,
   "refused.ask": "请联系集群管理员。",
@@ -3630,6 +3634,8 @@ export const zhCN: Messages = {
     "把 github-app Secret 里的 api-url 改成 GitHub API 的 https 地址。",
   "sentence.problem.summary.unavailable": () => "连不上集群。",
   "sentence.problem.summary.internal": () => "Zeabur 内部发生错误。",
+  "sentence.problem.summary.cluster-error": (p) =>
+    p.name ? `集群无法完成与 ${p.name} 有关的请求。` : "集群无法完成这个请求。",
   "sentence.problem.summary.quota-exceeded": (p) =>
     p.name ? `更改 ${p.name} 会超过项目的用量上限。` : "这会超过项目的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>

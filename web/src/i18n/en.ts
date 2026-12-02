@@ -102,6 +102,7 @@ export const en = {
   "problem.title.too-many-requests": "The cluster is busy",
   "problem.title.unavailable": "The cluster cannot be reached",
   "problem.title.internal": "Something went wrong in Zeabur",
+  "problem.title.cluster-error": "The cluster could not complete the request",
   "problem.fix.bad-request": "Check the request and try again.",
   "problem.fix.unauthenticated": "Sign in again.",
   "problem.fix.signed-out": "Sign in again.",
@@ -125,6 +126,8 @@ export const en = {
   "problem.fix.unavailable":
     "Check that the cluster is running and that this machine can reach it.",
   "problem.fix.internal": "Try again. If it keeps happening, report it with the details.",
+  "problem.fix.cluster-error":
+    "Read the details. A part of the cluster, such as an admission webhook, may be down.",
   "problem.detail": "Zeabur's message",
   "problem.about": "What this kind of problem means",
   "problem.retryAfter": (s: number) => `The cluster asked to wait ${waitEn(s)}.`,
@@ -170,6 +173,8 @@ export const en = {
     "Zeabur could not reach the cluster's API server: it may be down or restarting, or out of reach from where Zeabur runs.",
   "problemPage.rule.internal":
     "Something failed inside Zeabur itself, not in the cluster. The details hold what Zeabur knows about it.",
+  "problemPage.rule.cluster-error":
+    "A part of the cluster failed while it handled the request, for example an admission webhook with no running pod. The fault is in the cluster, not in Zeabur. The details quote the cluster's message.",
   "refused.rights": "This needs more rights.",
   "refused.rightsFor": (what: string) => `${what} needs more rights.`,
   "refused.ask": "Ask a cluster administrator.",
@@ -4002,6 +4007,10 @@ export const en = {
     "Set api-url in the github-app Secret to the https address of GitHub's API.",
   "sentence.problem.summary.unavailable": () => "The cluster can't be reached.",
   "sentence.problem.summary.internal": () => "Something went wrong in Zeabur.",
+  "sentence.problem.summary.cluster-error": (p: P) =>
+    p.name
+      ? `The cluster couldn't complete the request about ${p.name}.`
+      : "The cluster couldn't complete the request.",
   "sentence.problem.summary.quota-exceeded": (p: P) =>
     p.name
       ? `The change to ${p.name} would go over the project's limit.`

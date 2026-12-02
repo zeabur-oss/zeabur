@@ -13061,6 +13061,7 @@ components:
       - too-many-requests
       - unavailable
       - internal
+      - cluster-error
     KubernetesStatus:
       type: object
       description: The answer kube-apiserver gave, unchanged.

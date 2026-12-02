@@ -152,8 +152,16 @@ pub enum Kind {
     TooManyRequests,
     /// kube-apiserver cannot be reached or did not answer in time.
     Unavailable,
-    /// Anything else; a bug or an unexpected answer.
+    /// Anything else in Zeabur itself; a bug or an unexpected answer.
     Internal,
+    /// kube-apiserver could not complete the request: its `InternalError`, "the server was unable
+    /// to complete the request" [k8s-status-reason], or another `5xx` that does not say the
+    /// cluster is out of reach. A part of the cluster failed, such as an admission webhook with
+    /// no running pod; Zeabur did not. `500`, so a client that does not know this kind reads it
+    /// as [`Kind::Internal`].
+    ///
+    /// [k8s-status-reason]: https://github.com/kubernetes/apimachinery/blob/master/pkg/apis/meta/v1/types.go
+    ClusterError,
     /// A kind a newer server sent that this version does not know; read by its HTTP status. Never
     /// sent.
     #[serde(other, skip_serializing)]
@@ -162,7 +170,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order they were added.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::BadRequest,
         Self::Unauthenticated,
         Self::Forbidden,
@@ -182,6 +190,7 @@ impl Kind {
         Self::AlreadyExists,
         Self::Expired,
         Self::Changed,
+        Self::ClusterError,
     ];
 
     /// The HTTP status code for this kind.
@@ -197,7 +206,7 @@ impl Kind {
             Self::Invalid | Self::SystemNamespace => 422,
             Self::TooManyRequests => 429,
             Self::Unavailable => 503,
-            Self::Internal | Self::Unknown => 500,
+            Self::Internal | Self::ClusterError | Self::Unknown => 500,
         }
     }
 
@@ -232,6 +241,7 @@ impl Kind {
             Self::TooManyRequests => "/problems/too-many-requests",
             Self::Unavailable => "/problems/unavailable",
             Self::Internal => "/problems/internal",
+            Self::ClusterError => "/problems/cluster-error",
             Self::Unknown => "/problems/unknown",
         }
     }
@@ -259,6 +269,7 @@ impl Kind {
             Self::TooManyRequests => "The cluster is busy",
             Self::Unavailable => "The cluster cannot be reached",
             Self::Internal => "Something went wrong in Zeabur",
+            Self::ClusterError => "The cluster could not complete the request",
             Self::Unknown => "Zeabur answered with a problem this version does not know",
         }
     }
@@ -297,6 +308,10 @@ impl Kind {
                 "Check that the cluster is running and that this machine can reach it."
             }
             Self::Internal => "Try again. If it keeps happening, report it with the details.",
+            Self::ClusterError => {
+                "Read the details. A part of the cluster, such as an admission webhook, may be \
+                 down."
+            }
             Self::Unknown => "Read the details, or update to the server's version.",
         }
     }
@@ -317,6 +332,7 @@ impl Kind {
             "BadRequest" | "MethodNotAllowed" => Self::BadRequest,
             "TooManyRequests" => Self::TooManyRequests,
             "Timeout" | "ServerTimeout" | "ServiceUnavailable" => Self::Unavailable,
+            "InternalError" => Self::ClusterError,
             _ => Self::from_code(code),
         }
     }
@@ -331,6 +347,7 @@ impl Kind {
             406 | 413 | 415 | 422 => Self::Invalid,
             429 => Self::TooManyRequests,
             502..=504 => Self::Unavailable,
+            500..=599 => Self::ClusterError,
             _ => Self::Internal,
         }
     }
@@ -642,6 +659,10 @@ impl Problem {
             Kind::Invalid => format!("The cluster rejected the change to {what}."),
             Kind::TooManyRequests => "The cluster asked Zeabur to slow down.".to_owned(),
             Kind::Unavailable => "The cluster did not answer in time.".to_owned(),
+            Kind::ClusterError => format!(
+                "The cluster could not complete the request about {what}: {}",
+                status.message
+            ),
             // Nor with a plan's expiry, a system namespace's refusal or a missing log, which are
             // Zeabur's.
             Kind::BadRequest
@@ -843,6 +864,26 @@ mod tests {
         assert_eq!(Kind::from_status("", 418), Kind::Internal);
     }
 
+    /// A webhook with no running pod fails the request with `500 InternalError`: the cluster's
+    /// error, not Zeabur's.
+    #[test]
+    fn a_webhook_with_no_endpoints_is_the_clusters_error() {
+        let answer = KubernetesStatus::new(
+            500,
+            "InternalError",
+            "Internal error occurred: failed calling webhook \"mbackup.cnpg.io\": failed to call \
+             webhook: no endpoints available for service \"cnpg-webhook-service\"",
+        );
+        let problem = Problem::from_kubernetes(answer, "Backup db-now");
+        assert_eq!(problem.kind, Kind::ClusterError);
+        assert_eq!(problem.status, 500);
+        assert!(
+            problem.detail.contains("no endpoints available"),
+            "{problem:?}"
+        );
+        assert_eq!(Kind::from_status("", 501), Kind::ClusterError);
+    }
+
     /// Exhaustive: a new kind does not compile until it has an index here, which is the
     /// reminder to add it to [`Kind::ALL`] at that index (the test checks the two agree).
     const fn position(kind: Kind) -> usize {
@@ -866,6 +907,7 @@ mod tests {
             Kind::AlreadyExists => 16,
             Kind::Expired => 17,
             Kind::Changed => 18,
+            Kind::ClusterError => 19,
             // Read only, never sent, so not in `Kind::ALL`.
             Kind::Unknown => usize::MAX,
         }
@@ -891,6 +933,9 @@ mod tests {
                 Kind::SignedOut => Kind::Unauthenticated,
                 Kind::QuotaExceeded | Kind::PolicyDenied => Kind::Forbidden,
                 Kind::LogUnavailable | Kind::Expired => Kind::NotFound,
+                // Only kube-apiserver's answers are read by their code, and a `500` there is the
+                // cluster's.
+                Kind::Internal => Kind::ClusterError,
                 Kind::BadRequest
                 | Kind::Unauthenticated
                 | Kind::Forbidden
@@ -899,7 +944,7 @@ mod tests {
                 | Kind::Invalid
                 | Kind::TooManyRequests
                 | Kind::Unavailable
-                | Kind::Internal
+                | Kind::ClusterError
                 | Kind::Unknown => kind,
             };
             assert_eq!(Kind::from_code(kind.status()), expected, "{kind:?}");

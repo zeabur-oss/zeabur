@@ -295,7 +295,7 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
         })
         .unwrap_or_default();
     Err(ApiError::from(Problem::new(
-        Kind::Invalid,
+        Kind::Conflict,
         format!(
             "Database {} has an object that does not read as its definition, so Zeabur cannot tell which backups the deletion loses: {reason}",
             database.name
@@ -670,7 +670,8 @@ mod tests {
             object: None,
             unreadable: Some("invalid type".to_owned()),
         });
-        assert!(refuse_unreadable(&[database]).is_err());
+        let refused = refuse_unreadable(&[database]).unwrap_err();
+        assert_eq!(refused.0.kind, Kind::Conflict);
     }
 
     #[test]

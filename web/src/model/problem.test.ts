@@ -60,6 +60,24 @@ describe("problem text", () => {
     }
   })
 
+  test("a cluster error names the cluster and shows the cluster's message", () => {
+    const detail =
+      "The cluster could not complete the request about Backup db-now: Internal error occurred: failed calling webhook"
+    const clusterError: Problem = {
+      type: "/problems/cluster-error",
+      title: "The cluster could not complete the request",
+      status: 500,
+      detail,
+      fix: en["problem.fix.cluster-error"],
+      kind: "cluster-error",
+      summary: { key: "problem.summary.cluster-error" },
+    }
+    const text = problemText(translator(zhTW), "zh-TW", clusterError)
+    expect(text.headline).toBe(zhTW["sentence.problem.summary.cluster-error"]({}))
+    expect(text.fix).toBe(zhTW["problem.fix.cluster-error"])
+    expect(text.why).toBe(detail)
+  })
+
   test("without a keyed fix, the kind's fix comes from the catalogue", () => {
     const text = problemText(translator(zhTW), "zh-TW", refused())
     expect(text.headline).toBe("你不能列出 nodes。")
