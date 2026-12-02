@@ -21,20 +21,81 @@ The examples use the project `shop`, the PostgreSQL database `orders`, and the s
 
 ### Sign in with kubectl
 
-1. Install kubelogin (`kubectl oidc-login`), and add a context for your Zeabur Identity account to your kubeconfig, as [Configure kubectl on your computer](https://oss.zeabur.com/docs/identity/get-started/quickstart#configure-kubectl-on-your-computer) in the Zeabur Identity docs shows. For the cluster's `server`, use the address where kube-apiserver listens on port 6443. [Find the API address](../reference/api-tokens.mdx#find-the-api-address) explains how to find it.
-2. Start in your project, so zeaburctl uses it when you leave out `--project`:
+You need [kubelogin](https://github.com/int128/kubelogin) (`kubectl oidc-login`) on your computer. Krew and Nix install it as a kubectl plugin. If you installed it with Homebrew, change `command: kubectl` to `command: kubelogin` in the kubeconfig below and remove `oidc-login` from `args`.
+
+1. Collect four values:
+
+   - **A name for the cluster**, such as `prod`. The kubeconfig uses it for the cluster, the user, and the context, so it doesn't clash with your other clusters.
+   - **The API address**, such as `https://203.0.113.10:6443`. [Find the API address](../reference/api-tokens.mdx#find-the-api-address) explains how to find it.
+   - **The issuer**, Zeabur Identity's address. When Zeabur OSS is at `https://zeabur.example.com`, the issuer is `https://identity.example.com`. It's also the page where you sign in to Zeabur OSS.
+   - **The cluster's CA certificate**. On a server node, it's `certificate-authority-data` in `/etc/rancher/k3s/k3s.yaml` (K3s) or `/etc/rancher/rke2/rke2.yaml` (RKE2). Read it from your computer over SSH, or ask an admin for it:
+
+     ```sh
+     CA=$(ssh root@203.0.113.10 "grep certificate-authority-data /etc/rancher/k3s/k3s.yaml" | awk '{print $2}')
+     ```
+
+2. Write the kubeconfig. It starts in your project `shop`, so zeaburctl uses it when you leave out `--project`:
 
    ```sh
-   kubectl config set-context --current --namespace shop
+   CLUSTER=prod
+   SERVER=https://203.0.113.10:6443
+   ISSUER=https://identity.example.com
+   mkdir -p ~/.kube
+   (umask 077; cat > ~/.kube/$CLUSTER.yaml <<EOF
+   apiVersion: v1
+   kind: Config
+   clusters:
+   - name: $CLUSTER
+     cluster:
+       server: $SERVER
+       certificate-authority-data: $CA
+   users:
+   - name: $CLUSTER
+     user:
+       exec:
+         apiVersion: client.authentication.k8s.io/v1
+         interactiveMode: IfAvailable
+         command: kubectl
+         args: [oidc-login, get-token,
+           --oidc-issuer-url=$ISSUER,
+           --oidc-client-id=kubectl,
+           --oidc-use-access-token,
+           --listen-address=127.0.0.1:8000,
+           --oidc-redirect-url=http://127.0.0.1:8000/]
+   contexts:
+   - name: $CLUSTER
+     context: {cluster: $CLUSTER, user: $CLUSTER, namespace: shop}
+   current-context: $CLUSTER
+   EOF
+   )
    ```
 
-3. Check what you can do. The first command opens the Zeabur Identity sign-in page in your browser.
+   `kubectl` is the client that Zeabur OSS registers with Zeabur Identity for kubelogin. Keep `--oidc-use-access-token`: kube-apiserver accepts Zeabur Identity's access tokens, not its ID tokens.
+
+3. Sign in. The first kubectl command opens the Zeabur Identity sign-in page in your browser.
 
    ```sh
-   kubectl auth can-i --list -n shop
+   export KUBECONFIG=~/.kube/$CLUSTER.yaml
+   kubectl auth whoami
+   kubectl auth can-i --list
    ```
 
-   A Developer sees `pods/portforward` with `create` in the list. kubelogin keeps you signed in for a while, so later commands don't ask for your passkey each time. See [Using kubectl](../reference/permissions.mdx#using-kubectl).
+   `kubectl auth whoami` shows `zeabur:` and your username, such as `zeabur:alice`. A Developer sees `pods/portforward` with `create` in the list. kubelogin keeps you signed in for a while, so later commands don't ask for your passkey each time. See [Using kubectl](../reference/permissions.mdx#using-kubectl).
+
+For another cluster, repeat these steps with its own name, API address, issuer, and CA certificate.
+
+#### Let an agent write the kubeconfig
+
+A coding agent, such as Claude Code or Codex, can do these steps for you. Paste this prompt, with your own address and name:
+
+```text
+Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account, by following the section "Sign in with kubectl" of https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md.
+Zeabur OSS is at https://zeabur.example.com. Name the cluster, the user and the context "prod".
+Find the CA certificate, the API address and the issuer as the page says. If you read them with an admin kubeconfig or on the server, use it only for that, and don't copy it into the new kubeconfig.
+Then run kubectl auth whoami with the new kubeconfig, so that I sign in in my browser, and show me what it prints.
+```
+
+The agent stops while you sign in with your passkey. When it's done, `kubectl auth whoami` shows your own `zeabur:<username>`.
 
 ### Open a database
 

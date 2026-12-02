@@ -186,7 +186,7 @@ kubelogin 預設把 refresh token 存在 `~/.kube/cache/oidc-login`。不想把 
 - `--token-cache-storage=keyring`：存進作業系統的鑰匙圈。
 - `--token-cache-storage=none`：什麼都不存，每個 kubectl 指令都會開登入頁。
 
-設定 kubeconfig 的步驟見 Zeabur Identity 的[入門](https://oss.zeabur.com/zh-TW/docs/identity/get-started/quickstart#設定你電腦上的-kubectl)。用同一個 kubeconfig 執行 zeaburctl，見[從自己的電腦或 CI 連線](../deploy/from-outside.mdx)。
+kubeconfig 的寫法見[用 kubectl 登入](../deploy/from-outside.mdx#用-kubectl-登入)，同一頁也說明怎麼用它執行 zeaburctl。
 
 ## 用 kubectl 確認權限
 

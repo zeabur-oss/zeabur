@@ -21,20 +21,81 @@ description: 用自己的账号登录，在电脑上用 psql 或 DBeaver 打开�
 
 ### 用 kubectl 登录
 
-1. 按照 Zeabur Identity 文档中的[配置你电脑上的 kubectl](https://oss.zeabur.com/zh-CN/docs/identity/get-started/quickstart#配置你电脑上的-kubectl)，安装 kubelogin（`kubectl oidc-login`），并在 kubeconfig 中添加你 Zeabur Identity 账号的 context。集群的 `server` 要填写 kube-apiserver 在 6443 端口的地址，如何找到地址见[找到 API 地址](../reference/api-tokens.mdx#找到-api-地址)。
-2. 让 kubeconfig 默认就在你的项目中，之后不加 `--project` 时 zeaburctl 也使用它：
+电脑上要先安装 [kubelogin](https://github.com/int128/kubelogin)（`kubectl oidc-login`）。用 Krew 或 Nix 安装时，它是 kubectl 的插件；用 Homebrew 安装时，要把下面 kubeconfig 中的 `command: kubectl` 改成 `command: kubelogin`，并删掉 `args` 中的 `oidc-login`。
+
+1. 准备四个值：
+
+   - **集群的名称**，例如 `prod`。kubeconfig 的集群、用户和 context 都用这个名称，不会和你的其他集群重名。
+   - **API 地址**，例如 `https://203.0.113.10:6443`。查找方法见[找到 API 地址](../reference/api-tokens.mdx#找到-api-地址)。
+   - **签发者**，也就是 Zeabur Identity 的地址。Zeabur 开源版在 `https://zeabur.example.com` 时，签发者就是 `https://identity.example.com`，也是你登录 Zeabur 开源版时看到的那个页面。
+   - **集群的 CA 证书**。在服务器节点上，它是 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2）中的 `certificate-authority-data`。可以在电脑上通过 SSH 读取，或者请管理员提供：
+
+     ```sh
+     CA=$(ssh root@203.0.113.10 "grep certificate-authority-data /etc/rancher/k3s/k3s.yaml" | awk '{print $2}')
+     ```
+
+2. 写好 kubeconfig。它默认就在你的项目 `shop` 中，之后不加 `--project` 时 zeaburctl 也使用它：
 
    ```sh
-   kubectl config set-context --current --namespace shop
+   CLUSTER=prod
+   SERVER=https://203.0.113.10:6443
+   ISSUER=https://identity.example.com
+   mkdir -p ~/.kube
+   (umask 077; cat > ~/.kube/$CLUSTER.yaml <<EOF
+   apiVersion: v1
+   kind: Config
+   clusters:
+   - name: $CLUSTER
+     cluster:
+       server: $SERVER
+       certificate-authority-data: $CA
+   users:
+   - name: $CLUSTER
+     user:
+       exec:
+         apiVersion: client.authentication.k8s.io/v1
+         interactiveMode: IfAvailable
+         command: kubectl
+         args: [oidc-login, get-token,
+           --oidc-issuer-url=$ISSUER,
+           --oidc-client-id=kubectl,
+           --oidc-use-access-token,
+           --listen-address=127.0.0.1:8000,
+           --oidc-redirect-url=http://127.0.0.1:8000/]
+   contexts:
+   - name: $CLUSTER
+     context: {cluster: $CLUSTER, user: $CLUSTER, namespace: shop}
+   current-context: $CLUSTER
+   EOF
+   )
    ```
 
-3. 确认自己能做什么。第一次运行时，浏览器会打开 Zeabur Identity 的登录页。
+   `kubectl` 是 Zeabur 开源版为 kubelogin 在 Zeabur Identity 注册的客户端。要保留 `--oidc-use-access-token`，kube-apiserver 只接受 Zeabur Identity 的访问令牌，不接受 ID 令牌。
+
+3. 登录。第一条 kubectl 命令会在浏览器中打开 Zeabur Identity 的登录页。
 
    ```sh
-   kubectl auth can-i --list -n shop
+   export KUBECONFIG=~/.kube/$CLUSTER.yaml
+   kubectl auth whoami
+   kubectl auth can-i --list
    ```
 
-   开发者会在列表中看到 `pods/portforward` 和 `create`。kubelogin 会让你保持登录一段时间，之后的命令不会每次都要用通行密钥。见[使用 kubectl 操作](../reference/permissions.mdx#使用-kubectl-操作)。
+   `kubectl auth whoami` 会显示 `zeabur:` 加上你的用户名，例如 `zeabur:alice`。开发者会在列表中看到 `pods/portforward` 和 `create`。kubelogin 会让你保持登录一段时间，之后的命令不会每次都要用通行密钥。见[使用 kubectl 操作](../reference/permissions.mdx#使用-kubectl-操作)。
+
+要连接另一个集群，就用那个集群的名称、API 地址、签发者和 CA 证书再做一遍。
+
+#### 交给 Agent 写 kubeconfig
+
+Claude Code 或 Codex 这类 Coding Agent 可以替你完成这几步。粘贴这段提示词，换成你自己的地址和名称：
+
+```text
+按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/from-outside.md 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig。
+Zeabur 开源版在 https://zeabur.example.com。集群、用户和 context 都命名为“prod”。
+按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只用来读取这些值，不要复制到新的 kubeconfig 中。
+最后用新的 kubeconfig 运行 kubectl auth whoami，让我在浏览器中登录，再把它输出的结果给我看。
+```
+
+你用通行密钥登录时，Agent 会停下来等待。完成后，`kubectl auth whoami` 会显示你自己的 `zeabur:<用户名>`。
 
 ### 打开数据库
 
