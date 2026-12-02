@@ -107,7 +107,13 @@ struct Facts {
 }
 
 fn facts(view: &Server, gaps: &mut Gaps) -> Facts {
-    let spec = &view.spec;
+    let default = view::ServerSpec::default();
+    let spec = view.spec.as_ref().unwrap_or(&default);
+    if view.spec.is_none() {
+        for own in [&mut gaps.state, &mut gaps.connection, &mut gaps.shown] {
+            own.push(ViewGap::unset("spec", VERSION));
+        }
+    }
     let password = spec.password_secret_key_ref.get(
         "spec.passwordSecretKeyRef",
         VERSION,
@@ -655,6 +661,20 @@ mod tests {
         assert_eq!(db.app, None);
         assert_eq!(db.unread.len(), 1);
         assert_eq!(db.unread[0].path, "spec.port");
+    }
+
+    #[test]
+    fn a_server_without_a_spec_is_unknown_not_empty() {
+        let mut server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+            "metadata": {"name": "maria", "namespace": "shop"},
+            "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready", "message": ""}]}
+        }));
+        server.data["spec"] = Value::Null;
+        let db = database("shop", &server, &[], &[]);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.connection.host, "");
+        assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
     }
 
     #[test]

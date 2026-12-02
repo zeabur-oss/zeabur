@@ -14,8 +14,7 @@ use zeabur_model::Field;
 /// `MariaDB`.
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct Server {
-    #[serde(default)]
-    pub spec: ServerSpec,
+    pub spec: Option<ServerSpec>,
     #[serde(default)]
     pub status: Option<ServerStatus>,
 }
