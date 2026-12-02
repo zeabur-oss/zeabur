@@ -257,11 +257,11 @@ struct Condition {
     message: String,
 }
 
-/// When a condition last changed. A time that is set and does not read is a gap: the finish time
-/// of a run decides which run is the latest.
+/// When a condition last changed. A time that is missing or does not read is a gap: the finish
+/// time of a run decides which run is the latest, and the start time must not stand in for it.
 fn transition_time(field: &Field<String>, gaps: &mut Vec<ViewGap>) -> Option<Timestamp> {
     let path = "status.conditions[].lastTransitionTime";
-    let text = field.get(path, OPERATOR, gaps)?;
+    let text = field.need(path, OPERATOR, gaps)?;
     text.parse()
         .map_err(|error| gaps.push(ViewGap::unread(path, OPERATOR, &error)))
         .ok()
@@ -973,7 +973,8 @@ mod tests {
             "apiVersion": "k8up.io/v1", "kind": "Backup",
             "metadata": {"name": "nightly-y", "namespace": "shop"},
             "status": {"conditions": [
-                {"type": "Completed", "status": "True", "reason": "Succeeded"}
+                {"type": "Completed", "status": "True", "reason": "Succeeded",
+                 "lastTransitionTime": "2026-10-14T02:01:00Z"}
             ]}
         }));
         let found = findings("shop", &[], &[backup], &[claim("uploads", &[])]);
@@ -993,6 +994,22 @@ mod tests {
         assert_eq!(listed.len(), 0);
         assert_eq!(gaps.len(), 1);
         assert_eq!(gaps[0].path, "spec");
+    }
+
+    #[test]
+    fn a_true_condition_without_a_time_makes_the_run_unreadable() {
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-z", "namespace": "shop"},
+            "spec": {},
+            "status": {"conditions": [
+                {"type": "Completed", "status": "True", "reason": "Succeeded"}
+            ]}
+        }));
+        let found = findings("shop", &[], &[backup], &[]);
+        let gap = &found.runs[0].unread[0];
+        assert_eq!(gap.path, "status.conditions[].lastTransitionTime");
+        assert_eq!(gap.reason, ViewGapReason::Unset);
     }
 
     #[test]
@@ -1208,7 +1225,8 @@ mod tests {
             &[
                 restore(
                     "good",
-                    json!([{"type": "Completed", "status": "True", "reason": "Succeeded"}]),
+                    json!([{"type": "Completed", "status": "True", "reason": "Succeeded",
+                 "lastTransitionTime": "2026-10-14T02:01:00Z"}]),
                 ),
                 restore("odd", json!({"Completed": true})),
             ],
