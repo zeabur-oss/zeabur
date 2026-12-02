@@ -38,7 +38,6 @@ use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions,
     ResourceRef, WriteBody, WriteRequest,
 };
-use zeabur_modules::alertmanager::crd::VmRule;
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
     ChannelsVerdict, VmAlertmanagerConfig,
@@ -462,7 +461,7 @@ fn rules_state(found: Option<&ObjectMeta>) -> RulesState {
 }
 
 /// The rule set as this Zeabur writes it.
-fn rules_object() -> Result<VmRule, ApiError> {
+fn rules_object() -> Result<DynamicObject, ApiError> {
     let objects = zeabur::objects(RULES_COMPONENT, "")
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let rules = objects
@@ -474,12 +473,7 @@ fn rules_object() -> Result<VmRule, ApiError> {
                 "This Zeabur build has no alert rules.",
             ))
         })?;
-    rules.clone().try_parse().map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("This Zeabur build's alert rules are not a VMRule: {e}"),
-        ))
-    })
+    Ok(rules.clone())
 }
 
 /// Writes the rule set again; refused for a project's notifications. The `VMRule` on the cluster

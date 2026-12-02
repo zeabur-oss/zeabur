@@ -12,6 +12,7 @@ import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 import type { Schemas } from "@/api/client"
 import { projectAlertsQuery, projectQuery, projectTimelineQuery } from "@/api/queries"
 import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
+import { Gaps } from "@/components/view-gaps"
 import { Ago, Segmented } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
@@ -1045,6 +1046,7 @@ export function Alerts({
     return (
       <div className="flex flex-col gap-3">
         <AlertsRefused data={data} />
+        <Gaps gaps={data.unread ?? []} />
         <RecentNote />
         <AlertList alerts={data.items} place={place} />
       </div>
@@ -1057,6 +1059,7 @@ export function Alerts({
         count={data.state === "installed" ? rows : undefined}
       />
       <AlertsRefused data={data} />
+      <Gaps gaps={data.unread ?? []} />
       {data.items.length > 0 ? (
         <>
           <AlertList alerts={data.items} place={place} limit={SIDE_ROWS} />

@@ -53,3 +53,7 @@ export const severityHealth: Record<Alert["severity"], Health> = {
   low: "idle",
   info: "idle",
 }
+
+/** Whether a reading of the reports has alerts to list or fields that did not read. */
+export const hasNews = (data: Pick<Schemas.RuntimeAlerts, "items" | "unread">) =>
+  data.items.length > 0 || (data.unread?.length ?? 0) > 0

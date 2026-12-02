@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router"
 import type { Schemas } from "@/api/client"
 import { clusterIssuersQuery } from "@/api/queries"
 import { StatusPill } from "@/components/status"
+import { Gaps } from "@/components/view-gaps"
 import { useT } from "@/i18n"
 import { solverLabel } from "@/model/cluster-issuers"
 import { Section } from "@/routes/cluster/section"
@@ -47,6 +48,11 @@ function Installed({ data }: { data: Data }) {
     <>
       <Verdict data={data} />
       {data.issuers.length > 0 ? <List data={data} /> : null}
+      <Gaps
+        gaps={data.issuers.flatMap((issuer) =>
+          (issuer.unread ?? []).map((gap) => ({ ...gap, object: issuer.name })),
+        )}
+      />
     </>
   )
 }

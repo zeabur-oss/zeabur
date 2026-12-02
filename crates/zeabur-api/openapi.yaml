@@ -12315,9 +12315,14 @@ components:
         staging:
           type: boolean
           description: It uses Let's Encrypt's staging server.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: Fields that could not be read, so a conclusion above is not known.
         wildcards:
           type: boolean
-          description: It can issue wildcard certificates.
+          description: It can issue wildcard certificates. `false` when its solvers cannot be read.
     KeptCopy:
       type: object
       description: A copy of a destination's keys that a plan does not update.
@@ -18709,6 +18714,11 @@ components:
         state:
           $ref: "#/components/schemas/ProviderState"
           description: Whether the reports could be read.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: Fields that could not be read, so what an alert shows is not known.
         unreadable:
           type: array
           items:
@@ -19977,6 +19987,11 @@ components:
         namespace:
           type: string
           description: Its namespace.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: Fields that could not be read, so a conclusion above is not known.
         version:
           type:
           - string
