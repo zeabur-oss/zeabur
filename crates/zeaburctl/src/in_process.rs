@@ -58,6 +58,7 @@ impl InProcess {
             Arc::new(SingleCluster(Arc::new(cluster))),
             zeabur_api::Options {
                 settings,
+                gateway_route: zeabur_api::cluster::s3::Route::PortForward,
                 ..zeabur_api::Options::default()
             },
         ))

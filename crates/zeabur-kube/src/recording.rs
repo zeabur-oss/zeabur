@@ -157,6 +157,16 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.stream(namespace, pod, container, command)
     }
 
+    fn port_forward<'a>(
+        &'a self,
+        namespace: &'a str,
+        pod: &'a str,
+        port: u16,
+    ) -> Answer<'a, tokio::io::DuplexStream> {
+        self.note(format!("port-forward {namespace}/{pod}:{port}"));
+        self.inner.port_forward(namespace, pod, port)
+    }
+
     fn reveal_secret<'a>(
         &'a self,
         namespace: &'a str,

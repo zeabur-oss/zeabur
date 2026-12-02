@@ -450,6 +450,9 @@ pub struct Options {
     /// Where every object store's S3 gateway is reached instead of its Service; for tests and the
     /// demo.
     pub s3_endpoint: Option<String>,
+    /// How object stores' S3 gateways are connected to: [`cluster::s3::Route::PortForward`] where
+    /// the API runs on the person's computer.
+    pub gateway_route: cluster::s3::Route,
 }
 
 impl Default for Options {
@@ -469,6 +472,7 @@ impl Default for Options {
             changes: None,
             catalog: None,
             s3_endpoint: None,
+            gateway_route: cluster::s3::Route::Direct,
         }
     }
 }
@@ -503,6 +507,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         changes,
         catalog,
         s3_endpoint,
+        gateway_route,
     } = options;
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
     let images = images.unwrap_or_else(|| {
@@ -553,6 +558,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
             images.reach(),
             &tls,
             s3_endpoint,
+            gateway_route,
         )),
         images,
         github,

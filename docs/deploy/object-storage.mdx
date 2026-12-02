@@ -105,6 +105,8 @@ Open the object storage's **Files** tab, or click the folder button in a bucket'
 
 Browsing needs permission to read secrets, because the keys are in a secret. Changing files also needs permission to change the bucket. Without one of them, the tab says which permission is missing.
 
+In Zeabur Desktop and `zeaburctl ui`, Zeabur OSS runs on your computer, where the gateway's cluster address does not work. It reaches the gateway through Kubernetes API with a port-forward, like `kubectl port-forward`. This also needs `get services`, `list endpointslices` and `create pods/portforward` in the project. Developers have them.
+
 ## Keep files and change settings
 
 The object storage page has **Overview**, **Files**, **Logs**, **Events**, and **Settings** tabs. To expand the space for file data, enter a larger value, such as `20Gi`, under **Settings** → **Storage**. Click **Review changes**, confirm the changes, then click **Expand to 20Gi**. The operator expands the disk directly and keeps all files. Capacity can only increase. The text below the field states whether the current storage class supports expansion.

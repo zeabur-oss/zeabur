@@ -2,7 +2,8 @@
 //! parts, folders, renames and deletes, answers too long to read, uploads that do not end, all
 //! against a gateway that takes only requests signed with the store's key, also when the
 //! environment holds other AWS keys; the store's key in no answer; and the refusals of someone who
-//! may not read the store's Secret or change the bucket.
+//! may not read the store's Secret or change the bucket. Zeabur on the person's computer reaches
+//! the gateway through a port-forward, or names the right it lacks for one.
 
 #[cfg(test)]
 mod tests {
@@ -42,6 +43,8 @@ mod tests {
         oversized_listing: Option<StatusCode>,
         /// The uploads aborted.
         aborted: Vec<String>,
+        /// The `Host` of each request.
+        hosts: std::collections::BTreeSet<String>,
         /// Wakes [`until`] after each request.
         answered: Arc<tokio::sync::Notify>,
     }
@@ -80,6 +83,9 @@ mod tests {
         body: Bytes,
     ) -> Response {
         let response = answer(&held, method, &path, raw.as_deref(), &headers, &body);
+        if let Some(host) = headers.get("host").and_then(|h| h.to_str().ok()) {
+            held.lock().unwrap().hosts.insert(host.to_owned());
+        }
         let answered = Arc::clone(&held.lock().unwrap().answered);
         answered.notify_waiters();
         response
@@ -390,6 +396,51 @@ mod tests {
             Arc::new(SingleCluster(Arc::new(cluster.clone()))),
             zeabur_api::Options {
                 s3_endpoint: Some(endpoint),
+                ..zeabur_api::Options::default()
+            },
+        )
+    }
+
+    /// [`store`] with the gateway Service `files-s3`, whose ready pod `files-s3-0` a port-forward
+    /// reaches at `gateway`.
+    fn forwarded(gateway: &str) -> MemoryCluster {
+        let cluster = store();
+        let address = gateway.strip_prefix("http://").unwrap().parse().unwrap();
+        cluster.update(|s| {
+            s.objects.insert(
+                "lab".to_owned(),
+                zeabur_kube::NamespaceObjects {
+                    namespace: "lab".to_owned(),
+                    services: vec![
+                        serde_json::from_value(json!({
+                            "metadata": {"name": "files-s3", "namespace": "lab"},
+                            "spec": {"ports": [{"name": "s3", "port": 8333}]}
+                        }))
+                        .unwrap(),
+                    ],
+                    ..zeabur_kube::NamespaceObjects::default()
+                },
+            );
+            s.dynamic.push(object(json!({
+                "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+                "metadata": {"name": "files-s3-x", "namespace": "lab",
+                             "labels": {"kubernetes.io/service-name": "files-s3"}},
+                "addressType": "IPv4",
+                "ports": [{"name": "s3", "port": 8333}],
+                "endpoints": [{"addresses": ["10.0.0.9"], "conditions": {"ready": true},
+                               "targetRef": {"kind": "Pod", "name": "files-s3-0"}}]
+            })));
+            s.forwards.insert("lab/files-s3-0:8333".to_owned(), address);
+        });
+        cluster
+    }
+
+    /// The API as it runs on the person's computer.
+    fn local(cluster: &MemoryCluster) -> Router {
+        zeabur_api::router_with(
+            Arc::new(SingleCluster(Arc::new(cluster.clone()))),
+            zeabur_api::Options {
+                gateway_route: zeabur_api::cluster::s3::Route::PortForward,
                 ..zeabur_api::Options::default()
             },
         )
@@ -904,6 +955,74 @@ mod tests {
         assert_eq!(
             problem["denied"]["group"], "seaweed.seaweedfs.com",
             "{problem}"
+        );
+    }
+
+    #[tokio::test]
+    async fn zeabur_on_the_persons_computer_reaches_the_gateway_through_a_port_forward() {
+        let held = Held::default();
+        let app = local(&forwarded(&serve(Arc::clone(&held)).await));
+        let (status, body) = put(
+            &app,
+            &format!("{BASE}/object?key=notes.txt"),
+            b"hello",
+            "text/plain",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body:?}");
+        let (status, page) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["objects"][0]["key"], "notes.txt", "{page}");
+        let (status, _, bytes) = call(
+            &app,
+            "GET",
+            &format!("{BASE}/object?key=notes.txt"),
+            Body::empty(),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(&bytes[..], b"hello");
+        let (status, _) = json_of(
+            &app,
+            "DELETE",
+            &format!("{BASE}/objects?key=notes.txt"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let held = held.lock().unwrap();
+        assert!(held.objects.is_empty());
+        assert_eq!(held.unsigned, 0);
+        assert_eq!(
+            held.hosts.iter().collect::<Vec<_>>(),
+            ["files-s3.lab.svc:8333"],
+            "the request names the Service, as signed"
+        );
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn someone_who_may_not_forward_a_port_is_told_which_right_is_missing() {
+        let held = Held::default();
+        let cluster = forwarded(&serve(Arc::clone(&held)).await);
+        cluster.update(|s| {
+            s.refused_rights
+                .insert("create pods/portforward".to_owned());
+        });
+        let (status, problem) =
+            json_of(&local(&cluster), "GET", &format!("{BASE}/objects"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(problem["denied"]["verb"], "create", "{problem}");
+        assert_eq!(
+            problem["denied"]["resource"], "pods/portforward",
+            "{problem}"
+        );
+        assert_eq!(problem["denied"]["name"], "files-s3-0", "{problem}");
+        assert_eq!(problem["denied"]["namespace"], "lab", "{problem}");
+        assert!(
+            held.lock().unwrap().hosts.is_empty(),
+            "nothing reached the gateway"
         );
     }
 }
