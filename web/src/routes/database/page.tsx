@@ -20,7 +20,6 @@ import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/q
 import { Ago } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
-import { Gaps } from "@/components/view-gaps"
 import { CopyText } from "@/components/copy-text"
 import { useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"

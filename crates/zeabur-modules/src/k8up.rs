@@ -330,12 +330,13 @@ pub fn findings(
 /// The row of a `Schedule` that schedules a backup; none for one that does not.
 fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Option<Schedule> {
     let object_name = object.metadata.name.as_deref().unwrap_or_default();
-    let unreadable = |unreadable: Vec<ViewGap>| Schedule {
+    let unreadable = |unread: Vec<ViewGap>| Schedule {
         object: Some(SCHEDULES.object(namespace, object_name)),
         name: format!("{namespace}/{object_name}"),
         provider: MODULE.id.to_owned(),
         targets: may_cover(volumes),
-        unreadable,
+        unread,
+        coverage_unknown: true,
         ..Schedule::default()
     };
     let view = match read_or_gap::<view::Schedule>(object, OPERATOR) {
@@ -371,7 +372,7 @@ fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> 
     let retention = retention(spec, &mut unread);
     Some(Schedule {
         unread: unread.into_iter().map(|gap| gap.of(object_name)).collect(),
-        unreadable: Vec::new(),
+        coverage_unknown: false,
         object: Some(SCHEDULES.object(namespace, object_name)),
         name: format!("{namespace}/{object_name}"),
         provider: MODULE.id.to_owned(),
@@ -399,7 +400,7 @@ fn run_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     let object_name = object.metadata.name.clone().unwrap_or_default();
     let link = Some(BACKUPS.object(namespace, &object_name));
     let started_at = object.metadata.creation_timestamp.as_ref().map(|t| t.0);
-    let unreadable = |unreadable: Vec<ViewGap>| Run {
+    let unreadable = |unread: Vec<ViewGap>| Run {
         name: object_name.clone(),
         provider: MODULE.id.to_owned(),
         targets: may_cover(volumes),
@@ -409,7 +410,7 @@ fn run_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         message: None,
         restore_from: None,
         object: link.clone(),
-        unreadable,
+        unread,
     };
     let view = match read_or_gap::<view::Backup>(object, OPERATOR) {
         Ok(view) => view,
@@ -436,7 +437,7 @@ fn run_row(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         _ => Outcome::Unknown,
     };
     Run {
-        unreadable: Vec::new(),
+        unread: Vec::new(),
         name: object_name.clone(),
         provider: MODULE.id.to_owned(),
         targets: covered(selectors, volumes),
@@ -880,8 +881,8 @@ mod tests {
             &volumes,
         );
         let row = &found.schedules[0];
-        assert_eq!(row.unreadable.len(), 1, "{:?}", row.unreadable);
-        let gap = &row.unreadable[0];
+        assert_eq!(row.unread.len(), 1, "{:?}", row.unread);
+        let gap = &row.unread[0];
         assert_eq!(gap.path, "spec.backup.schedule");
         assert_eq!(gap.object.as_deref(), Some("uploads-backup"));
         assert!(matches!(gap.reason, ViewGapReason::Unread { .. }));
@@ -899,7 +900,7 @@ mod tests {
             &[],
             &[claim("uploads", &[])],
         );
-        let gap = &found.schedules[0].unreadable[0];
+        let gap = &found.schedules[0].unread[0];
         assert_eq!(gap.path, "spec.backup.labelSelectors");
         assert!(matches!(gap.reason, ViewGapReason::Unread { .. }));
     }
@@ -924,18 +925,15 @@ mod tests {
             .iter()
             .find(|s| s.name == "shop/uploads-backup")
             .unwrap();
-        assert_eq!(odd.unreadable.len(), 1);
-        assert_eq!(odd.unreadable[0].path, "");
-        assert!(matches!(
-            odd.unreadable[0].reason,
-            ViewGapReason::Unread { .. }
-        ));
+        assert_eq!(odd.unread.len(), 1);
+        assert_eq!(odd.unread[0].path, "");
+        assert!(matches!(odd.unread[0].reason, ViewGapReason::Unread { .. }));
         let fine = found
             .schedules
             .iter()
             .find(|s| s.name == "shop/other")
             .unwrap();
-        assert_eq!(fine.unreadable, Vec::new());
+        assert_eq!(fine.unread, Vec::new());
         assert_eq!(fine.cron, "0 3 * * *");
     }
 
@@ -953,7 +951,7 @@ mod tests {
             &volumes,
         );
         let row = &found.schedules[0];
-        assert_eq!(row.unreadable, Vec::new());
+        assert!(!row.coverage_unknown);
         assert_eq!(row.targets.len(), 1);
         assert_eq!(row.destination, None);
         assert_eq!(row.retention, BTreeMap::from([("daily".to_owned(), 7)]));
@@ -980,9 +978,9 @@ mod tests {
         }));
         let found = findings("shop", &[], &[backup], &[claim("uploads", &[])]);
         let run = &found.runs[0];
-        assert_eq!(run.unreadable.len(), 1);
-        assert_eq!(run.unreadable[0].path, "spec");
-        assert_eq!(run.unreadable[0].reason, ViewGapReason::Unset);
+        assert_eq!(run.unread.len(), 1);
+        assert_eq!(run.unread[0].path, "spec");
+        assert_eq!(run.unread[0].reason, ViewGapReason::Unset);
         assert_eq!(run.outcome, Outcome::Unknown);
 
         let restore = object(json!({
@@ -1009,7 +1007,7 @@ mod tests {
             ]}
         }));
         let found = findings("shop", &[], &[backup], &[]);
-        let gap = &found.runs[0].unreadable[0];
+        let gap = &found.runs[0].unread[0];
         assert_eq!(gap.path, "status.conditions[].lastTransitionTime");
         assert!(matches!(gap.reason, ViewGapReason::Unread { .. }));
     }
@@ -1063,12 +1061,9 @@ mod tests {
         ] {
             let found = findings("shop", &[], &[backup(conditions)], &[claim("uploads", &[])]);
             let run = &found.runs[0];
-            assert_eq!(run.unreadable.len(), 1, "{:?}", run.unreadable);
-            assert_eq!(run.unreadable[0].path, path);
-            assert!(matches!(
-                run.unreadable[0].reason,
-                ViewGapReason::Unread { .. }
-            ));
+            assert_eq!(run.unread.len(), 1, "{:?}", run.unread);
+            assert_eq!(run.unread[0].path, path);
+            assert!(matches!(run.unread[0].reason, ViewGapReason::Unread { .. }));
             assert_eq!(run.targets.len(), 1);
         }
     }

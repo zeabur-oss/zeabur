@@ -110,7 +110,7 @@ pub struct Run {
     /// restore. A view that fails as a whole is one gap at the root path, and every other field
     /// is then empty or unknown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unreadable: Vec<ViewGap>,
+    pub unread: Vec<ViewGap>,
 }
 
 impl Run {
@@ -164,15 +164,14 @@ pub struct Schedule {
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
-    /// The fields of the object that do not read and that only a part of the row needs, such as
-    /// the destination or the retention. What they decide is not known; the schedule still
-    /// covers its targets.
+    /// The fields of the object that do not read. A view that fails as a whole is one gap at the
+    /// root path, and every other field is then empty. What they decide is not known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<ViewGap>,
-    /// The fields of the object that do not read, so the schedule covers no target. A view that
-    /// fails as a whole is one gap at the root path, and every other field is then empty.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unreadable: Vec<ViewGap>,
+    /// Whether a gap hides which targets the schedule covers, so it covers no target. A gap in
+    /// the destination or the retention does not: the schedule still covers its targets.
+    #[serde(skip)]
+    pub coverage_unknown: bool,
 }
 
 /// What one provider found for a project.
@@ -198,11 +197,10 @@ pub struct Coverage {
     /// Its latest run, by any provider.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_run: Option<Run>,
-    /// The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
-    /// Neither answer above is then certain: the unreadable object may be a schedule or a later
-    /// run of it.
+    /// The fields of the schedules and runs that may name it but do not read. Neither answer
+    /// above is then certain: the unread object may be a schedule or a later run of it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub unreadable: Vec<String>,
+    pub unread: Vec<ViewGap>,
 }
 
 /// A project's targets in their documented order: its claims, its databases, then its
@@ -236,36 +234,36 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             let scheduled_by = findings
                 .iter()
                 .flat_map(|f| &f.schedules)
-                .filter(|s| !s.paused && s.unreadable.is_empty() && s.targets.contains(target))
+                .filter(|s| !s.paused && !s.coverage_unknown && s.targets.contains(target))
                 .map(|s| format!("{}:{}", s.provider, s.name))
                 .collect();
             let last_run = findings
                 .iter()
                 .flat_map(|f| &f.runs)
-                .filter(|r| r.unreadable.is_empty() && r.targets.contains(target))
+                .filter(|r| r.unread.is_empty() && r.targets.contains(target))
                 .max_by(|a, b| a.time().cmp(&b.time()))
                 .cloned();
-            let unreadable = findings
+            let unread = findings
                 .iter()
                 .flat_map(|f| {
                     let schedules = f
                         .schedules
                         .iter()
                         .filter(|s| {
-                            !s.unreadable.is_empty()
+                            s.coverage_unknown
                                 && (s.targets.contains(target)
                                     || s.targets.is_empty() && target.kind == TargetKind::Database)
                         })
-                        .map(|s| format!("{}:{}", s.provider, s.name));
+                        .flat_map(|s| s.unread.iter().cloned());
                     let runs = f
                         .runs
                         .iter()
                         .filter(|r| {
-                            !r.unreadable.is_empty()
+                            !r.unread.is_empty()
                                 && (r.targets.contains(target)
                                     || r.targets.is_empty() && target.kind == TargetKind::Database)
                         })
-                        .map(|r| format!("{}:{}", r.provider, r.name));
+                        .flat_map(|r| r.unread.iter().cloned());
                     schedules.chain(runs)
                 })
                 .collect();
@@ -273,7 +271,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 target: target.clone(),
                 scheduled_by,
                 last_run,
-                unreadable,
+                unread,
             }
         })
         .collect()
@@ -290,7 +288,7 @@ pub fn unscheduled(coverage: &[Coverage]) -> Vec<&Coverage> {
         .filter(|c| {
             c.target.kind != TargetKind::Namespace
                 && c.scheduled_by.is_empty()
-                && c.unreadable.is_empty()
+                && c.unread.is_empty()
         })
         .collect()
 }
@@ -403,7 +401,7 @@ pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     runs.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
     let mut readable = 0;
     runs.retain(|r| {
-        if !r.unreadable.is_empty() {
+        if !r.unread.is_empty() {
             return true;
         }
         readable += 1;
@@ -429,7 +427,7 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: if unreadable {
+            unread: if unreadable {
                 vec![ViewGap::unread("", "p", &"bad")]
             } else {
                 Vec::new()
@@ -440,7 +438,7 @@ mod tests {
             .collect();
         runs.push(run("odd", true, 1));
         newest(&mut runs, 20);
-        assert_eq!(runs.iter().filter(|r| r.unreadable.is_empty()).count(), 20);
+        assert_eq!(runs.iter().filter(|r| r.unread.is_empty()).count(), 20);
         assert!(runs.iter().any(|r| r.name == "odd"));
     }
 
@@ -453,7 +451,7 @@ mod tests {
             },
             scheduled_by: Vec::new(),
             last_run: None,
-            unreadable: Vec::new(),
+            unread: Vec::new(),
         }];
         let db = WorkloadRef {
             kind: WorkloadKind::StatefulSet,

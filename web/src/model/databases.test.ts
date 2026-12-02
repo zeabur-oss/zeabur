@@ -1493,7 +1493,7 @@ describe("backupUnreadable", () => {
         runs: [
           {
             ...postgres.backups.runs[0],
-            unreadable: [{ path: "", version: "v", reason: { type: "unread", error: "bad" } }],
+            unread: [{ path: "", version: "v", reason: { type: "unread", error: "bad" } }],
           },
         ],
       },

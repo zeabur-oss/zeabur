@@ -82,7 +82,8 @@ export function CoverageRow({
   const t = useT()
   const run = coverage.lastRun
   const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
-  const unreadable = (coverage.unreadable?.length ?? 0) > 0
+  const unread = coverage.unread ?? []
+  const unreadable = unread.length > 0
   return (
     <li className={cn(row, "flex-wrap")}>
       <div className={cn("flex min-w-0 flex-1 flex-col", action && "min-w-48")}>
@@ -92,7 +93,7 @@ export function CoverageRow({
         <span className={cn("type-meta text-muted-foreground", !detail && "truncate")}>
           {detail ??
             (unreadable
-              ? t("backups.unreadable", (coverage.unreadable ?? []).join(", "))
+              ? t("backups.unreadable", [...new Set(unread.map((g) => g.object ?? ""))].join(", "))
               : providers.length > 0
                 ? providers.join(", ")
                 : t("backups.unscheduled"))}
@@ -161,11 +162,13 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
                 <span className="truncate type-meta text-muted-foreground">
                   {s.provider}
                   {t("common.sep")}
-                  {hasGaps(s.unreadable) ? gapsText(t, s.unreadable) : <Schedule cron={s.cron} />}
+                  {s.cron ? <Schedule cron={s.cron} /> : null}
                   {s.note
                     ? `${t("common.sep")}${t(s.note as "backups.veleroVolumesNeedSnapshots")}`
                     : ""}
-                  {hasGaps(s.unread) ? `${t("common.sep")}${gapsText(t, s.unread)}` : ""}
+                  {hasGaps(s.unread)
+                    ? `${s.cron ? t("common.sep") : ""}${gapsText(t, s.unread)}`
+                    : ""}
                 </span>
               </div>
               {s.paused ? (
@@ -187,7 +190,7 @@ export function BackupDetails({ data }: { data: Schemas.ProjectBackups }) {
 /** One backup run: its object, the provider and its message, and how it went. */
 export function RunRow({ run }: { run: Schemas.BackupRun }) {
   const t = useT()
-  const detail = hasGaps(run.unreadable) ? gapsText(t, run.unreadable) : (run.message ?? undefined)
+  const detail = hasGaps(run.unread) ? gapsText(t, run.unread) : (run.message ?? undefined)
   return (
     <li className={row}>
       <div className="flex min-w-0 flex-1 flex-col">
