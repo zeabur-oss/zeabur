@@ -902,7 +902,11 @@ describe("the review of a backup form", () => {
 })
 
 describe("a backup run's note", () => {
-  const run = { name: "pg-1", outcome: "unknown", message: "from the provider" } as Schemas.BackupRun
+  const run = {
+    name: "pg-1",
+    outcome: "unknown",
+    message: "from the provider",
+  } as Schemas.BackupRun
 
   test("an unreadable run says why, before the provider's message", () => {
     expect(runNote({ ...run, unreadable: "status.phase: invalid type" })).toBe(
