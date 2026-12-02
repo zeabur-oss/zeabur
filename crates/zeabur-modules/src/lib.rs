@@ -222,7 +222,7 @@ pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `value` unless it is empty, as [`text`] reads a string.
+/// `value` unless it is empty.
 pub(crate) fn filled(value: Option<&String>) -> Option<String> {
     value.filter(|s| !s.is_empty()).cloned()
 }
