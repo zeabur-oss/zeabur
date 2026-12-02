@@ -20,7 +20,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
-use zeabur_modules::backups::{self, Coverage, Findings, Run, Schedule, Target};
+use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target};
 use zeabur_modules::{Module, Reading};
 
 use crate::cluster::s3_destinations;
@@ -67,8 +67,6 @@ pub struct ProjectBackups {
     pub unscheduled: Vec<Target>,
     /// Every schedule that covers something of the project.
     pub schedules: Vec<Schedule>,
-    /// The newest runs, newest first, ten at most.
-    pub runs: Vec<Run>,
     /// The providers this build has.
     pub providers: Vec<BackupProvider>,
     /// What the cluster's Velero backups do for the project; absent when Velero could not be
@@ -119,7 +117,7 @@ fn cluster_coverage(
         .iter()
         .find(|c| c.target.kind == backups::TargetKind::Namespace);
     if let Some(run) = row
-        .and_then(|r| r.last_run.as_ref())
+        .and_then(Coverage::last)
         .filter(|r| r.provider == zeabur_modules::velero::MODULE.id)
     {
         return Some(ClusterCoverage::Last {
@@ -370,8 +368,6 @@ pub(crate) async fn read(
         .collect();
     let mut schedules: Vec<Schedule> = findings.iter().flat_map(|f| f.schedules.clone()).collect();
     schedules.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
-    let mut runs: Vec<Run> = findings.into_iter().flat_map(|f| f.runs).collect();
-    backups::newest(&mut runs, 10);
     let keys_from = cluster
         .list_metadata(
             &ResourceRef::new("", "v1", "secrets", "Secret"),
@@ -389,7 +385,6 @@ pub(crate) async fn read(
         coverage,
         unscheduled,
         schedules,
-        runs,
         providers,
         keys_from,
         unreadable,

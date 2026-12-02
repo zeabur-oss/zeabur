@@ -180,6 +180,24 @@ pub struct Findings {
     pub runs: Vec<Run>,
 }
 
+/// How a target's backups stand, worked out once so every screen shows the same answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = BackupState)]
+pub enum CoverageState {
+    /// The newest finished backup succeeded, and a schedule covers it.
+    Ok,
+    /// The newest finished backup failed or partly failed.
+    Failing,
+    /// A schedule covers it, and no backup of it has finished yet.
+    Waiting,
+    /// No active schedule covers it.
+    Unscheduled,
+    /// A schedule or backup that names it does not read as its kind, or the provider's object
+    /// says nothing Zeabur can read.
+    Unknown,
+}
+
 /// One target's coverage across providers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -187,16 +205,48 @@ pub struct Findings {
 pub struct Coverage {
     /// The target.
     pub target: Target,
+    /// How its backups stand.
+    pub state: CoverageState,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
-    /// Its latest run, by any provider.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_run: Option<Run>,
+    /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
+    /// every unreadable one that names it.
+    pub points: Vec<Run>,
     /// The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
     /// Neither answer above is then certain: the unreadable object may be a schedule or a later
     /// run of it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unreadable: Vec<String>,
+}
+
+/// How many readable backups a target lists.
+pub const POINTS: usize = 10;
+
+impl Coverage {
+    /// Its newest finished or running backup that reads.
+    #[must_use]
+    pub fn last(&self) -> Option<&Run> {
+        self.points.iter().find(|r| r.unreadable.is_none())
+    }
+}
+
+/// How a target stands: an unreadable object first, as it may hide a later failure; then a
+/// failed newest finished backup, which matters whether or not a schedule still covers it; then
+/// no schedule; then the newest finished backup.
+fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
+    if unreadable {
+        return CoverageState::Unknown;
+    }
+    let finished = points
+        .iter()
+        .find(|r| r.unreadable.is_none() && r.outcome != Outcome::Running);
+    match finished.map(|r| r.outcome) {
+        Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
+        _ if !scheduled => CoverageState::Unscheduled,
+        Some(Outcome::Succeeded) => CoverageState::Ok,
+        Some(Outcome::Unknown) => CoverageState::Unknown,
+        Some(Outcome::Running) | None => CoverageState::Waiting,
+    }
 }
 
 /// A project's targets in their documented order: its claims, its databases, then its
@@ -232,13 +282,14 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 .flat_map(|f| &f.schedules)
                 .filter(|s| !s.paused && s.unreadable.is_none() && s.targets.contains(target))
                 .map(|s| format!("{}:{}", s.provider, s.name))
-                .collect();
-            let last_run = findings
+                .collect::<Vec<_>>();
+            let mut points: Vec<Run> = findings
                 .iter()
                 .flat_map(|f| &f.runs)
                 .filter(|r| r.unreadable.is_none() && r.targets.contains(target))
-                .max_by(|a, b| a.time().cmp(&b.time()))
-                .cloned();
+                .cloned()
+                .collect();
+            newest(&mut points, POINTS);
             let unreadable = findings
                 .iter()
                 .flat_map(|f| {
@@ -262,11 +313,12 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .map(|r| format!("{}:{}", r.provider, r.name));
                     schedules.chain(runs)
                 })
-                .collect();
+                .collect::<Vec<_>>();
             Coverage {
                 target: target.clone(),
+                state: state(!scheduled_by.is_empty(), &points, !unreadable.is_empty()),
                 scheduled_by,
-                last_run,
+                points,
                 unreadable,
             }
         })
@@ -441,8 +493,9 @@ mod tests {
                 kind: TargetKind::Volume,
                 name: "data-db-0".to_owned(),
             },
+            state: CoverageState::Unscheduled,
             scheduled_by: Vec::new(),
-            last_run: None,
+            points: Vec::new(),
             unreadable: Vec::new(),
         }];
         let db = WorkloadRef {

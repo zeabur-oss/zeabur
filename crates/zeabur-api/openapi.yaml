@@ -5721,18 +5721,25 @@ components:
       description: One target's coverage across providers.
       required:
       - target
+      - state
       - scheduledBy
+      - points
       properties:
-        lastRun:
-          oneOf:
-          - $ref: "#/components/schemas/BackupRun"
-            description: Its latest run, by any provider.
-          - type: "null"
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupRun"
+          description: |-
+            Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
+            every unreadable one that names it.
         scheduledBy:
           type: array
           items:
             type: string
           description: The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
+        state:
+          $ref: "#/components/schemas/BackupState"
+          description: How its backups stand.
         target:
           $ref: "#/components/schemas/BackupTarget"
           description: The target.
@@ -5951,6 +5958,17 @@ components:
           description: |-
             Why the object could not be read, when it does not match its definition. Every other field
             is then empty, and the schedule covers no target.
+    BackupState:
+      type: string
+      description: >-
+        How a target's backups stand, worked out once so every screen shows the same
+        answer.
+      enum:
+      - ok
+      - failing
+      - waiting
+      - unscheduled
+      - unknown
     BackupTarget:
       type: object
       description: One thing a backup covers.
@@ -17341,7 +17359,6 @@ components:
       - coverage
       - unscheduled
       - schedules
-      - runs
       - providers
       - keysFrom
       - unreadable
@@ -17374,11 +17391,6 @@ components:
           items:
             $ref: "#/components/schemas/BackupProvider"
           description: The providers this build has.
-        runs:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupRun"
-          description: The newest runs, newest first, ten at most.
         schedules:
           type: array
           items:

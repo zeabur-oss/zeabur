@@ -1497,7 +1497,8 @@ mod tests {
         let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
         let covered = crate::backups::coverage(&targets, &[found]);
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
-        assert!(covered[0].last_run.is_none());
+        assert!(covered[0].points.is_empty());
+        assert_eq!(covered[0].state, crate::backups::CoverageState::Unknown);
         assert_eq!(
             covered[0].unreadable,
             ["cloudnative-pg:shop/nightly", "cloudnative-pg:odd"]
