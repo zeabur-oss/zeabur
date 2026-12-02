@@ -1,0 +1,36 @@
+# From https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/config/samples/seaweed_v1_seaweed.yaml
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Seaweed
+metadata:
+  name: seaweed1
+  namespace: default
+spec:
+  # Add fields here
+  image: chrislusf/seaweedfs:latest
+  volumeServerDiskCount: 1
+  hostSuffix: seaweed.abcdefg.com
+  master:
+    replicas: 3
+    volumeSizeLimitMB: 1024
+  volume:
+    replicas: 1
+    requests:
+      storage: 2Gi
+    # Topology configuration for rack/datacenter-aware placement
+    rack: "rack1"
+    dataCenter: "dc1"
+  filer:
+    replicas: 2
+    config: |
+      [leveldb2]
+      enabled = true
+      dir = "/data/filerldb2"
+  # Standalone S3 gateway. This is the preferred way to expose the S3 API.
+  # It creates a "seaweed1-s3" ClusterIP Service on port 8333 (embedded IAM
+  # is enabled on the same port by default). The gateway dials the filer, so
+  # the filer above must be enabled.
+  s3:
+    replicas: 1
+    # configSecret:   # optional: wire S3 identities (the -s3.config equivalent)
+    #   name: my-s3-config
+    #   key: seaweedfs_s3_config.json

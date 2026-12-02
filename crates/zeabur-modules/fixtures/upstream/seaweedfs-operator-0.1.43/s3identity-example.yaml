@@ -1,0 +1,16 @@
+# From https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/config/samples/seaweed_v1_s3identity.yaml
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  name: alice
+  namespace: default
+spec:
+  # The Seaweed cluster whose embedded IAM service owns this identity.
+  seaweedRef:
+    name: seaweed-sample
+  # Optional account attributes recorded on the identity.
+  account:
+    displayName: Alice
+    email: alice@example.com
+  # disabled: true   # uncomment to keep the identity but block authentication
+  # reclaimPolicy: Retain  # default Delete: removing this CR deletes the IAM user

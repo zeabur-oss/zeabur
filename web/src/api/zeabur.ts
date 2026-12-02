@@ -10692,8 +10692,12 @@ export type SeaweedAccessKey = {
  * One bucket.
  */
 export type SeaweedBucket = {
-  /** Deleting the object deletes the bucket and its contents. */
-  deletesContents: boolean
+  /**
+   * Deleting the object deletes the bucket and its contents; absent when `spec.reclaimPolicy`
+   * does not read.
+   * @nullable
+   */
+  deletesContents?: boolean | null
   /**
    * The message of a condition that is not true, when there is one.
    * @nullable
@@ -10779,6 +10783,11 @@ export type SeaweedObjectStorage = {
    * @nullable
    */
   storageClass?: string | null
+  /**
+   * The fields that do not read, each leaving out only what needs it: the state without the
+   * part counts, the connection without the Secret, a shown value without its field.
+   */
+  unread?: ViewGap[]
   /**
    * The `SeaweedFS` version, from the image tag.
    * @nullable
