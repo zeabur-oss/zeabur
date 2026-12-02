@@ -126,7 +126,6 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Database {
         restored: databases::restored(store),
         unmanaged: false,
         unread: Vec::new(),
-        unreadable: None,
         name,
     }
 }

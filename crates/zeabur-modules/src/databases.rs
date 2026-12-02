@@ -503,16 +503,21 @@ pub struct Database {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
     /// The fields that do not read, each leaving out only what needs it: the state without the
-    /// instance count, the connection without the bootstrap, a shown value without its field.
+    /// instance count, the connection without the bootstrap, a shown value without its field. An
+    /// object that does not match its definition at all is one gap at the empty path, and every
+    /// other field of the row is then empty: it stands for an object that is there, not for a
+    /// healthy one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<ViewGap>,
-    /// Why it could not be read, when it does not match its definition. Everything else is then
-    /// empty: the row stands for an object that is there, not for a healthy one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
 }
 
 impl Database {
+    /// The gap that says the object does not match its definition at all, when it is the one.
+    #[must_use]
+    pub fn unreadable_as_a_whole(&self) -> Option<&ViewGap> {
+        self.unread.iter().find(|gap| gap.path.is_empty())
+    }
+
     /// A row for `object`, which `provider` could not read because of `error`.
     #[must_use]
     pub fn unreadable(
@@ -566,8 +571,7 @@ impl Database {
             pods: Vec::new(),
             restored: None,
             unmanaged: provider.unmanaged,
-            unread: Vec::new(),
-            unreadable: Some(error.to_string()),
+            unread: vec![ViewGap::unread("", provider.module.id, &error.error).of(&name)],
             name,
         }
     }

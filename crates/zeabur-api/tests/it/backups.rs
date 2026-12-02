@@ -540,15 +540,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{found}");
         let rows = found["backups"].as_array().unwrap();
         let row = |name: &str| rows.iter().find(|b| b["name"] == name).unwrap();
-        assert!(
-            row("bad")["unreadable"]
-                .as_str()
-                .unwrap()
-                .contains("invalid type")
-        );
-        assert_eq!(row("bad")["outcome"], "unknown");
-        assert!(row("good").get("unreadable").is_none());
-        assert_eq!(found["totalBackups"], 1);
+        assert_eq!(gaps(row("bad")), [("spec.includedNamespaces", "unread")]);
+        assert!(row("good").get("unread").is_none());
         assert_eq!(found["verdict"]["state"], "unreadable");
         assert!(found["verdict"].get("backup").is_none());
     }
@@ -580,7 +573,8 @@ mod tests {
         let row = &found["backups"][0];
         assert_eq!(row["name"], "good");
         assert!(row.get("bytes").is_none(), "{row}");
-        assert!(row["bytesUnreadable"].as_str().unwrap().contains("pvb-2"));
+        assert_eq!(gaps(row), [("status.progress.bytesDone", "unread")]);
+        assert_eq!(row["unread"][0]["object"], "pvb-2");
     }
 
     #[tokio::test]
@@ -600,8 +594,23 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["namespace"], "backup-tools");
-        assert!(found["schedules"][0]["unreadable"].is_string(), "{found}");
+        assert_eq!(gaps(&found["schedules"][0]), [("spec.schedule", "unread")]);
         assert_eq!(found["schedules"][0]["zeabur"], true);
+    }
+
+    /// The path and kind of each gap of a row.
+    fn gaps(row: &Value) -> Vec<(&str, &str)> {
+        row["unread"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|g| {
+                (
+                    g["path"].as_str().unwrap(),
+                    g["reason"]["type"].as_str().unwrap(),
+                )
+            })
+            .collect()
     }
 
     fn backup(name: &str, phase: &str) -> DynamicObject {
@@ -1256,7 +1265,7 @@ mod tests {
     #[tokio::test]
     async fn a_schedule_that_does_not_match_velero_s_crd_plans_no_write_from_it() {
         let mut broken = schedule();
-        broken.data["spec"]["template"]["ttl"] = json!(7);
+        broken.data["spec"] = json!("paused");
         let cluster = velero(vec![location(), broken]);
         let app = app(&cluster);
         for request in [

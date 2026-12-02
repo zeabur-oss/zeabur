@@ -67,22 +67,12 @@ use zeabur_kube::DynamicObject;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
+use zeabur_model::ViewGap;
 
-use super::crd::backups::{Backup, BackupSpec, BackupStatusPhase};
-use super::crd::backupstoragelocations::{
-    BackupStorageLocation, BackupStorageLocationCredential,
-    BackupStorageLocationObjectStorageCaCertRef, BackupStorageLocationSpec,
-    BackupStorageLocationStatusPhase,
-};
-pub use super::crd::downloadrequests::DownloadRequestTargetKind as Download;
-use super::crd::downloadrequests::{
-    DownloadRequest, DownloadRequestSpec, DownloadRequestStatusPhase, DownloadRequestTarget,
-};
-use super::crd::podvolumebackups::PodVolumeBackup;
-use super::crd::restores::{Restore, RestoreResourceModifier, RestoreSpec, RestoreStatusPhase};
-use super::crd::schedules::Schedule;
+use super::view::{self, VELERO};
 use crate::backups::{ObjectLink, Outcome};
-use crate::{Read, filled, filled_time, wire_name};
+use crate::view::read_or_gap;
+use crate::{Read, filled};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
 pub const LOCATIONS: Read = Read {
@@ -200,10 +190,10 @@ pub struct Location {
     /// Velero's message about the last check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    /// The fields of the object that do not read. A view that fails as a whole is one gap at the
+    /// root path, and every other field is then empty or unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
 }
 
 /// When backups run and what they take.
@@ -238,10 +228,10 @@ pub struct ScheduleView {
     pub validation_errors: Vec<String>,
     /// It is the schedule Zeabur sets up ([`SCHEDULE`]).
     pub zeabur: bool,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    /// The fields of the object that do not read. A view that fails as a whole is one gap at the
+    /// root path, and every other field is then empty or unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
     /// Where its object is on the Objects page.
     pub object: ObjectLink,
 }
@@ -300,20 +290,16 @@ pub struct BackupView {
     /// Bytes its file-system backups copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
-    /// Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
-    /// of the others would be too small.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bytes_unreadable: Option<String>,
     /// Why it did not finish well.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
     /// Velero's own words for it (`failureReason`, `validationErrors`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    /// The fields of the object that do not read. A view that fails as a whole is one gap at the
+    /// root path, and every other field is then empty or unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
     /// Where its object is on the Objects page.
     pub object: ObjectLink,
 }
@@ -322,7 +308,7 @@ impl BackupView {
     /// A backup that does not read as its kind: only its name and why. Its outcome is unknown, so
     /// no answer about the newest backup rests on it.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unread(namespace: &str, name: &str, unread: Vec<ViewGap>) -> Self {
         Self {
             name: name.to_owned(),
             schedule: None,
@@ -337,10 +323,9 @@ impl BackupView {
             errors: 0,
             warnings: 0,
             bytes: None,
-            bytes_unreadable: None,
             failure: None,
             reason: None,
-            unreadable: Some(error.to_owned()),
+            unread: of(unread, name),
             object: super::BACKUPS.object(namespace, name),
         }
     }
@@ -387,10 +372,10 @@ pub struct RestoreView {
     /// The only kinds it restores (`includedResources`), as `resource.group`; empty for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    /// The fields of the object that do not read. A view that fails as a whole is one gap at the
+    /// root path, and every other field is then empty or unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
     /// Where its object is on the Objects page.
     pub object: ObjectLink,
 }
@@ -398,7 +383,7 @@ pub struct RestoreView {
 impl Location {
     /// A location that does not read as its kind: only its name and why.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unread(namespace: &str, name: &str, unread: Vec<ViewGap>) -> Self {
         Self {
             name: name.to_owned(),
             namespace: namespace.to_owned(),
@@ -413,7 +398,7 @@ impl Location {
             phase: LocationPhase::Unknown,
             last_validated_at: None,
             message: None,
-            unreadable: Some(error.to_owned()),
+            unread: of(unread, name),
         }
     }
 }
@@ -421,7 +406,7 @@ impl Location {
 impl ScheduleView {
     /// A schedule that does not read as its kind: only its name and why.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unread(namespace: &str, name: &str, unread: Vec<ViewGap>) -> Self {
         Self {
             name: name.to_owned(),
             namespace: namespace.to_owned(),
@@ -435,7 +420,7 @@ impl ScheduleView {
             last_backup: None,
             validation_errors: Vec::new(),
             zeabur: name == SCHEDULE,
-            unreadable: Some(error.to_owned()),
+            unread: of(unread, name),
             object: super::SCHEDULES.object(namespace, name),
         }
     }
@@ -444,7 +429,7 @@ impl ScheduleView {
 impl RestoreView {
     /// A restore that does not read as its kind: only its name and why.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unread(namespace: &str, name: &str, unread: Vec<ViewGap>) -> Self {
         Self {
             name: name.to_owned(),
             backup: String::new(),
@@ -458,53 +443,79 @@ impl RestoreView {
             warnings: 0,
             reason: None,
             resources: Vec::new(),
-            unreadable: Some(error.to_owned()),
+            unread: of(unread, name),
             object: RESTORES.object(namespace, name),
         }
     }
 }
 
-fn namespace(meta: &ObjectMeta) -> String {
-    meta.namespace.clone().unwrap_or_default()
+fn ids(object: &DynamicObject) -> (String, String) {
+    (
+        object.metadata.namespace.clone().unwrap_or_default(),
+        object.metadata.name.clone().unwrap_or_default(),
+    )
 }
 
-fn name(meta: &ObjectMeta) -> String {
-    meta.name.clone().unwrap_or_default()
+/// `gaps` as the gaps of the object `name`.
+fn of(gaps: Vec<ViewGap>, name: &str) -> Vec<ViewGap> {
+    gaps.into_iter().map(|gap| gap.of(name)).collect()
 }
 
-/// A count Velero writes, as a `u64`; `None` when absent or negative.
-fn count(value: Option<i64>) -> Option<u64> {
-    value.and_then(|n| u64::try_from(n).ok())
-}
-
-/// A location as the interface shows it.
+/// A location as the interface shows it. A field that does not read is a gap of `unread`.
 #[must_use]
-pub fn location(object: &BackupStorageLocation) -> Location {
-    let read = object.clone();
-    let status = read.status.unwrap_or_default();
-    let phase = match status.phase {
-        Some(BackupStorageLocationStatusPhase::Available) => LocationPhase::Available,
-        Some(BackupStorageLocationStatusPhase::Unavailable) => LocationPhase::Unavailable,
-        None => LocationPhase::Unknown,
+pub fn location(object: &DynamicObject) -> Location {
+    let (namespace, name) = ids(object);
+    let view = match read_or_gap::<view::Location>(object, VELERO) {
+        Ok(view) => view,
+        Err(gap) => return Location::unread(&namespace, &name, vec![gap]),
     };
-    let spec = read.spec;
-    let config = spec.config.unwrap_or_default();
-    let storage = spec.object_storage;
+    let mut gaps = Vec::new();
+    let spec = view.spec.need("spec", VELERO, &mut gaps);
+    let status = view.status.get("status", VELERO, &mut gaps);
+    let config = spec
+        .and_then(|s| s.config.get("spec.config", VELERO, &mut gaps))
+        .cloned()
+        .unwrap_or_default();
+    let storage = spec.and_then(|s| s.object_storage.get("spec.objectStorage", VELERO, &mut gaps));
+    let phase = status.and_then(|s| view::text(&s.phase, "status.phase", &mut gaps));
+    let phase = match phase.as_deref() {
+        Some("Available") => LocationPhase::Available,
+        Some("Unavailable") => LocationPhase::Unavailable,
+        _ => LocationPhase::Unknown,
+    };
+    let default = spec
+        .and_then(|s| s.default.get("spec.default", VELERO, &mut gaps))
+        .copied();
+    let credential = spec
+        .and_then(|s| s.credential.get("spec.credential", VELERO, &mut gaps))
+        .and_then(|c| view::text(&c.name, "spec.credential.name", &mut gaps));
+    let ca_cert_ref = storage
+        .and_then(|s| {
+            s.ca_cert_ref
+                .get("spec.objectStorage.caCertRef", VELERO, &mut gaps)
+        })
+        .and_then(|c| view::text(&c.name, "spec.objectStorage.caCertRef.name", &mut gaps));
     Location {
-        name: name(&object.metadata),
-        namespace: namespace(&object.metadata),
-        default: spec.default == Some(true),
-        provider: spec.provider,
-        bucket: storage.bucket,
-        prefix: filled(storage.prefix.as_ref()),
+        default: default == Some(true),
+        provider: spec
+            .and_then(|s| view::text(&s.provider, "spec.provider", &mut gaps))
+            .unwrap_or_default(),
+        bucket: storage
+            .and_then(|s| view::text(&s.bucket, "spec.objectStorage.bucket", &mut gaps))
+            .unwrap_or_default(),
+        prefix: storage.and_then(|s| view::text(&s.prefix, "spec.objectStorage.prefix", &mut gaps)),
         region: filled(config.get("region")),
         endpoint: filled(config.get("s3Url")),
-        credential: filled(spec.credential.and_then(|c| c.name).as_ref()),
-        ca_cert_ref: filled(storage.ca_cert_ref.and_then(|r| r.name).as_ref()),
+        credential,
+        ca_cert_ref,
         phase,
-        last_validated_at: filled_time(status.last_validation_time.as_ref()),
-        message: filled(status.message.as_ref()),
-        unreadable: None,
+        last_validated_at: status.and_then(|s| {
+            view::time(&s.last_validation_time, "status.lastValidationTime", &mut gaps)
+        }),
+        message: status.and_then(|s| view::text(&s.message, "status.message", &mut gaps)),
+        unread: of(gaps, &name),
+        name,
+        namespace,
     }
 }
 
@@ -526,8 +537,7 @@ pub fn ttl(days: u32) -> String {
 }
 
 /// The namespaces a backup spec's `includedNamespaces` covers; empty for every namespace.
-fn covered(included: Option<Vec<String>>) -> Vec<String> {
-    let included = included.unwrap_or_default();
+fn covered(included: Vec<String>) -> Vec<String> {
     if included.iter().any(|n| n == "*") {
         Vec::new()
     } else {
@@ -535,50 +545,108 @@ fn covered(included: Option<Vec<String>>) -> Vec<String> {
     }
 }
 
-/// A schedule as the interface shows it.
+/// A schedule as the interface shows it. A field that does not read is a gap of `unread`.
 #[must_use]
-pub fn schedule(object: &Schedule) -> ScheduleView {
-    let read = object.clone();
-    let status = read.status.unwrap_or_default();
-    let template = read.spec.template;
-    let ttl = filled(template.ttl.as_ref());
+pub fn schedule(object: &DynamicObject) -> ScheduleView {
+    let (namespace, name) = ids(object);
+    let view = match read_or_gap::<view::Schedule>(object, VELERO) {
+        Ok(view) => view,
+        Err(gap) => return ScheduleView::unread(&namespace, &name, vec![gap]),
+    };
+    let mut gaps = Vec::new();
+    let spec = view.spec.need("spec", VELERO, &mut gaps);
+    let status = view.status.get("status", VELERO, &mut gaps);
+    let template = spec.and_then(|s| s.template.get("spec.template", VELERO, &mut gaps));
+    let ttl = template.and_then(|t| view::text(&t.ttl, "spec.template.ttl", &mut gaps));
+    let included = template
+        .map_or_default(|t| {
+            view::list(
+                &t.included_namespaces,
+                "spec.template.includedNamespaces",
+                &mut gaps,
+            )
+        });
+    let excluded = template
+        .map_or_default(|t| {
+            view::list(
+                &t.excluded_namespaces,
+                "spec.template.excludedNamespaces",
+                &mut gaps,
+            )
+        });
+    let fs_backup = template.and_then(|t| {
+        t.default_volumes_to_fs_backup
+            .get("spec.template.defaultVolumesToFsBackup", VELERO, &mut gaps)
+            .copied()
+    });
     ScheduleView {
-        name: name(&object.metadata),
-        namespace: namespace(&object.metadata),
-        cron: read.spec.schedule,
-        paused: read.spec.paused == Some(true),
+        cron: spec
+            .and_then(|s| view::text(&s.schedule, "spec.schedule", &mut gaps))
+            .unwrap_or_default(),
+        paused: spec
+            .and_then(|s| s.paused.get("spec.paused", VELERO, &mut gaps))
+            .copied()
+            == Some(true),
         keep_days: ttl.as_deref().and_then(keep_days),
         ttl,
-        namespaces: covered(template.included_namespaces),
-        excluded: template.excluded_namespaces.unwrap_or_default(),
-        fs_backup: template.default_volumes_to_fs_backup == Some(true),
-        last_backup: filled_time(status.last_backup.as_ref()),
-        validation_errors: status.validation_errors.unwrap_or_default(),
-        zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
-        unreadable: None,
-        object: super::SCHEDULES.object(&namespace(&object.metadata), &name(&object.metadata)),
+        namespaces: covered(included),
+        excluded,
+        fs_backup: fs_backup == Some(true),
+        last_backup: status
+            .and_then(|s| view::time(&s.last_backup, "status.lastBackup", &mut gaps)),
+        validation_errors: status
+            .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps))
+            ,
+        zeabur: name == SCHEDULE,
+        object: super::SCHEDULES.object(&namespace, &name),
+        unread: of(gaps, &name),
+        name,
+        namespace,
     }
 }
 
-/// The bytes each backup's file-system backups copied, by backup name.
+/// The bytes each backup's file-system backups copied, by backup name, and the volume backups
+/// that do not read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VolumeBytes {
+    by_backup: BTreeMap<String, u64>,
+    /// The gaps of the volume backups, with the backup each names; none when it names none, so
+    /// it could belong to any.
+    unread: Vec<(Option<String>, ViewGap)>,
+}
+
+/// The bytes each backup's file-system backups copied. A volume backup whose progress does not
+/// read leaves the size of its backup unknown, not smaller.
 #[must_use]
-pub fn volume_bytes(pod_volume_backups: &[PodVolumeBackup]) -> BTreeMap<String, u64> {
-    let mut out = BTreeMap::new();
-    for pvb in pod_volume_backups {
-        let Some(backup) = pvb
+pub fn volume_bytes(pod_volume_backups: &[DynamicObject]) -> VolumeBytes {
+    let mut out = VolumeBytes::default();
+    for object in pod_volume_backups {
+        let (_, name) = ids(object);
+        let backup = object
             .metadata
             .labels
             .as_ref()
             .and_then(|l| l.get(BACKUP_LABEL))
-        else {
+            .cloned();
+        let view = match read_or_gap::<view::PodVolumeBackup>(object, VELERO) {
+            Ok(view) => view,
+            Err(gap) => {
+                out.unread.push((backup, gap.of(&name)));
+                continue;
+            }
+        };
+        let mut gaps = Vec::new();
+        let done = view
+            .status
+            .get("status", VELERO, &mut gaps)
+            .and_then(|s| s.progress.get("status.progress", VELERO, &mut gaps))
+            .and_then(|p| view::count(&p.bytes_done, "status.progress.bytesDone", &mut gaps));
+        out.unread
+            .extend(gaps.into_iter().map(|gap| (backup.clone(), gap.of(&name))));
+        let Some(backup) = backup else {
             continue;
         };
-        let done = pvb
-            .status
-            .as_ref()
-            .and_then(|s| s.progress.as_ref())
-            .and_then(|p| count(p.bytes_done));
-        let total: &mut u64 = out.entry(backup.clone()).or_default();
+        let total: &mut u64 = out.by_backup.entry(backup).or_default();
         *total = total.saturating_add(done.unwrap_or(0));
     }
     out
@@ -586,137 +654,191 @@ pub fn volume_bytes(pod_volume_backups: &[PodVolumeBackup]) -> BTreeMap<String, 
 
 /// What went wrong, from the phase and the phase of the location the backup goes to. Velero's
 /// own words are only shown, as `reason`.
-const fn failure(
-    phase: Option<&BackupStatusPhase>,
-    location: Option<LocationPhase>,
-    errors: u64,
-) -> Option<Failure> {
+fn failure(phase: Option<&str>, location: Option<LocationPhase>, errors: u64) -> Option<Failure> {
     let unreachable = matches!(location, Some(LocationPhase::Unavailable));
     match phase {
-        Some(BackupStatusPhase::FailedValidation | BackupStatusPhase::Failed) if unreachable => {
-            Some(Failure::LocationUnavailable)
-        }
-        Some(BackupStatusPhase::FailedValidation) => Some(Failure::Invalid),
-        Some(BackupStatusPhase::Failed) => Some(Failure::Other),
+        Some("FailedValidation" | "Failed") if unreachable => Some(Failure::LocationUnavailable),
+        Some("FailedValidation") => Some(Failure::Invalid),
+        Some("Failed") => Some(Failure::Other),
         Some(
-            BackupStatusPhase::PartiallyFailed
-            | BackupStatusPhase::WaitingForPluginOperationsPartiallyFailed
-            | BackupStatusPhase::FinalizingPartiallyFailed,
+            "PartiallyFailed"
+            | "WaitingForPluginOperationsPartiallyFailed"
+            | "FinalizingPartiallyFailed",
         ) => Some(Failure::ItemsFailed),
-        Some(BackupStatusPhase::Completed) if errors > 0 => Some(Failure::ItemsFailed),
-        Some(
-            BackupStatusPhase::New
-            | BackupStatusPhase::Queued
-            | BackupStatusPhase::ReadyToStart
-            | BackupStatusPhase::InProgress
-            | BackupStatusPhase::WaitingForPluginOperations
-            | BackupStatusPhase::Finalizing
-            | BackupStatusPhase::Completed
-            | BackupStatusPhase::Deleting,
-        )
-        | None => None,
+        Some("Completed") if errors > 0 => Some(Failure::ItemsFailed),
+        _ => None,
     }
 }
 
 /// Velero's own words for why a backup or restore failed: `failureReason`, else its
 /// `validationErrors`.
-fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Option<String> {
-    let validation = validation.unwrap_or_default();
-    filled(failure_reason).or_else(|| (!validation.is_empty()).then(|| validation.join("; ")))
+fn reason(failure_reason: Option<String>, validation: &[String]) -> Option<String> {
+    failure_reason.or_else(|| (!validation.is_empty()).then(|| validation.join("; ")))
 }
 
 /// A backup as the interface shows it; `bytes` from [`volume_bytes`]. Its location is the one
-/// `spec.storageLocation` names, else the default one, among `locations`.
+/// `spec.storageLocation` names, else the default one, among `locations`. A field that does not
+/// read is a gap of `unread`.
 #[must_use]
 pub fn backup(
-    object: &Backup,
-    bytes: &BTreeMap<String, u64>,
+    object: &DynamicObject,
+    bytes: &VolumeBytes,
     locations: &[Location],
 ) -> BackupView {
-    let read = object.clone();
-    let status = read.status.unwrap_or_default();
-    let phase = status.phase.as_ref();
-    let errors = count(status.errors).unwrap_or(0);
-    let named = filled(read.spec.storage_location.as_ref());
+    let (namespace, name) = ids(object);
+    let view = match read_or_gap::<view::Backup>(object, VELERO) {
+        Ok(view) => view,
+        Err(gap) => return BackupView::unread(&namespace, &name, vec![gap]),
+    };
+    let mut gaps = Vec::new();
+    let spec = view.spec.need("spec", VELERO, &mut gaps);
+    let status = view.status.get("status", VELERO, &mut gaps);
+    let phase = status.and_then(|s| view::text(&s.phase, "status.phase", &mut gaps));
+    let errors = status
+        .and_then(|s| view::count(&s.errors, "status.errors", &mut gaps))
+        .unwrap_or(0);
+    let named = spec.and_then(|s| view::text(&s.storage_location, "spec.storageLocation", &mut gaps));
     let location = locations
         .iter()
         .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name))
         .map(|l| l.phase);
-    let progress = status.progress.unwrap_or_default();
-    let name = name(&object.metadata);
-    BackupView {
+    let progress = status.and_then(|s| s.progress.get("status.progress", VELERO, &mut gaps));
+    let included = spec
+        .map_or_default(|s| view::list(&s.included_namespaces, "spec.includedNamespaces", &mut gaps))
+        ;
+    let validation = status
+        .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps))
+        ;
+    let volumes: Vec<ViewGap> = bytes
+        .unread
+        .iter()
+        .filter(|(backup, _)| backup.as_ref().is_none_or(|b| *b == name))
+        .map(|(_, gap)| gap.clone())
+        .collect();
+    let size = volumes
+        .is_empty()
+        .then(|| bytes.by_backup.get(&name).copied())
+        .flatten();
+    let view = BackupView {
         schedule: object
             .metadata
             .labels
             .as_ref()
             .and_then(|l| l.get(SCHEDULE_LABEL))
             .cloned(),
-        namespaces: covered(read.spec.included_namespaces),
-        failure: failure(phase, location, errors),
-        phase: phase.and_then(wire_name),
-        outcome: super::outcome(phase),
-        started_at: filled_time(status.start_timestamp.as_ref()),
-        finished_at: filled_time(status.completion_timestamp.as_ref()),
-        expires_at: filled_time(status.expiration.as_ref()),
-        items: count(progress.items_backed_up),
-        total_items: count(progress.total_items),
+        namespaces: covered(included),
+        failure: failure(phase.as_deref(), location, errors),
+        outcome: super::outcome(phase.as_deref()),
+        started_at: status
+            .and_then(|s| view::time(&s.start_timestamp, "status.startTimestamp", &mut gaps)),
+        finished_at: status.and_then(|s| {
+            view::time(&s.completion_timestamp, "status.completionTimestamp", &mut gaps)
+        }),
+        expires_at: status
+            .and_then(|s| view::time(&s.expiration, "status.expiration", &mut gaps)),
+        items: progress.and_then(|p| {
+            view::count(&p.items_backed_up, "status.progress.itemsBackedUp", &mut gaps)
+        }),
+        total_items: progress
+            .and_then(|p| view::count(&p.total_items, "status.progress.totalItems", &mut gaps)),
         errors,
-        warnings: count(status.warnings).unwrap_or(0),
-        bytes: bytes.get(&name).copied(),
-        bytes_unreadable: None,
+        warnings: status
+            .and_then(|s| view::count(&s.warnings, "status.warnings", &mut gaps))
+            .unwrap_or(0),
+        bytes: size,
         reason: reason(
-            status.failure_reason.as_ref(),
-            status.validation_errors.as_deref(),
+            status.and_then(|s| view::text(&s.failure_reason, "status.failureReason", &mut gaps)),
+            &validation,
         ),
-        unreadable: None,
-        object: super::BACKUPS.object(&namespace(&object.metadata), &name),
+        phase,
+        object: super::BACKUPS.object(&namespace, &name),
+        unread: Vec::new(),
         name,
+    };
+    gaps.extend(volumes);
+    BackupView {
+        unread: of_named(gaps, &view.name),
+        ..view
     }
 }
 
-/// A restore as the interface shows it; one without a phase is new, not yet taken up.
+/// `gaps`, those that name no object being of the object `name`.
+fn of_named(gaps: Vec<ViewGap>, name: &str) -> Vec<ViewGap> {
+    gaps.into_iter()
+        .map(|gap| {
+            if gap.object.is_some() {
+                gap
+            } else {
+                gap.of(name)
+            }
+        })
+        .collect()
+}
+
+/// A restore as the interface shows it; one without a phase is new, not yet taken up. A field
+/// that does not read is a gap of `unread`.
 #[must_use]
-pub fn restore(object: &Restore) -> RestoreView {
-    let read = object.clone();
-    let status = read.status.unwrap_or_default();
-    let outcome = match status.phase {
-        Some(RestoreStatusPhase::Completed) => Outcome::Succeeded,
-        Some(RestoreStatusPhase::PartiallyFailed) => Outcome::PartiallyFailed,
-        Some(RestoreStatusPhase::Failed | RestoreStatusPhase::FailedValidation) => Outcome::Failed,
-        Some(
-            RestoreStatusPhase::New
-            | RestoreStatusPhase::InProgress
-            | RestoreStatusPhase::WaitingForPluginOperations
-            | RestoreStatusPhase::WaitingForPluginOperationsPartiallyFailed
-            | RestoreStatusPhase::Finalizing
-            | RestoreStatusPhase::FinalizingPartiallyFailed,
-        )
-        | None => Outcome::Running,
+pub fn restore(object: &DynamicObject) -> RestoreView {
+    let (namespace, name) = ids(object);
+    let view = match read_or_gap::<view::Restore>(object, VELERO) {
+        Ok(view) => view,
+        Err(gap) => return RestoreView::unread(&namespace, &name, vec![gap]),
     };
-    let spec = read.spec;
+    let mut gaps = Vec::new();
+    let spec = view.spec.need("spec", VELERO, &mut gaps);
+    let status = view.status.get("status", VELERO, &mut gaps);
+    let phase = status.and_then(|s| view::text(&s.phase, "status.phase", &mut gaps));
+    let outcome = match phase.as_deref() {
+        Some("Completed") => Outcome::Succeeded,
+        Some("PartiallyFailed") => Outcome::PartiallyFailed,
+        Some("Failed" | "FailedValidation") => Outcome::Failed,
+        _ => Outcome::Running,
+    };
+    let mapping = spec
+        .and_then(|s| {
+            s.namespace_mapping
+                .get("spec.namespaceMapping", VELERO, &mut gaps)
+        })
+        .and_then(|m| m.values().next().cloned());
+    let included = spec
+        .map_or_default(|s| view::list(&s.included_namespaces, "spec.includedNamespaces", &mut gaps))
+        ;
+    let resources = spec
+        .map_or_default(|s| view::list(&s.included_resources, "spec.includedResources", &mut gaps))
+        
+        .into_iter()
+        .filter(|r| r != "*")
+        .collect();
+    let validation = status
+        .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps))
+        ;
     RestoreView {
-        name: name(&object.metadata),
-        backup: spec.backup_name.unwrap_or_default(),
-        into: spec.namespace_mapping.and_then(|m| m.into_values().next()),
-        namespaces: covered(spec.included_namespaces),
+        backup: spec
+            .and_then(|s| view::text(&s.backup_name, "spec.backupName", &mut gaps))
+            .unwrap_or_default(),
+        into: mapping,
+        namespaces: covered(included),
         outcome,
-        started_at: filled_time(status.start_timestamp.as_ref()),
-        finished_at: filled_time(status.completion_timestamp.as_ref()),
-        errors: count(status.errors).unwrap_or(0),
-        warnings: count(status.warnings).unwrap_or(0),
-        resources: spec
-            .included_resources
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|r| r != "*")
-            .collect(),
-        phase: status.phase.as_ref().and_then(wire_name),
+        started_at: status
+            .and_then(|s| view::time(&s.start_timestamp, "status.startTimestamp", &mut gaps)),
+        finished_at: status.and_then(|s| {
+            view::time(&s.completion_timestamp, "status.completionTimestamp", &mut gaps)
+        }),
+        errors: status
+            .and_then(|s| view::count(&s.errors, "status.errors", &mut gaps))
+            .unwrap_or(0),
+        warnings: status
+            .and_then(|s| view::count(&s.warnings, "status.warnings", &mut gaps))
+            .unwrap_or(0),
+        resources,
+        phase,
         reason: reason(
-            status.failure_reason.as_ref(),
-            status.validation_errors.as_deref(),
+            status.and_then(|s| view::text(&s.failure_reason, "status.failureReason", &mut gaps)),
+            &validation,
         ),
-        unreadable: None,
-        object: RESTORES.object(&namespace(&object.metadata), &name(&object.metadata)),
+        object: RESTORES.object(&namespace, &name),
+        unread: of(gaps, &name),
+        name,
     }
 }
 
@@ -833,6 +955,80 @@ fn meta(namespace: &str, name: &str) -> ObjectMeta {
     }
 }
 
+/// Whether every map `parents` names (JSON pointers) that `current` has is a map, so a write
+/// into it changes only what Zeabur owns. A parent that is set to anything else would be
+/// replaced by one, and what it held would be lost.
+fn maps_stay_maps(current: Option<&DynamicObject>, parents: &[&str]) -> Result<(), ViewGap> {
+    let Some(current) = current else {
+        return Ok(());
+    };
+    for pointer in parents {
+        if current.data.pointer(pointer).is_some_and(|v| !v.is_object()) {
+            let path = pointer.trim_start_matches('/').replace('/', ".");
+            return Err(ViewGap::unread(&path, VELERO, &"it is not a map"));
+        }
+    }
+    Ok(())
+}
+
+/// Whether [`location_object`] may change `current` without replacing a value it does not own.
+///
+/// # Errors
+///
+/// The gap at the first field of `current` that is set to something other than a map.
+pub fn location_writable(current: Option<&DynamicObject>) -> Result<(), ViewGap> {
+    maps_stay_maps(
+        current,
+        &["/spec", "/spec/objectStorage", "/spec/config"],
+    )
+}
+
+/// Whether [`schedule_object`] and [`paused`] may change `current` without replacing a value
+/// they do not own.
+///
+/// # Errors
+///
+/// The gap at the first field of `current` that is set to something other than a map.
+pub fn schedule_writable(current: Option<&DynamicObject>) -> Result<(), ViewGap> {
+    maps_stay_maps(current, &["/spec", "/spec/template"])
+}
+
+/// Sets `path` of `object` to `value`, making the maps on the way.
+fn set(object: &mut Value, path: &[&str], value: Value) {
+    let mut at = object;
+    for key in path {
+        if !at.is_object() {
+            *at = json!({});
+        }
+        at = &mut at[*key];
+    }
+    *at = value;
+}
+
+/// Removes `path` of `object`.
+fn unset(object: &mut Value, path: &[&str]) {
+    let Some((last, parents)) = path.split_last() else {
+        return;
+    };
+    let mut at = object;
+    for key in parents {
+        let Some(next) = at.get_mut(*key) else {
+            return;
+        };
+        at = next;
+    }
+    if let Some(map) = at.as_object_mut() {
+        map.remove(*last);
+    }
+}
+
+/// `current` as JSON, or `new` when there is none.
+fn base(current: Option<&DynamicObject>, new: impl FnOnce() -> Value) -> Value {
+    current
+        .and_then(|c| serde_json::to_value(c).ok())
+        .unwrap_or_else(new)
+}
+
 /// The location as it will be: `current` with the request's fields, or a new default location.
 /// Whatever else `current` sets stays.
 ///
@@ -843,65 +1039,65 @@ fn meta(namespace: &str, name: &str) -> ObjectMeta {
 #[must_use]
 pub fn location_object(
     namespace: &str,
-    current: Option<&BackupStorageLocation>,
+    current: Option<&DynamicObject>,
     request: &LocationRequest,
     credential: bool,
-) -> BackupStorageLocation {
-    let mut object = current.cloned().unwrap_or_else(|| BackupStorageLocation {
-        metadata: meta(namespace, LOCATION),
-        spec: BackupStorageLocationSpec {
-            provider: "aws".to_owned(),
-            default: Some(true),
-            config: Some(BTreeMap::from([(
-                "customerKeyEncryptionSecret".to_owned(),
-                format!("{BACKUP_KEY}/{BACKUP_KEY_KEY}"),
-            )])),
-            ..BackupStorageLocationSpec::default()
-        },
-        status: None,
+) -> Value {
+    let mut object = base(current, || {
+        json!({
+            "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
+            "metadata": {"name": LOCATION, "namespace": namespace},
+            "spec": {
+                "provider": "aws", "default": true,
+                "objectStorage": {"bucket": ""},
+                "config": {"customerKeyEncryptionSecret": format!("{BACKUP_KEY}/{BACKUP_KEY_KEY}")},
+            },
+        })
     });
     let region = match request.region.trim() {
         "" => DEFAULT_REGION,
         region => region,
     };
     let prefix = request.prefix.trim().trim_matches('/');
-    let spec = &mut object.spec;
-    let storage = &mut spec.object_storage;
-    request.bucket.trim().clone_into(&mut storage.bucket);
-    storage.prefix = (!prefix.is_empty()).then(|| prefix.to_owned());
+    set(
+        &mut object,
+        &["spec", "objectStorage", "bucket"],
+        json!(request.bucket.trim()),
+    );
+    if prefix.is_empty() {
+        unset(&mut object, &["spec", "objectStorage", "prefix"]);
+    } else {
+        set(&mut object, &["spec", "objectStorage", "prefix"], json!(prefix));
+    }
+    let ca_ref = ["spec", "objectStorage", "caCertRef"];
     match request.ca {
         Some(true) => {
             // Velero refuses a location with both.
-            storage.ca_cert = None;
-            storage.ca_cert_ref = Some(BackupStorageLocationObjectStorageCaCertRef {
-                name: Some(CA.to_owned()),
-                key: CA_KEY.to_owned(),
-                optional: None,
-            });
+            unset(&mut object, &["spec", "objectStorage", "caCert"]);
+            set(&mut object, &ca_ref, json!({"name": CA, "key": CA_KEY}));
         }
         Some(false) => {
-            if storage.ca_cert_ref.as_ref().and_then(|r| r.name.as_deref()) == Some(CA) {
-                storage.ca_cert_ref = None;
+            if object.pointer("/spec/objectStorage/caCertRef/name") == Some(&json!(CA)) {
+                unset(&mut object, &ca_ref);
             }
         }
         None => {}
     }
-    let config = spec.config.get_or_insert_default();
-    config.insert("region".to_owned(), region.to_owned());
+    set(&mut object, &["spec", "config", "region"], json!(region));
     let endpoint = request.endpoint.trim().trim_end_matches('/');
     if endpoint.is_empty() {
-        config.remove("s3Url");
-        config.remove("s3ForcePathStyle");
+        unset(&mut object, &["spec", "config", "s3Url"]);
+        unset(&mut object, &["spec", "config", "s3ForcePathStyle"]);
     } else {
-        config.insert("s3Url".to_owned(), endpoint.to_owned());
-        config.insert("s3ForcePathStyle".to_owned(), "true".to_owned());
+        set(&mut object, &["spec", "config", "s3Url"], json!(endpoint));
+        set(&mut object, &["spec", "config", "s3ForcePathStyle"], json!("true"));
     }
     if credential {
-        spec.credential = Some(BackupStorageLocationCredential {
-            name: Some(CREDENTIALS.to_owned()),
-            key: CREDENTIALS_KEY.to_owned(),
-            optional: None,
-        });
+        set(
+            &mut object,
+            &["spec", "credential"],
+            json!({"name": CREDENTIALS, "key": CREDENTIALS_KEY}),
+        );
     }
     object
 }
@@ -958,38 +1154,54 @@ pub const NODE_AGENT: &str = "node-agent";
 #[must_use]
 pub fn schedule_object(
     namespace: &str,
-    current: Option<&Schedule>,
+    current: Option<&DynamicObject>,
     request: &ScheduleRequest,
     node_agent: Option<bool>,
-) -> Schedule {
-    let mut object = current.cloned().unwrap_or_else(|| Schedule {
-        metadata: meta(namespace, SCHEDULE),
-        ..Schedule::default()
+) -> Value {
+    let mut object = base(current, || {
+        json!({
+            "apiVersion": API_VERSION, "kind": "Schedule",
+            "metadata": {"name": SCHEDULE, "namespace": namespace},
+            "spec": {},
+        })
     });
-    object.spec.schedule = request
+    let cron = request
         .cron
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
+    set(&mut object, &["spec", "schedule"], json!(cron));
     let namespaces = if request.namespaces.is_empty() {
         vec!["*".to_owned()]
     } else {
         request.namespaces.clone()
     };
-    let template = &mut object.spec.template;
-    template.included_namespaces = Some(namespaces);
-    template.ttl = Some(ttl(request.keep_days));
+    let template = ["spec", "template"];
+    set(
+        &mut object,
+        &[template[0], template[1], "includedNamespaces"],
+        json!(namespaces),
+    );
+    set(
+        &mut object,
+        &[template[0], template[1], "ttl"],
+        json!(ttl(request.keep_days)),
+    );
     if let Some(files) = node_agent.or_else(|| current.is_none().then_some(false)) {
-        template.default_volumes_to_fs_backup = Some(files);
+        set(
+            &mut object,
+            &[template[0], template[1], "defaultVolumesToFsBackup"],
+            json!(files),
+        );
     }
     object
 }
 
 /// The schedule paused or resumed.
 #[must_use]
-pub fn paused(current: &Schedule, paused: bool) -> Schedule {
-    let mut object = current.clone();
-    object.spec.paused = Some(paused);
+pub fn paused(current: &DynamicObject, paused: bool) -> Value {
+    let mut object = base(Some(current), || json!({}));
+    set(&mut object, &["spec", "paused"], json!(paused));
     object
 }
 
@@ -1003,36 +1215,47 @@ pub fn backup_name(schedule: &str, compact_time: &str) -> String {
 /// A backup now with `schedule`'s template, labelled as the schedule's. Without the node agent
 /// (`node_agent` is `Some(false)`) it does not ask for file-system backup.
 ///
-/// Velero's `Schedule.spec.template` is a `BackupSpec` [velero-schedule]; kopium gives the two
-/// their own types, so the template is copied through its JSON form.
+/// Velero's `Schedule.spec.template` is a `BackupSpec` [velero-schedule], so the template is
+/// copied as it is, whatever fields a newer Velero adds to it.
 ///
 /// # Errors
 ///
-/// When the template does not read as a `Backup` spec.
+/// When the schedule has no template or it is not a map: a backup without one would cover every
+/// namespace.
 pub fn backup_now(
-    schedule: &Schedule,
+    schedule: &DynamicObject,
     name: &str,
     node_agent: Option<bool>,
-) -> Result<Backup, serde_json::Error> {
+) -> Result<Value, ViewGap> {
+    let template = schedule
+        .data
+        .pointer("/spec/template")
+        .ok_or_else(|| ViewGap::unset("spec.template", VELERO))?;
+    if !template.is_object() {
+        return Err(ViewGap::unread(
+            "spec.template",
+            VELERO,
+            &"it is not a map",
+        ));
+    }
     let mut labels = schedule.metadata.labels.clone().unwrap_or_default();
     labels.insert(
         SCHEDULE_LABEL.to_owned(),
         schedule.metadata.name.clone().unwrap_or_default(),
     );
-    let mut spec = BackupSpec::deserialize(serde_json::to_value(&schedule.spec.template)?)?;
-    if node_agent == Some(false) && spec.default_volumes_to_fs_backup == Some(true) {
-        spec.default_volumes_to_fs_backup = Some(false);
+    let mut spec = template.clone();
+    if node_agent == Some(false) && spec.get("defaultVolumesToFsBackup") == Some(&json!(true)) {
+        set(&mut spec, &["defaultVolumesToFsBackup"], json!(false));
     }
-    Ok(Backup {
-        metadata: ObjectMeta {
-            name: Some(name.to_owned()),
-            namespace: schedule.metadata.namespace.clone(),
-            labels: Some(labels),
-            ..ObjectMeta::default()
+    Ok(json!({
+        "apiVersion": API_VERSION, "kind": "Backup",
+        "metadata": {
+            "name": name,
+            "namespace": schedule.metadata.namespace,
+            "labels": labels,
         },
-        spec,
-        status: None,
-    })
+        "spec": spec,
+    }))
 }
 
 /// What is wrong with restoring `namespace` from a backup of `covered` (empty for every
@@ -1086,18 +1309,20 @@ pub const HELD_BACK: [&str; 6] = [
     "challenges.acme.cert-manager.io",
 ];
 
-fn restore_spec(backup: &str, source: &str, into: &str) -> RestoreSpec {
-    RestoreSpec {
-        backup_name: Some(backup.to_owned()),
-        included_namespaces: Some(vec![source.to_owned()]),
-        namespace_mapping: (into != source)
-            .then(|| BTreeMap::from([(source.to_owned(), into.to_owned())])),
-        ..RestoreSpec::default()
+fn restore_spec(backup: &str, source: &str, into: &str) -> Value {
+    let mut spec = json!({"backupName": backup, "includedNamespaces": [source]});
+    if into != source {
+        set(&mut spec, &["namespaceMapping", source], json!(into));
     }
+    spec
 }
 
-fn kinds(kinds: &[&str]) -> Vec<String> {
-    kinds.iter().map(|k| (*k).to_owned()).collect()
+fn restore_of(namespace: &str, name: &str, spec: &Value) -> Value {
+    json!({
+        "apiVersion": API_VERSION, "kind": "Restore",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": spec,
+    })
 }
 
 /// A restore of `source` from `backup` without the [`HELD_BACK`] kinds, in Velero's namespace
@@ -1112,21 +1337,17 @@ pub fn restore_object(
     backup: &str,
     source: &str,
     into: Option<&str>,
-) -> Restore {
+) -> Value {
     let mut spec = restore_spec(backup, source, into.unwrap_or(source));
-    spec.excluded_resources = Some(kinds(&HELD_BACK));
+    set(&mut spec, &["excludedResources"], json!(HELD_BACK));
     if into.is_some() {
-        spec.resource_modifier = Some(RestoreResourceModifier {
-            api_group: None,
-            kind: "ConfigMap".to_owned(),
-            name: name.to_owned(),
-        });
+        set(
+            &mut spec,
+            &["resourceModifier"],
+            json!({"kind": "ConfigMap", "name": name}),
+        );
     }
-    Restore {
-        metadata: meta(namespace, name),
-        spec,
-        status: None,
-    }
+    restore_of(namespace, name, &spec)
 }
 
 /// The resource modifier `name` in Velero's namespace `namespace`: Velero sets `spec.suspend` on
@@ -1154,7 +1375,7 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
 ///
 /// The patch is the wire body of the write, so it is a `Value`.
 #[must_use]
-pub fn owned_by(restore: &Restore) -> Option<Value> {
+pub fn owned_by(restore: &DynamicObject) -> Option<Value> {
     let uid = restore.metadata.uid.as_deref()?;
     let name = restore.metadata.name.as_deref()?;
     Some(
@@ -1173,14 +1394,10 @@ pub fn domains_restore(
     backup: &str,
     source: &str,
     into: &str,
-) -> Restore {
+) -> Value {
     let mut spec = restore_spec(backup, source, into);
-    spec.included_resources = Some(kinds(&ROUTES));
-    Restore {
-        metadata: meta(namespace, name),
-        spec,
-        status: None,
-    }
+    set(&mut spec, &["includedResources"], json!(ROUTES));
+    restore_of(namespace, name, &spec)
 }
 
 /// What a backup holds of one namespace, from Velero's list of the backup's objects.
@@ -1347,33 +1564,47 @@ pub fn moved_route(route: &Route, into: &str) -> Route {
     }
 }
 
-/// A `DownloadRequest` for `what` of `backup` [velero-download].
-#[must_use]
-pub fn download_request(
-    namespace: &str,
-    name: &str,
-    backup: &str,
-    what: Download,
-) -> DownloadRequest {
-    DownloadRequest {
-        metadata: meta(namespace, name),
-        spec: DownloadRequestSpec {
-            target: DownloadRequestTarget {
-                kind: what,
-                name: backup.to_owned(),
-            },
-        },
-        status: None,
+/// What a `DownloadRequest` asks for [velero-download].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Download {
+    /// The backup's files.
+    BackupContents,
+    /// The list of the objects in the backup.
+    BackupResourceList,
+}
+
+impl Download {
+    /// The `spec.target.kind` Velero names it by.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::BackupContents => "BackupContents",
+            Self::BackupResourceList => "BackupResourceList",
+        }
     }
 }
 
-/// The signed URL a `DownloadRequest` holds once Velero processed it, and when it expires.
+/// A `DownloadRequest` for `what` of `backup` [velero-download].
 #[must_use]
-pub fn download_url(object: &DownloadRequest) -> Option<(String, Option<Timestamp>)> {
-    let status = object.status.as_ref()?;
-    let url = filled(status.download_url.as_ref())?;
-    (status.phase == Some(DownloadRequestStatusPhase::Processed))
-        .then(|| (url, filled_time(status.expiration.as_ref())))
+pub fn download_request(namespace: &str, name: &str, backup: &str, what: Download) -> Value {
+    json!({
+        "apiVersion": API_VERSION, "kind": "DownloadRequest",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {"target": {"kind": what.kind(), "name": backup}},
+    })
+}
+
+/// The signed URL a `DownloadRequest` holds once Velero processed it, and when it expires. A
+/// request that does not read is not processed as far as Zeabur can tell.
+#[must_use]
+pub fn download_url(object: &DynamicObject) -> Option<(String, Option<Timestamp>)> {
+    let view = read_or_gap::<view::DownloadRequest>(object, VELERO).ok()?;
+    let mut gaps = Vec::new();
+    let status = view.status.get("status", VELERO, &mut gaps)?;
+    let url = view::text(&status.download_url, "status.downloadURL", &mut gaps)?;
+    let processed = view::text(&status.phase, "status.phase", &mut gaps).as_deref() == Some("Processed");
+    let expires = view::time(&status.expiration, "status.expiration", &mut gaps);
+    (processed && gaps.is_empty()).then_some((url, expires))
 }
 
 #[cfg(test)]
@@ -1384,10 +1615,8 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn object<K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned>(
-        value: Value,
-    ) -> K {
-        crate::try_parsed(&dynamic(value)).unwrap()
+    fn object(value: Value) -> DynamicObject {
+        dynamic(value)
     }
 
     fn json_of(object: impl Serialize) -> Value {
@@ -1421,7 +1650,7 @@ mod tests {
             at("schedules", "daily")
         );
         assert_eq!(
-            backup(&object(meta("Backup", "daily-1")), &BTreeMap::new(), &[]).object,
+            backup(&object(meta("Backup", "daily-1")), &volume_bytes(&[]), &[]).object,
             at("backups", "daily-1")
         );
         assert_eq!(
@@ -1473,7 +1702,7 @@ mod tests {
 
     #[test]
     fn editing_a_location_keeps_what_it_does_not_set_and_its_keys_when_none_are_given() {
-        let current: BackupStorageLocation = typed(json!({
+        let current: DynamicObject = typed(json!({
             "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
             "metadata": {"name": "default", "namespace": "velero", "resourceVersion": "4"},
             "spec": {"provider": "aws", "default": true, "accessMode": "ReadWrite",
@@ -1563,7 +1792,7 @@ mod tests {
         assert_eq!(view.keep_days, Some(7));
         assert!(view.fs_backup && view.zeabur);
 
-        let current: Schedule = typed(json!({"apiVersion": API_VERSION, "kind": "Schedule",
+        let current: DynamicObject = typed(json!({"apiVersion": API_VERSION, "kind": "Schedule",
             "metadata": {"name": "zeabur", "namespace": "velero"},
             "spec": {"schedule": "0 3 * * *", "paused": true,
                      "template": {"includedNamespaces": ["*"], "storageLocation": "default",
@@ -1608,7 +1837,7 @@ mod tests {
             files(&json_of(schedule_object("velero", None, &request, None))),
             json!(false)
         );
-        let current = schedule_object("velero", None, &request, Some(true));
+        let current = dynamic(schedule_object("velero", None, &request, Some(true)));
         assert_eq!(
             files(&json_of(schedule_object(
                 "velero",

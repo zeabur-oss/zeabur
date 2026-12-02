@@ -21,6 +21,7 @@ import {
   storageFixed,
   sizePresets,
   storageProblem,
+  unreadAsAWhole,
   type Database,
   type SizePreset,
 } from "@/model/databases"
@@ -46,7 +47,7 @@ export function DatabaseSettings({
   onMode: (mode?: ServiceMode) => void
 }) {
   const t = useT()
-  if (database.unmanaged || database.unreadable)
+  if (database.unmanaged || unreadAsAWhole(database))
     return <DatabaseYaml project={project} database={database} />
   return (
     <div className="flex flex-col gap-6">

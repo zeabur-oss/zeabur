@@ -705,12 +705,16 @@ export type BackupEngine = Exclude<Engine, "dragonfly">
 
 export const backsUp = (engine: Engine): engine is BackupEngine => engine !== "dragonfly"
 
+/** Whether the row stands for an object that does not match its definition at all. */
+export const unreadAsAWhole = (database: Database) =>
+  database.unread?.some((gap) => gap.path === "") ?? false
+
 /** Whether the page asks to set up backups: Zeabur backs up the engine, the database is not one
  * Zeabur did not create, and no backup store is in use yet. */
 export const asksForBackups = (database: Database) =>
   backsUp(database.engine) &&
   !database.unmanaged &&
-  !database.unreadable &&
+  !unreadAsAWhole(database) &&
   !database.backups.store?.inUse
 
 /** The operators Zeabur creates databases with: not those whose databases it

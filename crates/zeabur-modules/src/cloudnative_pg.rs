@@ -816,7 +816,6 @@ pub fn database(
         restored: databases::restored(object),
         unmanaged: false,
         unread,
-        unreadable: None,
         name,
     })
 }
@@ -1643,7 +1642,7 @@ mod tests {
                        "image": "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie"}
         }));
         let db = database("shop", &cluster, &[], &[], &[]);
-        assert_eq!(db.unreadable, None);
+        assert_eq!(db.unreadable_as_a_whole(), None);
         assert_eq!(db.state, State::Unknown);
         assert!(
             db.unread.iter().any(|gap| gap.path == "spec.instances"

@@ -2479,8 +2479,6 @@ export const en = {
     "Cannot tell how backups are doing. Some Velero objects do not read as their definition.",
   "clusterBackups.sizeUnknown":
     "Cannot tell the size: a volume backup does not read as its definition",
-  "clusterBackups.unreadable": (names: string) =>
-    `Cannot tell: ${names} does not read as its definition`,
   "clusterBackups.lastGood": "Last complete backup",
   "clusterBackups.coverage.title": "Backups by kind of data",
   "clusterBackups.coverage.data": "Data",

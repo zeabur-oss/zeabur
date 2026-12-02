@@ -515,7 +515,6 @@ pub fn database(
         restored: databases::restored(object),
         unmanaged: false,
         unread: unique(&[gaps.state, gaps.shown].concat()),
-        unreadable: None,
         name,
     })
 }
@@ -770,7 +769,7 @@ mod tests {
         broken.data["spec"]["replicas"] = serde_json::json!("three");
         let db = database("shop", &broken, &[], &[]);
         assert_eq!(db.name, "mysql");
-        assert_eq!(db.unreadable, None);
+        assert_eq!(db.unreadable_as_a_whole(), None);
         assert_eq!(db.state, State::Unknown);
         assert_eq!(db.version.as_deref(), Some("8.4.10"));
         assert_eq!(db.connection.port, 3306);

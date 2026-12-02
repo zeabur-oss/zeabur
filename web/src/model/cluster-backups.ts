@@ -16,20 +16,28 @@ type Schedule = Schemas.VeleroSchedule
 
 /** The location Zeabur edits: the default one, else the one named `default`. */
 export function mainLocation(data: Data): Location | undefined {
-  const readable = data.locations.filter((l) => !l.unreadable)
+  const readable = data.locations.filter((l) => !unreadAsAWhole(l))
   return readable.find((l) => l.default) ?? readable.find((l) => l.name === "default")
 }
 
-/** The objects that do not match their definition, with why, as the page names them. */
-export function unreadableObjects(data: Data): { name: string; error: string }[] {
-  return [...data.locations, ...data.schedules, ...data.backups, ...data.restores].flatMap((o) =>
-    o.unreadable ? [{ name: o.name, error: o.unreadable }] : [],
+/** Whether an object does not match its definition at all: one gap at the root path. */
+export const unreadAsAWhole = (object: { unread?: Schemas.ViewGap[] }) =>
+  object.unread?.some((gap) => gap.path === "") ?? false
+
+/** The fields of the cluster's Velero objects that do not read. */
+export function allGaps(data: Data): Schemas.ViewGap[] {
+  return [...data.locations, ...data.schedules, ...data.backups, ...data.restores].flatMap(
+    (o) => o.unread ?? [],
   )
 }
 
+/** Whether a volume backup of `backup` does not read, so its size is a part of the whole. */
+export const sizeUnread = (backup: Backup) =>
+  backup.unread?.some((gap) => gap.path.startsWith("status.progress")) ?? false
+
 /** The schedule Zeabur set up; another one is shown, not edited. */
 export function mainSchedule(data: Data): Schedule | undefined {
-  return data.schedules.find((s) => s.zeabur && !s.unreadable)
+  return data.schedules.find((s) => s.zeabur && !unreadAsAWhole(s))
 }
 
 export const outcomeHealth: Record<Schemas.BackupOutcome, Health> = {

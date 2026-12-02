@@ -214,14 +214,6 @@ where
         .collect()
 }
 
-/// The name Velero or another controller writes for `value`, a variant of a generated enum.
-pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
-    serde_json::to_value(value)
-        .ok()?
-        .as_str()
-        .map(str::to_owned)
-}
-
 /// `value` unless it is empty, as [`text`] reads a string.
 pub(crate) fn filled(value: Option<&String>) -> Option<String> {
     value.filter(|s| !s.is_empty()).cloned()

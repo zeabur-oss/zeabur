@@ -294,7 +294,6 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
         restored: None,
         unmanaged: true,
         unread: Vec::new(),
-        unreadable: None,
         name,
     }
 }

@@ -279,13 +279,13 @@ async fn databases(
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
     let Some(database) = databases
         .iter()
-        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| !r.unread.is_empty()))
+        .find(|d| d.unreadable_as_a_whole().is_some() || d.backups.runs.iter().any(|r| !r.unread.is_empty()))
     else {
         return Ok(());
     };
     let reason = database
-        .unreadable
-        .clone()
+        .unreadable_as_a_whole()
+        .map(ToString::to_string)
         .or_else(|| {
             database
                 .backups
@@ -397,13 +397,7 @@ async fn backups(
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
-        Reading::Objects(backups)
-            if velero::stored(
-                project,
-                &zeabur_modules::try_parsed_all(&backups)
-                    .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?,
-            ) =>
-        {
+        Reading::Objects(backups) if velero::stored(project, &backups, &mut Vec::new()) => {
             out.push(ProjectBackup {
                 kind: BackupKind::Project,
                 name: project.to_owned(),
@@ -667,7 +661,7 @@ mod tests {
     #[test]
     fn a_backup_run_that_does_not_read_refuses_the_deletion() {
         let mut database = unreadable_database();
-        database.unreadable = None;
+        database.unread.clear();
         database.backups.runs.push(zeabur_modules::backups::Run {
             name: "odd".to_owned(),
             provider: "cloudnative-pg".to_owned(),
@@ -690,7 +684,7 @@ mod tests {
     #[test]
     fn a_backup_field_that_does_not_read_leaves_the_backups_unknown_and_does_not_refuse() {
         let mut database = unreadable_database();
-        database.unreadable = None;
+        database.unread.clear();
         database.backups.unread.push(zeabur_model::ViewGap::unread(
             "spec.plugins",
             "CloudNativePG v1.30.1",
@@ -705,7 +699,7 @@ mod tests {
     #[test]
     fn readable_databases_do_not_refuse() {
         let mut database = unreadable_database();
-        database.unreadable = None;
+        database.unread.clear();
         assert!(refuse_unreadable(&[database]).is_ok());
     }
 }

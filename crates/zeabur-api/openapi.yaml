@@ -9265,14 +9265,10 @@ components:
             $ref: "#/components/schemas/ViewGap"
           description: |-
             The fields that do not read, each leaving out only what needs it: the state without the
-            instance count, the connection without the bootstrap, a shown value without its field.
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why it could not be read, when it does not match its definition. Everything else is then
-            empty: the row stands for an object that is there, not for a healthy one.
+            instance count, the connection without the bootstrap, a shown value without its field. An
+            object that does not match its definition at all is one gap at the empty path, and every
+            other field of the row is then empty: it stands for an object that is there, not for a
+            healthy one.
         version:
           type:
           - string
@@ -21034,13 +21030,6 @@ components:
           format: int64
           description: Bytes its file-system backups copied.
           minimum: 0
-        bytesUnreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
-            of the others would be too small.
         errors:
           type: integer
           format: int64
@@ -21112,13 +21101,13 @@ components:
           format: int64
           description: Objects it set out to copy.
           minimum: 0
-        unreadable:
-          type:
-          - string
-          - "null"
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
+            The fields of the object that do not read. A view that fails as a whole is one gap at the
+            root path, and every other field is then empty or unknown.
         warnings:
           type: integer
           format: int64
@@ -21230,13 +21219,13 @@ components:
           - string
           - "null"
           description: The region.
-        unreadable:
-          type:
-          - string
-          - "null"
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
+            The fields of the object that do not read. A view that fails as a whole is one gap at the
+            root path, and every other field is then empty or unknown.
     VeleroLocationPhase:
       type: string
       description: Whether Velero can reach a location.
@@ -21312,13 +21301,13 @@ components:
           - "null"
           format: date-time
           description: When it started.
-        unreadable:
-          type:
-          - string
-          - "null"
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
+            The fields of the object that do not read. A view that fails as a whole is one gap at the
+            root path, and every other field is then empty or unknown.
         warnings:
           type: integer
           format: int64
@@ -21385,13 +21374,13 @@ components:
           - string
           - "null"
           description: How long each backup is kept, as Velero writes it (`168h0m0s`).
-        unreadable:
-          type:
-          - string
-          - "null"
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
+            The fields of the object that do not read. A view that fails as a whole is one gap at the
+            root path, and every other field is then empty or unknown.
         validationErrors:
           type: array
           items:

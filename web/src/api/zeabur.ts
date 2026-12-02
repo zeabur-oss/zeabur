@@ -3095,12 +3095,6 @@ export type VeleroBackup = {
    */
   bytes?: number | null
   /**
-   * Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
-   * of the others would be too small.
-   * @nullable
-   */
-  bytesUnreadable?: string | null
-  /**
    * Errors Velero counted.
    * @minimum 0
    */
@@ -3157,11 +3151,10 @@ export type VeleroBackup = {
    */
   totalItems?: number | null
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
+   * The fields of the object that do not read. A view that fails as a whole is one gap at the
+   * root path, and every other field is then empty or unknown.
    */
-  unreadable?: string | null
+  unread?: ViewGap[]
   /**
    * Warnings Velero counted.
    * @minimum 0
@@ -3233,11 +3226,10 @@ export type VeleroLocation = {
    */
   region?: string | null
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
+   * The fields of the object that do not read. A view that fails as a whole is one gap at the
+   * root path, and every other field is then empty or unknown.
    */
-  unreadable?: string | null
+  unread?: ViewGap[]
 }
 
 /**
@@ -3287,11 +3279,10 @@ export type VeleroRestore = {
    */
   startedAt?: string | null
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
+   * The fields of the object that do not read. A view that fails as a whole is one gap at the
+   * root path, and every other field is then empty or unknown.
    */
-  unreadable?: string | null
+  unread?: ViewGap[]
   /**
    * Warnings Velero counted, such as objects that were already there.
    * @minimum 0
@@ -3336,11 +3327,10 @@ export type VeleroSchedule = {
    */
   ttl?: string | null
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
+   * The fields of the object that do not read. A view that fails as a whole is one gap at the
+   * root path, and every other field is then empty or unknown.
    */
-  unreadable?: string | null
+  unread?: ViewGap[]
   /** Why Velero refused it (`status.validationErrors`). */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
@@ -5839,15 +5829,12 @@ export type Database = {
   unmanaged?: boolean
   /**
    * The fields that do not read, each leaving out only what needs it: the state without the
-   * instance count, the connection without the bootstrap, a shown value without its field.
+   * instance count, the connection without the bootstrap, a shown value without its field. An
+   * object that does not match its definition at all is one gap at the empty path, and every
+   * other field of the row is then empty: it stands for an object that is there, not for a
+   * healthy one.
    */
   unread?: ViewGap[]
-  /**
-   * Why it could not be read, when it does not match its definition. Everything else is then
-   * empty: the row stands for an object that is there, not for a healthy one.
-   * @nullable
-   */
-  unreadable?: string | null
   /**
    * The server version, as reported, else from the image tag.
    * @nullable

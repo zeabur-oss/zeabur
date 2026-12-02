@@ -487,7 +487,6 @@ pub fn database(
         restored: databases::restored(object),
         unmanaged: false,
         unread: unique(&[gaps.state, gaps.shown, gaps.connection].concat()),
-        unreadable: None,
         name,
     })
 }
@@ -633,7 +632,7 @@ mod tests {
             "spec": {"mariaDbRef": {"name": "maria"}, "schedule": "0 3 * * *"}
         }));
         let db = database("shop", &server, &[backup], &[]);
-        assert_eq!(db.unreadable, None);
+        assert_eq!(db.unreadable_as_a_whole(), None);
         assert_eq!(db.version.as_deref(), Some("11.8.3"));
         assert_eq!(db.unread, Vec::<ViewGap>::new());
         assert!(!db.backups.ready);
@@ -653,7 +652,7 @@ mod tests {
             "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready", "message": ""}]}
         }));
         let db = database("shop", &server, &[], &[]);
-        assert_eq!(db.unreadable, None);
+        assert_eq!(db.unreadable_as_a_whole(), None);
         assert_eq!(db.state, State::Ready);
         assert_eq!(db.version.as_deref(), Some("11.8.3"));
         assert_eq!(db.connection.port, 0);

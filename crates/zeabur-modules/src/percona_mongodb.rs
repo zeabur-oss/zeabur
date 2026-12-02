@@ -456,7 +456,6 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
         restored: databases::restored(cluster),
         unmanaged: false,
         unread: Vec::new(),
-        unreadable: None,
         name,
     }
 }

@@ -24,7 +24,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import { type Translate, useT } from "@/i18n"
-import { outcomeHealth } from "@/model/cluster-backups"
+import { outcomeHealth, unreadAsAWhole } from "@/model/cluster-backups"
 import { restoredName } from "@/model/database-restore"
 import {
   afterRestore,
@@ -35,6 +35,7 @@ import {
 } from "@/model/restore-copy"
 import type { Gate } from "@/model/rights"
 import { FormButtons, Section } from "@/routes/cluster/section"
+import { Gaps } from "@/components/view-gaps"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -472,13 +473,9 @@ export function RestoreList({
                 <span className="shrink-0 sm:w-24" />
               )}
             </div>
-            {r.unreadable ? (
-              <p className="type-meta text-fail-strong" translate="no">
-                {r.unreadable}
-              </p>
-            ) : null}
+            <Gaps gaps={r.unread ?? []} />
             <span className="type-meta text-muted-foreground">
-              {(r.unreadable
+              {(unreadAsAWhole(r)
                 ? []
                 : [
                     t("clusterBackups.restoredFrom", r.backup),

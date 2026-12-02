@@ -40,11 +40,6 @@ use zeabur_kube::{
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{Health, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
-use zeabur_modules::velero::crd::backups::Backup as VeleroBackup;
-use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
-use zeabur_modules::velero::crd::podvolumebackups::PodVolumeBackup;
-use zeabur_modules::velero::crd::restores::Restore as VeleroRestore;
-use zeabur_modules::velero::crd::schedules::Schedule as VeleroSchedule;
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
 
@@ -473,8 +468,8 @@ struct Claims {
 /// What Velero's objects are, read as the person.
 pub(crate) struct Objects {
     pub(crate) namespace: String,
-    pub(crate) locations: Vec<BackupStorageLocation>,
-    schedules: Vec<VeleroSchedule>,
+    pub(crate) locations: Vec<DynamicObject>,
+    schedules: Vec<DynamicObject>,
 }
 
 pub(crate) enum Found {
@@ -489,14 +484,11 @@ pub(crate) fn not_installed() -> ApiError {
     ))
 }
 
-async fn list<K>(
+async fn list(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-) -> Result<Option<Vec<K>>, ApiError>
-where
-    K: kube::Resource + serde::de::DeserializeOwned,
-{
+) -> Result<Option<Vec<DynamicObject>>, ApiError> {
     cluster
         .list_objects(&read.resource(), namespace)
         .await
@@ -506,9 +498,7 @@ where
                 &format!("Velero's {}", read.resource),
                 list_read(GROUP, read.resource, namespace),
             )
-        })?
-        .map(|objects| objects.into_iter().map(typed).collect())
-        .transpose()
+        })
 }
 
 /// The locations and schedules, from which Velero's namespace follows.
@@ -516,11 +506,11 @@ pub(crate) async fn objects(
     cluster: &dyn Cluster,
     namespace: Option<&str>,
 ) -> Result<Found, ApiError> {
-    let Some(locations) = list::<BackupStorageLocation>(cluster, &v::LOCATIONS, namespace).await?
+    let Some(locations) = list(cluster, &v::LOCATIONS, namespace).await?
     else {
         return Ok(Found::NotInstalled);
     };
-    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, namespace)
+    let schedules = list(cluster, &velero::SCHEDULES, namespace)
         .await?
         .unwrap_or_default();
     let namespace = namespace.map_or_else(
@@ -542,68 +532,16 @@ pub(crate) async fn objects(
     }))
 }
 
-fn in_namespace<K: kube::Resource>(objects: Vec<K>, namespace: &str) -> Vec<K> {
+fn in_namespace(objects: Vec<DynamicObject>, namespace: &str) -> Vec<DynamicObject> {
     objects
         .into_iter()
-        .filter(|o| o.meta().namespace.as_deref() == Some(namespace))
+        .filter(|o| o.metadata.namespace.as_deref() == Some(namespace))
         .collect()
 }
 
-/// What one cluster-wide read gave: the objects that read as `K`, and those that do not.
-struct Parsed<K> {
-    objects: Vec<K>,
-    unparsed: Vec<Unparsed>,
-}
-
-/// An object that does not read as its kind: where it is and why.
-struct Unparsed {
-    namespace: String,
-    name: String,
-    error: String,
-    labels: BTreeMap<String, String>,
-}
-
-impl<K> Default for Parsed<K> {
-    fn default() -> Self {
-        Self {
-            objects: Vec::new(),
-            unparsed: Vec::new(),
-        }
-    }
-}
-
-impl<K> Parsed<K> {
-    /// The objects in `namespace` that do not read.
-    fn unparsed_in(&self, namespace: &str) -> Vec<&Unparsed> {
-        self.unparsed
-            .iter()
-            .filter(|u| u.namespace == namespace)
-            .collect()
-    }
-}
-
-/// A backup's size is a sum over its volume backups, so one that does not read makes the sum
-/// unknown, not smaller. A volume backup that names no backup could belong to any.
-fn unknown_size_if_volumes_unreadable(backup: &mut v::BackupView, unparsed: &[Unparsed]) {
-    let errors: Vec<String> = unparsed
-        .iter()
-        .filter(|u| {
-            u.labels
-                .get(v::BACKUP_LABEL)
-                .is_none_or(|name| *name == backup.name)
-        })
-        .map(|u| format!("{}: {}", u.name, u.error))
-        .collect();
-    if !errors.is_empty() {
-        backup.bytes = None;
-        backup.bytes_unreadable = Some(errors.join("; "));
-    }
-}
-
 /// The restores in `namespace`, newest first, [`SHOWN`] at most.
-fn newest_restores(restores: &Parsed<VeleroRestore>, namespace: &str) -> Vec<v::RestoreView> {
+fn newest_restores(restores: &[DynamicObject], namespace: &str) -> Vec<v::RestoreView> {
     let mut listed: Vec<v::RestoreView> = restores
-        .objects
         .iter()
         .filter(|r| r.metadata.namespace.as_deref() == Some(namespace))
         .map(v::restore)
@@ -620,53 +558,22 @@ fn newest_restores(restores: &Parsed<VeleroRestore>, namespace: &str) -> Vec<v::
     listed
 }
 
-/// `readable` rows, then a row marked unreadable for each of `unparsed`.
-fn with_unreadable<V, U: std::borrow::Borrow<Unparsed>>(
-    mut readable: Vec<V>,
-    unparsed: &[U],
-    unreadable: fn(&str, &str, &str) -> V,
-) -> Vec<V> {
-    readable.extend(unparsed.iter().map(|u| {
-        let u = u.borrow();
-        unreadable(&u.namespace, &u.name, &u.error)
-    }));
-    readable
-}
-
-/// The objects of `read` as `K`, cluster-wide. An object that does not parse is kept apart with
-/// the parse error, so the page lists it as unreadable and counts nothing from it.
-async fn reading<K>(
+/// The objects of `read`, cluster-wide.
+async fn reading(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     unreadable: &mut Vec<UnreadableView>,
-) -> Result<Option<Parsed<K>>, ApiError>
-where
-    K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
-{
+) -> Result<Option<Vec<DynamicObject>>, ApiError> {
     let resource = read.resource();
     match crate::cluster::modules::read(cluster, read)
         .await
         .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?
     {
-        Reading::Objects(objects) => {
-            let mut parsed = Parsed::default();
-            for object in &objects {
-                match zeabur_modules::try_parsed(object) {
-                    Ok(object) => parsed.objects.push(object),
-                    Err(error) => parsed.unparsed.push(Unparsed {
-                        namespace: object.metadata.namespace.clone().unwrap_or_default(),
-                        name: object.metadata.name.clone().unwrap_or_default(),
-                        error: error.to_string(),
-                        labels: object.metadata.labels.clone().unwrap_or_default(),
-                    }),
-                }
-            }
-            Ok(Some(parsed))
-        }
+        Reading::Objects(objects) => Ok(Some(objects)),
         Reading::NotInstalled => Ok(None),
         Reading::Refused(refusal) => {
             unreadable.push(refusal);
-            Ok(Some(Parsed::default()))
+            Ok(Some(Vec::new()))
         }
     }
 }
@@ -715,23 +622,12 @@ pub(crate) async fn head(Person(cluster): Person) -> axum::http::StatusCode {
     crate::head::status(cluster.as_ref(), &reads()).await
 }
 
-fn found_namespace(
-    locations: &Parsed<BackupStorageLocation>,
-    schedules: &Parsed<VeleroSchedule>,
-) -> String {
+fn found_namespace(locations: &[DynamicObject], schedules: &[DynamicObject]) -> String {
     v::velero_namespace(
         locations
-            .objects
             .iter()
-            .filter_map(|l| l.metadata.namespace.as_deref())
-            .chain(locations.unparsed.iter().map(|u| u.namespace.as_str()))
-            .chain(
-                schedules
-                    .objects
-                    .iter()
-                    .filter_map(|s| s.metadata.namespace.as_deref()),
-            )
-            .chain(schedules.unparsed.iter().map(|u| u.namespace.as_str())),
+            .chain(schedules)
+            .filter_map(|o| o.metadata.namespace.as_deref()),
     )
 }
 
@@ -757,7 +653,7 @@ pub(crate) async fn get(
         ]
     };
     let Some(schedules) =
-        reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, &mut unreadable).await?
+        reading(cluster, &velero::SCHEDULES, &mut unreadable).await?
     else {
         let providers = providers(ProviderState::NotInstalled);
         return Ok(Json(empty(
@@ -766,17 +662,17 @@ pub(crate) async fn get(
             providers,
         )));
     };
-    let locations = reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, &mut unreadable)
+    let locations = reading(cluster, &v::LOCATIONS, &mut unreadable)
         .await?
         .unwrap_or_default();
-    let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, &mut unreadable)
+    let backups = reading(cluster, &velero::BACKUPS, &mut unreadable)
         .await?
         .unwrap_or_default();
     let refused = unreadable.len() - usize::from(k8up == ProviderState::Refused);
-    let volumes = reading::<PodVolumeBackup>(cluster, &v::POD_VOLUME_BACKUPS, &mut unreadable)
+    let volumes = reading(cluster, &v::POD_VOLUME_BACKUPS, &mut unreadable)
         .await?
         .unwrap_or_default();
-    let restores = reading::<VeleroRestore>(cluster, &v::RESTORES, &mut unreadable)
+    let restores = reading(cluster, &v::RESTORES, &mut unreadable)
         .await?
         .unwrap_or_default();
     if refused == 3 {
@@ -784,33 +680,28 @@ pub(crate) async fn get(
         return Ok(Json(empty(ProviderState::Refused, unreadable, providers)));
     }
     let namespace = found_namespace(&locations, &schedules);
-    let bytes = v::volume_bytes(&volumes.objects);
-    let mut readable_locations: Vec<v::Location> =
-        locations.objects.iter().map(v::location).collect();
+    let bytes = v::volume_bytes(&volumes);
+    let mut readable_locations: Vec<v::Location> = locations.iter().map(v::location).collect();
     let mut listed: Vec<v::BackupView> = backups
-        .objects
         .iter()
         .map(|b| v::backup(b, &bytes, &readable_locations))
         .collect();
-    for backup in &mut listed {
-        unknown_size_if_volumes_unreadable(backup, &volumes.unparsed);
-    }
     listed.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
     let total_backups = listed.len();
+    let all_backups_unread: Vec<bool> = listed.iter().map(|b| !b.unread.is_empty()).collect();
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores, &namespace);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
     let keys_from = keys_from(cluster, &namespace, &readable_locations).await;
-    let mut readable_schedules: Vec<v::ScheduleView> =
-        schedules.objects.iter().map(v::schedule).collect();
+    let mut readable_schedules: Vec<v::ScheduleView> = schedules.iter().map(v::schedule).collect();
     readable_schedules.sort_by(|a, b| (!a.zeabur, &a.name).cmp(&(!b.zeabur, &b.name)));
     let can_change = may_create(cluster, "schedules", &namespace).await;
     let can_restore = may_create(cluster, "restores", &namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
     // verdict about them is certain.
-    let verdict = if locations.unparsed.is_empty()
-        && schedules.unparsed.is_empty()
-        && backups.unparsed.is_empty()
+    let verdict = if readable_locations.iter().all(|l| l.unread.is_empty())
+        && readable_schedules.iter().all(|s| s.unread.is_empty())
+        && all_backups_unread.iter().all(|unread| !unread)
     {
         Verdict::read(&readable_locations, &readable_schedules, &listed)
     } else {
@@ -820,22 +711,10 @@ pub(crate) async fn get(
         verdict,
         state: ProviderState::Installed,
         namespace: namespace.clone(),
-        locations: with_unreadable(
-            readable_locations,
-            &locations.unparsed,
-            v::Location::unreadable,
-        ),
-        schedules: with_unreadable(
-            readable_schedules,
-            &schedules.unparsed,
-            v::ScheduleView::unreadable,
-        ),
-        backups: with_unreadable(listed, &backups.unparsed, v::BackupView::unreadable),
-        restores: with_unreadable(
-            restores_listed,
-            &restores.unparsed_in(&namespace),
-            v::RestoreView::unreadable,
-        ),
+        locations: readable_locations,
+        schedules: readable_schedules,
+        backups: listed,
+        restores: restores_listed,
         total_backups,
         can_change,
         can_restore,
@@ -1025,9 +904,7 @@ where
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
-pub(crate) fn chosen_location(
-    locations: &[BackupStorageLocation],
-) -> Option<&BackupStorageLocation> {
+pub(crate) fn chosen_location(locations: &[DynamicObject]) -> Option<&DynamicObject> {
     locations
         .iter()
         .find(|l| v::location(l).default)
@@ -1038,7 +915,7 @@ pub(crate) fn chosen_location(
         })
 }
 
-fn zeabur_schedule(schedules: &[VeleroSchedule]) -> Option<&VeleroSchedule> {
+fn zeabur_schedule(schedules: &[DynamicObject]) -> Option<&DynamicObject> {
     schedules
         .iter()
         .find(|s| s.metadata.name.as_deref() == Some(v::SCHEDULE))
@@ -1147,6 +1024,7 @@ async fn location_writes(
     if current.is_none() {
         writes.extend(backup_key_write(cluster, namespace, versions).await?);
     }
+    v::location_writable(current).map_err(|e| unreadable(&e))?;
     let after = value(&v::location_object(
         namespace,
         current,
@@ -1346,7 +1224,7 @@ async fn finished_backup(
     source: &str,
     versions: &mut BTreeMap<String, String>,
 ) -> Result<(), ApiError> {
-    let found: VeleroBackup = cluster
+    let found: DynamicObject = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
         .map_err(|e| {
@@ -1361,9 +1239,8 @@ async fn finished_backup(
                 Kind::NotFound,
                 format!("Velero has no backup {backup:?}."),
             ))
-        })
-        .and_then(typed)?;
-    let view = v::backup(&found, &BTreeMap::new(), &[]);
+        })?;
+    let view = v::backup(&found, &v::volume_bytes(&[]), &[]);
     if !matches!(view.outcome, Outcome::Succeeded | Outcome::PartiallyFailed) {
         return Err(invalid(format!(
             "Backup {backup} has not finished, so it cannot be restored."
@@ -1712,6 +1589,7 @@ async fn compute(
                 return Err(invalid(problem));
             }
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(schedule));
+            v::schedule_writable(schedule).map_err(|e| unreadable(&e))?;
             let after = value(&v::schedule_object(
                 namespace,
                 schedule,
@@ -1731,6 +1609,7 @@ async fn compute(
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
+            v::schedule_writable(Some(current)).map_err(|e| unreadable(&e))?;
             let after = value(&v::paused(current, *paused))?;
             change(
                 &velero::SCHEDULES.resource(),
@@ -1927,7 +1806,7 @@ async fn own_modifier(
     name: &str,
     modifier: &ObjectTarget,
 ) -> Result<(), ApiError> {
-    let restore: Option<VeleroRestore> = cluster
+    let restore: Option<DynamicObject> = cluster
         .find_object(&v::RESTORES.resource(), Some(namespace), name)
         .await
         .map_err(|e| {
@@ -1936,9 +1815,7 @@ async fn own_modifier(
                 &format!("restore {name}"),
                 get_read(GROUP, "restores", Some(namespace), name),
             )
-        })?
-        .map(typed)
-        .transpose()?;
+        })?;
     let Some(patch) = restore.as_ref().and_then(v::owned_by) else {
         return Ok(());
     };

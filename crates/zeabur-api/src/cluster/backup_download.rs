@@ -29,14 +29,12 @@ use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
-use zeabur_modules::velero::crd::backups::Backup;
-use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
-use zeabur_modules::velero::crd::downloadrequests::DownloadRequest;
 use zeabur_modules::velero::{self, cluster as v};
 
-use super::backups::{GROUP, chosen_location, not_installed, objects, typed};
+use super::backups::{GROUP, chosen_location, not_installed, objects};
 use super::object_store::{authority, customer_key_headers, fetched};
 use crate::error::{ApiError, Problems, get_read, read_problem};
+use crate::cluster::DynamicObject;
 use crate::extract::Path;
 use crate::handlers::{AppState, Person};
 
@@ -52,12 +50,12 @@ fn bad_gateway(detail: String) -> ApiError {
 }
 
 /// A setting of the location's object store plugin, as `spec.config` holds it.
-fn setting<'a>(location: &'a BackupStorageLocation, key: &str) -> Option<&'a str> {
-    location.spec.config.as_ref()?.get(key).map(String::as_str)
+fn setting<'a>(location: &'a DynamicObject, key: &str) -> Option<&'a str> {
+    location.data.pointer("/spec/config")?.get(key)?.as_str()
 }
 
 /// The hosts the location's URLs may name: its endpoint and the public URL it signs with.
-fn location_hosts(location: &BackupStorageLocation) -> Vec<String> {
+fn location_hosts(location: &DynamicObject) -> Vec<String> {
     let mut hosts: Vec<String> = ["s3Url", "publicUrl"]
         .iter()
         .filter_map(|key| setting(location, key))
@@ -88,9 +86,7 @@ async fn signed_url(
                 super::backups::right(verb, "downloadrequests", namespace, None),
             )
         })?;
-        let signed = state
-            .and_then(|o| typed::<DownloadRequest>(o).ok())
-            .and_then(|o| v::download_url(&o));
+        let signed = state.and_then(|o| v::download_url(&o));
         if let Some((url, _)) = signed {
             return Ok(url);
         }
@@ -105,7 +101,7 @@ async fn signed_url(
 async fn customer_key(
     cluster: &dyn Cluster,
     namespace: &str,
-    location: &BackupStorageLocation,
+    location: &DynamicObject,
 ) -> Result<Vec<(HeaderName, HeaderValue)>, ApiError> {
     let Some((secret, key)) =
         setting(location, "customerKeyEncryptionSecret").and_then(|s| s.split_once('/'))
@@ -160,7 +156,7 @@ pub(crate) async fn fetch(
         return Err(not_installed());
     };
     let namespace = found.namespace.as_str();
-    let stored: Backup = cluster
+    let stored: DynamicObject = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
         .map_err(|e| {
@@ -175,9 +171,8 @@ pub(crate) async fn fetch(
                 Kind::NotFound,
                 format!("Velero has no backup {backup:?}."),
             ))
-        })
-        .and_then(typed)?;
-    let view = v::backup(&stored, &BTreeMap::new(), &[]);
+        })?;
+    let view = v::backup(&stored, &v::volume_bytes(&[]), &[]);
     if !matches!(view.outcome, Outcome::Succeeded | Outcome::PartiallyFailed) {
         return Err(ApiError::from(Problem::new(
             Kind::Invalid,
@@ -185,9 +180,9 @@ pub(crate) async fn fetch(
         )));
     }
     let location = stored
-        .spec
-        .storage_location
-        .as_deref()
+        .data
+        .pointer("/spec/storageLocation")
+        .and_then(|name| name.as_str())
         .and_then(|name| {
             found
                 .locations

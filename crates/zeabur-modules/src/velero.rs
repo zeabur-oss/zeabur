@@ -27,12 +27,15 @@
 //! [velero-labels]: https://github.com/vmware-tanzu/velero/blob/v1.17.0/pkg/apis/velero/v1/labels_annotations.go
 
 pub mod cluster;
-pub mod crd;
+mod view;
 
-use self::crd::backups::{Backup, BackupStatusPhase};
-use self::crd::schedules::Schedule as VeleroSchedule;
+use zeabur_kube::DynamicObject;
+use zeabur_model::{Field, ViewGap};
+
+use self::view::VELERO;
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
-use crate::{Module, Read, filled_time};
+use crate::view::read_or_gap;
+use crate::{Module, Read};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -64,16 +67,38 @@ pub const VOLUMES_NEED_SNAPSHOTS: &str = "backups.veleroVolumesNeedSnapshots";
 
 /// The namespaces a backup spec covers: `included` empty or `*` means every namespace, and
 /// `excluded` takes some out.
-struct Scope<'a> {
-    included: &'a [String],
-    excluded: &'a [String],
+struct Scope {
+    included: Vec<String>,
+    excluded: Vec<String>,
     fs_backup: Option<bool>,
 }
 
-impl Scope<'_> {
+impl Scope {
+    /// The scope of `spec`, the `Backup`'s `spec` or the `Schedule`'s `spec.template` (`at`).
+    /// A field that does not read is a gap of `gaps`: whether the spec covers a namespace is then
+    /// not known.
+    fn of(spec: &view::BackupSpec, at: &str, gaps: &mut Vec<ViewGap>) -> Self {
+        Self {
+            included: view::list(
+                &spec.included_namespaces,
+                &format!("{at}.includedNamespaces"),
+                gaps,
+            ),
+            excluded: view::list(
+                &spec.excluded_namespaces,
+                &format!("{at}.excludedNamespaces"),
+                gaps,
+            ),
+            fs_backup: spec
+                .default_volumes_to_fs_backup
+                .get(&format!("{at}.defaultVolumesToFsBackup"), VELERO, gaps)
+                .copied(),
+        }
+    }
+
     /// Whether the spec covers `namespace`.
     fn covers(&self, namespace: &str) -> bool {
-        let included = self.included;
+        let included = &self.included;
         let in_scope = included.is_empty() || included.iter().any(|n| n == "*" || n == namespace);
         in_scope && !self.excluded.iter().any(|n| n == namespace)
     }
@@ -93,46 +118,72 @@ impl Scope<'_> {
     }
 }
 
-fn backup_scope(backup: &Backup) -> Scope<'_> {
-    let spec = &backup.spec;
+/// Every target an object whose scope does not read may cover.
+fn may_cover(namespace: &str, volumes: &[String]) -> Vec<Target> {
     Scope {
-        included: spec.included_namespaces.as_deref().unwrap_or_default(),
-        excluded: spec.excluded_namespaces.as_deref().unwrap_or_default(),
-        fs_backup: spec.default_volumes_to_fs_backup,
+        included: Vec::new(),
+        excluded: Vec::new(),
+        fs_backup: Some(true),
     }
-}
-
-fn schedule_scope(schedule: &VeleroSchedule) -> Scope<'_> {
-    let template = &schedule.spec.template;
-    Scope {
-        included: template.included_namespaces.as_deref().unwrap_or_default(),
-        excluded: template.excluded_namespaces.as_deref().unwrap_or_default(),
-        fs_backup: template.default_volumes_to_fs_backup,
-    }
+    .targets(namespace, volumes)
 }
 
 /// How a backup in `phase` went.
-pub(crate) const fn outcome(phase: Option<&BackupStatusPhase>) -> Outcome {
+pub(crate) fn outcome(phase: Option<&str>) -> Outcome {
     match phase {
-        Some(BackupStatusPhase::Completed) => Outcome::Succeeded,
-        Some(BackupStatusPhase::PartiallyFailed) => Outcome::PartiallyFailed,
-        Some(BackupStatusPhase::Failed | BackupStatusPhase::FailedValidation) => Outcome::Failed,
+        Some("Completed") => Outcome::Succeeded,
+        Some("PartiallyFailed") => Outcome::PartiallyFailed,
+        Some("Failed" | "FailedValidation") => Outcome::Failed,
         Some(
-            BackupStatusPhase::New
-            | BackupStatusPhase::Queued
-            | BackupStatusPhase::ReadyToStart
-            | BackupStatusPhase::InProgress
-            | BackupStatusPhase::WaitingForPluginOperations
-            | BackupStatusPhase::WaitingForPluginOperationsPartiallyFailed
-            | BackupStatusPhase::Finalizing
-            | BackupStatusPhase::FinalizingPartiallyFailed,
+            "New"
+            | "Queued"
+            | "ReadyToStart"
+            | "InProgress"
+            | "WaitingForPluginOperations"
+            | "WaitingForPluginOperationsPartiallyFailed"
+            | "Finalizing"
+            | "FinalizingPartiallyFailed",
         ) => Outcome::Running,
-        Some(BackupStatusPhase::Deleting) | None => Outcome::Unknown,
+        _ => Outcome::Unknown,
     }
 }
 
-fn backup_outcome(backup: &Backup) -> Outcome {
-    outcome(backup.status.as_ref().and_then(|s| s.phase.as_ref()))
+/// The scope and the phase of a `Backup`, and the gaps of the fields that decide them.
+struct BackupFacts {
+    scope: Scope,
+    phase: Option<String>,
+    /// The gaps of the scope: whether the backup covers a namespace is not known.
+    scope_gaps: Vec<ViewGap>,
+    /// The gaps of the phase.
+    phase_gaps: Vec<ViewGap>,
+}
+
+/// What `object`, a `Backup`, says of its scope and its phase.
+fn backup_facts(object: &DynamicObject) -> Result<(view::Backup, BackupFacts), ViewGap> {
+    let view = read_or_gap::<view::Backup>(object, VELERO)?;
+    let mut scope_gaps = Vec::new();
+    let mut phase_gaps = Vec::new();
+    let scope = view.spec.need("spec", VELERO, &mut scope_gaps).map_or(
+        Scope {
+            included: Vec::new(),
+            excluded: Vec::new(),
+            fs_backup: None,
+        },
+        |spec| Scope::of(spec, "spec", &mut scope_gaps),
+    );
+    let phase = view
+        .status
+        .get("status", VELERO, &mut phase_gaps)
+        .and_then(|s| view::text(&s.phase, "status.phase", &mut phase_gaps));
+    Ok((
+        view,
+        BackupFacts {
+            scope,
+            phase,
+            scope_gaps,
+            phase_gaps,
+        },
+    ))
 }
 
 /// Whether one of `backups` covers `namespace` and left a backup in its store.
@@ -140,73 +191,169 @@ fn backup_outcome(backup: &Backup) -> Outcome {
 /// Velero keeps the
 /// `Backup`s in step with its object storage and deletes one with its files when it expires
 /// [velero-works], so all of them count, not only the newest runs.
+///
+/// A backup whose scope or phase does not read might hold the namespace: it is a gap of `gaps`,
+/// by the object's name, and does not count.
 #[must_use]
-pub fn stored(namespace: &str, backups: &[Backup]) -> bool {
-    backups.iter().any(|backup| {
-        backup_scope(backup).covers(namespace)
-            && matches!(
-                backup_outcome(backup),
-                Outcome::Succeeded | Outcome::PartiallyFailed
-            )
-    })
+pub fn stored(namespace: &str, backups: &[DynamicObject], gaps: &mut Vec<ViewGap>) -> bool {
+    let mut found = false;
+    for object in backups {
+        let name = object.metadata.name.as_deref().unwrap_or_default();
+        let facts = match backup_facts(object) {
+            Ok((_, facts)) => facts,
+            Err(gap) => {
+                gaps.push(gap);
+                continue;
+            }
+        };
+        if facts.scope_gaps.is_empty() && !facts.scope.covers(namespace) {
+            continue;
+        }
+        if !facts.scope_gaps.is_empty() || !facts.phase_gaps.is_empty() {
+            gaps.extend(
+                facts
+                    .scope_gaps
+                    .into_iter()
+                    .chain(facts.phase_gaps)
+                    .map(|gap| gap.of(name)),
+            );
+            continue;
+        }
+        found |= matches!(
+            outcome(facts.phase.as_deref()),
+            Outcome::Succeeded | Outcome::PartiallyFailed
+        );
+    }
+    found
 }
 
 /// What Velero's objects say about `namespace` and its claims (`volumes`). Runs are the newest
 /// ten.
+///
+/// An object whose scope does not read may cover the namespace and any claim: it is unread, and
+/// the claims it may cover are named. A run whose phase or times do not read is unread too.
 #[must_use]
 pub fn findings(
     namespace: &str,
-    schedules: &[VeleroSchedule],
-    backups: &[Backup],
+    schedules: &[DynamicObject],
+    backups: &[DynamicObject],
     volumes: &[String],
 ) -> Findings {
     let mut out = Findings::default();
-    for schedule in schedules {
-        let scope = schedule_scope(schedule);
-        if !scope.covers(namespace) || schedule.spec.schedule.is_empty() {
-            continue;
-        }
-        let targets = scope.targets(namespace, volumes);
-        let fs_backup = targets.iter().any(|t| t.kind == TargetKind::Volume);
-        let object_namespace = schedule.metadata.namespace.as_deref().unwrap_or_default();
-        let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
-        out.schedules.push(Schedule {
-            object: Some(SCHEDULES.object(object_namespace, object_name)),
-            name: format!("{object_namespace}/{object_name}"),
-            provider: MODULE.id.to_owned(),
-            cron: schedule.spec.schedule.clone(),
-            paused: schedule.spec.paused.unwrap_or(false),
-            targets,
-            note: (!fs_backup && !volumes.is_empty()).then(|| VOLUMES_NEED_SNAPSHOTS.to_owned()),
-            ..Schedule::default()
-        });
+    for object in schedules {
+        out.schedules
+            .extend(schedule_row(namespace, object, volumes));
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    for backup in backups {
-        let scope = backup_scope(backup);
-        if !scope.covers(namespace) {
-            continue;
-        }
-        let status = backup.status.clone().unwrap_or_default();
-        let errors = status.errors.filter(|n| *n > 0);
-        out.runs.push(Run {
-            unread: Vec::new(),
-            name: backup.metadata.name.clone().unwrap_or_default(),
-            provider: MODULE.id.to_owned(),
-            targets: scope.targets(namespace, volumes),
-            outcome: backup_outcome(backup),
-            started_at: filled_time(status.start_timestamp.as_ref()),
-            finished_at: filled_time(status.completion_timestamp.as_ref()),
-            message: errors.map(|n| format!("{n} errors")),
-            restore_from: None,
-            object: Some(BACKUPS.object(
-                backup.metadata.namespace.as_deref().unwrap_or_default(),
-                backup.metadata.name.as_deref().unwrap_or_default(),
-            )),
-        });
+    for object in backups {
+        out.runs.extend(run_row(namespace, object, volumes));
     }
     newest(&mut out.runs, 10);
     out
+}
+
+fn schedule_row(namespace: &str, object: &DynamicObject, volumes: &[String]) -> Option<Schedule> {
+    let object_namespace = object.metadata.namespace.as_deref().unwrap_or_default();
+    let object_name = object.metadata.name.as_deref().unwrap_or_default();
+    let unread = |unread: Vec<ViewGap>| Schedule {
+        object: Some(SCHEDULES.object(object_namespace, object_name)),
+        name: format!("{object_namespace}/{object_name}"),
+        provider: MODULE.id.to_owned(),
+        targets: may_cover(namespace, volumes),
+        unread: unread.into_iter().map(|gap| gap.of(object_name)).collect(),
+        coverage_unknown: true,
+        ..Schedule::default()
+    };
+    let view = match read_or_gap::<view::Schedule>(object, VELERO) {
+        Ok(view) => view,
+        Err(gap) => return Some(unread(vec![gap])),
+    };
+    let mut gaps = Vec::new();
+    let spec = view.spec.need("spec", VELERO, &mut gaps);
+    let template = spec.and_then(|s| s.template.need("spec.template", VELERO, &mut gaps));
+    let scope = template.map(|t| Scope::of(t, "spec.template", &mut gaps));
+    let Some(scope) = scope.filter(|_| gaps.is_empty()) else {
+        return Some(unread(gaps));
+    };
+    if !scope.covers(namespace) {
+        return None;
+    }
+    let cron = spec.and_then(|s| view::text(&s.schedule, "spec.schedule", &mut gaps));
+    let paused = spec
+        .and_then(|s| s.paused.get("spec.paused", VELERO, &mut gaps))
+        .copied();
+    if !gaps.is_empty() {
+        return Some(unread(gaps));
+    }
+    let cron = cron?;
+    let targets = scope.targets(namespace, volumes);
+    let fs_backup = targets.iter().any(|t| t.kind == TargetKind::Volume);
+    Some(Schedule {
+        object: Some(SCHEDULES.object(object_namespace, object_name)),
+        name: format!("{object_namespace}/{object_name}"),
+        provider: MODULE.id.to_owned(),
+        cron,
+        paused: paused.unwrap_or(false),
+        targets,
+        note: (!fs_backup && !volumes.is_empty()).then(|| VOLUMES_NEED_SNAPSHOTS.to_owned()),
+        ..Schedule::default()
+    })
+}
+
+fn run_row(namespace: &str, object: &DynamicObject, volumes: &[String]) -> Option<Run> {
+    let name = object.metadata.name.clone().unwrap_or_default();
+    let link = BACKUPS.object(
+        object.metadata.namespace.as_deref().unwrap_or_default(),
+        &name,
+    );
+    let unread = |unread: Vec<ViewGap>| Run {
+        unread: unread.into_iter().map(|gap| gap.of(&name)).collect(),
+        name: name.clone(),
+        provider: MODULE.id.to_owned(),
+        targets: may_cover(namespace, volumes),
+        outcome: Outcome::Unknown,
+        started_at: None,
+        finished_at: None,
+        message: None,
+        restore_from: None,
+        object: Some(link.clone()),
+    };
+    let (view, facts) = match backup_facts(object) {
+        Ok(read) => read,
+        Err(gap) => return Some(unread(vec![gap])),
+    };
+    if facts.scope_gaps.is_empty() && !facts.scope.covers(namespace) {
+        return None;
+    }
+    let mut gaps = facts.scope_gaps;
+    gaps.extend(facts.phase_gaps);
+    let status = match &view.status {
+        Field::Read(status) => Some(status),
+        Field::Absent | Field::Unread(_) => None,
+    };
+    let errors = status
+        .and_then(|s| view::count(&s.errors, "status.errors", &mut gaps))
+        .filter(|n| *n > 0);
+    let started_at =
+        status.and_then(|s| view::time(&s.start_timestamp, "status.startTimestamp", &mut gaps));
+    let finished_at = status.and_then(|s| {
+        view::time(&s.completion_timestamp, "status.completionTimestamp", &mut gaps)
+    });
+    if !gaps.is_empty() {
+        return Some(unread(gaps));
+    }
+    Some(Run {
+        unread: Vec::new(),
+        name: name.clone(),
+        provider: MODULE.id.to_owned(),
+        targets: facts.scope.targets(namespace, volumes),
+        outcome: outcome(facts.phase.as_deref()),
+        started_at,
+        finished_at,
+        message: errors.map(|n| format!("{n} errors")),
+        restore_from: None,
+        object: Some(link),
+    })
 }
 
 #[cfg(test)]
@@ -326,14 +473,14 @@ mod tests {
                            "completionTimestamp": format!("2026-10-{:02}T03:00:00Z", n)}
             }))
         };
-        let mut backups: Vec<Backup> = (2..=15)
+        let mut backups: Vec<DynamicObject> = (2..=15)
             .map(|n| backup(n, "Failed", serde_json::json!(["*"])))
             .collect();
-        assert!(!stored("shop", &backups));
+        assert!(!stored("shop", &backups, &mut Vec::new()));
         backups.push(backup(1, "Completed", serde_json::json!(["other"])));
-        assert!(!stored("shop", &backups));
+        assert!(!stored("shop", &backups, &mut Vec::new()));
         backups.push(backup(1, "Completed", serde_json::json!(["shop"])));
         assert_eq!(findings("shop", &[], &backups, &[]).runs.len(), 10);
-        assert!(stored("shop", &backups));
+        assert!(stored("shop", &backups, &mut Vec::new()));
     }
 }
