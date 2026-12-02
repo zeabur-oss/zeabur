@@ -108,8 +108,12 @@ struct Facts<'a> {
     last_backup: Option<String>,
 }
 
-fn facts<'a>(view: &'a Cluster, gaps: &mut Gaps) -> Facts<'a> {
-    let spec = &view.spec;
+fn facts<'a>(view: &'a Cluster, spec: &'a view::ClusterSpec, gaps: &mut Gaps) -> Facts<'a> {
+    if view.spec.is_none() {
+        for own in [&mut gaps.state, &mut gaps.shown, &mut gaps.backups] {
+            own.push(ViewGap::unset("spec", VERSION));
+        }
+    }
     let containers = spec
         .pod_template
         .get("spec.podTemplate", VERSION, &mut gaps.shown)
@@ -263,14 +267,16 @@ struct PolicyRead {
 fn read_policy(object: &DynamicObject) -> Result<PolicyRead, NotReadable> {
     let view: Policy = read(object, VERSION)?;
     let mut gaps = Vec::new();
+    if view.spec.is_none() {
+        gaps.push(ViewGap::unset("spec", VERSION));
+    }
+    let policy_spec = view.spec.unwrap_or_default();
     let name = object.metadata.name.clone();
-    let schedule = view
-        .spec
+    let schedule = policy_spec
         .schedule
         .get("spec.schedule", VERSION, &mut gaps)
         .and_then(|s| filled(Some(s)));
-    let config = view
-        .spec
+    let config = policy_spec
         .job_config
         .get("spec.jobConfig", VERSION, &mut gaps);
     let bucket = config.and_then(|c| c.bucket_config.as_ref());
@@ -404,7 +410,8 @@ pub fn database(
 ) -> Result<Database, NotReadable> {
     let view: Cluster = read(object, VERSION)?;
     let mut gaps = Gaps::default();
-    let facts = facts(&view, &mut gaps);
+    let default = view::ClusterSpec::default();
+    let facts = facts(&view, view.spec.as_ref().unwrap_or(&default), &mut gaps);
     let name = object.metadata.name.clone().unwrap_or_default();
     // Only this cluster's own policy, so another cluster's unreadable one does not hide this one.
     let policies = policies
@@ -771,6 +778,34 @@ mod tests {
         assert_eq!(db.unread[0].path, "spec.replicas");
         assert_eq!(db.unread[0].version, "MOCO v0.37.0");
         assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+    }
+
+    #[test]
+    fn a_cluster_without_a_spec_is_unknown_not_empty() {
+        let mut bare = cluster(&serde_json::json!({}));
+        bare.data["spec"] = Value::Null;
+        let db = database("shop", &bare, &[], &[]);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
+        assert_eq!(db.backups.unread, [ViewGap::unset("spec", VERSION)]);
+        assert!(!db.backups.ready);
+        let mut none = cluster(&serde_json::json!({}));
+        none.data.as_object_mut().unwrap().remove("spec");
+        assert_eq!(database("shop", &none, &[], &[]).state, State::Unknown);
+    }
+
+    #[test]
+    fn a_policy_without_a_spec_leaves_out_the_backups() {
+        let mut named = cluster(&serde_json::json!({}));
+        named.data["spec"]["backupPolicyName"] = serde_json::json!("daily");
+        let policy = object(serde_json::json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
+            "metadata": {"name": "daily", "namespace": "shop"}
+        }));
+        let db = database("shop", &named, &[policy], &[]);
+        assert_eq!(db.backups.unread.len(), 1);
+        assert_eq!(db.backups.unread[0].path, "spec");
+        assert_eq!(db.backups.unread[0].object.as_deref(), Some("daily"));
     }
 
     #[test]

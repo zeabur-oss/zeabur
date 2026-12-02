@@ -15,8 +15,7 @@ use zeabur_model::Field;
 /// `MySQLCluster`.
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct Cluster {
-    #[serde(default)]
-    pub spec: ClusterSpec,
+    pub spec: Option<ClusterSpec>,
     #[serde(default)]
     pub status: Option<ClusterStatus>,
 }
@@ -116,8 +115,7 @@ pub(super) struct BackupStatus {
 /// `BackupPolicy`.
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct Policy {
-    #[serde(default)]
-    pub spec: PolicySpec,
+    pub spec: Option<PolicySpec>,
 }
 
 /// `BackupPolicy.spec`.
