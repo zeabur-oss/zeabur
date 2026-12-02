@@ -17,6 +17,7 @@ import { ConnectServices } from "@/components/connect"
 import { CopyText } from "@/components/copy-text"
 import { NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
+import { Gaps } from "@/components/view-gaps"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
@@ -243,6 +244,7 @@ function Overview({
         <WarningIcon aria-hidden="true" />
         <AlertDescription>{t("s3.oneCopy")}</AlertDescription>
       </Alert>
+      <Gaps gaps={store.unread ?? []} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} store={store} />
       <Buckets project={project} store={store} />
@@ -321,7 +323,10 @@ function Buckets({ project, store }: { project: string; store: ObjectStorage }) 
     planner.plan({
       title: t("s3.deleteBucket", bucket.s3Name),
       changes: deleteBucket(bucket),
-      notes: [t(bucket.deletesContents ? "s3.deletesFiles" : "s3.keepsFiles", bucket.s3Name)],
+      notes:
+        bucket.deletesContents == null
+          ? []
+          : [t(bucket.deletesContents ? "s3.deletesFiles" : "s3.keepsFiles", bucket.s3Name)],
     })
   return (
     <Section

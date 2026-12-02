@@ -18967,11 +18967,14 @@ components:
       - origin
       - name
       - s3Name
-      - deletesContents
       properties:
         deletesContents:
-          type: boolean
-          description: Deleting the object deletes the bucket and its contents.
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Deleting the object deletes the bucket and its contents; absent when `spec.reclaimPolicy`
+            does not read.
         message:
           type:
           - string
@@ -19094,6 +19097,13 @@ components:
           description: >-
             The `StorageClass` of the volume servers' disks; absent for the cluster's
             default.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: |-
+            The fields that do not read, each leaving out only what needs it: the state without the
+            part counts, the connection without the Secret, a shown value without its field.
         version:
           type:
           - string
