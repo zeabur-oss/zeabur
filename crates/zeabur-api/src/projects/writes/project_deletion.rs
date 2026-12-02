@@ -277,10 +277,9 @@ async fn databases(
 /// What an unreadable database or backup holds is unknown, so the count of what the deletion
 /// loses would be a guess: refuse, naming the object.
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
-    let Some(database) = databases
-        .iter()
-        .find(|d| d.unreadable_as_a_whole().is_some() || d.backups.runs.iter().any(|r| !r.unread.is_empty()))
-    else {
+    let Some(database) = databases.iter().find(|d| {
+        d.unreadable_as_a_whole().is_some() || d.backups.runs.iter().any(|r| !r.unread.is_empty())
+    }) else {
         return Ok(());
     };
     let reason = database

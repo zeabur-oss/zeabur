@@ -64,10 +64,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
+use zeabur_model::ViewGap;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
-use zeabur_model::ViewGap;
 
 use super::view::{self, VELERO};
 use crate::backups::{ObjectLink, Outcome};
@@ -476,7 +476,10 @@ pub fn location(object: &DynamicObject) -> Location {
         .and_then(|s| s.config.get("spec.config", VELERO, &mut gaps))
         .cloned()
         .unwrap_or_default();
-    let storage = spec.and_then(|s| s.object_storage.get("spec.objectStorage", VELERO, &mut gaps));
+    let storage = spec.and_then(|s| {
+        s.object_storage
+            .get("spec.objectStorage", VELERO, &mut gaps)
+    });
     let phase = status.and_then(|s| view::text(&s.phase, "status.phase", &mut gaps));
     let phase = match phase.as_deref() {
         Some("Available") => LocationPhase::Available,
@@ -510,7 +513,11 @@ pub fn location(object: &DynamicObject) -> Location {
         ca_cert_ref,
         phase,
         last_validated_at: status.and_then(|s| {
-            view::time(&s.last_validation_time, "status.lastValidationTime", &mut gaps)
+            view::time(
+                &s.last_validation_time,
+                "status.lastValidationTime",
+                &mut gaps,
+            )
         }),
         message: status.and_then(|s| view::text(&s.message, "status.message", &mut gaps)),
         unread: of(gaps, &name),
@@ -558,22 +565,20 @@ pub fn schedule(object: &DynamicObject) -> ScheduleView {
     let status = view.status.get("status", VELERO, &mut gaps);
     let template = spec.and_then(|s| s.template.get("spec.template", VELERO, &mut gaps));
     let ttl = template.and_then(|t| view::text(&t.ttl, "spec.template.ttl", &mut gaps));
-    let included = template
-        .map_or_default(|t| {
-            view::list(
-                &t.included_namespaces,
-                "spec.template.includedNamespaces",
-                &mut gaps,
-            )
-        });
-    let excluded = template
-        .map_or_default(|t| {
-            view::list(
-                &t.excluded_namespaces,
-                "spec.template.excludedNamespaces",
-                &mut gaps,
-            )
-        });
+    let included = template.map_or_default(|t| {
+        view::list(
+            &t.included_namespaces,
+            "spec.template.includedNamespaces",
+            &mut gaps,
+        )
+    });
+    let excluded = template.map_or_default(|t| {
+        view::list(
+            &t.excluded_namespaces,
+            "spec.template.excludedNamespaces",
+            &mut gaps,
+        )
+    });
     let fs_backup = template.and_then(|t| {
         t.default_volumes_to_fs_backup
             .get("spec.template.defaultVolumesToFsBackup", VELERO, &mut gaps)
@@ -594,9 +599,9 @@ pub fn schedule(object: &DynamicObject) -> ScheduleView {
         fs_backup: fs_backup == Some(true),
         last_backup: status
             .and_then(|s| view::time(&s.last_backup, "status.lastBackup", &mut gaps)),
-        validation_errors: status
-            .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps))
-            ,
+        validation_errors: status.map_or_default(|s| {
+            view::list(&s.validation_errors, "status.validationErrors", &mut gaps)
+        }),
         zeabur: name == SCHEDULE,
         object: super::SCHEDULES.object(&namespace, &name),
         unread: of(gaps, &name),
@@ -680,11 +685,7 @@ fn reason(failure_reason: Option<String>, validation: &[String]) -> Option<Strin
 /// `spec.storageLocation` names, else the default one, among `locations`. A field that does not
 /// read is a gap of `unread`.
 #[must_use]
-pub fn backup(
-    object: &DynamicObject,
-    bytes: &VolumeBytes,
-    locations: &[Location],
-) -> BackupView {
+pub fn backup(object: &DynamicObject, bytes: &VolumeBytes, locations: &[Location]) -> BackupView {
     let (namespace, name) = ids(object);
     let view = match read_or_gap::<view::Backup>(object, VELERO) {
         Ok(view) => view,
@@ -697,18 +698,18 @@ pub fn backup(
     let errors = status
         .and_then(|s| view::count(&s.errors, "status.errors", &mut gaps))
         .unwrap_or(0);
-    let named = spec.and_then(|s| view::text(&s.storage_location, "spec.storageLocation", &mut gaps));
+    let named =
+        spec.and_then(|s| view::text(&s.storage_location, "spec.storageLocation", &mut gaps));
     let location = locations
         .iter()
         .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name))
         .map(|l| l.phase);
     let progress = status.and_then(|s| s.progress.get("status.progress", VELERO, &mut gaps));
-    let included = spec
-        .map_or_default(|s| view::list(&s.included_namespaces, "spec.includedNamespaces", &mut gaps))
-        ;
+    let included = spec.map_or_default(|s| {
+        view::list(&s.included_namespaces, "spec.includedNamespaces", &mut gaps)
+    });
     let validation = status
-        .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps))
-        ;
+        .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps));
     let volumes: Vec<ViewGap> = bytes
         .unread
         .iter()
@@ -732,12 +733,19 @@ pub fn backup(
         started_at: status
             .and_then(|s| view::time(&s.start_timestamp, "status.startTimestamp", &mut gaps)),
         finished_at: status.and_then(|s| {
-            view::time(&s.completion_timestamp, "status.completionTimestamp", &mut gaps)
+            view::time(
+                &s.completion_timestamp,
+                "status.completionTimestamp",
+                &mut gaps,
+            )
         }),
-        expires_at: status
-            .and_then(|s| view::time(&s.expiration, "status.expiration", &mut gaps)),
+        expires_at: status.and_then(|s| view::time(&s.expiration, "status.expiration", &mut gaps)),
         items: progress.and_then(|p| {
-            view::count(&p.items_backed_up, "status.progress.itemsBackedUp", &mut gaps)
+            view::count(
+                &p.items_backed_up,
+                "status.progress.itemsBackedUp",
+                &mut gaps,
+            )
         }),
         total_items: progress
             .and_then(|p| view::count(&p.total_items, "status.progress.totalItems", &mut gaps)),
@@ -800,18 +808,16 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
                 .get("spec.namespaceMapping", VELERO, &mut gaps)
         })
         .and_then(|m| m.values().next().cloned());
-    let included = spec
-        .map_or_default(|s| view::list(&s.included_namespaces, "spec.includedNamespaces", &mut gaps))
-        ;
+    let included = spec.map_or_default(|s| {
+        view::list(&s.included_namespaces, "spec.includedNamespaces", &mut gaps)
+    });
     let resources = spec
         .map_or_default(|s| view::list(&s.included_resources, "spec.includedResources", &mut gaps))
-        
         .into_iter()
         .filter(|r| r != "*")
         .collect();
     let validation = status
-        .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps))
-        ;
+        .map_or_default(|s| view::list(&s.validation_errors, "status.validationErrors", &mut gaps));
     RestoreView {
         backup: spec
             .and_then(|s| view::text(&s.backup_name, "spec.backupName", &mut gaps))
@@ -822,7 +828,11 @@ pub fn restore(object: &DynamicObject) -> RestoreView {
         started_at: status
             .and_then(|s| view::time(&s.start_timestamp, "status.startTimestamp", &mut gaps)),
         finished_at: status.and_then(|s| {
-            view::time(&s.completion_timestamp, "status.completionTimestamp", &mut gaps)
+            view::time(
+                &s.completion_timestamp,
+                "status.completionTimestamp",
+                &mut gaps,
+            )
         }),
         errors: status
             .and_then(|s| view::count(&s.errors, "status.errors", &mut gaps))
@@ -963,7 +973,11 @@ fn maps_stay_maps(current: Option<&DynamicObject>, parents: &[&str]) -> Result<(
         return Ok(());
     };
     for pointer in parents {
-        if current.data.pointer(pointer).is_some_and(|v| !v.is_object()) {
+        if current
+            .data
+            .pointer(pointer)
+            .is_some_and(|v| !v.is_object())
+        {
             let path = pointer.trim_start_matches('/').replace('/', ".");
             return Err(ViewGap::unread(&path, VELERO, &"it is not a map"));
         }
@@ -977,10 +991,7 @@ fn maps_stay_maps(current: Option<&DynamicObject>, parents: &[&str]) -> Result<(
 ///
 /// The gap at the first field of `current` that is set to something other than a map.
 pub fn location_writable(current: Option<&DynamicObject>) -> Result<(), ViewGap> {
-    maps_stay_maps(
-        current,
-        &["/spec", "/spec/objectStorage", "/spec/config"],
-    )
+    maps_stay_maps(current, &["/spec", "/spec/objectStorage", "/spec/config"])
 }
 
 /// Whether [`schedule_object`] and [`paused`] may change `current` without replacing a value
@@ -1067,7 +1078,11 @@ pub fn location_object(
     if prefix.is_empty() {
         unset(&mut object, &["spec", "objectStorage", "prefix"]);
     } else {
-        set(&mut object, &["spec", "objectStorage", "prefix"], json!(prefix));
+        set(
+            &mut object,
+            &["spec", "objectStorage", "prefix"],
+            json!(prefix),
+        );
     }
     let ca_ref = ["spec", "objectStorage", "caCertRef"];
     match request.ca {
@@ -1090,7 +1105,11 @@ pub fn location_object(
         unset(&mut object, &["spec", "config", "s3ForcePathStyle"]);
     } else {
         set(&mut object, &["spec", "config", "s3Url"], json!(endpoint));
-        set(&mut object, &["spec", "config", "s3ForcePathStyle"], json!("true"));
+        set(
+            &mut object,
+            &["spec", "config", "s3ForcePathStyle"],
+            json!("true"),
+        );
     }
     if credential {
         set(
@@ -1232,11 +1251,7 @@ pub fn backup_now(
         .pointer("/spec/template")
         .ok_or_else(|| ViewGap::unset("spec.template", VELERO))?;
     if !template.is_object() {
-        return Err(ViewGap::unread(
-            "spec.template",
-            VELERO,
-            &"it is not a map",
-        ));
+        return Err(ViewGap::unread("spec.template", VELERO, &"it is not a map"));
     }
     let mut labels = schedule.metadata.labels.clone().unwrap_or_default();
     labels.insert(
@@ -1602,7 +1617,8 @@ pub fn download_url(object: &DynamicObject) -> Option<(String, Option<Timestamp>
     let mut gaps = Vec::new();
     let status = view.status.get("status", VELERO, &mut gaps)?;
     let url = view::text(&status.download_url, "status.downloadURL", &mut gaps)?;
-    let processed = view::text(&status.phase, "status.phase", &mut gaps).as_deref() == Some("Processed");
+    let processed =
+        view::text(&status.phase, "status.phase", &mut gaps).as_deref() == Some("Processed");
     let expires = view::time(&status.expiration, "status.expiration", &mut gaps);
     (processed && gaps.is_empty()).then_some((url, expires))
 }

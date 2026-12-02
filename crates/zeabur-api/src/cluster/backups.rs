@@ -506,8 +506,7 @@ pub(crate) async fn objects(
     cluster: &dyn Cluster,
     namespace: Option<&str>,
 ) -> Result<Found, ApiError> {
-    let Some(locations) = list(cluster, &v::LOCATIONS, namespace).await?
-    else {
+    let Some(locations) = list(cluster, &v::LOCATIONS, namespace).await? else {
         return Ok(Found::NotInstalled);
     };
     let schedules = list(cluster, &velero::SCHEDULES, namespace)
@@ -652,9 +651,7 @@ pub(crate) async fn get(
             provider(&components, &velero::MODULE, velero_state),
         ]
     };
-    let Some(schedules) =
-        reading(cluster, &velero::SCHEDULES, &mut unreadable).await?
-    else {
+    let Some(schedules) = reading(cluster, &velero::SCHEDULES, &mut unreadable).await? else {
         let providers = providers(ProviderState::NotInstalled);
         return Ok(Json(empty(
             ProviderState::NotInstalled,

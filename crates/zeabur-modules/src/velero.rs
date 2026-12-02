@@ -337,7 +337,11 @@ fn run_row(namespace: &str, object: &DynamicObject, volumes: &[String]) -> Optio
     let started_at =
         status.and_then(|s| view::time(&s.start_timestamp, "status.startTimestamp", &mut gaps));
     let finished_at = status.and_then(|s| {
-        view::time(&s.completion_timestamp, "status.completionTimestamp", &mut gaps)
+        view::time(
+            &s.completion_timestamp,
+            "status.completionTimestamp",
+            &mut gaps,
+        )
     });
     if !gaps.is_empty() {
         return Some(unread(gaps));
