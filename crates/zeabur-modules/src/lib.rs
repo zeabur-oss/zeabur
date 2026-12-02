@@ -222,19 +222,9 @@ pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `value` unless it is empty, as [`text`] reads a string.
+/// `value` unless it is empty.
 pub(crate) fn filled(value: Option<&String>) -> Option<String> {
     value.filter(|s| !s.is_empty()).cloned()
-}
-
-/// A string field of an object, by JSON pointer; `None` when missing or empty.
-pub(crate) fn text(object: &DynamicObject, pointer: &str) -> Option<String> {
-    object
-        .data
-        .pointer(pointer)
-        .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
 }
 
 /// `value` read as an RFC 3339 time; `None` when missing or not a time.

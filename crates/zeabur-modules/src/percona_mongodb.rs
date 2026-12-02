@@ -33,10 +33,15 @@ use k8s_openapi::api::core::v1::PersistentVolumeClaimSpec;
 use serde::Deserialize;
 use serde_json::Value;
 use zeabur_kube::DynamicObject;
+use zeabur_model::{Field, ViewGap};
 
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::{Module, Read, filled, filled_time, read_as};
+use crate::view::{read, unique};
+use crate::{Module, NotReadable, Read, filled, filled_time};
+
+/// The operator release the views follow, named in a gap.
+const VERSION: &str = "Percona Operator for MongoDB v1.23.1";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -93,15 +98,140 @@ fn outcome(word: Option<&str>) -> Outcome {
     }
 }
 
-/// The fields of a `PerconaServerMongoDB` that Zeabur reads [psmdb-cr].
+/// `PerconaServerMongoDB` as the cluster serves it: each field Zeabur reads is a [`Field`], so one
+/// of another shape than the CRD gives it is a gap, not an empty value.
 #[derive(Default, Deserialize)]
+#[serde(default)]
+struct ClusterWire {
+    spec: Option<SpecWire>,
+    status: StatusWire,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SpecWire {
+    image: Field<String>,
+    replsets: Field<Vec<Replset>>,
+    secrets: Field<Secrets>,
+    backup: Field<BackupSpec>,
+    users: Field<Vec<User>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct StatusWire {
+    state: Field<String>,
+    message: Field<String>,
+    mongo_version: Field<String>,
+    observed_generation: Field<i64>,
+    replsets: Field<BTreeMap<String, ReplsetStatus>>,
+    conditions: Field<Vec<Condition>>,
+}
+
+/// What a `PerconaServerMongoDB` or one of its backups says that Zeabur could not read, by what
+/// it would have decided.
+#[derive(Default)]
+struct Gaps {
+    /// The replica sets and the cluster's state: without them the state is not known.
+    state: Vec<ViewGap>,
+    /// The replica sets, the users Secret and the users: without them there is no connection.
+    connection: Vec<ViewGap>,
+    /// Shown values: the image, the version, the message, the storage and the resources.
+    shown: Vec<ViewGap>,
+    /// The backup settings, the conditions and the backups: what backups can do is not known.
+    backups: Vec<ViewGap>,
+}
+
+impl ClusterWire {
+    /// The fields as read, each gap named in `gaps` by what needs the field.
+    fn resolve(&self, gaps: &mut Gaps) -> ClusterView {
+        let status = &self.status;
+        let default = SpecWire::default();
+        let spec = self.spec.as_ref().unwrap_or(&default);
+        if self.spec.is_none() {
+            for own in [
+                &mut gaps.state,
+                &mut gaps.connection,
+                &mut gaps.shown,
+                &mut gaps.backups,
+            ] {
+                own.push(ViewGap::unset("spec", VERSION));
+            }
+        }
+        let mut replsets = Vec::new();
+        let replsets_read = spec
+            .replsets
+            .get("spec.replsets", VERSION, &mut replsets)
+            .cloned()
+            .unwrap_or_default();
+        for own in [&mut gaps.state, &mut gaps.connection, &mut gaps.shown] {
+            own.extend(replsets.iter().cloned());
+        }
+        let mut own = Vec::new();
+        let state = status.state.get("status.state", VERSION, &mut own);
+        gaps.state.extend(own.iter().cloned());
+        gaps.backups.extend(own);
+        ClusterView {
+            spec: ClusterSpec {
+                image: spec
+                    .image
+                    .get("spec.image", VERSION, &mut gaps.shown)
+                    .cloned(),
+                replsets: replsets_read,
+                secrets: spec
+                    .secrets
+                    .get("spec.secrets", VERSION, &mut gaps.connection)
+                    .cloned()
+                    .unwrap_or_default(),
+                backup: spec
+                    .backup
+                    .get("spec.backup", VERSION, &mut gaps.backups)
+                    .cloned()
+                    .unwrap_or_default(),
+                users: spec
+                    .users
+                    .get("spec.users", VERSION, &mut gaps.connection)
+                    .cloned()
+                    .unwrap_or_default(),
+            },
+            status: ClusterStatus {
+                state: state.cloned(),
+                message: status
+                    .message
+                    .get("status.message", VERSION, &mut gaps.shown)
+                    .cloned(),
+                mongo_version: status
+                    .mongo_version
+                    .get("status.mongoVersion", VERSION, &mut gaps.shown)
+                    .cloned(),
+                observed_generation: status
+                    .observed_generation
+                    .get("status.observedGeneration", VERSION, &mut gaps.backups)
+                    .copied(),
+                replsets: status
+                    .replsets
+                    .get("status.replsets", VERSION, &mut gaps.state)
+                    .cloned()
+                    .unwrap_or_default(),
+                conditions: status
+                    .conditions
+                    .get("status.conditions", VERSION, &mut gaps.backups)
+                    .cloned()
+                    .unwrap_or_default(),
+            },
+        }
+    }
+}
+
+/// What Zeabur concludes from a `PerconaServerMongoDB`, read from [`ClusterWire`] [psmdb-cr].
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct ClusterView {
     spec: ClusterSpec,
     status: ClusterStatus,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct ClusterSpec {
     image: Option<String>,
@@ -111,7 +241,7 @@ struct ClusterSpec {
     users: Vec<User>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Replset {
     name: Option<String>,
@@ -120,19 +250,19 @@ struct Replset {
     resources: Option<Value>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct VolumeSpec {
     persistent_volume_claim: Option<PersistentVolumeClaimSpec>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct Secrets {
     users: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct BackupSpec {
     enabled: bool,
@@ -140,7 +270,7 @@ struct BackupSpec {
     storages: BTreeMap<String, Storage>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Task {
     name: Option<String>,
@@ -151,19 +281,19 @@ struct Task {
     keep: Option<i64>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct Retention {
     count: Option<i64>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct Storage {
     s3: S3,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct S3 {
     bucket: Option<String>,
@@ -173,7 +303,7 @@ struct S3 {
     region: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct User {
     name: Option<String>,
@@ -181,14 +311,14 @@ struct User {
     password_secret_ref: Option<PasswordRef>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct PasswordRef {
     name: Option<String>,
     key: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct ClusterStatus {
     state: Option<String>,
@@ -199,13 +329,13 @@ struct ClusterStatus {
     conditions: Vec<Condition>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct ReplsetStatus {
     ready: Option<i64>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct Condition {
     #[serde(rename = "type")]
@@ -216,9 +346,9 @@ struct Condition {
 /// The fields of a `PerconaServerMongoDBBackup` that Zeabur reads [psmdb-backups].
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct BackupView {
+struct BackupWire {
     spec: BackupObjectSpec,
-    status: BackupStatus,
+    status: Field<BackupStatus>,
 }
 
 #[derive(Default, Deserialize)]
@@ -227,7 +357,7 @@ struct BackupObjectSpec {
     cluster_name: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct BackupStatus {
     state: Option<String>,
@@ -263,6 +393,7 @@ fn backups_of(
     view: &ClusterView,
     name: &str,
     backups: &[DynamicObject],
+    gaps: &mut Vec<ViewGap>,
 ) -> Backups {
     let backup = &view.spec.backup;
     let enabled = backup.enabled;
@@ -303,31 +434,41 @@ fn backups_of(
                 .map(|count| count.to_string());
             s3_store(storage_name, storage, enabled, retention)
         });
-    let mut runs: Vec<Run> = backups
-        .iter()
-        .filter_map(|b| {
-            let run: BackupView = read_as(b);
-            (run.spec.cluster_name.as_deref() == Some(name)).then_some((b, run.status))
-        })
-        .map(|(b, status)| {
-            let outcome = outcome(status.state.as_deref());
-            Run {
-                unreadable: None,
-                name: b.metadata.name.clone().unwrap_or_default(),
-                provider: MODULE.id.to_owned(),
-                targets: vec![target.clone()],
-                outcome,
-                started_at: filled_time(status.start.as_ref())
-                    .or_else(|| b.metadata.creation_timestamp.as_ref().map(|t| t.0)),
-                finished_at: filled_time(status.completed.as_ref()),
-                message: filled(status.error.as_ref()),
-                restore_from: (outcome == Outcome::Succeeded)
-                    .then(|| filled(status.destination.as_ref()))
-                    .flatten(),
-                object: None,
-            }
-        })
-        .collect();
+    let mut runs = Vec::new();
+    for b in backups {
+        let backup_name = b.metadata.name.as_deref().unwrap_or_default();
+        // A backup that is not the shape of its kind has no readable `spec.clusterName`: it
+        // cannot be tied to this cluster, so it is left out, and it blanks no database.
+        let Ok(run) = read::<BackupWire>(b, VERSION) else {
+            continue;
+        };
+        if run.spec.cluster_name.as_deref() != Some(name) {
+            continue;
+        }
+        let mut own = Vec::new();
+        let status = run
+            .status
+            .get("status", VERSION, &mut own)
+            .cloned()
+            .unwrap_or_default();
+        gaps.extend(own.into_iter().map(|gap| gap.of(backup_name)));
+        let outcome = outcome(status.state.as_deref());
+        runs.push(Run {
+            unreadable: None,
+            name: b.metadata.name.clone().unwrap_or_default(),
+            provider: MODULE.id.to_owned(),
+            targets: vec![target.clone()],
+            outcome,
+            started_at: filled_time(status.start.as_ref())
+                .or_else(|| b.metadata.creation_timestamp.as_ref().map(|t| t.0)),
+            finished_at: filled_time(status.completed.as_ref()),
+            message: filled(status.error.as_ref()),
+            restore_from: (outcome == Outcome::Succeeded)
+                .then(|| filled(status.destination.as_ref()))
+                .flatten(),
+            object: None,
+        });
+    }
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
     // The operator has seen this spec, restarted the members with the backup agents and given
@@ -339,7 +480,8 @@ fn backups_of(
         .conditions
         .iter()
         .any(|c| c.type_ == "PBMReady" && c.status == "True");
-    let ready = enabled && seen && pbm && view.status.state.as_deref() == Some("ready");
+    let ready =
+        gaps.is_empty() && enabled && seen && pbm && view.status.state.as_deref() == Some("ready");
     Backups {
         endpoints: backup
             .storages
@@ -353,7 +495,7 @@ fn backups_of(
         ready,
         recovery_window: None,
         archive_failure: None,
-        unread: Vec::new(),
+        unread: unique(gaps),
     }
 }
 
@@ -384,31 +526,48 @@ fn app_user(view: &ClusterView, name: &str) -> Option<AppUser> {
 const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 
 /// One `PerconaServerMongoDB` as a database, with its backups. Runs are the newest twenty.
-#[must_use]
-pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObject]) -> Database {
+///
+/// A field that does not read leaves out only what needs it: without the replica sets or
+/// `status.state` the state is unknown, without them or the Secrets there is no connection,
+/// without the backup settings what backups can do is not known. `Database::unread` and
+/// `Backups::unread` say which field.
+///
+/// # Errors
+///
+/// When the cluster is not a map of `spec` and `status`. A backup that is not the shape of its kind
+/// is left out.
+pub fn database(
+    namespace: &str,
+    cluster: &DynamicObject,
+    backups: &[DynamicObject],
+) -> Result<Database, NotReadable> {
     let name = cluster.metadata.name.clone().unwrap_or_default();
-    let read: ClusterView = read_as(cluster);
-    let replset = read.spec.replsets.first();
+    let wire: ClusterWire = read(cluster, VERSION)?;
+    let mut gaps = Gaps::default();
+    let view = wire.resolve(&mut gaps);
+    let replset = view.spec.replsets.first();
     let rs = replset
         .and_then(|r| r.name.clone())
         .unwrap_or_else(|| "rs0".to_owned());
     let members = replset.and_then(|r| r.size).unwrap_or(3);
-    let ready = read
+    let ready = view
         .status
         .replsets
         .get(&rs)
         .and_then(|r| r.ready)
         .unwrap_or(0);
-    let word = filled(read.status.state.as_ref());
-    let image = filled(read.spec.image.as_ref());
-    let version = filled(read.status.mongo_version.as_ref())
+    let word = filled(view.status.state.as_ref());
+    let image = filled(view.spec.image.as_ref());
+    let version = filled(view.status.mongo_version.as_ref())
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let secret = filled(read.spec.secrets.users.as_ref())
+    let secret = filled(view.spec.secrets.users.as_ref())
         .unwrap_or_else(|| OPERATOR_USERS_SECRET.to_owned());
     let claim = replset
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
-    Database {
+    let backups = backups_of(namespace, cluster, &view, &name, backups, &mut gaps.backups);
+    let connected = gaps.connection.is_empty();
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "psmdb.percona.com/v1",
             "PerconaServerMongoDB",
@@ -422,9 +581,13 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
         api_group_version: CLUSTERS.version.to_owned(),
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
-        state: state(word.as_deref(), members, ready),
+        state: if gaps.state.is_empty() {
+            state(word.as_deref(), members, ready)
+        } else {
+            State::Unknown
+        },
         phase: word,
-        message: filled(read.status.message.as_ref()),
+        message: filled(view.status.message.as_ref()),
         members,
         ready,
         primary: None,
@@ -438,27 +601,40 @@ pub fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObje
         storage_class: claim.and_then(|c| c.storage_class_name.clone()),
         claims: Vec::new(),
         resources: replset.and_then(|r| r.resources.clone()),
-        connection: Connection {
-            host: format!("{name}-{rs}.{namespace}.svc"),
-            port: 27017,
-            database: Some("admin".to_owned()),
-            username: None,
-            secret,
-            username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
-            password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
-            options: Some(format!("replicaSet={rs}")),
+        connection: if connected {
+            Connection {
+                host: format!("{name}-{rs}.{namespace}.svc"),
+                port: 27017,
+                database: Some("admin".to_owned()),
+                username: None,
+                secret,
+                username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
+                password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
+                options: Some(format!("replicaSet={rs}")),
+            }
+        } else {
+            Connection {
+                host: String::new(),
+                port: 0,
+                database: None,
+                username: None,
+                secret: String::new(),
+                username_key: None,
+                password_key: String::new(),
+                options: None,
+            }
         },
-        app: app_user(&read, &name),
-        backups: backups_of(namespace, cluster, &read, &name, backups),
+        app: app_user(&view, &name).filter(|_| connected),
+        backups,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(cluster),
         pods: Vec::new(),
         restored: databases::restored(cluster),
         unmanaged: false,
-        unread: Vec::new(),
+        unread: unique(&[gaps.state, gaps.shown, gaps.connection].concat()),
         unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -467,6 +643,10 @@ mod tests {
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObject]) -> Database {
+        super::database(namespace, cluster, backups).unwrap()
     }
 
     #[test]
@@ -596,5 +776,124 @@ mod tests {
             (own.secret.as_str(), own.password_key.as_str()),
             ("shop-login", "pw")
         );
+    }
+
+    #[test]
+    fn a_field_of_another_shape_still_lists_the_cluster_and_leaves_out_what_needs_it() {
+        let broken = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "spec": {"image": "percona/percona-server-mongodb:8.0.32-14", "replsets": "rs0"},
+            "status": {"state": "ready"}
+        }));
+        let db = database("shop", &broken, &[]);
+        assert_eq!(db.name, "mongo");
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.connection.host, "");
+        assert_eq!(db.app, None);
+        assert_eq!(db.version.as_deref(), Some("8.0.32-14"));
+        assert_eq!(db.unread.len(), 1);
+        assert_eq!(db.unread[0].path, "spec.replsets");
+        assert_eq!(db.unread[0].version, "Percona Operator for MongoDB v1.23.1");
+    }
+
+    #[test]
+    fn a_backup_field_of_another_shape_leaves_out_only_the_backups() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "spec": {"replsets": [{"name": "rs0", "size": 1}]},
+            "status": {"state": "ready", "replsets": {"rs0": {"ready": 1}}}
+        }));
+        let backup = |cluster: &str| {
+            object(serde_json::json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBBackup",
+                "metadata": {"name": "now-1", "namespace": "shop"},
+                "spec": {"clusterName": cluster}, "status": "failed"
+            }))
+        };
+        let db = database("shop", &cluster, &[backup("mongo")]);
+        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.runs.len(), 1);
+        assert!(!db.backups.ready);
+        assert_eq!(db.backups.unread.len(), 1);
+        assert_eq!(db.backups.unread[0].object.as_deref(), Some("now-1"));
+        assert_eq!(
+            database("shop", &cluster, &[backup("other")])
+                .backups
+                .unread,
+            Vec::<ViewGap>::new()
+        );
+    }
+
+    #[test]
+    fn a_cluster_without_a_spec_is_unknown_not_empty() {
+        let mut cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "status": {"state": "ready"}
+        }));
+        for spec in [None, Some(Value::Null)] {
+            if let Some(spec) = spec {
+                cluster.data["spec"] = spec;
+            }
+            let db = database("shop", &cluster, &[]);
+            assert_eq!(db.state, State::Unknown);
+            assert_eq!(db.connection.host, "");
+            assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
+            assert_eq!(db.backups.unread, [ViewGap::unset("spec", VERSION)]);
+            assert!(!db.backups.ready);
+        }
+    }
+
+    #[test]
+    fn a_backup_that_is_not_the_shape_of_its_kind_does_not_blank_the_cluster() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "spec": {"replsets": [{"name": "rs0", "size": 1}]},
+            "status": {"state": "ready", "replsets": {"rs0": {"ready": 1}}}
+        }));
+        let broken = |name: &str, spec: Value| {
+            object(serde_json::json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBBackup",
+                "metadata": {"name": name, "namespace": "shop"}, "spec": spec
+            }))
+        };
+        let db = database(
+            "shop",
+            &cluster,
+            &[
+                broken("nobody", Value::Null),
+                broken("theirs", serde_json::json!({"clusterName": 3})),
+                broken("text", serde_json::json!("mongo")),
+            ],
+        );
+        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.runs.len(), 0);
+    }
+
+    #[test]
+    fn a_newer_operator_with_extra_fields_and_a_new_state_still_reads() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "spec": {"image": "x:1", "futureSpec": {"a": 1},
+                     "replsets": [{"name": "rs0", "size": 1, "futureReplset": true}]},
+            "status": {"state": "hibernating", "futureStatus": 1}
+        }));
+        let backup = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBBackup",
+            "metadata": {"name": "now-1", "namespace": "shop"},
+            "spec": {"clusterName": "mongo", "futureSpec": 1},
+            "status": {"state": "archiving", "futureStatus": 1}
+        }));
+        let db = database("shop", &cluster, &[backup]);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.backups.runs[0].outcome, Outcome::Unknown);
     }
 }

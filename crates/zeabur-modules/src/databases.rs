@@ -172,7 +172,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         with: &[crate::percona_mongodb::BACKUPS],
         database: |namespace, cluster, with| {
             use crate::percona_mongodb::{BACKUPS, database};
-            Ok(database(namespace, cluster, with.of(&BACKUPS)))
+            database(namespace, cluster, with.of(&BACKUPS))
         },
         unmanaged: false,
         restart: false,
@@ -222,7 +222,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Dragonfly,
         clusters: crate::dragonfly::STORES,
         with: &[],
-        database: |namespace, store, _| Ok(crate::dragonfly::database(namespace, store)),
+        database: |namespace, store, _| crate::dragonfly::database(namespace, store),
         unmanaged: false,
         restart: false,
     },
@@ -659,14 +659,6 @@ pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
         }
     }
     value
-}
-
-/// An integer field of an object, by JSON pointer.
-pub(crate) fn int(object: &DynamicObject, pointer: &str) -> Option<i64> {
-    object
-        .data
-        .pointer(pointer)
-        .and_then(serde_json::Value::as_i64)
 }
 
 /// The tag of an image reference, when it has one and no digest.
