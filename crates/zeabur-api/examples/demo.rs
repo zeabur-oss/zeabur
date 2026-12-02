@@ -452,10 +452,12 @@ fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
         "metadata": {"name": "agent"},
-        "spec": {"type": "agent", "agent": {"model": {"provider": "anthropic",
-            "model": "claude-sonnet-5-5",
-            "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "api-key"}}}}},
-        "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready"}]}
+        "spec": {"type": "agent", "agent": {"image": "ghcr.io/zeabur-oss/builder-job:v0.3.1",
+            "model": {"provider": "anthropic", "model": "claude-sonnet-5-5",
+            "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "api-key"}}}},
+            "frontend": {"type": "dockerfile.v0"}},
+        "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready",
+            "lastTransitionTime": "2026-10-23T08:00:00Z"}]}
     }))
     .expect("a ClusterBuilder")
 }
@@ -3663,6 +3665,14 @@ mod tests {
         assert_eq!(relative_time("nowhere", now), None);
         assert_eq!(relative_time("now-3w", now), None);
         assert_eq!(relative_time("2026-10-26T12:00:00Z", now), None);
+    }
+
+    #[test]
+    fn the_agent_builder_reads_as_its_definition() {
+        let builders =
+            zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
+        let agent = zeabur_modules::zeabur_builder::agent_builder(&builders).expect("the agent");
+        assert!(agent.ready);
     }
 
     #[test]
