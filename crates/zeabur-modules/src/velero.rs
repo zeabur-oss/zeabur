@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(done_run.outcome, Outcome::Succeeded);
 
         let mut unread = Vec::new();
-        assert!(!stored("shop", &[broken.clone()], &mut unread));
+        assert!(!stored("shop", std::slice::from_ref(&broken), &mut unread));
         assert_eq!(
             unread.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
             ["daily-2"]
