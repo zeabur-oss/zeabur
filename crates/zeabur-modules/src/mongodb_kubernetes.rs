@@ -153,9 +153,9 @@ struct Status {
 fn state(phase: Option<&str>, members: i64) -> State {
     match phase {
         Some("Running") => databases::by_members(members, members),
-        Some("Pending") => State::Progressing,
+        Some("Pending") | None => State::Progressing,
         Some("Failed") => State::Failed,
-        Some(_) | None => State::Unknown,
+        Some(_) => State::Unknown,
     }
 }
 
@@ -305,6 +305,12 @@ mod tests {
 
     fn object(value: serde_json::Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn no_phase_yet_is_starting_and_an_unknown_phase_is_unknown() {
+        assert_eq!(state(None, 3), State::Progressing);
+        assert_eq!(state(Some("ANewPhase"), 3), State::Unknown);
     }
 
     #[test]

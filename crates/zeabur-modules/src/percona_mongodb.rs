@@ -84,8 +84,8 @@ fn state(word: Option<&str>, members: i64, ready: i64) -> State {
         Some("ready") => databases::by_members(members, ready),
         Some("error") => State::Failed,
         Some("paused" | "stopping") => State::Paused,
-        Some("initializing") => State::Progressing,
-        Some(_) | None => State::Unknown,
+        Some("initializing") | None => State::Progressing,
+        Some(_) => State::Unknown,
     }
 }
 
@@ -93,8 +93,8 @@ fn outcome(word: Option<&str>) -> Outcome {
     match word {
         Some("ready") => Outcome::Succeeded,
         Some("error" | "rejected") => Outcome::Failed,
-        Some("waiting" | "requested" | "running") => Outcome::Running,
-        Some(_) | None => Outcome::Unknown,
+        Some("waiting" | "requested" | "running") | None => Outcome::Running,
+        Some(_) => Outcome::Unknown,
     }
 }
 
@@ -647,6 +647,14 @@ mod tests {
 
     fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObject]) -> Database {
         super::database(namespace, cluster, backups).unwrap()
+    }
+
+    #[test]
+    fn no_state_yet_is_starting_and_an_unknown_word_is_unknown() {
+        assert_eq!(state(None, 3, 0), State::Progressing);
+        assert_eq!(state(Some("aNewState"), 3, 0), State::Unknown);
+        assert_eq!(outcome(None), Outcome::Running);
+        assert_eq!(outcome(Some("aNewState")), Outcome::Unknown);
     }
 
     #[test]

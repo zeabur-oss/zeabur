@@ -351,7 +351,8 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         Some(Reason::Succeeded) => Outcome::Succeeded,
         Some(Reason::Failed) => Outcome::Failed,
         None if holds(status, ConditionType::Progressing).is_some()
-            || holds(status, ConditionType::Ready).is_some() =>
+            || holds(status, ConditionType::Ready).is_some()
+            || status.is_none_or(|s| s.conditions.is_empty()) =>
         {
             Outcome::Running
         }
@@ -838,6 +839,22 @@ mod tests {
         assert!(run.unreadable.is_some(), "{run:?}");
         assert_eq!(run.outcome, Outcome::Unknown);
         assert_eq!(run.targets.len(), 1);
+    }
+
+    #[test]
+    fn a_backup_k8up_has_not_picked_up_yet_is_running() {
+        let mut no_status = backup("fresh", json!([]));
+        no_status.data.as_object_mut().unwrap().remove("status");
+        let found = findings(
+            "shop",
+            &[],
+            &[no_status, backup("empty", json!([]))],
+            &[claim("uploads")],
+        );
+        for run in &found.runs {
+            assert_eq!(run.unreadable, None, "{}", run.name);
+            assert_eq!(run.outcome, Outcome::Running, "{}", run.name);
+        }
     }
 
     #[test]
