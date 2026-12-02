@@ -674,7 +674,7 @@ pub fn object_storage(
         .unwrap_or_else(|| "secretKey".to_owned());
         let user = filled(k.view.status.as_ref().and_then(|s| {
             s.identity_name
-                .get("status.identityName", OPERATOR, &mut own)
+                .get("status.identityName", OPERATOR, &mut display)
         }))
         .or_else(|| {
             filled(
@@ -1056,7 +1056,7 @@ mod tests {
             "metadata": {"name": "files-app", "namespace": "shop"},
             "spec": {"seaweedRef": {"name": "files"}, "identityRef": {"name": "app"},
                      "secretRef": {"name": "files-app-s3"}},
-            "status": {"phase": 3, "accessKey": ["AKIA1"]}
+            "status": {"phase": 3, "accessKey": ["AKIA1"], "identityName": {"a": 1}}
         }))];
         let store = object_storage(
             "shop",
@@ -1069,6 +1069,8 @@ mod tests {
         assert!(store.connection.is_some());
         let paths: Vec<&str> = store.unread.iter().map(|g| g.path.as_str()).collect();
         assert!(paths.contains(&"status.phase") && paths.contains(&"status.accessKey"));
+        assert!(paths.contains(&"status.identityName"));
+        assert_eq!(store.connection.unwrap().username.as_deref(), Some("app"));
     }
 
     #[test]
