@@ -345,20 +345,17 @@ async fn place(
             format!("Store {store} has no bucket {bucket}."),
         ))
     };
-    let buckets = zeabur_modules::try_parsed_all(&buckets).map_err(failed)?;
-    let credentials = zeabur_modules::try_parsed_all(&credentials).map_err(failed)?;
     let iam = seaweedfs::Iam {
         identities: &[],
         policies: &[],
         bindings: &[],
     };
-    let stores: Vec<seaweedfs::crd::seaweeds::Seaweed> =
-        zeabur_modules::try_parsed_all(&stores).map_err(failed)?;
     let found = stores
         .iter()
         .find(|s| s.metadata.name.as_deref() == Some(store))
-        .map(|s| seaweedfs::object_storage(project, s, &buckets, &credentials, iam))
         .ok_or_else(not_found)?;
+    let found = seaweedfs::object_storage(project, found, &buckets, &credentials, iam)
+        .map_err(|e| failed(e.into()))?;
     let object = found
         .buckets
         .iter()
