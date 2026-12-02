@@ -271,8 +271,9 @@ fn transition_time(field: &Field<String>, gaps: &mut Vec<ViewGap>) -> Option<Tim
 struct Conditions(Vec<Condition>);
 
 impl Conditions {
-    /// The true conditions of `status`. A condition whose type or status does not read, or a
-    /// list that does not, is a gap: what the object says is then not known.
+    /// The true conditions of `status`. A condition whose type does not read or whose status is
+    /// missing or does not read, or a list that does not, is a gap: what the object says is then
+    /// not known.
     fn of(status: Option<&view::Status>, gaps: &mut Vec<ViewGap>) -> Self {
         let list = status
             .and_then(|s| s.conditions.get("status.conditions", OPERATOR, gaps))
@@ -280,7 +281,7 @@ impl Conditions {
         let mut true_ones = Vec::new();
         for c in list {
             let kind = c.r#type.get("status.conditions[].type", OPERATOR, gaps);
-            let status = c.status.get("status.conditions[].status", OPERATOR, gaps);
+            let status = c.status.need("status.conditions[].status", OPERATOR, gaps);
             if status.map(String::as_str) != Some("True") {
                 continue;
             }
@@ -994,6 +995,20 @@ mod tests {
         assert_eq!(listed.len(), 0);
         assert_eq!(gaps.len(), 1);
         assert_eq!(gaps[0].path, "spec");
+    }
+
+    #[test]
+    fn a_condition_without_a_status_makes_the_run_unreadable() {
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-z", "namespace": "shop"},
+            "spec": {},
+            "status": {"conditions": [{"type": "Completed", "reason": "Succeeded"}]}
+        }));
+        let found = findings("shop", &[], &[backup], &[]);
+        let gap = &found.runs[0].unread[0];
+        assert_eq!(gap.path, "status.conditions[].status");
+        assert_eq!(gap.reason, ViewGapReason::Unset);
     }
 
     #[test]
