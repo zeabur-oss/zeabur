@@ -272,8 +272,8 @@ struct Conditions(Vec<Condition>);
 
 impl Conditions {
     /// The true conditions of `status`. A condition whose type does not read or whose status is
-    /// missing or does not read, or a list that does not, is a gap: what the object says is then
-    /// not known.
+    /// missing or does not read, a true `Completed` without a reason, or a list that does not
+    /// read, is a gap: what the object says is then not known.
     fn of(status: Option<&view::Status>, gaps: &mut Vec<ViewGap>) -> Self {
         let list = status
             .and_then(|s| s.conditions.get("status.conditions", OPERATOR, gaps))
@@ -285,7 +285,12 @@ impl Conditions {
             if status.map(String::as_str) != Some("True") {
                 continue;
             }
-            let reason = c.reason.get("status.conditions[].reason", OPERATOR, gaps);
+            let path = "status.conditions[].reason";
+            let reason = if kind.map(String::as_str) == Some("Completed") {
+                c.reason.need(path, OPERATOR, gaps)
+            } else {
+                c.reason.get(path, OPERATOR, gaps)
+            };
             let message = c.message.get("status.conditions[].message", OPERATOR, gaps);
             true_ones.push(Condition {
                 kind: kind.cloned().unwrap_or_default(),
@@ -1024,6 +1029,41 @@ mod tests {
         let gap = &found.runs[0].unread[0];
         assert_eq!(gap.path, "status.conditions[].status");
         assert_eq!(gap.reason, ViewGapReason::Unset);
+    }
+
+    #[test]
+    fn a_true_completed_condition_without_a_reason_makes_the_run_unreadable() {
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "nightly-z", "namespace": "shop"},
+            "spec": {},
+            "status": {"conditions": [
+                {"type": "Completed", "status": "True",
+                 "lastTransitionTime": "2026-01-02T03:04:05Z"}
+            ]}
+        }));
+        let found = findings("shop", &[], &[backup], &[]);
+        let gap = &found.runs[0].unread[0];
+        assert_eq!(gap.path, "status.conditions[].reason");
+        assert_eq!(gap.reason, ViewGapReason::Unset);
+    }
+
+    #[test]
+    fn a_true_completed_condition_without_a_reason_makes_the_restore_a_gap() {
+        let restore = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Restore",
+            "metadata": {"name": "r", "namespace": "shop",
+                         "labels": {VOLUME_LABEL: "uploads"}},
+            "spec": {"snapshot": "abc", "restoreMethod": {"folder": {"claimName": "uploads"}}},
+            "status": {"conditions": [
+                {"type": "Completed", "status": "True",
+                 "lastTransitionTime": "2026-01-02T03:04:05Z"}
+            ]}
+        }));
+        let mut gaps = Vec::new();
+        let listed = restores(&[restore], "uploads", &mut gaps);
+        assert!(listed.is_empty());
+        assert_eq!(gaps[0].path, "status.conditions[].reason");
     }
 
     #[test]
