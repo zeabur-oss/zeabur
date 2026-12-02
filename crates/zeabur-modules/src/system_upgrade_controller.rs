@@ -99,21 +99,23 @@ fn plan(object: &DynamicObject) -> Result<Plan, NotReadable> {
         ),
     };
     // No `status` is a plan the controller has not reported on yet.
-    let (latest_version, applying) = match &parsed.status {
-        None => (None, Vec::new()),
-        Some(status) => (
-            filled(
+    let (latest_version, applying) = parsed.status.as_ref().map_or_else(
+        || (None, Vec::new()),
+        |status| {
+            (
+                filled(
+                    status
+                        .latest_version
+                        .get("status.latestVersion", VERSION, &mut gaps),
+                ),
                 status
-                    .latest_version
-                    .get("status.latestVersion", VERSION, &mut gaps),
-            ),
-            status
-                .applying
-                .get("status.applying", VERSION, &mut gaps)
-                .cloned()
-                .unwrap_or_default(),
-        ),
-    };
+                    .applying
+                    .get("status.applying", VERSION, &mut gaps)
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        },
+    );
     Ok(Plan {
         namespace: object.metadata.namespace.clone().unwrap_or_default(),
         name: object.metadata.name.clone().unwrap_or_default(),
