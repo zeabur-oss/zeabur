@@ -451,8 +451,12 @@ fn backups_of(
             .get("status", VERSION, &mut own)
             .cloned()
             .unwrap_or_default();
+        let outcome = if own.is_empty() {
+            outcome(status.state.as_deref())
+        } else {
+            Outcome::Unknown
+        };
         gaps.extend(own.into_iter().map(|gap| gap.of(backup_name)));
-        let outcome = outcome(status.state.as_deref());
         runs.push(Run {
             unreadable: None,
             name: b.metadata.name.clone().unwrap_or_default(),
@@ -828,6 +832,7 @@ mod tests {
         assert!(!db.backups.ready);
         assert_eq!(db.backups.unread.len(), 1);
         assert_eq!(db.backups.unread[0].object.as_deref(), Some("now-1"));
+        assert_eq!(db.backups.runs[0].outcome, Outcome::Unknown);
         assert_eq!(
             database("shop", &cluster, &[backup("other")])
                 .backups
