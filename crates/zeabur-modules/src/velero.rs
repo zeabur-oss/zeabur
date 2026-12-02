@@ -169,7 +169,7 @@ fn unknown_scope(namespace: &str, volumes: &[String]) -> Vec<Target> {
     .targets(namespace, volumes)
 }
 
-fn object_name(object: &DynamicObject) -> (&str, &str) {
+fn namespaced_name(object: &DynamicObject) -> (&str, &str) {
     (
         object.metadata.namespace.as_deref().unwrap_or_default(),
         object.metadata.name.as_deref().unwrap_or_default(),
@@ -187,7 +187,7 @@ pub fn findings(
 ) -> Findings {
     let mut out = Findings::default();
     for object in schedules {
-        let (object_namespace, object_name) = object_name(object);
+        let (object_namespace, object_name) = namespaced_name(object);
         let mut row = Schedule {
             object: Some(SCHEDULES.object(object_namespace, object_name)),
             name: format!("{object_namespace}/{object_name}"),
@@ -217,7 +217,7 @@ pub fn findings(
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     for object in backups {
-        let (object_namespace, object_name) = object_name(object);
+        let (object_namespace, object_name) = namespaced_name(object);
         let mut row = Run {
             unreadable: None,
             name: object_name.to_owned(),
@@ -242,9 +242,9 @@ pub fn findings(
         if !scope.covers(namespace) {
             continue;
         }
-        let status = backup.status.clone().unwrap_or_default();
         row.targets = scope.targets(namespace, volumes);
         row.outcome = backup_outcome(&backup);
+        let status = backup.status.unwrap_or_default();
         row.started_at = status.start_timestamp.map(|t| t.0);
         row.finished_at = status.completion_timestamp.map(|t| t.0);
         row.message = status
