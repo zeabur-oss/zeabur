@@ -51,18 +51,37 @@ export function VolumeRestore({
   claim: string
   mount?: Mount
 }) {
-  const t = useT()
   const data = useQuery(volumeRestoresQuery(project, claim)).data
+  if (!data || data.state !== "installed") return null
+  if (data.template) {
+    return (
+      <Restorable project={project} service={service} claim={claim} mount={mount} data={data} />
+    )
+  }
+  if (data.undecoded.length === 0) return null
+  return (
+    <div className="border-t border-rule py-2.5">
+      <Undecoded undecoded={data.undecoded} />
+    </div>
+  )
+}
+
+function Restorable({
+  project,
+  service,
+  claim,
+  mount,
+  data,
+}: {
+  project: string
+  service: Service
+  claim: string
+  mount?: Mount
+  data: Restores
+}) {
+  const t = useT()
   const gate = useGate(project, "restoreVolumes")
   const [mode, setMode] = useState<Mode | undefined>(undefined)
-  if (!data || data.state !== "installed") return null
-  if (!data.template) {
-    return data.undecoded.length > 0 ? (
-      <div className="border-t border-rule py-2.5">
-        <Undecoded undecoded={data.undecoded} />
-      </div>
-    ) : null
-  }
   // A StatefulSet's volumes come from its claim templates: a new claim cannot take their place.
   const stateful = service.kind === "StatefulSet"
   const points = data.snapshots.length > 0
