@@ -1465,8 +1465,7 @@ export const stateHealth: Record<Schemas.DatabaseState, Health> = {
 export const backupsOn = (database: Database) => database.backups.store?.inUse === true
 
 /** The newest run that read, if any. */
-export const lastRun = (database: Database) =>
-  database.backups.runs.find((r) => !hasGaps(r.unread))
+export const lastRun = (database: Database) => database.backups.runs.find((r) => !hasGaps(r.unread))
 
 /** Whether a field of the database or its store that says how backups are set up does not read,
  * so no backup change is made over it. */
