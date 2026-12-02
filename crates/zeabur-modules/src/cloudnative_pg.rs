@@ -245,8 +245,8 @@ fn generic_status(conditions: &[Cond]) -> GenericStatus {
 }
 
 /// The state of a `Cluster` by the kstatus generic rule and its ready instances. A hibernated
-/// `Cluster` is paused, and one with a phase or no conditions but no `Ready` condition yet is
-/// progressing.
+/// `Cluster` is paused. One with no `Ready` condition yet is progressing when it has a phase or
+/// no conditions at all.
 fn state(
     metadata: &ObjectMeta,
     conditions: &[Cond],
