@@ -5736,14 +5736,13 @@ components:
         target:
           $ref: "#/components/schemas/BackupTarget"
           description: The target.
-        unreadable:
+        unread:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/ViewGap"
           description: |-
-            The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
-            Neither answer above is then certain: the unreadable object may be a schedule or a later
-            run of it.
+            The fields of the schedules and runs that may name it but do not read. Neither answer
+            above is then certain: the unread object may be a schedule or a later run of it.
     BackupDeletion:
       type: object
       description: A backup of the project, and whether it goes with it.
@@ -5865,7 +5864,7 @@ components:
           description: >-
             What it covered. For an unreadable run, the cluster it names, when it still
             says.
-        unreadable:
+        unread:
           type: array
           items:
             $ref: "#/components/schemas/ViewGap"
@@ -5950,16 +5949,8 @@ components:
           items:
             $ref: "#/components/schemas/ViewGap"
           description: |-
-            The fields of the object that do not read and that only a part of the row needs, such as
-            the destination or the retention. What they decide is not known; the schedule still
-            covers its targets.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: |-
-            The fields of the object that do not read, so the schedule covers no target. A view that
-            fails as a whole is one gap at the root path, and every other field is then empty.
+            The fields of the object that do not read. A view that fails as a whole is one gap at the
+            root path, and every other field is then empty. What they decide is not known.
     BackupTarget:
       type: object
       description: One thing a backup covers.

@@ -277,9 +277,10 @@ async fn databases(
 /// What an unreadable database or backup holds is unknown, so the count of what the deletion
 /// loses would be a guess: refuse, naming the object.
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
-    let Some(database) = databases.iter().find(|d| {
-        d.unreadable.is_some() || d.backups.runs.iter().any(|r| !r.unreadable.is_empty())
-    }) else {
+    let Some(database) = databases
+        .iter()
+        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| !r.unread.is_empty()))
+    else {
         return Ok(());
     };
     let reason = database
@@ -290,9 +291,9 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
                 .backups
                 .runs
                 .iter()
-                .find(|r| !r.unreadable.is_empty())
+                .find(|r| !r.unread.is_empty())
                 .map(|r| {
-                    r.unreadable
+                    r.unread
                         .iter()
                         .map(ToString::to_string)
                         .collect::<Vec<_>>()
@@ -677,7 +678,7 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: vec![zeabur_model::ViewGap::unread(
+            unread: vec![zeabur_model::ViewGap::unread(
                 "",
                 "CloudNativePG v1.30.1",
                 &"invalid type",

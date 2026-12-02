@@ -605,7 +605,7 @@ pub(crate) fn job_runs(provider: &str, target: &str, jobs: &[Job], owners: &[Str
                 Outcome::Running
             };
             Run {
-                unreadable: Vec::new(),
+                unread: Vec::new(),
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
                 targets: vec![Target {

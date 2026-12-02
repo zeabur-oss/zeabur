@@ -1466,7 +1466,7 @@ export const backupsOn = (database: Database) => database.backups.store?.inUse =
 
 /** The newest run that read, if any. */
 export const lastRun = (database: Database) =>
-  database.backups.runs.find((r) => !hasGaps(r.unreadable))
+  database.backups.runs.find((r) => !hasGaps(r.unread))
 
 /** Whether a field of the database or its store that says how backups are set up does not read,
  * so no backup change is made over it. */
@@ -1479,8 +1479,8 @@ export const backupFieldsUnknown = (database: Database) =>
  */
 export const backupUnreadable = (database: Database) =>
   backupFieldsUnknown(database) ||
-  database.backups.runs.some((r) => hasGaps(r.unreadable)) ||
-  database.backups.schedules.some((s) => hasGaps(s.unreadable))
+  database.backups.runs.some((r) => hasGaps(r.unread)) ||
+  database.backups.schedules.some((s) => hasGaps(s.unread))
 
 const SCHEMES: Record<Engine, string> = {
   postgresql: "postgresql",

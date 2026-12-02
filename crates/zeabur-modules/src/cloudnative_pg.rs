@@ -907,7 +907,8 @@ fn all_findings(
                     .and_then(target_named)
                     .into_iter()
                     .collect(),
-                unreadable: unreadable(&object_view, gaps, object_name),
+                unread: unreadable(&object_view, gaps, object_name),
+                coverage_unknown: true,
                 ..Schedule::default()
             });
             continue;
@@ -967,7 +968,7 @@ fn all_findings(
                 message: None,
                 restore_from: None,
                 object: link,
-                unreadable: unreadable(&object_view, gaps, &object_name),
+                unread: unreadable(&object_view, gaps, &object_name),
             });
             continue;
         };
@@ -1017,7 +1018,7 @@ fn all_findings(
                 .then(|| filled(backup_id.as_ref()))
                 .flatten(),
             object: link,
-            unreadable: Vec::new(),
+            unread: Vec::new(),
         });
     }
     out
@@ -1461,7 +1462,7 @@ mod tests {
         }));
         let found = findings("shop", &[], &[broken, good]);
         let odd = found.runs.iter().find(|r| r.name == "odd").unwrap();
-        assert_ne!(odd.unreadable, Vec::new());
+        assert_ne!(odd.unread, Vec::new());
         assert_eq!(odd.targets, vec![target_named("db").unwrap()]);
         assert!(!odd.stored());
         assert_eq!(found.runs.iter().filter(|r| r.stored()).count(), 1);
@@ -1484,10 +1485,12 @@ mod tests {
         let covered = crate::backups::coverage(&targets, &[found]);
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
         assert!(covered[0].last_run.is_none());
-        assert_eq!(
-            covered[0].unreadable,
-            ["cloudnative-pg:shop/nightly", "cloudnative-pg:odd"]
-        );
+        let objects: Vec<_> = covered[0]
+            .unread
+            .iter()
+            .filter_map(|g| g.object.as_deref())
+            .collect();
+        assert_eq!(objects, ["nightly", "odd"]);
         let gaps = crate::backups::unscheduled(&covered);
         assert_eq!(
             gaps.iter()
@@ -1514,12 +1517,12 @@ mod tests {
         }));
         let found = all_findings("shop", &[], std::slice::from_ref(&nameless), Some("db"));
         assert_eq!(found.runs.len(), 1);
-        assert_ne!(found.runs[0].unreadable, Vec::new());
+        assert_ne!(found.runs[0].unread, Vec::new());
         let covered = crate::backups::coverage(
             &[target_named("db").unwrap()],
             &[findings("shop", &[], &[nameless])],
         );
-        assert_eq!(covered[0].unreadable, ["cloudnative-pg:lost"]);
+        assert_eq!(covered[0].unread[0].object.as_deref(), Some("lost"));
         assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
         let claim = Target {
             kind: TargetKind::Volume,
@@ -1527,7 +1530,7 @@ mod tests {
         };
         let volume =
             crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);
-        assert_eq!(volume[0].unreadable, Vec::<String>::new());
+        assert_eq!(volume[0].unread.len(), 0);
         assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
     }
 
@@ -1582,12 +1585,12 @@ mod tests {
         assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
-        assert_eq!(found.schedules[0].unreadable, Vec::new());
+        assert_eq!(found.schedules[0].unread, Vec::new());
         assert_eq!(
             found.runs[0].targets,
             vec![target_named("pg-backup").unwrap()]
         );
-        assert_eq!(found.runs[0].unreadable, Vec::new());
+        assert_eq!(found.runs[0].unread, Vec::new());
     }
 
     #[test]
@@ -1613,7 +1616,7 @@ mod tests {
         assert_eq!(db.storage.as_deref(), Some("5Gi"));
         assert_eq!(db.message, None);
         let found = findings("shop", &[], &[backup]);
-        assert_eq!(found.runs[0].unreadable, Vec::new());
+        assert_eq!(found.runs[0].unread, Vec::new());
         assert_eq!(found.runs[0].outcome, Outcome::Unknown);
     }
 
@@ -1700,12 +1703,12 @@ mod tests {
                        "backupId": "20261201T100000"}
         }));
         let found = findings("shop", &[schedule], &[backup]);
-        let gap = &found.schedules[0].unreadable[0];
+        let gap = &found.schedules[0].unread[0];
         assert_eq!(gap.path, "spec.suspend");
         assert_eq!(gap.object.as_deref(), Some("nightly"));
         assert!(matches!(gap.reason, ViewGapReason::Unread { .. }));
         let run = &found.runs[0];
-        assert_eq!(run.unreadable, Vec::new());
+        assert_eq!(run.unread, Vec::new());
         assert_eq!(run.outcome, Outcome::Succeeded);
         assert!(run.finished_at.is_some());
         assert_eq!(run.restore_from.as_deref(), Some("20261201T100000"));
@@ -1724,9 +1727,9 @@ mod tests {
         }));
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules.len(), 1);
-        assert_ne!(found.schedules[0].unreadable, Vec::new());
+        assert_ne!(found.schedules[0].unread, Vec::new());
         assert_eq!(found.runs.len(), 1);
-        assert_ne!(found.runs[0].unreadable, Vec::new());
+        assert_ne!(found.runs[0].unread, Vec::new());
     }
 
     #[test]
@@ -1880,7 +1883,7 @@ mod tests {
             "spec": {"cluster": {"name": "pg"}}, "status": {"phase": 7}
         }));
         let found = findings("shop", &[], &[backup]);
-        assert_ne!(found.runs[0].unreadable, Vec::new());
+        assert_ne!(found.runs[0].unread, Vec::new());
         let cluster = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "pg", "namespace": "shop"},

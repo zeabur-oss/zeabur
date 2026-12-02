@@ -654,7 +654,7 @@ export type BackupRun = {
    * restore. A view that fails as a whole is one gap at the root path, and every other field
    * is then empty or unknown.
    */
-  unreadable?: ViewGap[]
+  unread?: ViewGap[]
 }
 
 /**
@@ -667,11 +667,10 @@ export type BackupCoverage = {
   /** The target. */
   target: BackupTarget
   /**
-   * The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
-   * Neither answer above is then certain: the unreadable object may be a schedule or a later
-   * run of it.
+   * The fields of the schedules and runs that may name it but do not read. Neither answer
+   * above is then certain: the unread object may be a schedule or a later run of it.
    */
-  unreadable?: string[]
+  unread?: ViewGap[]
 }
 
 /**
@@ -804,16 +803,10 @@ export type BackupSchedule = {
   /** What it covers in the project. */
   targets: BackupTarget[]
   /**
-   * The fields of the object that do not read and that only a part of the row needs, such as
-   * the destination or the retention. What they decide is not known; the schedule still
-   * covers its targets.
+   * The fields of the object that do not read. A view that fails as a whole is one gap at the
+   * root path, and every other field is then empty. What they decide is not known.
    */
   unread?: ViewGap[]
-  /**
-   * The fields of the object that do not read, so the schedule covers no target. A view that
-   * fails as a whole is one gap at the root path, and every other field is then empty.
-   */
-  unreadable?: ViewGap[]
 }
 
 /**
