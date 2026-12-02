@@ -50,7 +50,7 @@ export function useBackups(project: string) {
   return useQuery(backupsQuery(project))
 }
 
-function providerOf(scheduledBy: string) {
+export function providerOf(scheduledBy: string) {
   return scheduledBy.split(":")[0] ?? scheduledBy
 }
 

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
+import ArchiveIcon from "~icons/ph/archive"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import LightbulbIcon from "~icons/ph/lightbulb"
 import TreeStructureIcon from "~icons/ph/tree-structure"
@@ -8,7 +9,13 @@ import TreeStructureIcon from "~icons/ph/tree-structure"
 import type { Schemas } from "@/api/client"
 import { projectGapsQuery, projectIncidentsQuery, projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
-import { CoverageRow, failingCoverage, useBackups, type Coverage } from "@/components/backups"
+import {
+  CoverageState,
+  failingCoverage,
+  providerOf,
+  useBackups,
+  type Coverage,
+} from "@/components/backups"
 import { useDatabases } from "@/components/databases"
 import { AddMenu } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
@@ -302,14 +309,7 @@ function ProblemsCard({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <ProblemList project={project} incidents={incidents} groups={groups} />
-          {backups.length > 0 ? (
-            <ul className="flex flex-col px-2" aria-label={t("backups.title")}>
-              {backups.map((c) => (
-                <CoverageRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
-              ))}
-            </ul>
-          ) : null}
+          <ProblemList project={project} incidents={incidents} groups={groups} backups={backups} />
         </CardContent>
       </Card>
     </section>
@@ -320,10 +320,12 @@ function ProblemList({
   project,
   incidents,
   groups,
+  backups,
 }: {
   project: string
   incidents: Schemas.Incident[]
   groups: ProblemGroup[]
+  backups: Coverage[]
 }) {
   const t = useT()
   const phone = useMedia(PHONE)
@@ -339,6 +341,9 @@ function ProblemList({
         {shown.map((group) => (
           <ProblemGroupRow key={group.key} project={project} group={group} />
         ))}
+        {backups.map((c) => (
+          <BackupProblemRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
+        ))}
       </ul>
       {shown.length < groups.length || all ? (
         <div className="border-t border-rule px-2 py-1.5">
@@ -348,6 +353,25 @@ function ProblemList({
         </div>
       ) : null}
     </>
+  )
+}
+
+function BackupProblemRow({ coverage }: { coverage: Coverage }) {
+  const t = useT()
+  const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
+  return (
+    <li className="flex items-center gap-x-4 border-t border-rule px-4 py-3 first:border-t-0">
+      <ArchiveIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="font-semibold" translate="no">
+            {coverage.target.kind === "namespace" ? t("backups.namespace") : coverage.target.name}
+          </span>
+          <CoverageState coverage={coverage} />
+        </div>
+        <span className="type-meta text-muted-foreground">{providers.join(", ")}</span>
+      </div>
+    </li>
   )
 }
 
