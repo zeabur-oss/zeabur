@@ -188,8 +188,10 @@ for path in "$src"/components/*/component.yaml; do
     if ((found != $(wc -w <<<"$names"))); then
       failed+=("$component (found $found of the CRDs $names)")
     fi
+    read -ra crds <<<"$names"
+    crd_cell=$(printf "\`%s\`, " "${crds[@]}")
     printf '| %s | %s | %s | %s | %s |\n' "$component" "\`$file\`" "$versions" \
-      "$(sed 's/[^ ][^ ]*/`&`/g; s/ /, /g' <<<"$names")" "$licence_cell" >>"$crd_rows"
+      "${crd_cell%, }" "$licence_cell" >>"$crd_rows"
   fi
   docs=$(rg -c '^---$' "$out_dir/$file" || echo 0)
   bytes=$(wc -c <"$out_dir/$file")
