@@ -120,12 +120,6 @@ mod tests {
         assert_eq!(planned["deadlineSeconds"], 1800);
         assert_eq!(planned["firstSessionSeconds"], 120);
         assert_eq!(planned["person"], PERSON);
-        assert!(
-            planned["kubectl"]
-                .as_str()
-                .unwrap()
-                .starts_with("kubectl debug node/vps-1 ")
-        );
         let pod = applied["pod"].as_str().unwrap();
         assert_eq!(pod, planned["pod"]);
         assert!(pod.starts_with("zeabur-node-shell-vps-1-"));

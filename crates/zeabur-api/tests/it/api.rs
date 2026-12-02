@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_private_address_is_a_cluster_ip_service_with_a_command_to_apply_it() {
+    async fn a_private_address_is_a_cluster_ip_service() {
         let cluster = cluster();
         let address = get(
             &cluster,
@@ -669,12 +669,6 @@ mod tests {
         assert_eq!(address["object"]["kind"], "Service");
         assert_eq!(address["object"]["spec"]["type"], "ClusterIP");
         assert_eq!(address["object"]["spec"]["selector"]["app"], "web");
-        let yaml = address["yaml"].as_str().unwrap();
-        assert!(yaml.contains("type: ClusterIP"));
-        assert_eq!(
-            address["command"],
-            format!("kubectl -n shop apply -f - <<'EOF'\n{yaml}EOF")
-        );
         for url in [
             "/api/v1/projects/shop/services/deployment/web/private-address?port=0",
             "/api/v1/projects/shop/services/deployment/web/private-address",

@@ -1016,7 +1016,6 @@ export const zhTW: Messages = {
   "nodeShell.lasts": (minutes) => `關閉終端機時會移除終端機副本，最多保留 ${minutes} 分鐘。`,
   "nodeShell.firstSession": (minutes) => `${minutes} 分鐘內沒有終端機連上，副本會自己結束。`,
   "nodeShell.recorded": "節點會記下一筆事件，寫明是誰在什麼時候開啟的。",
-  "nodeShell.kubectl": "用 kubectl 做同樣的事",
   "nodeShell.write.create": "新增",
   "nodeShell.write.patch": "修改",
   "nodeShell.write.delete": "刪除",
@@ -1077,7 +1076,6 @@ export const zhTW: Messages = {
   "net.privateWillBe": (address) => `其他服務會用 ${address} 連到它。`,
   "net.privateAlso": (ports) => `容器宣告的其他連接埠也會一起加上：${ports}。`,
   "net.alsoDomain": "同時加上公開網域",
-  "net.kubectlInstead": "改用 kubectl",
   "net.privateExpressions":
     "它用 matchExpressions 挑選副本，Kubernetes Service 沒辦法這樣挑。要新增私有位址，請自己套用一個 selector 對得上副本標籤的 Service。",
   "net.noneTitle": (name) => `${name} 無法接收連線`,

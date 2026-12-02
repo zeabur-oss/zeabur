@@ -169,9 +169,6 @@ pub struct NodeShellPlan {
     pub first_session_seconds: u32,
     /// The writes, in order.
     pub writes: Vec<ShellWrite>,
-    /// The `kubectl` command that opens the same shell.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kubectl: Option<String>,
 }
 
 /// The token of a plan to apply.
@@ -496,7 +493,6 @@ async fn plan_open(
         token: seal(planning.sealing, PREFIX, &claims)?,
         expires_at: planning.expires_at,
         op: claims.op.clone(),
-        kubectl: Some(shell::kubectl_command(&node, planning.image)),
         node,
         pod,
         namespace: NAMESPACE.to_owned(),
@@ -560,7 +556,6 @@ async fn plan_remove(
         image: claims.image.clone(),
         deadline_seconds: shell::DEADLINE_SECONDS,
         first_session_seconds: shell::FIRST_SESSION_SECONDS,
-        kubectl: None,
     })
 }
 

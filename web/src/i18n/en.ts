@@ -1100,7 +1100,6 @@ export const en = {
   "nodeShell.firstSession": (minutes: number) =>
     `If no terminal connects within ${minutes} minutes, the replica ends on its own.`,
   "nodeShell.recorded": "The node records an event with who opened it and when.",
-  "nodeShell.kubectl": "The same with kubectl",
   "nodeShell.write.create": "add",
   "nodeShell.write.patch": "change",
   "nodeShell.write.delete": "delete",
@@ -1174,7 +1173,6 @@ export const en = {
   "net.privateAlso": (ports: string) =>
     `It also gets the other ports its containers declare: ${ports}.`,
   "net.alsoDomain": "Also give it a public domain",
-  "net.kubectlInstead": "Use kubectl instead",
   "net.privateExpressions":
     "It picks its replicas with matchExpressions, which a Kubernetes Service can't. To add a private address, apply a Service whose selector matches its replicas' labels.",
   "net.noneTitle": (name: string) => `${name} can't receive connections`,

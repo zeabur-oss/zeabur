@@ -345,15 +345,6 @@ pub fn event_body(request: &NodeShell<'_>, at: &str) -> Value {
     })
 }
 
-/// The `kubectl` command that opens the same shell.
-#[must_use]
-pub fn kubectl_command(node: &str, image: &str) -> String {
-    format!(
-        "kubectl debug node/{node} --namespace {NAMESPACE} -it --profile=sysadmin --image={image} \
-         -- nsenter -t 1 -m -u -i -n -p -- sh -c '{SHELL}'"
-    )
-}
-
 /// Whether `pod` is a node shell pod of Zeabur's.
 #[must_use]
 pub fn is_node_shell(pod: &Pod) -> bool {
@@ -632,16 +623,6 @@ mod tests {
                 .starts_with("zeabur:alice@example.com opened a root shell")
         );
         assert_eq!(event["related"]["name"], pod_name(&request("vps-1")));
-    }
-
-    #[test]
-    fn the_kubectl_command_opens_the_same_shell() {
-        assert_eq!(
-            kubectl_command("vps-1", "busybox:1.37.0"),
-            "kubectl debug node/vps-1 --namespace zeabur-node-shell -it --profile=sysadmin \
-             --image=busybox:1.37.0 -- nsenter -t 1 -m -u -i -n -p -- sh -c \
-             'exec bash -l 2>/dev/null || exec sh -l'"
-        );
     }
 
     #[test]
