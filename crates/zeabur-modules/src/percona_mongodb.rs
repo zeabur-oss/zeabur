@@ -394,7 +394,7 @@ fn backups_of(
     name: &str,
     backups: &[DynamicObject],
     gaps: &mut Vec<ViewGap>,
-) -> Result<Backups, NotReadable> {
+) -> Backups {
     let backup = &view.spec.backup;
     let enabled = backup.enabled;
     let target = Target {
@@ -436,7 +436,12 @@ fn backups_of(
         });
     let mut runs = Vec::new();
     for b in backups {
-        let run: BackupWire = read(b, VERSION)?;
+        let backup_name = b.metadata.name.as_deref().unwrap_or_default();
+        // A backup that is not the shape of its kind has no readable `spec.clusterName`: it
+        // cannot be tied to this cluster, so it is left out, and it blanks no database.
+        let Ok(run) = read::<BackupWire>(b, VERSION) else {
+            continue;
+        };
         if run.spec.cluster_name.as_deref() != Some(name) {
             continue;
         }
@@ -446,10 +451,7 @@ fn backups_of(
             .get("status", VERSION, &mut own)
             .cloned()
             .unwrap_or_default();
-        gaps.extend(
-            own.into_iter()
-                .map(|gap| gap.of(b.metadata.name.as_deref().unwrap_or_default())),
-        );
+        gaps.extend(own.into_iter().map(|gap| gap.of(backup_name)));
         let outcome = outcome(status.state.as_deref());
         runs.push(Run {
             unreadable: None,
@@ -480,7 +482,7 @@ fn backups_of(
         .any(|c| c.type_ == "PBMReady" && c.status == "True");
     let ready =
         gaps.is_empty() && enabled && seen && pbm && view.status.state.as_deref() == Some("ready");
-    Ok(Backups {
+    Backups {
         endpoints: backup
             .storages
             .values()
@@ -494,7 +496,7 @@ fn backups_of(
         recovery_window: None,
         archive_failure: None,
         unread: unique(gaps),
-    })
+    }
 }
 
 /// The first user of `spec.users`. Without `passwordSecretRef` the operator keeps its password in
@@ -532,7 +534,8 @@ const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 ///
 /// # Errors
 ///
-/// When the cluster or one of its backups is not a map of `spec` and `status`.
+/// When the cluster is not a map of `spec` and `status`. A backup that is not the shape of its kind
+/// is left out.
 pub fn database(
     namespace: &str,
     cluster: &DynamicObject,
@@ -562,7 +565,7 @@ pub fn database(
     let claim = replset
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
-    let backups = backups_of(namespace, cluster, &view, &name, backups, &mut gaps.backups)?;
+    let backups = backups_of(namespace, cluster, &view, &name, backups, &mut gaps.backups);
     let connected = gaps.connection.is_empty();
     Ok(Database {
         origin: zeabur_model::Origin::complete(
@@ -843,6 +846,35 @@ mod tests {
             assert_eq!(db.backups.unread, [ViewGap::unset("spec", VERSION)]);
             assert!(!db.backups.ready);
         }
+    }
+
+    #[test]
+    fn a_backup_that_is_not_the_shape_of_its_kind_does_not_blank_the_cluster() {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "spec": {"replsets": [{"name": "rs0", "size": 1}]},
+            "status": {"state": "ready", "replsets": {"rs0": {"ready": 1}}}
+        }));
+        let broken = |name: &str, spec: Value| {
+            object(serde_json::json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBBackup",
+                "metadata": {"name": name, "namespace": "shop"}, "spec": spec
+            }))
+        };
+        let db = database(
+            "shop",
+            &cluster,
+            &[
+                broken("nobody", Value::Null),
+                broken("theirs", serde_json::json!({"clusterName": 3})),
+                broken("text", serde_json::json!("mongo")),
+            ],
+        );
+        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.unreadable, None);
+        assert_eq!(db.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.runs.len(), 0);
     }
 
     #[test]
