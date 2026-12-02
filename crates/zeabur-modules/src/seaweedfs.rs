@@ -570,10 +570,6 @@ pub fn object_storage(
             own.push(ViewGap::unset("spec", OPERATOR));
         }
     }
-    if view.status.is_none() {
-        // The state is the operator's to say, and it has not said anything yet.
-        gaps.state.push(ViewGap::unset("status", OPERATOR));
-    }
     let spec = view.spec.unwrap_or_default();
     let status = view.status.unwrap_or_default();
     let buckets = buckets
@@ -945,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn a_store_with_no_status_says_so_and_does_not_read_as_a_default() {
+    fn a_store_the_operator_has_not_reported_on_is_unknown_without_a_gap() {
         for status in [None, Some(serde_json::json!(null))] {
             let mut fresh = seaweed(&serde_json::json!({}));
             match status {
@@ -956,12 +952,7 @@ mod tests {
             }
             let store = store(&fresh);
             assert_eq!((store.state, store.members), (State::Unknown, 4));
-            assert!(
-                store
-                    .unread
-                    .iter()
-                    .any(|g| g.path == "status" && g.reason == zeabur_model::ViewGapReason::Unset)
-            );
+            assert_eq!(store.unread, []);
         }
     }
 
@@ -1121,8 +1112,8 @@ mod tests {
         assert_eq!(store.iam.len(), 4);
         let connection = store.connection.unwrap();
         assert_eq!(connection.secret, "alice-s3-secret");
-        // The examples are manifests to apply: only their `status` is not there.
-        assert_eq!(store.unread, [ViewGap::unset("status", OPERATOR)]);
+        // The examples are manifests to apply: they have no `status`, which is not a gap.
+        assert_eq!(store.unread, []);
     }
 
     #[test]
