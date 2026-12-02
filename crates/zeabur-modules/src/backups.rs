@@ -486,6 +486,107 @@ mod tests {
         assert!(runs.iter().any(|r| r.name == "odd"));
     }
 
+    fn volume(name: &str) -> Target {
+        Target {
+            kind: TargetKind::Volume,
+            name: name.to_owned(),
+        }
+    }
+
+    fn run_of(target: &Target, name: &str, outcome: Outcome, day: i64) -> Run {
+        Run {
+            name: name.to_owned(),
+            provider: "k8up".to_owned(),
+            targets: vec![target.clone()],
+            outcome,
+            started_at: Some(Timestamp::from_second(day * 86_400).unwrap()),
+            finished_at: None,
+            message: None,
+            restore_from: None,
+            object: None,
+            unreadable: None,
+        }
+    }
+
+    fn scheduled(target: &Target) -> Schedule {
+        Schedule {
+            name: "shop/daily".to_owned(),
+            provider: "k8up".to_owned(),
+            cron: "0 3 * * *".to_owned(),
+            targets: vec![target.clone()],
+            ..Schedule::default()
+        }
+    }
+
+    fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> CoverageState {
+        coverage(std::slice::from_ref(target), &[Findings { schedules, runs }])[0].state
+    }
+
+    #[test]
+    fn a_failed_newest_backup_fails_the_target_despite_an_older_success() {
+        let data = volume("data");
+        let runs = vec![
+            run_of(&data, "old", Outcome::Succeeded, 1),
+            run_of(&data, "new", Outcome::Failed, 2),
+        ];
+        assert_eq!(state_of(&data, vec![scheduled(&data)], runs), CoverageState::Failing);
+    }
+
+    #[test]
+    fn a_running_backup_leaves_the_state_to_the_newest_finished_one() {
+        let data = volume("data");
+        let ok = vec![
+            run_of(&data, "done", Outcome::Succeeded, 1),
+            run_of(&data, "now", Outcome::Running, 2),
+        ];
+        assert_eq!(state_of(&data, vec![scheduled(&data)], ok), CoverageState::Ok);
+        let first = vec![run_of(&data, "now", Outcome::Running, 2)];
+        assert_eq!(state_of(&data, vec![scheduled(&data)], first), CoverageState::Waiting);
+    }
+
+    #[test]
+    fn an_old_success_without_a_schedule_is_unscheduled() {
+        let data = volume("data");
+        let runs = vec![run_of(&data, "old", Outcome::Succeeded, 1)];
+        assert_eq!(state_of(&data, Vec::new(), runs), CoverageState::Unscheduled);
+    }
+
+    #[test]
+    fn an_unreadable_schedule_makes_the_state_unknown() {
+        let data = volume("data");
+        let broken = Schedule {
+            unreadable: Some("invalid type".to_owned()),
+            ..scheduled(&data)
+        };
+        let runs = vec![run_of(&data, "new", Outcome::Failed, 2)];
+        assert_eq!(state_of(&data, vec![broken], runs), CoverageState::Unknown);
+    }
+
+    #[test]
+    fn a_target_lists_only_its_own_backups() {
+        let data = volume("data");
+        let logs = volume("logs");
+        let namespace = Target {
+            kind: TargetKind::Namespace,
+            name: "shop".to_owned(),
+        };
+        let runs = vec![
+            run_of(&data, "data-1", Outcome::Succeeded, 1),
+            run_of(&logs, "logs-1", Outcome::Failed, 2),
+            run_of(&namespace, "velero-1", Outcome::Succeeded, 3),
+        ];
+        let found = coverage(
+            &[data.clone(), logs, namespace],
+            &[Findings {
+                schedules: vec![scheduled(&data)],
+                runs,
+            }],
+        );
+        let names: Vec<&str> = found[0].points.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["data-1"]);
+        assert_eq!(found[0].state, CoverageState::Ok);
+    }
+
     #[test]
     fn a_claims_k8up_fix_names_the_workload_that_mounts_it() {
         let coverage = [Coverage {
