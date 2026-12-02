@@ -255,6 +255,14 @@ macro_rules! handlers {
             alerts::project,
             projects::databases::get,
             projects::object_storage::get,
+            projects::bucket_files::list,
+            projects::bucket_files::count,
+            projects::bucket_files::delete,
+            projects::bucket_files::download,
+            projects::bucket_files::preview,
+            projects::bucket_files::upload,
+            projects::bucket_files::make_folder,
+            projects::bucket_files::rename,
             projects::database_export::export,
             projects::volume_restores::get,
             projects::builds::get,
@@ -340,10 +348,13 @@ where
 fn openapi_router() -> OpenApiRouter<AppState> {
     macro_rules! describe {
         ($($($segment:ident)::+),+ $(,)?) => {{
-            let router = OpenApiRouter::with_openapi(ApiDoc::openapi());
-            // One closure per handler keeps each description's stack frame apart.
-            $(let router = (|router: OpenApiRouter<AppState>| router.routes(routes!($($segment)::+)))(router);)+
-            router
+            // One function per handler keeps each description's stack frame apart; folding them
+            // keeps one router on this frame, which an unoptimized build would copy per handler.
+            let describe: &[fn(OpenApiRouter<AppState>) -> OpenApiRouter<AppState>] =
+                &[$(|router| router.routes(routes!($($segment)::+))),+];
+            describe
+                .iter()
+                .fold(OpenApiRouter::with_openapi(ApiDoc::openapi()), |router, add| add(router))
         }};
     }
     handlers!(describe)
@@ -436,6 +447,9 @@ pub struct Options {
     pub changes: Option<measure::Changes>,
     /// Reads Zeabur Catalog's API; `None` reads it over HTTPS at `settings.catalog_url`.
     pub catalog: Option<Arc<dyn cluster::catalog::Fetch>>,
+    /// Where every object store's S3 gateway is reached instead of its Service; for tests and the
+    /// demo.
+    pub s3_endpoint: Option<String>,
 }
 
 impl Default for Options {
@@ -454,6 +468,7 @@ impl Default for Options {
             used: None,
             changes: None,
             catalog: None,
+            s3_endpoint: None,
         }
     }
 }
@@ -487,6 +502,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         used,
         changes,
         catalog,
+        s3_endpoint,
     } = options;
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
     let images = images.unwrap_or_else(|| {
@@ -533,6 +549,11 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         zeabur_proxy,
         pusher: Arc::new(projects::oci_push::Pusher::new(reach, &tls, trusted_ca)),
         store: Arc::new(cluster::object_store::Fetcher::new(images.reach(), &tls)),
+        gateways: Arc::new(cluster::s3::Gateways::new(
+            images.reach(),
+            &tls,
+            s3_endpoint,
+        )),
         images,
         github,
         releases: Arc::new(cluster::update::Releases::default()),

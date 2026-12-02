@@ -1007,3 +1007,16 @@ name = "zerovec-derive"
 kind = "unsafe"
 reason = "Proc-macro, runs only at build time"
 approved = "2026-11-30"
+
+# --- S3 client of a bucket's files (rusty-s3, zeabur-api).
+[[crate]]
+name = "md-5"
+kind = "unsafe"
+reason = "S3 client: Content-MD5 of DeleteObjects (RustCrypto)"
+approved = "2026-12-01"
+
+[[crate]]
+name = "xmlparser"
+kind = "unsafe"
+reason = "S3 client: the XML reader of instant-xml, which parses the gateway's answers; its one match is `#![forbid(unsafe_code)]`"
+approved = "2026-12-01"

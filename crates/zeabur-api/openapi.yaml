@@ -2798,6 +2798,533 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/folders":
+    post:
+      tags:
+      - projects
+      summary: "Makes a folder: the empty object `<prefix>`."
+      operationId: makeBucketFolder
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BucketNewFolder"
+        required: true
+      responses:
+        "204":
+          description: Made
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/moves":
+    post:
+      tags:
+      - projects
+      summary: "Renames one object: copies it to the new key, then deletes the old one."
+      operationId: renameBucketObject
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BucketMove"
+        required: true
+      responses:
+        "204":
+          description: Renamed
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/object":
+    get:
+      tags:
+      - projects
+      summary: Downloads an object, or shows an image in the page with `inline`.
+      operationId: downloadBucketObject
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          description: The object's bytes
+          content:
+            application/octet-stream: {}
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    put:
+      tags:
+      - projects
+      summary: |-
+        Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
+        the gateway in parts.
+      operationId: uploadBucketObject
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              type: array
+              items:
+                type: integer
+                format: int32
+                minimum: 0
+        required: true
+      responses:
+        "204":
+          description: Written
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/object/preview":
+    get:
+      tags:
+      - projects
+      summary: >-
+        An object as text, up to `limits.preview` bytes, or whether it is an image the
+        page may show.
+      operationId: previewBucketObject
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketPreview"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/objects":
+    get:
+      tags:
+      - projects
+      summary: Lists one level of a bucket.
+      operationId: listBucketObjects
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketListing"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    delete:
+      tags:
+      - projects
+      summary: Deletes an object (`key`) or a folder and everything under it (`prefix`).
+      operationId: deleteBucketObjects
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketDeleted"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/objects/count":
+    get:
+      tags:
+      - projects
+      summary: Counts what is under a prefix, up to `limits.count` objects.
+      operationId: countBucketObjects
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketCount"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/objects":
     get:
       tags:
@@ -5778,6 +6305,165 @@ components:
         username:
           type: string
           description: The user name; no colon.
+    BucketCount:
+      type: object
+      description: What is under a prefix.
+      required:
+      - objects
+      - bytes
+      - more
+      properties:
+        bytes:
+          type: integer
+          format: int64
+          description: Their bytes.
+          minimum: 0
+        more:
+          type: boolean
+          description: There are more than `limits.count`.
+        objects:
+          type: integer
+          format: int64
+          description: The objects, up to `limits.count`.
+          minimum: 0
+    BucketDeleted:
+      type: object
+      description: What a delete removed.
+      required:
+      - objects
+      properties:
+        objects:
+          type: integer
+          format: int64
+          description: The objects deleted.
+          minimum: 0
+    BucketLimits:
+      type: object
+      description: The limits of a bucket's files.
+      required:
+      - keys
+      - preview
+      - count
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: The most objects counted before a folder is deleted.
+          minimum: 0
+        keys:
+          type: integer
+          description: The most keys a page lists.
+          minimum: 0
+        preview:
+          type: integer
+          format: int64
+          description: The largest object previewed.
+          minimum: 0
+    BucketListing:
+      type: object
+      description: One level of a bucket.
+      required:
+      - prefix
+      - folders
+      - objects
+      - limits
+      properties:
+        folders:
+          type: array
+          items:
+            type: string
+          description: The folders in it, as full prefixes ending in `/`.
+        limits:
+          $ref: "#/components/schemas/BucketLimits"
+          description: The limits the server keeps.
+        next:
+          type:
+          - string
+          - "null"
+          description: Pass as `after` for the next page; absent on the last.
+        objects:
+          type: array
+          items:
+            $ref: "#/components/schemas/BucketObject"
+          description: The objects in it, by key. The folder's own empty object is left out.
+        prefix:
+          type: string
+          description: "The prefix listed: empty for the bucket's top, else ending in `/`."
+    BucketMove:
+      type: object
+      description: A rename of one object.
+      required:
+      - from
+      - to
+      properties:
+        from:
+          type: string
+          description: The object's key.
+        to:
+          type: string
+          description: Its new key; no object may have it.
+    BucketNewFolder:
+      type: object
+      description: A folder to make.
+      required:
+      - prefix
+      properties:
+        prefix:
+          type: string
+          description: Its prefix, ending in `/`.
+    BucketObject:
+      type: object
+      description: One object.
+      required:
+      - key
+      - size
+      properties:
+        key:
+          type: string
+          description: Its key.
+        lastModified:
+          type:
+          - string
+          - "null"
+          description: When it was last written, as RFC 3339.
+        size:
+          type: integer
+          format: int64
+          description: Its size in bytes.
+          minimum: 0
+    BucketPreview:
+      type: object
+      description: An object's preview.
+      required:
+      - key
+      - size
+      - image
+      - tooLarge
+      properties:
+        contentType:
+          type:
+          - string
+          - "null"
+          description: Its `Content-Type`, as it was uploaded.
+        image:
+          type: boolean
+          description: An image the page may show from `…/object?inline=true`.
+        key:
+          type: string
+          description: Its key.
+        size:
+          type: integer
+          format: int64
+          description: Its size in bytes.
+          minimum: 0
+        text:
+          type:
+          - string
+          - "null"
+          description: Its text; absent when it is not UTF-8 text or larger than `limits.preview`.
+        tooLarge:
+          type: boolean
+          description: Larger than `limits.preview`.
     BuildCredentials:
       type: object
       description: The Secret a `Build` reads its repository's credentials from.

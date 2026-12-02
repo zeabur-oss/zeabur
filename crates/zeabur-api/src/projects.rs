@@ -39,6 +39,7 @@
 //! [k8s-concepts]: https://kubernetes.io/docs/reference/using-api/api-concepts/
 
 pub mod backups;
+pub mod bucket_files;
 pub mod build_options;
 pub mod builds;
 pub mod compose;
