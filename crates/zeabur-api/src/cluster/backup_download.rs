@@ -29,9 +29,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
-use zeabur_modules::velero::crd::backups::Backup;
-use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
-use zeabur_modules::velero::crd::downloadrequests::DownloadRequest;
+use zeabur_modules::velero::crd::{Backup, BackupStorageLocation, DownloadRequest};
 use zeabur_modules::velero::{self, cluster as v};
 
 use super::backups::{GROUP, chosen_location, not_installed, objects, typed};
@@ -88,8 +86,10 @@ async fn signed_url(
                 super::backups::right(verb, "downloadrequests", namespace, None),
             )
         })?;
+        // A request whose status does not read fails here, not at the timeout.
         let signed = state
-            .and_then(|o| typed::<DownloadRequest>(o).ok())
+            .map(typed::<DownloadRequest>)
+            .transpose()?
             .and_then(|o| v::download_url(&o));
         if let Some((url, _)) = signed {
             return Ok(url);

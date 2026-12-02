@@ -338,8 +338,8 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
 /// it may be in (none when no store could be read, so an unread store never counts as kept
 /// outside); a volume's, from K8up's `Snapshot`s, once per claim and endpoint, also when its
 /// schedule is gone ([`k8up::stored`]); the project's own, from every Velero `Backup` that covers
-/// it ([`velero::stored`]). A refused read leaves its backups out, and its right is named in
-/// `unreadable`.
+/// it, or that does not read and so may ([`velero::stored`]). A refused read leaves its backups
+/// out, and its right is named in `unreadable`.
 ///
 /// [`Backups::stored`]: zeabur_modules::databases::Backups::stored
 async fn backups(
@@ -390,20 +390,17 @@ async fn backups(
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
-        Reading::Objects(backups)
-            if velero::stored(
-                project,
-                &zeabur_modules::try_parsed_all(&backups)
-                    .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?,
-            ) =>
-        {
-            out.push(ProjectBackup {
-                kind: BackupKind::Project,
-                name: project.to_owned(),
-                store: BackupStore::Unknown,
-            });
+        Reading::Objects(backups) => {
+            let mut unread = Vec::new();
+            if velero::stored(project, &backups, &mut unread) || !unread.is_empty() {
+                out.push(ProjectBackup {
+                    kind: BackupKind::Project,
+                    name: project.to_owned(),
+                    store: BackupStore::Unknown,
+                });
+            }
         }
-        Reading::Objects(_) | Reading::NotInstalled => {}
+        Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, None)),
     }
     Ok(out)

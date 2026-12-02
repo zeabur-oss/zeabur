@@ -40,11 +40,10 @@ use zeabur_kube::{
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{Health, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
-use zeabur_modules::velero::crd::backups::Backup as VeleroBackup;
-use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
-use zeabur_modules::velero::crd::podvolumebackups::PodVolumeBackup;
-use zeabur_modules::velero::crd::restores::Restore as VeleroRestore;
-use zeabur_modules::velero::crd::schedules::Schedule as VeleroSchedule;
+use zeabur_modules::velero::crd::{
+    Backup as VeleroBackup, BackupStorageLocation, PodVolumeBackup, Restore as VeleroRestore,
+    Schedule as VeleroSchedule,
+};
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
 
@@ -1746,10 +1745,11 @@ async fn compute(
             let current = schedule.ok_or_else(no_schedule)?;
             versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let name = made.unwrap_or_default();
-            let made = value(
-                &v::backup_now(current, name, node_agent(cluster, namespace).await)
-                    .map_err(|e| unreadable(&e))?,
-            )?;
+            let made = value(&v::backup_now(
+                current,
+                name,
+                node_agent(cluster, namespace).await,
+            ))?;
             vec![create(&velero::BACKUPS.resource(), namespace, name, made)]
         }
         BackupsPlanRequest::Restore {

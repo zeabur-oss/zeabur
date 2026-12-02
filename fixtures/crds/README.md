@@ -18,3 +18,4 @@ nix develop -c scripts/render-chart-corpus.sh
 | Component | File | Releases (name@version) | CRDs | Licence |
 | --- | --- | --- | --- | --- |
 | k8up | `k8up.yaml` | k8up@4.10.1 | `backups.k8up.io`, `restores.k8up.io`, `schedules.k8up.io`, `snapshots.k8up.io` | [Apache-2.0](https://github.com/k8up-io/k8up/blob/master/LICENSE) |
+| velero | `velero.yaml` | velero@12.2.5 | `backups.velero.io`, `backupstoragelocations.velero.io`, `downloadrequests.velero.io`, `podvolumebackups.velero.io`, `restores.velero.io`, `schedules.velero.io` | [Apache-2.0](https://github.com/vmware-tanzu/helm-charts/blob/main/LICENSE) |

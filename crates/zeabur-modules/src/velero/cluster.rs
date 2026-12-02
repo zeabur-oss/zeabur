@@ -56,33 +56,27 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::core::v1::{ConfigMap, Secret};
+use k8s_openapi::api::core::v1::{ConfigMap, Secret, SecretKeySelector, TypedLocalObjectReference};
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
 
-use super::crd::backups::{Backup, BackupSpec, BackupStatusPhase};
-use super::crd::backupstoragelocations::{
-    BackupStorageLocation, BackupStorageLocationCredential,
-    BackupStorageLocationObjectStorageCaCertRef, BackupStorageLocationSpec,
-    BackupStorageLocationStatusPhase,
+pub use super::crd::Download;
+use super::crd::{
+    Backup, BackupPhase, BackupSpec, BackupStorageLocation, BackupStorageLocationSpec,
+    DownloadPhase, DownloadRequest, DownloadRequestSpec, DownloadTarget, ObjectStorage,
+    PodVolumeBackup, Restore, RestorePhase, RestoreSpec, Schedule, ScheduleSpec,
+    StorageLocationPhase,
 };
-pub use super::crd::downloadrequests::DownloadRequestTargetKind as Download;
-use super::crd::downloadrequests::{
-    DownloadRequest, DownloadRequestSpec, DownloadRequestStatusPhase, DownloadRequestTarget,
-};
-use super::crd::podvolumebackups::PodVolumeBackup;
-use super::crd::restores::{Restore, RestoreResourceModifier, RestoreSpec, RestoreStatusPhase};
-use super::crd::schedules::Schedule;
 use crate::backups::{ObjectLink, Outcome};
-use crate::{Read, filled, filled_time, wire_name};
+use crate::{Read, filled, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
 pub const LOCATIONS: Read = Read {
@@ -483,8 +477,8 @@ pub fn location(object: &BackupStorageLocation) -> Location {
     let read = object.clone();
     let status = read.status.unwrap_or_default();
     let phase = match status.phase {
-        Some(BackupStorageLocationStatusPhase::Available) => LocationPhase::Available,
-        Some(BackupStorageLocationStatusPhase::Unavailable) => LocationPhase::Unavailable,
+        Some(StorageLocationPhase::Available) => LocationPhase::Available,
+        Some(StorageLocationPhase::Unavailable) => LocationPhase::Unavailable,
         None => LocationPhase::Unknown,
     };
     let spec = read.spec;
@@ -499,10 +493,10 @@ pub fn location(object: &BackupStorageLocation) -> Location {
         prefix: filled(storage.prefix.as_ref()),
         region: filled(config.get("region")),
         endpoint: filled(config.get("s3Url")),
-        credential: filled(spec.credential.and_then(|c| c.name).as_ref()),
-        ca_cert_ref: filled(storage.ca_cert_ref.and_then(|r| r.name).as_ref()),
+        credential: filled(spec.credential.map(|c| c.name).as_ref()),
+        ca_cert_ref: filled(storage.ca_cert_ref.map(|r| r.name).as_ref()),
         phase,
-        last_validated_at: filled_time(status.last_validation_time.as_ref()),
+        last_validated_at: status.last_validation_time.map(|t| t.0),
         message: filled(status.message.as_ref()),
         unreadable: None,
     }
@@ -552,7 +546,7 @@ pub fn schedule(object: &Schedule) -> ScheduleView {
         namespaces: covered(template.included_namespaces),
         excluded: template.excluded_namespaces.unwrap_or_default(),
         fs_backup: template.default_volumes_to_fs_backup == Some(true),
-        last_backup: filled_time(status.last_backup.as_ref()),
+        last_backup: status.last_backup.map(|t| t.0),
         validation_errors: status.validation_errors.unwrap_or_default(),
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
         unreadable: None,
@@ -587,32 +581,32 @@ pub fn volume_bytes(pod_volume_backups: &[PodVolumeBackup]) -> BTreeMap<String, 
 /// What went wrong, from the phase and the phase of the location the backup goes to. Velero's
 /// own words are only shown, as `reason`.
 const fn failure(
-    phase: Option<&BackupStatusPhase>,
+    phase: Option<&BackupPhase>,
     location: Option<LocationPhase>,
     errors: u64,
 ) -> Option<Failure> {
     let unreachable = matches!(location, Some(LocationPhase::Unavailable));
     match phase {
-        Some(BackupStatusPhase::FailedValidation | BackupStatusPhase::Failed) if unreachable => {
+        Some(BackupPhase::FailedValidation | BackupPhase::Failed) if unreachable => {
             Some(Failure::LocationUnavailable)
         }
-        Some(BackupStatusPhase::FailedValidation) => Some(Failure::Invalid),
-        Some(BackupStatusPhase::Failed) => Some(Failure::Other),
+        Some(BackupPhase::FailedValidation) => Some(Failure::Invalid),
+        Some(BackupPhase::Failed) => Some(Failure::Other),
         Some(
-            BackupStatusPhase::PartiallyFailed
-            | BackupStatusPhase::WaitingForPluginOperationsPartiallyFailed
-            | BackupStatusPhase::FinalizingPartiallyFailed,
+            BackupPhase::PartiallyFailed
+            | BackupPhase::WaitingForPluginOperationsPartiallyFailed
+            | BackupPhase::FinalizingPartiallyFailed,
         ) => Some(Failure::ItemsFailed),
-        Some(BackupStatusPhase::Completed) if errors > 0 => Some(Failure::ItemsFailed),
+        Some(BackupPhase::Completed) if errors > 0 => Some(Failure::ItemsFailed),
         Some(
-            BackupStatusPhase::New
-            | BackupStatusPhase::Queued
-            | BackupStatusPhase::ReadyToStart
-            | BackupStatusPhase::InProgress
-            | BackupStatusPhase::WaitingForPluginOperations
-            | BackupStatusPhase::Finalizing
-            | BackupStatusPhase::Completed
-            | BackupStatusPhase::Deleting,
+            BackupPhase::New
+            | BackupPhase::Queued
+            | BackupPhase::ReadyToStart
+            | BackupPhase::InProgress
+            | BackupPhase::WaitingForPluginOperations
+            | BackupPhase::Finalizing
+            | BackupPhase::Completed
+            | BackupPhase::Deleting,
         )
         | None => None,
     }
@@ -655,9 +649,9 @@ pub fn backup(
         failure: failure(phase, location, errors),
         phase: phase.and_then(wire_name),
         outcome: super::outcome(phase),
-        started_at: filled_time(status.start_timestamp.as_ref()),
-        finished_at: filled_time(status.completion_timestamp.as_ref()),
-        expires_at: filled_time(status.expiration.as_ref()),
+        started_at: status.start_timestamp.map(|t| t.0),
+        finished_at: status.completion_timestamp.map(|t| t.0),
+        expires_at: status.expiration.map(|t| t.0),
         items: count(progress.items_backed_up),
         total_items: count(progress.total_items),
         errors,
@@ -680,16 +674,16 @@ pub fn restore(object: &Restore) -> RestoreView {
     let read = object.clone();
     let status = read.status.unwrap_or_default();
     let outcome = match status.phase {
-        Some(RestoreStatusPhase::Completed) => Outcome::Succeeded,
-        Some(RestoreStatusPhase::PartiallyFailed) => Outcome::PartiallyFailed,
-        Some(RestoreStatusPhase::Failed | RestoreStatusPhase::FailedValidation) => Outcome::Failed,
+        Some(RestorePhase::Completed) => Outcome::Succeeded,
+        Some(RestorePhase::PartiallyFailed) => Outcome::PartiallyFailed,
+        Some(RestorePhase::Failed | RestorePhase::FailedValidation) => Outcome::Failed,
         Some(
-            RestoreStatusPhase::New
-            | RestoreStatusPhase::InProgress
-            | RestoreStatusPhase::WaitingForPluginOperations
-            | RestoreStatusPhase::WaitingForPluginOperationsPartiallyFailed
-            | RestoreStatusPhase::Finalizing
-            | RestoreStatusPhase::FinalizingPartiallyFailed,
+            RestorePhase::New
+            | RestorePhase::InProgress
+            | RestorePhase::WaitingForPluginOperations
+            | RestorePhase::WaitingForPluginOperationsPartiallyFailed
+            | RestorePhase::Finalizing
+            | RestorePhase::FinalizingPartiallyFailed,
         )
         | None => Outcome::Running,
     };
@@ -700,8 +694,8 @@ pub fn restore(object: &Restore) -> RestoreView {
         into: spec.namespace_mapping.and_then(|m| m.into_values().next()),
         namespaces: covered(spec.included_namespaces),
         outcome,
-        started_at: filled_time(status.start_timestamp.as_ref()),
-        finished_at: filled_time(status.completion_timestamp.as_ref()),
+        started_at: status.start_timestamp.map(|t| t.0),
+        finished_at: status.completion_timestamp.map(|t| t.0),
         errors: count(status.errors).unwrap_or(0),
         warnings: count(status.warnings).unwrap_or(0),
         resources: spec
@@ -856,7 +850,9 @@ pub fn location_object(
                 "customerKeyEncryptionSecret".to_owned(),
                 format!("{BACKUP_KEY}/{BACKUP_KEY_KEY}"),
             )])),
-            ..BackupStorageLocationSpec::default()
+            credential: None,
+            object_storage: ObjectStorage::default(),
+            other: Map::new(),
         },
         status: None,
     });
@@ -873,14 +869,14 @@ pub fn location_object(
         Some(true) => {
             // Velero refuses a location with both.
             storage.ca_cert = None;
-            storage.ca_cert_ref = Some(BackupStorageLocationObjectStorageCaCertRef {
-                name: Some(CA.to_owned()),
+            storage.ca_cert_ref = Some(SecretKeySelector {
+                name: CA.to_owned(),
                 key: CA_KEY.to_owned(),
                 optional: None,
             });
         }
         Some(false) => {
-            if storage.ca_cert_ref.as_ref().and_then(|r| r.name.as_deref()) == Some(CA) {
+            if storage.ca_cert_ref.as_ref().map(|r| r.name.as_str()) == Some(CA) {
                 storage.ca_cert_ref = None;
             }
         }
@@ -897,8 +893,8 @@ pub fn location_object(
         config.insert("s3ForcePathStyle".to_owned(), "true".to_owned());
     }
     if credential {
-        spec.credential = Some(BackupStorageLocationCredential {
-            name: Some(CREDENTIALS.to_owned()),
+        spec.credential = Some(SecretKeySelector {
+            name: CREDENTIALS.to_owned(),
             key: CREDENTIALS_KEY.to_owned(),
             optional: None,
         });
@@ -964,7 +960,13 @@ pub fn schedule_object(
 ) -> Schedule {
     let mut object = current.cloned().unwrap_or_else(|| Schedule {
         metadata: meta(namespace, SCHEDULE),
-        ..Schedule::default()
+        spec: ScheduleSpec {
+            schedule: String::new(),
+            template: BackupSpec::default(),
+            paused: None,
+            other: Map::new(),
+        },
+        status: None,
     });
     object.spec.schedule = request
         .cron
@@ -1002,28 +1004,18 @@ pub fn backup_name(schedule: &str, compact_time: &str) -> String {
 
 /// A backup now with `schedule`'s template, labelled as the schedule's. Without the node agent
 /// (`node_agent` is `Some(false)`) it does not ask for file-system backup.
-///
-/// Velero's `Schedule.spec.template` is a `BackupSpec` [velero-schedule]; kopium gives the two
-/// their own types, so the template is copied through its JSON form.
-///
-/// # Errors
-///
-/// When the template does not read as a `Backup` spec.
-pub fn backup_now(
-    schedule: &Schedule,
-    name: &str,
-    node_agent: Option<bool>,
-) -> Result<Backup, serde_json::Error> {
+#[must_use]
+pub fn backup_now(schedule: &Schedule, name: &str, node_agent: Option<bool>) -> Backup {
     let mut labels = schedule.metadata.labels.clone().unwrap_or_default();
     labels.insert(
         SCHEDULE_LABEL.to_owned(),
         schedule.metadata.name.clone().unwrap_or_default(),
     );
-    let mut spec = BackupSpec::deserialize(serde_json::to_value(&schedule.spec.template)?)?;
+    let mut spec = schedule.spec.template.clone();
     if node_agent == Some(false) && spec.default_volumes_to_fs_backup == Some(true) {
         spec.default_volumes_to_fs_backup = Some(false);
     }
-    Ok(Backup {
+    Backup {
         metadata: ObjectMeta {
             name: Some(name.to_owned()),
             namespace: schedule.metadata.namespace.clone(),
@@ -1032,7 +1024,7 @@ pub fn backup_now(
         },
         spec,
         status: None,
-    })
+    }
 }
 
 /// What is wrong with restoring `namespace` from a backup of `covered` (empty for every
@@ -1116,7 +1108,7 @@ pub fn restore_object(
     let mut spec = restore_spec(backup, source, into.unwrap_or(source));
     spec.excluded_resources = Some(kinds(&HELD_BACK));
     if into.is_some() {
-        spec.resource_modifier = Some(RestoreResourceModifier {
+        spec.resource_modifier = Some(TypedLocalObjectReference {
             api_group: None,
             kind: "ConfigMap".to_owned(),
             name: name.to_owned(),
@@ -1358,7 +1350,7 @@ pub fn download_request(
     DownloadRequest {
         metadata: meta(namespace, name),
         spec: DownloadRequestSpec {
-            target: DownloadRequestTarget {
+            target: DownloadTarget {
                 kind: what,
                 name: backup.to_owned(),
             },
@@ -1372,8 +1364,8 @@ pub fn download_request(
 pub fn download_url(object: &DownloadRequest) -> Option<(String, Option<Timestamp>)> {
     let status = object.status.as_ref()?;
     let url = filled(status.download_url.as_ref())?;
-    (status.phase == Some(DownloadRequestStatusPhase::Processed))
-        .then(|| (url, filled_time(status.expiration.as_ref())))
+    (status.phase == Some(DownloadPhase::Processed))
+        .then(|| (url, status.expiration.as_ref().map(|t| t.0)))
 }
 
 #[cfg(test)]
@@ -1627,7 +1619,7 @@ mod tests {
             ))),
             json!(true)
         );
-        let now = json_of(backup_now(&current, "zeabur-20261026000000", Some(false)).unwrap());
+        let now = json_of(backup_now(&current, "zeabur-20261026000000", Some(false)));
         assert_eq!(now["spec"]["defaultVolumesToFsBackup"], json!(false));
     }
 
@@ -1662,7 +1654,7 @@ mod tests {
                      "template": {"includedNamespaces": ["*"], "ttl": "168h0m0s",
                                   "defaultVolumesToFsBackup": true}}});
         let name = backup_name("zeabur", "20261023101500");
-        let made = json_of(backup_now(&typed(raw.clone()), &name, None).unwrap());
+        let made = json_of(backup_now(&typed(raw.clone()), &name, None));
         assert_eq!(made["metadata"]["name"], "zeabur-20261023101500");
         assert_eq!(
             made["metadata"]["labels"],
@@ -1924,5 +1916,100 @@ mod tests {
         assert_eq!(keep_days("720h"), Some(30));
         assert_eq!(keep_days("36h0m0s"), None);
         assert_eq!(ttl(7), "168h0m0s");
+    }
+
+    /// The object `kind` named `pending`, with `spec` and no status, and the one named `odd`,
+    /// with `status`.
+    fn without_and_with_status(kind: &str, spec: &Value, status: &Value) -> [DynamicObject; 2] {
+        let one = |name: &str| {
+            json!({"apiVersion": API_VERSION, "kind": kind,
+                "metadata": {"name": name, "namespace": "velero",
+                             "labels": {BACKUP_LABEL: "zeabur-1"}},
+                "spec": spec})
+        };
+        let mut odd = one("odd");
+        odd["status"] = status.clone();
+        [dynamic(one("pending")), dynamic(odd)]
+    }
+
+    fn unread<K: kube::Resource + serde::de::DeserializeOwned>(object: &DynamicObject) -> bool {
+        crate::try_parsed::<K>(object).is_err()
+    }
+
+    #[test]
+    fn a_backup_without_status_runs_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "Backup",
+            &json!({"includedNamespaces": ["*"]}),
+            &json!({"phase": "Done"}),
+        );
+        let view = backup(&crate::try_parsed(&pending).unwrap(), &BTreeMap::new(), &[]);
+        assert_eq!(view.outcome, Outcome::Running);
+        assert_eq!(view.phase, None);
+        assert!(unread::<Backup>(&odd));
+    }
+
+    #[test]
+    fn a_schedule_without_status_has_no_backup_yet_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "Schedule",
+            &json!({"schedule": "0 3 * * *", "template": {}}),
+            &json!({"lastBackup": "last night"}),
+        );
+        let view = schedule(&crate::try_parsed(&pending).unwrap());
+        assert_eq!(view.last_backup, None);
+        assert_eq!(view.unreadable, None);
+        assert!(unread::<Schedule>(&odd));
+    }
+
+    #[test]
+    fn a_location_without_status_is_not_checked_yet_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "BackupStorageLocation",
+            &json!({"provider": "aws", "objectStorage": {"bucket": "backups"}}),
+            &json!({"phase": "Reachable"}),
+        );
+        let view = location(&crate::try_parsed(&pending).unwrap());
+        assert_eq!(view.phase, LocationPhase::Unknown);
+        assert!(unread::<BackupStorageLocation>(&odd));
+    }
+
+    #[test]
+    fn a_volume_backup_without_status_copied_nothing_yet_and_one_whose_status_does_not_read_is_a_gap()
+     {
+        let [pending, odd] = without_and_with_status(
+            "PodVolumeBackup",
+            &json!({"backupStorageLocation": "default", "node": "node-1", "volume": "data",
+                    "pod": {"name": "api-0", "namespace": "shop"}, "repoIdentifier": ""}),
+            &json!({"progress": {"bytesDone": "1 KiB"}}),
+        );
+        let bytes = volume_bytes(&[crate::try_parsed(&pending).unwrap()]);
+        assert_eq!(bytes.get("zeabur-1"), Some(&0));
+        assert!(unread::<PodVolumeBackup>(&odd));
+    }
+
+    #[test]
+    fn a_restore_without_status_runs_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "Restore",
+            &json!({"backupName": "zeabur-1"}),
+            &json!({"phase": "Done"}),
+        );
+        let view = restore(&crate::try_parsed(&pending).unwrap());
+        assert_eq!(view.outcome, Outcome::Running);
+        assert_eq!(view.phase, None);
+        assert!(unread::<Restore>(&odd));
+    }
+
+    #[test]
+    fn a_download_without_status_has_no_url_yet_and_one_whose_status_does_not_read_is_a_gap() {
+        let [pending, odd] = without_and_with_status(
+            "DownloadRequest",
+            &json!({"target": {"kind": "BackupContents", "name": "zeabur-1"}}),
+            &json!({"phase": "Processed", "downloadURL": "https://s3.example.com/x",
+                    "expiration": "in an hour"}),
+        );
+        assert_eq!(download_url(&crate::try_parsed(&pending).unwrap()), None);
+        assert!(unread::<DownloadRequest>(&odd));
     }
 }

@@ -8,7 +8,7 @@ mod tests {
 
     use kube::CustomResourceExt;
     use serde_json::{Value, json};
-    use zeabur_modules::k8up;
+    use zeabur_modules::{k8up, velero};
 
     #[test]
     fn the_k8up_kinds_are_in_its_crds() {
@@ -16,6 +16,16 @@ mod tests {
         aligned::<k8up::crd::Backup>("k8up");
         aligned::<k8up::crd::Restore>("k8up");
         aligned::<k8up::crd::Snapshot>("k8up");
+    }
+
+    #[test]
+    fn the_velero_kinds_are_in_its_crds() {
+        aligned::<velero::crd::Backup>("velero");
+        aligned::<velero::crd::Schedule>("velero");
+        aligned::<velero::crd::BackupStorageLocation>("velero");
+        aligned::<velero::crd::PodVolumeBackup>("velero");
+        aligned::<velero::crd::Restore>("velero");
+        aligned::<velero::crd::DownloadRequest>("velero");
     }
 
     /// Panics with every field of `K` that its CRD in `fixtures/crds/<component>.yaml` does not
