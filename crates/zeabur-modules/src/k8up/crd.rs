@@ -58,7 +58,11 @@ pub struct Prune {
 /// How many snapshots a prune keeps, by period.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[expect(missing_docs, reason = "restic's `--keep-*` flags, one per field")]
+#[expect(
+    missing_docs,
+    clippy::struct_field_names,
+    reason = "restic's `--keep-*` flags, one per field"
+)]
 pub struct Retention {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_last: Option<i64>,
