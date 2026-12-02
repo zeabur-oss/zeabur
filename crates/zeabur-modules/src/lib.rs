@@ -141,12 +141,6 @@ pub fn modules() -> Vec<&'static Module> {
     ]
 }
 
-/// `object` read as the view `T` of the fields a module reads; an object of another shape reads
-/// as the default.
-pub(crate) fn read_as<T: Default + serde::de::DeserializeOwned>(object: &DynamicObject) -> T {
-    T::deserialize(&object.data).unwrap_or_default()
-}
-
 /// An object that does not read as the kind its module expects, and why.
 ///
 /// A reading that would change what a plan, a preview or a status says must fail with this, not
