@@ -53,8 +53,7 @@ pub const STORES: Read = Read {
 /// The fields of a `Dragonfly` that Zeabur reads [df-api].
 #[derive(Default, Deserialize)]
 struct View {
-    #[serde(default)]
-    spec: Spec,
+    spec: Option<Spec>,
     #[serde(default)]
     status: Status,
 }
@@ -138,8 +137,13 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
     let view: View = read(store, VERSION)?;
     let (mut state_gaps, mut connection_gaps, mut shown_gaps) =
         (Vec::new(), Vec::new(), Vec::new());
-    let replicas = view
-        .spec
+    if view.spec.is_none() {
+        for own in [&mut state_gaps, &mut connection_gaps, &mut shown_gaps] {
+            own.push(ViewGap::unset("spec", VERSION));
+        }
+    }
+    let spec = view.spec.unwrap_or_default();
+    let replicas = spec
         .replicas
         .get("spec.replicas", VERSION, &mut state_gaps)
         .copied();
@@ -154,18 +158,15 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
     } else {
         State::Unknown
     };
-    let image = view
-        .spec
+    let image = spec
         .image
         .get("spec.image", VERSION, &mut shown_gaps)
         .and_then(|i| filled(Some(i)));
-    let claim = view
-        .spec
+    let claim = spec
         .snapshot
         .get("spec.snapshot", VERSION, &mut shown_gaps)
         .and_then(|s| s.persistent_volume_claim_spec.as_ref());
-    let secret = view
-        .spec
+    let secret = spec
         .authentication
         .get("spec.authentication", VERSION, &mut connection_gaps)
         .and_then(|a| a.password_from_secret.as_ref());
@@ -210,7 +211,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         storage,
         storage_class,
         claims: Vec::new(),
-        resources: view.spec.resources.clone(),
+        resources: spec.resources.clone(),
         connection: Connection {
             host: format!("{name}.{namespace}.svc"),
             port: 6379,
@@ -312,6 +313,27 @@ mod tests {
         assert_eq!(db.unread.len(), 1);
         assert_eq!(db.unread[0].path, "spec.replicas");
         assert_eq!(db.unread[0].version, "Dragonfly Operator v1.7.1");
+    }
+
+    #[test]
+    fn a_store_without_a_spec_is_unknown_not_empty() {
+        let mut store = object(serde_json::json!({
+            "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
+            "metadata": {"name": "cache", "namespace": "shop"},
+            "status": {"phase": "Ready"}
+        }));
+        store.data["spec"] = Value::Null;
+        let db = database("shop", &store);
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
+        let absent = object(serde_json::json!({
+            "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
+            "metadata": {"name": "cache", "namespace": "shop"}
+        }));
+        assert_eq!(
+            database("shop", &absent).unread,
+            [ViewGap::unset("spec", VERSION)]
+        );
     }
 
     #[test]

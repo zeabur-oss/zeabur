@@ -103,7 +103,7 @@ fn outcome(word: Option<&str>) -> Outcome {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct ClusterWire {
-    spec: SpecWire,
+    spec: Option<SpecWire>,
     status: StatusWire,
 }
 
@@ -145,7 +145,19 @@ struct Gaps {
 impl ClusterWire {
     /// The fields as read, each gap named in `gaps` by what needs the field.
     fn resolve(&self, gaps: &mut Gaps) -> ClusterView {
-        let (spec, status) = (&self.spec, &self.status);
+        let status = &self.status;
+        let default = SpecWire::default();
+        let spec = self.spec.as_ref().unwrap_or(&default);
+        if self.spec.is_none() {
+            for own in [
+                &mut gaps.state,
+                &mut gaps.connection,
+                &mut gaps.shown,
+                &mut gaps.backups,
+            ] {
+                own.push(ViewGap::unset("spec", VERSION));
+            }
+        }
         let mut replsets = Vec::new();
         let replsets_read = spec
             .replsets
@@ -811,6 +823,26 @@ mod tests {
                 .unread,
             Vec::<ViewGap>::new()
         );
+    }
+
+    #[test]
+    fn a_cluster_without_a_spec_is_unknown_not_empty() {
+        let mut cluster = object(serde_json::json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+            "status": {"state": "ready"}
+        }));
+        for spec in [None, Some(Value::Null)] {
+            if let Some(spec) = spec {
+                cluster.data["spec"] = spec;
+            }
+            let db = database("shop", &cluster, &[]);
+            assert_eq!(db.state, State::Unknown);
+            assert_eq!(db.connection.host, "");
+            assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
+            assert_eq!(db.backups.unread, [ViewGap::unset("spec", VERSION)]);
+            assert!(!db.backups.ready);
+        }
     }
 
     #[test]
