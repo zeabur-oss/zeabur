@@ -650,6 +650,7 @@ pub fn object_storage(
 
     let key = access_key(&name, &credentials);
     let mut own = Vec::new();
+    let mut display = Vec::new();
     let secret = key.and_then(|k| {
         let spec = k.view.spec.as_ref()?;
         let reference = spec.secret_ref.get("spec.secretRef", OPERATOR, &mut own);
@@ -693,15 +694,17 @@ pub fn object_storage(
                 .and_then(|s| s.3.clone())
                 .unwrap_or_default(),
             id: filled(
-                status.and_then(|s| s.access_key.get("status.accessKey", OPERATOR, &mut own)),
+                status.and_then(|s| s.access_key.get("status.accessKey", OPERATOR, &mut display)),
             ),
             phase: status
-                .and_then(|s| s.phase.get("status.phase", OPERATOR, &mut own))
+                .and_then(|s| s.phase.get("status.phase", OPERATOR, &mut display))
                 .cloned(),
         }
     });
     if let Some(k) = key {
         gaps.connection.extend(of("S3Credentials", k.object, own));
+        // The access key id and phase are shown; the Secret is where the connection reads them.
+        gaps.shown.extend(of("S3Credentials", k.object, display));
     }
 
     let mut rows: Vec<Bucket> = buckets
@@ -1044,6 +1047,28 @@ mod tests {
         assert!(store.unread.iter().any(|g| {
             g.object.as_deref() == Some("S3Credentials files-app") && g.path == "spec"
         }));
+    }
+
+    #[test]
+    fn a_status_of_the_key_that_does_not_read_only_costs_what_is_shown() {
+        let credentials = [object(serde_json::json!({
+            "apiVersion": API_VERSION, "kind": "S3Credentials",
+            "metadata": {"name": "files-app", "namespace": "shop"},
+            "spec": {"seaweedRef": {"name": "files"}, "identityRef": {"name": "app"},
+                     "secretRef": {"name": "files-app-s3"}},
+            "status": {"phase": 3, "accessKey": ["AKIA1"]}
+        }))];
+        let store = object_storage(
+            "shop",
+            &seaweed(&serde_json::json!({"conditions": [{"type": "Ready", "status": "True"}]})),
+            &[],
+            &credentials,
+            NO_IAM,
+        )
+        .unwrap();
+        assert!(store.connection.is_some());
+        let paths: Vec<&str> = store.unread.iter().map(|g| g.path.as_str()).collect();
+        assert!(paths.contains(&"status.phase") && paths.contains(&"status.accessKey"));
     }
 
     #[test]
