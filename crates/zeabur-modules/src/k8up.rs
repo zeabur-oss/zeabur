@@ -142,8 +142,7 @@ fn schedule_selectors(schedule: &K8upSchedule) -> &[LabelSelector] {
         .spec
         .backup
         .as_ref()
-        .map(|b| b.run.label_selectors.as_slice())
-        .unwrap_or_default()
+        .map_or(&[], |b| b.run.label_selectors.as_slice())
 }
 
 /// The backend a `Schedule`'s backups use: the backup's own, else the schedule's.
@@ -228,8 +227,7 @@ fn run_now(schedule: &K8upSchedule) -> Result<Value, serde_json::Error> {
             .spec
             .backup
             .as_ref()
-            .map(|b| b.run.clone())
-            .unwrap_or_default()
+            .map_or_else(BackupSpec::default, |b| b.run.clone())
     };
     serde_json::to_value(Backup {
         metadata: ObjectMeta::default(),
@@ -352,13 +350,12 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     row.outcome = match completed.map(|c| c.reason) {
         Some(Reason::Succeeded) => Outcome::Succeeded,
         Some(Reason::Failed) => Outcome::Failed,
-        Some(Reason::Unknown) => Outcome::Unknown,
         None if holds(status, ConditionType::Progressing).is_some()
             || holds(status, ConditionType::Ready).is_some() =>
         {
             Outcome::Running
         }
-        None => Outcome::Unknown,
+        Some(Reason::Unknown) | None => Outcome::Unknown,
     };
     row.targets = covered(&backup.spec.label_selectors, volumes);
     row.finished_at = completed.map(|c| c.last_transition_time.0);
@@ -620,10 +617,6 @@ mod tests {
     use super::*;
     use crate::backups::ObjectLink;
 
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the cases pass a `json!` literal"
-    )]
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }
@@ -636,6 +629,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the cases pass a `json!` literal"
+    )]
     fn schedule(spec: Value) -> DynamicObject {
         object(json!({
             "apiVersion": "k8up.io/v1", "kind": "Schedule",
@@ -644,6 +641,10 @@ mod tests {
         }))
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the cases pass a `json!` literal"
+    )]
     fn backup(name: &str, conditions: Value) -> DynamicObject {
         object(json!({
             "apiVersion": "k8up.io/v1", "kind": "Backup",
@@ -843,13 +844,12 @@ mod tests {
     fn a_backup_whose_conditions_or_spec_do_not_read_is_unreadable_not_a_run() {
         let condition = |field: &str, value: Value| {
             let mut c = completed("Succeeded");
-            match value {
-                Value::Null => c[0].as_object_mut().unwrap().remove(field),
-                value => c[0]
-                    .as_object_mut()
-                    .unwrap()
-                    .insert(field.to_owned(), value),
-            };
+            let fields = c[0].as_object_mut().unwrap();
+            if value.is_null() {
+                fields.remove(field);
+            } else {
+                fields.insert(field.to_owned(), value);
+            }
             c
         };
         let mut odd = vec![
@@ -869,12 +869,8 @@ mod tests {
             "metadata": {"name": "no-spec", "namespace": "shop"},
             "status": {"conditions": completed("Succeeded")}
         })));
-        let names: Vec<String> = odd
-            .iter()
-            .map(|o| o.metadata.name.clone().unwrap())
-            .collect();
         let found = findings("shop", &[], &odd, &[claim("uploads"), claim("cache")]);
-        assert_eq!(found.runs.len(), names.len());
+        assert_eq!(found.runs.len(), odd.len());
         for run in &found.runs {
             assert!(run.unreadable.is_some(), "{}", run.name);
             assert_eq!(run.outcome, Outcome::Unknown, "{}", run.name);

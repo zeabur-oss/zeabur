@@ -47,7 +47,7 @@ pub struct ScheduleBackup {
 }
 
 /// A `Schedule`'s prunes.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Prune {
     /// What a prune keeps.
@@ -75,7 +75,7 @@ pub struct Retention {
 }
 
 /// A restic backend. Zeabur reads where an S3 backend writes; the rest is copied as it is.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Backend {
     /// An S3 bucket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,7 +87,7 @@ pub struct Backend {
 
 /// An S3 bucket of a backend. Zeabur reads the endpoint and the bucket; the rest is copied as it
 /// is.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct S3 {
     /// The endpoint's URL; absent when the operator's default applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -159,7 +159,9 @@ pub struct BackupSpec {
 }
 
 /// `Restore`: one snapshot written back.
-#[derive(CustomResource, Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    CustomResource, Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema,
+)]
 #[kube(
     group = "k8up.io",
     version = "v1",
