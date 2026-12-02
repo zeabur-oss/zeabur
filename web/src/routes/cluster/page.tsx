@@ -7,7 +7,7 @@ import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterWarningsQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Gaps } from "@/components/view-gaps"
-import { folded } from "@/model/alerts"
+import { folded, hasNews } from "@/model/alerts"
 import { Ago } from "@/components/bits"
 import { GapList } from "@/components/gaps"
 import { LoadingRows } from "@/components/page"
@@ -49,7 +49,7 @@ const ALERTS_SHOWN = 20
 function NodeAlerts() {
   const t = useT()
   const data = useQuery(clusterAlertsQuery).data
-  if (data?.state !== "installed" || data.items.length === 0) return null
+  if (data?.state !== "installed" || !hasNews(data)) return null
   return (
     <Section id="cluster-alerts" title={t("alerts.nodes")} count={folded(data.items).length}>
       <div className="flex flex-col gap-2">
