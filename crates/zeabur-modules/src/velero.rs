@@ -29,10 +29,11 @@
 pub mod cluster;
 pub mod crd;
 
-use self::crd::backups::{Backup, BackupStatusPhase};
-use self::crd::schedules::Schedule as VeleroSchedule;
+use zeabur_kube::DynamicObject;
+
+use self::crd::{Backup, BackupPhase, Schedule as VeleroSchedule};
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
-use crate::{Module, Read, filled_time};
+use crate::{Module, NotReadable, Read, try_parsed};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -112,22 +113,22 @@ fn schedule_scope(schedule: &VeleroSchedule) -> Scope<'_> {
 }
 
 /// How a backup in `phase` went.
-pub(crate) const fn outcome(phase: Option<&BackupStatusPhase>) -> Outcome {
+pub(crate) const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
     match phase {
-        Some(BackupStatusPhase::Completed) => Outcome::Succeeded,
-        Some(BackupStatusPhase::PartiallyFailed) => Outcome::PartiallyFailed,
-        Some(BackupStatusPhase::Failed | BackupStatusPhase::FailedValidation) => Outcome::Failed,
+        Some(BackupPhase::Completed) => Outcome::Succeeded,
+        Some(BackupPhase::PartiallyFailed) => Outcome::PartiallyFailed,
+        Some(BackupPhase::Failed | BackupPhase::FailedValidation) => Outcome::Failed,
         Some(
-            BackupStatusPhase::New
-            | BackupStatusPhase::Queued
-            | BackupStatusPhase::ReadyToStart
-            | BackupStatusPhase::InProgress
-            | BackupStatusPhase::WaitingForPluginOperations
-            | BackupStatusPhase::WaitingForPluginOperationsPartiallyFailed
-            | BackupStatusPhase::Finalizing
-            | BackupStatusPhase::FinalizingPartiallyFailed,
+            BackupPhase::New
+            | BackupPhase::Queued
+            | BackupPhase::ReadyToStart
+            | BackupPhase::InProgress
+            | BackupPhase::WaitingForPluginOperations
+            | BackupPhase::WaitingForPluginOperationsPartiallyFailed
+            | BackupPhase::Finalizing
+            | BackupPhase::FinalizingPartiallyFailed,
         ) => Outcome::Running,
-        Some(BackupStatusPhase::Deleting) | None => Outcome::Unknown,
+        Some(BackupPhase::Deleting) | None => Outcome::Unknown,
     }
 }
 
@@ -135,75 +136,122 @@ fn backup_outcome(backup: &Backup) -> Outcome {
     outcome(backup.status.as_ref().and_then(|s| s.phase.as_ref()))
 }
 
-/// Whether one of `backups` covers `namespace` and left a backup in its store.
+/// Whether one of `backups` covers `namespace` and left a backup in its store. A backup that does
+/// not read goes to `unread`: it may be one.
 ///
-/// Velero keeps the
-/// `Backup`s in step with its object storage and deletes one with its files when it expires
-/// [velero-works], so all of them count, not only the newest runs.
+/// Velero keeps the `Backup`s in step with its object storage and deletes one with its files when
+/// it expires [velero-works], so all of them count, not only the newest runs.
 #[must_use]
-pub fn stored(namespace: &str, backups: &[Backup]) -> bool {
-    backups.iter().any(|backup| {
-        backup_scope(backup).covers(namespace)
-            && matches!(
-                backup_outcome(backup),
-                Outcome::Succeeded | Outcome::PartiallyFailed
-            )
-    })
+pub fn stored(namespace: &str, backups: &[DynamicObject], unread: &mut Vec<NotReadable>) -> bool {
+    let mut stored = false;
+    for object in backups {
+        match try_parsed::<Backup>(object) {
+            Ok(backup) => {
+                stored |= backup_scope(&backup).covers(namespace)
+                    && matches!(
+                        backup_outcome(&backup),
+                        Outcome::Succeeded | Outcome::PartiallyFailed
+                    );
+            }
+            Err(error) => unread.push(error),
+        }
+    }
+    stored
+}
+
+/// The targets of an object that does not read: it may cover the namespace and its volumes.
+fn unknown_scope(namespace: &str, volumes: &[String]) -> Vec<Target> {
+    Scope {
+        included: &[],
+        excluded: &[],
+        fs_backup: Some(true),
+    }
+    .targets(namespace, volumes)
+}
+
+fn object_name(object: &DynamicObject) -> (&str, &str) {
+    (
+        object.metadata.namespace.as_deref().unwrap_or_default(),
+        object.metadata.name.as_deref().unwrap_or_default(),
+    )
 }
 
 /// What Velero's objects say about `namespace` and its claims (`volumes`). Runs are the newest
-/// ten.
+/// ten. An object that does not read is a row of its own that may cover the namespace.
 #[must_use]
 pub fn findings(
     namespace: &str,
-    schedules: &[VeleroSchedule],
-    backups: &[Backup],
+    schedules: &[DynamicObject],
+    backups: &[DynamicObject],
     volumes: &[String],
 ) -> Findings {
     let mut out = Findings::default();
-    for schedule in schedules {
-        let scope = schedule_scope(schedule);
+    for object in schedules {
+        let (object_namespace, object_name) = object_name(object);
+        let mut row = Schedule {
+            object: Some(SCHEDULES.object(object_namespace, object_name)),
+            name: format!("{object_namespace}/{object_name}"),
+            provider: MODULE.id.to_owned(),
+            ..Schedule::default()
+        };
+        let schedule = match try_parsed::<VeleroSchedule>(object) {
+            Ok(schedule) => schedule,
+            Err(error) => {
+                row.targets = unknown_scope(namespace, volumes);
+                row.unreadable = Some(error.error);
+                out.schedules.push(row);
+                continue;
+            }
+        };
+        let scope = schedule_scope(&schedule);
         if !scope.covers(namespace) || schedule.spec.schedule.is_empty() {
             continue;
         }
         let targets = scope.targets(namespace, volumes);
         let fs_backup = targets.iter().any(|t| t.kind == TargetKind::Volume);
-        let object_namespace = schedule.metadata.namespace.as_deref().unwrap_or_default();
-        let object_name = schedule.metadata.name.as_deref().unwrap_or_default();
-        out.schedules.push(Schedule {
-            object: Some(SCHEDULES.object(object_namespace, object_name)),
-            name: format!("{object_namespace}/{object_name}"),
-            provider: MODULE.id.to_owned(),
-            cron: schedule.spec.schedule.clone(),
-            paused: schedule.spec.paused.unwrap_or(false),
-            targets,
-            note: (!fs_backup && !volumes.is_empty()).then(|| VOLUMES_NEED_SNAPSHOTS.to_owned()),
-            ..Schedule::default()
-        });
+        row.cron = schedule.spec.schedule;
+        row.paused = schedule.spec.paused.unwrap_or(false);
+        row.targets = targets;
+        row.note = (!fs_backup && !volumes.is_empty()).then(|| VOLUMES_NEED_SNAPSHOTS.to_owned());
+        out.schedules.push(row);
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    for backup in backups {
-        let scope = backup_scope(backup);
+    for object in backups {
+        let (object_namespace, object_name) = object_name(object);
+        let mut row = Run {
+            unreadable: None,
+            name: object_name.to_owned(),
+            provider: MODULE.id.to_owned(),
+            targets: unknown_scope(namespace, volumes),
+            outcome: Outcome::Unknown,
+            started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+            finished_at: None,
+            message: None,
+            restore_from: None,
+            object: Some(BACKUPS.object(object_namespace, object_name)),
+        };
+        let backup = match try_parsed::<Backup>(object) {
+            Ok(backup) => backup,
+            Err(error) => {
+                row.unreadable = Some(error.error);
+                out.runs.push(row);
+                continue;
+            }
+        };
+        let scope = backup_scope(&backup);
         if !scope.covers(namespace) {
             continue;
         }
         let status = backup.status.clone().unwrap_or_default();
-        let errors = status.errors.filter(|n| *n > 0);
-        out.runs.push(Run {
-            unreadable: None,
-            name: backup.metadata.name.clone().unwrap_or_default(),
-            provider: MODULE.id.to_owned(),
-            targets: scope.targets(namespace, volumes),
-            outcome: backup_outcome(backup),
-            started_at: filled_time(status.start_timestamp.as_ref()),
-            finished_at: filled_time(status.completion_timestamp.as_ref()),
-            message: errors.map(|n| format!("{n} errors")),
-            restore_from: None,
-            object: Some(BACKUPS.object(
-                backup.metadata.namespace.as_deref().unwrap_or_default(),
-                backup.metadata.name.as_deref().unwrap_or_default(),
-            )),
-        });
+        row.targets = scope.targets(namespace, volumes);
+        row.outcome = backup_outcome(&backup);
+        row.started_at = status.start_timestamp.map(|t| t.0);
+        row.finished_at = status.completion_timestamp.map(|t| t.0);
+        row.message = status
+            .errors
+            .filter(|n| *n > 0)
+            .map(|n| format!("{n} errors"));
+        out.runs.push(row);
     }
     newest(&mut out.runs, 10);
     out
@@ -213,7 +261,7 @@ pub fn findings(
 mod tests {
     use super::*;
 
-    fn object<K: serde::de::DeserializeOwned>(value: serde_json::Value) -> K {
+    fn object(value: serde_json::Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }
 
@@ -326,14 +374,74 @@ mod tests {
                            "completionTimestamp": format!("2026-10-{:02}T03:00:00Z", n)}
             }))
         };
-        let mut backups: Vec<Backup> = (2..=15)
+        let mut unread = Vec::new();
+        let mut backups: Vec<DynamicObject> = (2..=15)
             .map(|n| backup(n, "Failed", serde_json::json!(["*"])))
             .collect();
-        assert!(!stored("shop", &backups));
+        assert!(!stored("shop", &backups, &mut unread));
         backups.push(backup(1, "Completed", serde_json::json!(["other"])));
-        assert!(!stored("shop", &backups));
+        assert!(!stored("shop", &backups, &mut unread));
         backups.push(backup(1, "Completed", serde_json::json!(["shop"])));
         assert_eq!(findings("shop", &[], &backups, &[]).runs.len(), 10);
-        assert!(stored("shop", &backups));
+        assert!(stored("shop", &backups, &mut unread));
+        assert_eq!(unread, Vec::new());
+    }
+
+    #[test]
+    fn a_schedule_or_backup_that_does_not_read_is_its_own_row_and_the_others_stay() {
+        let fine = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Schedule",
+            "metadata": {"name": "daily", "namespace": "velero"},
+            "spec": {"schedule": "0 3 * * *", "template": {"includedNamespaces": ["shop"]}}
+        }));
+        let odd = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Schedule",
+            "metadata": {"name": "odd", "namespace": "velero"},
+            "spec": {"schedule": "0 4 * * *"}
+        }));
+        let done = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Backup",
+            "metadata": {"name": "daily-1", "namespace": "velero"},
+            "spec": {"includedNamespaces": ["shop"]},
+            "status": {"phase": "Completed"}
+        }));
+        let broken = object(serde_json::json!({
+            "apiVersion": "velero.io/v1", "kind": "Backup",
+            "metadata": {"name": "daily-2", "namespace": "velero"},
+            "spec": {"includedNamespaces": ["shop"]},
+            "status": {"phase": "Completed", "startTimestamp": "yesterday"}
+        }));
+        let found = findings(
+            "shop",
+            &[fine, odd],
+            &[done.clone(), broken.clone()],
+            &["data".to_owned()],
+        );
+        let odd = found
+            .schedules
+            .iter()
+            .find(|s| s.name == "velero/odd")
+            .unwrap();
+        assert!(odd.unreadable.is_some());
+        assert!(odd.targets.iter().any(|t| t.name == "data"));
+        let daily = found
+            .schedules
+            .iter()
+            .find(|s| s.name == "velero/daily")
+            .unwrap();
+        assert_eq!(daily.unreadable, None);
+        let broken_run = found.runs.iter().find(|r| r.name == "daily-2").unwrap();
+        assert!(broken_run.unreadable.is_some());
+        assert_eq!(broken_run.outcome, Outcome::Unknown);
+        let done_run = found.runs.iter().find(|r| r.name == "daily-1").unwrap();
+        assert_eq!(done_run.outcome, Outcome::Succeeded);
+
+        let mut unread = Vec::new();
+        assert!(!stored("shop", &[broken.clone()], &mut unread));
+        assert_eq!(
+            unread.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+            ["daily-2"]
+        );
+        assert!(stored("shop", &[done, broken], &mut Vec::new()));
     }
 }

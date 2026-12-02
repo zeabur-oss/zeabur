@@ -29,9 +29,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
-use zeabur_modules::velero::crd::backups::Backup;
-use zeabur_modules::velero::crd::backupstoragelocations::BackupStorageLocation;
-use zeabur_modules::velero::crd::downloadrequests::DownloadRequest;
+use zeabur_modules::velero::crd::{Backup, BackupStorageLocation, DownloadRequest};
 use zeabur_modules::velero::{self, cluster as v};
 
 use super::backups::{GROUP, chosen_location, not_installed, objects, typed};

@@ -85,6 +85,7 @@ filter() {
 crd_names() {
   case $1 in
   k8up) echo "backups.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
+  velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
   esac
 }
 

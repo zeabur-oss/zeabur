@@ -227,12 +227,8 @@ async fn gather(
         .await?
         {
             Ok([schedules, runs]) => {
-                g.findings.push(velero::findings(
-                    project,
-                    &zeabur_modules::try_parsed_all(&schedules)?,
-                    &zeabur_modules::try_parsed_all(&runs)?,
-                    names,
-                ));
+                g.findings
+                    .push(velero::findings(project, &schedules, &runs, names));
                 ProviderState::Installed
             }
             Err(state) => state,
