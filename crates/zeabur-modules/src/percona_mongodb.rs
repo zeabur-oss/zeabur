@@ -84,8 +84,8 @@ fn state(word: Option<&str>, members: i64, ready: i64) -> State {
         Some("ready") => databases::by_members(members, ready),
         Some("error") => State::Failed,
         Some("paused" | "stopping") => State::Paused,
-        Some("initializing") | None => State::Progressing,
-        Some(_) => State::Unknown,
+        Some("initializing") => State::Progressing,
+        Some(_) | None => State::Unknown,
     }
 }
 
@@ -93,8 +93,8 @@ fn outcome(word: Option<&str>) -> Outcome {
     match word {
         Some("ready") => Outcome::Succeeded,
         Some("error" | "rejected") => Outcome::Failed,
-        Some("waiting" | "requested" | "running") | None => Outcome::Running,
-        Some(_) => Outcome::Unknown,
+        Some("waiting" | "requested" | "running") => Outcome::Running,
+        Some(_) | None => Outcome::Unknown,
     }
 }
 
@@ -386,45 +386,6 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
     }
 }
 
-/// `b` as a run of the cluster `name`, or `None` when it is not one; a gap in its status goes to
-/// `gaps`.
-fn run_of(b: &DynamicObject, name: &str, target: &Target, gaps: &mut Vec<ViewGap>) -> Option<Run> {
-    let backup_name = b.metadata.name.as_deref().unwrap_or_default();
-    // A backup that is not the shape of its kind has no readable `spec.clusterName`: it
-    // cannot be tied to this cluster, so it is left out, and it blanks no database.
-    let run = read::<BackupWire>(b, VERSION).ok()?;
-    if run.spec.cluster_name.as_deref() != Some(name) {
-        return None;
-    }
-    let mut own = Vec::new();
-    let status = run
-        .status
-        .get("status", VERSION, &mut own)
-        .cloned()
-        .unwrap_or_default();
-    let outcome = if own.is_empty() {
-        outcome(status.state.as_deref())
-    } else {
-        Outcome::Unknown
-    };
-    gaps.extend(own.into_iter().map(|gap| gap.of(backup_name)));
-    Some(Run {
-        unreadable: None,
-        name: b.metadata.name.clone().unwrap_or_default(),
-        provider: MODULE.id.to_owned(),
-        targets: vec![target.clone()],
-        outcome,
-        started_at: filled_time(status.start.as_ref())
-            .or_else(|| b.metadata.creation_timestamp.as_ref().map(|t| t.0)),
-        finished_at: filled_time(status.completed.as_ref()),
-        message: filled(status.error.as_ref()),
-        restore_from: (outcome == Outcome::Succeeded)
-            .then(|| filled(status.destination.as_ref()))
-            .flatten(),
-        object: None,
-    })
-}
-
 /// The cluster's backups: where they go, the scheduled tasks, and the newest twenty runs.
 fn backups_of(
     namespace: &str,
@@ -473,10 +434,41 @@ fn backups_of(
                 .map(|count| count.to_string());
             s3_store(storage_name, storage, enabled, retention)
         });
-    let mut runs: Vec<Run> = backups
-        .iter()
-        .filter_map(|b| run_of(b, name, &target, gaps))
-        .collect();
+    let mut runs = Vec::new();
+    for b in backups {
+        let backup_name = b.metadata.name.as_deref().unwrap_or_default();
+        // A backup that is not the shape of its kind has no readable `spec.clusterName`: it
+        // cannot be tied to this cluster, so it is left out, and it blanks no database.
+        let Ok(run) = read::<BackupWire>(b, VERSION) else {
+            continue;
+        };
+        if run.spec.cluster_name.as_deref() != Some(name) {
+            continue;
+        }
+        let mut own = Vec::new();
+        let status = run
+            .status
+            .get("status", VERSION, &mut own)
+            .cloned()
+            .unwrap_or_default();
+        gaps.extend(own.into_iter().map(|gap| gap.of(backup_name)));
+        let outcome = outcome(status.state.as_deref());
+        runs.push(Run {
+            unreadable: None,
+            name: b.metadata.name.clone().unwrap_or_default(),
+            provider: MODULE.id.to_owned(),
+            targets: vec![target.clone()],
+            outcome,
+            started_at: filled_time(status.start.as_ref())
+                .or_else(|| b.metadata.creation_timestamp.as_ref().map(|t| t.0)),
+            finished_at: filled_time(status.completed.as_ref()),
+            message: filled(status.error.as_ref()),
+            restore_from: (outcome == Outcome::Succeeded)
+                .then(|| filled(status.destination.as_ref()))
+                .flatten(),
+            object: None,
+        });
+    }
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
     // The operator has seen this spec, restarted the members with the backup agents and given
@@ -658,14 +650,6 @@ mod tests {
     }
 
     #[test]
-    fn no_state_yet_is_starting_and_an_unknown_word_is_unknown() {
-        assert_eq!(state(None, 3, 0), State::Progressing);
-        assert_eq!(state(Some("aNewState"), 3, 0), State::Unknown);
-        assert_eq!(outcome(None), Outcome::Running);
-        assert_eq!(outcome(Some("aNewState")), Outcome::Unknown);
-    }
-
-    #[test]
     fn a_single_member_replica_set_with_backups_to_s3() {
         let cluster = object(serde_json::json!({
             "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
@@ -836,7 +820,6 @@ mod tests {
         assert!(!db.backups.ready);
         assert_eq!(db.backups.unread.len(), 1);
         assert_eq!(db.backups.unread[0].object.as_deref(), Some("now-1"));
-        assert_eq!(db.backups.runs[0].outcome, Outcome::Unknown);
         assert_eq!(
             database("shop", &cluster, &[backup("other")])
                 .backups

@@ -37,7 +37,7 @@ use serde::Deserialize;
 use zeabur_kube::DynamicObject;
 
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
-use crate::{Module, Read, filled};
+use crate::{Module, Read, filled, read_as};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -153,9 +153,9 @@ struct Status {
 fn state(phase: Option<&str>, members: i64) -> State {
     match phase {
         Some("Running") => databases::by_members(members, members),
-        Some("Pending") | None => State::Progressing,
+        Some("Pending") => State::Progressing,
         Some("Failed") => State::Failed,
-        Some(_) => State::Unknown,
+        Some(_) | None => State::Unknown,
     }
 }
 
@@ -209,17 +209,11 @@ fn first_user(view: &View, name: &str) -> Option<AppUser> {
 #[must_use]
 pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
     let name = cluster.metadata.name.clone().unwrap_or_default();
-    let parsed = View::deserialize(&cluster.data);
-    let reads = parsed.is_ok();
-    let read = parsed.unwrap_or_default();
+    let read: View = read_as(cluster);
     let spec = &read.spec;
     let members = spec.members.unwrap_or(0);
     let phase = filled(read.status.phase.as_ref());
-    let state = if reads {
-        state(phase.as_deref(), members)
-    } else {
-        State::Unknown
-    };
+    let state = state(phase.as_deref(), members);
     let service = filled(spec.stateful_set.spec.service_name.as_ref())
         .unwrap_or_else(|| format!("{name}-svc"));
     let port = spec
@@ -311,23 +305,6 @@ mod tests {
 
     fn object(value: serde_json::Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
-    }
-
-    #[test]
-    fn no_phase_yet_is_starting_and_an_unknown_phase_is_unknown() {
-        assert_eq!(state(None, 3), State::Progressing);
-        assert_eq!(state(Some("ANewPhase"), 3), State::Unknown);
-    }
-
-    #[test]
-    fn a_replica_set_that_does_not_read_is_unknown_not_starting() {
-        let odd = object(serde_json::json!({
-            "apiVersion": "mongodbcommunity.mongodb.com/v1", "kind": "MongoDBCommunity",
-            "metadata": {"name": "mongo", "namespace": "shop"},
-            "spec": {"members": 3},
-            "status": {"phase": {"weird": true}}
-        }));
-        assert_eq!(database("shop", &odd).state, State::Unknown);
     }
 
     #[test]

@@ -209,7 +209,6 @@ fn state(meta: &ObjectMeta, facts: &Facts) -> State {
         Status::Failed => State::Failed,
         Status::InProgress => State::Progressing,
         Status::Current if readiness.reason == Reason::Ready => State::Ready,
-        Status::Current if status.conditions.is_empty() => State::Progressing,
         Status::Current => State::Unknown,
     }
 }
@@ -662,16 +661,6 @@ mod tests {
         assert_eq!(db.app, None);
         assert_eq!(db.unread.len(), 1);
         assert_eq!(db.unread[0].path, "spec.port");
-    }
-
-    #[test]
-    fn a_server_the_operator_has_not_reported_on_is_starting() {
-        let fresh = object(serde_json::json!({
-            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
-            "metadata": {"name": "maria", "namespace": "shop"},
-            "spec": {"storage": {"size": "5Gi"}}
-        }));
-        assert_eq!(database("shop", &fresh, &[], &[]).state, State::Progressing);
     }
 
     #[test]

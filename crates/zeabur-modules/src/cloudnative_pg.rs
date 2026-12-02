@@ -245,8 +245,7 @@ fn generic_status(conditions: &[Cond]) -> GenericStatus {
 }
 
 /// The state of a `Cluster` by the kstatus generic rule and its ready instances. A hibernated
-/// `Cluster` is paused. One with no `Ready` condition yet is progressing when it has a phase or
-/// no conditions at all.
+/// `Cluster` is paused, and one with a phase but no `Ready` condition yet is progressing.
 fn state(
     metadata: &ObjectMeta,
     conditions: &[Cond],
@@ -269,7 +268,7 @@ fn state(
         Status::Current if readiness.reason == Reason::Ready => {
             databases::by_members(members, ready)
         }
-        Status::Current if has_phase || status.conditions.is_empty() => State::Progressing,
+        Status::Current if has_phase => State::Progressing,
         Status::Current => State::Unknown,
     }
 }
@@ -1005,7 +1004,6 @@ fn all_findings(
             Some("completed") => Outcome::Succeeded,
             Some("failed" | "walArchivingFailing" | "invalid backup definition") => Outcome::Failed,
             Some("pending" | "started" | "running" | "finalizing") => Outcome::Running,
-            None if status.is_none_or(|s| matches!(s.phase, Field::Absent)) => Outcome::Running,
             _ => Outcome::Unknown,
         };
         let time = |value: Option<String>, path: &str, unread: &mut Vec<ViewGap>| {
@@ -1370,7 +1368,7 @@ mod tests {
             state(serde_json::json!({"phase": "Setting up primary"})),
             State::Progressing
         );
-        assert_eq!(state(serde_json::json!({})), State::Progressing);
+        assert_eq!(state(serde_json::json!({})), State::Unknown);
     }
 
     #[test]
@@ -1386,7 +1384,7 @@ mod tests {
             "spec": {"configuration": {"destinationPath": "s3://b/p"}}
         }));
         let db = database("shop", &pg, &[store], &[], &[]);
-        assert_eq!(db.state, State::Progressing);
+        assert_eq!(db.state, State::Unknown);
         assert!(!db.backups.ready);
         assert!(!db.backups.store.unwrap().in_use);
     }
@@ -1604,25 +1602,6 @@ mod tests {
             vec![target_named("pg-backup").unwrap()]
         );
         assert_eq!(found.runs[0].unreadable, None);
-    }
-
-    #[test]
-    fn a_backup_the_operator_has_not_picked_up_yet_is_running() {
-        let backup = |status: serde_json::Value| {
-            let mut backup = object(serde_json::json!({
-                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
-                "metadata": {"name": "pg-1", "namespace": "shop"},
-                "spec": {"cluster": {"name": "pg"}, "method": "plugin"}
-            }));
-            if !status.is_null() {
-                backup.data["status"] = status;
-            }
-            backup
-        };
-        for status in [serde_json::Value::Null, serde_json::json!({})] {
-            let found = findings("shop", &[], &[backup(status)]);
-            assert_eq!(found.runs[0].outcome, Outcome::Running);
-        }
     }
 
     #[test]

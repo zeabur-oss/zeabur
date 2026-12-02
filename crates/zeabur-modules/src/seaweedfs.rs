@@ -487,7 +487,8 @@ fn ready_message(conditions: &[Condition]) -> Option<String> {
 }
 
 /// The state of a `Seaweed` by the kstatus generic rule and its ready members: some ready while
-/// it is not is degraded. A `Seaweed` with no conditions yet is not reconciled, so progressing.
+/// it is not is degraded. A `Seaweed` with no `status` yet is not reconciled, which is the rule's
+/// own answer.
 fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64) -> State {
     let readiness = readiness::generic(metadata, status).readiness;
     match readiness.status {
@@ -497,7 +498,6 @@ fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64
         Status::Current if readiness.reason == Reason::Ready => {
             databases::by_members(members, ready)
         }
-        Status::Current if status.conditions.is_empty() => State::Progressing,
         Status::Current => State::Unknown,
     }
 }
@@ -944,7 +944,7 @@ mod tests {
     }
 
     #[test]
-    fn a_store_the_operator_has_not_reported_on_is_progressing_without_a_gap() {
+    fn a_store_the_operator_has_not_reported_on_is_unknown_without_a_gap() {
         for status in [None, Some(serde_json::json!(null))] {
             let mut fresh = seaweed(&serde_json::json!({}));
             match status {
@@ -954,7 +954,7 @@ mod tests {
                 }
             }
             let store = store(&fresh);
-            assert_eq!((store.state, store.members), (State::Progressing, 4));
+            assert_eq!((store.state, store.members), (State::Unknown, 4));
             assert_eq!(store.unread, []);
         }
     }

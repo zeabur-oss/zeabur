@@ -113,9 +113,9 @@ struct Status {
 fn state(phase: Option<&str>, members: i64) -> State {
     match phase {
         Some("Ready") => databases::by_members(members, members),
-        Some("Configuring" | "RollingUpdate" | "ResourcesCreated") | None => State::Progressing,
+        Some("Configuring" | "RollingUpdate" | "ResourcesCreated") => State::Progressing,
         Some("NotReady") => State::Degraded,
-        Some(_) => State::Unknown,
+        Some(_) | None => State::Unknown,
     }
 }
 
@@ -250,12 +250,6 @@ mod tests {
 
     fn database(namespace: &str, store: &DynamicObject) -> Database {
         super::database(namespace, store).unwrap()
-    }
-
-    #[test]
-    fn no_phase_yet_is_starting_and_an_unknown_phase_is_unknown() {
-        assert_eq!(state(None, 1), State::Progressing);
-        assert_eq!(state(Some("ANewPhase"), 1), State::Unknown);
     }
 
     #[test]
