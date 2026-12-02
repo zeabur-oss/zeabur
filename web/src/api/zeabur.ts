@@ -3575,37 +3575,6 @@ export const Readiness = {
 } as const
 
 /**
- * Why a field could not be used.
- */
-export type ViewGapReason =
-  | {
-      type: "unset"
-    }
-  | {
-      /** What the reader said. */
-      error: string
-      type: "unread"
-    }
-
-/**
- * A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
- * not known. The page words it.
- */
-export type ViewGap = {
-  /**
-   * The object it is a field of, when it is not the database itself (an `ObjectStore`).
-   * @nullable
-   */
-  object?: string | null
-  /** The field's path in the operator's CRD, such as `spec.instances`. */
-  path: string
-  /** Why it could not be used. */
-  reason: ViewGapReason
-  /** The operator release the path is of, such as `CloudNativePG v1.30.1`. */
-  version: string
-}
-
-/**
  * One `ClusterIssuer`.
  */
 export type IssuerView = {
