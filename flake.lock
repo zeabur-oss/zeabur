@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796044004,
-        "narHash": "sha256-jXwFlFO/mr4C+4ysnSSarkicn9JJ++C9hrCgqYPFDnY=",
+        "lastModified": 1796338631,
+        "narHash": "sha256-IFCrwj8CYL4ei0SSWpb/ZPiZvVGSFg+B3swMD7r02FQ=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "78e675ff3f577dce35245f690141d065c27504af",
+        "rev": "46864eb080567784367fb13c4b8a850b3110f141",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.6.5",
+        "ref": "v0.6.6",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-+8Wcshr2lBSDm+h31cEaUZDtqh3XV9pVQdtDA4+Is6M=",
+        "narHash": "sha256-JZ2Da9o7nDwKXuLRxpxCBcMTloEJAZtnFWBvcFfrRjc=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/api-v1.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/api-v1.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/api-v1.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/api-v1.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-c6n/iXaw3QBbA2edFnkqM1rp94H7NvfjWF66l8nxDvs=",
+        "narHash": "sha256-/1MezsEyYXR4mqiX57bsiqPWiGcoUtTOYj7iLwn2aUo=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/bundle.tar.gz"
       }
     },
     "fenix": {
@@ -184,11 +184,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794646145,
-        "narHash": "sha256-rpqDyUM/d5fACYB8W+wKxxO57ICWjjalzb2X25oFFkY=",
+        "lastModified": 1796151532,
+        "narHash": "sha256-63hPYv/hYH04y0RhFwlmJSgnT9QKLQ26Uza3GWH0x5U=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "5b87ee0513c29127a01ad06e9cb362ea5ce91e78",
+        "rev": "5543c39be2dcdd4e126736a764789e7ed7af4f74",
         "type": "github"
       },
       "original": {
