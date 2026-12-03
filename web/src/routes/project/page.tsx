@@ -33,6 +33,9 @@ import { groupProblems, type ProblemGroup } from "@/model/attention"
 import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
 import { projectTitle } from "@/model/project"
+import { BackupProblemRow } from "@/components/backup-card.prototype"
+import { backupsPrototype, withoutBackups } from "@/model/backup-parts.prototype"
+import { useBackupProblems } from "@/model/backup-problems.prototype"
 import { needsAttention, statusOf, type Project, type Service } from "@/model/service"
 import { mapLayout, ProjectMap } from "@/routes/project/architecture"
 import { ProjectData, refusedPlaces, useProjectEvents } from "@/routes/project/data"
@@ -64,7 +67,11 @@ export function ProjectPage() {
     <div className="flex min-h-full flex-1 flex-col">
       <ProjectData project={project}>
         {(data, unreadable) => (
-          <ProjectBody project={project} data={data} unreadable={unreadable} />
+          <ProjectBody
+            project={project}
+            data={backupsPrototype ? withoutBackups(data).project : data}
+            unreadable={unreadable}
+          />
         )}
       </ProjectData>
     </div>
@@ -209,9 +216,32 @@ function Header({ project, data, view }: { project: string; data: Project; view?
   )
 }
 
+/** PROTOTYPE (VITE_PROTO_BACKUPS=1): each failing backup once, above the map. */
+function BackupProblems({ project }: { project: string }) {
+  const problems = useBackupProblems([project])
+  if (problems.length === 0) return null
+  return (
+    <section
+      aria-labelledby="project-backup-problems"
+      className="rounded-xl border border-v2-border bg-card"
+    >
+      <h2 id="project-backup-problems" className="px-4 pt-3 text-sm font-medium">
+        需要處理
+      </h2>
+      <ul>
+        {problems.map((p) => (
+          <BackupProblemRow key={`${p.target.kind}/${p.target.name}`} problem={p} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function HealthPill({ project }: { project: string }) {
   const t = useT()
   const health = useQuery(projectQuery(project)).data?.health
+  const backups = useBackupProblems([project])
+  if (backups.length > 0) return <StatusPill health="fail">{backups.length} 個備份失敗</StatusPill>
   if (!health || health.services === 0) return null
   if (health.worst === "fail")
     return (
@@ -377,6 +407,9 @@ function MapView({
           <Problems project={project} services={data.services} />
         </PageColumn>
       ) : null}
+      <PageColumn className="mb-4 shrink-0 empty:hidden">
+        <BackupProblems project={project} />
+      </PageColumn>
       <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.services)} />
       <ProjectMap project={project} data={data} selected={search.service} onSelect={select}>
         {wide ? (
@@ -434,6 +467,7 @@ function ListView({
     return (
       <PageColumn gap="md" className="mb-12">
         <Problems project={project} services={data.services} />
+        <BackupProblems project={project} />
         {services}
         {data.services.length > FEW ? (
           <SectionChips project={project} data={data} events={events} unreadable={unreadable} />
@@ -448,6 +482,7 @@ function ListView({
   return (
     <PageColumn gap="md" className="mb-12">
       <Problems project={project} services={data.services} />
+      <BackupProblems project={project} />
       {/* Activity sits under the services, so the two columns end close together. */}
       <div className="@container">
         <div className="overview-columns">

@@ -12,7 +12,13 @@ import InfoIcon from "~icons/ph/info"
 import SquaresFourIcon from "~icons/ph/squares-four"
 import StackIcon from "~icons/ph/stack"
 
-import { backupsQuery, databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
+import {
+  backupsQuery,
+  databasesQuery,
+  objectStorageQuery,
+  projectQuery,
+  withoutOwnedJobs,
+} from "@/api/queries"
 import { AddMenu } from "@/components/add/menu"
 import { RoleIcon, ServiceIcon } from "@/components/service-icon"
 import { DockToggle } from "@/components/shell/dock-slot"
@@ -43,6 +49,7 @@ import {
 import { useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { backupsPrototype, withoutBackups, type VolumeBackup } from "@/model/backup-parts.prototype"
+import { backupTargets } from "@/model/backup-targets.prototype"
 import { withoutDatabases } from "@/model/database-parts"
 import { stateHealth } from "@/model/databases"
 import { projectTitle } from "@/model/project"
@@ -143,7 +150,10 @@ function ProjectNav({ project }: { project: string }) {
   const place = usePlace()
   // Owned Jobs included: the sidebar folds them under their owners.
   const view = useQuery({ ...projectQuery(project), select: undefined })
-  const backups = useQuery({ ...backupsQuery(project), enabled: backupsPrototype })
+  const backups = useQuery({
+    ...backupsQuery(project),
+    enabled: backupsPrototype,
+  })
   const split = useMemo(
     () =>
       view.data && backupsPrototype
@@ -313,7 +323,12 @@ function Services({
       />
     ) : (
       <Fragment key={serviceId(root.lead)}>
-        <ServiceRow project={project} service={root.lead} child={child} current={isCurrent(root.lead)} />
+        <ServiceRow
+          project={project}
+          service={root.lead}
+          child={child}
+          current={isCurrent(root.lead)}
+        />
         {volumeBackups?.get(serviceId(root.lead))?.map((b) => (
           <SidebarItem
             key={b.claim}
@@ -323,7 +338,10 @@ function Services({
             icon={<ArchiveIcon aria-hidden="true" />}
             trailing={<HealthDot health={b.failed.length > 0 ? "fail" : b.schedule.rollup} />}
           >
-            備份 <span translate="no" className="text-tertiary">{b.claim}</span>
+            備份{" "}
+            <span translate="no" className="text-tertiary">
+              {b.claim}
+            </span>
           </SidebarItem>
         ))}
       </Fragment>
@@ -578,16 +596,43 @@ function DatabaseSection({ project }: { project: string }) {
   if (items.length === 0) return null
   return (
     <SidebarSection title={t("db.title")}>
-      {items.map((database) => (
-        <StoreItem
-          key={`${database.engine}/${database.name}`}
-          link={databaseLink(project, database)}
-          icon={DatabaseIcon}
-          current={place.database === `${databaseKind(database)}/${database.name}`}
-          state={database.state}
-          name={database.name}
-        />
-      ))}
+      {items.map((database) => {
+        const backup = backupsPrototype
+          ? backupTargets(undefined, [database]).find((b) => b.kind === "database")
+          : undefined
+        return (
+          <Fragment key={`${database.engine}/${database.name}`}>
+            <StoreItem
+              link={databaseLink(project, database)}
+              icon={DatabaseIcon}
+              current={place.database === `${databaseKind(database)}/${database.name}`}
+              state={database.state}
+              name={database.name}
+            />
+            {backup ? (
+              <SidebarItem
+                tone="child"
+                className="pl-6"
+                render={<Link {...databaseLink(project, database, "backups")} />}
+                icon={<ArchiveIcon aria-hidden="true" />}
+                trailing={
+                  <HealthDot
+                    health={
+                      backup.state === "failing"
+                        ? "fail"
+                        : backup.state === "running"
+                          ? "progress"
+                          : "ok"
+                    }
+                  />
+                }
+              >
+                備份
+              </SidebarItem>
+            ) : null}
+          </Fragment>
+        )
+      })}
     </SidebarSection>
   )
 }
