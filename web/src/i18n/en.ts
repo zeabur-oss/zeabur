@@ -1640,8 +1640,6 @@ export const en = {
   "object.conditions": "Conditions",
   "object.status": "Status",
   "object.noStatus": "This object reports no status.",
-  "object.moreStatus": (fields: string) => `Other fields: ${fields}`,
-  "object.statusLabel": (name: string) => `Status of ${name}`,
   "create.button": "Create",
   "create.title": (project: string) => `Create in ${project}`,
   "create.palette": (project: string) => `Create in ${project}…`,

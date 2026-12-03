@@ -1539,8 +1539,6 @@ export const zhCN: Messages = {
   "object.conditions": "状况",
   "object.status": "状态",
   "object.noStatus": "这个对象没有报告状态。",
-  "object.moreStatus": (fields: string) => `其他字段：${fields}`,
-  "object.statusLabel": (name: string) => `${name} 的状态`,
   "tab.yaml": "YAML",
   "yaml.intro": (name: string) => `这份是目前 ${name} 在集群里的配置，改了会照原样写入。`,
   "yaml.podReplaced": (owner: string) => `删除这个副本后，${owner} 会创建新的副本。`,

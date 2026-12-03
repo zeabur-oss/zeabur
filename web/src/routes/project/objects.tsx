@@ -32,6 +32,7 @@ import {
   VariantE,
   VariantF,
   VariantG,
+  VariantH,
 } from "@/routes/project/objects.prototype"
 import {
   Empty,
@@ -129,7 +130,15 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
+        {search.variant === "H" ? (
+          <VariantH
+            project={project}
+            kinds={[...kinds.values()]}
+            onYaml={() => {}}
+            selected={search.object}
+            onSelect={(key) => set({ object: key })}
+          />
+        ) : search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
           <Prototype
             variant={search.variant}
             project={project}
@@ -163,7 +172,7 @@ export function ObjectsPage() {
           />
         )}
       </PageColumn>
-      {address ? (
+      {address && search.variant !== "H" ? (
         <Suspense fallback={null}>
           <ObjectSheet
             project={project}

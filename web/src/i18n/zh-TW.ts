@@ -1542,8 +1542,6 @@ export const zhTW: Messages = {
   "object.conditions": "狀況",
   "object.status": "狀態",
   "object.noStatus": "這個物件沒有回報狀態。",
-  "object.moreStatus": (fields: string) => `其他欄位：${fields}`,
-  "object.statusLabel": (name: string) => `${name} 的狀態`,
   "tab.yaml": "YAML",
   "yaml.intro": (name: string) => `這份是目前 ${name} 在叢集裡的設定，改了會照原樣寫入。`,
   "yaml.podReplaced": (owner: string) => `刪除這個副本後，${owner} 會建立新的副本。`,

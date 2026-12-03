@@ -12,7 +12,7 @@ import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import XIcon from "~icons/ph/x"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, objectQuery, projectQuery } from "@/api/queries"
+import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { ObjectOverview } from "@/components/object-overview"
@@ -830,7 +830,7 @@ const PLAIN: Record<string, string> = {
 export function ObjectProblems({ project, kinds }: { project: string; kinds: Kind[] }) {
   const items = useItems(project, kinds).filter((i) => bad(i.health) && i.next)
   return items.map((i) => {
-    const href = ownerHref(project, i.owner, i) ?? `/projects/${project}/objects?object=${i.key}`
+    const href = ownerHref(project, i.owner, i) ?? `/projects/${project}/objects?variant=H&object=${encodeURIComponent(i.key)}`
     const thing = PLAIN[i.kind] ?? i.kind
     const whose = i.owner.type === "none" ? `沒有歸屬的${thing}` : `${ownerName(i.owner)} 的${thing}`
     return (
@@ -1161,6 +1161,44 @@ export function VariantG({ project, kinds }: Props) {
   )
 }
 
+// ---------- H: objects in the sidebar ----------
+
+/** The objects no service or database owns, by role, for the sidebar. */
+export function useSidebarObjects(project: string) {
+  const kinds = useQuery(objectsQuery(project, { all: true })).data?.items ?? []
+  const items = useItems(project, kinds).filter((i) => i.owner.type === "none")
+  return byRole(items).map(([role, list]) => ({
+    role,
+    items: list.toSorted((a, b) => a.name.localeCompare(b.name)),
+    failing: list.some((i) => bad(i.health)),
+  }))
+}
+
+export function VariantH({ project, kinds, selected, onSelect }: Props & { selected?: string; onSelect: (key?: string) => void }) {
+  const items = useItems(project, kinds)
+  if (!selected)
+    return (
+      <div className="flex flex-col gap-4">
+        <ul className="flex flex-col rounded-xl border border-v2-border bg-card">
+          <ObjectProblems project={project} kinds={kinds} />
+        </ul>
+        <p className="text-sm text-muted-foreground">
+          從左邊選一個物件。服務和資料庫自己的物件，在它們的頁面裡。
+        </p>
+      </div>
+    )
+  return (
+    <RealObject
+      project={project}
+      kinds={kinds}
+      objectKey={selected}
+      item={items.find((i) => i.key === selected)}
+      onSelect={onSelect}
+      onClose={() => onSelect(undefined)}
+    />
+  )
+}
+
 // ---------- the switcher ----------
 
 export const VARIANTS = [
@@ -1171,6 +1209,7 @@ export const VARIANTS = [
   { key: "E", name: "B 加上 C 的問題清單" },
   { key: "F", name: "依種類" },
   { key: "G", name: "整理過的樹＋實際物件" },
+  { key: "H", name: "物件放進側邊欄" },
 ] as const
 
 export function PrototypeSwitcher({ current }: { current: string }) {

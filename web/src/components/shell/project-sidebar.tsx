@@ -21,6 +21,7 @@ import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { SearchRow } from "@/components/shell/search-row"
 import { ProjectSwitcher } from "@/components/shell/switchers"
 import { StatusDot, StatusPill, useStatusWord } from "@/components/status"
+import { useSidebarObjects } from "@/routes/project/objects.prototype"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { formatAgo } from "@/lib/format"
@@ -141,9 +142,10 @@ function ProjectNav({ project }: { project: string }) {
   const advancedOpen = advancedSection.useValue()
   const advancedHolds = place.entry === "objects"
   // PROTOTYPE: under ?variant= the 物件 entry carries the dot for failing unowned objects.
-  const prototype = useRouterState({
-    select: (s) => "variant" in (s.location.search as Record<string, unknown>),
+  const variant = useRouterState({
+    select: (s) => (s.location.search as Record<string, unknown>).variant as string | undefined,
   })
+  const prototype = variant !== undefined
 
   const pageRow = ({ entry, to, icon: EntryIcon }: PageEntry) => (
     <SidebarItem
@@ -207,7 +209,9 @@ function ProjectNav({ project }: { project: string }) {
         </SidebarSection>
         <DatabaseSection project={project} />
         <ObjectStorageSection project={project} />
+        {variant === "H" ? <PrototypeObjects project={project} /> : null}
         <SidebarSection
+          className={variant === "H" ? "hidden" : undefined}
           title={t("column.advanced")}
           open={advancedOpen || advancedHolds}
           // Held open by the page shown, a click is not a choice to remember.
@@ -591,6 +595,60 @@ function StoreItem({
     >
       <span translate="no">{name}</span>
     </SidebarItem>
+  )
+}
+
+// PROTOTYPE H: the objects no service or database owns, straight in the sidebar.
+function PrototypeObjects({ project }: { project: string }) {
+  const t = useT()
+  const roles = useSidebarObjects(project)
+  const selected = useRouterState({
+    select: (s) => (s.location.search as Record<string, unknown>).object as string | undefined,
+  })
+  return (
+    <SidebarSection title="物件">
+      {roles.length === 0 ? (
+        <p className="px-2 py-1 text-xs text-tertiary">沒有服務以外的物件</p>
+      ) : null}
+      {roles.map(({ role, items, failing }) => (
+        <SidebarMenu
+          key={role}
+          icon={<StackIcon aria-hidden="true" />}
+          label={role}
+          defaultOpen={failing || items.some((i) => i.key === selected)}
+          badge={
+            <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
+              {items.length}
+              {failing ? <StatusDot health="fail" /> : null}
+            </span>
+          }
+        >
+          {items.map((i) => (
+            <SidebarItem
+              key={i.key}
+              current={i.key === selected}
+              render={
+                <Link
+                  to="/projects/$project/objects"
+                  params={{ project }}
+                  search={{ variant: "H", object: i.key }}
+                />
+              }
+              trailing={
+                <span className="flex items-center gap-1.5 type-nano text-tertiary" translate="no">
+                  {kindName(t, i.kind)}
+                  {i.health === "ok" ? null : <StatusDot health={i.health} />}
+                </span>
+              }
+            >
+              <span className="truncate" translate="no">
+                {i.name}
+              </span>
+            </SidebarItem>
+          ))}
+        </SidebarMenu>
+      ))}
+    </SidebarSection>
   )
 }
 
