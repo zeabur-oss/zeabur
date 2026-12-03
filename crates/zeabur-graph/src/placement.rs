@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use k8s_openapi::Resource;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
-use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Secret};
+use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Pod, Secret};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, Time};
 use serde_json::Value;
@@ -81,6 +81,10 @@ struct Placer<'a> {
     facts: BTreeMap<ObjectKey, Facts<'a>>,
     /// The objects read, by group, kind and name.
     named: BTreeMap<(String, String, String), ObjectKey>,
+    /// The nodes each node controls, pods left out.
+    children: BTreeMap<ObjectKey, Vec<ObjectKey>>,
+    /// The roots of the workloads.
+    workload_roots: BTreeSet<ObjectKey>,
 }
 
 /// An object on a tab of a root, before the tabs are put together.
@@ -170,11 +174,28 @@ impl<'a> Placer<'a> {
                 )
             })
             .collect();
+        let mut children: BTreeMap<ObjectKey, Vec<ObjectKey>> = BTreeMap::new();
+        let mut workload_roots = BTreeSet::new();
+        for key in graph.nodes() {
+            if let Some(parent) = graph.owners(key).first()
+                && !is(key, Pod::GROUP, Pod::KIND)
+            {
+                children
+                    .entry((*parent).clone())
+                    .or_default()
+                    .push(key.clone());
+            }
+            if WORKLOADS.iter().any(|(group, kind)| is(key, group, kind)) {
+                workload_roots.insert(graph.root(key).clone());
+            }
+        }
         Self {
             snapshot,
             graph,
             facts,
             named,
+            children,
+            workload_roots,
         }
     }
 
@@ -232,10 +253,17 @@ impl<'a> Placer<'a> {
             }
         }
         other.sort_by(|a, b| a.object.cmp(&b.object));
+        let mut by_root: BTreeMap<ObjectKey, Vec<Entry>> = BTreeMap::new();
+        for entry in entries {
+            by_root.entry(entry.root.clone()).or_default().push(entry);
+        }
         ProjectPlacement {
             roots: roots
                 .into_iter()
-                .map(|(root, role)| self.root(root, role, &entries))
+                .map(|(root, role)| {
+                    let entries = by_root.get(root).map_or(&[][..], Vec::as_slice);
+                    self.root(root, role, entries)
+                })
                 .collect(),
             other,
         }
@@ -258,8 +286,7 @@ impl<'a> Placer<'a> {
         ) {
             return Some(RootRole::Volume);
         }
-        let workload = |key: &ObjectKey| WORKLOADS.iter().any(|(g, k)| is(key, g, k));
-        if workload(key) || self.graph.members(key).any(workload) {
+        if self.workload_roots.contains(key) {
             return Some(RootRole::Service);
         }
         None
@@ -448,7 +475,7 @@ impl<'a> Placer<'a> {
         let mut seen = BTreeSet::from([key.clone()]);
         let mut queue = VecDeque::from([key.clone()]);
         while let Some(at) = queue.pop_front() {
-            for child in self.graph.children(&at) {
+            for child in self.children_of(&at) {
                 if !seen.insert(child.clone()) {
                     continue;
                 }
@@ -471,11 +498,15 @@ impl<'a> Placer<'a> {
         if !self.is_run(key) {
             return own;
         }
-        self.graph
-            .children(key)
+        self.children_of(key)
+            .iter()
             .filter(|child| is(child, Job::GROUP, Job::KIND))
             .map(|job| self.facts.get(job).and_then(|facts| facts.state))
             .fold(own, worst)
+    }
+
+    fn children_of(&self, key: &ObjectKey) -> &[ObjectKey] {
+        self.children.get(key).map_or(&[], Vec::as_slice)
     }
 
     fn created(&self, key: &ObjectKey) -> Option<&Time> {
@@ -504,26 +535,16 @@ impl<'a> Placer<'a> {
             self.nearest_runs(&entry.object)
         };
         let counting = self.newest(below.iter());
-        let mut runs: Vec<PlacedRun> = below
-            .iter()
+        let mut newest_first: Vec<&ObjectKey> = below.iter().collect();
+        newest_first.sort_by_key(|key| std::cmp::Reverse(self.created(key).map(|t| t.0)));
+        let runs = newest_first
+            .into_iter()
             .map(|run| PlacedRun {
                 object: local(run),
                 state: self.state(run),
                 counts: counting.contains(run),
             })
             .collect();
-        runs.sort_by(|a, b| {
-            let created = |run: &PlacedRun| {
-                below
-                    .iter()
-                    .find(|key| local(key) == run.object)
-                    .and_then(|key| self.created(key))
-                    .map(|t| t.0)
-            };
-            created(b)
-                .cmp(&created(a))
-                .then_with(|| a.object.cmp(&b.object))
-        });
         PlacedItem {
             object: local(&entry.object),
             parent: entry.parent.as_ref().map(local),
@@ -537,7 +558,7 @@ impl<'a> Placer<'a> {
 
     fn root(&self, root: &ObjectKey, role: RootRole, entries: &[Entry]) -> PlacedRoot {
         let mut by_tab: BTreeMap<Capability, Vec<&Entry>> = BTreeMap::new();
-        for entry in entries.iter().filter(|entry| entry.root == *root) {
+        for entry in entries {
             let tab = by_tab.entry(entry.capability).or_default();
             if !tab.iter().any(|seen| seen.object == entry.object) {
                 tab.push(entry);
