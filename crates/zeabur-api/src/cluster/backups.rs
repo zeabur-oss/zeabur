@@ -796,6 +796,11 @@ pub(crate) async fn get(
     }
     listed.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
     let total_backups = listed.len();
+    v::locate(
+        &mut readable_locations,
+        &listed,
+        !backups.unparsed.is_empty(),
+    );
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores, &namespace);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));

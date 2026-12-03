@@ -1274,6 +1274,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_location_and_its_project_agree_on_a_failed_backup() {
+        let failed = object(json!({
+            "apiVersion": "velero.io/v1", "kind": "Backup",
+            "metadata": {"name": "zeabur-1", "namespace": "velero", "resourceVersion": "4"},
+            "spec": {"includedNamespaces": ["shop"]},
+            "status": {"phase": "Failed", "startTimestamp": "2026-12-02T03:00:00Z",
+                       "failureReason": "AccessDenied"}
+        }));
+        let cluster = velero(vec![location(), schedule(), failed]);
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+            s.namespaces.push(namespace("blog", &json!({})));
+        });
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["locations"][0]["phase"], "available");
+        assert_eq!(found["locations"][0]["state"], "failing");
+        assert_eq!(found["backups"][0]["location"], "default");
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        assert_eq!(status, StatusCode::OK, "{targets}");
+        assert_eq!(targets["read"], 1);
+        assert_eq!(targets["projects"][0]["project"], "shop");
+        let row = &targets["projects"][0]["targets"][0];
+        assert_eq!(row["target"]["kind"], "namespace");
+        assert_eq!(row["state"], "failing");
+        assert!(
+            project["coverage"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c == row),
+            "{project}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_project_restore_is_sent_after_it_is_written() {
         let cluster = velero(vec![
             location(),

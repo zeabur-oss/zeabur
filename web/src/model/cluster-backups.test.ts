@@ -10,6 +10,7 @@ import {
   locationRequest,
   pickLocation,
   writeThing,
+  locationBadge,
   scheduleForm,
   scheduleProblems,
   scheduleRequest,
@@ -23,6 +24,7 @@ const location = (patch: Partial<Schemas.VeleroLocation> = {}): Schemas.VeleroLo
   provider: "aws",
   bucket: "shop-backups",
   phase: "available",
+  state: "ok",
   ...patch,
 })
 
@@ -196,5 +198,20 @@ describe("a plan's lines", () => {
       "clusterBackups.thing.route(shop, web)",
     )
     expect(writeThing(t, write("Namespace", "shop"))).toBe("clusterBackups.thing.Namespace(shop)")
+  })
+})
+
+describe("locationBadge", () => {
+  test("a reachable location whose newest backup failed does not read as reachable", () => {
+    const badge = locationBadge(echoT, location({ state: "failing" }))
+    expect(badge.health).toBe("fail")
+    expect(badge.label).toBe("clusterBackups.phase.lastFailed")
+  })
+
+  test("an unreachable location says so, and a good one is reachable", () => {
+    expect(locationBadge(echoT, location({ state: "failing", phase: "unavailable" })).label).toBe(
+      "clusterBackups.phase.unavailable",
+    )
+    expect(locationBadge(echoT, location()).health).toBe("ok")
   })
 })

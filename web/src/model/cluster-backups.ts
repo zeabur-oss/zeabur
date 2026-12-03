@@ -32,6 +32,22 @@ export function mainSchedule(data: Data): Schedule | undefined {
   return data.schedules.find((s) => s.zeabur && !s.unreadable)
 }
 
+/** How a location shows: the state the server worked out, never its reachability alone. */
+export function locationBadge(t: Translate, location: Location): { health: Health; label: string } {
+  switch (location.state) {
+    case "ok":
+      return { health: "ok", label: t("clusterBackups.phase.available") }
+    case "failing":
+      return location.phase === "unavailable"
+        ? { health: "fail", label: t("clusterBackups.phase.unavailable") }
+        : { health: "fail", label: t("clusterBackups.phase.lastFailed") }
+    case "waiting":
+      return { health: "idle", label: t("clusterBackups.phase.noBackup") }
+    default:
+      return { health: "idle", label: t(`clusterBackups.phase.${location.phase}`) }
+  }
+}
+
 export const outcomeHealth: Record<Schemas.BackupOutcome, Health> = {
   succeeded: "ok",
   partiallyFailed: "warn",
