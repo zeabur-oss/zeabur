@@ -127,21 +127,48 @@ export function CoverageRow({
   )
 }
 
-/** A target's own backups, newest first: when, how it went, and the provider's message. */
-export function PointList({ points }: { points: Schemas.BackupRun[] }) {
+/** How many of a target's own backups its card lists. */
+export const POINTS_SHOWN = 5
+
+/**
+ * A target's own backups, newest first: when, how it went, and the provider's message. A backup
+ * that `stalled` says so, and `action` follows its status.
+ */
+export function PointList({
+  points,
+  stalled,
+  action,
+}: {
+  points: Schemas.BackupRun[]
+  stalled?: (run: Schemas.BackupRun) => boolean
+  action?: (run: Schemas.BackupRun) => ReactNode
+}) {
   if (points.length === 0) return null
   return (
     <ul className="flex flex-col pl-3">
       {points.map((r) => (
-        <PointRow key={`${r.provider}:${r.name}`} run={r} />
+        <PointRow
+          key={`${r.provider}:${r.name}`}
+          run={r}
+          stalled={stalled?.(r) ?? false}
+          action={action?.(r)}
+        />
       ))}
     </ul>
   )
 }
 
-function PointRow({ run }: { run: Schemas.BackupRun }) {
+function PointRow({
+  run,
+  stalled,
+  action,
+}: {
+  run: Schemas.BackupRun
+  stalled: boolean
+  action?: ReactNode
+}) {
   const t = useT()
-  const note = run.unreadable ?? run.message
+  const note = stalled ? t("db.backup.stalledNote") : (run.unreadable ?? run.message)
   return (
     <li className={row}>
       <span className="shrink-0 type-meta">
@@ -155,9 +182,10 @@ function PointRow({ run }: { run: Schemas.BackupRun }) {
       >
         {note ?? ""}
       </span>
-      <StatusPill health={outcomeHealth[run.outcome]} size="sm">
-        {t(`backups.${run.outcome}`)}
+      <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]} size="sm">
+        {stalled ? t("db.backup.stalled") : t(`backups.${run.outcome}`)}
       </StatusPill>
+      {action}
     </li>
   )
 }

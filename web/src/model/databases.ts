@@ -1436,9 +1436,6 @@ export const isStalled = (database: Database, run: Schemas.BackupRun, now: numbe
   !!run.startedAt &&
   now - Date.parse(run.startedAt) > STALLED_AFTER_MS
 
-/** The line under a run: why Zeabur cannot read it, else what the provider says. */
-export const runNote = (run: Schemas.BackupRun) => run.unreadable ?? run.message ?? undefined
-
 /** Remove one backup record, which frees the cluster for the next backup. */
 export function removeBackup(run: Schemas.BackupRun): Change[] {
   return [

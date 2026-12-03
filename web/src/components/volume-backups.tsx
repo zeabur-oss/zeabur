@@ -7,7 +7,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
-import { CoverageRow, ObjectName, PointList, useBackups } from "@/components/backups"
+import { CoverageRow, ObjectName, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
@@ -50,7 +50,6 @@ const userNote = (t: Translate, user: BackupUser) =>
       ? t("backups.volume.imageUser")
       : t("backups.volume.user", user.user)
 
-const POINTS_SHOWN = 5
 const BACKUP_COMMAND = "https://docs.k8up.io/k8up/2.16/how-tos/application-aware-backups.html"
 
 /** The backups of a service's volumes, with K8up's schedule and on-demand backup per volume. */
