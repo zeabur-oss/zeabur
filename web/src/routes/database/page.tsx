@@ -518,15 +518,24 @@ function Overview({
   )
 }
 
-/** The storage each replica has; with one volume, a link to its YAML. */
+/** The storage each replica has, linked to its volume, or to the objects of the database when
+ * it has several. */
 function Storage({ project, database }: { project: string; database: Database }) {
   const { amount } = useQuantityFormat()
   const text = storageOf(database, amount)
   const [claim, ...more] = database.claims
-  if (!claim || more.length > 0) return <span translate="no">{text}</span>
+  if (!claim) return <span translate="no">{text}</span>
+  const link =
+    more.length > 0
+      ? {
+          to: "/projects/$project/objects" as const,
+          params: { project },
+          search: { q: database.name },
+        }
+      : claimObjectLink(project, claim)
   return (
     <Link
-      {...claimObjectLink(project, claim)}
+      {...link}
       translate="no"
       className="underline decoration-rule underline-offset-2 hover:decoration-current"
     >
