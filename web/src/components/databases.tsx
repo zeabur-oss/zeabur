@@ -55,16 +55,27 @@ export const installedEngines = (data: Schemas.ProjectDatabases) =>
 export function DatabaseState({
   database,
   size = "sm",
+  counts = false,
 }: {
   database: Database
   size?: "sm" | "md"
+  /** The ready count after the word, as a service's header shows it. */
+  counts?: boolean
 }) {
   const t = useT()
+  const word = t(`db.state.${database.state}`)
+  if (counts)
+    return (
+      <StatusPill health={stateHealth[database.state]} size={size}>
+        {word}
+        <span className="opacity-70">{`${database.ready}/${database.members}`}</span>
+      </StatusPill>
+    )
   return (
     <StatusPill health={stateHealth[database.state]} size={size}>
       {database.state === "ready" || database.members <= 1
-        ? t(`db.state.${database.state}`)
-        : `${t(`db.state.${database.state}`)}${t("common.sep")}${t("db.membersReady", database.ready, database.members)}`}
+        ? word
+        : `${word}${t("common.sep")}${t("db.membersReady", database.ready, database.members)}`}
     </StatusPill>
   )
 }

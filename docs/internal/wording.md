@@ -110,7 +110,7 @@ Source text, not a CSS transform. Product, API and code names keep their exact c
   「Agent」. Docs never name the 0.2 installer outside the upgrade pages.
 - A *service* is what the reader deploys (服務／服务); `Service` is the Kubernetes kind. A
   *project* is a namespace Zeabur OSS shows as one (專案／项目). A *replica* is a pod of a service
-  (副本), and so is every other Pod, the cluster's own counts included.
+  (副本), and so is every other Pod, the cluster's own counts included. A database's servers are replicas too (副本).
 - Other Kubernetes kinds stay in Latin letters in Chinese, Namespace included, as Zeabur's hosted
   dashboard writes it; in English running text they are lower case unless the kind itself is
   meant (`the Namespace shop`). The four kinds of rule 5 are the exception;
@@ -129,8 +129,7 @@ why. Add a row before introducing a new concept.
 | cluster | 叢集 | 集群 | |
 | node | 節點 | 节点 | |
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
-| replica (a Pod) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本). YAML and the Objects page say Pod |
-| instance (a database's server: CNPG `spec.instances`, a replica set's `size`) | 執行個體 | 实例 | Never 成員, which names a person on the Members page |
+| replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod |
 | container | 容器 | 容器 | |
 | image | 映像檔 | 镜像 | |
 | volume | 磁碟區 | 卷 | What a service mounts. A sentence says 磁碟區 with the disk's name in parentheses, never "claim"; the PersistentVolume behind it is named as one |

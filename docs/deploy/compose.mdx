@@ -45,7 +45,7 @@ When the cluster has the corresponding operator installed and you have permissio
 | Redis, Valkey | Dragonfly managed by Dragonfly Operator |
 | MinIO | Object storage managed by SeaweedFS Operator |
 
-When this option is on, the differences between the new service and the Compose service appear below it: version, startup command, ports, volumes, username and password variables, and instance count. For example, the volume row shows the new volume's size and notes that it starts empty.
+When this option is on, the differences between the new service and the Compose service appear below it: version, startup command, ports, volumes, username and password variables, and replica count. For example, the volume row shows the new volume's size and notes that it starts empty.
 
 ![Service list after reading the files: db uses operator-managed PostgreSQL, with differences listed below; web waits until db is reachable before starting](../images/shots/compose-services.avif)
 
@@ -94,7 +94,7 @@ If you change the Compose or variable file contents, click **Read file** again b
 
 ## Verify the results
 
-Return to the project and confirm that all expected services appear. Open each service's **Overview** and **Logs** in turn. Newly created databases and object storage need time for the operator to create instances and connection secrets.
+Return to the project and confirm that all expected services appear. Open each service's **Overview** and **Logs** in turn. Newly created databases and object storage need time for the operator to create replicas and connection secrets.
 
 Check the application's **Variables** to see where its connections point after import, then perform a database read and write or a file upload. Once the web page loads, also confirm that it's reading the migrated data.
 

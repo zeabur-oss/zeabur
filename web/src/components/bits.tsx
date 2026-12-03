@@ -1,4 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react"
+import CaretRightIcon from "~icons/ph/caret-right"
 import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 import InfoIcon from "~icons/ph/info"
@@ -238,5 +239,19 @@ export function Command({ text }: { text: string }) {
         {text}
       </pre>
     </div>
+  )
+}
+
+/** A small link-like button to the rest of something, such as another tab. */
+export function More({ onClick, children }: { onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
+    >
+      {children}
+      <CaretRightIcon className="size-3.5" aria-hidden="true" />
+    </button>
   )
 }

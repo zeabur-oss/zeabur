@@ -977,6 +977,7 @@ export const en = {
   "pod.readyCount": (ready: number, total: number) => `${ready}/${total} ready`,
   "pod.restarts": (n: number) => plural(n, "restart", "restarts"),
   "pod.yaml": "YAML",
+  "pod.primary": "Primary",
   "pod.logsOf": (pod: string) => `Logs of ${pod}`,
   "resources.title": "Resources",
   "resources.hint":
@@ -1253,7 +1254,7 @@ export const en = {
   "storage.fixedSize": "It can't grow once created, so choose the size it needs.",
   "storage.growUnknown": "Whether it can grow later is up to the cluster's storage class.",
   "storage.selfReplicating": (engine: string) =>
-    `${engine} copies its data to its other instances itself, so local disks suit it.`,
+    `${engine} copies its data to its other replicas itself, so local disks suit it.`,
   "storage.choosing": "Choosing a storage class",
   "storage.onDefault": "New volumes go on the cluster's default storage class.",
   "storage.on.node": (node: string) => `Kept on node ${node}`,
@@ -1844,7 +1845,7 @@ export const en = {
   "confirm.restartNone": (name: string) =>
     `No replica of ${name} is ready now; restarting replaces them all.`,
   "confirm.restartRoot": (name: string) =>
-    `The instances of ${name} restart one at a time, the primary last. A database with one instance is down while it restarts.`,
+    `The replicas of ${name} restart one at a time, the primary last. A database with one replica is down while it restarts.`,
   "confirm.rolling": (name: string, pods: number) =>
     `The ${pods} replicas of ${name} are replaced one at a time, so the service stays up.`,
   "confirm.rollingSingle": (name: string) =>
@@ -2947,7 +2948,7 @@ export const en = {
   "add.composeDiff.variables": (names: string) =>
     `${names} aren't used: the operator makes its own credentials.`,
   "add.composeDiff.instances": (from: number, to: number) =>
-    `Runs ${plural(to, "instance", "instances")}, not ${from}.`,
+    `Runs ${plural(to, "replica", "replicas")}, not ${from}.`,
   "add.composeKept.notInstalled": (image: string, engine: string) =>
     `Runs ${image} as it is: the ${engine} operator isn't installed. Install it in Components to have it run by the operator.`,
   "add.composeKept.unknown": (image: string, engine: string) =>
@@ -3149,21 +3150,21 @@ export const en = {
   "db.field.engine": "Engine",
   "db.field.name": "Name",
   "db.field.version": "Version",
-  "db.field.members": "Instances",
-  "db.field.storage": "Storage per instance",
+  "db.field.members": "Replicas",
+  "db.field.storage": "Storage per replica",
   "db.field.size": "Size",
   "db.size.small": "Small",
   "db.size.medium": "Medium",
   "db.size.large": "Large",
   "db.sizeDetail": (cpu: string, memory: string, limit: string) =>
-    `Each instance reserves ${cpu} and ${memory} of memory, and may use up to ${limit}.`,
+    `Each replica reserves ${cpu} and ${memory} of memory, and may use up to ${limit}.`,
   "db.name.empty": "Give it a name.",
   "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
   "db.name.taken": "A database of this name exists.",
   "db.noRedundancy": (backedUp: boolean) =>
-    `One instance: nothing takes over if it fails, and its data is on one volume.${backedUp ? "" : " Set up backups."}`,
-  "db.replicaSetHint": "With three instances, a replica set keeps running when one fails.",
+    `One replica: nothing takes over if it fails, and its data is on one volume.${backedUp ? "" : " Set up backups."}`,
+  "db.replicaSetHint": "With three replicas, a replica set keeps running when one fails.",
   "db.rseq.set":
     "Zeabur changed a memory setting so that this MongoDB 8 can start. It may run a little slower.",
   "db.rseq.missing":
@@ -3171,8 +3172,8 @@ export const en = {
   "db.rseq.fix": "Change setting",
   "db.rseq.plan": (name: string) => `Change the memory setting of ${name}`,
   "db.rseq.said": (name: string) =>
-    `${name} takes the new setting (GLIBC_TUNABLES=glibc.pthread.rseq=1) and restarts one instance at a time.`,
-  "db.onOneNode": "This cluster has one node, so one instance.",
+    `${name} takes the new setting (GLIBC_TUNABLES=glibc.pthread.rseq=1) and restarts one replica at a time.`,
+  "db.onOneNode": "This cluster has one node, so one replica.",
   "db.planCreate": (name: string) => `Create database ${name}`,
   "db.noOperator": "To create databases, install a database component.",
   "db.refused": (engine: string) => `You don't have permission to read ${engine} databases.`,
@@ -3189,7 +3190,7 @@ export const en = {
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
   "db.settings": "Settings of this database",
-  "db.computeHint": "How many instances run, and the CPU and memory each one gets.",
+  "db.computeHint": "How many replicas run, and the CPU and memory each one gets.",
   "db.customSize": "Set by hand in the object; picking a size replaces it.",
   "db.storage.invalid": "A size such as 10 GiB.",
   "db.storage.shrink": (current: string) => `It can grow, not go below ${current}.`,
@@ -3199,8 +3200,6 @@ export const en = {
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
   "db.fact.version": "Version",
-  "db.fact.members": "Instances",
-  "db.fact.primary": "Primary",
   "db.fact.storage": "Storage",
   "db.fact.size": "Size",
   "db.fact.custom": "Custom",

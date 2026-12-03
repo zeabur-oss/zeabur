@@ -9,12 +9,12 @@ description: 创建五种受支持的数据库、连接到服务，并完成备�
 
 - 已有项目，并有创建数据库和所需机密变量的权限。为服务添加连接时，还需要修改该服务的权限。
 - 管理员已安装所选引擎的 operator。缺少时，**新建**菜单会在引擎下方写出要先安装哪个 operator，点击后会在**集群** → **组件**打开它的安装对话框，见[查看与安装集群组件](../cluster/components.mdx)。
-- 集群有可用的存储类和足够空间。创建多个实例时，表单中的容量和资源数值均按每个实例计算。
+- 集群有可用的存储类和足够空间。创建多个副本时，表单中的容量和资源数值均按每个副本计算。
 - 要配置备份，准备集群可访问的 S3 兼容端点、已有的存储桶和密钥，或可读取的[共享 S3 目的地](../cluster/s3-destinations.mdx)。PostgreSQL 备份还需要 Barman Cloud 插件。
 
 ## 选择引擎
 
-| 引擎 | 管理组件 | 创建表单提供的版本 | 默认每个实例容量 |
+| 引擎 | 管理组件 | 创建表单提供的版本 | 默认每个副本容量 |
 | --- | --- | --- | --- |
 | PostgreSQL | CloudNativePG | 19、18、17、16 | 5 GiB |
 | MongoDB | Percona Operator for MongoDB | 8.0、7.0 | 10 GiB |
@@ -37,13 +37,13 @@ Dragonfly 的许可证为 `Apache-2.0 AND BUSL-1.1`。选用前阅读表单显�
 
 在项目中选择**新建** → 所需引擎，或点击**新建数据库**。
 
-填写**名称**，选择**版本**、**实例数**、**每个实例的存储空间**、**规格**和存储类。名称最多 30 个字符，使用小写字母、数字和连字符，以字母开头。
+填写**名称**，选择**版本**、**副本数**、**每个副本的存储空间**、**规格**和存储类。名称最多 30 个字符，使用小写字母、数字和连字符，以字母开头。
 
-单节点集群默认一个实例。多节点集群的 MongoDB、MySQL 默认三个，其余引擎默认一个。MongoDB、MySQL 可选 1、3、5，其他引擎按表单提供的数量选择。
+单节点集群默认一个副本。多节点集群的 MongoDB、MySQL 默认三个，其余引擎默认一个。MongoDB、MySQL 可选 1、3、5，其他引擎按表单提供的数量选择。
 
-只有一个实例时，故障后没有其他实例接管，数据也只存在一个卷上。需要容错时，除了实例数量，还要安排实例分布和存储位置。
+只有一个副本时，故障后没有其他副本接管，数据也只存在一个卷上。需要容错时，除了副本数量，还要安排副本分布和存储位置。
 
-![新增 PostgreSQL 的表单，已填写名称、版本、实例数和存储空间，并提醒只有一个实例](../images/shots/database-form.avif)
+![新增 PostgreSQL 的表单，已填写名称、版本、副本数和存储空间，并提醒只有一个副本](../images/shots/database-form.avif)
 
 </Step>
 <Step>
@@ -68,9 +68,9 @@ Dragonfly 的许可证为 `Apache-2.0 AND BUSL-1.1`。选用前阅读表单显�
 
 ### 检查并应用
 
-点击**检查变更**，确认引擎、名称、实例数和容量。如果同时连接到服务，也要检查哪些服务会更新连接。
+点击**检查变更**，确认引擎、名称、副本数和容量。如果同时连接到服务，也要检查哪些服务会更新连接。
 
-应用后打开数据库，等待**就绪**，再确认实例数量。刚创建时如果显示**未知**，到**事件**、**日志**查看 operator 和实例的状态。
+应用后打开数据库，等待**就绪**，再确认副本数量。刚创建时如果显示**未知**，到**事件**、**日志**查看 operator 和副本的状态。
 
 </Step>
 </Steps>
@@ -212,7 +212,7 @@ PostgreSQL 的 Backup `PHASE` 为 `completed`，MongoDB 的备份 `STATUS` 为 `
 
 ## 用 kubectl 完成相同操作
 
-数据库由各引擎的 operator 管理，Zeabur 开源版只写入 operator 读取的对象。移除 Zeabur 开源版后，operator 仍会正常运行。下面的 YAML 都是表单使用默认值（一个实例、**小**规格）创建的内容，保存为文件后用 `kubectl -n shop apply -f <文件>` 应用。将 `<24 个字母和数字>` 替换为自行生成的密码，例如 `openssl rand -base64 18 | tr -d '/+='`。
+数据库由各引擎的 operator 管理，Zeabur 开源版只写入 operator 读取的对象。移除 Zeabur 开源版后，operator 仍会正常运行。下面的 YAML 都是表单使用默认值（一个副本、**小**规格）创建的内容，保存为文件后用 `kubectl -n shop apply -f <文件>` 应用。将 `<24 个字母和数字>` 替换为自行生成的密码，例如 `openssl rand -base64 18 | tr -d '/+='`。
 
 <Tabs items={["PostgreSQL", "MongoDB", "MySQL", "MariaDB", "Dragonfly"]}>
 <Tab value="PostgreSQL">
@@ -285,7 +285,7 @@ spec:
     image: percona/percona-backup-mongodb:2.15.0
 ```
 
-只有一个或两个实例时，需要添加 `unsafeFlags.replsetSize: true`。MongoDB 7.0 改用 `percona/percona-server-mongodb:7.0.43-23`，不需要 `GLIBC_TUNABLES`。operator 将用户 `app` 的密码存放在 `catalog-custom-user-secret` 的 `app` 中，服务连接到 `catalog-rs0`，端口为 27017。
+只有一个或两个副本时，需要添加 `unsafeFlags.replsetSize: true`。MongoDB 7.0 改用 `percona/percona-server-mongodb:7.0.43-23`，不需要 `GLIBC_TUNABLES`。operator 将用户 `app` 的密码存放在 `catalog-custom-user-secret` 的 `app` 中，服务连接到 `catalog-rs0`，端口为 27017。
 
 </Tab>
 <Tab value="MySQL">
@@ -480,7 +480,7 @@ spec:
       drop: [ALL]
 ```
 
-有两个或更多实例时，添加 `replication: {enabled: true}`，服务改为连接 `blogdb-primary`。只有一个实例时连接 `blogdb`，端口为 3306。
+有两个或更多副本时，添加 `replication: {enabled: true}`，服务改为连接 `blogdb-primary`。只有一个副本时连接 `blogdb`，端口为 3306。
 
 </Tab>
 <Tab value="Dragonfly">
@@ -722,7 +722,7 @@ spec:
 
 ## 调整容量与处理失败
 
-- 要更改**实例数**、**规格**或**每个实例的存储空间**，到**设置**修改，再点击**检查变更**。存储空间只能扩容，且需要使用支持扩容的存储类。Dragonfly 的快照卷大小在创建时确定，设置表单不提供扩容选项。
+- 要更改**副本数**、**规格**或**每个副本的存储空间**，到**设置**修改，再点击**检查变更**。存储空间只能扩容，且需要使用支持扩容的存储类。Dragonfly 的快照卷大小在创建时确定，设置表单不提供扩容选项。
 - 找不到数据库引擎时，到**组件**检查 operator。如果页面明确显示无权读取，向管理员申请相应权限。
 - 创建后一直显示**未知**或未就绪时，查看**事件**和**日志**，确认 operator、卷、节点资源和镜像均可用。
 - PostgreSQL 无法配置备份时，先确认 Barman Cloud 插件已安装且可读取。插件随 CloudNativePG 组件一起安装，**备份**标签页的**安装方式**会列出命令。
