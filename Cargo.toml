@@ -138,6 +138,8 @@ kube = { version = "5.2", default-features = false, features = ["client", "rustl
 # RFC 6902 patches: the one kube-core already depends on (feature `jsonpatch`).
 json-patch = { version = "5", default-features = false }
 proptest = { version = "1", default-features = false, features = ["std"] }
+# Template READMEs, parsed into the tree the API serves (zeabur-catalog); no HTML output.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 # One test per fixture case directory (zeabur-test-support).
 datatest-stable = "0.3"
 # Names the fields a typed fixture parameter would drop (zeabur-test-support).
