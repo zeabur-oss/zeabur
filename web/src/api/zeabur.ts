@@ -627,12 +627,31 @@ export type BackupRun = {
 }
 
 /**
+ * How a target's backups stand, worked out once so every screen shows the same answer.
+ */
+export type BackupState = (typeof BackupState)[keyof typeof BackupState]
+
+export const BackupState = {
+  ok: "ok",
+  failing: "failing",
+  waiting: "waiting",
+  unscheduled: "unscheduled",
+  unknown: "unknown",
+} as const
+
+/**
  * One target's coverage across providers.
  */
 export type BackupCoverage = {
-  lastRun?: BackupRun | null
+  /**
+   * Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
+   * every unreadable one that names it.
+   */
+  points: BackupRun[]
   /** The schedules covering it (`<provider>:<namespace>/<name>`), active ones only. */
   scheduledBy: string[]
+  /** How its backups stand. */
+  state: BackupState
   /** The target. */
   target: BackupTarget
   /**
@@ -10171,8 +10190,6 @@ export type ProjectBackups = {
   keysFrom: ProjectBackupsKeysFrom
   /** The providers this build has. */
   providers: BackupProvider[]
-  /** The newest runs, newest first, ten at most. */
-  runs: BackupRun[]
   /** Every schedule that covers something of the project. */
   schedules: BackupSchedule[]
   /** What could not be read. */

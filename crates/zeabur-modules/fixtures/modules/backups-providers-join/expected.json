@@ -1,17 +1,54 @@
 [
   {
-    "target": {"kind": "volume", "name": "cache"},
+    "points": [],
     "scheduledBy": [],
-    "lastRun": null
+    "state": "unscheduled",
+    "target": {
+      "kind": "volume",
+      "name": "cache"
+    }
   },
   {
-    "target": {"kind": "volume", "name": "data"},
-    "scheduledBy": ["k8up:shop/nightly"],
-    "lastRun": {"name": "nightly-1", "provider": "k8up", "outcome": "succeeded"}
+    "points": [
+      {
+        "finishedAt": "2026-10-14T02:03:00Z",
+        "name": "nightly-1",
+        "object": {
+          "group": "k8up.io",
+          "name": "nightly-1",
+          "namespace": "shop",
+          "resource": "backups",
+          "version": "v1"
+        },
+        "outcome": "succeeded",
+        "provider": "k8up",
+        "startedAt": "2026-10-14T02:00:00Z",
+        "targets": [
+          {
+            "kind": "volume",
+            "name": "data"
+          }
+        ]
+      }
+    ],
+    "scheduledBy": [
+      "k8up:shop/nightly"
+    ],
+    "state": "ok",
+    "target": {
+      "kind": "volume",
+      "name": "data"
+    }
   },
   {
-    "target": {"kind": "namespace", "name": "shop"},
-    "scheduledBy": ["velero:velero/daily"],
-    "lastRun": null
+    "points": [],
+    "scheduledBy": [
+      "velero:velero/daily"
+    ],
+    "state": "waiting",
+    "target": {
+      "kind": "namespace",
+      "name": "shop"
+    }
   }
 ]

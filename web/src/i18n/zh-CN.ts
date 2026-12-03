@@ -2183,7 +2183,11 @@ export const zhCN: Messages = {
   "backups.noProvider": "要备份卷，请先安装备份组件。",
   "backups.seeComponents": "打开组件",
   "backups.refused": (module) => `没有权限读取 ${module} 的备份。`,
-  "backups.details": "定时备份与记录",
+  "backups.settings": "备份设置",
+  "backups.settings.object": "定时任务",
+  "backups.settings.provider": "备份工具",
+  "backups.settings.keys": "存储密钥",
+  "backups.volume.inProject": "备份项目时，也会一起备份这个卷。",
   "backups.paused": "已暂停",
   "backups.succeeded": "成功",
   "backups.partiallyFailed": "部分失败",
@@ -2225,7 +2229,6 @@ export const zhCN: Messages = {
   "backups.volume.keep.weekly": (n) => `每周 ${n} 份`,
   "backups.volume.keep.monthly": (n) => `每月 ${n} 份`,
   "backups.volume.keep.yearly": (n) => `每年 ${n} 份`,
-  "backups.volume.runs": "这些卷的备份",
 
   "backups.volume.liveFiles":
     "数据库运行中写入的文件，直接复制可能不完整。数据库请用自己的备份功能，或用这个注解让 K8up 改为备份导出的数据：",

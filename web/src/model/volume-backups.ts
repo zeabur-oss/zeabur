@@ -212,10 +212,6 @@ export function backUpVolumeNow(schedule: Schedule, claim: string, now: Date): C
   return [create({ ...object, metadata: { name: backupName(claim, now) } })]
 }
 
-/** The newest runs that covered `claim`. */
-export const runsOf = (data: ProjectBackups, claim: string) =>
-  data.runs.filter((r) => r.targets.some((t) => t.kind === "volume" && t.name === claim))
-
 export const k8upOf = (data: ProjectBackups) => data.providers.find((p) => p.module === "k8up")
 
 export const k8upState = (data: ProjectBackups) => k8upOf(data)?.state ?? "not-installed"

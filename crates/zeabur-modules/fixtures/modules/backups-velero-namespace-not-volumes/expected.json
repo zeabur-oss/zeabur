@@ -1,25 +1,44 @@
 [
   {
+    "points": [],
+    "scheduledBy": [],
+    "state": "unscheduled",
     "target": {
       "kind": "volume",
       "name": "data"
-    },
-    "scheduledBy": [],
-    "lastRun": null
+    }
   },
   {
-    "target": {
-      "kind": "namespace",
-      "name": "shop"
-    },
+    "points": [
+      {
+        "finishedAt": "2026-10-14T03:04:00Z",
+        "message": "1 errors",
+        "name": "daily-20261014030000",
+        "object": {
+          "group": "velero.io",
+          "name": "daily-20261014030000",
+          "namespace": "velero",
+          "resource": "backups",
+          "version": "v1"
+        },
+        "outcome": "partiallyFailed",
+        "provider": "velero",
+        "startedAt": "2026-10-14T03:00:00Z",
+        "targets": [
+          {
+            "kind": "namespace",
+            "name": "shop"
+          }
+        ]
+      }
+    ],
     "scheduledBy": [
       "velero:velero/daily"
     ],
-    "lastRun": {
-      "name": "daily-20261014030000",
-      "provider": "velero",
-      "outcome": "partiallyFailed",
-      "finishedAt": "2026-10-14T03:04:00Z"
+    "state": "failing",
+    "target": {
+      "kind": "namespace",
+      "name": "shop"
     }
   }
 ]

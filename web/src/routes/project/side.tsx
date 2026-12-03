@@ -25,13 +25,7 @@ import {
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import {
-  BackupDetails,
-  CoverageRow,
-  ProviderNotes,
-  shownCoverage,
-  useBackups,
-} from "@/components/backups"
+import { CoverageRow, ProviderNotes, shownCoverage, useBackups } from "@/components/backups"
 import {
   NewObjectStorageButton,
   ObjectStorageNotes,
@@ -983,7 +977,6 @@ export function Backups({ project, bare = false }: { project: string; bare?: boo
         list
       )}
       <ProviderNotes data={data} />
-      <BackupDetails data={data} />
     </>
   )
   if (bare) return <div className="flex flex-col gap-1">{body}</div>

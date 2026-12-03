@@ -821,8 +821,7 @@ pub fn database(
     })
 }
 
-/// What CloudNativePG's objects of one namespace say about its databases. Runs are the newest
-/// ten.
+/// What CloudNativePG's objects of one namespace say about its databases, with every run.
 ///
 /// An object that does not read as its kind stays as a row marked unreadable with the reason: it
 /// covers no database, and no run of it counts as a backup.
@@ -832,9 +831,7 @@ pub fn findings(
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
 ) -> Findings {
-    let mut out = all_findings(namespace, scheduled, backups, None);
-    newest(&mut out.runs, 10);
-    out
+    all_findings(namespace, scheduled, backups, None)
 }
 
 /// The cluster `object` is for, from its raw `spec.cluster.name`: an object that does not read
@@ -1497,7 +1494,9 @@ mod tests {
         let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
         let covered = crate::backups::coverage(&targets, &[found]);
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
-        assert!(covered[0].last_run.is_none());
+        let points: Vec<_> = covered[0].points.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(points, ["odd"]);
+        assert_eq!(covered[0].state, crate::backups::CoverageState::Unknown);
         assert_eq!(
             covered[0].unreadable,
             ["cloudnative-pg:shop/nightly", "cloudnative-pg:odd"]

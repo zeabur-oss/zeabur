@@ -2386,7 +2386,11 @@ export const en = {
   "backups.noProvider": "To back up volumes, install a backup component.",
   "backups.seeComponents": "Open components",
   "backups.refused": (module: string) => `You don't have permission to read ${module}'s backups.`,
-  "backups.details": "Schedules and runs",
+  "backups.settings": "Backup settings",
+  "backups.settings.object": "Schedule",
+  "backups.settings.provider": "Backup tool",
+  "backups.settings.keys": "Storage keys",
+  "backups.volume.inProject": "The project backup also includes this volume.",
   "backups.paused": "Paused",
   "backups.succeeded": "Succeeded",
   "backups.partiallyFailed": "Partly failed",
@@ -2430,7 +2434,6 @@ export const en = {
   "backups.volume.keep.weekly": (n: number) => `${n} weekly`,
   "backups.volume.keep.monthly": (n: number) => `${n} monthly`,
   "backups.volume.keep.yearly": (n: number) => `${n} yearly`,
-  "backups.volume.runs": "Backups of these volumes",
 
   "backups.volume.liveFiles":
     "Files a running database is writing may be copied in an unfinished state. Back a database up with its own backups, or have K8up back up its dump with",

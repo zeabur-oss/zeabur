@@ -727,6 +727,7 @@ mod tests {
             .find(|c| c["target"]["name"] == "uploads")
             .unwrap();
         assert_eq!(uploads["scheduledBy"], json!(["k8up:shop/nightly"]));
+        assert_eq!(uploads["state"], "waiting");
         let state = |module: &str| {
             backups["providers"]
                 .as_array()
