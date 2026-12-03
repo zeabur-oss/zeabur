@@ -1,7 +1,7 @@
 // PROTOTYPE (throwaway, branch proto/objects-page): three layouts for the Objects page, switched
 // with ?variant=B|C|D. Attribution and status are guessed in the browser from names and the
 // project's resource attribution; the real version gets both from the server.
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useEffect, useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
@@ -21,6 +21,11 @@ import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { YamlView } from "@/components/yaml-view"
 import { useT } from "@/i18n"
+import CubeIcon from "~icons/ph/cube"
+import FileCodeIcon from "~icons/ph/file-code"
+import InfoIcon from "~icons/ph/info"
+import { StatusPill } from "@/components/status"
+import { StoreShell } from "@/routes/store/shell"
 import { kindName } from "@/i18n/kind-name"
 import { parseObjectKey } from "@/lib/objects"
 import { cn } from "@/lib/utils"
@@ -42,6 +47,8 @@ export type Item = {
   version: string
   source: string
   createdAt?: string | null
+  /** The kind of its controlling owner, when it has one. */
+  ownerKind?: string | null
   owner: Owner
   shared: string[]
   health: Health
@@ -174,6 +181,7 @@ function useItems(project: string, kinds: Kind[]): Item[] {
         version: kind.version,
         source: source(kind.group),
         createdAt: object.createdAt,
+        ownerKind: object.ownerKind,
         owner,
         shared: (a?.owners ?? []).slice(1).map((o) => o.name),
         health: stub?.health ?? "ok",
@@ -899,6 +907,38 @@ function keyOfRef(kinds: Kind[], ref: Ref) {
   return kind ? `${group || "core"}/${version}/${kind.resource}/${ref.name}` : undefined
 }
 
+/**
+ * PROTOTYPE: what a catalog component would declare for its CRDs, beside ownerReferences: which
+ * field names the object it belongs to. Read with a regex here; the server would read the field.
+ */
+const DECLARED: { group: string; kinds: string[]; parent: Ref["kind"]; apiVersion: string; read: (yaml: string) => string | undefined }[] = [
+  {
+    group: "postgresql.cnpg.io",
+    kinds: ["Backup", "ScheduledBackup"],
+    parent: "Cluster",
+    apiVersion: "postgresql.cnpg.io/v1",
+    read: (y) => y.match(/\n  cluster:\n    name: (\S+)/)?.[1],
+  },
+  {
+    group: "k8up.io",
+    kinds: ["Backup", "Schedule", "Restore"],
+    parent: "PersistentVolumeClaim",
+    apiVersion: "v1",
+    read: (y) => y.match(/zeabur\.com\/backup-volume: (\S+)/)?.[1],
+  },
+]
+const declaredFor = (group: string, kind: string) =>
+  DECLARED.find((d) => d.group === group && d.kinds.includes(kind))
+
+/** The object this one belongs to: its controller, else the field its catalog component declares. */
+function parentRef(group: string, kind: string, yaml?: string): Ref | undefined {
+  const owner = ownerRefs(yaml)[0]
+  if (owner) return owner
+  const d = declaredFor(group, kind)
+  const name = yaml && d ? d.read(yaml) : undefined
+  return d && name ? { apiVersion: d.apiVersion, kind: d.parent, name } : undefined
+}
+
 const READINESS: Record<string, [Health, string]> = {
   current: ["ok", "就緒"],
   inProgress: ["progress", "進行中"],
@@ -923,7 +963,7 @@ function Chain({
 }) {
   const address = parseObjectKey(objectKey)
   const object = useQuery({ ...objectQuery(project, address!), enabled: !!address })
-  const ref = ownerRefs(object.data?.yaml)[0]
+  const ref = address ? parentRef(address.group, object.data?.origin.kind ?? "", object.data?.yaml) : undefined
   const up = ref ? keyOfRef(kinds, ref) : undefined
   const label = `${object.data?.origin.kind ?? ""} ${address?.name ?? ""}`
   return (
@@ -935,9 +975,11 @@ function Chain({
         </>
       ) : null}
       {depth === 0 ? (
-        <span className="font-mono text-xs font-medium" translate="no">
-          {label}
-        </span>
+        up ? (
+          <span className="font-mono text-xs font-medium" translate="no">
+            {label}
+          </span>
+        ) : null
       ) : (
         <button
           type="button"
@@ -1166,7 +1208,7 @@ export function VariantG({ project, kinds }: Props) {
 /** The objects no service or database owns, by role, for the sidebar. */
 export function useSidebarObjects(project: string) {
   const kinds = useQuery(objectsQuery(project, { all: true })).data?.items ?? []
-  const items = useItems(project, kinds).filter((i) => i.owner.type === "none")
+  const items = useItems(project, kinds).filter((i) => i.owner.type === "none" && !i.ownerKind && !declaredFor(i.group, i.kind))
   return byRole(items).map(([role, list]) => ({
     role,
     items: list.toSorted((a, b) => a.name.localeCompare(b.name)),
@@ -1174,27 +1216,164 @@ export function useSidebarObjects(project: string) {
   }))
 }
 
-export function VariantH({ project, kinds, selected, onSelect }: Props & { selected?: string; onSelect: (key?: string) => void }) {
-  const items = useItems(project, kinds)
-  if (!selected)
-    return (
-      <div className="flex flex-col gap-4">
-        <ul className="flex flex-col rounded-xl border border-v2-border bg-card">
-          <ObjectProblems project={project} kinds={kinds} />
-        </ul>
-        <p className="text-sm text-muted-foreground">
-          從左邊選一個物件。服務和資料庫自己的物件，在它們的頁面裡。
-        </p>
-      </div>
-    )
+export function VariantH({ project, kinds }: Props) {
   return (
-    <RealObject
+    <div className="flex flex-col gap-4">
+      <ul className="flex flex-col rounded-xl border border-v2-border bg-card">
+        <ObjectProblems project={project} kinds={kinds} />
+      </ul>
+      <p className="text-sm text-muted-foreground">
+        從左邊選一個物件。服務和資料庫自己的物件在它們的頁面裡；其他物件建立的物件，在建立它的物件裡。
+      </p>
+    </div>
+  )
+}
+
+/** The objects whose ownerReferences name this one. PROTOTYPE: read off each candidate's YAML. */
+function useChildren(project: string, kinds: Kind[], items: Item[], kind: string, name: string) {
+  const candidates = items.filter(
+    (i) => i.ownerKind === kind || declaredFor(i.group, i.kind)?.parent === kind,
+  )
+  const answers = useQueries({
+    queries: candidates.map((i) => objectQuery(project, parseObjectKey(i.key)!)),
+  })
+  return candidates.filter((i, n) => {
+    const ref = parentRef(i.group, i.kind, answers[n]?.data?.yaml)
+    return ref?.kind === kind && ref.name === name
+  })
+}
+
+/** One object in the service page's frame: header, tabs, cards. */
+export function ObjectShellPage({
+  project,
+  kinds,
+  objectKey,
+  onSelect,
+}: {
+  project: string
+  kinds: Kind[]
+  objectKey: string
+  onSelect: (key?: string) => void
+}) {
+  const items = useItems(project, kinds)
+  const [tab, setTab] = useState<"overview" | "yaml">("overview")
+  const address = parseObjectKey(objectKey)
+  const object = useQuery({ ...objectQuery(project, address!, { poll: true }), enabled: !!address })
+  const item = items.find((i) => i.key === objectKey)
+  const kind = object.data?.origin.kind ?? item?.kind ?? ""
+  const children = useChildren(project, kinds, items, kind, address?.name ?? "")
+  useEffect(() => setTab("overview"), [objectKey])
+  if (!address) return null
+  const [health, word] = READINESS[object.data?.readiness?.status ?? ""] ?? ["idle", "沒有狀態"]
+  const href = item ? ownerHref(project, item.owner, item) : undefined
+  const where = item ? whereInZeabur(item.owner, item) : undefined
+  const card = (title: string, body: ReactNode) => (
+    <section className="flex flex-col gap-3 rounded-xl border border-v2-border bg-card p-4">
+      <h2 className="type-label">{title}</h2>
+      {body}
+    </section>
+  )
+  return (
+    <StoreShell
       project={project}
-      kinds={kinds}
-      objectKey={selected}
-      item={items.find((i) => i.key === selected)}
-      onSelect={onSelect}
-      onClose={() => onSelect(undefined)}
+      icon={<CubeIcon className="size-5" aria-hidden="true" />}
+      name={address.name}
+      state={
+        <StatusPill health={health}>
+          {word}
+          {object.data?.readiness?.reason && object.data.readiness.status !== "current" ? (
+            <span className="ml-1 font-mono text-xs opacity-70" translate="no">
+              {object.data.readiness.reason}
+            </span>
+          ) : null}
+        </StatusPill>
+      }
+      kind={`${kind} · ${address.group ? `${address.group}/` : ""}${address.version}`}
+      created={item?.createdAt}
+      updatedAt={object.dataUpdatedAt}
+      failed={object.isRefetchError}
+      actions={
+        where && href ? (
+          <a href={href} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm hover:bg-hover">
+            {where}
+            <ArrowSquareOutIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          </a>
+        ) : null
+      }
+      banner={
+        <div className="-mt-2 mb-3 flex flex-wrap items-center gap-1">
+          <Chain project={project} kinds={kinds} objectKey={objectKey} depth={0} onSelect={onSelect} />
+        </div>
+      }
+      tab={tab}
+      onTab={setTab}
+      tabsLabel="物件頁面"
+      tabs={[
+        {
+          id: "overview",
+          icon: InfoIcon,
+          label: "概覽",
+          render: () =>
+            object.isPending ? (
+              <LoadingRows label="讀取中" rows={6} />
+            ) : object.isError ? (
+              <Problem error={object.error} />
+            ) : (
+              <div className="flex flex-col gap-4">
+                {children.length > 0
+                  ? card(
+                      "由它建立",
+                      <ul className="flex flex-col">
+                        {children.map((c) => (
+                          <li key={c.key} className="border-t border-rule first:border-t-0">
+                            <button
+                              type="button"
+                              onClick={() => onSelect(c.key)}
+                              className="flex w-full items-center gap-2 py-2 text-left text-sm hover:underline"
+                            >
+                              <StatusDot health={c.health} />
+                              <span className="font-mono" translate="no">
+                                {c.name}
+                              </span>
+                              <span className="type-meta text-muted-foreground" translate="no">
+                                {c.kind}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>,
+                    )
+                  : null}
+                {card(
+                  "狀態與事件",
+                  <ObjectOverview
+                    project={project}
+                    address={address}
+                    kind={kind}
+                    status={object.data.status}
+                    failed={object.data.failedCondition}
+                  />,
+                )}
+              </div>
+            ),
+        },
+        {
+          id: "yaml",
+          icon: FileCodeIcon,
+          label: "YAML",
+          render: () =>
+            object.data ? (
+              <YamlView
+                project={project}
+                address={address}
+                yaml={object.data.yaml}
+                managedBy={object.data.provenance.tool}
+                kind={kind}
+                onDeleted={() => onSelect(undefined)}
+              />
+            ) : null,
+        },
+      ]}
     />
   )
 }

@@ -33,6 +33,7 @@ import {
   VariantF,
   VariantG,
   VariantH,
+  ObjectShellPage,
 } from "@/routes/project/objects.prototype"
 import {
   Empty,
@@ -114,6 +115,19 @@ export function ObjectsPage() {
   )
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
 
+  if (search.variant === "H" && search.object)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ObjectShellPage
+          project={project}
+          kinds={[...kinds.values()]}
+          objectKey={search.object}
+          onSelect={(key) => void navigate({ search: (previous) => ({ ...previous, object: key }) })}
+        />
+        <PrototypeSwitcher current="H" />
+      </div>
+    )
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ProjectHeader
@@ -131,13 +145,7 @@ export function ObjectsPage() {
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
         {search.variant === "H" ? (
-          <VariantH
-            project={project}
-            kinds={[...kinds.values()]}
-            onYaml={() => {}}
-            selected={search.object}
-            onSelect={(key) => set({ object: key })}
-          />
+          <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />
         ) : search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
           <Prototype
             variant={search.variant}
