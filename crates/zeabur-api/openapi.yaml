@@ -8213,6 +8213,7 @@ components:
       - rejected
       - waiting
       - ok
+      - unknown
     ChannelsVerdict:
       type: object
       description: "The first line of a set of channels: whether alerts reach anyone, and what is wrong when not."
@@ -14992,6 +14993,13 @@ components:
         state:
           $ref: "#/components/schemas/ProviderState"
           description: Whether the operator's API is served and the channels could be read.
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewGap"
+          description: >-
+            The channels that do not read as a `VMAlertmanagerConfig`, so they are not in
+            `channels`.
         unreadable:
           type: array
           items:

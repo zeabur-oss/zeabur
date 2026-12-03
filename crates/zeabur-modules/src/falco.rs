@@ -12,7 +12,7 @@
 //! write only its seconds within the minute, so a time before 2001 is replaced by the `evt.time`
 //! field when the rule outputs it.
 //!
-//! The fields read are in `view`.
+//! The fields read are in [`crd`].
 //!
 //! [sidekick-policyreport]: https://github.com/falcosecurity/falcosidekick/blob/2.35.0/outputs/policyreport.go
 
@@ -22,11 +22,11 @@ use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::{Origin, ViewGap};
 
-use self::view::Report;
-use crate::view::{read, unique};
-use crate::{Module, NotReadable, Read};
+use self::crd::{PolicyResult, Report};
+use crate::view::unique;
+use crate::{Module, Read};
 
-mod view;
+pub mod crd;
 
 const VERSION: &str = "wgpolicyk8s.io/v1alpha2 at ed0ca5a";
 
@@ -76,13 +76,13 @@ pub enum Severity {
 }
 
 impl Severity {
-    fn of(severity: Option<&str>) -> Self {
+    const fn of(severity: Option<crd::Severity>) -> Self {
         match severity {
-            Some("critical") => Self::Critical,
-            Some("high") => Self::High,
-            Some("medium") => Self::Medium,
-            Some("low") => Self::Low,
-            _ => Self::Info,
+            Some(crd::Severity::Critical) => Self::Critical,
+            Some(crd::Severity::High) => Self::High,
+            Some(crd::Severity::Medium) => Self::Medium,
+            Some(crd::Severity::Low) => Self::Low,
+            Some(crd::Severity::Info | crd::Severity::Unknown) | None => Self::Info,
         }
     }
 }
@@ -119,105 +119,89 @@ pub struct Alert {
     pub origin: Origin,
 }
 
-/// What a list of reports gives: the alerts, newest first, and the fields that did not read.
+/// What a list of reports gives: the alerts, newest first, and the reports that did not read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Alerts {
     /// The alerts, newest first.
     pub items: Vec<Alert>,
-    /// Fields that could not be read, so what an alert shows is not known.
+    /// The reports that do not read as their kind, so their alerts are not known.
     pub unread: Vec<ViewGap>,
 }
 
 /// Falco's alerts in the namespaced `reports`, newest first.
 ///
-/// # Errors
-///
-/// When a report is not the shape the view expects at all.
-pub fn alerts(reports: &[DynamicObject]) -> Result<Alerts, NotReadable> {
+/// A report that does not read as its kind is named in `unread`; the others still read.
+#[must_use]
+pub fn alerts(reports: &[DynamicObject]) -> Alerts {
     collect("PolicyReport", reports)
 }
 
 /// Falco's alerts in the cluster-wide `reports`, newest first.
 ///
-/// # Errors
-///
-/// When a report is not the shape the view expects at all.
-pub fn cluster_alerts(reports: &[DynamicObject]) -> Result<Alerts, NotReadable> {
+/// A report that does not read as its kind is named in `unread`; the others still read.
+#[must_use]
+pub fn cluster_alerts(reports: &[DynamicObject]) -> Alerts {
     collect("ClusterPolicyReport", reports)
 }
 
-fn collect(kind: &str, reports: &[DynamicObject]) -> Result<Alerts, NotReadable> {
+fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
     let mut items = Vec::new();
     let mut gaps = Vec::new();
     for object in reports {
         let name = object.metadata.name.clone().unwrap_or_default();
-        let report: Report = read(object, VERSION)?;
+        let report = match serde_json::from_value::<Report>(object.data.clone()) {
+            Ok(report) => report,
+            Err(error) => {
+                gaps.push(ViewGap::unread(".", VERSION, &error).of(&name));
+                continue;
+            }
+        };
         let origin = Origin::complete(
             &format!("{}/{}", POLICY_REPORTS.group, POLICY_REPORTS.version),
             kind,
             object.metadata.namespace.as_deref(),
             &name,
         );
-        let mut own = Vec::new();
-        let results = report.results.read("results", VERSION, &mut own);
-        for (index, result) in results.into_iter().flatten().enumerate() {
-            let Some(result) = result.read(&format!("results[{index}]"), VERSION, &mut own) else {
-                continue;
-            };
-            if result
-                .source
-                .get("results[].source", VERSION, &mut own)
-                .map(String::as_str)
-                == Some(SOURCE)
-            {
+        for (index, result) in report.results.iter().enumerate() {
+            if result.source.as_deref() == Some(SOURCE) {
                 items.push(alert(
-                    &result,
+                    result,
                     origin.clone().with_field(format!("results[{index}]")),
-                    &mut own,
                 ));
             }
         }
-        gaps.extend(own.into_iter().map(|gap| gap.of(&name)));
     }
     items.sort_by(|a, b| {
         b.happened_at
             .cmp(&a.happened_at)
             .then_with(|| a.rule.cmp(&b.rule))
     });
-    Ok(Alerts {
+    Alerts {
         items,
         unread: unique(&gaps),
-    })
+    }
 }
 
-fn alert(result: &view::Result, origin: Origin, gaps: &mut Vec<ViewGap>) -> Alert {
+fn alert(result: &PolicyResult, origin: Origin) -> Alert {
     let filled = |text: Option<&String>| text.filter(|s| !s.is_empty()).cloned();
-    let properties = result.properties.get("results[].properties", VERSION, gaps);
     let property = |key: &str| {
-        properties
+        result
+            .properties
+            .as_ref()
             .and_then(|p| p.get(key))
             .filter(|s| !s.is_empty() && *s != "<NA>" && *s != "<nil>")
             .cloned()
     };
     let subject = result
         .resources
-        .get("results[].resources", VERSION, gaps)
+        .as_ref()
         .and_then(|resources| resources.first())
         .filter(|r| r.kind.as_deref() == Some("Pod"))
         .and_then(|r| r.name.clone());
     Alert {
-        rule: result
-            .rule
-            .get("results[].rule", VERSION, gaps)
-            .cloned()
-            .unwrap_or_default(),
-        severity: Severity::of(
-            result
-                .severity
-                .get("results[].severity", VERSION, gaps)
-                .map(String::as_str),
-        ),
-        happened_at: time(result, gaps).or_else(|| {
+        rule: result.rule.clone().unwrap_or_default(),
+        severity: Severity::of(result.severity),
+        happened_at: time(result).or_else(|| {
             property("evt.time")
                 .and_then(|ns| ns.parse::<i128>().ok())
                 .and_then(|ns| Timestamp::from_nanosecond(ns).ok())
@@ -226,20 +210,16 @@ fn alert(result: &view::Result, origin: Origin, gaps: &mut Vec<ViewGap>) -> Aler
         container: property("container.name"),
         command: property("proc.cmdline"),
         user: property("user.name"),
-        output: filled(result.message.get("results[].message", VERSION, gaps)).unwrap_or_default(),
-        source: result
-            .policy
-            .get("results[].policy", VERSION, gaps)
-            .cloned()
-            .unwrap_or_default(),
+        output: filled(result.message.as_ref()).unwrap_or_default(),
+        source: result.policy.clone(),
         origin,
     }
 }
 
 /// The result's `timestamp`, unless it is too early to be an alert's (see the module docs).
-fn time(result: &view::Result, gaps: &mut Vec<ViewGap>) -> Option<Timestamp> {
+fn time(result: &PolicyResult) -> Option<Timestamp> {
     const EARLIEST: i64 = 1_000_000_000;
-    let timestamp = result.timestamp.get("results[].timestamp", VERSION, gaps)?;
+    let timestamp = result.timestamp?;
     let seconds = timestamp.seconds.filter(|s| *s >= EARLIEST)?;
     Timestamp::new(seconds, timestamp.nanos.unwrap_or_default()).ok()
 }
@@ -262,7 +242,7 @@ mod tests {
     }
 
     fn items(report: DynamicObject) -> Vec<Alert> {
-        alerts(&[report]).unwrap().items
+        alerts(&[report]).items
     }
 
     /// A result as falcosidekick 2.35.0 wrote it on the k3s test cluster.
@@ -357,22 +337,41 @@ mod tests {
     }
 
     #[test]
-    fn a_result_that_does_not_read_is_a_gap_and_the_others_still_read() {
-        let found = alerts(&[report(&json!([
-            "not an object",
-            {"rule": "Terminal shell in container", "policy": "syscall", "source": "Falco",
-             "severity": "low", "timestamp": "yesterday", "properties": {"user.name": "root"}}
-        ]))])
-        .unwrap();
+    fn a_report_that_does_not_read_is_named_and_the_others_still_read() {
+        let bad = |results: Value| {
+            let mut object = report(&results);
+            object.metadata.name = Some("bad".to_owned());
+            object
+        };
+        let found = alerts(&[
+            bad(json!(["not an object"])),
+            bad(json!([{"rule": "No policy", "source": "Falco"}])),
+            bad(json!([{"policy": "syscall", "source": "Falco", "timestamp": "yesterday"}])),
+            report(
+                &json!([{"rule": "Terminal shell in container", "policy": "syscall",
+                "source": "Falco", "severity": "low", "properties": {"user.name": "root"}}]),
+            ),
+        ]);
         assert_eq!(found.items.len(), 1);
         assert_eq!(found.items[0].user.as_deref(), Some("root"));
-        assert_eq!(found.items[0].happened_at, None);
-        let paths: Vec<&str> = found.unread.iter().map(|g| g.path.as_str()).collect();
-        assert_eq!(paths, ["results[0]", "results[].timestamp"]);
-        assert_eq!(
-            found.unread[0].object.as_deref(),
-            Some("falco-policy-report")
+        assert_eq!(found.unread.len(), 3);
+        assert!(
+            found
+                .unread
+                .iter()
+                .all(|g| g.object.as_deref() == Some("bad"))
         );
+    }
+
+    #[test]
+    fn a_report_with_no_results_has_no_alerts_and_no_gap() {
+        let empty = serde_json::from_value(json!({
+            "apiVersion": "wgpolicyk8s.io/v1alpha2", "kind": "PolicyReport",
+            "metadata": {"name": "falco-policy-report", "namespace": "shop"}
+        }))
+        .unwrap();
+        let found = alerts(&[empty]);
+        assert_eq!((found.items, found.unread), (Vec::new(), Vec::new()));
     }
 
     #[test]
@@ -383,7 +382,7 @@ mod tests {
         .unwrap()
         {
             // The sample sets no `source`, so none of its results is falcosidekick's.
-            let found = alerts(&[object]).unwrap();
+            let found = alerts(&[object]);
             assert_eq!(found.items, []);
             assert_eq!(found.unread, []);
         }

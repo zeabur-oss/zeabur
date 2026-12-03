@@ -37,6 +37,7 @@ use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions,
     ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_model::ViewGap;
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
     ChannelsVerdict, VmAlertmanagerConfig,
@@ -83,6 +84,9 @@ pub struct Notifications {
     pub can_change: Permission,
     /// Whether the person may send a test.
     pub can_test: Permission,
+    /// The channels that do not read as a `VMAlertmanagerConfig`, so they are not in `channels`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<ViewGap>,
     /// What could not be read.
     pub unreadable: Vec<UnreadableView>,
 }
@@ -300,7 +304,14 @@ async fn configs(
     cluster
         .list_objects(&am::CONFIGS.resource(), Some(namespace))
         .await
-        .map(|found| found.map(|objects| objects.into_iter().map(am::read).collect()))
+        .map(|found| {
+            found.map(|objects| {
+                objects
+                    .into_iter()
+                    .filter_map(|o| am::read(o).ok())
+                    .collect()
+            })
+        })
         .map_err(|e| {
             read_problem(
                 e,
@@ -323,10 +334,11 @@ async fn answer(
         namespace: namespace.to_owned(),
         events: scope.events().to_vec(),
         channels: Vec::new(),
-        verdict: ChannelsVerdict::of(&[]),
+        verdict: ChannelsVerdict::of(&[], 0),
         rules: None,
         can_change: Permission::Unknown,
         can_test: Permission::Unknown,
+        unread: Vec::new(),
         unreadable: Vec::new(),
     };
     let objects = match crate::cluster::modules::read_in(cluster, &am::CONFIGS, Some(namespace))
@@ -345,12 +357,18 @@ async fn answer(
             return Ok(out);
         }
     };
-    let mut channels: Vec<AlertmanagerChannel> = objects
-        .into_iter()
-        .map(|o| am::channel(&am::read(o)))
-        .collect();
+    let mut channels = Vec::new();
+    for object in objects {
+        let name = object.metadata.name.clone().unwrap_or_default();
+        match am::read(object) {
+            Ok(config) => channels.push(am::channel(&config)),
+            Err(error) => out
+                .unread
+                .push(ViewGap::unread(".", am::VERSION, &error.error).of(&name)),
+        }
+    }
     channels.sort_by(|a, b| (!a.managed, &a.name).cmp(&(!b.managed, &b.name)));
-    out.verdict = ChannelsVerdict::of(&channels);
+    out.verdict = ChannelsVerdict::of(&channels, out.unread.len());
     out.channels = channels;
     if scope == Scope::Cluster {
         out.rules = cluster

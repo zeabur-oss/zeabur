@@ -36,13 +36,14 @@ use k8s_openapi::api::core::v1::{
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::Health;
 use zeabur_model::kernel::dns::is_rfc1035_label;
 
-use crate::{Module, Read};
+use crate::{Module, NotReadable, Read};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -52,6 +53,9 @@ pub static MODULE: Module = Module {
     reads: &[CONFIGS],
     http: &[],
 };
+
+/// The operator release the fields of a `VMAlertmanagerConfig` are of.
+pub const VERSION: &str = "operator.victoriametrics.com/v1beta1 at v0.75.2";
 
 /// `operator.victoriametrics.com/v1beta1` `VMAlertmanagerConfig`, in the project's namespace or
 /// in [`CLUSTER_NAMESPACE`].
@@ -411,6 +415,9 @@ pub enum ChannelsOutcome {
     Waiting,
     /// Channels are active; `count` says how many.
     Ok,
+    /// Channels that could not be read leave it unknown, and none is refused or loading; `count`
+    /// says how many could not be read.
+    Unknown,
 }
 
 /// The first line of a set of channels: whether alerts reach anyone, and what is wrong when not.
@@ -426,9 +433,9 @@ pub struct ChannelsVerdict {
 }
 
 impl ChannelsVerdict {
-    /// The verdict of `channels`.
+    /// The verdict of `channels`, when `unread` more could not be read.
     #[must_use]
-    pub fn of(channels: &[AlertmanagerChannel]) -> Self {
+    pub fn of(channels: &[AlertmanagerChannel], unread: usize) -> Self {
         let count = |status| channels.iter().filter(|c| c.status == status).count();
         let (outcome, count, health) = if channels.is_empty() {
             (ChannelsOutcome::None, 0, Health::Idle)
@@ -446,6 +453,15 @@ impl ChannelsVerdict {
                 count(AlertmanagerChannelStatus::Active),
                 Health::Ok,
             )
+        };
+        let (outcome, count, health) = if unread > 0
+            && !matches!(
+                outcome,
+                ChannelsOutcome::Rejected | ChannelsOutcome::Waiting
+            ) {
+            (ChannelsOutcome::Unknown, unread, Health::Warn)
+        } else {
+            (outcome, count, health)
         };
         Self {
             outcome,
@@ -627,7 +643,7 @@ pub fn secret(
 }
 
 /// A `VMAlertmanagerConfig` as Zeabur writes it [vm-amcfg].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VmAlertmanagerConfig {
     /// `operator.victoriametrics.com/v1beta1`.
@@ -644,7 +660,7 @@ pub struct VmAlertmanagerConfig {
 }
 
 /// The status of a `VMAlertmanagerConfig`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VmAlertmanagerConfigStatus {
     /// `operational` or `failed`.
@@ -653,9 +669,9 @@ pub struct VmAlertmanagerConfigStatus {
     pub reason: Option<String>,
 }
 
-/// The spec of a `VMAlertmanagerConfig`, in Alertmanager's field names.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+/// The spec of a `VMAlertmanagerConfig`, in Alertmanager's field names. A config without its
+/// route or receivers is not one Zeabur can tell the channel from.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct VmAlertmanagerConfigSpec {
     /// The top route.
     pub route: VmRoute,
@@ -664,7 +680,7 @@ pub struct VmAlertmanagerConfigSpec {
 }
 
 /// An Alertmanager route.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct VmRoute {
     /// The receiver.
@@ -688,7 +704,7 @@ pub struct VmRoute {
 }
 
 /// An Alertmanager receiver with the configs of one kind.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct VmReceiver {
     /// Its name.
@@ -711,7 +727,7 @@ pub struct VmReceiver {
 }
 
 /// A Slack config.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct SlackConfig {
     /// The webhook URL.
@@ -725,7 +741,7 @@ pub struct SlackConfig {
 }
 
 /// A Discord config.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct DiscordConfig {
     /// The webhook URL.
@@ -739,7 +755,7 @@ pub struct DiscordConfig {
 }
 
 /// A Telegram config.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct TelegramConfig {
     /// The bot token.
@@ -753,7 +769,7 @@ pub struct TelegramConfig {
 }
 
 /// An email config.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct EmailConfig {
     /// The recipient.
@@ -775,7 +791,7 @@ pub struct EmailConfig {
 }
 
 /// A webhook config.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct WebhookConfig {
     /// The URL.
@@ -788,7 +804,7 @@ pub struct WebhookConfig {
 }
 
 /// The HTTP settings of a webhook.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct HttpConfig {
     /// The `Authorization` header.
@@ -796,7 +812,7 @@ pub struct HttpConfig {
 }
 
 /// An `Authorization` header from a Secret key.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Authorization {
     /// The scheme, `Bearer`.
@@ -996,23 +1012,29 @@ pub fn with_events(
 }
 
 /// The `VMAlertmanagerConfig` that `object` holds, the cluster port's answer for a custom resource.
-/// What does not read as one, such as a field of another type, is left out.
-#[must_use]
-pub fn read(object: DynamicObject) -> VmAlertmanagerConfig {
-    #[derive(Default, Deserialize)]
-    #[serde(default)]
+///
+/// # Errors
+///
+/// When `object` does not read as one, such as a config without its route.
+pub fn read(object: DynamicObject) -> Result<VmAlertmanagerConfig, NotReadable> {
+    #[derive(Deserialize)]
     struct Fields {
         spec: VmAlertmanagerConfigSpec,
+        #[serde(default)]
         status: Option<VmAlertmanagerConfigStatus>,
     }
-    let fields = Fields::deserialize(&object.data).unwrap_or_default();
-    VmAlertmanagerConfig {
+    let fields = Fields::deserialize(&object.data).map_err(|e| NotReadable {
+        kind: CONFIGS.kind.to_owned(),
+        name: object.metadata.name.clone().unwrap_or_default(),
+        error: e.to_string(),
+    })?;
+    Ok(VmAlertmanagerConfig {
         api_version: CONFIGS.resource().api_version(),
         kind: CONFIGS.kind.to_owned(),
         metadata: object.metadata,
         spec: fields.spec,
         status: fields.status,
-    }
+    })
 }
 
 /// The Job that tests channel `name`: it only has to exist for a minute or two. Its pod does
@@ -1410,7 +1432,7 @@ mod tests {
         };
         let mut made = json_of(config("shop", "phone", &settings, &EVENTS));
         made["status"] = json!({"updateStatus": "failed", "reason": "bad matcher"});
-        let channel = channel(&read(object(made.clone())));
+        let channel = channel(&read(object(made.clone())).unwrap());
         assert_eq!(channel.name, "phone");
         assert_eq!(channel.kind, AlertmanagerChannelKind::Ntfy);
         assert_eq!(channel.target.as_deref(), Some("ntfy.sh"));
@@ -1425,7 +1447,7 @@ mod tests {
         assert_eq!(channel.reason.as_deref(), Some("bad matcher"));
 
         let changed = with_events(
-            read(object(made)),
+            read(object(made)).unwrap(),
             "phone",
             &[AlertmanagerEvent::BuildFailed],
         );
@@ -1553,7 +1575,7 @@ mod tests {
         };
         let verdict = |statuses: &[AlertmanagerChannelStatus]| {
             let channels: Vec<_> = statuses.iter().copied().map(channel).collect();
-            let v = ChannelsVerdict::of(&channels);
+            let v = ChannelsVerdict::of(&channels, 0);
             (v.outcome, v.count, v.health)
         };
         assert_eq!(verdict(&[]), (ChannelsOutcome::None, 0, Health::Idle));
@@ -1574,6 +1596,38 @@ mod tests {
                 AlertmanagerChannelStatus::Waiting
             ]),
             (ChannelsOutcome::Ok, 1, Health::Ok)
+        );
+    }
+
+    #[test]
+    fn channels_that_could_not_be_read_leave_the_verdict_unknown_unless_one_is_refused() {
+        let channel = |status| AlertmanagerChannel {
+            name: "c".to_owned(),
+            config: "c".to_owned(),
+            kind: AlertmanagerChannelKind::Slack,
+            target: None,
+            events: Vec::new(),
+            managed: true,
+            status,
+            reason: None,
+            fix: None,
+            fields: BTreeMap::new(),
+        };
+        let verdict = |statuses: &[AlertmanagerChannelStatus], unread| {
+            let channels: Vec<_> = statuses.iter().copied().map(channel).collect();
+            let v = ChannelsVerdict::of(&channels, unread);
+            (v.outcome, v.count, v.health)
+        };
+        let unknown = |count| (ChannelsOutcome::Unknown, count, Health::Warn);
+        assert_eq!(verdict(&[], 1), unknown(1));
+        assert_eq!(verdict(&[AlertmanagerChannelStatus::Active], 2), unknown(2));
+        assert_eq!(
+            verdict(&[AlertmanagerChannelStatus::Rejected], 1),
+            (ChannelsOutcome::Rejected, 1, Health::Fail)
+        );
+        assert_eq!(
+            verdict(&[AlertmanagerChannelStatus::Waiting], 1),
+            (ChannelsOutcome::Waiting, 1, Health::Idle)
         );
     }
 
@@ -1601,11 +1655,24 @@ mod tests {
             "spec": {"route": {"receiver": "p"}, "receivers": [{"name": "p", "pagerduty_configs": [{}]}]},
             "status": {"updateStatus": "operational"}
         }));
-        let channel = channel(&read(other));
+        let channel = channel(&read(other).unwrap());
         assert!(!channel.managed);
         assert_eq!(channel.kind, AlertmanagerChannelKind::Other);
         assert_eq!(channel.events, Vec::new());
         assert_eq!(channel.status, AlertmanagerChannelStatus::Active);
+    }
+
+    #[test]
+    fn a_config_without_its_route_does_not_read() {
+        let broken = object(json!({
+            "apiVersion": "operator.victoriametrics.com/v1beta1",
+            "kind": "VMAlertmanagerConfig",
+            "metadata": {"name": "pager", "namespace": "shop"},
+            "spec": {"receivers": []}
+        }));
+        let error = read(broken).unwrap_err();
+        assert_eq!(error.name, "pager");
+        assert!(error.error.contains("route"), "{}", error.error);
     }
 
     #[test]
@@ -1619,7 +1686,10 @@ mod tests {
             "spec": {"route": {"receiver": "p"}, "receivers": [{"name": "p", "webhook_configs": [{}]}]},
             "status": {"updateStatus": "operational"}
         }));
-        assert_eq!(channel(&read(unknown)).kind, AlertmanagerChannelKind::Other);
+        assert_eq!(
+            channel(&read(unknown).unwrap()).kind,
+            AlertmanagerChannelKind::Other
+        );
     }
 
     #[test]

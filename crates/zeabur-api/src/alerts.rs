@@ -41,16 +41,14 @@ async fn read(
     cluster: &dyn Cluster,
     what: &zeabur_modules::Read,
     namespace: Option<&str>,
-    alerts: fn(&[zeabur_kube::DynamicObject]) -> Result<falco::Alerts, zeabur_modules::NotReadable>,
+    alerts: fn(&[zeabur_kube::DynamicObject]) -> falco::Alerts,
 ) -> Result<RuntimeAlerts, ApiError> {
     let reading = crate::cluster::modules::read_in(cluster, what, namespace)
         .await
         .map_err(|e| ApiError::from(e.into_problem("runtime alerts")))?;
     Ok(match reading {
         Reading::Objects(objects) => {
-            let found = alerts(&objects).map_err(|e| {
-                ApiError::from(zeabur_kube::ClusterError::from(e).into_problem("runtime alerts"))
-            })?;
+            let found = alerts(&objects);
             RuntimeAlerts {
                 state: ProviderState::Installed,
                 items: found.items,
