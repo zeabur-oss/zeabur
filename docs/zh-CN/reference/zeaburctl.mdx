@@ -55,6 +55,7 @@ zeaburctl templates export miniflux --project shop --domain rss.example.com
 | `--context <name>` | kubeconfig 的当前 context |
 | `--no-browser` | 不自动打开浏览器，仍会输出链接 |
 | `--metrics-service <namespace/name:port>` | 指定支持 Prometheus HTTP API 的 Kubernetes Service，也可使用 `ZEABUR_METRICS_SERVICE` 环境变量 |
+| `--logs-service <namespace/name:port>` | 指定提供 VictoriaLogs HTTP API 的 Kubernetes Service，也可使用 `ZEABUR_LOGS_SERVICE` 环境变量 |
 
 例如，改为从已有的 Prometheus 读取历史用量：
 
@@ -64,6 +65,8 @@ zeaburctl ui --context production \
 ```
 
 未指定时，读取 Zeabur Catalog 的 VictoriaMetrics：`observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`。Zeabur 开源版通过 Kubernetes API 的 Service proxy 读取数据，因此你还需要这个 Service 的 `get services/proxy` 权限。实时 CPU 和内存用量来自 metrics-server。
+
+日志历史记录同样读取 Zeabur Catalog 的 VictoriaLogs：`observability/vlsingle-victoria-logs:9428`，需要这个 Service 的 `get services/proxy` 权限。有这项权限的人可以读取所有项目的日志。
 
 `zeaburctl ui` 仅监听 `127.0.0.1`，端口由操作系统分配。终端输出的链接带有一次性令牌，首次打开后会换成浏览器会话，之后同一链接就无法再次使用。
 

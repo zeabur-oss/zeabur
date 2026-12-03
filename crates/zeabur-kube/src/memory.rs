@@ -147,6 +147,9 @@ pub struct State {
     /// What each Service answers through the service proxy, by `namespace/name:port`; a Service
     /// not here does not exist (`404`).
     pub proxied: BTreeMap<String, ProxyAnswer>,
+    /// What each Service answers in text that is not one JSON document (the log store's JSON
+    /// lines), by `namespace/name:port`; asked before [`State::proxied`].
+    pub proxied_text: BTreeMap<String, ProxyTextAnswer>,
     /// Every path and query asked of a Service through the proxy, as
     /// `namespace/name:port/path?query`, in order.
     pub proxy_requests: Vec<String>,
@@ -186,6 +189,9 @@ pub struct Run {
 /// or the status kube-apiserver passes on (`403` for a refused proxy, `503` when the Service has
 /// no ready endpoint).
 pub type ProxyAnswer = fn(&str) -> Result<Value, KubernetesStatus>;
+
+/// [`ProxyAnswer`] for a body that is text.
+pub type ProxyTextAnswer = fn(&str) -> Result<String, KubernetesStatus>;
 
 /// A [`Cluster`] whose answers come from a [`State`] the test controls.
 #[derive(Debug, Clone, Default)]
@@ -1530,19 +1536,23 @@ impl Cluster for MemoryCluster {
         &'a self,
         service: &'a ServicePort,
         path_and_query: &'a str,
-    ) -> Answer<'a, Value> {
+    ) -> Answer<'a, String> {
         Box::pin(async move {
             let mut state = self.allowed(Some(&service.namespace))?;
             state
                 .proxy_requests
                 .push(format!("{service}{path_and_query}"));
-            let answer = state
-                .proxied
-                .get(&service.to_string())
-                .copied()
-                .ok_or_else(|| not_found(&format!("services \"{}\"", service.name)));
+            let key = service.to_string();
+            let text = state.proxied_text.get(&key).copied();
+            let json = state.proxied.get(&key).copied();
             drop(state);
-            answer?(path_and_query).map_err(ClusterError::Status)
+            match (text, json) {
+                (Some(answer), _) => answer(path_and_query).map_err(ClusterError::Status),
+                (None, Some(answer)) => answer(path_and_query)
+                    .map(|value| value.to_string())
+                    .map_err(ClusterError::Status),
+                (None, None) => Err(not_found(&format!("services \"{}\"", service.name))),
+            }
         })
     }
 }

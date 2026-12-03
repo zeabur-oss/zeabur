@@ -19,10 +19,14 @@ use crate::answer::{self, internal};
 /// The largest answer read: a project document of a large namespace, with room to spare.
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
-/// The settings of Zeabur on this machine: the metrics store `--metrics-service` names, or the
-/// default. It keeps no settings of its own (no namespace), so they cannot be changed in it. The
-/// interface checks for a newer zeaburctl unless the environment turns update checks off.
-pub(crate) fn settings(metrics_service: Option<&str>) -> Result<zeabur_api::Settings, String> {
+/// The settings of Zeabur on this machine: the metrics store `--metrics-service` names and the log
+/// store `--logs-service` names, or the defaults. It keeps no settings of its own (no namespace),
+/// so they cannot be changed in it. The interface checks for a newer zeaburctl unless the
+/// environment turns update checks off.
+pub(crate) fn settings(
+    metrics_service: Option<&str>,
+    logs_service: Option<&str>,
+) -> Result<zeabur_api::Settings, String> {
     let mut settings = zeabur_api::Settings {
         update_check: crate::update::allowed(),
         ..zeabur_api::Settings::default()
@@ -30,6 +34,10 @@ pub(crate) fn settings(metrics_service: Option<&str>) -> Result<zeabur_api::Sett
     if let Some(service) = metrics_service.filter(|s| !s.is_empty()) {
         settings.metrics_store = zeabur_api::settings::parse_service_port(service)
             .map_err(|e| format!("--metrics-service: {e}"))?;
+    }
+    if let Some(service) = logs_service.filter(|s| !s.is_empty()) {
+        settings.logs_store = zeabur_api::settings::parse_service_port(service)
+            .map_err(|e| format!("--logs-service: {e}"))?;
     }
     Ok(settings)
 }

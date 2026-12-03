@@ -57,6 +57,8 @@ pub const DOMAIN_SUFFIXES_KEY: &str = "domain-suffixes";
 pub struct Settings {
     /// The metrics store when no one has chosen another.
     pub metrics_store: ServicePort,
+    /// The log store (VictoriaLogs) log history is read from when Zeabur has no Zeabur Proxy.
+    pub logs_store: ServicePort,
     /// The namespace whose `zeabur-settings` ConfigMap keeps people's choices; `None` when
     /// Zeabur runs on a person's computer, where they cannot be changed.
     pub namespace: Option<String>,
@@ -194,6 +196,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             metrics_store: default_metrics_store(),
+            logs_store: default_logs_store(),
             namespace: None,
             terminal: TerminalSettings::default(),
             cluster_name: None,
@@ -267,6 +270,16 @@ pub fn default_metrics_store() -> ServicePort {
         namespace: "observability".to_owned(),
         name: "vmsingle-vm-victoria-metrics-k8s-stack".to_owned(),
         port: "8428".to_owned(),
+    }
+}
+
+/// Where Zeabur's recommendation installs VictoriaLogs.
+#[must_use]
+pub fn default_logs_store() -> ServicePort {
+    ServicePort {
+        namespace: "observability".to_owned(),
+        name: "vlsingle-victoria-logs".to_owned(),
+        port: "9428".to_owned(),
     }
 }
 
@@ -382,7 +395,8 @@ pub fn parse_cluster_name(text: &str) -> Result<String, String> {
 
 pub use store::{MetricsStoreChange, MetricsStoreSetting, SettingSource, StoreState};
 pub(crate) use store::{
-    Proxied, can_change, metrics_store, proxy_get, proxy_refusal, read_stored, write_key,
+    Proxied, ProxyFailure, can_change, metrics_store, proxy_get, proxy_refusal, proxy_text,
+    read_stored, write_key,
 };
 
 pub(crate) mod store {
@@ -627,36 +641,71 @@ pub(crate) mod store {
         },
     }
 
-    /// `GET path_and_query` of the store, as the person.
+    /// Why a read through the proxy gave no answer: the state it means, kube-apiserver's status
+    /// when it answered, and the words.
+    pub(crate) struct ProxyFailure {
+        pub(crate) state: StoreState,
+        pub(crate) status: Option<KubernetesStatus>,
+        pub(crate) message: String,
+    }
+
+    /// `GET path_and_query` of the store, as the person: its body.
+    pub(crate) async fn proxy_text(
+        cluster: &dyn Cluster,
+        service: &ServicePort,
+        path_and_query: &str,
+    ) -> Result<String, ProxyFailure> {
+        cluster
+            .proxy_get(service, path_and_query)
+            .await
+            .map_err(|error| match error {
+                ClusterError::Status(status) => ProxyFailure {
+                    state: if status.is_refusal() {
+                        StoreState::Unreadable
+                    } else if status.is_not_found() {
+                        StoreState::NotConfigured
+                    } else {
+                        StoreState::Unavailable
+                    },
+                    message: status.message.clone(),
+                    status: Some(status),
+                },
+                ClusterError::Transport(message) | ClusterError::Decode(message) => ProxyFailure {
+                    state: StoreState::Unavailable,
+                    status: None,
+                    message,
+                },
+                // A store whose Service name no object can have: there is no such store.
+                ClusterError::InvalidName(message) => ProxyFailure {
+                    state: StoreState::NotConfigured,
+                    status: None,
+                    message,
+                },
+            })
+    }
+
+    /// `GET path_and_query` of the store, as the person: its JSON.
     pub(crate) async fn proxy_get(
         cluster: &dyn Cluster,
         service: &ServicePort,
         path_and_query: &str,
     ) -> Proxied {
-        match cluster.proxy_get(service, path_and_query).await {
-            Ok(answer) => Proxied::Answer(answer),
-            Err(ClusterError::Status(status)) => Proxied::Failed {
-                state: if status.is_refusal() {
-                    StoreState::Unreadable
-                } else if status.is_not_found() {
-                    StoreState::NotConfigured
-                } else {
-                    StoreState::Unavailable
-                },
-                message: status.message.clone(),
-                status: Some(status),
-            },
-            Err(ClusterError::Transport(message) | ClusterError::Decode(message)) => {
-                Proxied::Failed {
+        match proxy_text(cluster, service, path_and_query).await {
+            Ok(text) => serde_json::from_str(&text).map_or_else(
+                |error| Proxied::Failed {
                     state: StoreState::Unavailable,
                     status: None,
-                    message,
-                }
-            }
-            // A store whose Service name no object can have: there is no such store.
-            Err(ClusterError::InvalidName(message)) => Proxied::Failed {
-                state: StoreState::NotConfigured,
-                status: None,
+                    message: error.to_string(),
+                },
+                Proxied::Answer,
+            ),
+            Err(ProxyFailure {
+                state,
+                status,
+                message,
+            }) => Proxied::Failed {
+                state,
+                status,
                 message,
             },
         }

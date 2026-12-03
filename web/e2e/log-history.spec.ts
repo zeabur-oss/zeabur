@@ -15,6 +15,8 @@ function logHistory(state: string, extra: object = {}) {
   return {
     id: `projects/${namespace}/services/deployment/${service}/logs/history`,
     state,
+    source: { service: "observability/vlsingle-victoria-logs:9428", via: "zeabur-proxy" },
+    unreadable: [],
     range: "1h",
     lines: [],
     limit: 1000,
@@ -45,7 +47,7 @@ test.beforeAll(() => {
 test("without Zeabur Proxy, history says how it is turned on", async ({ page }) => {
   const logs = await openHistory(page)
   await expect(logs).toContainText("Log history isn't turned on")
-  await expect(logs).toContainText("proxy.enabled")
+  await expect(logs).toContainText("install VictoriaLogs")
   // History is every replica's: no replica to pick, nothing to follow.
   await expect(logs.getByRole("button", { name: /^Replica / })).toHaveCount(0)
   await expect(logs.getByRole("button", { name: "Follow" })).toHaveCount(0)
@@ -82,7 +84,9 @@ test("history shows replaced replicas' lines, oldest first, and keeps the range"
 })
 
 test("history in each state: not allowed, not answering, cut at the limit", async ({ page }) => {
-  await stub(page, logHistory("unreadable"))
+  const resource = "logs.proxy.zeabur.com"
+  const forbidden = { code: 403, reason: "Forbidden", message: `${resource} is forbidden` }
+  await stub(page, logHistory("unreadable", { unreadable: [{ resource, kubernetes: forbidden }] }))
   const logs = await openHistory(page)
   await expect(logs).toContainText(/Reading this project's log history needs /)
   await logs.getByRole("button", { name: "Details" }).click()

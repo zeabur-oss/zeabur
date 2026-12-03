@@ -55,6 +55,7 @@ zeaburctl templates export miniflux --project shop --domain rss.example.com
 | `--context <name>` | The current context in kubeconfig |
 | `--no-browser` | Doesn't open a browser automatically; still prints the link |
 | `--metrics-service <namespace/name:port>` | Specifies a Kubernetes Service that supports the Prometheus HTTP API. You can also use the `ZEABUR_METRICS_SERVICE` environment variable |
+| `--logs-service <namespace/name:port>` | Specifies a Kubernetes Service that serves the VictoriaLogs HTTP API. You can also use the `ZEABUR_LOGS_SERVICE` environment variable |
 
 For example, to read usage history from an existing Prometheus installation:
 
@@ -64,6 +65,8 @@ zeaburctl ui --context production \
 ```
 
 By default, Zeabur OSS reads from the VictoriaMetrics installation in Zeabur Catalog: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. Zeabur OSS reads through the Kubernetes API's Service proxy, so you also need `get services/proxy` permission for this Service. Live CPU and memory usage comes from metrics-server.
+
+Log history comes from the VictoriaLogs installation in Zeabur Catalog the same way: `observability/vlsingle-victoria-logs:9428`, with `get services/proxy` permission for that Service. Anyone with this permission can read every project's logs.
 
 `zeaburctl ui` listens only on `127.0.0.1`, on a port assigned by the operating system. The link printed in the terminal includes a one-time token. Opening it for the first time exchanges the token for a browser session. The same link won't work again.
 

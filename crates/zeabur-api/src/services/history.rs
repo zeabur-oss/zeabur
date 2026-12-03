@@ -27,8 +27,7 @@ use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, KubernetesStatus, Problem};
-use zeabur_kube::{Cluster, ServicePort, UserToken};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_modules::prometheus_api::{
     self, PrometheusRange, PrometheusRestart, PrometheusSeries, QUERY_RANGE, Query,
 };
@@ -36,10 +35,8 @@ use zeabur_modules::prometheus_api::{
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
-use crate::services::proxy::{ZeaburProxy, detail};
-use crate::settings::{
-    Proxied, SettingSource, StoreState, metrics_store, proxy_get, proxy_refusal,
-};
+use crate::services::store::{METRICS, Missed, Source, fetch, read};
+use crate::settings::{SettingSource, StoreState, metrics_store};
 use crate::views::UnreadableView;
 
 /// The store a history came from.
@@ -121,93 +118,6 @@ fn range(raw: Option<&str>) -> Result<PrometheusRange, ApiError> {
     }
 }
 
-/// Where the history is read from.
-#[derive(Clone, Copy)]
-enum Source<'a> {
-    /// The store's Service through kube-apiserver's service proxy.
-    Store(&'a dyn Cluster, &'a ServicePort),
-    /// Zeabur Proxy, holding every query to the project's namespace.
-    Proxy(&'a dyn ZeaburProxy, &'a UserToken, &'a str),
-}
-
-/// Why a read gave no values.
-enum Missed {
-    /// Zeabur Proxy serves no metrics store: read the store directly.
-    NoProxyBackend,
-    /// Zeabur Proxy could not reach the store, which may not be installed yet; its words.
-    ProxyBackendDown(String),
-    /// The state it means, the right that is missing, and the words.
-    Failed(StoreState, Option<UnreadableView>, String),
-}
-
-/// The right Zeabur Proxy checks, named for the interface.
-fn proxy_refused(project: &str, message: String) -> UnreadableView {
-    UnreadableView {
-        resource: format!("metrics.proxy.zeabur.com ({project})"),
-        kubernetes: KubernetesStatus::new(403, "Forbidden", message),
-    }
-}
-
-/// `GET path_and_query` of the store's Prometheus API, as the person.
-///
-/// The answer is a raw wire format and an edge: the store's JSON, which
-/// [`prometheus_api::series`] decodes.
-async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Result<Value, Missed> {
-    match source {
-        Source::Store(cluster, service) => {
-            match proxy_get(cluster, service, &format!("{path}?{encoded}")).await {
-                Proxied::Answer(answer) => Ok(answer),
-                Proxied::Failed {
-                    state,
-                    status,
-                    message,
-                } => {
-                    let refusal = (state == StoreState::Unreadable)
-                        .then_some(status)
-                        .flatten()
-                        .map(|status| proxy_refusal(service, status));
-                    Err(Missed::Failed(state, refusal, message))
-                }
-            }
-        }
-        Source::Proxy(proxy, token, project) => {
-            let namespace = form_urlencoded::Serializer::new(String::new())
-                .append_pair("namespace", project)
-                .finish();
-            let answer = proxy
-                .get(token, format!("/metrics{path}?{namespace}&{encoded}"))
-                .await
-                .map_err(|error| {
-                    Missed::Failed(
-                        StoreState::Unavailable,
-                        None,
-                        format!("Zeabur Proxy did not answer: {error}"),
-                    )
-                })?;
-            match answer.status {
-                200 => serde_json::from_slice(&answer.body).map_err(|error| {
-                    Missed::Failed(StoreState::Unavailable, None, error.to_string())
-                }),
-                404 => Err(Missed::NoProxyBackend),
-                502 => Err(Missed::ProxyBackendDown(detail(&answer.body))),
-                403 => {
-                    let message = detail(&answer.body);
-                    Err(Missed::Failed(
-                        StoreState::Unreadable,
-                        Some(proxy_refused(project, message.clone())),
-                        message,
-                    ))
-                }
-                _ => Err(Missed::Failed(
-                    StoreState::Unavailable,
-                    None,
-                    detail(&answer.body),
-                )),
-            }
-        }
-    }
-}
-
 /// One range query; the values, or why there are none.
 async fn query(
     source: Source<'_>,
@@ -224,7 +134,9 @@ async fn query(
         .append_pair("end", &end.to_string())
         .append_pair("step", &range.step().to_string())
         .finish();
-    let answer = fetch(source, QUERY_RANGE, &encoded).await?;
+    let body = fetch(source, QUERY_RANGE, &encoded).await?;
+    let answer: Value = serde_json::from_str(&body)
+        .map_err(|error| Missed::Failed(StoreState::Unavailable, None, error.to_string()))?;
     prometheus_api::series(&answer, times, query.scale)
         .map_err(|error| Missed::Failed(StoreState::Unavailable, None, error.message))
 }
@@ -236,7 +148,7 @@ type Readings = (
     Option<Vec<PrometheusRestart>>,
 );
 
-async fn read(
+async fn read_all(
     source: Source<'_>,
     queries: &prometheus_api::Queries,
     range: PrometheusRange,
@@ -337,40 +249,24 @@ pub(crate) async fn get(
             proxy.as_ref(),
             &handoff.token,
             project.as_str(),
+            METRICS,
         )),
         _ => None,
     };
-    let readings = match through_proxy {
-        Some(source) => match read(source, &queries, range, &times).await {
-            Err(Missed::NoProxyBackend) => read(direct, &queries, range, &times).await,
-            // Read directly whoever may: an administrator then sees that there is no store.
-            Err(Missed::ProxyBackendDown(message)) => {
-                match read(direct, &queries, range, &times).await {
-                    Err(Missed::Failed(StoreState::Unreadable, ..)) => {
-                        history.source.via = HistoryVia::ZeaburProxy;
-                        Err(Missed::Failed(StoreState::Unavailable, None, message))
-                    }
-                    other => other,
-                }
-            }
-            other => {
-                history.source.via = HistoryVia::ZeaburProxy;
-                other
-            }
-        },
-        None => read(direct, &queries, range, &times).await,
-    };
+    let (readings, proxied) = read(through_proxy, direct, |source| {
+        Box::pin(read_all(source, &queries, range, &times))
+    })
+    .await;
+    if proxied {
+        history.source.via = HistoryVia::ZeaburProxy;
+    }
     let (cpu, memory, restarts) = match readings {
         Ok(readings) => readings,
-        Err(Missed::Failed(state, refusal, message)) => {
+        Err(missed) => {
+            let (state, refusal, message) = missed.into_failure();
             history.state = state;
             history.message = Some(message);
             history.unreadable.extend(refusal);
-            return Ok(Json(history));
-        }
-        Err(Missed::NoProxyBackend | Missed::ProxyBackendDown(_)) => {
-            history.state = StoreState::Unavailable;
-            history.message = Some("Zeabur Proxy did not reach the metrics store.".to_owned());
             return Ok(Json(history));
         }
     };

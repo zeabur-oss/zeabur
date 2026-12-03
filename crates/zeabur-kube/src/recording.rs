@@ -304,7 +304,7 @@ impl<C: Cluster> Cluster for Recording<C> {
         &'a self,
         service: &'a ServicePort,
         path_and_query: &'a str,
-    ) -> Answer<'a, serde_json::Value> {
+    ) -> Answer<'a, String> {
         self.note(format!("proxy_get {service}"));
         self.inner.proxy_get(service, path_and_query)
     }

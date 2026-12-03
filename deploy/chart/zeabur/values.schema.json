@@ -243,6 +243,17 @@
         }
       }
     },
+    "logsStore": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "description": "A Service port as namespace/name:port, or empty for the default.",
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?:([0-9]{1,5}|[a-z0-9-]{1,15})$"
+        }
+      }
+    },
     "planKey": {
       "type": "object",
       "additionalProperties": false,
