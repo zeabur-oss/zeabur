@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, type LinkProps } from "@tanstack/react-router"
+import { Link, useRouterState, type LinkProps } from "@tanstack/react-router"
 import { useMemo } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import CubeIcon from "~icons/ph/cube"
@@ -140,6 +140,10 @@ function ProjectNav({ project }: { project: string }) {
   const summary = useProjectSummary(project)
   const advancedOpen = advancedSection.useValue()
   const advancedHolds = place.entry === "objects"
+  // PROTOTYPE: under ?variant= the 物件 entry carries the dot for failing unowned objects.
+  const prototype = useRouterState({
+    select: (s) => "variant" in (s.location.search as Record<string, unknown>),
+  })
 
   const pageRow = ({ entry, to, icon: EntryIcon }: PageEntry) => (
     <SidebarItem
@@ -149,6 +153,7 @@ function ProjectNav({ project }: { project: string }) {
       }
       icon={<EntryIcon aria-hidden="true" />}
       current={place.entry === entry}
+      trailing={prototype && entry === "objects" ? <StatusDot health="fail" /> : undefined}
     >
       {t(`project.entry.${entry}`)}
     </SidebarItem>
@@ -215,7 +220,7 @@ function ProjectNav({ project }: { project: string }) {
             to: "/projects/$project/objects",
             icon: CubeIcon,
           })}
-          {data && data.resources.length > 0 ? (
+          {!prototype && data && data.resources.length > 0 ? (
             <OtherObjects project={project} data={data} />
           ) : null}
         </SidebarSection>

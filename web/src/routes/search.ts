@@ -173,6 +173,8 @@ export const objectsSearch = z.object({
   object: text,
   generated: flag,
   empty: flag,
+  /** PROTOTYPE: B, C or D picks a layout from objects.prototype.tsx. */
+  variant: text,
 })
 
 /** Cluster → GitHub: what GitHub sends back at the end of its manifest flow, and the project

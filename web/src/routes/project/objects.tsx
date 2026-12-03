@@ -25,6 +25,12 @@ import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
 import {
+  PrototypeSwitcher,
+  VariantB,
+  VariantC,
+  VariantD,
+} from "@/routes/project/objects.prototype"
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -120,7 +126,14 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {base.isPending ? (
+        {search.variant === "B" || search.variant === "C" || search.variant === "D" ? (
+          <Prototype
+            variant={search.variant}
+            project={project}
+            kinds={[...kinds.values()]}
+            onYaml={(key) => set({ object: key })}
+          />
+        ) : base.isPending ? (
           <LoadingRows label={t("common.loading")} rows={8} />
         ) : base.isError ? (
           <Problem error={base.error} />
@@ -158,8 +171,22 @@ export function ObjectsPage() {
           />
         </Suspense>
       ) : null}
+      <PrototypeSwitcher current={search.variant ?? "A"} />
     </div>
   )
+}
+
+function Prototype({
+  variant,
+  ...props
+}: {
+  variant: "B" | "C" | "D"
+  project: string
+  kinds: Schemas.ObjectKind[]
+  onYaml: (key: string) => void
+}) {
+  const Variant = { B: VariantB, C: VariantC, D: VariantD }[variant]
+  return <Variant {...props} />
 }
 
 function ObjectList({
