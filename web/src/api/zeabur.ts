@@ -4568,7 +4568,7 @@ export type ComponentCheck = {
 /**
  * The value of an input.
  */
-export type InputValue = boolean | number | string
+export type InputValue = boolean | number | string | { [key: string]: InputValue }
 
 /**
  * How a form asks for an input.
@@ -4580,6 +4580,7 @@ export const InputKind = {
   flag: "flag",
   integer: "integer",
   secret: "secret",
+  map: "map",
 } as const
 
 /**

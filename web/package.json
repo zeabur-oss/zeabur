@@ -41,6 +41,7 @@
     "react-dom": "catalog:",
     "recharts": "catalog:",
     "sonner": "catalog:",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

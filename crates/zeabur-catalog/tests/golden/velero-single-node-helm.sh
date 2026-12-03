@@ -55,6 +55,8 @@ configuration:
   backupStorageLocation:
     # One S3 location; bucket and URL are inputs.
     - name: default
+      # Helm keeps the location when a later chart stops rendering it.
+      annotations: {helm.sh/resource-policy: keep}
       provider: aws
       default: true
       # The caCert input; Velero checks the store's certificate with it.
@@ -82,7 +84,9 @@ ZEABUR_VALUES
 cat > velero-inputs.yaml <<'ZEABUR_VALUES'
 configuration:
   backupStorageLocation:
-  - bucket: <bucket>
+  - annotations:
+      helm.sh/resource-policy: keep
+    bucket: <bucket>
     caCertRef:
       key: ca.crt
       name: velero-ca

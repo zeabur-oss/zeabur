@@ -34,6 +34,8 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 在元件卡片按**安裝**，視窗會列出每個步驟和它要寫入的物件，按物件可以看 YAML。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
 
+元件需要你填的值列在**設定值**，每一欄下方有 Zeabur Catalog 的說明。有些值是一整組設定，例如 Zeabur Builder 的 `agentAuth`，就用 YAML 填，像 `{type: apiKey, apiKey: {name: model, key: anthropic}}`。
+
 </Step>
 <Step>
 

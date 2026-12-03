@@ -1020,3 +1020,10 @@ name = "xmlparser"
 kind = "unsafe"
 reason = "S3 client: the XML reader of instant-xml, which parses the gateway's answers; its one match is `#![forbid(unsafe_code)]`"
 approved = "2026-12-01"
+
+# --- Zeabur Catalog's file types (zeabur-catalog-format).
+[[crate]]
+name = "zeabur-catalog-format"
+kind = "unsafe"
+reason = "No unsafe code: its one match is the message \"unsafe Percona flag forbidden\" in problem.rs"
+approved = "2026-12-03"

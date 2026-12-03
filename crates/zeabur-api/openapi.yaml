@@ -12752,6 +12752,7 @@ components:
       - flag
       - integer
       - secret
+      - map
     InputLocale:
       type: object
       description: An input's words in one language.
@@ -12784,6 +12785,12 @@ components:
         description: A whole number.
       - type: string
         description: Text.
+      - type: object
+        description: Values by key, set at the input's `path` as one object.
+        additionalProperties:
+          $ref: "#/components/schemas/InputValue"
+        propertyNames:
+          type: string
       description: The value of an input.
     InspectRequest:
       type: object

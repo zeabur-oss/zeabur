@@ -34,6 +34,8 @@ If you manage the cluster with Flux or Argo CD, install the component through it
 
 Click **Install** on a component card. The dialog lists each step and the objects it writes; click an object to see its YAML. When the component needs another one the cluster lacks, that one comes first. Nothing is written yet.
 
+The values the component needs are under **Values**, each with Zeabur Catalog's description below it. A value that is a whole set of settings, such as Zeabur Builder's `agentAuth`, takes YAML, like `{type: apiKey, apiKey: {name: model, key: anthropic}}`.
+
 </Step>
 <Step>
 
