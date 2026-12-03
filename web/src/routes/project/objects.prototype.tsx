@@ -12,11 +12,12 @@ import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import XIcon from "~icons/ph/x"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, projectQuery } from "@/api/queries"
+import { databasesQuery, objectQuery, projectQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
+import { parseObjectKey } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
 
@@ -852,6 +853,175 @@ export function ObjectProblems({ project, kinds }: { project: string; kinds: Kin
   })
 }
 
+// ---------- G: the organized tree on the left, the real object on the right ----------
+
+const ROLES: [string, string[]][] = [
+  ["執行", ["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Job", "Pod", "Cluster", "PerconaServerMongoDB"]],
+  ["網路", ["Service", "Ingress", "HTTPRoute", "Certificate", "Challenge", "Middleware", "NetworkPolicy"]],
+  ["設定與密鑰", ["ConfigMap", "Secret", "ExternalSecret", "SecretStore"]],
+  ["磁碟", ["PersistentVolumeClaim"]],
+  ["備份", ["Backup", "Restore", "Schedule", "Snapshot", "ScheduledBackup"]],
+  ["權限", ["RoleBinding", "Role", "ServiceAccount"]],
+]
+const roleOf = (kind: string) => ROLES.find(([, kinds]) => kinds.includes(kind))?.[0] ?? "其他"
+const ROLE_ORDER = [...ROLES.map(([r]) => r), "其他"]
+
+function byRole(items: Item[]) {
+  const roles = new Map<string, Item[]>()
+  for (const i of items) roles.set(roleOf(i.kind), [...(roles.get(roleOf(i.kind)) ?? []), i])
+  return [...roles.entries()].sort(([a], [b]) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b))
+}
+
+function RealObject({ project, item, label, onClose }: { project: string; item: Item; label: string; onClose: () => void }) {
+  const address = parseObjectKey(item.key)
+  const object = useQuery({ ...objectQuery(project, address ?? { group: "", version: "", resource: "", name: "" }), enabled: !!address })
+  const where = whereInZeabur(item.owner, item)
+  const href = ownerHref(project, item.owner, item)
+  const status = object.data?.status
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-sm font-medium" translate="no">
+            {item.name}
+          </p>
+          <p className="font-mono text-xs text-muted-foreground" translate="no">
+            {label} · {item.group ? `${item.group}/` : ""}
+            {item.version}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="關閉" className="rounded p-1 hover:bg-muted md:hidden">
+          <XIcon className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {where && href ? (
+          <a href={href} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm hover:bg-hover">
+            <span className="text-muted-foreground">在 Zeabur 看：</span>
+            {where}
+            <ArrowSquareOutIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          </a>
+        ) : (
+          <span className="rounded-lg border border-dashed px-3 py-1.5 text-sm text-muted-foreground">
+            Zeabur 沒有對應的畫面
+          </span>
+        )}
+        <span className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-sm">
+          <StatusDot health={item.health} />
+          {item.why ?? "正常"}
+        </span>
+      </div>
+      {item.reason ? (
+        <p className="font-mono text-xs text-fail" translate="no">
+          {item.reason}
+        </p>
+      ) : null}
+      <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
+        <p className="border-b bg-muted/30 px-4 py-2 type-meta text-muted-foreground">實際的物件</p>
+        <pre className="max-h-[60vh] overflow-auto px-4 py-3 font-mono text-xs leading-5" translate="no">
+          {object.isPending ? "讀取中…" : object.isError ? "讀不到這個物件" : object.data.yaml}
+          {status && Object.keys(status).length ? `\n# status\n${JSON.stringify(status, null, 2)}` : ""}
+        </pre>
+      </div>
+    </div>
+  )
+}
+
+export function VariantG({ project, kinds }: Props) {
+  const items = useItems(project, kinds)
+  const labelOf = kindLabels(items)
+  const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
+  const [open, setOpen] = useState<Set<string>>(new Set(["none", "service/StatefulSet/redis"]))
+  const [selected, setSelected] = useState<string | undefined>(wide ? "data-redis-0-backup-nightly-1" : undefined)
+  const owners = new Map<string, { o: Owner; items: Item[] }>()
+  for (const i of items) {
+    const k = ownerKey(i.owner)
+    const g = owners.get(k) ?? { o: i.owner, items: [] }
+    g.items.push(i)
+    owners.set(k, g)
+  }
+  const current = items.find((i) => i.name === selected)
+  const section = (title: string, type: Owner["type"]) => {
+    const list = [...owners.entries()].filter(([, g]) => g.o.type === type)
+    if (!list.length) return null
+    return (
+      <div key={type} className="flex flex-col">
+        <p className="px-2 pb-1 type-meta text-muted-foreground">{title}</p>
+        {list.map(([k, g]) => {
+          const expanded = open.has(k)
+          const failing = g.items.some((i) => bad(i.health))
+          return (
+            <div key={k}>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = new Set(open)
+                  if (next.has(k)) next.delete(k)
+                  else next.add(k)
+                  setOpen(next)
+                }}
+                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover"
+              >
+                {expanded ? (
+                  <CaretDownIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+                ) : (
+                  <CaretRightIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+                )}
+                <span className="min-w-0 flex-1 truncate font-medium">{ownerName(g.o)}</span>
+                {failing ? <StatusDot health="fail" /> : null}
+                <span className="type-meta text-muted-foreground tabular-nums">{g.items.length}</span>
+              </button>
+              {expanded
+                ? byRole(g.items).map(([role, list]) => (
+                    <div key={role} className="ml-4 border-l pl-2">
+                      <p className="px-2 pt-1.5 pb-0.5 type-meta text-muted-foreground">{role}</p>
+                      {list.map((i) => (
+                        <button
+                          key={i.key}
+                          type="button"
+                          onClick={() => setSelected(i.name)}
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left",
+                            selected === i.name ? "bg-muted" : "hover:bg-hover",
+                          )}
+                        >
+                          <StatusDot health={i.health} />
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs" translate="no">
+                            {i.name}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground" translate="no">
+                            {i.kind}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ))
+                : null}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+  return (
+    <div className="flex min-h-0 flex-1 gap-4">
+      <nav className="flex w-full shrink-0 flex-col gap-4 self-start rounded-xl border border-v2-border bg-card p-2 md:w-80">
+        {section("要先看", "none")}
+        {section("服務", "service")}
+        {section("資料庫", "database")}
+        {section("其他", "zeabur")}
+      </nav>
+      {current ? (
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:sticky md:top-4 md:z-auto md:min-w-0 md:flex-1 md:self-start md:overflow-visible md:bg-transparent md:p-0">
+          <RealObject project={project} item={current} label={labelOf(current)} onClose={() => setSelected(undefined)} />
+        </div>
+      ) : (
+        <p className="hidden flex-1 pt-10 text-center text-sm text-muted-foreground md:block">從左邊選一個物件</p>
+      )}
+    </div>
+  )
+}
+
 // ---------- the switcher ----------
 
 export const VARIANTS = [
@@ -860,7 +1030,8 @@ export const VARIANTS = [
   { key: "C", name: "問題優先＋篩選欄" },
   { key: "D", name: "左邊歸屬、右邊內容" },
   { key: "E", name: "B 加上 C 的問題清單" },
-  { key: "F", name: "依種類（建議）" },
+  { key: "F", name: "依種類" },
+  { key: "G", name: "整理過的樹＋實際物件" },
 ] as const
 
 export function PrototypeSwitcher({ current }: { current: string }) {
