@@ -79,13 +79,20 @@ export function CoverageState({ coverage }: { coverage: Coverage }) {
   const finished = finishedOf(coverage)
   switch (coverage.state) {
     case "unscheduled":
-      if (coverage.target.kind !== "namespace" && !finished)
-        return (
+      if (coverage.target.kind === "namespace") break
+      return (
+        <span className="flex shrink-0 items-center gap-2">
           <StatusPill health="warn" size="sm" dot={false}>
-            {t("backups.none")}
+            {finished ? t("backups.unscheduled") : t("backups.none")}
           </StatusPill>
-        )
-      break
+          {finished ? (
+            <Ago
+              iso={finished.finishedAt ?? finished.startedAt}
+              className="type-meta text-muted-foreground"
+            />
+          ) : null}
+        </span>
+      )
     case "waiting":
       return (
         <span className="shrink-0 type-meta text-muted-foreground">

@@ -240,7 +240,8 @@ fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
     }
     let finished = points
         .iter()
-        .find(|r| r.unreadable.is_none() && r.outcome != Outcome::Running);
+        .filter(|r| r.unreadable.is_none() && r.outcome != Outcome::Running)
+        .max_by(|a, b| a.time().cmp(&b.time()).then_with(|| b.name.cmp(&a.name)));
     match finished.map(|r| r.outcome) {
         Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
         _ if !scheduled => CoverageState::Unscheduled,
@@ -290,7 +291,6 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 .filter(|r| r.targets.contains(target))
                 .cloned()
                 .collect();
-            newest(&mut points, POINTS);
             let unreadable = findings
                 .iter()
                 .flat_map(|f| {
@@ -315,9 +315,11 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                     schedules.chain(runs)
                 })
                 .collect::<Vec<_>>();
+            let state = state(!scheduled_by.is_empty(), &points, !unreadable.is_empty());
+            newest(&mut points, POINTS);
             Coverage {
                 target: target.clone(),
-                state: state(!scheduled_by.is_empty(), &points, !unreadable.is_empty()),
+                state,
                 scheduled_by,
                 points,
                 unreadable,
@@ -593,6 +595,16 @@ mod tests {
         );
         assert_eq!(covered[0].points, vec![odd]);
         assert_eq!(covered[0].state, CoverageState::Unknown);
+    }
+
+    #[test]
+    fn many_running_backups_leave_the_state_to_the_newest_finished_one() {
+        let data = volume("data");
+        let mut runs: Vec<Run> = (2..=12)
+            .map(|day| run_of(&data, &format!("run-{day}"), Outcome::Running, day))
+            .collect();
+        runs.push(run_of(&data, "failed", Outcome::Failed, 1));
+        assert_eq!(state_of(&data, Vec::new(), runs), CoverageState::Failing);
     }
 
     #[test]
