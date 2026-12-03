@@ -3,8 +3,9 @@
 //! It lists the `SeaweedFS` Operator's stores in the project, with their buckets, where to
 //! connect and the Secret holding the access key (see `zeabur_modules::seaweedfs`). The objects
 //! are read as the person. An operator whose API is not served is "not installed"; a refused read
-//! is named in `unreadable`. No Secret is read: the interface reveals the keys, as the person,
-//! only when asked (`POST /projects/{p}/secrets/{name}/reveal`).
+//! is named in `unreadable`. A store that does not read as its kind is one row that says so. No
+//! Secret is read: the interface reveals the keys, as the person, only when asked (`POST
+//! /projects/{p}/secrets/{name}/reveal`).
 //!
 //! Stores and buckets are created and deleted through plans, as kinds the cluster serves.
 
@@ -100,9 +101,9 @@ async fn read(
                             bindings: &bindings,
                         },
                     )
+                    .unwrap_or_else(|error| ObjectStorage::unreadable(project, s, &error))
                 })
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| failed(e.into()))?,
+                .collect(),
         ),
         Err(state) => (state, Vec::new()),
     };

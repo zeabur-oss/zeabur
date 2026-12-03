@@ -85,6 +85,7 @@ filter() {
 crd_names() {
   case $1 in
   k8up) echo "backups.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
+  seaweedfs-operator) echo "buckets.seaweed.seaweedfs.com s3credentials.seaweed.seaweedfs.com s3identities.seaweed.seaweedfs.com s3policies.seaweed.seaweedfs.com s3policybindings.seaweed.seaweedfs.com seaweeds.seaweed.seaweedfs.com" ;;
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
   percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
   dragonfly-operator) echo "dragonflies.dragonflydb.io" ;;
