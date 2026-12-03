@@ -21,10 +21,17 @@ pub(crate) struct UiArgs {
     /// VictoriaMetrics).
     #[arg(long, env = "ZEABUR_METRICS_SERVICE")]
     metrics_service: Option<String>,
+    /// The log store log history is read from: a Service port serving VictoriaLogs' HTTP API, as
+    /// `namespace/name:port` (default: where Zeabur Catalog installs VictoriaLogs).
+    #[arg(long, env = "ZEABUR_LOGS_SERVICE")]
+    logs_service: Option<String>,
 }
 
 pub(crate) async fn run(args: &UiArgs) -> ExitCode {
-    let settings = match crate::in_process::settings(args.metrics_service.as_deref()) {
+    let settings = match crate::in_process::settings(
+        args.metrics_service.as_deref(),
+        args.logs_service.as_deref(),
+    ) {
         Ok(settings) => settings,
         Err(message) => {
             output::error(&message);

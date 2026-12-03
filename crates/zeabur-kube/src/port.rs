@@ -351,9 +351,10 @@ pub trait Cluster: Send + Sync {
     // ── Reads through the service proxy ──────────────────────────────────────────────────────
 
     /// `GET path_and_query` of `service` through kube-apiserver's service proxy [k8s-proxy], as the
-    /// person: it needs `get` on `services/proxy` for that Service. The answer must be JSON.
-    /// `path_and_query` is Zeabur's own (it starts with `/` and is already encoded), never a
-    /// person's. The JSON is the Service's own answer, of no kind Zeabur knows: an edge.
+    /// person: it needs `get` on `services/proxy` for that Service. The answer is the Service's own
+    /// body, of no kind Zeabur knows (the metrics store's JSON, the log store's JSON lines): an
+    /// edge, which the caller decodes. `path_and_query` is Zeabur's own (it starts with `/` and
+    /// is already encoded), never a person's.
     ///
     /// The Service cannot tell people apart, as kube-apiserver removes `Authorization` and the
     /// impersonation headers before proxying [k8s-authn-filter].
@@ -364,7 +365,7 @@ pub trait Cluster: Send + Sync {
         &'a self,
         service: &'a ServicePort,
         path_and_query: &'a str,
-    ) -> Answer<'a, serde_json::Value>;
+    ) -> Answer<'a, String>;
 }
 
 /// The typed reads built on [`Cluster`], for every implementation and for `dyn Cluster`.

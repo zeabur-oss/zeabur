@@ -984,7 +984,7 @@ impl Cluster for UserClient {
         &'a self,
         service: &'a ServicePort,
         path_and_query: &'a str,
-    ) -> Answer<'a, serde_json::Value> {
+    ) -> Answer<'a, String> {
         bounded(self.deadline, async move {
             names::namespace(&service.namespace)?;
             names::name(&service.name)?;
@@ -992,7 +992,7 @@ impl Cluster for UserClient {
                 .header(http::header::ACCEPT, "application/json")
                 .body(Vec::new())
                 .map_err(|e| ClusterError::Transport(e.to_string()))?;
-            Ok(self.kube().request::<serde_json::Value>(request).await?)
+            Ok(self.kube().request_text(request).await?)
         })
     }
 }

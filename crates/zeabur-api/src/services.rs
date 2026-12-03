@@ -8,6 +8,7 @@ pub mod proxy;
 pub mod releases;
 pub mod rollout;
 pub mod runs;
+pub(crate) mod store;
 pub mod trace;
 pub(crate) mod verdict;
 

@@ -60,6 +60,11 @@ pub(crate) struct Args {
     /// Zeabur Catalog installs VictoriaMetrics.
     #[arg(long, env = "ZEABUR_METRICS_SERVICE", default_value = "")]
     pub(crate) metrics_service: String,
+    /// The log store log history is read from when Zeabur has no Zeabur Proxy: a Service port
+    /// serving VictoriaLogs' HTTP API, as `namespace/name:port`. Empty: where Zeabur Catalog
+    /// installs VictoriaLogs.
+    #[arg(long, env = "ZEABUR_LOGS_SERVICE", default_value = "")]
+    pub(crate) logs_service: String,
     /// What the interface calls the cluster, until someone renames it in the settings, such as
     /// `shop-prod`. Empty: a name read from the nodes, else the public URL's host.
     #[arg(long, env = "ZEABUR_CLUSTER_NAME", default_value = "")]
@@ -200,6 +205,10 @@ impl Args {
             settings.metrics_store =
                 zeabur_api::settings::parse_service_port(&self.metrics_service)
                     .map_err(|e| format!("--metrics-service: {e}"))?;
+        }
+        if !self.logs_service.is_empty() {
+            settings.logs_store = zeabur_api::settings::parse_service_port(&self.logs_service)
+                .map_err(|e| format!("--logs-service: {e}"))?;
         }
         if !self.namespace.is_empty() {
             if !zeabur_core::dns::is_dns_label(&self.namespace) {
@@ -531,6 +540,8 @@ mod tests {
         assert!(error.contains("cannot read"), "{error}");
         let error = args(&files, &["--metrics-service", "prometheus:9090"]).unwrap_err();
         assert!(error.starts_with("--metrics-service:"), "{error}");
+        let error = args(&files, &["--logs-service", "victoria-logs:9428"]).unwrap_err();
+        assert!(error.starts_with("--logs-service:"), "{error}");
         let error = args(&files, &["--namespace", "Default"]).unwrap_err();
         assert!(error.starts_with("--namespace:"), "{error}");
         let error = args(&files, &["--terminal-namespace", "Tools"]).unwrap_err();
@@ -674,6 +685,8 @@ mod tests {
             &[
                 "--metrics-service",
                 "monitoring/prometheus-operated:9090",
+                "--logs-service",
+                "monitoring/victoria-logs:9428",
                 "--namespace",
                 "zeabur",
             ],
@@ -682,6 +695,10 @@ mod tests {
         assert_eq!(
             config.settings.metrics_store.to_string(),
             "monitoring/prometheus-operated:9090"
+        );
+        assert_eq!(
+            config.settings.logs_store.to_string(),
+            "monitoring/victoria-logs:9428"
         );
         assert_eq!(config.settings.namespace.as_deref(), Some("zeabur"));
     }
