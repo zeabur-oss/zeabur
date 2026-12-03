@@ -3404,10 +3404,7 @@ export type VeleroLocation = {
    * @nullable
    */
   region?: string | null
-  /**
-   * How it stands: not reachable, or the newest finished backup that wrote to it
-   * ([`locate`]).
-   */
+  /** How it stands: not reachable, or the newest finished backup that wrote to it. */
   state: BackupState
   /**
    * Why the object could not be read, when it does not match its definition. Every other field

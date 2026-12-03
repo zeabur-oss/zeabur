@@ -188,8 +188,7 @@ pub struct Location {
     pub ca_cert_ref: Option<String>,
     /// Whether Velero can reach it.
     pub phase: LocationPhase,
-    /// How it stands: not reachable, or the newest finished backup that wrote to it
-    /// ([`locate`]).
+    /// How it stands: not reachable, or the newest finished backup that wrote to it.
     pub state: CoverageState,
     /// When Velero last checked.
     #[serde(skip_serializing_if = "Option::is_none")]

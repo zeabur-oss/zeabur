@@ -22475,9 +22475,7 @@ components:
           description: The region.
         state:
           $ref: "#/components/schemas/BackupState"
-          description: |-
-            How it stands: not reachable, or the newest finished backup that wrote to it
-            ([`locate`]).
+          description: "How it stands: not reachable, or the newest finished backup that wrote to it."
         unreadable:
           type:
           - string
