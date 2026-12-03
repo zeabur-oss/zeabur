@@ -170,14 +170,17 @@ function PointRow({
   const t = useT()
   const note = stalled ? t("db.backup.stalledNote") : (run.unreadable ?? run.message)
   return (
-    <li className={row}>
+    <li className={cn(row, stalled && "flex-wrap")}>
       <span className="shrink-0 type-meta">
         <ObjectName link={run.object}>
           <Ago iso={run.finishedAt ?? run.startedAt} />
         </ObjectName>
       </span>
       <span
-        className="min-w-0 flex-1 truncate type-meta text-muted-foreground"
+        className={cn(
+          "min-w-0 flex-1 type-meta text-muted-foreground",
+          stalled ? "min-w-40" : "truncate",
+        )}
         title={note ?? undefined}
       >
         {note ?? ""}
