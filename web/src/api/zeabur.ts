@@ -9042,6 +9042,8 @@ export type Notifications = {
   rules?: RulesState | null
   /** Whether the operator's API is served and the channels could be read. */
   state: ProviderState
+  /** The channels that do not read as a `VMAlertmanagerConfig`, so they are not in `channels`. */
+  unread?: ViewGap[]
   /** What could not be read. */
   unreadable: UnreadableView[]
   /** Whether alerts reach anyone. */

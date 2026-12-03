@@ -621,8 +621,7 @@ pub(crate) async fn upgrades(
     // Plans refused: `unreadable` names the missing permission. Not installed (no CRD): none.
     let statuses =
         match plans.map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))? {
-            Reading::Objects(objects) => plan_statuses(&objects, &mut extensions)
-                .map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))?,
+            Reading::Objects(objects) => plan_statuses(&objects, &mut extensions),
             Reading::NotInstalled => Vec::new(),
             Reading::Refused(refusal) => {
                 unreadable.push(refusal);
@@ -680,15 +679,13 @@ async fn upgrade_plans(
     modules::read(cluster, &zeabur_modules::system_upgrade_controller::PLANS).await
 }
 
-/// The Plans as the version assessment reads them, and as the module's extension.
-fn plan_statuses(
-    objects: &[DynamicObject],
-    extensions: &mut UpgradeExtensions,
-) -> Result<Vec<PlanStatus>, ClusterError> {
-    let plans =
-        zeabur_modules::system_upgrade_controller::plans(objects).map_err(ClusterError::from)?;
+/// The Plans as the version assessment reads them, and as the module's extension. A Plan that does
+/// not read is in the extension with the reason, and says nothing to the assessment.
+fn plan_statuses(objects: &[DynamicObject], extensions: &mut UpgradeExtensions) -> Vec<PlanStatus> {
+    let plans = zeabur_modules::system_upgrade_controller::plans(objects);
     let statuses = plans
         .iter()
+        .filter(|p| p.unread.is_empty())
         .map(|p| PlanStatus {
             latest_version: p.latest_version.clone(),
             applying: p.applying.clone(),
@@ -696,7 +693,7 @@ fn plan_statuses(
         .collect();
     extensions.system_upgrade_controller =
         Some(zeabur_modules::system_upgrade_controller::Upgrades { plans });
-    Ok(statuses)
+    statuses
 }
 
 /// The parameters of the cluster's events (for the description; parsed by [`EventQuery`]).

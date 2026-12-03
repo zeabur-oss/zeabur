@@ -6,7 +6,7 @@
 //! is upgrading now in `status.applying`. Zeabur reports those; it makes no outbound request of its
 //! own to learn about newer versions.
 //!
-//! The fields read are in `view`.
+//! The fields read are in [`crd`].
 //!
 //! [suc-plan]: https://github.com/rancher/system-upgrade-controller/blob/v0.21.1/pkg/apis/upgrade.cattle.io/v1/types.go
 
@@ -15,11 +15,9 @@ use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::ViewGap;
 
-use self::view::Plan as PlanView;
-use crate::view::{read, unique};
-use crate::{Module, NotReadable, Read, filled};
+use crate::{Module, Read, filled, try_parsed};
 
-mod view;
+pub mod crd;
 
 const VERSION: &str = "system-upgrade-controller v0.21.1";
 
@@ -76,55 +74,39 @@ pub struct Upgrades {
 
 /// Each Plan's fields from its object, sorted by namespace and name.
 ///
-/// # Errors
-///
-/// When an object is not the shape the view expects at all, such as a `spec` that is not a map.
-pub fn plans(objects: &[DynamicObject]) -> Result<Vec<Plan>, NotReadable> {
-    let mut plans = objects.iter().map(plan).collect::<Result<Vec<_>, _>>()?;
+/// A Plan that does not read as its kind is one row with no fields and the reason in `unread`. One
+/// with no `status` is a Plan the controller has not reported on yet.
+#[must_use]
+pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
+    let mut plans: Vec<Plan> = objects.iter().map(plan).collect();
     plans.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
-    Ok(plans)
+    plans
 }
 
-fn plan(object: &DynamicObject) -> Result<Plan, NotReadable> {
-    let parsed: PlanView = read(object, VERSION)?;
-    let mut gaps = Vec::new();
-    let (channel, version) = match &parsed.spec {
-        None => {
-            gaps.push(ViewGap::unset("spec", VERSION));
-            (None, None)
+fn plan(object: &DynamicObject) -> Plan {
+    let namespace = object.metadata.namespace.clone().unwrap_or_default();
+    let name = object.metadata.name.clone().unwrap_or_default();
+    let parsed = match try_parsed::<crd::Plan>(object) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return Plan {
+                namespace,
+                name,
+                unread: vec![ViewGap::unread(".", VERSION, &error.error)],
+                ..Plan::default()
+            };
         }
-        Some(spec) => (
-            filled(spec.channel.get("spec.channel", VERSION, &mut gaps)),
-            filled(spec.version.get("spec.version", VERSION, &mut gaps)),
-        ),
     };
-    // No `status` is a plan the controller has not reported on yet.
-    let (latest_version, applying) = parsed.status.as_ref().map_or_else(
-        || (None, Vec::new()),
-        |status| {
-            (
-                filled(
-                    status
-                        .latest_version
-                        .get("status.latestVersion", VERSION, &mut gaps),
-                ),
-                status
-                    .applying
-                    .get("status.applying", VERSION, &mut gaps)
-                    .cloned()
-                    .unwrap_or_default(),
-            )
-        },
-    );
-    Ok(Plan {
-        namespace: object.metadata.namespace.clone().unwrap_or_default(),
-        name: object.metadata.name.clone().unwrap_or_default(),
-        channel,
-        version,
-        latest_version,
-        applying,
-        unread: unique(&gaps),
-    })
+    let status = parsed.status.unwrap_or_default();
+    Plan {
+        namespace,
+        name,
+        channel: filled(parsed.spec.channel.as_ref()),
+        version: filled(parsed.spec.version.as_ref()),
+        latest_version: filled(status.latest_version.as_ref()),
+        applying: status.applying,
+        unread: Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -145,8 +127,7 @@ mod tests {
             "spec": {"channel": "https://update.k3s.io/v1-release/channels/stable",
                      "upgrade": {"image": "rancher/k3s-upgrade"}},
             "status": {"latestVersion": "v1.36.5-k3s1", "applying": ["node-1"]}
-        }))])
-        .unwrap();
+        }))]);
         assert_eq!(plans[0].latest_version.as_deref(), Some("v1.36.5-k3s1"));
         assert_eq!(plans[0].applying, ["node-1"]);
         assert!(plans[0].version.is_none());
@@ -154,11 +135,12 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_spec_and_a_field_of_another_shape_are_gaps_and_a_missing_status_is_not() {
+    fn a_plan_with_no_status_yet_reads_and_a_status_that_does_not_read_is_a_gap() {
         let plans = plans(&[
             object(json!({
                 "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
-                "metadata": {"name": "bare", "namespace": "system-upgrade"}
+                "metadata": {"name": "new", "namespace": "system-upgrade"},
+                "spec": {"version": "v1.36.5+k3s1"}
             })),
             object(json!({
                 "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
@@ -166,18 +148,28 @@ mod tests {
                 "spec": {"version": "v1.36.5+k3s1"},
                 "status": {"applying": "node-1", "latestVersion": "v1.36.5+k3s1"}
             })),
-        ])
-        .unwrap();
-        let paths = |plan: &Plan| {
-            plan.unread
-                .iter()
-                .map(|g| g.path.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(paths(&plans[0]), ["spec"]);
-        assert_eq!(paths(&plans[1]), ["status.applying"]);
-        assert_eq!(plans[1].latest_version.as_deref(), Some("v1.36.5+k3s1"));
-        assert_eq!(plans[1].applying, Vec::<String>::new());
+            object(json!({
+                "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
+                "metadata": {"name": "bare", "namespace": "system-upgrade"}
+            })),
+        ]);
+        let by_name = |name: &str| plans.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(by_name("new").version.as_deref(), Some("v1.36.5+k3s1"));
+        assert_eq!(by_name("new").applying, Vec::<String>::new());
+        assert_eq!(by_name("new").unread, []);
+        for unreadable in [by_name("odd"), by_name("bare")] {
+            assert_eq!(unreadable.unread.len(), 1);
+            assert_eq!(unreadable.namespace, "system-upgrade");
+            assert_eq!(
+                (
+                    &unreadable.latest_version,
+                    &unreadable.version,
+                    &unreadable.applying
+                ),
+                (&None, &None, &Vec::new())
+            );
+        }
+        assert_eq!(plans.len(), 3);
     }
 
     #[test]
@@ -186,7 +178,7 @@ mod tests {
             "../fixtures/upstream/system-upgrade-controller-v0.21.1/k3s-upgrade-example.yaml"
         ))
         .unwrap();
-        let plans = plans(&objects).unwrap();
+        let plans = plans(&objects);
         assert_eq!(plans.len(), 2);
         assert_eq!(plans[0].name, "k3s-agent");
         assert_eq!(plans[0].version.as_deref(), Some("v1.20.11+k3s1"));
@@ -201,8 +193,8 @@ mod tests {
             "metadata": {"name": "new", "namespace": "system-upgrade"},
             "spec": {"channel": "c", "futureField": [1], "window": {"days": ["mon"]}},
             "status": {"latestVersion": "v1", "applying": [], "conditions": [{"type": "Complete", "status": "Maybe"}]}
-        }))])
-        .unwrap();
+        }))]);
         assert_eq!(plans[0].unread, []);
+        assert_eq!(plans[0].latest_version.as_deref(), Some("v1"));
     }
 }

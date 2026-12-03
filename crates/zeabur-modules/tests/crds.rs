@@ -8,7 +8,13 @@ mod tests {
 
     use kube::CustomResourceExt;
     use serde_json::{Value, json};
-    use zeabur_modules::{dragonfly, k8up, mongodb_kubernetes, percona_mongodb, seaweedfs, velero};
+    use zeabur_builder_api::build::Build;
+    use zeabur_builder_api::build_run::BuildRun;
+    use zeabur_builder_api::cluster_builder::ClusterBuilder;
+    use zeabur_modules::{
+        alertmanager, dragonfly, falco, k8up, mongodb_kubernetes, percona_mongodb,
+        seaweedfs, system_upgrade_controller, velero,
+    };
 
     #[test]
     fn the_k8up_kinds_are_in_its_crds() {
@@ -54,7 +60,55 @@ mod tests {
         aligned::<mongodb_kubernetes::crd::MongoDBCommunity>("mongodb-kubernetes");
     }
 
-    /// Fields that Zeabur needs to read an object and that its CRD leaves optional.
+    #[test]
+    fn the_system_upgrade_controller_plan_is_in_its_crd() {
+        aligned::<system_upgrade_controller::crd::Plan>("system-upgrade-controller");
+    }
+
+    #[test]
+    fn the_falco_reports_are_in_the_policy_report_crds() {
+        let ours = schema_of::<falco::crd::Report>();
+        for name in [
+            "policyreports.wgpolicyk8s.io",
+            "clusterpolicyreports.wgpolicyk8s.io",
+        ] {
+            aligned_to("falco", name, "v1alpha2", &ours);
+        }
+    }
+
+    /// The chart installs the CRD with an open `spec`, so only the status is checked against it.
+    #[test]
+    fn the_alertmanager_config_status_is_in_its_crd() {
+        let ours = json!({"type": "object", "properties": {
+            "spec": schema_of::<alertmanager::VmAlertmanagerConfigSpec>(),
+            "status": schema_of::<alertmanager::VmAlertmanagerConfigStatus>(),
+        }});
+        aligned_to(
+            "victoria-metrics-operator",
+            "vmalertmanagerconfigs.operator.victoriametrics.com",
+            "v1beta1",
+            &ours,
+        );
+    }
+
+    #[test]
+    fn the_builder_kinds_are_in_its_crds() {
+        aligned::<Build>("zeabur-builder");
+        aligned::<BuildRun>("zeabur-builder");
+        aligned::<ClusterBuilder>("zeabur-builder");
+    }
+
+    /// The schema of `T`, with its sub-schemas inline.
+    fn schema_of<T: schemars::JsonSchema>() -> Value {
+        let generator = schemars::generate::SchemaSettings::openapi3()
+            .with(|s| s.inline_subschemas = true)
+            .into_generator();
+        serde_json::to_value(generator.into_root_schema_for::<T>()).unwrap()
+    }
+
+    /// Fields that Zeabur needs to read an object and that its CRD leaves optional. The chart
+    /// installs `VMAlertmanagerConfig` with an open `spec`, so its route and receivers are
+    /// optional there, but a channel is told apart by them.
     const NEEDED: &[(&str, &str)] = &[
         ("snapshots.k8up.io", "spec.date"),
         ("snapshots.k8up.io", "spec.id"),
@@ -64,6 +118,14 @@ mod tests {
             "perconaservermongodbbackups.psmdb.percona.com",
             "spec.clusterName",
         ),
+        (
+            "vmalertmanagerconfigs.operator.victoriametrics.com",
+            "spec.route",
+        ),
+        (
+            "vmalertmanagerconfigs.operator.victoriametrics.com",
+            "spec.receivers",
+        ),
     ];
 
     /// Panics with every field of `K` that its CRD in `fixtures/crds/<component>.yaml` does not
@@ -71,14 +133,20 @@ mod tests {
     fn aligned<K: CustomResourceExt>(component: &str) {
         let ours = K::crd();
         let version = &ours.spec.versions[0];
-        let ours =
+        let schema =
             serde_json::to_value(&version.schema.as_ref().unwrap().open_api_v3_schema).unwrap();
+        aligned_to(component, K::crd_name().as_ref(), &version.name, &schema);
+    }
+
+    /// Panics with every field of `ours` that version `version` of CRD `name` in
+    /// `fixtures/crds/<component>.yaml` does not have, and every required field that the CRD does
+    /// not require and that is not in `NEEDED`.
+    fn aligned_to(component: &str, name: &str, version: &str, ours: &Value) {
         let file = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/crds")
             .join(format!("{component}.yaml"));
         let crds: Vec<Value> =
             serde_saphyr::from_multiple(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        let name = K::crd_name();
         let crd = crds
             .iter()
             .find(|c| c["metadata"]["name"] == name)
@@ -87,9 +155,9 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|v| v["name"] == version.name.as_str())
-            .unwrap_or_else(|| panic!("{name} has no version {}", version.name));
-        let errors: Vec<_> = subset(&ours, &theirs["schema"]["openAPIV3Schema"])
+            .find(|v| v["name"] == version)
+            .unwrap_or_else(|| panic!("{name} has no version {version}"));
+        let errors: Vec<_> = subset(ours, &theirs["schema"]["openAPIV3Schema"])
             .into_iter()
             .filter(|e| {
                 !NEEDED

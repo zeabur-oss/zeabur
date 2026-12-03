@@ -52,17 +52,21 @@ fi
 # comments. Otherwise: only the CustomResourceDefinitions the first argument names, separated by
 # spaces.
 filter() {
-  local want=$1 file line doc="" crd=0 content=0 name=""
+  local want=$1 file line doc="" crd=0 json=0 content=0 name=""
   shift
+  # Some charts write a CustomResourceDefinition as a JSON document, or its metadata as a JSON
+  # object on one line; the second pattern covers a name in either.
+  local json_kind='^[[:blank:]]*"kind":[[:blank:]]*"CustomResourceDefinition",?[[:blank:]]*$'
+  local json_named='^(metadata:.*)?[[:blank:]]*"name":[[:blank:]]*"([^"]+)"'
   local separator='^---([[:blank:]].*)?$' kind='^kind:[[:blank:]]*"?CustomResourceDefinition"?[[:blank:]]*$' blank='^[[:blank:]]*(#.*)?$'
   local named='^  name:[[:blank:]]*"?([^"[:blank:]]+)"?[[:blank:]]*$'
   flush() {
     if [[ $want == - ]]; then
       if [[ -n $doc && $crd == 0 && $content == 1 ]]; then printf -- '---\n%s' "$doc"; fi
-    elif [[ $crd == 1 && " $want " == *" $name "* ]]; then
+    elif [[ $crd == 1 || $json == 1 ]] && [[ " $want " == *" $name "* ]]; then
       printf -- '---\n%s' "$doc"
     fi
-    doc="" crd=0 content=0 name=""
+    doc="" crd=0 json=0 content=0 name=""
   }
   # A new input file starts a new document, even if the previous file did not end with `---`.
   for file in "$@"; do
@@ -73,7 +77,9 @@ filter() {
       fi
       doc+=$line$'\n'
       if [[ $line =~ $kind ]]; then crd=1; fi
+      if [[ $line =~ $json_kind ]]; then json=1; fi
       if [[ -z $name && $line =~ $named ]]; then name=${BASH_REMATCH[1]}; fi
+      if [[ -z $name && $line =~ $json_named ]]; then name=${BASH_REMATCH[2]}; fi
       if [[ ! $line =~ $blank ]]; then content=1; fi
     done <"$file"
     flush
@@ -86,6 +92,10 @@ crd_names() {
   case $1 in
   k8up) echo "backups.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
   seaweedfs-operator) echo "buckets.seaweed.seaweedfs.com s3credentials.seaweed.seaweedfs.com s3identities.seaweed.seaweedfs.com s3policies.seaweed.seaweedfs.com s3policybindings.seaweed.seaweedfs.com seaweeds.seaweed.seaweedfs.com" ;;
+  system-upgrade-controller) echo "plans.upgrade.cattle.io" ;;
+  falco) echo "policyreports.wgpolicyk8s.io clusterpolicyreports.wgpolicyk8s.io" ;;
+  victoria-metrics-operator) echo "vmalertmanagerconfigs.operator.victoriametrics.com" ;;
+  zeabur-builder) echo "builds.builder.zeabur.com buildruns.builder.zeabur.com clusterbuilders.builder.zeabur.com" ;;
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
   percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
   dragonfly-operator) echo "dragonflies.dragonflydb.io" ;;
@@ -199,7 +209,7 @@ for path in "$src"/components/*/component.yaml; do
   names=$(crd_names "$component")
   if [[ -n $names ]]; then
     filter "$names" "${rendered[@]}" >"$crd_dir/$file"
-    found=$(rg -c '^kind: CustomResourceDefinition$' "$crd_dir/$file" || echo 0)
+    found=$(rg -c '^---$' "$crd_dir/$file" || echo 0)
     if ((found != $(wc -w <<<"$names"))); then
       failed+=("$component (found $found of the CRDs $names)")
     fi
