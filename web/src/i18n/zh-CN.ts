@@ -2466,6 +2466,7 @@ export const zhCN: Messages = {
   "notify.verdict.rejected": (n) => `Alertmanager 拒绝了 ${n} 个渠道，这些渠道收不到告警。`,
   "notify.verdict.waiting": (n) => `等待 Alertmanager 加载 ${n} 个渠道。`,
   "notify.verdict.ok": (n) => `${n} 个渠道会收到告警。`,
+  "notify.verdict.unread": (n) => `有 ${n} 个渠道读取不到，无法确定告警是否会送达。`,
   "notify.rules.missing": "Zeabur 的告警规则没有安装，渠道只会收到其他规则的告警。",
   "notify.rules.outdated": "Zeabur 的告警规则来自其他 Zeabur 版本，有些事件可能不会发到渠道。",
   "notify.rules.missingApply": "安装规则",

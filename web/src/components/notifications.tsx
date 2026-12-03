@@ -22,6 +22,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
+import { Gaps } from "@/components/view-gaps"
 import { useT } from "@/i18n"
 import {
   FIELDS,
@@ -35,6 +36,7 @@ import {
   settingsOf,
   STORED_FIELDS,
   statusHealth,
+  verdictOf,
   type ChannelForm,
   type ChannelKind,
   type Event,
@@ -122,6 +124,7 @@ function Channels({ data, project }: { data: Data; project?: string }) {
   const close = () => setOpen(undefined)
   const plan = (request: Request, title: string) => setOpen({ as: "plan", request, title })
   const v = data.verdict
+  const shown = verdictOf(data)
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -129,10 +132,12 @@ function Channels({ data, project }: { data: Data; project?: string }) {
           className="flex min-w-0 flex-1 items-center gap-2 type-body font-medium text-main"
           role="status"
         >
-          <StatusDot health={v.health} />
-          {v.outcome === "none"
-            ? t("notify.verdict.none")
-            : t(`notify.verdict.${v.outcome}`, v.count)}
+          <StatusDot health={shown.health} />
+          {shown.unread !== undefined
+            ? t("notify.verdict.unread", shown.unread)
+            : v.outcome === "none"
+              ? t("notify.verdict.none")
+              : t(`notify.verdict.${v.outcome}`, v.count)}
         </p>
         <GateTip gate={change}>
           <Button size="sm" variant="outline" onClick={() => setOpen({ as: "add" })}>
@@ -177,6 +182,7 @@ function Channels({ data, project }: { data: Data; project?: string }) {
           ))}
         </Card>
       ) : null}
+      <Gaps gaps={data.unread ?? []} />
       {open ? (
         <OpenDialog open={open} data={data} project={project} onClose={close} onPlan={plan} />
       ) : null}

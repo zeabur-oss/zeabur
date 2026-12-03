@@ -5,6 +5,7 @@ import {
   missingInEdit,
   nameProblem,
   settingsOf,
+  verdictOf,
   type ChannelForm,
 } from "@/model/notifications"
 
@@ -40,5 +41,26 @@ describe("notification channels", () => {
     expect(
       missingInEdit(form({ kind: "ntfy", values: { server: "https://ntfy.example.com" } })),
     ).toEqual(["topic"])
+  })
+
+  test("channels that could not be read leave the verdict unknown, unless one is rejected", () => {
+    const gap = {
+      object: "VMAlertmanagerConfig pager",
+      path: ".",
+      version: "v0.75.2",
+      reason: { type: "unread" as const, error: "missing field `route`" },
+    }
+    const verdict = (outcome: "none" | "rejected" | "waiting" | "ok", unread: (typeof gap)[]) => ({
+      verdict: {
+        outcome,
+        health: outcome === "ok" ? ("ok" as const) : ("fail" as const),
+        count: 1,
+      },
+      unread,
+    })
+    expect(verdictOf(verdict("ok", []))).toEqual({ health: "ok", unread: undefined })
+    expect(verdictOf(verdict("ok", [gap]))).toEqual({ health: "warn", unread: 1 })
+    expect(verdictOf(verdict("none", [gap]))).toEqual({ health: "warn", unread: 1 })
+    expect(verdictOf(verdict("rejected", [gap]))).toEqual({ health: "fail", unread: undefined })
   })
 })
