@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 
 import { useRestorePlanner } from "@/components/volume-restore"
@@ -19,11 +20,7 @@ describe("the steps after a restore", () => {
       waited ??= planner.plan({ title: "Start memos", changes: [] })
       return null
     }
-    renderToString(
-      <DraftProvider draft={draft}>
-        <Step />
-      </DraftProvider>,
-    )
+    renderToString(createElement(DraftProvider, { draft }, createElement(Step)))
     expect(waited).toBe(false)
     expect(staged).toEqual([])
   })
