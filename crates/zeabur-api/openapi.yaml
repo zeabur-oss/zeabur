@@ -5725,6 +5725,11 @@ components:
       - scheduledBy
       - points
       properties:
+        engine:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseEngine"
+            description: The engine, for a database.
+          - type: "null"
         points:
           type: array
           items:

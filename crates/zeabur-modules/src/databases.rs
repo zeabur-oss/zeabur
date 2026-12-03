@@ -24,7 +24,8 @@ use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::ViewGap;
 
-use crate::backups::{Outcome, Run, Schedule, Target, TargetKind};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
+use crate::view::unique;
 use crate::{Module, Read};
 
 /// `batch/v1` `Job`, in the project's namespace: MOCO and mariadb-operator take each backup in a
@@ -569,6 +570,51 @@ impl Database {
             unread: Vec::new(),
             unreadable: Some(error.to_string()),
             name,
+        }
+    }
+
+    /// The database as a backup target.
+    #[must_use]
+    pub fn backup_target(&self) -> Target {
+        Target {
+            kind: TargetKind::Database,
+            name: self.name.clone(),
+        }
+    }
+
+    /// Its schedules and backups, as the project's backups read them. A database that does not
+    /// read, whose backup fields do not, or whose backup objects the person may not read
+    /// (`refused`), comes with a schedule that does not read, so its state is unknown and not a
+    /// guess from what is left.
+    #[must_use]
+    pub fn backup_findings(&self, refused: bool) -> Findings {
+        let why = self.unreadable.clone().or_else(|| {
+            if refused {
+                return Some("its backup objects are not readable".to_owned());
+            }
+            let gaps = unique(&self.backups.unread);
+            (!gaps.is_empty()).then(|| {
+                gaps.iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+        });
+        let mut schedules = self.backups.schedules.clone();
+        schedules.extend(why.map(|why| Schedule {
+            name: format!(
+                "{}/{}",
+                self.origin.namespace.as_deref().unwrap_or_default(),
+                self.name
+            ),
+            provider: self.provider.clone(),
+            targets: vec![self.backup_target()],
+            unreadable: Some(why),
+            ..Schedule::default()
+        }));
+        Findings {
+            schedules,
+            runs: self.backups.runs.clone(),
         }
     }
 }

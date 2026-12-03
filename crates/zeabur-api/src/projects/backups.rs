@@ -21,12 +21,14 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target};
+use zeabur_modules::databases::Engine;
 use zeabur_modules::{Module, Reading};
 
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::projects::databases;
 use crate::views::UnreadableView;
 
 /// Whether a provider's objects could be read.
@@ -174,6 +176,8 @@ struct Gathered {
     findings: Vec<Findings>,
     providers: Vec<BackupProvider>,
     databases: Vec<Target>,
+    /// The engine of each database, by name.
+    engines: BTreeMap<String, Engine>,
     unreadable: Vec<UnreadableView>,
 }
 
@@ -250,6 +254,11 @@ async fn gather(
         {
             Ok([clusters, scheduled, runs]) => {
                 g.databases = cloudnative_pg::databases(&clusters);
+                g.engines.extend(
+                    g.databases
+                        .iter()
+                        .map(|t| (t.name.clone(), Engine::Postgresql)),
+                );
                 g.findings
                     .push(cloudnative_pg::findings(project, &scheduled, &runs));
                 ProviderState::Installed
@@ -259,6 +268,23 @@ async fn gather(
         g.providers
             .push(provider(catalogue, &cloudnative_pg::MODULE, state));
     }
+    let other = databases::read_found(cluster, catalogue, project, |p| {
+        p.engine != Engine::Dragonfly
+            && !p.unmanaged
+            && p.module.id != zeabur_modules::cloudnative_pg::MODULE.id
+    })
+    .await?;
+    g.unreadable.extend(other.unreadable);
+    for database in &other.items {
+        let refused = other
+            .operators
+            .iter()
+            .any(|o| o.module == database.provider && o.backups == ProviderState::Refused);
+        g.databases.push(database.backup_target());
+        g.engines.insert(database.name.clone(), database.engine);
+        g.findings.push(database.backup_findings(refused));
+    }
+    g.databases.sort();
 
     Ok(g)
 }
@@ -352,6 +378,7 @@ pub(crate) async fn read(
         findings,
         providers,
         databases,
+        engines,
         mut unreadable,
     } = gather(cluster, catalogue, &project, &claims, &names)
         .await
@@ -361,7 +388,12 @@ pub(crate) async fn read(
         .map_err(failed)?;
 
     let targets = backups::targets(&project, &volumes, &databases);
-    let coverage = backups::coverage(&targets, &findings);
+    let mut coverage = backups::coverage(&targets, &findings);
+    for row in &mut coverage {
+        if row.target.kind == backups::TargetKind::Database {
+            row.engine = engines.get(&row.target.name).copied();
+        }
+    }
     let unscheduled = backups::unscheduled(&coverage)
         .into_iter()
         .map(|c| c.target.clone())

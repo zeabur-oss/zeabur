@@ -208,6 +208,9 @@ pub struct Coverage {
     pub target: Target,
     /// How its backups stand.
     pub state: CoverageState,
+    /// The engine, for a database.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<crate::databases::Engine>,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
@@ -320,6 +323,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             Coverage {
                 target: target.clone(),
                 state,
+                engine: None,
                 scheduled_by,
                 points,
                 unreadable,
@@ -331,13 +335,16 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
 /// The gaps: volumes and databases no active schedule covers.
 ///
 /// Rules `volume-without-backup` and `database-without-backup`. A target with an unreadable
-/// schedule or run is not a gap: whether it is covered is not known.
+/// schedule or run is not a gap: whether it is covered is not known. The database rule is
+/// CloudNativePG's: a database of another engine has a state but no gap.
 #[must_use]
 pub fn unscheduled(coverage: &[Coverage]) -> Vec<&Coverage> {
     coverage
         .iter()
         .filter(|c| {
             c.target.kind != TargetKind::Namespace
+                && c.engine
+                    .is_none_or(|e| e == crate::databases::Engine::Postgresql)
                 && c.scheduled_by.is_empty()
                 && c.unreadable.is_empty()
         })
@@ -640,6 +647,7 @@ mod tests {
                 name: "data-db-0".to_owned(),
             },
             state: CoverageState::Unscheduled,
+            engine: None,
             scheduled_by: Vec::new(),
             points: Vec::new(),
             unreadable: Vec::new(),
