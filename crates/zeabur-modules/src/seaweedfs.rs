@@ -37,7 +37,7 @@ use crate::view::unique;
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The operator release the types are checked against: the chart the catalogue installs.
-const OPERATOR: &str = "SeaweedFS Operator 0.1.46";
+const OPERATOR: &str = "SeaweedFS Operator 0.1.47";
 
 /// The module.
 pub static MODULE: Module = Module {

@@ -1,11 +1,8 @@
-//! The `SeaweedFS` Operator's `seaweed.seaweedfs.com/v1` kinds, with only the fields Zeabur reads
-//! [sw-crds].
+//! The `SeaweedFS` Operator's `seaweed.seaweedfs.com/v1` kinds, with only the fields Zeabur reads.
 //!
 //! A field the reading needs is required, so an object without it does not read. The tests check
 //! every type against the CRDs of the chart release the catalogue installs
 //! (`fixtures/crds/seaweedfs-operator.yaml`).
-//!
-//! [sw-crds]: https://github.com/seaweedfs/seaweedfs-operator/tree/seaweedfs-operator-0.1.46/config/crd/bases
 
 use std::collections::BTreeMap;
 
