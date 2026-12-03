@@ -206,7 +206,7 @@ pub(crate) fn push(dev: &DevCluster, images: &[String]) -> Result<(), String> {
     for image in images {
         let (repository, version) = split_tag(image);
         let pushed = format!(
-            "localhost:{port}/{}:{}",
+            "127.0.0.1:{port}/{}:{}",
             registry_path(repository),
             version.unwrap_or("latest")
         );
@@ -218,7 +218,8 @@ pub(crate) fn push(dev: &DevCluster, images: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The registry's port on the host's loopback.
+/// The registry's port on the host's loopback. Docker trusts plain HTTP only for `127.0.0.0/8`,
+/// so the push address is `127.0.0.1`, not `localhost`, which can resolve to `::1` alone.
 fn host_port(dev: &DevCluster) -> Result<String, String> {
     let ports = dev
         .cmd("docker")
