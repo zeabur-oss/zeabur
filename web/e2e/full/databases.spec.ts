@@ -12,6 +12,7 @@ import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 //   ZEABUR_E2E_S3_ENDPOINT     an S3 endpoint the cluster reaches, with the bucket `backups` and
 //                             the keys below; set only when CloudNativePG runs in the cluster
 //   ZEABUR_E2E_MONGODB         1 when the Percona Operator for MongoDB runs in the cluster too
+//   ZEABUR_E2E_PG_VERSION      the PostgreSQL version to pick in the form; the default when empty
 //   ZEABUR_E2E_DB_KEEP         1 keeps the databases afterwards, to look at them
 //   ZEABUR_E2E_SERVICE         the Deployment each database is connected to
 const env = (name: string, fallback = "") => process.env[name] ?? fallback
@@ -20,6 +21,7 @@ const adminLink = env("ZEABUR_E2E_DB_ADMIN_LINK")
 const project = env("ZEABUR_E2E_NAMESPACE")
 const s3 = env("ZEABUR_E2E_S3_ENDPOINT")
 const mongodb = env("ZEABUR_E2E_MONGODB") === "1"
+const pgVersion = env("ZEABUR_E2E_PG_VERSION")
 const zeabur = env("ZEABUR_E2E_URL")
 const service = env("ZEABUR_E2E_SERVICE", "talker")
 const keys = {
@@ -122,6 +124,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
   })
 
   const developer = await member(browser, developerLink, "e2e-db-developer", zeabur)
+  let restored = ""
   for (const db of engines) {
     await test.step(`the Developer creates ${db.engine} database ${db.name}`, async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
@@ -129,6 +132,10 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.getByRole("menuitem", { name: db.engine, exact: true }).click()
       const drawer = developer.getByRole("dialog", { name: "New database" })
       await drawer.getByRole("textbox", { name: "Name" }).fill(db.name)
+      if (db.engine === "PostgreSQL" && pgVersion) {
+        await drawer.getByRole("combobox", { name: "Version" }).click()
+        await developer.getByRole("option", { name: `PostgreSQL ${pgVersion}` }).click()
+      }
       await drawer.getByRole("textbox", { name: "Storage per instance" }).fill("1Gi")
       await expect(drawer.getByRole("note")).toContainText("nothing takes over")
       await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
@@ -228,6 +235,24 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.getByRole("tab", { name: "Overview" }).click()
       await expect(developer.getByRole("main")).not.toContainText("No backup yet")
     })
+
+    if (db.engine === "PostgreSQL") {
+      await test.step(`the Developer restores ${db.name} into a new database`, async () => {
+        await developer.goto(databasePage(db.path, db.name))
+        await developer.getByRole("tab", { name: "Backups" }).click()
+        await developer.getByRole("button", { name: "New database from a backup point" }).click()
+        const drawer = developer.getByRole("dialog", {
+          name: `New database from a backup point of ${db.name}`,
+        })
+        restored = await drawer.getByRole("textbox", { name: "New database name" }).inputValue()
+        await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
+        await apply(developer, `Restore ${db.name} into ${restored}`)
+        await developer.goto(databasePage(db.path, restored))
+        await expect(developer.locator("main header").first()).toContainText("Ready", {
+          timeout: 600_000,
+        })
+      })
+    }
   }
 
   await test.step("the Viewer sees the databases but cannot back them up or read passwords", async () => {
@@ -295,6 +320,12 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         { op: "delete", resource: db.resource, name: db.name },
       ])
       expect(deleted.status, JSON.stringify(deleted.body)).toBe(200)
+      if (db.engine === "PostgreSQL" && restored) {
+        const gone = await planAndApply(developer, project, [
+          { op: "delete", resource: db.resource, name: restored },
+        ])
+        expect(gone.status, JSON.stringify(gone.body)).toBe(200)
+      }
       // The claims go with the database, and their volumes with them.
       const claims = db.path === "mongodb" ? `mongod-data-${db.name}-` : `${db.name}-`
       await expect.poll(() => claimsOf(developer, claims), { timeout: 300_000 }).toEqual([])

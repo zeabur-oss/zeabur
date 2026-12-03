@@ -102,6 +102,6 @@ NODE_EXTRA_CA_CERTS="$tls/ca.crt" \
   ZEABUR_E2E_GIT_ADMIN_LINK="$git_admin_link" ZEABUR_E2E_GIT_PRIVATE_ADMIN_LINK="$git_private_admin_link" \
   ZEABUR_E2E_UPLOAD_ADMIN_LINK="$upload_admin_link" \
   ZEABUR_E2E_S3_ENDPOINT="$s3_endpoint" ZEABUR_E2E_MONGODB="$mongodb" \
-  ZEABUR_E2E_DB_KEEP="${ZEABUR_E2E_DB_KEEP:-}" \
+  ZEABUR_E2E_DB_KEEP="${ZEABUR_E2E_DB_KEEP:-}" ZEABUR_E2E_PG_VERSION="${ZEABUR_E2E_PG_VERSION:-}" \
   ZEABUR_E2E_NAMESPACE="$first" ZEABUR_E2E_SECOND_NAMESPACE="$second" ZEABUR_E2E_SERVICE=talker \
   bunx playwright test -c playwright.full.config.ts --reporter=line --output="$out/results" "$@"
