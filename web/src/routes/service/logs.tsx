@@ -404,6 +404,26 @@ function Snapshot({
   )
 }
 
+function HistoryRefused({ history }: { history: Schemas.LogHistory }) {
+  const t = useT()
+  return (
+    <div data-log-history="unreadable">
+      <Refused
+        refusal="unreadable"
+        what={t("logs.whatHistory")}
+        missing={history.unreadable.map((u) => `get ${u.resource}`)}
+      >
+        <p className="type-meta text-muted-foreground">{t(HISTORY_HINTS[history.source.via])}</p>
+      </Refused>
+    </div>
+  )
+}
+
+const HISTORY_HINTS = {
+  "zeabur-proxy": "logs.historyRoles",
+  "service-proxy": "logs.historyProxyHint",
+} as const
+
 function History({
   project,
   service,
@@ -443,21 +463,7 @@ function History({
         </Empty>
       )
     case "unreadable":
-      return (
-        <div data-log-history="unreadable">
-          <Refused
-            refusal="unreadable"
-            what={t("logs.whatHistory")}
-            missing={data.unreadable.map((u) => `get ${u.resource}`)}
-          >
-            <p className="type-meta text-muted-foreground">
-              {t(
-                data.source.via === "zeabur-proxy" ? "logs.historyRoles" : "logs.historyProxyHint",
-              )}
-            </p>
-          </Refused>
-        </div>
-      )
+      return <HistoryRefused history={data} />
     case "unavailable":
       return (
         <Empty variant="outline" data-log-history="unavailable">
