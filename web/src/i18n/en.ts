@@ -2388,7 +2388,7 @@ export const en = {
   "backups.refused": (module: string) => `You don't have permission to read ${module}'s backups.`,
   "backups.settings": "Backup settings",
   "backups.settings.object": "Schedule",
-  "backups.settings.provider": "Run by",
+  "backups.settings.provider": "Backup tool",
   "backups.settings.keys": "Keys",
   "backups.volume.inProject": "The project backup also copies this volume.",
   "backups.paused": "Paused",

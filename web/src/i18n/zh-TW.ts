@@ -2189,7 +2189,7 @@ export const zhTW: Messages = {
   "backups.refused": (module) => `沒有權限讀取 ${module} 的備份。`,
   "backups.settings": "備份設定",
   "backups.settings.object": "排程",
-  "backups.settings.provider": "由誰執行",
+  "backups.settings.provider": "備份工具",
   "backups.settings.keys": "金鑰",
   "backups.volume.inProject": "專案備份也會備份這個磁碟區。",
   "backups.paused": "已暫停",

@@ -2185,7 +2185,7 @@ export const zhCN: Messages = {
   "backups.refused": (module) => `没有权限读取 ${module} 的备份。`,
   "backups.settings": "备份设置",
   "backups.settings.object": "计划",
-  "backups.settings.provider": "由谁执行",
+  "backups.settings.provider": "备份工具",
   "backups.settings.keys": "密钥",
   "backups.volume.inProject": "项目备份也会备份这个卷。",
   "backups.paused": "已暂停",
