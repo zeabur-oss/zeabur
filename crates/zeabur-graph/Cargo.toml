@@ -16,6 +16,8 @@ workspace = true
 
 [dependencies]
 zeabur-model.workspace = true
+# The catalog's placement declarations (`placement`).
+zeabur-catalog-format.workspace = true
 k8s-openapi.workspace = true
 serde.workspace = true
 # Writes an object as YAML (`manifest`); already in the binary for reading the catalogue.

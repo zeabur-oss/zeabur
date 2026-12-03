@@ -58,6 +58,9 @@ pub struct Snapshot {
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
     /// Objects of other kinds, such as custom resources, by metadata alone.
     pub others: Vec<OtherObject>,
+    /// The objects of the kinds the catalog declares a placement for
+    /// ([`crate::placement::place`]), in full.
+    pub declared: Vec<DeclaredObject>,
     /// The owners of other kinds that the objects above name, and their owners in turn, as
     /// whoever builds the snapshot found them through discovery.
     pub owners: Vec<OwnerObject>,
@@ -80,6 +83,21 @@ pub struct OwnerObject {
     pub metadata: ObjectMeta,
     /// The fields of its `status` that kstatus reads; `None` when it could not be read.
     pub status: Option<GenericStatus>,
+}
+
+/// An object of a kind the catalog declares a placement for.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredObject {
+    /// Its `apiVersion`, as read.
+    pub api_version: String,
+    /// Its kind.
+    pub kind: String,
+    /// Its metadata.
+    pub metadata: ObjectMeta,
+    /// The fields of its `status` that kstatus reads.
+    pub status: GenericStatus,
+    /// The object as kube-apiserver sent it, for the fields a declaration names.
+    pub object: serde_json::Value,
 }
 
 /// An object of a kind the snapshot has no list for.

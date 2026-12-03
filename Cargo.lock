@@ -3707,7 +3707,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.6.5#78e675ff3f577dce35245f690141d065c27504af"
+source = "git+https://github.com/zeabur-oss/catalog?rev=c39c0c4b22c1533ecdb5ae435481256ba4f2bd9d#c39c0c4b22c1533ecdb5ae435481256ba4f2bd9d"
 dependencies = [
  "serde",
  "serde-saphyr",
@@ -3763,6 +3763,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "zeabur-catalog-format",
  "zeabur-model",
  "zeabur-test-support",
 ]

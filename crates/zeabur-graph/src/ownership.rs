@@ -107,26 +107,7 @@ impl OwnerGraph {
     /// The graph of the snapshot's objects.
     #[must_use]
     pub fn new(snapshot: &Snapshot) -> Self {
-        let mut objects = Vec::new();
-        add(&mut objects, &snapshot.deployments);
-        add(&mut objects, &snapshot.stateful_sets);
-        add(&mut objects, &snapshot.daemon_sets);
-        add(&mut objects, &snapshot.jobs);
-        add(&mut objects, &snapshot.cron_jobs);
-        add(&mut objects, &snapshot.pods);
-        add(&mut objects, &snapshot.services);
-        add(&mut objects, &snapshot.config_maps);
-        add(&mut objects, &snapshot.secrets);
-        add(&mut objects, &snapshot.persistent_volume_claims);
-        add(&mut objects, &snapshot.ingresses);
-        add(&mut objects, &snapshot.horizontal_pod_autoscalers);
-        add(&mut objects, &snapshot.pod_disruption_budgets);
-        objects.extend(snapshot.others.iter().map(|other| {
-            (
-                ObjectKey::of_meta(&other.api_version, &other.kind, &other.metadata),
-                &other.metadata,
-            )
-        }));
+        let objects = read_objects(snapshot);
         let mut graph = Self::default();
         for (key, meta) in objects {
             let parent = match controller_of(meta) {
@@ -244,6 +225,11 @@ impl OwnerGraph {
         self.parents.get(key).and_then(Option::as_ref)
     }
 
+    /// Every node: each object read and each owner named, in key order.
+    pub fn nodes(&self) -> impl Iterator<Item = &ObjectKey> {
+        self.parents.keys()
+    }
+
     /// Every root, in key order.
     pub fn roots(&self) -> impl Iterator<Item = &ObjectKey> {
         self.parents.keys().filter(|key| self.root(key) == *key)
@@ -300,6 +286,37 @@ impl OwnerGraph {
         let root = self.root(key);
         database_engine(&root.group, &root.kind)
     }
+}
+
+/// Every object `snapshot` holds, with its key, owners named by them left out.
+pub(crate) fn read_objects(snapshot: &Snapshot) -> Vec<(ObjectKey, &ObjectMeta)> {
+    let mut objects = Vec::new();
+    add(&mut objects, &snapshot.deployments);
+    add(&mut objects, &snapshot.stateful_sets);
+    add(&mut objects, &snapshot.daemon_sets);
+    add(&mut objects, &snapshot.jobs);
+    add(&mut objects, &snapshot.cron_jobs);
+    add(&mut objects, &snapshot.pods);
+    add(&mut objects, &snapshot.services);
+    add(&mut objects, &snapshot.config_maps);
+    add(&mut objects, &snapshot.secrets);
+    add(&mut objects, &snapshot.persistent_volume_claims);
+    add(&mut objects, &snapshot.ingresses);
+    add(&mut objects, &snapshot.horizontal_pod_autoscalers);
+    add(&mut objects, &snapshot.pod_disruption_budgets);
+    objects.extend(snapshot.others.iter().map(|other| {
+        (
+            ObjectKey::of_meta(&other.api_version, &other.kind, &other.metadata),
+            &other.metadata,
+        )
+    }));
+    objects.extend(snapshot.declared.iter().map(|declared| {
+        (
+            ObjectKey::of_meta(&declared.api_version, &declared.kind, &declared.metadata),
+            &declared.metadata,
+        )
+    }));
+    objects
 }
 
 fn add<'a, K: Resource + Metadata<Ty = ObjectMeta>>(

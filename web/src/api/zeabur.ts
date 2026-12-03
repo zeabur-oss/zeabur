@@ -7851,6 +7851,19 @@ export type LinkedAccountView = {
 }
 
 /**
+ * An object of the namespace by API group, kind and name, as Kubernetes'
+ * `TypedLocalObjectReference` names one.
+ */
+export type LocalObjectRef = {
+  /** Its API group, empty for the core group. */
+  group: string
+  /** Its kind. */
+  kind: string
+  /** Its name. */
+  name: string
+}
+
+/**
  * One line.
  */
 export type LogHistoryLine = {
@@ -9308,6 +9321,17 @@ export type ObjectList = {
 }
 
 /**
+ * An object that belongs to no root.
+ */
+export type OtherResource = {
+  /** Its `apiVersion`. */
+  apiVersion: string
+  /** The object. */
+  object: LocalObjectRef
+  state?: ReadinessStatus | null
+}
+
+/**
  * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
  * cannot read, only what its dependents' owner reference says: name and UID.
  */
@@ -9378,6 +9402,115 @@ export const Phase = {
  * @pattern ^(github\.com|gitlab\.com)$
  */
 export type PinnedGitHost = string
+
+/**
+ * Why an object is on a tab.
+ */
+export type PlacementRule = (typeof PlacementRule)[keyof typeof PlacementRule]
+
+export const PlacementRule = {
+  owner: "owner",
+  declared: "declared",
+  core: "core",
+} as const
+
+/**
+ * A run an item made.
+ */
+export type PlacedRun = {
+  /** Whether it is the newest run of its kind, the one that counts. */
+  counts: boolean
+  /** The run. */
+  object: LocalObjectRef
+  state?: ReadinessStatus | null
+}
+
+/**
+ * An object on a tab.
+ */
+export type PlacedItem = {
+  /**
+   * Whether it counts toward the tab's state: `false` for a run that is not the newest of its
+   * kind on the tab.
+   */
+  counts: boolean
+  /** The object. */
+  object: LocalObjectRef
+  parent?: LocalObjectRef | null
+  /** Why it is here. */
+  rule: PlacementRule
+  /** Whether it is a run, such as a one-off backup. */
+  run: boolean
+  /** The runs it made, newest first; only the newest of each kind counts. */
+  runs?: PlacedRun[]
+  state?: ReadinessStatus | null
+}
+
+/**
+ * What a root is.
+ */
+export type RootRole = (typeof RootRole)[keyof typeof RootRole]
+
+export const RootRole = {
+  service: "service",
+  database: "database",
+  volume: "volume",
+} as const
+
+/**
+ * A tab of a service, database or volume. Zeabur owns this list.
+ */
+export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
+
+export const PlacementCapability = {
+  backups: "backups",
+  domains: "domains",
+  scaling: "scaling",
+  variables: "variables",
+  runs: "runs",
+} as const
+
+/**
+ * One tab of a root.
+ */
+export type Tab = {
+  /** Which tab. */
+  capability: PlacementCapability
+  /** The objects on it, in object order. */
+  items: PlacedItem[]
+  state?: ReadinessStatus | null
+}
+
+/**
+ * A service, database or volume and its tabs.
+ */
+export type PlacedRoot = {
+  /** The object. */
+  object: LocalObjectRef
+  /** What it is. */
+  role: RootRole
+  state?: ReadinessStatus | null
+  /** The tabs with objects, in [`Capability`] order. */
+  tabs: Tab[]
+}
+
+/**
+ * The objects of a project, placed.
+ */
+export type ProjectPlacement = {
+  /** The objects that belong to no root, in object order. */
+  other: OtherResource[]
+  /** The services, databases and volumes, in object order. */
+  roots: PlacedRoot[]
+}
+
+/**
+ * The objects of a project, placed.
+ */
+export type PlacementDocument = ProjectPlacement & {
+  /** The kinds the person could not read; their objects are missing. */
+  unreadable: UnreadableView[]
+}
 
 /**
  * The managers that own a field a write touches.
@@ -15082,6 +15215,24 @@ export const getObject = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ObjectDocument> => {
   return zeaburFetch<ObjectDocument>(getGetObjectUrl(project, group, version, resource, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectPlacementUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/placement`
+}
+
+/**
+ * @summary Where each object of a project belongs: under a service, database or volume and on one of its
+tabs, or in Other resources.
+ */
+export const getProjectPlacement = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<PlacementDocument> => {
+  return zeaburFetch<PlacementDocument>(getGetProjectPlacementUrl(project), {
     ...options,
     method: "GET",
   })
