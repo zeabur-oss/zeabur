@@ -1,11 +1,17 @@
 // The values a catalog component asks for before Zeabur installs it.
+import { lazy, Suspense } from "react"
+
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { useT, type Translate } from "@/i18n"
+import { toYaml } from "@/lib/yaml-out"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
+import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
+
+const MapInput = lazy(() => import("@/components/map-input").then((m) => ({ default: m.MapInput })))
 
 export type Values = Schemas.ComponentRequestValues
 
@@ -104,7 +110,13 @@ function InputField({
       hint={hintOf(t, input)}
       errors={invalid ? [t("components.needsValue")] : []}
     >
-      <TextField input={input} text={textOf(value)} onValue={onValue} />
+      {input.kind === "map" ? (
+        <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
+          <MapInput label={input.name} value={value} onValue={onValue} />
+        </Suspense>
+      ) : (
+        <TextField input={input} text={textOf(value)} onValue={onValue} />
+      )}
     </FormField>
   )
 }
@@ -174,8 +186,10 @@ function TextField({
 const pickedOf = (input: Schemas.ComponentInput) =>
   input.state === "generated" && input.kind !== "secret" ? input.value : undefined
 
-const textOf = (value: Schemas.InputValue | null | undefined) =>
-  value === undefined || value === null ? "" : String(value)
+const textOf = (value: Schemas.InputValue | null | undefined) => {
+  if (value === undefined || value === null) return ""
+  return typeof value === "object" ? toYaml([value]).trimEnd() : String(value)
+}
 
 /** A whole number as a number; anything else as typed, for the server to refuse. */
 function integerOf(typed: string): Schemas.InputValue {
@@ -208,7 +222,7 @@ export function InputsReview({ inputs }: { inputs: Schemas.ComponentInput[] }) {
             <dt className="font-mono break-all text-muted-foreground" translate="no">
               {input.name}
             </dt>
-            <dd className="min-w-0 break-all">{reviewOf(t, input)}</dd>
+            <dd className="min-w-0 break-all whitespace-pre-wrap">{reviewOf(t, input)}</dd>
           </div>
         ))}
       </dl>

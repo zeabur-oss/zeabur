@@ -1,7 +1,8 @@
 // A YAML editor: CodeMirror 6 with the YAML language, line numbers, undo and Tab to indent. It is
 // its own chunk, loaded only when a person starts editing, so reading YAML costs nothing extra.
 // The view is made once per mount by a stable ref callback (React 19 runs its cleanup on
-// unmount). `initial`, `label` and `onChange` are read once: pass a state setter as `onChange`.
+// unmount). `initial`, `label`, `size` and `onChange` are read once: pass a state setter as
+// `onChange`.
 // `marks` tint lines with a problem: the line in its tone, a dot in a gutter of its own and the
 // message at the end of the line; a list beside the editor says the same for screen readers.
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
@@ -58,7 +59,7 @@ const theme = EditorView.theme({
     border: "1px solid var(--border)",
   },
   "&.cm-focused": { outline: "2px solid var(--ring)", outlineOffset: "1px" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.25rem", minHeight: "24rem" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.25rem" },
   ".cm-content": { caretColor: "var(--foreground)", padding: "0.75rem 0" },
   ".cm-gutters": {
     backgroundColor: "transparent",
@@ -85,6 +86,12 @@ const theme = EditorView.theme({
   ".cm-mark-dot-fail": { backgroundColor: "var(--fail)" },
   ".cm-mark-dot-warn": { backgroundColor: "var(--warn)" },
 })
+
+// A page edits a whole object; a form field one value.
+const heights = {
+  page: EditorView.theme({ ".cm-scroller": { minHeight: "24rem" } }),
+  field: EditorView.theme({ ".cm-scroller": { minHeight: "6rem" } }),
+}
 
 export interface LineMark {
   /** From 1. */
@@ -187,6 +194,7 @@ export function YamlEditor({
   onChange,
   marks,
   onReady,
+  size = "page",
 }: {
   /** The text to start from. */
   initial: string
@@ -196,6 +204,7 @@ export function YamlEditor({
   marks?: readonly LineMark[]
   /** Receives the handle once the editor is made. */
   onReady?: (handle: YamlEditorHandle) => void
+  size?: keyof typeof heights
 }) {
   const view = useRef<EditorView | null>(null)
   // One callback for the component's life: a new one each render would remake the view.
@@ -227,6 +236,7 @@ export function YamlEditor({
             if (update.docChanged) onChange(update.state.doc.toString())
           }),
           theme,
+          heights[size],
         ],
       }),
     })

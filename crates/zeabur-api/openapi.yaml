@@ -12773,9 +12773,7 @@ components:
           $ref: "#/components/schemas/InputValue"
         propertyNames:
           type: string
-      description: >-
-        The value of an input, Zeabur Catalog's `InputValue`, which has no OpenAPI
-        schema of its own.
+      description: The value of an input.
     InspectRequest:
       type: object
       description: The image to read.

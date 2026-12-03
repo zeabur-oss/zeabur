@@ -4547,7 +4547,7 @@ export type ComponentCheck = {
 }
 
 /**
- * The value of an input, Zeabur Catalog's `InputValue`, which has no OpenAPI schema of its own.
+ * The value of an input.
  */
 export type InputValue = boolean | number | string | { [key: string]: InputValue }
 
