@@ -4,7 +4,8 @@ import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { clusterQuery, templatesQuery } from "@/api/queries"
+import { clusterQuery, templateReadmeQuery, templatesQuery } from "@/api/queries"
+import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { InstallAlert } from "@/components/install-alert"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
@@ -30,6 +31,7 @@ import {
   licenseNames,
 } from "@/model/app-templates"
 import { suggestedHost } from "@/model/image-service"
+import type { TemplateReadme } from "@/api/zeabur"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -181,7 +183,9 @@ function DeployForm({
   planner: PlanStepState
 }) {
   const t = useT()
+  const { locale } = useI18n()
   const domains = useQuery(clusterQuery).data?.domains ?? {}
+  const readme = useQuery(templateReadmeQuery(template.id, locale))
   const [values, setValues] = useState(() => startValues(template))
   const [generated] = useState(() => generateAll(template))
   const [typedHost, setTypedHost] = useState<string>()
@@ -209,9 +213,10 @@ function DeployForm({
         review()
       }}
     >
-      <About template={template} />
+      <About template={template} guideLink={readme.isError} />
       <Requirements template={template} issuer={domains.clusterIssuer} />
       <Risks template={template} />
+      {readme.data ? <Guide readme={readme.data} /> : null}
       {template.needsDomain ? (
         <DomainField
           host={host}
@@ -311,7 +316,28 @@ function DomainField({
   )
 }
 
-function About({ template }: { template: AppTemplate }) {
+/** The template's README; the setup guide's page links to the same text. */
+function Guide({ readme }: { readme: TemplateReadme }) {
+  const t = useT()
+  const { locale } = useI18n()
+  const english = readme.language !== locale
+  return (
+    <Collapsible>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("add.templateGuide")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="pt-2" lang={english ? "en" : undefined}>
+          <Readme blocks={readme.blocks} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** The licences and links; the setup guide's link only when the README cannot be shown. */
+function About({ template, guideLink }: { template: AppTemplate; guideLink: boolean }) {
   const t = useT()
   const { names, joined, text } = licenseNames(template.license)
   const licenses =
@@ -321,7 +347,7 @@ function About({ template }: { template: AppTemplate }) {
       <span className="type-meta text-muted-foreground" translate="no">
         {licenses}
       </span>
-      {template.documentation ? (
+      {guideLink && template.documentation ? (
         <OutLink href={template.documentation}>{t("add.templateGuide")}</OutLink>
       ) : null}
       <OutLink href={template.homepage}>{t("settings.homepage")}</OutLink>
