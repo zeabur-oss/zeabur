@@ -10,9 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zeabur_catalog::readme::{Block, Language};
 use zeabur_catalog::templates::{Reference, TemplateInput, TemplateService};
 use zeabur_catalog::{Component, RenderError};
 use zeabur_core::problem::{Kind, Problem};
@@ -158,6 +159,77 @@ pub(crate) async fn get(
         .map_err(|e| render_problem(&e))?;
     let served = cluster.served_resources().await.ok();
     Ok(Json(view(&current, template, served.as_deref())))
+}
+
+/// A template's README.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateReadme {
+    /// The language it is in: the one asked for, else English.
+    pub language: Language,
+    /// Its blocks.
+    pub blocks: Vec<Block>,
+}
+
+/// The `language` parameter of a template's README (for the description; parsed by hand).
+#[expect(
+    dead_code,
+    reason = "describes the parameter in the OpenAPI document; parsed by hand"
+)]
+#[derive(Debug, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ReadmeQuery {
+    /// The language to read it in; English when the release has no README in it.
+    language: Option<Language>,
+}
+
+/// The README of a template Zeabur offers, as a tree of headings, paragraphs, lists, code and
+/// links, in the language asked for, else in English. Raw HTML, images and links that are not
+/// http or https are left out. `404` when the catalog release has no README for it.
+#[utoipa::path(get, path = "/api/v1/cluster/templates/{template}/readme", tag = "cluster", operation_id = "getTemplateReadme",
+    params(("template" = String, Path, description = "The template's id (`ghost`)."), ReadmeQuery),
+    responses((status = 200, body = TemplateReadme), Problems<404>, Problems<503>))]
+pub(crate) async fn readme(
+    State(state): State<AppState>,
+    Person(_): Person,
+    Path(template): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<TemplateReadme>, ApiError> {
+    let wanted = language(query.as_deref())?;
+    let current = crate::cluster::catalog::current(&state).await;
+    let not_found = || {
+        ApiError::from(Problem::new(
+            Kind::NotFound,
+            format!("Zeabur Catalog has no README for the template {template:?}."),
+        ))
+    };
+    let (Some(snapshot), Some(id)) = (&current.snapshot, current.templates.id(&template)) else {
+        return Err(not_found());
+    };
+    let (language, blocks) = state
+        .catalog
+        .readme(snapshot, id, wanted)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(Json(TemplateReadme { language, blocks }))
+}
+
+/// The `language` of `query`; English when it names none.
+fn language(query: Option<&str>) -> Result<Language, ApiError> {
+    let Some((_, value)) = form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find(|(name, _)| name == "language")
+    else {
+        return Ok(Language::default());
+    };
+    Language::ALL
+        .into_iter()
+        .find(|l| l.tag() == value)
+        .ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::BadRequest,
+                format!("`language` must be en, zh-TW or zh-CN, not {value:?}."),
+            ))
+        })
 }
 
 pub(super) fn render_problem(error: &RenderError) -> ApiError {

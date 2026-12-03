@@ -188,6 +188,7 @@ macro_rules! handlers {
             cluster::config_reload::get,
             cluster::templates::list,
             cluster::templates::get,
+            cluster::templates::readme,
             cluster::node_shells::list,
             cluster::node_shells::plan,
             cluster::node_shells::apply,

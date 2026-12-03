@@ -718,6 +718,15 @@ kind = "unsafe"
 reason = "reading Velero backups"
 approved = "2026-10-28"
 
+# --- Templates: reading a template's README into the tree the deploy form shows (zeabur-catalog).
+# The `unsafe` lines sit in the x86_64 SIMD scanner behind the `simd` feature, which is off; the default build is `forbid(unsafe_code)`.
+
+[[crate]]
+name = "pulldown-cmark"
+kind = "unsafe"
+reason = "Template README parsing; 4 lines with `unsafe`, all in the SIMD scanner behind the `simd` feature, which is off. The build script is empty without the `gen-tests` feature, which is off. No native code"
+approved = "2026-12-04"
+
 # --- Web interface: decoding the embedded brotli files for clients without brotli (zeabur-ui).
 # The `unsafe` lines sit behind the crates' `unsafe` and `ffi-api` features, which are off; the default build is `forbid(unsafe_code)`.
 

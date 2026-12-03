@@ -351,4 +351,47 @@ mod tests {
             assert_eq!(written, want == StatusCode::OK, "{name}");
         }
     }
+
+    /// Zeabur Catalog's API before v0.6.3: template files without `readmes`.
+    fn without_readmes(name: &str, bytes: Vec<u8>) -> Vec<u8> {
+        let json = std::path::Path::new(name).extension() == Some("json".as_ref());
+        if !(name.starts_with("templates/") && json) {
+            return bytes;
+        }
+        let mut file: Value = serde_json::from_slice(&bytes).unwrap();
+        file.as_object_mut().unwrap().remove("readmes");
+        serde_json::to_vec(&file).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_readme_comes_as_a_tree_in_the_language_asked_for() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let path = "/api/v1/cluster/templates/ghost/readme";
+        let (status, body) = send(&app, "GET", &format!("{path}?language=zh-TW"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["language"], "zh-TW", "{body}");
+        assert_eq!(body["blocks"][0]["type"], "heading", "{body}");
+        let (status, body) = send(&app, "GET", path, None).await;
+        assert_eq!((status, &body["language"]), (StatusCode::OK, &json!("en")));
+
+        let refused = [
+            (format!("{path}?language=fr"), StatusCode::BAD_REQUEST),
+            (
+                "/api/v1/cluster/templates/nothing/readme".to_owned(),
+                StatusCode::NOT_FOUND,
+            ),
+        ];
+        for (uri, want) in refused {
+            let (status, body) = send(&app, "GET", &uri, None).await;
+            assert_eq!(status, want, "{uri}: {body}");
+        }
+
+        let older = TestApi::new(&cluster)
+            .with_settings(settings())
+            .with_catalog(Arc::new(FixtureCatalog(without_readmes)))
+            .router();
+        let (status, body) = send(&older, "GET", path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
 }

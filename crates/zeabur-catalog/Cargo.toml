@@ -20,6 +20,7 @@ zeabur-model.workspace = true
 # A template's revision, Zeabur Catalog's `sourceDigest` (`templates::source_digest`).
 base64.workspace = true
 hex.workspace = true
+pulldown-cmark.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde-saphyr = { workspace = true, features = ["serialize"] }

@@ -31,6 +31,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{self, ApiError as CatalogError, MAX_FILE, Snapshot};
 use zeabur_catalog::engine::{self, Download, Manifests};
+use zeabur_catalog::readme::{self, Block, Language};
 use zeabur_catalog::{Catalog as Templates, Component};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
@@ -160,6 +161,41 @@ pub struct Catalog {
     kept: tokio::sync::Mutex<Kept>,
     /// The manifest files downloaded, by their hex SHA-256.
     files: std::sync::Mutex<BTreeMap<String, Arc<str>>>,
+    /// The READMEs read, by catalog commit, template and language.
+    readmes: std::sync::Mutex<BTreeMap<ReadmeKey, Vec<Block>>>,
+}
+
+type ReadmeKey = (String, String, Language);
+
+/// Why a template's README cannot be read.
+#[derive(Debug, thiserror::Error)]
+pub enum ReadmeError {
+    /// The catalog API did not give the file.
+    #[error("Zeabur cannot read {path} of Zeabur Catalog: {why}")]
+    Fetch {
+        /// The file's path after `/v1/`.
+        path: String,
+        /// Why.
+        why: String,
+    },
+    /// The file is not UTF-8 text.
+    #[error("{path} of Zeabur Catalog is not UTF-8 text: {why}")]
+    NotText {
+        /// The file's path after `/v1/`.
+        path: String,
+        /// Why.
+        why: String,
+    },
+}
+
+impl From<ReadmeError> for ApiError {
+    fn from(error: ReadmeError) -> Self {
+        let kind = match error {
+            ReadmeError::Fetch { .. } => Kind::Unavailable,
+            ReadmeError::NotText { .. } => Kind::Internal,
+        };
+        Self::from(Problem::new(kind, error.to_string()))
+    }
 }
 
 impl std::fmt::Debug for Catalog {
@@ -234,7 +270,67 @@ impl Catalog {
                 ..Kept::default()
             }),
             files: std::sync::Mutex::default(),
+            readmes: std::sync::Mutex::default(),
         }
+    }
+
+    /// The README of the template `id` of `snapshot` in `wanted`, else in English, with the
+    /// language it is in; `None` when the release has neither, as releases before v0.6.3.
+    /// Each one is read once per catalog release.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read, or is not UTF-8 text.
+    pub async fn readme(
+        &self,
+        snapshot: &Snapshot,
+        id: &str,
+        wanted: Language,
+    ) -> Result<Option<(Language, Vec<Block>)>, ReadmeError> {
+        let Some(language) = snapshot
+            .templates
+            .get(id)
+            .and_then(|file| wanted.pick(&file.readmes))
+        else {
+            return Ok(None);
+        };
+        let commit = &snapshot.index.catalog.commit;
+        let key = (commit.clone(), id.to_owned(), language);
+        let kept = self
+            .readmes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&key)
+            .cloned();
+        if let Some(blocks) = kept {
+            return Ok(Some((language, blocks)));
+        }
+        let path = language.path(id);
+        let fetch = self.fetch.as_ref().ok_or_else(|| ReadmeError::Fetch {
+            path: path.clone(),
+            why: "it has no HTTPS client".to_owned(),
+        })?;
+        let bytes = self
+            .file(fetch.as_ref(), &path)
+            .await
+            .map_err(|e| ReadmeError::Fetch {
+                path: path.clone(),
+                why: e.to_string(),
+            })?;
+        let text = String::from_utf8(bytes).map_err(|e| ReadmeError::NotText {
+            path,
+            why: e.to_string(),
+        })?;
+        let blocks = readme::parse(&text);
+        {
+            let mut readmes = self
+                .readmes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            readmes.retain(|(c, ..), _| c == commit);
+            readmes.insert(key, blocks.clone());
+        }
+        Ok(Some((language, blocks)))
     }
 
     /// The files of `downloads`, each downloaded once and used only when its SHA-256 is the

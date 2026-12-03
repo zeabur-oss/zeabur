@@ -218,6 +218,14 @@ export const templatesQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.listTemplates({ signal }),
 })
 
+export const templateReadmeQuery = (template: string, language: zeabur.ReadmeLanguage) =>
+  queryOptions({
+    queryKey: ["cluster", "templates", template, "readme", language],
+    queryFn: async ({ signal }) =>
+      await zeabur.getTemplateReadme(template, { language }, { signal }),
+    staleTime: Infinity,
+  })
+
 export const clusterUsageQuery = queryOptions({
   queryKey: ["cluster", "usage"],
   queryFn: async ({ signal }) => await zeabur.getClusterUsage({ signal }),

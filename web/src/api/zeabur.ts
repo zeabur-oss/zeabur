@@ -11073,6 +11073,89 @@ export type PrometheusSeries = {
 }
 
 /**
+ * Text inside a block.
+ */
+export type ReadmeInline =
+  | {
+      /** The text. */
+      text: string
+      type: "text"
+    }
+  | {
+      /** The code. */
+      code: string
+      type: "code"
+    }
+  | {
+      /** Its text. */
+      content: ReadmeInline[]
+      type: "emphasis"
+    }
+  | {
+      /** Its text. */
+      content: ReadmeInline[]
+      type: "strong"
+    }
+  | {
+      /** Its text. */
+      content: ReadmeInline[]
+      /** The URL. */
+      href: string
+      type: "link"
+    }
+  | {
+      type: "lineBreak"
+    }
+
+/**
+ * A block of a README.
+ */
+export type ReadmeBlock =
+  | {
+      /** Its text. */
+      content: ReadmeInline[]
+      /**
+       * 1 to 6, as `#` to `######`.
+       * @minimum 0
+       */
+      level: number
+      type: "heading"
+    }
+  | {
+      /** Its text. */
+      content: ReadmeInline[]
+      type: "paragraph"
+    }
+  | {
+      /** Each item's blocks. */
+      items: ReadmeBlock[][]
+      /** Numbered, or with bullets. */
+      ordered: boolean
+      type: "list"
+    }
+  | {
+      /** The code. */
+      code: string
+      /**
+       * The language its fence names (`sh`).
+       * @nullable
+       */
+      language?: string | null
+      type: "code"
+    }
+
+/**
+ * A language a README is written in.
+ */
+export type ReadmeLanguage = (typeof ReadmeLanguage)[keyof typeof ReadmeLanguage]
+
+export const ReadmeLanguage = {
+  en: "en",
+  "zh-TW": "zh-TW",
+  "zh-CN": "zh-CN",
+} as const
+
+/**
  * One Kubernetes minor release and its support window. Dates are `YYYY-MM-DD`.
  */
 export type Release = {
@@ -11952,6 +12035,16 @@ export type TemplateList = {
 }
 
 /**
+ * A template's README.
+ */
+export type TemplateReadme = {
+  /** Its blocks. */
+  blocks: ReadmeBlock[]
+  /** The language it is in: the one asked for, else English. */
+  language: ReadmeLanguage
+}
+
+/**
  * The role to open a terminal in the project.
  */
 export type TerminalAccessRequest = {
@@ -12443,6 +12536,11 @@ export type GetClusterRoleRequestParams = {
    * administrator who applies it.
    */
   warning?: string
+}
+
+export type GetTemplateReadmeParams = {
+  /** The language to read it in; English when the release has no README in it. */
+  language?: ReadmeLanguage
 }
 
 export type UploadBuildSourceParams = {
@@ -13617,6 +13715,38 @@ export const getTemplate = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<TemplateView> => {
   return zeaburFetch<TemplateView>(getGetTemplateUrl(template), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetTemplateReadmeUrl = (template: string, params?: GetTemplateReadmeParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/cluster/templates/${encodeURIComponent(String(template))}/readme?${stringifiedParams}`
+    : `/api/v1/cluster/templates/${encodeURIComponent(String(template))}/readme`
+}
+
+/**
+ * @summary The README of a template Zeabur offers, as a tree of headings, paragraphs, lists, code and
+links, in the language asked for, else in English. Raw HTML, images and links that are not
+http or https are left out. `404` when the catalog release has no README for it.
+ */
+export const getTemplateReadme = async (
+  template: string,
+  params?: GetTemplateReadmeParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TemplateReadme> => {
+  return zeaburFetch<TemplateReadme>(getGetTemplateReadmeUrl(template, params), {
     ...options,
     method: "GET",
   })
