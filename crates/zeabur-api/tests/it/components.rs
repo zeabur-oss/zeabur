@@ -118,10 +118,8 @@ mod tests {
         down: bool,
         tampered: bool,
         contributes: Option<Contributes>,
-        /// Velero asks for a fixed ClusterIP, as Zeabur Builder's zot does.
-        cluster_ip: bool,
-        /// Velero takes its pod labels as a map, as Zeabur Builder takes `agentAuth`.
-        map_input: bool,
+        /// An input Velero declares besides its own.
+        velero_input: Option<Value>,
     }
 
     /// A contribution the catalog files do not have.
@@ -198,27 +196,13 @@ mod tests {
                             "values": "# Added by cloudnative-pg.\nadded: cnpg\n",
                         }]);
                     }
-                    if self.cluster_ip && id == "velero" {
+                    if let Some(input) = &self.velero_input
+                        && id == "velero"
+                    {
                         file["declaration"]["inputs"]
                             .as_array_mut()
                             .unwrap()
-                            .push(json!({
-                                "name": "clusterIp",
-                                "description": "The Service's fixed address.",
-                                "path": "service.clusterIP",
-                                "generate": {"type": "clusterIP"},
-                            }));
-                    }
-                    if self.map_input && id == "velero" {
-                        file["declaration"]["inputs"]
-                            .as_array_mut()
-                            .unwrap()
-                            .push(json!({
-                                "name": "podLabels",
-                                "description": "Labels on Velero's pod.",
-                                "path": "podLabels",
-                                "testValue": {"team": "backups"},
-                            }));
+                            .push(input.clone());
                     }
                     serde_json::to_vec(&file).unwrap()
                 };
@@ -586,7 +570,13 @@ mod tests {
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_catalog(Arc::new(Api {
-                cluster_ip: true,
+                // A fixed ClusterIP, as Zeabur Builder's zot asks for.
+                velero_input: Some(json!({
+                    "name": "clusterIp",
+                    "description": "The Service's fixed address.",
+                    "path": "service.clusterIP",
+                    "generate": {"type": "clusterIP"},
+                })),
                 ..Api::default()
             }))
             .router();
@@ -614,7 +604,13 @@ mod tests {
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_catalog(Arc::new(Api {
-                map_input: true,
+                // A map, as Zeabur Builder's `agentAuth`.
+                velero_input: Some(json!({
+                    "name": "podLabels",
+                    "description": "Labels on Velero's pod.",
+                    "path": "podLabels",
+                    "testValue": {"team": "backups"},
+                })),
                 ..Api::default()
             }))
             .router();

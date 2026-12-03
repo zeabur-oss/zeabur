@@ -122,7 +122,7 @@ enum InputValueSchema {
     /// Text.
     Text(String),
     /// Values by key, set at the input's `path` as one object.
-    Map(BTreeMap<String, InputValueSchema>),
+    Map(BTreeMap<String, Self>),
 }
 
 /// How far a step or check has come.

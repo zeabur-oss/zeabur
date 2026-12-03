@@ -65,7 +65,9 @@ spec:
       valuesObject:
         configuration:
           backupStorageLocation:
-          - bucket: <bucket>
+          - annotations:
+              helm.sh/resource-policy: keep
+            bucket: <bucket>
             caCertRef:
               key: ca.crt
               name: velero-ca
