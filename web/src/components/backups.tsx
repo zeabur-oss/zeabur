@@ -127,38 +127,83 @@ export function CoverageRow({
   )
 }
 
-/** A target's own backups, newest first: when, how it went, and the provider's message. */
-export function PointList({ points }: { points: Schemas.BackupRun[] }) {
+/** How many of a target's own backups its card lists. */
+export const POINTS_SHOWN = 5
+
+/**
+ * A target's own backups, newest first: when, how it went, and the provider's message. A backup
+ * that `stalled` says so, and `action` follows its status.
+ */
+export function PointList({
+  points,
+  stalled,
+  action,
+}: {
+  points: Schemas.BackupRun[]
+  stalled?: (run: Schemas.BackupRun) => boolean
+  action?: (run: Schemas.BackupRun) => ReactNode
+}) {
   if (points.length === 0) return null
   return (
     <ul className="flex flex-col pl-3">
       {points.map((r) => (
-        <PointRow key={`${r.provider}:${r.name}`} run={r} />
+        <PointRow
+          key={`${r.provider}:${r.name}`}
+          run={r}
+          stalled={stalled?.(r) ?? false}
+          action={action?.(r)}
+        />
       ))}
     </ul>
   )
 }
 
-function PointRow({ run }: { run: Schemas.BackupRun }) {
-  const t = useT()
-  const note = run.unreadable ?? run.message
+function PointRow({
+  run,
+  stalled,
+  action,
+}: {
+  run: Schemas.BackupRun
+  stalled: boolean
+  action?: ReactNode
+}) {
   return (
-    <li className={row}>
+    <li className={cn(row, stalled && "flex-wrap")}>
       <span className="shrink-0 type-meta">
         <ObjectName link={run.object}>
           <Ago iso={run.finishedAt ?? run.startedAt} />
         </ObjectName>
       </span>
-      <span
-        className="min-w-0 flex-1 truncate type-meta text-muted-foreground"
-        title={note ?? undefined}
-      >
-        {note ?? ""}
-      </span>
-      <StatusPill health={outcomeHealth[run.outcome]} size="sm">
-        {t(`backups.${run.outcome}`)}
-      </StatusPill>
+      <PointNote run={run} stalled={stalled} />
+      <PointOutcome run={run} stalled={stalled} />
+      {action}
     </li>
+  )
+}
+
+/** What the provider says of a backup, or why it cannot be read; a stalled one says so. */
+function PointNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean }) {
+  const t = useT()
+  const note = stalled ? t("db.backup.stalledNote") : (run.unreadable ?? run.message ?? "")
+  return (
+    <span
+      className={cn(
+        "min-w-0 flex-1 type-meta text-muted-foreground",
+        stalled ? "min-w-40" : "truncate",
+      )}
+      title={note}
+    >
+      {note}
+    </span>
+  )
+}
+
+function PointOutcome({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean }) {
+  const t = useT()
+  return (
+    <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]} size="sm">
+      {stalled ? t("db.backup.stalled") : t(`backups.${run.outcome}`)}
+    </StatusPill>
   )
 }
 

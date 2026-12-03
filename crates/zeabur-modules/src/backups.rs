@@ -40,6 +40,10 @@ pub struct Target {
     pub kind: TargetKind,
     /// Its name: the claim, the database cluster or the namespace.
     pub name: String,
+    /// A database's engine. Databases of different engines may share a name, so the engine is
+    /// part of which database this is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<crate::databases::Engine>,
 }
 
 /// How a backup run went.
@@ -260,6 +264,7 @@ pub fn targets(namespace: &str, volumes: &[String], databases: &[Target]) -> Vec
         .map(|name| Target {
             kind: TargetKind::Volume,
             name: name.clone(),
+            engine: None,
         })
         .collect();
     claims.sort();
@@ -269,8 +274,18 @@ pub fn targets(namespace: &str, volumes: &[String], databases: &[Target]) -> Vec
         .chain([Target {
             kind: TargetKind::Namespace,
             name: namespace.to_owned(),
+            engine: None,
         }])
         .collect()
+}
+
+/// Whether `target` is a database of the engine `provider` runs, for an object of that provider
+/// that does not say which database it is of.
+fn of_engine(provider: &str, target: &Target) -> bool {
+    target.kind == TargetKind::Database
+        && crate::databases::PROVIDERS
+            .iter()
+            .any(|p| p.module.id == provider && Some(p.engine) == target.engine)
 }
 
 /// Combines the providers' findings into one coverage row per target, in the order given.
@@ -300,7 +315,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .filter(|s| {
                             s.unreadable.is_some()
                                 && (s.targets.contains(target)
-                                    || s.targets.is_empty() && target.kind == TargetKind::Database)
+                                    || s.targets.is_empty() && of_engine(&s.provider, target))
                         })
                         .map(|s| format!("{}:{}", s.provider, s.name));
                     let runs = f
@@ -309,7 +324,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .filter(|r| {
                             r.unreadable.is_some()
                                 && (r.targets.contains(target)
-                                    || r.targets.is_empty() && target.kind == TargetKind::Database)
+                                    || r.targets.is_empty() && of_engine(&r.provider, target))
                         })
                         .map(|r| format!("{}:{}", r.provider, r.name));
                     schedules.chain(runs)
@@ -331,13 +346,17 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
 /// The gaps: volumes and databases no active schedule covers.
 ///
 /// Rules `volume-without-backup` and `database-without-backup`. A target with an unreadable
-/// schedule or run is not a gap: whether it is covered is not known.
+/// schedule or run is not a gap: whether it is covered is not known. The database rule is
+/// CloudNativePG's: a database of another engine has a state but no gap.
 #[must_use]
 pub fn unscheduled(coverage: &[Coverage]) -> Vec<&Coverage> {
     coverage
         .iter()
         .filter(|c| {
             c.target.kind != TargetKind::Namespace
+                && c.target
+                    .engine
+                    .is_none_or(|e| e == crate::databases::Engine::Postgresql)
                 && c.scheduled_by.is_empty()
                 && c.unreadable.is_empty()
         })
@@ -493,6 +512,7 @@ mod tests {
         Target {
             kind: TargetKind::Volume,
             name: name.to_owned(),
+            engine: None,
         }
     }
 
@@ -614,6 +634,7 @@ mod tests {
         let namespace = Target {
             kind: TargetKind::Namespace,
             name: "shop".to_owned(),
+            engine: None,
         };
         let runs = vec![
             run_of(&data, "data-1", Outcome::Succeeded, 1),
@@ -633,11 +654,37 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_object_with_no_database_is_unknown_only_for_its_own_engine() {
+        use crate::databases::Engine;
+        let database = |engine| Target {
+            kind: TargetKind::Database,
+            name: "orders".to_owned(),
+            engine: Some(engine),
+        };
+        let findings = Findings {
+            schedules: vec![Schedule {
+                name: "lost".to_owned(),
+                provider: crate::cloudnative_pg::MODULE.id.to_owned(),
+                unreadable: Some("no cluster".to_owned()),
+                ..Schedule::default()
+            }],
+            runs: Vec::new(),
+        };
+        let rows = coverage(
+            &[database(Engine::Postgresql), database(Engine::Mysql)],
+            &[findings],
+        );
+        assert_eq!(rows[0].state, CoverageState::Unknown);
+        assert_eq!(rows[1].state, CoverageState::Unscheduled);
+    }
+
+    #[test]
     fn a_claims_k8up_fix_names_the_workload_that_mounts_it() {
         let coverage = [Coverage {
             target: Target {
                 kind: TargetKind::Volume,
                 name: "data-db-0".to_owned(),
+                engine: None,
             },
             state: CoverageState::Unscheduled,
             scheduled_by: Vec::new(),

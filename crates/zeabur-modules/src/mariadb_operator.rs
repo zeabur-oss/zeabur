@@ -260,6 +260,7 @@ fn backups_of(
     let target = Target {
         kind: TargetKind::Database,
         name: name.to_owned(),
+        engine: Some(Engine::Mariadb),
     };
     let mut schedules: Vec<Schedule> = mine
         .iter()
@@ -311,7 +312,7 @@ fn backups_of(
         .map(|(b, s3)| store_of(b, s3).endpoint)
         .collect();
     let owners: Vec<String> = mine.iter().map(|b| b.name.clone()).collect();
-    let mut runs = databases::job_runs(MODULE.id, name, jobs, &owners);
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &owners);
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
     Backups {

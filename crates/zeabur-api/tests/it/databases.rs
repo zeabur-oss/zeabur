@@ -341,6 +341,87 @@ mod tests {
         );
     }
 
+    /// Every database a backup tool covers has a row in the project's backups with its own
+    /// state and backups, whichever engine runs it. A database Zeabur does not back up has none.
+    #[tokio::test]
+    async fn the_projects_backups_give_each_engines_database_its_own_state_and_points() {
+        let app = app(&cluster());
+        let (status, backups) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{backups}");
+        let row = |name: &str| {
+            backups["coverage"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["target"]["kind"] == "database" && c["target"]["name"] == name)
+        };
+        let mysql = row("mysql").expect("MOCO's database has a row");
+        assert_eq!(mysql["target"]["engine"], "mysql");
+        assert_eq!(mysql["state"], "ok");
+        assert_eq!(mysql["scheduledBy"], json!(["moco:shop/mysql-backups"]));
+        assert_eq!(mysql["points"][0]["name"], "moco-backup-mysql-1");
+        let maria = row("maria").expect("mariadb-operator's database has a row");
+        assert_eq!(maria["target"]["engine"], "mariadb");
+        assert_eq!(maria["state"], "unscheduled");
+        assert_eq!(maria["points"], json!([]));
+        assert!(row("cache").is_none(), "Dragonfly has no backups");
+        assert!(row("events").is_none(), "an unmanaged database has none");
+        assert_eq!(
+            backups["unscheduled"],
+            json!([]),
+            "the rule for a database without a backup is CloudNativePG's"
+        );
+    }
+
+    /// Databases of two engines may share a name: each keeps its own state and backups.
+    #[tokio::test]
+    async fn same_named_databases_of_two_engines_have_their_own_rows() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.dynamic.push(object(json!({
+                "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                "metadata": {"name": "mysql", "namespace": "shop", "uid": "uid-maria-mysql"},
+                "spec": {"image": "mariadb:11.8.3"},
+                "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "R", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}]}
+            })));
+        });
+        let (status, backups) =
+            send(&app(&cluster), "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{backups}");
+        let rows: Vec<&Value> = backups["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["target"]["kind"] == "database" && c["target"]["name"] == "mysql")
+            .collect();
+        let by = |engine: &str| rows.iter().find(|c| c["target"]["engine"] == engine);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let moco = by("mysql").expect("MOCO's row");
+        assert_eq!(moco["state"], "ok");
+        assert_eq!(moco["points"][0]["name"], "moco-backup-mysql-1");
+        let maria = by("mariadb").expect("MariaDB's row");
+        assert_eq!(maria["state"], "unscheduled");
+        assert_eq!(maria["points"], json!([]));
+    }
+
+    /// With the backup Jobs refused, a database's backups are not known: its state is unknown,
+    /// and not "waiting" for a first backup it may already have.
+    #[tokio::test]
+    async fn refused_backup_jobs_make_the_databases_state_unknown() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("jobs.batch".to_owned());
+        });
+        let (_, backups) = send(&app(&cluster), "GET", "/api/v1/projects/shop/backups", None).await;
+        let mysql = backups["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"]["name"] == "mysql")
+            .unwrap();
+        assert_eq!(mysql["state"], "unknown", "{mysql}");
+    }
+
     #[tokio::test]
     async fn a_refused_read_of_mongodb_community_is_named_not_left_out() {
         let cluster = cluster();

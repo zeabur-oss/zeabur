@@ -30,7 +30,7 @@ use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::Read;
-use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
+use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -107,15 +107,48 @@ pub(crate) async fn read(
     let failed = |e: zeabur_kube::ClusterError| {
         ApiError::from(e.into_problem(&format!("databases of {project}")))
     };
+    let Found {
+        operators,
+        mut items,
+        unreadable,
+    } = read_found(cluster, catalogue, project, |_| true)
+        .await
+        .map_err(failed)?;
+    if !items.is_empty() {
+        let members = Members::read(cluster, project, now).await.map_err(failed)?;
+        for database in &mut items {
+            add_members(database, &members);
+        }
+    }
+    items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
+    Ok(ProjectDatabases {
+        operators,
+        items,
+        unreadable,
+    })
+}
+
+/// What the providers' objects say about the databases, before their pods and claims.
+pub(crate) struct Found {
+    pub operators: Vec<DatabaseOperator>,
+    pub items: Vec<Database>,
+    pub unreadable: Vec<UnreadableView>,
+}
+
+/// The databases of the providers `wanted` names, read as the person. What a database is read
+/// with is read once each, and only when one of the provider's databases is there.
+pub(crate) async fn read_found(
+    cluster: &dyn Cluster,
+    catalogue: &[zeabur_catalog::Component],
+    project: &str,
+    wanted: impl Fn(&DatabaseProvider) -> bool,
+) -> Result<Found, zeabur_kube::ClusterError> {
     let mut unreadable = Vec::new();
     let mut found = Vec::new();
-    for provider in &PROVIDERS {
-        let clusters = read_one(cluster, &provider.clusters, project, &mut unreadable)
-            .await
-            .map_err(failed)?;
+    for provider in PROVIDERS.iter().filter(|p| wanted(p)) {
+        let clusters = read_one(cluster, &provider.clusters, project, &mut unreadable).await?;
         found.push((provider, clusters));
     }
-    // What the databases are read with, once each, and only for a provider with a database here.
     let mut with = Objects::default();
     let mut with_states: Vec<(Read, ProviderState)> = Vec::new();
     let needed = found
@@ -126,10 +159,7 @@ pub(crate) async fn read(
         if with_states.iter().any(|(r, _)| r == read) {
             continue;
         }
-        let state = match read_one(cluster, read, project, &mut unreadable)
-            .await
-            .map_err(failed)?
-        {
+        let state = match read_one(cluster, read, project, &mut unreadable).await? {
             Ok(objects) => {
                 with.insert(*read, objects);
                 ProviderState::Installed
@@ -168,15 +198,7 @@ pub(crate) async fn read(
             restart: provider.restart,
         });
     }
-
-    if !items.is_empty() {
-        let members = Members::read(cluster, project, now).await.map_err(failed)?;
-        for database in &mut items {
-            add_members(database, &members);
-        }
-    }
-    items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
-    Ok(ProjectDatabases {
+    Ok(Found {
         operators,
         items,
         unreadable,

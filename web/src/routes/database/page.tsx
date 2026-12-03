@@ -21,7 +21,7 @@ import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
 import { Gaps } from "@/components/view-gaps"
 import { CopyText } from "@/components/copy-text"
-import { useBackups } from "@/components/backups"
+import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
 import { ReplicaCount, Started } from "@/components/pods"
@@ -37,7 +37,6 @@ import { Diagnoses } from "@/components/diagnoses"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { cn } from "@/lib/utils"
 import { useNow } from "@/lib/page-visible"
 import { Column } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -80,7 +79,6 @@ import {
   keepsEverything,
   rseqNote,
   isStalled,
-  runNote,
   lastRun,
   removeBackup,
   removeBackupSummary,
@@ -919,68 +917,51 @@ function KeysFrom({ project, secret }: { project: string; secret: string }) {
   ) : null
 }
 
+/** The database's state and its own backups, as a volume's card shows its own. */
 function Runs({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const planner = usePlanner(project)
   const gate = useGate(project, "backUpDatabases")
   const now = useNow(60_000)
-  const runs = database.backups.runs
+  const coverage = useBackups(project).data?.coverage.find(
+    (c) =>
+      c.target.kind === "database" &&
+      c.target.name === database.name &&
+      c.target.engine === database.engine,
+  )
+  if (!coverage) return null
+  const schedule = database.backups.schedules.find((s) => !s.paused && !s.unreadable)
   return (
     <Section id="db-runs" title={t("db.backup.runs")}>
-      {runs.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("db.backup.noRun")}</p>
-      ) : (
-        <ul className="flex flex-col">
-          {runs.map((r) => {
-            const stalled = isStalled(database, r, now)
-            const note = stalled ? t("db.backup.stalledNote") : runNote(r)
-            return (
-              <li
-                key={r.name}
-                className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-rule py-2.5"
+      <ul className="flex flex-col">
+        <CoverageRow
+          coverage={coverage}
+          detail={schedule ? <Schedule cron={schedule.cron} /> : undefined}
+        />
+      </ul>
+      <PointList
+        points={coverage.points.slice(0, POINTS_SHOWN)}
+        stalled={(r) => isStalled(database, r, now)}
+        action={(r) =>
+          isStalled(database, r, now) ? (
+            <GateTip gate={gate}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  planner.plan({
+                    title: t("db.backup.removeTitle", r.name),
+                    changes: removeBackup(r),
+                    summary: removeBackupSummary(t, r),
+                  })
+                }
               >
-                <div className="flex min-w-48 flex-1 flex-col">
-                  <span className="truncate type-mono" translate="no">
-                    {r.name}
-                  </span>
-                  {note ? (
-                    <span
-                      className={cn("type-meta text-muted-foreground", !stalled && "truncate")}
-                      title={note}
-                    >
-                      {note}
-                    </span>
-                  ) : null}
-                </div>
-                <StatusPill health={stalled ? "warn" : outcomeHealth[r.outcome]} size="sm">
-                  {stalled ? t("db.backup.stalled") : t(`backups.${r.outcome}`)}
-                </StatusPill>
-                {stalled ? (
-                  <GateTip gate={gate}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        planner.plan({
-                          title: t("db.backup.removeTitle", r.name),
-                          changes: removeBackup(r),
-                          summary: removeBackupSummary(t, r),
-                        })
-                      }
-                    >
-                      {t("db.backup.remove")}
-                    </Button>
-                  </GateTip>
-                ) : null}
-                <Ago
-                  iso={r.finishedAt ?? r.startedAt}
-                  className="w-20 shrink-0 text-right type-meta text-muted-foreground max-sm:w-auto max-sm:text-left"
-                />
-              </li>
-            )
-          })}
-        </ul>
-      )}
+                {t("db.backup.remove")}
+              </Button>
+            </GateTip>
+          ) : null
+        }
+      />
       {planner.dialog}
     </Section>
   )

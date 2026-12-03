@@ -21,12 +21,14 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target};
+use zeabur_modules::databases::Engine;
 use zeabur_modules::{Module, Reading};
 
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::projects::databases;
 use crate::views::UnreadableView;
 
 /// Whether a provider's objects could be read.
@@ -259,6 +261,22 @@ async fn gather(
         g.providers
             .push(provider(catalogue, &cloudnative_pg::MODULE, state));
     }
+    let other = databases::read_found(cluster, catalogue, project, |p| {
+        p.engine != Engine::Dragonfly
+            && !p.unmanaged
+            && p.module.id != zeabur_modules::cloudnative_pg::MODULE.id
+    })
+    .await?;
+    g.unreadable.extend(other.unreadable);
+    for database in &other.items {
+        let refused = other
+            .operators
+            .iter()
+            .any(|o| o.module == database.provider && o.backups == ProviderState::Refused);
+        g.databases.push(database.backup_target());
+        g.findings.push(database.backup_findings(refused));
+    }
+    g.databases.sort();
 
     Ok(g)
 }

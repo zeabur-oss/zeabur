@@ -564,6 +564,19 @@ export const BackupOutcome = {
 } as const
 
 /**
+ * A database engine.
+ */
+export type DatabaseEngine = (typeof DatabaseEngine)[keyof typeof DatabaseEngine]
+
+export const DatabaseEngine = {
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  dragonfly: "dragonfly",
+} as const
+
+/**
  * What a backup covers.
  */
 export type BackupTargetKind = (typeof BackupTargetKind)[keyof typeof BackupTargetKind]
@@ -578,6 +591,7 @@ export const BackupTargetKind = {
  * One thing a backup covers.
  */
 export type BackupTarget = {
+  engine?: DatabaseEngine | null
   /** What it is. */
   kind: BackupTargetKind
   /** Its name: the claim, the database cluster or the namespace. */
@@ -5785,19 +5799,6 @@ export type DatabaseConnection = {
    */
   usernameKey?: string | null
 }
-
-/**
- * A database engine.
- */
-export type DatabaseEngine = (typeof DatabaseEngine)[keyof typeof DatabaseEngine]
-
-export const DatabaseEngine = {
-  postgresql: "postgresql",
-  mongodb: "mongodb",
-  mysql: "mysql",
-  mariadb: "mariadb",
-  dragonfly: "dragonfly",
-} as const
 
 /**
  * What a failing pod's reason means for a person. An open set.

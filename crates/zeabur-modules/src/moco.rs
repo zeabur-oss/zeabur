@@ -359,6 +359,11 @@ fn backups_of(
         retention: None,
         in_use: named.is_some() && policy.is_some(),
     };
+    let target = Target {
+        kind: TargetKind::Database,
+        name: name.to_owned(),
+        engine: Some(Engine::Mysql),
+    };
     let schedules = policy
         .and_then(|p| p.schedule.clone())
         .map(|cron| Schedule {
@@ -366,16 +371,13 @@ fn backups_of(
             provider: MODULE.id.to_owned(),
             cron,
             paused: named.is_none(),
-            targets: vec![Target {
-                kind: TargetKind::Database,
-                name: name.to_owned(),
-            }],
+            targets: vec![target.clone()],
             note: None,
             ..Schedule::default()
         })
         .into_iter()
         .collect();
-    let mut runs = databases::job_runs(MODULE.id, name, jobs, &[format!("moco-backup-{name}")]);
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &[format!("moco-backup-{name}")]);
     let stored = runs.iter().any(Run::stored) || facts.last_backup.is_some();
     newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of

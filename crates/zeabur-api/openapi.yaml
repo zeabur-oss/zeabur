@@ -5977,6 +5977,13 @@ components:
       - kind
       - name
       properties:
+        engine:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseEngine"
+            description: |-
+              A database's engine. Databases of different engines may share a name, so the engine is
+              part of which database this is.
+          - type: "null"
         kind:
           $ref: "#/components/schemas/BackupTargetKind"
           description: What it is.

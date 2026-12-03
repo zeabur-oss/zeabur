@@ -870,7 +870,7 @@ mod tests {
         let backups = get(&cluster, "/api/v1/projects/shop/backups").await;
         assert_eq!(
             backups["unscheduled"],
-            json!([{"kind": "volume", "name": "uploads"}, {"kind": "database", "name": "pg"}])
+            json!([{"kind": "volume", "name": "uploads"}, {"kind": "database", "name": "pg", "engine": "postgresql"}])
         );
         let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
         let subjects = |rule: &str| -> Vec<&str> {
@@ -894,7 +894,7 @@ mod tests {
             refused["unscheduled"],
             json!([{"kind": "volume", "name": "storage-mariadb-0"},
                    {"kind": "volume", "name": "uploads"},
-                   {"kind": "database", "name": "pg"}])
+                   {"kind": "database", "name": "pg", "engine": "postgresql"}])
         );
         assert_eq!(refused["unreadable"][0]["resource"], "statefulsets.apps");
     }
