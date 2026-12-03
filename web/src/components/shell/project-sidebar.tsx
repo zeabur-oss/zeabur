@@ -167,7 +167,9 @@ function ProjectNav({ project }: { project: string }) {
       // Under G2-lax a tree row is the current place, not the page.
       current={place.entry === entry && !(lax && entry === "objects")}
       trailing={
-        prototype && entry === "objects" && (!lax || fixtureAttention(LAX)) ? <StatusDot health="fail" /> : undefined
+        prototype && entry === "objects" && (!lax || fixtureAttention(LAX)) ? (
+          <StatusDot health={(lax && fixtureAttention(LAX)) || "fail"} />
+        ) : undefined
       }
     >
       {t(`project.entry.${entry}`)}

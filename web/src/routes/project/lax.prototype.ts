@@ -230,6 +230,10 @@ spec:
     ]
   }),
 
+  // Not on lax: two examples of objects nothing owns.
+  o("PersistentVolumeClaim", "wordpress-uploads-old", NONE, day("10-02", "06:00:00"), "spec:\n  storageClassName: longhorn\n  resources:\n    requests:\n      storage: 5Gi\n"),
+  o("ServiceMonitor", "wordpress", NONE, day("11-05", "10:00:00"), "spec:\n  selector:\n    matchLabels:\n      app: wordpress\n", { group: "monitoring.coreos.com" }),
+
   o("RoleBinding", "zeabur-members", { type: "zeabur" }, day("10-14", "08:00:00")),
   o("RoleBinding", "zeabur-tokens", { type: "zeabur" }, day("10-14", "08:00:00")),
 ]

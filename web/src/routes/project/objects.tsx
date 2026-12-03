@@ -150,7 +150,9 @@ export function ObjectsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {search.variant === "G2-lax" ? <div className="pt-6 md:pt-8" /> : null}
       <ProjectHeader
+        hidden={search.variant === "G2-lax"}
         entry="objects"
         actions={
           <Link
@@ -169,7 +171,7 @@ export function ObjectsPage() {
             project={project}
             kinds={[...kinds.values()]}
             onOpen={(key) => set({ object: key })}
-            fixture={search.variant === "G2-lax" ? { objs: LAX } : undefined}
+            fixture={search.variant === "G2-lax" ? { objs: LAX, name: "kazan-furtimes-legacy" } : undefined}
           />
         ) : search.variant === "H" ? (
           <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />

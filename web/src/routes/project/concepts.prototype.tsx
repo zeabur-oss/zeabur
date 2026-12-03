@@ -308,7 +308,16 @@ function concepts(objs: Obj[]): Concept[] {
   zeabur("alerts", "VMAlertmanagerConfig", "告警送到哪裡")
 
   for (const o of objs.filter((o) => !used.has(o.key)))
-    add({ id: `other/${o.key}`, where: "other", type: "other", title: o.name, summary: kindName(o.kind) ?? o.kind, members: [o] })
+    add({
+      id: `other/${o.key}`,
+      where: "other",
+      type: "other",
+      title: `${o.name} · ${o.kind}`,
+      // Nothing says how to judge a kind no one declared, so it never shows a state.
+      health: o.health === "fail" ? "fail" : "idle",
+      summary: kindName(o.kind) ?? o.kind,
+      members: [o],
+    })
   return out
 }
 
@@ -365,16 +374,6 @@ const fromHash = (hash: string) => {
   }
 }
 
-/** The row a page shows: the one in the hash, else the first that needs handling, else the first row of the first root. */
-function pickConcept(list: Concept[], roots: Map<string, Owner>, hash: string) {
-  const first = [...roots.keys()][0]
-  return (
-    list.find((c) => c.id === fromHash(hash)) ??
-    list.find((c) => c.where === "attention") ??
-    list.filter((c) => c.where === first).sort(byOrder)[0]
-  )
-}
-
 /** The concept tree: 需要處理, services, databases and the project-level sections. */
 function Tree({
   list,
@@ -393,7 +392,7 @@ function Tree({
       tone={withWord ? "default" : "child"}
       icon={ICON[c.type]}
       current={selected === c.id}
-      trailing={c.health === "ok" ? undefined : <StatusDot health={c.health} />}
+      trailing={RANK[c.health] >= RANK.progress ? <StatusDot health={c.health} /> : undefined}
       {...item(c)}
     >
       {withWord ? <span className="text-tertiary">{WORD[c.type]} </span> : null}
@@ -410,7 +409,8 @@ function Tree({
         label={<span translate="no">{rootName(o)}</span>}
         badge={RANK[health] >= RANK.progress ? <StatusDot health={health} /> : undefined}
         active={mine.some((c) => c.id === selected)}
-        defaultOpen={mine.some((c) => c.id === selected || RANK[c.health] >= RANK.warn)}
+        // Closed until a row inside is open: the root's name and dot are what most people need.
+        defaultOpen={mine.some((c) => c.id === selected)}
       >
         {mine.map((c) => row(c))}
       </SidebarMenu>
@@ -421,6 +421,7 @@ function Tree({
     return mine.length ? <SidebarSection title={title}>{mine.map((c) => row(c, true))}</SidebarSection> : null
   }
   const byType = (t: Owner["type"]) => [...roots].filter(([, o]) => o.type === t)
+  const others = list.filter((c) => c.where === "other")
   return (
     <>
       {section("需要處理", "attention")}
@@ -428,7 +429,18 @@ function Tree({
       <SidebarSection title="資料庫">{byType("database").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
       {section("專案共用", "shared")}
       {section("Zeabur 管理", "zeabur")}
-      {section("其他", "other")}
+      {others.length ? (
+        <SidebarSection title="其他">
+          <SidebarMenu
+            icon={<QuestionIcon />}
+            label={`${others.length} 項沒有歸屬`}
+            active={others.some((c) => c.id === selected)}
+            defaultOpen={others.some((c) => c.id === selected)}
+          >
+            {others.map((c) => row(c))}
+          </SidebarMenu>
+        </SidebarSection>
+      ) : null}
     </>
   )
 }
@@ -444,7 +456,7 @@ export function FixtureSidebar({ project, objs, variant }: { project: string; ob
       <Tree
         list={list}
         roots={roots}
-        selected={onObjects ? pickConcept(list, roots, hash)?.id : undefined}
+        selected={onObjects ? list.find((c) => c.id === fromHash(hash))?.id : undefined}
         item={(c) => ({ render: <Link to="/projects/$project/objects" params={{ project }} search={{ variant }} hash={c.id} /> })}
       />
     </>
@@ -452,7 +464,10 @@ export function FixtureSidebar({ project, objs, variant }: { project: string; ob
 }
 
 /** Whether any simulated object needs handling, for the dot on the 物件 entry. */
-export const fixtureAttention = (objs: Obj[]) => concepts(objs).some((c) => c.where === "attention")
+export const fixtureAttention = (objs: Obj[]): Health | undefined => {
+  const hs = concepts(objs).filter((c) => c.where === "attention").map((c) => c.health)
+  return hs.length ? worst(hs) : undefined
+}
 
 export function VariantG2({
   project,
@@ -464,7 +479,7 @@ export function VariantG2({
   kinds: Schemas.ObjectKind[]
   onOpen: (key: string) => void
   /** Simulated objects; the tree is in the project sidebar and objects open inline, not in the sheet. */
-  fixture?: { objs: Obj[] }
+  fixture?: { objs: Obj[]; name: string }
 }) {
   const items = useItems(project, fixture ? [] : kinds)
   const live = useObjects(project, items)
@@ -488,8 +503,42 @@ export function VariantG2({
     />
   )
   if (fixture) {
-    const c = pickConcept(list, roots, hash)
-    return <div className="w-full max-w-3xl">{c ? view(c) : null}</div>
+    const c = list.find((c) => c.id === fromHash(hash))
+    const root = c ? roots.get(c.where) : undefined
+    const mine = (k: string) => list.filter((x) => x.where === k)
+    const health = root ? worst(mine(c!.where).map((x) => x.health)) : undefined
+    return (
+      <div className="flex w-full max-w-3xl flex-col gap-6">
+        <PageHeader
+          title={<span translate="no">{root ? rootName(root) : c ? SECTION[c.where] : fixture.name}</span>}
+          badges={health ? <StatusPill health={health}>{STATE[health]}</StatusPill> : undefined}
+          description={
+            root?.type === "database" ? `${root.engine} 資料庫` : root ? "服務" : c ? undefined : "從左邊選一個服務或資料庫，展開後是它的網域、磁碟、備份等項目。"
+          }
+        />
+        {c ? (
+          <ConceptView key={c.id} project={project} c={c} onOpen={undefined} />
+        ) : (
+          <Panel title="概況">
+            <Rows>
+              {[...roots].map(([k, o]) => {
+                const h = worst(mine(k).map((x) => x.health))
+                return (
+                  <Row key={k} label={<span translate="no">{rootName(o)}</span>}>
+                    <span className="flex items-center gap-2">
+                      <StatusDot health={h} />
+                      {STATE[h]}，{mine(k).length} 項
+                    </span>
+                  </Row>
+                )
+              })}
+              <Row label="需要處理">{mine("attention").length ? `${mine("attention").length} 項` : "沒有"}</Row>
+              <Row label="沒有歸屬">{mine("other").length ? `${mine("other").length} 項` : "沒有"}</Row>
+            </Rows>
+          </Panel>
+        )}
+      </div>
+    )
   }
 
   const selected = list.find((c) => c.id === picked) ?? (wide ? list.find((c) => c.where === "attention") : undefined)
@@ -509,6 +558,7 @@ export function VariantG2({
   )
 }
 
+const SECTION: Record<string, string> = { attention: "需要處理", shared: "專案共用", zeabur: "Zeabur 管理", other: "其他" }
 const STATE: Record<Health, string> = { ok: "正常", warn: "需要注意", fail: "失敗", progress: "進行中", idle: "沒有狀態" }
 const first = (re: RegExp, s?: string) => s?.match(re)?.[1]
 const mono = (v: ReactNode) => (
@@ -595,6 +645,13 @@ function facts(c: Concept): [string, ReactNode][] {
         ["路徑", mono(first(/path: (\S+)/, st) ?? "—")],
       ]
     }
+    case "other": {
+      const m = c.members[0]!
+      return [
+        ["種類", mono(`${m.kind}${m.group ? ` · ${m.group}` : ""}`)],
+        ["為什麼在這裡", "沒有服務或資料庫擁有它，catalog 也沒有說明它屬於誰"],
+      ]
+    }
     default:
       return [["項目", c.members.map((m) => m.name).join("、")]]
   }
@@ -674,7 +731,8 @@ function ConceptView({
       <details className="group rounded-xl border border-v2-border bg-card">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 type-body text-secondary hover:text-main">
           <CaretRightIcon className="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
-          由 {c.members.length} 個 Kubernetes 物件組成
+          詳細
+          <span className="type-nano text-tertiary">{c.members.length} 個 Kubernetes 物件</span>
         </summary>
         <ul className="border-t border-rule">
           {c.members.map((m) => (
