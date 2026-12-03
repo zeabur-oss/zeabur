@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { conditionHealth, statusParts, toYaml } from "@/model/object-status"
+import { conditionHealth, statusParts } from "@/model/object-status"
 
 describe("statusParts", () => {
   test("a Deployment: conditions apart, counts as pairs", () => {
@@ -16,7 +16,6 @@ describe("statusParts", () => {
       ["observedGeneration", "4"],
       ["replicas", "2"],
     ])
-    expect(parts.nested).toBeUndefined()
   })
 
   test("a claim: phase first, short lists and maps on one line", () => {
@@ -32,7 +31,7 @@ describe("statusParts", () => {
     ])
   })
 
-  test("what does not fit on a line is kept for YAML; empty values are left out", () => {
+  test("what does not fit on a line is left to the YAML tab; empty values are left out", () => {
     const parts = statusParts({
       loadBalancer: {},
       containerStatuses: [{ name: "web", ready: true }],
@@ -40,7 +39,6 @@ describe("statusParts", () => {
     })
     expect(parts.fields).toStrictEqual([])
     expect(parts.conditions).toStrictEqual([])
-    expect(Object.keys(parts.nested ?? {})).toStrictEqual(["containerStatuses", "conditions"])
   })
 
   test("no status", () => {
@@ -66,35 +64,5 @@ describe("conditionHealth", () => {
   test("kstatus: Reconciling is in progress and Stalled fails", () => {
     expect(conditionHealth({ type: "Reconciling", status: "True" })).toBe("progress")
     expect(conditionHealth({ type: "Stalled", status: "True" })).toBe("warn")
-  })
-})
-
-describe("toYaml", () => {
-  test("nests maps and lists as kubectl does and quotes what would read as something else", () => {
-    expect(
-      toYaml({
-        containerStatuses: [
-          { name: "web", ready: true, state: { running: { startedAt: "2026-10-23T01:02:03Z" } } },
-        ],
-        ingress: [{ ip: "10.0.0.1", ports: [] }],
-        note: "yes",
-        message: "back-off 10s: restarting",
-      }),
-    ).toBe(
-      [
-        "containerStatuses:",
-        "- name: web",
-        "  ready: true",
-        "  state:",
-        "    running:",
-        '      startedAt: "2026-10-23T01:02:03Z"',
-        "ingress:",
-        '- ip: "10.0.0.1"',
-        "  ports: []",
-        'note: "yes"',
-        'message: "back-off 10s: restarting"',
-        "",
-      ].join("\n"),
-    )
   })
 })

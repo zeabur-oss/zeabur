@@ -1,5 +1,5 @@
-// An object's `status` as `kubectl describe` reads it: conditions first, short fields as pairs,
-// the rest as YAML.
+// An object's `status` as `kubectl describe` reads it: conditions first, then the fields that fit
+// on one line. The rest is only in the YAML tab.
 import type { Health } from "@/model/service"
 
 export interface Condition {
@@ -14,8 +14,6 @@ export interface StatusParts {
   conditions: Condition[]
   /** `phase`, `replicas`, `capacity.storage`: scalars, lists of scalars and maps of scalars. */
   fields: [string, string][]
-  /** What does not fit on one line, when anything. */
-  nested?: Record<string, unknown>
 }
 
 type Scalar = string | number | boolean | null
@@ -42,7 +40,6 @@ function asConditions(value: unknown): Condition[] | undefined {
 
 export function statusParts(status: Record<string, unknown> | null | undefined): StatusParts {
   const parts: StatusParts = { conditions: [], fields: [] }
-  const nested: Record<string, unknown> = {}
   const keys = Object.keys(status ?? {}).toSorted((a, b) =>
     a === "phase" ? -1 : b === "phase" ? 1 : 0,
   )
@@ -57,9 +54,7 @@ export function statusParts(status: Record<string, unknown> | null | undefined):
     else if (isMap(value) && Object.values(value).every(isScalar))
       for (const [inner, scalar] of Object.entries(value))
         parts.fields.push([`${key}.${inner}`, String(scalar)])
-    else nested[key] = value
   }
-  if (Object.keys(nested).length > 0) parts.nested = nested
   return parts
 }
 
@@ -77,37 +72,4 @@ export function conditionHealth({ type, status }: Condition, failed?: string | n
   if (type === "Reconciling") return status === "True" ? "progress" : "ok"
   if (type === failed) return "warn"
   return (status === "True") !== negative.test(type) ? "ok" : "warn"
-}
-
-const reserved = /^(true|false|null|yes|no|on|off|y|n|~)$/i
-const plain = /^[A-Za-z]([\w .,'/()-]*[\w.)])?$/
-
-function inline(value: unknown): string {
-  if (Array.isArray(value)) return "[]"
-  if (isMap(value)) return "{}"
-  if (typeof value !== "string") return String(value)
-  return plain.test(value) && !reserved.test(value) ? value : JSON.stringify(value)
-}
-
-const isBlock = (value: unknown) => (Array.isArray(value) || isMap(value)) && !isEmpty(value)
-
-function lines(value: unknown, depth: number): string[] {
-  const pad = "  ".repeat(depth)
-  if (Array.isArray(value))
-    return value.flatMap((item: unknown) => {
-      if (!isBlock(item)) return [`${pad}- ${inline(item)}`]
-      const [first = "", ...rest] = lines(item, depth + 1)
-      return [`${pad}- ${first.slice(pad.length + 2)}`, ...rest]
-    })
-  if (!isMap(value)) return [`${pad}${inline(value)}`]
-  return Object.entries(value).flatMap(([key, item]) =>
-    isBlock(item)
-      ? [`${pad}${inline(key)}:`, ...lines(item, Array.isArray(item) ? depth : depth + 1)]
-      : [`${pad}${inline(key)}: ${inline(item)}`],
-  )
-}
-
-/** Read-only YAML; strings that a YAML reader would take for something else are quoted. */
-export function toYaml(value: unknown): string {
-  return `${lines(value, 0).join("\n")}\n`
 }

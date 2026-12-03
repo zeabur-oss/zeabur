@@ -1,7 +1,6 @@
 // An object's status and events, the way `kubectl describe` lists them.
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { objectEventsQuery, type ObjectAddress } from "@/api/queries"
 import { Ago } from "@/components/bits"
@@ -9,14 +8,8 @@ import { EventList } from "@/components/events"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
-import { YamlBlock } from "@/components/yaml"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
-import { conditionHealth, statusParts, toYaml, type Condition } from "@/model/object-status"
+import { conditionHealth, statusParts, type Condition } from "@/model/object-status"
 
 export function ObjectOverview({
   project,
@@ -34,7 +27,7 @@ export function ObjectOverview({
 }) {
   const t = useT()
   const parts = statusParts(status)
-  const reported = parts.conditions.length > 0 || parts.fields.length > 0 || parts.nested
+  const reported = parts.conditions.length > 0 || parts.fields.length > 0
   return (
     <div className="flex flex-col gap-6">
       {parts.conditions.length > 0 ? (
@@ -50,39 +43,20 @@ export function ObjectOverview({
         <Section id="object-status" title={t("object.status")}>
           <p className="py-3 text-sm text-muted-foreground">{t("object.noStatus")}</p>
         </Section>
-      ) : parts.fields.length > 0 || parts.nested ? (
+      ) : parts.fields.length > 0 ? (
         <Section id="object-status" title={t("object.status")}>
-          <div className="flex flex-col gap-3 border-t border-rule pt-3">
-            {parts.fields.length > 0 ? (
-              <dl className="grid grid-cols-pairs gap-x-6 gap-y-1.5 text-sm">
-                {parts.fields.map(([key, value]) => (
-                  <div key={key} className="contents">
-                    <dt className="font-mono text-muted-foreground" translate="no">
-                      {key}
-                    </dt>
-                    <dd className="min-w-0 font-mono break-all" translate="no">
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-            {parts.nested ? (
-              <Collapsible>
-                <CollapsibleTrigger variant="disclosure">
-                  <CaretRightIcon aria-hidden="true" />
-                  {t("object.moreStatus", Object.keys(parts.nested).join(", "))}
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <YamlBlock
-                    yaml={toYaml(parts.nested)}
-                    label={t("object.statusLabel", address.name)}
-                    className="mt-2"
-                  />
-                </CollapsibleContent>
-              </Collapsible>
-            ) : null}
-          </div>
+          <dl className="grid grid-cols-pairs gap-x-6 gap-y-1.5 border-t border-rule pt-3 text-sm">
+            {parts.fields.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="font-mono text-muted-foreground" translate="no">
+                  {key}
+                </dt>
+                <dd className="min-w-0 font-mono break-all" translate="no">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </Section>
       ) : null}
       {address.resource === "events" ? null : (
