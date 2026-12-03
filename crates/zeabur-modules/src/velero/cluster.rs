@@ -628,9 +628,10 @@ fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Opt
     filled(failure_reason).or_else(|| (!validation.is_empty()).then(|| validation.join("; ")))
 }
 
-/// Sets each location's `state` from the backups that wrote to it: Velero's failed check, else
-/// the newest finished one's outcome. `backups_unread` says some backup did not read, so what
-/// the rest show may hide a later failure.
+/// Sets each location's `state` from the backups that wrote to it.
+///
+/// Velero's failed check comes first, then the newest finished backup's outcome. `backups_unread`
+/// says some backup did not read, so what the rest show may hide a later failure.
 pub fn locate(locations: &mut [Location], backups: &[BackupView], backups_unread: bool) {
     for location in locations {
         location.state = location_state(location.phase, &location.name, backups, backups_unread);
@@ -1985,15 +1986,22 @@ mod tests {
             "spec": {"storageLocation": location},
             "status": {"phase": phase, "startTimestamp": started}}));
         let locations = [location_named(location)];
-        backup(&crate::try_parsed(&object).unwrap(), &BTreeMap::new(), &locations)
+        backup(
+            &crate::try_parsed(&object).unwrap(),
+            &BTreeMap::new(),
+            &locations,
+        )
     }
 
     fn location_named(name: &str) -> Location {
-        location(&crate::try_parsed(&dynamic(json!({"apiVersion": API_VERSION,
+        location(
+            &crate::try_parsed(&dynamic(json!({"apiVersion": API_VERSION,
             "kind": "BackupStorageLocation",
             "metadata": {"name": name, "namespace": "velero"},
             "spec": {"provider": "aws", "objectStorage": {"bucket": "backups"}},
-            "status": {"phase": "Available"}}))).unwrap())
+            "status": {"phase": "Available"}})))
+            .unwrap(),
+        )
     }
 
     #[test]
@@ -2003,9 +2011,8 @@ mod tests {
             written("new", "main", "Failed", "2026-12-02T00:00:00Z"),
             written("elsewhere", "other", "Completed", "2026-12-03T00:00:00Z"),
         ];
-        let state = |name: &str, unread| {
-            location_state(LocationPhase::Available, name, &backups, unread)
-        };
+        let state =
+            |name: &str, unread| location_state(LocationPhase::Available, name, &backups, unread);
         assert_eq!(state("main", false), CoverageState::Failing);
         assert_eq!(state("other", false), CoverageState::Ok);
         assert_eq!(state("empty", false), CoverageState::Waiting);

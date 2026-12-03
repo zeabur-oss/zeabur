@@ -1,6 +1,7 @@
-//! `GET /api/v1/cluster/backups/targets`: the targets of every project whose backups fail or
-//! cannot be read, with the state `GET /api/v1/projects/{project}/backups` gives each, so the
-//! cluster page and the project page say the same.
+//! `GET /api/v1/cluster/backups/targets`: the backup targets that fail or cannot be read.
+//!
+//! Each has the state `GET /api/v1/projects/{project}/backups` gives it, so the cluster page and
+//! the project page say the same.
 
 use std::sync::Arc;
 
@@ -86,7 +87,7 @@ pub(crate) async fn get(
     let read: Vec<(String, Result<Vec<Coverage>, ApiError>)> = futures_util::stream::iter(names)
         .map(|name| {
             let cluster = Arc::clone(&cluster);
-            let components = components.clone();
+            let components = Arc::clone(&components);
             async move {
                 let backups =
                     crate::projects::backups::read(cluster.as_ref(), &components, &name).await;

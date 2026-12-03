@@ -734,6 +734,25 @@ fn found_namespace(
     )
 }
 
+/// Every backup, newest first, with its size unknown where the volume backups did not read.
+fn newest_first(
+    backups: &Parsed<VeleroBackup>,
+    bytes: &BTreeMap<String, u64>,
+    locations: &[v::Location],
+    volumes: &Parsed<PodVolumeBackup>,
+) -> Vec<v::BackupView> {
+    let mut listed: Vec<v::BackupView> = backups
+        .objects
+        .iter()
+        .map(|b| v::backup(b, bytes, locations))
+        .collect();
+    for backup in &mut listed {
+        unknown_size_if_volumes_unreadable(backup, &volumes.unparsed);
+    }
+    listed.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
+    listed
+}
+
 /// The cluster's backups through Velero: its locations with whether Velero reaches them, its
 /// schedules, and the newest hundred backups with how each went. Read as the person; Velero not
 /// installed is `state: not-installed`, and a refused read is named in `unreadable`.
@@ -786,15 +805,7 @@ pub(crate) async fn get(
     let bytes = v::volume_bytes(&volumes.objects);
     let mut readable_locations: Vec<v::Location> =
         locations.objects.iter().map(v::location).collect();
-    let mut listed: Vec<v::BackupView> = backups
-        .objects
-        .iter()
-        .map(|b| v::backup(b, &bytes, &readable_locations))
-        .collect();
-    for backup in &mut listed {
-        unknown_size_if_volumes_unreadable(backup, &volumes.unparsed);
-    }
-    listed.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
+    let mut listed = newest_first(&backups, &bytes, &readable_locations, &volumes);
     let total_backups = listed.len();
     v::locate(
         &mut readable_locations,
