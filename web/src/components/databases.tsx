@@ -100,7 +100,8 @@ export function DatabaseRow({ project, database }: { project: string; database: 
             t("db.backup.unreadable")
           ) : run ? (
             <>
-              {t("db.backup.last")} <Ago iso={run.finishedAt ?? run.startedAt} />
+              {run.outcome === "failed" ? "上次備份失敗" : t("db.backup.last")}{" "}
+              <Ago iso={run.finishedAt ?? run.startedAt} />
             </>
           ) : database.backups.schedules.length > 0 ? (
             t("db.backup.noRun")
@@ -248,11 +249,17 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.engine}
               onValueChange={(engine) => {
-                setForm({ ...newDatabase(engine as Engine, nodes), name: form.name })
+                setForm({
+                  ...newDatabase(engine as Engine, nodes),
+                  name: form.name,
+                })
                 setMembersPicked(false)
                 connections.reset()
               }}
-              items={available.map((e) => ({ value: e, label: t(`db.engine.${e}`) }))}
+              items={available.map((e) => ({
+                value: e,
+                label: t(`db.engine.${e}`),
+              }))}
             />
           </FormField>
         ) : null}
@@ -311,7 +318,10 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.size}
               onValueChange={(size) => set({ size: size as NewDatabase["size"] })}
-              items={sizePresets.map((p) => ({ value: p, label: t(`db.size.${p}`) }))}
+              items={sizePresets.map((p) => ({
+                value: p,
+                label: t(`db.size.${p}`),
+              }))}
             />
           </FormField>
         </div>

@@ -63,7 +63,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": { target: api, changeOrigin: false, ws: true },
+      // PROTOTYPE: ZEABUR_API_COOKIE reads through a `zeaburctl ui` session (its Host and cookie).
+      "/api": process.env.ZEABUR_API_COOKIE
+        ? { target: api, changeOrigin: true, ws: true, headers: { cookie: process.env.ZEABUR_API_COOKIE } }
+        : { target: api, changeOrigin: false, ws: true },
     },
   },
 })

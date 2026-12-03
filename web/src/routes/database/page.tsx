@@ -1,5 +1,7 @@
 // One database an operator runs, with a service's tabs: how it is and how to reach it, its
 // members' logs, backups, events, and its settings with the operator's object as YAML.
+import { DatabaseBackupCard } from "@/components/backup-card.prototype"
+import { backupsPrototype } from "@/model/backup-parts.prototype"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -766,8 +768,18 @@ function Backups({
         />
       ) : null}
       <ArchiveFailure failure={database.backups.archiveFailure} />
-      <BackupSetup project={project} database={database} pluginMissing={Boolean(pluginMissing)} />
-      <Runs project={project} database={database} />
+      {backupsPrototype && database.backups.store ? (
+        <DatabaseBackupCard project={project} database={database} />
+      ) : (
+        <>
+          <BackupSetup
+            project={project}
+            database={database}
+            pluginMissing={Boolean(pluginMissing)}
+          />
+          <Runs project={project} database={database} />
+        </>
+      )}
       {unknown ? null : (
         <Section id="db-restore" title={t("db.restore.action")}>
           <Restore project={project} database={database} />

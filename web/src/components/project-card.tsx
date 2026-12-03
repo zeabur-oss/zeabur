@@ -12,6 +12,8 @@ import type { Schemas } from "@/api/client"
 import { cached, projectQuery } from "@/api/queries"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { StatusDot } from "@/components/status"
+import { ProjectHealthPrototype } from "@/components/project-health.prototype"
+import { backupsPrototype } from "@/model/backup-parts.prototype"
 import { useT } from "@/i18n"
 import { useSeen } from "@/lib/in-view"
 import type { ProjectSortKey, ProjectsSearch } from "@/routes/search"
@@ -89,6 +91,17 @@ function NotRead({ failed }: { failed: boolean }) {
 }
 
 function ServicesHealth({ project }: { project: ProjectItem }) {
+  if (backupsPrototype && project.read !== "failed")
+    return (
+      <ProjectHealthPrototype
+        project={project.name}
+        fallback={<ServicesHealthToday project={project} />}
+      />
+    )
+  return <ServicesHealthToday project={project} />
+}
+
+function ServicesHealthToday({ project }: { project: ProjectItem }) {
   const t = useT()
   const h = project.health
   if (!project.services || !h) return <NotRead failed={project.read === "failed"} />

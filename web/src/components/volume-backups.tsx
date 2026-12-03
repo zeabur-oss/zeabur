@@ -176,7 +176,7 @@ function ClaimRow({
   return <CoverageRow coverage={coverage} detail={detail} action={action} />
 }
 
-function BackUpNow({
+export function BackUpNow({
   project,
   claim,
   schedule,

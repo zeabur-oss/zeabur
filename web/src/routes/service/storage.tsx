@@ -9,6 +9,8 @@ import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
 import { VolumeBackups } from "@/components/volume-backups"
+import { VolumeBackupCards } from "@/components/backup-card.prototype"
+import { backupsPrototype } from "@/model/backup-parts.prototype"
 import {
   useVolumeFills,
   VolumeFullNote,
@@ -314,12 +316,21 @@ export function StorageTab({ project, service }: { project: string; service: Ser
           </ul>
         </Panel>
       ) : null}
-      <VolumeBackups
-        project={project}
-        service={service}
-        claims={mounts.map(({ mount }) => claimOf(mount))}
-        mounts={Object.fromEntries(mounts.map(({ mount }) => [claimOf(mount), mount]))}
-      />
+      {backupsPrototype ? (
+        <VolumeBackupCards
+          project={project}
+          service={service}
+          claims={mounts.map(({ mount }) => claimOf(mount))}
+          mounts={Object.fromEntries(mounts.map(({ mount }) => [claimOf(mount), mount]))}
+        />
+      ) : (
+        <VolumeBackups
+          project={project}
+          service={service}
+          claims={mounts.map(({ mount }) => claimOf(mount))}
+          mounts={Object.fromEntries(mounts.map(({ mount }) => [claimOf(mount), mount]))}
+        />
+      )}
     </div>
   )
 }
@@ -428,10 +439,19 @@ function DeleteVolume({
               title: label,
               service: workload,
               changes: [
-                { op: "removeVolume", workload, container, mountPath: mount.mountPath },
+                {
+                  op: "removeVolume",
+                  workload,
+                  container,
+                  mountPath: mount.mountPath,
+                },
                 {
                   op: "delete",
-                  resource: { group: "", version: "v1", resource: "persistentvolumeclaims" },
+                  resource: {
+                    group: "",
+                    version: "v1",
+                    resource: "persistentvolumeclaims",
+                  },
                   name: claim,
                 },
               ],

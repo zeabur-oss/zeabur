@@ -23,6 +23,8 @@ import { kindName } from "@/i18n/kind-name"
 import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
+import { backupsPrototype } from "@/model/backup-parts.prototype"
+import { Composition } from "@/routes/project/composition.prototype"
 import { ProjectHeader } from "@/routes/project/header"
 import {
   Empty,
@@ -84,8 +86,13 @@ export function ObjectsPage() {
   })
   const scanned = useQuery({ ...objectsQuery(project, { all: true }), enabled: base.isSuccess })
 
-  const set = (patch: { q?: string; object?: string; generated?: boolean; empty?: boolean }) =>
-    void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
+  const set = (patch: {
+    q?: string
+    object?: string
+    generated?: boolean
+    empty?: boolean
+    by?: "kind"
+  }) => void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
   const address = search.object ? parseObjectKey(search.object) : undefined
 
   const reads = [pinnedRead, scanned]
@@ -120,7 +127,27 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {base.isPending ? (
+        {backupsPrototype ? (
+          <div role="group" aria-label="排列方式" className="flex gap-1">
+            <Toggle pressed={!search.by} onChange={() => set({ by: undefined })} hidden={false}>
+              依組成
+            </Toggle>
+            <Toggle
+              pressed={search.by === "kind"}
+              onChange={() => set({ by: "kind" })}
+              hidden={false}
+            >
+              依種類
+            </Toggle>
+          </div>
+        ) : null}
+        {backupsPrototype && !search.by ? (
+          <Composition
+            project={project}
+            selected={search.object}
+            onOpen={(key) => set({ object: key })}
+          />
+        ) : base.isPending ? (
           <LoadingRows label={t("common.loading")} rows={8} />
         ) : base.isError ? (
           <Problem error={base.error} />

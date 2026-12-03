@@ -19,6 +19,8 @@ import { Problem } from "@/components/problem"
 import { IncidentGroupRow, isTakenDown, takenDown } from "@/components/incident"
 import { groupIncidents, type IncidentGroup } from "@/model/incidents"
 import { ProblemRow } from "@/components/problem-row"
+import { BackupProblemRow } from "@/components/backup-card.prototype"
+import { useBackupProblems, type BackupProblem } from "@/model/backup-problems.prototype"
 import { StatusDot, StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
 import { Card, CardContent, CardHeader, CardTitle } from "@zeabur-oss/design-system/components/card"
@@ -151,7 +153,10 @@ function LastKnown() {
           offline
           search={search}
           onSearch={(patch) =>
-            void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
+            void navigate({
+              search: (previous) => ({ ...previous, ...patch }),
+              replace: true,
+            })
           }
         />
       </div>
@@ -177,6 +182,7 @@ interface Problems {
   rolling: Found[]
   count: number
   health: Health
+  backups: BackupProblem[]
   /** Projects in trouble whose document could not be read: their problems are not listed. */
   unchecked: number
   /** The cluster-wide causes could not all be read. */
@@ -197,7 +203,10 @@ function useProblems(adopted: ProjectItem[]): Problems {
     queries: troubled.map((p) => projectQuery(p.name)),
   })
   const found: Found[] = documents.flatMap((d, i) =>
-    (d.data?.services ?? []).map((service) => ({ project: troubled[i]?.name ?? "", service })),
+    (d.data?.services ?? []).map((service) => ({
+      project: troubled[i]?.name ?? "",
+      service,
+    })),
   )
   const origins = new Map<Origin, Found[]>()
   const rolling: Found[] = []
@@ -228,8 +237,10 @@ function useProblems(adopted: ProjectItem[]): Problems {
   const nodes = open.filter((i) => i.problem || i.lift)
   const groups = groupIncidents(incidents)
   const listed = byOrigin.flatMap((g) => g.items)
+  const backups = useBackupProblems(adopted.map((p) => p.name))
   const health: Health =
     groups.length > 0 ||
+    backups.length > 0 ||
     nodes.some((i) => i.health === "fail") ||
     listed.some((f) => statusOf(f.service).health === "fail")
       ? "fail"
@@ -241,8 +252,9 @@ function useProblems(adopted: ProjectItem[]): Problems {
     notices: open.length - nodes.length,
     byOrigin,
     rolling: rolling.toSorted(byFound),
-    count: groups.length + nodes.length + listed.length,
+    count: groups.length + nodes.length + listed.length + backups.length,
     health,
+    backups,
     unchecked: documents.filter((d) => d.isError).length,
     incidentsUnchecked:
       (incidentList.data?.unreadable.length ?? 0) > 0 ||
@@ -381,6 +393,17 @@ function ProblemsSection({ problems }: { problems: Problems }) {
           ))}
         </Group>
       ))}
+      {problems.backups.length > 0 ? (
+        <Group title="備份" count={problems.backups.length}>
+          {problems.backups.map((b) => (
+            <BackupProblemRow
+              key={`${b.project}/${b.target.kind}/${b.target.name}`}
+              problem={b}
+              showProject
+            />
+          ))}
+        </Group>
+      ) : null}
       {unchecked}
       {problems.notices > 0 ? <Notices count={problems.notices} /> : null}
       {problems.rolling.length > 0 ? (
@@ -529,7 +552,10 @@ function ProjectsSection({
           label={t("shell.projects")}
           search={search}
           onSearch={(patch) =>
-            void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
+            void navigate({
+              search: (previous) => ({ ...previous, ...patch }),
+              replace: true,
+            })
           }
         />
       )}
@@ -628,7 +654,9 @@ function WarningsSection({ adopted }: { adopted: ProjectItem[] }) {
                       ) : null}
                       {service && row.namespace ? (
                         <Link
-                          {...serviceLink(row.namespace, service, { tab: "events" })}
+                          {...serviceLink(row.namespace, service, {
+                            tab: "events",
+                          })}
                           className="min-w-0 truncate font-medium hover:underline"
                           translate="no"
                           title={regarding?.name}

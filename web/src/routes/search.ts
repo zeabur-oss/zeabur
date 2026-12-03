@@ -173,6 +173,8 @@ export const objectsSearch = z.object({
   object: text,
   generated: flag,
   empty: flag,
+  /** PROTOTYPE: list by kind instead of by service. */
+  by: choice(["kind"] as const),
 })
 
 /** Cluster → GitHub: what GitHub sends back at the end of its manifest flow, and the project
