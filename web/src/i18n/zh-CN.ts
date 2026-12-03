@@ -1208,6 +1208,8 @@ export const zhCN: Messages = {
   "components.manage": "管理",
   "components.incomplete": "安装未完成",
   "components.unstarted": (steps) => `${steps} 还没开始，点“管理”把它装完。`,
+  "components.outdated": "有更新",
+  "components.outdatedNote": "这版 Zeabur 改了它给这个组件加的配置，点“管理”写入更新。",
   "components.installing": "安装中…",
   "components.removing": "移除中…",
   "components.hide": "隐藏",

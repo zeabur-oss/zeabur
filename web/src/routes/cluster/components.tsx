@@ -371,15 +371,18 @@ function MemoryNote({ memory }: { memory: Schemas.Component["memory"] }) {
   return <p className="type-meta text-muted-foreground">{text}</p>
 }
 
-/** The steps Zeabur has not started, when there are any. */
+/** The steps Zeabur has not started, or else that its own objects are out of date. */
 function UnstartedNote({ installation }: { installation: Schemas.Installation | undefined }) {
   const t = useT()
-  if (!installation?.unstarted?.length) return null
-  return (
-    <p className="type-meta text-warn-strong">
-      {t("components.unstarted", t("common.list", installation.unstarted))}
-    </p>
-  )
+  if (installation?.unstarted?.length)
+    return (
+      <p className="type-meta text-warn-strong">
+        {t("components.unstarted", t("common.list", installation.unstarted))}
+      </p>
+    )
+  if (installation?.outdated)
+    return <p className="type-meta text-warn-strong">{t("components.outdatedNote")}</p>
+  return null
 }
 
 /** A component K3s or RKE2 deployed as a chart: its values change through a HelmChartConfig. */
@@ -594,6 +597,10 @@ function InstalledSection() {
                   ) : i.unstarted?.length ? (
                     <StatusPill health="warn" size="sm">
                       {t("components.incomplete")}
+                    </StatusPill>
+                  ) : i.outdated ? (
+                    <StatusPill health="warn" size="sm">
+                      {t("components.outdated")}
                     </StatusPill>
                   ) : null}
                   <UpgradeTag installation={i} />

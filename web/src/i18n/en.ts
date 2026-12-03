@@ -1311,6 +1311,9 @@ export const en = {
   "components.manage": "Manage",
   "components.incomplete": "Incomplete",
   "components.unstarted": (steps: string) => `${steps} has not started. Manage installs it.`,
+  "components.outdated": "Update available",
+  "components.outdatedNote":
+    "This Zeabur version changed what it adds to this component. Manage writes the update.",
   "components.installing": "Installing…",
   "components.removing": "Removing…",
   "components.hide": "Hide",
