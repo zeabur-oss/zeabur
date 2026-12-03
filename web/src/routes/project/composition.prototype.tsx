@@ -266,7 +266,7 @@ function ObjectRow({
     node.children.length === 1 && node.children[0]!.children.length === 0
       ? node.children[0]
       : undefined
-  const current = node.key === selected || only?.key === selected
+  const current = !!selected && (node.key === selected || only?.key === selected)
   const ref = useCurrent(current)
   const plain = kindName(t, node.kind)
   const health = worst([node.health, only?.health])
