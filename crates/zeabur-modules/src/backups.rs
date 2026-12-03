@@ -176,7 +176,8 @@ pub struct Schedule {
 pub struct Findings {
     /// Its schedules that cover something of the project.
     pub schedules: Vec<Schedule>,
-    /// Its runs that covered something of the project, newest first.
+    /// Its runs that covered something of the project, all of them: [`coverage`] cuts them per
+    /// target.
     pub runs: Vec<Run>,
 }
 
@@ -286,7 +287,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             let mut points: Vec<Run> = findings
                 .iter()
                 .flat_map(|f| &f.runs)
-                .filter(|r| r.unreadable.is_none() && r.targets.contains(target))
+                .filter(|r| r.targets.contains(target))
                 .cloned()
                 .collect();
             newest(&mut points, POINTS);
@@ -576,6 +577,22 @@ mod tests {
         };
         let runs = vec![run_of(&data, "new", Outcome::Failed, 2)];
         assert_eq!(state_of(&data, vec![broken], runs), CoverageState::Unknown);
+    }
+
+    #[test]
+    fn an_unreadable_backup_stays_in_its_targets_points() {
+        let data = volume("data");
+        let mut odd = run_of(&data, "odd", Outcome::Unknown, 1);
+        odd.unreadable = Some("missing field `status`".to_owned());
+        let covered = coverage(
+            std::slice::from_ref(&data),
+            &[Findings {
+                schedules: Vec::new(),
+                runs: vec![odd.clone()],
+            }],
+        );
+        assert_eq!(covered[0].points, vec![odd]);
+        assert_eq!(covered[0].state, CoverageState::Unknown);
     }
 
     #[test]

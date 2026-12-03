@@ -61,7 +61,7 @@ use self::crd::{
     Backend, Backup, BackupSpec, Condition, ConditionStatus, ConditionType, Reason, Restore,
     RestoreSpec, RunStatus, Schedule as K8upSchedule, Snapshot,
 };
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The module.
@@ -262,8 +262,8 @@ fn unreadable_schedule(
     }
 }
 
-/// What K8up's objects of one namespace say about its claims. Runs are the newest ten. An object
-/// that does not read is a row of its own that may cover any annotated claim.
+/// What K8up's objects of one namespace say about its claims, with every run. An object that does
+/// not read is a row of its own that may cover any annotated claim.
 #[must_use]
 pub fn findings(
     namespace: &str,
@@ -319,7 +319,6 @@ pub fn findings(
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     out.runs = backups.iter().map(|o| run(namespace, o, volumes)).collect();
-    newest(&mut out.runs, 10);
     out
 }
 
@@ -783,6 +782,32 @@ mod tests {
             &[],
         );
         assert_eq!(found.schedules, Vec::new());
+    }
+
+    #[test]
+    fn newer_backups_of_one_claim_leave_the_failure_of_another_in_its_coverage() {
+        let of = |name: String, claim: &str, day: u32, reason: &str| {
+            object(json!({
+                "apiVersion": "k8up.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "shop",
+                             "creationTimestamp": format!("2026-10-{day:02}T02:00:00Z")},
+                "spec": {"labelSelectors": [{"matchLabels": {VOLUME_LABEL: claim}}]},
+                "status": {"conditions": [{"type": "Completed", "status": "True",
+                    "reason": reason, "message": "",
+                    "lastTransitionTime": format!("2026-10-{day:02}T02:01:00Z")}]}
+            }))
+        };
+        let mut backups: Vec<_> = (11..=21)
+            .map(|day| of(format!("uploads-{day}"), "uploads", day, "Succeeded"))
+            .collect();
+        backups.push(of("cache-1".to_owned(), "cache", 1, "Failed"));
+        let found = findings("shop", &[], &backups, &[claim("uploads"), claim("cache")]);
+        let cache = Target {
+            kind: TargetKind::Volume,
+            name: "cache".to_owned(),
+        };
+        let covered = crate::backups::coverage(&[cache], &[found]);
+        assert_eq!(covered[0].state, crate::backups::CoverageState::Failing);
     }
 
     #[test]

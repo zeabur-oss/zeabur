@@ -32,7 +32,7 @@ pub mod crd;
 use zeabur_kube::DynamicObject;
 
 use self::crd::{Backup, BackupPhase, Schedule as VeleroSchedule};
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
 use crate::{Module, NotReadable, Read, try_parsed};
 
 /// The module.
@@ -177,8 +177,8 @@ fn namespaced_name(object: &DynamicObject) -> (&str, &str) {
     )
 }
 
-/// What Velero's objects say about `namespace` and its claims (`volumes`). Runs are the newest
-/// ten. An object that does not read is a row of its own that may cover the namespace.
+/// What Velero's objects say about `namespace` and its claims (`volumes`), with every run. An
+/// object that does not read is a row of its own that may cover the namespace.
 #[must_use]
 pub fn findings(
     namespace: &str,
@@ -254,7 +254,6 @@ pub fn findings(
             .map(|n| format!("{n} errors"));
         out.runs.push(row);
     }
-    newest(&mut out.runs, 10);
     out
 }
 
@@ -394,7 +393,8 @@ mod tests {
         backups.push(backup(1, "Completed", serde_json::json!(["other"])));
         assert!(!stored("shop", &backups, &mut unread));
         backups.push(backup(1, "Completed", serde_json::json!(["shop"])));
-        assert_eq!(findings("shop", &[], &backups, &[]).runs.len(), 10);
+        let runs = findings("shop", &[], &backups, &[]).runs;
+        assert!(runs.iter().any(|r| r.outcome == Outcome::Succeeded));
         assert!(stored("shop", &backups, &mut unread));
         assert_eq!(unread, Vec::new());
     }
