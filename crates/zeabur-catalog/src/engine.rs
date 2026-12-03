@@ -1180,17 +1180,18 @@ pub fn input_secrets(file: &ComponentFile) -> Vec<String> {
 
 /// Whether `found` already holds what `desired` writes.
 ///
-/// Only the kinds whose content an input or a catalog release changes are compared: a
-/// `HelmChart`'s `spec` and `INPUTS` annotation, a `HelmChartConfig`'s `spec`, and a Secret's
-/// `data`. A step with an object that
-/// does not hold it is written again. Other kinds count as current once they exist.
+/// The kinds whose content an input or a catalog release changes are compared: a `HelmChart`'s
+/// `spec` and `INPUTS` annotation, a `HelmChartConfig`'s `spec`, and a Secret's `data`. Other
+/// kinds hold it once they exist with the [`SOURCE_DIGEST`] `desired` has, so an object from
+/// another catalog file or another Zeabur version is written again. A step with an object that
+/// does not hold it is written again.
 #[must_use]
 pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
     let field = match desired.types.as_ref().map(|t| t.kind.as_str()) {
         Some(HelmChart::KIND) if kept_inputs(desired) != kept_inputs(found) => return false,
         Some(HelmChart::KIND | HelmChartConfig::KIND) => "spec",
         Some(Secret::KIND) => "data",
-        _ => return true,
+        _ => return source_digest(desired).is_none_or(|d| source_digest(found) == Some(d)),
     };
     let empty = Value::Null;
     covers(
@@ -1201,6 +1202,10 @@ pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
 
 fn kept_inputs(chart: &DynamicObject) -> Option<&String> {
     chart.metadata.annotations.as_ref()?.get(INPUTS)
+}
+
+fn source_digest(object: &DynamicObject) -> Option<&String> {
+    object.metadata.annotations.as_ref()?.get(SOURCE_DIGEST)
 }
 
 /// Whether every field of `desired` is in `found` with the same value. The `spec` or `data` of

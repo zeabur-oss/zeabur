@@ -114,6 +114,10 @@ pub struct Installation {
     /// not installed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unstarted: Vec<String>,
+    /// Zeabur's own objects for it ([`crate::zeabur`]) are missing or from another Zeabur
+    /// version: its plan writes them again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
 }
 
 /// Charts k3s packages and upgrades itself, by catalogue id.
@@ -174,6 +178,7 @@ pub fn installation(
         tested: component.tested_version.clone(),
         upgrade: None,
         unstarted: Vec::new(),
+        outdated: false,
     };
     if let Some(key) = crate::engine::written(facts)
         .into_iter()

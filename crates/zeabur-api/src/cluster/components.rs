@@ -477,6 +477,45 @@ pub(crate) async fn apply(
     Ok(Json(ComponentApplied { plan, written }))
 }
 
+/// The namespace Zeabur runs in.
+pub(crate) fn zeabur_namespace(state: &AppState) -> String {
+    state
+        .settings
+        .namespace
+        .clone()
+        .unwrap_or_else(|| "zeabur".to_owned())
+}
+
+/// Whether Zeabur wrote its own objects for `component` and one of them is now missing or does
+/// not hold what this Zeabur writes, as the component's plan judges it with [`engine::holds`].
+/// None found means Zeabur did not install the component, so nothing is out of date.
+pub(crate) async fn zeaburs_outdated(
+    cluster: &dyn Cluster,
+    component: &str,
+    zeabur_namespace: &str,
+) -> Result<bool, ApiError> {
+    let objects = zeabur_catalog::zeabur::objects(component, zeabur_namespace)
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
+    let mut written = false;
+    let mut stale = false;
+    for desired in &objects {
+        let (Some(resource), Some(name)) = (
+            zeabur_catalog::zeabur::resource(desired),
+            desired.metadata.name.as_deref(),
+        ) else {
+            continue;
+        };
+        let what = format!("{} {name}", resource.kind);
+        let found = cluster
+            .find_object(&resource, desired.metadata.namespace.as_deref(), name)
+            .await
+            .map_err(|e| ApiError::from(e.into_problem(&what)))?;
+        written |= found.is_some();
+        stale |= !found.is_some_and(|f| engine::holds(desired, &f));
+    }
+    Ok(written && stale)
+}
+
 /// Whether writing `step` completes an install: it is the last step not ready, written for the
 /// first time.
 fn completes_install(
@@ -638,11 +677,7 @@ impl World {
             written,
             packaged,
             helm_releases: facts.helm_releases.clone(),
-            zeabur_namespace: state
-                .settings
-                .namespace
-                .clone()
-                .unwrap_or_else(|| "zeabur".to_owned()),
+            zeabur_namespace: zeabur_namespace(state),
             now: (state.clock)(),
         })
     }
