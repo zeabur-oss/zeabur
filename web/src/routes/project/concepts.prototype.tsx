@@ -23,13 +23,13 @@ import UsersIcon from "~icons/ph/users"
 
 import type { Schemas } from "@/api/client"
 import { objectQuery } from "@/api/queries"
-import { Ago, Panel } from "@/components/bits"
+import { Ago, Panel, Row, Rows } from "@/components/bits"
 import { StatusDot, StatusPill } from "@/components/status"
 import { kindName } from "@/i18n/kind-name"
 import { parseObjectKey } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
-import { RealObject, ownerHref, ownerKey, useItems, type Item, type Owner } from "@/routes/project/objects.prototype"
+import { ownerHref, ownerKey, useItems, type Item, type Owner } from "@/routes/project/objects.prototype"
 
 type Obj = Item & { yaml: string; ready: Health }
 type Run = { obj: Obj; health: Health; muted: boolean }
@@ -117,7 +117,14 @@ function concepts(objs: Obj[]): Concept[] {
   for (const [k] of roots) {
     const members = take(of("Service").filter((s) => ownerKey(s.owner) === k))
     if (members.length)
-      add({ id: `${k}/address`, where: k, type: "address", title: members.map((m) => m.name).join("、"), summary: "叢集內的連線位址", members })
+      add({
+        id: `${k}/address`,
+        where: k,
+        type: "address",
+        title: members.map((m) => `${m.name}:${m.yaml.match(/port: (\d+)/)?.[1] ?? ""}`).join("、"),
+        summary: members.some((m) => /type: (LoadBalancer|NodePort)/.test(m.yaml)) ? "有對外連接埠" : "只在叢集內",
+        members,
+      })
   }
 
   // Domains: one row per host, with the Ingresses, Certificates, Challenges and Middlewares behind it.
@@ -279,7 +286,7 @@ function useObjects(project: string, items: Item[]): Obj[] | undefined {
 
 // ---------- page ----------
 
-export function VariantG2({ project, kinds }: { project: string; kinds: Schemas.ObjectKind[] }) {
+export function VariantG2({ project, kinds, onOpen }: { project: string; kinds: Schemas.ObjectKind[]; onOpen: (key: string) => void }) {
   const items = useItems(project, kinds)
   const objs = useObjects(project, items)
   const list = objs ? concepts(objs) : []
@@ -336,7 +343,7 @@ export function VariantG2({ project, kinds }: { project: string; kinds: Schemas.
       </nav>
       {selected ? (
         <div className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:sticky md:top-4 md:z-auto md:min-w-0 md:flex-1 md:self-start md:overflow-visible md:bg-transparent md:p-0">
-          <ConceptView key={selected.id} project={project} c={selected} root={roots.get(selected.where)} onBack={() => setPicked(undefined)} />
+          <ConceptView key={selected.id} project={project} c={selected} root={roots.get(selected.where)} onBack={() => setPicked(undefined)} onOpen={onOpen} />
         </div>
       ) : (
         <p className="hidden flex-1 pt-10 text-center type-body text-secondary md:block">從左邊選一項</p>
@@ -345,33 +352,137 @@ export function VariantG2({ project, kinds }: { project: string; kinds: Schemas.
   )
 }
 
-function ConceptView({ project, c, root, onBack }: { project: string; c: Concept; root?: Owner; onBack: () => void }) {
-  const [open, setOpen] = useState<string | undefined>()
+const STATE: Record<Health, string> = { ok: "正常", warn: "需要注意", fail: "失敗", progress: "進行中", idle: "沒有狀態" }
+const first = (re: RegExp, s?: string) => s?.match(re)?.[1]
+const mono = (v: ReactNode) => (
+  <span className="font-mono text-sm" translate="no">
+    {v}
+  </span>
+)
+
+/** What a person wants to know about the concept, read from the objects behind it. */
+function facts(c: Concept): [string, ReactNode][] {
+  const k = (kind: string) => c.members.filter((m) => m.kind === kind)
+  const y = (kind: string) => k(kind)[0]?.yaml
+  switch (c.type) {
+    case "run": {
+      const w = c.members.find((m) => m.kind !== "Pod" && m.kind !== "ReplicaSet")
+      const pods = k("Pod")
+      return [
+        ["映像", mono(first(/image: (\S+)/, w?.yaml) ?? "—")],
+        ["執行個體", `${pods.filter((p) => p.ready === "ok").length} / ${pods.length} 個就緒`],
+        ["記憶體上限", first(/memory: (\S+)\n\s+requests/, w?.yaml) ?? "沒有設定"],
+      ]
+    }
+    case "domain": {
+      const ing = y("Ingress")
+      const cert = k("Certificate")[0]
+      const mws = k("Middleware")
+      return [
+        ["網址", mono(`https://${c.title}`)],
+        ["指向", mono(`${first(/service:\n\s+name: (\S+)/, ing) ?? "—"}:${first(/port:\n\s+(?:name|number): (\S+)/, ing) ?? ""}`)],
+        ["憑證", cert ? `${cert.why ?? STATE[cert.ready]}（${first(/cluster-issuer: (\S+)/, ing) ?? "cert-manager"}）` : "沒有"],
+        ...(mws.length ? [["轉址與規則", mws.map((m) => m.name).join("、")] as [string, ReactNode]] : []),
+      ]
+    }
+    case "address":
+      return k("Service").flatMap((svc) =>
+        all(/- name: (\S+)\n(?:\s+nodePort: \d+\n)?\s+port: (\d+)/g, svc.yaml).length
+          ? [...svc.yaml.matchAll(/- name: (\S+)\n(?:\s+nodePort: \d+\n)?\s+port: (\d+)/g)].map(
+              (m) => [m[1]!, mono(`${svc.name}:${m[2]}${/type: LoadBalancer/.test(svc.yaml) ? "（對外）" : ""}`)] as [string, ReactNode],
+            )
+          : [],
+      )
+    case "vars": {
+      const v = c.members.find((m) => m.kind === "ConfigMap" || m.kind === "Secret")
+      const keys = all(/^  ([A-Za-z0-9_.-]+):/gm, v?.yaml.split(/\n(?:data|stringData):\n/)[1] ?? "")
+      const ext = y("ExternalSecret")
+      return [
+        ["種類", v?.kind === "Secret" ? "機密變數" : "設定檔"],
+        ["變數", keys.length ? mono(keys.join("、")) : "看不到內容"],
+        ...(ext ? [["同步自", `密鑰來源 ${first(/secretStoreRef:\n\s+kind: \S+\n\s+name: (\S+)/, ext) ?? ""}，每 ${first(/refreshInterval: (\S+)/, ext) ?? "—"}`] as [string, ReactNode]] : []),
+      ]
+    }
+    case "disk": {
+      const pvc = y("PersistentVolumeClaim")
+      return [
+        ["容量", first(/storage: (\S+)/, pvc) ?? "—"],
+        ["儲存類別", first(/storageClassName: (\S+)/, pvc) ?? "預設"],
+        ["備份", /k8up.io\/backup: "true"/.test(pvc ?? "") ? "有排程" : "沒有"],
+      ]
+    }
+    case "backup": {
+      const sch = y("Schedule")
+      const keep = ["keepLast", "keepDaily", "keepWeekly"].map((n) => first(new RegExp(`${n}: (\\d+)`), sch)).filter(Boolean)
+      return sch
+        ? [
+            ["排程", cron(first(/backup:[\s\S]*?schedule: (.+)/, sch))],
+            ["保留", keep.length ? `最近 ${keep[0]} 份、每天 ${keep[1]} 份、每週 ${keep[2]} 份` : "—"],
+            ["存放位置", mono(first(/bucket: (\S+)/, sch) ?? "—")],
+            ["備份檔", `${k("Snapshot").length} 份`],
+          ]
+        : [["方式", "手動，由 CloudNativePG 執行"]]
+    }
+    case "store": {
+      const st = y("SecretStore")
+      return [
+        ["服務", mono(first(/server: (\S+)/, st) ?? "—")],
+        ["路徑", mono(first(/path: (\S+)/, st) ?? "—")],
+      ]
+    }
+    default:
+      return [["項目", c.members.map((m) => m.name).join("、")]]
+  }
+}
+
+function ConceptView({
+  project,
+  c,
+  root,
+  onBack,
+  onOpen,
+}: {
+  project: string
+  c: Concept
+  root?: Owner
+  onBack: () => void
+  onOpen: (key: string) => void
+}) {
   const href = root ? ownerHref(project, root) : undefined
+  const rootName = root && (root.type === "service" || root.type === "database") ? root.name : undefined
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Button variant="ghost" size="sm" className="self-start md:hidden" onClick={onBack}>
         <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
         返回
       </Button>
+      <p className="-mb-3 flex items-center gap-1.5 type-nano text-tertiary [&_svg]:size-3.5">
+        {ICON[c.type]}
+        {WORD[c.type]}
+        {rootName ? <span translate="no">· {rootName}</span> : null}
+      </p>
       <PageHeader
         size="name"
-        title={
-          <span className="flex items-center gap-2" translate="no">
-            <span className="text-secondary [&_svg]:size-5">{ICON[c.type]}</span>
-            {c.title}
-          </span>
-        }
-        badges={<StatusPill health={c.health}>{c.summary}</StatusPill>}
+        title={<span translate="no">{c.title}</span>}
+        badges={<StatusPill health={c.health} size="sm">{STATE[c.health]}</StatusPill>}
         actions={
           href ? (
             <a href={href} className={buttonVariants({ variant: "outline", size: "sm" })}>
-              在 {root && root.type !== "none" && root.type !== "zeabur" ? root.name : ""} 打開
+              打開服務頁
             </a>
           ) : undefined
         }
-        description={c.attention ?? `${WORD[c.type]}${root && (root.type === "service" || root.type === "database") ? ` · ${root.name}` : ""}`}
+        description={c.attention ?? c.summary}
       />
+      <Panel title="設定">
+        <Rows>
+          {facts(c).map(([label, value]) => (
+            <Row key={label} label={label}>
+              {value}
+            </Row>
+          ))}
+        </Rows>
+      </Panel>
       {c.runs?.length ? (
         <Panel title="執行紀錄" bodyClassName="p-0">
           <ul>
@@ -389,34 +500,27 @@ function ConceptView({ project, c, root, onBack }: { project: string; c: Concept
           </ul>
         </Panel>
       ) : null}
-      <Panel title={`組成 · ${c.members.length} 個 Kubernetes 物件`} bodyClassName="p-0">
-        <ul>
+      <details className="group rounded-xl border border-v2-border bg-card">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 type-body text-secondary hover:text-main">
+          <CaretRightIcon className="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
+          由 {c.members.length} 個 Kubernetes 物件組成
+        </summary>
+        <ul className="border-t border-rule">
           {c.members.map((m) => (
             <li key={m.key} className="border-t border-rule first:border-t-0">
-              <button
-                type="button"
-                aria-expanded={open === m.key}
-                onClick={() => setOpen(open === m.key ? undefined : m.key)}
-                className="flex w-full items-center gap-3 px-5 py-2.5 text-left type-body hover:bg-hover"
-              >
+              <button type="button" onClick={() => onOpen(m.key)} className="flex w-full items-center gap-3 px-5 py-2.5 text-left type-body hover:bg-hover">
                 <StatusDot health={m.ready} />
                 <span className="min-w-0 flex-1 truncate" translate="no">
                   {m.name}
                 </span>
                 <span className="shrink-0 type-nano text-tertiary" translate="no">
-                  {m.kind} · {m.source}
+                  {m.kind}
                 </span>
-                <CaretRightIcon className={cn("size-3.5 shrink-0 text-tertiary transition-transform", open === m.key && "rotate-90")} aria-hidden="true" />
               </button>
-              {open === m.key ? (
-                <div className="border-t border-rule bg-muted/30 p-4">
-                  <RealObject project={project} kinds={[]} objectKey={m.key} item={m} onSelect={setOpen} onClose={() => setOpen(undefined)} />
-                </div>
-              ) : null}
             </li>
           ))}
         </ul>
-      </Panel>
+      </details>
     </div>
   )
 }

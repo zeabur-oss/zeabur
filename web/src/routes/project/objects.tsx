@@ -164,7 +164,7 @@ export function ObjectsPage() {
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
         {search.variant === "G2" ? (
-          <VariantG2 project={project} kinds={[...kinds.values()]} />
+          <VariantG2 project={project} kinds={[...kinds.values()]} onOpen={(key) => set({ object: key })} />
         ) : search.variant === "H" ? (
           <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />
         ) : search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
