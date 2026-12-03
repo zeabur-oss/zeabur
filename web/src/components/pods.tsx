@@ -112,7 +112,7 @@ export function PodCells({
 }
 
 /** Each pod with its state, a logs button and a link to its YAML. */
-export function PodList({
+function PodList({
   project,
   pods,
   primary,
