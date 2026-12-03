@@ -354,7 +354,8 @@ mod tests {
 
     /// Zeabur Catalog's API before v0.6.3: template files without `readmes`.
     fn without_readmes(name: &str, bytes: Vec<u8>) -> Vec<u8> {
-        if !(name.starts_with("templates/") && name.ends_with(".json")) {
+        let json = std::path::Path::new(name).extension() == Some("json".as_ref());
+        if !(name.starts_with("templates/") && json) {
             return bytes;
         }
         let mut file: Value = serde_json::from_slice(&bytes).unwrap();
