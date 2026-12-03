@@ -1,10 +1,11 @@
 // A map input's value as YAML. It goes to the API as JSON when the text reads as a YAML map, else
 // as the text, for the server to refuse.
 import { useEffect, useRef, useState } from "react"
-import { parse, stringify } from "yaml"
+import { parse } from "yaml"
 
 import type { Schemas } from "@/api/client"
 import { YamlEditor } from "@/components/yaml-editor"
+import { toYaml } from "@/lib/yaml-out"
 
 export function MapInput({
   label,
@@ -25,7 +26,7 @@ export function MapInput({
 }
 
 const textOf = (value: Schemas.InputValue | null | undefined) =>
-  typeof value === "object" && value !== null ? stringify(value) : String(value ?? "")
+  typeof value === "object" && value !== null ? toYaml([value]) : String(value ?? "")
 
 export function mapOf(text: string): Schemas.InputValue {
   if (text.trim() === "") return ""
