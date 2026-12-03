@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1795581414,
-        "narHash": "sha256-xz3NoYgK9Wb6DRH4ULsGIr6n7fwkBnbF2I/dwh4z2YQ=",
+        "lastModified": 1796044004,
+        "narHash": "sha256-jXwFlFO/mr4C+4ysnSSarkicn9JJ++C9hrCgqYPFDnY=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "17002b3a99f72840f270a90b642dbf1b749a355a",
+        "rev": "78e675ff3f577dce35245f690141d065c27504af",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.6.3",
+        "ref": "v0.6.5",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-1vDyFew9vDDwcVci8ypVH9JNgT3YYwDuL0T0h0A97B0=",
+        "narHash": "sha256-+8Wcshr2lBSDm+h31cEaUZDtqh3XV9pVQdtDA4+Is6M=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/api-v1.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/api-v1.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/api-v1.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/api-v1.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-3W5tfswCpsmPED/0QSTCCBi37ODdhRTCT+OCYS/h4Bo=",
+        "narHash": "sha256-c6n/iXaw3QBbA2edFnkqM1rp94H7NvfjWF66l8nxDvs=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.3/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.5/bundle.tar.gz"
       }
     },
     "fenix": {
