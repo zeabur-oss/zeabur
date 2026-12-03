@@ -29,6 +29,7 @@ import {
   VariantB,
   VariantC,
   VariantD,
+  VariantE,
 } from "@/routes/project/objects.prototype"
 import {
   Empty,
@@ -126,7 +127,7 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {search.variant === "B" || search.variant === "C" || search.variant === "D" ? (
+        {search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" ? (
           <Prototype
             variant={search.variant}
             project={project}
@@ -180,12 +181,12 @@ function Prototype({
   variant,
   ...props
 }: {
-  variant: "B" | "C" | "D"
+  variant: "B" | "C" | "D" | "E"
   project: string
   kinds: Schemas.ObjectKind[]
   onYaml: (key: string) => void
 }) {
-  const Variant = { B: VariantB, C: VariantC, D: VariantD }[variant]
+  const Variant = { B: VariantB, C: VariantC, D: VariantD, E: VariantE }[variant]
   return <Variant {...props} />
 }
 

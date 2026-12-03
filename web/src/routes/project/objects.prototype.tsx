@@ -377,9 +377,51 @@ const matches = (q: string, i: Item) => {
   return !n || i.name.toLowerCase().includes(n) || i.kind.toLowerCase().includes(n)
 }
 
+function Attention({
+  project,
+  items,
+  onOpen,
+}: {
+  project: string
+  items: Item[]
+  onOpen: (item: Item) => void
+}) {
+  const attention = items.filter((i) => bad(i.health))
+  const show = onOpen
+  return (
+    <>
+      {attention.length ? (
+        <div className="rounded-xl border border-fail/40 bg-fail/5 p-3">
+          <p className="mb-2 text-sm font-medium">需要注意（{attention.length}）</p>
+          <ul className="flex flex-col gap-1">
+            {attention.map((i) => (
+              <li key={i.key}>
+                <button
+                  type="button"
+                  onClick={() => show(i)}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-hover"
+                >
+                  <StatusDot health={i.health} />
+                  <span className="font-medium">{i.why}</span>
+                  <span className="truncate font-mono text-xs text-muted-foreground" translate="no">
+                    {i.name}
+                  </span>
+                  <span className="ml-auto">
+                    <OwnerChip project={project} item={i} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
 // ---------- B: grouped by owner ----------
 
-export function VariantB({ project, kinds, onYaml }: Props) {
+export function VariantB({ project, kinds, onYaml, attention = false }: Props & { attention?: boolean }) {
   const items = useItems(project, kinds)
   const labelOf = kindLabels(items)
   const [q, setQ] = useState("")
@@ -401,12 +443,15 @@ export function VariantB({ project, kinds, onYaml }: Props) {
   )
   return (
     <>
+      {attention ? <Attention project={project} items={items} onOpen={show} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Search value={q} onChange={setQ} />
-        <Chip pressed={problems} onClick={() => setProblems(!problems)}>
-          有問題的
-          <span className="tabular-nums text-muted-foreground">{items.filter((i) => bad(i.health)).length}</span>
-        </Chip>
+        {attention ? null : (
+          <Chip pressed={problems} onClick={() => setProblems(!problems)}>
+            有問題的
+            <span className="tabular-nums text-muted-foreground">{items.filter((i) => bad(i.health)).length}</span>
+          </Chip>
+        )}
         <div className="ml-auto inline-flex rounded-lg border p-0.5 text-xs">
           {[false, true].map((k) => (
             <button
@@ -491,7 +536,6 @@ export function VariantC({ project, kinds, onYaml }: Props) {
   const shown = items
     .filter((i) => matches(q, i) && (!owner || ownerKey(i.owner) === owner) && (!kind || labelOf(i) === kind))
     .sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || a.name.localeCompare(b.name))
-  const attention = items.filter((i) => bad(i.health))
   const facet = (active: boolean, onClick: () => void, label: ReactNode, n: number, key: string) => (
     <button
       key={key}
@@ -508,31 +552,7 @@ export function VariantC({ project, kinds, onYaml }: Props) {
   )
   return (
     <>
-      {attention.length ? (
-        <div className="rounded-xl border border-fail/40 bg-fail/5 p-3">
-          <p className="mb-2 text-sm font-medium">需要注意（{attention.length}）</p>
-          <ul className="flex flex-col gap-1">
-            {attention.map((i) => (
-              <li key={i.key}>
-                <button
-                  type="button"
-                  onClick={() => show(i)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-hover"
-                >
-                  <StatusDot health={i.health} />
-                  <span className="font-medium">{i.why}</span>
-                  <span className="truncate font-mono text-xs text-muted-foreground" translate="no">
-                    {i.name}
-                  </span>
-                  <span className="ml-auto">
-                    <OwnerChip project={project} item={i} />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <Attention project={project} items={items} onOpen={show} />
       <div className="flex min-h-0 gap-4">
         <nav className="hidden w-52 shrink-0 flex-col gap-4 md:flex">
           <div>
@@ -572,6 +592,10 @@ export function VariantC({ project, kinds, onYaml }: Props) {
 }
 
 // ---------- D: owner tree on the left, the owner's objects on the right ----------
+
+export function VariantE(props: Props) {
+  return <VariantB {...props} attention />
+}
 
 export function VariantD({ project, kinds, onYaml }: Props) {
   const t = useT()
@@ -673,6 +697,7 @@ export const VARIANTS = [
   { key: "B", name: "依歸屬分組" },
   { key: "C", name: "問題優先＋篩選欄" },
   { key: "D", name: "左邊歸屬、右邊內容" },
+  { key: "E", name: "B 加上 C 的問題清單" },
 ] as const
 
 export function PrototypeSwitcher({ current }: { current: string }) {
