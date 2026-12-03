@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -58,7 +57,7 @@ pub struct Volume {
     pub replicas: i64,
     /// The disk each asks for, under `storage`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requests: Option<BTreeMap<String, IntOrString>>,
+    pub requests: Option<BTreeMap<String, Quantity>>,
     /// The `StorageClass` of the disks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_class_name: Option<String>,
@@ -329,4 +328,15 @@ pub struct PolicySpec {
 pub struct PolicyBindingSpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+}
+
+/// A resource quantity: a whole number, which `IntOrString` would limit to 32 bits, or text such
+/// as `10Gi`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Quantity {
+    /// A whole number of units.
+    Number(i64),
+    /// Text, such as `10Gi`.
+    Text(String),
 }

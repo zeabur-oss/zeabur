@@ -22,7 +22,6 @@ pub mod crd;
 use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -422,15 +421,15 @@ fn written(object: &DynamicObject) -> Value {
 }
 
 /// The quantity of a `requests` entry, as the object states it.
-fn quantity(value: &IntOrString) -> String {
+fn quantity(value: &crd::Quantity) -> String {
     match value {
-        IntOrString::Int(n) => n.to_string(),
-        IntOrString::String(s) => s.clone(),
+        crd::Quantity::Number(n) => n.to_string(),
+        crd::Quantity::Text(s) => s.clone(),
     }
 }
 
 /// The `requests` entry `storage`, when the map is read and has it.
-fn storage_request(requests: &BTreeMap<String, IntOrString>) -> Option<String> {
+fn storage_request(requests: &BTreeMap<String, crd::Quantity>) -> Option<String> {
     requests
         .get("storage")
         .map(quantity)
@@ -725,6 +724,13 @@ mod tests {
 
     fn store(seaweed: &DynamicObject) -> ObjectStorage {
         object_storage("shop", seaweed, &[], &[], NO_IAM).unwrap()
+    }
+
+    #[test]
+    fn a_storage_quantity_in_bytes_reads_beyond_32_bits() {
+        let mut big = seaweed(&serde_json::json!({}));
+        big.data["spec"]["volume"]["requests"]["storage"] = serde_json::json!(10_737_418_240_i64);
+        assert_eq!(store(&big).storage.as_deref(), Some("10737418240"));
     }
 
     #[test]
