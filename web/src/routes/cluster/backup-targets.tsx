@@ -23,7 +23,7 @@ export function BackupTargets() {
           >
             {p.project}
           </Link>
-          <ul className="overflow-hidden rounded-lg border border-main bg-card">
+          <ul className="flex flex-col">
             {p.targets.map((c) => (
               <CoverageRow key={`${c.target.kind}:${c.target.name}`} coverage={c} />
             ))}
