@@ -10947,8 +10947,8 @@ export type SeaweedObjectStorage = {
    */
   storageClass?: string | null
   /**
-   * The fields that do not read, each leaving out only what needs it: the state without the
-   * part counts, the connection without the Secret, a shown value without its field.
+   * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
+   * only what needs it: the connection without a key it may be, a shown list without them.
    */
   unread?: ViewGap[]
   /**

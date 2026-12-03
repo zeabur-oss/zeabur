@@ -8,7 +8,7 @@ mod tests {
 
     use kube::CustomResourceExt;
     use serde_json::{Value, json};
-    use zeabur_modules::{dragonfly, k8up, mongodb_kubernetes, percona_mongodb, velero};
+    use zeabur_modules::{dragonfly, k8up, mongodb_kubernetes, percona_mongodb, seaweedfs, velero};
 
     #[test]
     fn the_k8up_kinds_are_in_its_crds() {
@@ -16,6 +16,16 @@ mod tests {
         aligned::<k8up::crd::Backup>("k8up");
         aligned::<k8up::crd::Restore>("k8up");
         aligned::<k8up::crd::Snapshot>("k8up");
+    }
+
+    #[test]
+    fn the_seaweedfs_kinds_are_in_its_crds() {
+        aligned::<seaweedfs::crd::Seaweed>("seaweedfs-operator");
+        aligned::<seaweedfs::crd::Bucket>("seaweedfs-operator");
+        aligned::<seaweedfs::crd::S3Credentials>("seaweedfs-operator");
+        aligned::<seaweedfs::crd::S3Identity>("seaweedfs-operator");
+        aligned::<seaweedfs::crd::S3Policy>("seaweedfs-operator");
+        aligned::<seaweedfs::crd::S3PolicyBinding>("seaweedfs-operator");
     }
 
     #[test]

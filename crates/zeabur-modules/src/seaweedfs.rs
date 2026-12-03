@@ -17,24 +17,26 @@
 //! [sw-status]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/internal/controller/seaweed_controller.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
-mod view;
+pub mod crd;
 
 use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
+use zeabur_model::ViewGap;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
-use zeabur_model::{Field, ViewGap};
 
-use self::view::OPERATOR;
+use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
-use crate::view::{read, unique};
-use crate::{Module, NotReadable, Read, filled};
+use crate::view::unique;
+use crate::{Module, NotReadable, Read, filled, try_parsed};
+
+/// The operator release the types are checked against: the chart the catalogue installs.
+const OPERATOR: &str = "SeaweedFS Operator 0.1.47";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -198,17 +200,15 @@ pub struct ObjectStorage {
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
-    /// The fields that do not read, each leaving out only what needs it: the state without the
-    /// part counts, the connection without the Secret, a shown value without its field.
+    /// The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
+    /// only what needs it: the connection without a key it may be, a shown list without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<ViewGap>,
 }
 
-/// The fields that did not read, by the conclusion that needs them.
+/// The objects that do not read, by the conclusion that needs them.
 #[derive(Default)]
 struct Gaps {
-    /// The state and the part counts.
-    state: Vec<ViewGap>,
     /// A value only shown.
     shown: Vec<ViewGap>,
     /// Where to connect and the access key.
@@ -219,174 +219,107 @@ fn name_of(object: &DynamicObject) -> String {
     object.metadata.name.clone().unwrap_or_default()
 }
 
-/// `gaps`, each naming the object they are of.
-fn of(kind: &str, object: &DynamicObject, gaps: Vec<ViewGap>) -> Vec<ViewGap> {
-    let label = format!("{kind} {}", name_of(object));
-    gaps.into_iter().map(|gap| gap.of(&label)).collect()
+/// The gap an object that does not read leaves: whatever it says may be about any store.
+fn unreadable(kind: &str, error: &NotReadable) -> ViewGap {
+    ViewGap::unread(".", OPERATOR, &error.error).of(&format!("{kind} {}", error.name))
 }
 
-/// The name of the `Seaweed` that a reference points at, from an object of `namespace`; `None`
+/// The name of the `Seaweed` that `reference` points at, from an object of `namespace`; `None`
 /// for a reference into another namespace.
-fn store_in(namespace: Option<&str>, name: &str, ref_namespace: Option<&str>) -> Option<String> {
-    if ref_namespace.is_some() && ref_namespace != namespace {
+fn store_in(namespace: Option<&str>, reference: &SeaweedRef) -> Option<String> {
+    if reference.namespace.is_some() && reference.namespace.as_deref() != namespace {
         return None;
     }
-    Some(name.to_owned())
-}
-
-/// The `Seaweed` that `reference`, a field at `path`, points at. A reference that does not read
-/// names none, and leaves its gaps.
-fn referenced(
-    reference: &Field<view::SeaweedRef>,
-    path: &str,
-    required: bool,
-    namespace: Option<&str>,
-    gaps: &mut Vec<ViewGap>,
-) -> Option<String> {
-    let before = gaps.len();
-    let found = if required {
-        reference.need(path, OPERATOR, gaps)
-    } else {
-        reference.get(path, OPERATOR, gaps)
-    }?;
-    let name = found.name.need(&format!("{path}.name"), OPERATOR, gaps);
-    let ref_namespace = found
-        .namespace
-        .get(&format!("{path}.namespace"), OPERATOR, gaps);
-    if gaps.len() > before {
-        return None;
-    }
-    store_in(namespace, name?, ref_namespace.map(String::as_str))
+    Some(reference.name.clone())
 }
 
 /// An object of a `Seaweed`'s namespace, with the store it belongs to.
-struct Located<'a, V> {
+struct Located<'a, K> {
     object: &'a DynamicObject,
-    view: V,
-    /// The `Seaweed` it names; none when it names none, or the reference does not read.
+    kind: K,
+    /// The `Seaweed` it names; none when it names none.
     store: Option<String>,
-    /// Why the store is not known, which holds for every store: the object may be theirs.
-    undetermined: Vec<ViewGap>,
 }
 
-fn locate<'a, V: serde::de::DeserializeOwned>(
-    object: &'a DynamicObject,
-    kind: &str,
-    store_of: impl FnOnce(&V, Option<&str>, &mut Vec<ViewGap>) -> Option<String>,
-) -> Result<Located<'a, V>, NotReadable> {
-    let view: V = read(object, OPERATOR)?;
-    let mut gaps = Vec::new();
-    let store = store_of(&view, object.metadata.namespace.as_deref(), &mut gaps);
-    Ok(Located {
-        object,
-        view,
-        store,
-        undetermined: of(kind, object, gaps),
-    })
-}
-
-/// The `Seaweed` of an `S3Identity`, `S3Policy` or `S3PolicyBinding`.
-fn referring_store(
-    view: &view::Referring,
-    namespace: Option<&str>,
-    gaps: &mut Vec<ViewGap>,
-) -> Option<String> {
-    let Some(spec) = &view.spec else {
-        gaps.push(ViewGap::unset("spec", OPERATOR));
-        return None;
-    };
-    referenced(&spec.seaweed_ref, "spec.seaweedRef", true, namespace, gaps)
+/// Each of `objects` that reads as `K`, with its store. One that does not read is a gap in
+/// `unread`: it may be any store's.
+fn locate<'a, K>(
+    objects: &'a [DynamicObject],
+    store_of: impl Fn(&K) -> Option<&SeaweedRef>,
+    unread: &mut Vec<ViewGap>,
+) -> Vec<Located<'a, K>>
+where
+    K: kube::Resource + serde::de::DeserializeOwned,
+{
+    objects
+        .iter()
+        .filter_map(|object| match try_parsed::<K>(object) {
+            Ok(kind) => {
+                let namespace = object.metadata.namespace.as_deref();
+                let store = store_of(&kind).and_then(|r| store_in(namespace, r));
+                Some(Located {
+                    object,
+                    kind,
+                    store,
+                })
+            }
+            Err(error) => {
+                unread.push(unreadable(&error.kind, &error));
+                None
+            }
+        })
+        .collect()
 }
 
 /// The `Seaweed` a `Bucket` is in: `seaweedRef`, or `clusterRef`, its deprecated alias that
 /// buckets made before the rename keep, since both fields are immutable.
-fn bucket_store(
-    view: &view::Bucket,
-    namespace: Option<&str>,
-    gaps: &mut Vec<ViewGap>,
-) -> Option<String> {
-    let Some(spec) = &view.spec else {
-        gaps.push(ViewGap::unset("spec", OPERATOR));
-        return None;
-    };
-    referenced(&spec.seaweed_ref, "spec.seaweedRef", false, namespace, gaps)
-        .or_else(|| referenced(&spec.cluster_ref, "spec.clusterRef", false, namespace, gaps))
-}
-
-/// The `Seaweed` an `S3Credentials` is for.
-fn credentials_store(
-    view: &view::Credentials,
-    namespace: Option<&str>,
-    gaps: &mut Vec<ViewGap>,
-) -> Option<String> {
-    let Some(spec) = &view.spec else {
-        gaps.push(ViewGap::unset("spec", OPERATOR));
-        return None;
-    };
-    referenced(&spec.seaweed_ref, "spec.seaweedRef", true, namespace, gaps)
+fn bucket_ref(bucket: &crd::Bucket) -> Option<&SeaweedRef> {
+    bucket
+        .spec
+        .seaweed_ref
+        .as_ref()
+        .or(bucket.spec.cluster_ref.as_ref())
 }
 
 /// The message of the first condition of a bucket that is not true.
-fn trouble(status: Option<&view::BucketStatus>, gaps: &mut Vec<ViewGap>) -> Option<String> {
-    let conditions = status?
+fn trouble(status: Option<&crd::BucketStatus>) -> Option<String> {
+    status?
         .conditions
-        .get("status.conditions", OPERATOR, gaps)?;
-    conditions
         .iter()
-        .find(|c| {
-            c.status
-                .get("status.conditions[].status", OPERATOR, gaps)
-                .is_some_and(|s| s != "True")
-        })
-        .and_then(|c| filled(c.message.value()))
+        .find(|c| c.status != ConditionStatus::True)
+        .and_then(|c| filled(c.message.as_ref()))
 }
 
-fn bucket(namespace: &str, located: &Located<'_, view::Bucket>, gaps: &mut Vec<ViewGap>) -> Bucket {
+fn bucket(namespace: &str, located: &Located<'_, crd::Bucket>) -> Bucket {
     let name = name_of(located.object);
-    let mut own = Vec::new();
-    let spec = located.view.spec.as_ref();
-    let status = located.view.status.as_ref();
-    let usage = status.and_then(|s| s.usage.get("status.usage", OPERATOR, &mut own));
-    let bucket = Bucket {
+    let spec = &located.kind.spec;
+    let status = located.kind.status.as_ref();
+    let usage = status.and_then(|s| s.usage.as_ref());
+    Bucket {
         origin: zeabur_model::Origin::complete(API_VERSION, "Bucket", Some(namespace), &name),
-        s3_name: filled(
-            status.and_then(|s| s.bucket_name.get("status.bucketName", OPERATOR, &mut own)),
-        )
-        .or_else(|| filled(spec.and_then(|s| s.name.get("spec.name", OPERATOR, &mut own))))
-        .unwrap_or_else(|| name.clone()),
-        phase: status
-            .and_then(|s| s.phase.get("status.phase", OPERATOR, &mut own))
-            .cloned(),
-        message: trouble(status, &mut own),
-        used_bytes: usage.and_then(|u| {
-            u.size_bytes
-                .get("status.usage.sizeBytes", OPERATOR, &mut own)
-                .copied()
-        }),
-        objects: usage.and_then(|u| {
-            u.object_count
-                .get("status.usage.objectCount", OPERATOR, &mut own)
-                .copied()
-        }),
+        s3_name: filled(status.and_then(|s| s.bucket_name.as_ref()))
+            .or_else(|| filled(spec.name.as_ref()))
+            .unwrap_or_else(|| name.clone()),
+        phase: status.and_then(|s| s.phase.clone()),
+        message: trouble(status),
+        used_bytes: usage.and_then(|u| u.size_bytes),
+        objects: usage.and_then(|u| u.object_count),
         // Without `reclaimPolicy` the operator keeps the contents.
-        deletes_contents: spec.and_then(|s| match &s.reclaim_policy {
-            Field::Absent => Some(false),
-            policy @ (Field::Read(_) | Field::Unread(_)) => policy
-                .get("spec.reclaimPolicy", OPERATOR, &mut own)
-                .map(|p| p == "Delete"),
-        }),
+        deletes_contents: match spec.reclaim_policy {
+            None | Some(ReclaimPolicy::Retain) => Some(false),
+            Some(ReclaimPolicy::Delete) => Some(true),
+            Some(ReclaimPolicy::Unknown) => None,
+        },
         name,
-    };
-    gaps.extend(of("Bucket", located.object, own));
-    bucket
+    }
 }
 
 /// The access key of a store: the `S3Credentials` named `<store>-app`, as Zeabur makes it, else the
 /// first by name.
 fn access_key<'a, 'b>(
     store: &str,
-    credentials: &'b [Located<'a, view::Credentials>],
-) -> Option<&'b Located<'a, view::Credentials>> {
+    credentials: &'b [Located<'a, crd::S3Credentials>],
+) -> Option<&'b Located<'a, crd::S3Credentials>> {
     let own = format!("{store}-app");
     credentials
         .iter()
@@ -399,81 +332,39 @@ fn access_key<'a, 'b>(
         })
 }
 
-/// The pods asked for and ready, over the parts the spec runs. A part's count that does not read
-/// leaves the pods unknown.
-fn counts(
-    spec: &view::SeaweedSpec,
-    status: &view::SeaweedStatus,
-    gaps: &mut Vec<ViewGap>,
-) -> (i64, i64) {
+/// The pods asked for and ready, over the parts the spec runs.
+fn counts(spec: &crd::SeaweedSpec, status: Option<&crd::SeaweedStatus>) -> (i64, i64) {
     let parts = [
         (
-            "master",
-            spec.master
-                .get("spec.master", OPERATOR, gaps)
-                .map(|p| &p.replicas),
-            &status.master,
+            spec.master.map(|p| p.replicas),
+            status.and_then(|s| s.master),
         ),
         (
-            "volume",
-            spec.volume
-                .get("spec.volume", OPERATOR, gaps)
-                .map(|p| &p.replicas),
-            &status.volume,
+            spec.volume.as_ref().map(|p| p.replicas),
+            status.and_then(|s| s.volume),
         ),
-        (
-            "filer",
-            spec.filer
-                .get("spec.filer", OPERATOR, gaps)
-                .map(|p| &p.replicas),
-            &status.filer,
-        ),
-        (
-            "s3",
-            spec.s3.get("spec.s3", OPERATOR, gaps).map(|p| &p.replicas),
-            &status.s3,
-        ),
+        (spec.filer.map(|p| p.replicas), status.and_then(|s| s.filer)),
+        (spec.s3.map(|p| p.replicas), status.and_then(|s| s.s3)),
     ];
     let (mut members, mut ready) = (0, 0);
-    for (part, replicas, counted) in parts {
-        let Some(replicas) = replicas else { continue };
-        let asked = replicas
-            .need(&format!("spec.{part}.replicas"), OPERATOR, gaps)
-            .copied();
-        let counted = counted.get(&format!("status.{part}"), OPERATOR, gaps);
-        let running = counted
-            .and_then(|c| {
-                c.replicas
-                    .get(&format!("status.{part}.replicas"), OPERATOR, gaps)
-            })
-            .copied();
-        let up = counted
-            .and_then(|c| {
-                c.ready_replicas
-                    .get(&format!("status.{part}.readyReplicas"), OPERATOR, gaps)
-            })
-            .copied();
-        members += running.or(asked).unwrap_or(0);
-        ready += up.unwrap_or(0);
+    for (asked, counted) in parts {
+        let Some(asked) = asked else { continue };
+        members += counted.and_then(|c| c.replicas).unwrap_or(asked);
+        ready += counted.and_then(|c| c.ready_replicas).unwrap_or(0);
     }
     (members, ready)
 }
 
-/// A `Seaweed`'s conditions whose type and status read.
-fn conditions(status: &view::SeaweedStatus, gaps: &mut Vec<ViewGap>) -> Vec<Condition> {
-    let Some(list) = status.conditions.get("status.conditions", OPERATOR, gaps) else {
-        return Vec::new();
-    };
-    list.iter()
-        .filter_map(|c| {
-            let type_ = c.kind.need("status.conditions[].type", OPERATOR, gaps);
-            let state = c.status.need("status.conditions[].status", OPERATOR, gaps);
-            Some(Condition {
-                type_: type_?.clone(),
-                status: state?.clone(),
-                reason: c.reason.value().cloned(),
-                message: c.message.value().cloned(),
-            })
+/// A `Seaweed`'s conditions.
+fn conditions(status: &crd::SeaweedStatus) -> Vec<Condition> {
+    status
+        .conditions
+        .iter()
+        .map(|c| Condition {
+            type_: c.kind.clone(),
+            status: c.status.as_str().to_owned(),
+            reason: c.reason.clone(),
+            message: c.message.clone(),
         })
         .collect()
 }
@@ -487,8 +378,8 @@ fn ready_message(conditions: &[Condition]) -> Option<String> {
 }
 
 /// The state of a `Seaweed` by the kstatus generic rule and its ready members: some ready while
-/// it is not is degraded. A `Seaweed` with no `status` yet is not reconciled, which is the rule's
-/// own answer.
+/// it is not is degraded. A `Seaweed` with no `status`, or none of whose conditions is `Ready`,
+/// is not reconciled yet: the operator sets `Ready`, so it is progressing.
 fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64) -> State {
     let readiness = readiness::generic(metadata, status).readiness;
     match readiness.status {
@@ -498,6 +389,7 @@ fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64
         Status::Current if readiness.reason == Reason::Ready => {
             databases::by_members(members, ready)
         }
+        Status::Current if readiness.reason == Reason::NoReadyCondition => State::Progressing,
         Status::Current => State::Unknown,
     }
 }
@@ -529,191 +421,88 @@ fn written(object: &DynamicObject) -> Value {
 }
 
 /// The quantity of a `requests` entry, as the object states it.
-fn quantity(value: &IntOrString) -> String {
+fn quantity(value: &crd::Quantity) -> String {
     match value {
-        IntOrString::Int(n) => n.to_string(),
-        IntOrString::String(s) => s.clone(),
+        crd::Quantity::Number(n) => n.to_string(),
+        crd::Quantity::Text(s) => s.clone(),
     }
 }
 
 /// The `requests` entry `storage`, when the map is read and has it.
-fn storage_request(requests: &BTreeMap<String, IntOrString>) -> Option<String> {
+fn storage_request(requests: &BTreeMap<String, crd::Quantity>) -> Option<String> {
     requests
         .get("storage")
         .map(quantity)
         .filter(|s| !s.is_empty())
 }
 
-/// One `Seaweed` as an object store, with its buckets and the access key services use.
-///
-/// # Errors
-///
-/// When one of the objects is not the shape its kind has at all, such as a `spec` that is not a
-/// map. A field that does not read leaves out only what needs it, and is named in `unread`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one object's fields, read top to bottom"
-)]
-pub fn object_storage(
+/// The state of a `Seaweed` and its conditions. One with no `status` yet is progressing.
+fn status_of(
+    metadata: &ObjectMeta,
+    status: Option<&crd::SeaweedStatus>,
+    members: i64,
+    ready: i64,
+) -> (State, Vec<Condition>) {
+    status.map_or_else(
+        || (State::Progressing, Vec::new()),
+        |status| {
+            let listed = conditions(status);
+            let generic = GenericStatus {
+                observed_generation: status.observed_generation,
+                conditions: listed.clone(),
+            };
+            (state(metadata, &generic, members, ready), listed)
+        },
+    )
+}
+
+/// The Secret of a store's access key, and the user it belongs to.
+struct Key {
+    shown: AccessKey,
+    secret: String,
+    access_field: String,
+    secret_field: String,
+    user: Option<String>,
+}
+
+fn key_of(credentials: &Located<'_, crd::S3Credentials>) -> Key {
+    let reference = credentials.kind.spec.secret_ref.as_ref();
+    let status = credentials.kind.status.as_ref();
+    let field =
+        |value: Option<&String>, default: &str| filled(value).unwrap_or_else(|| default.to_owned());
+    let user = filled(status.and_then(|s| s.identity_name.as_ref()))
+        .or_else(|| filled(Some(&credentials.kind.spec.identity_ref.name)));
+    Key {
+        secret: filled(reference.and_then(|r| r.name.as_ref()))
+            .or_else(|| credentials.object.metadata.name.clone())
+            .unwrap_or_default(),
+        access_field: field(
+            reference.and_then(|r| r.access_key_field.as_ref()),
+            "accessKey",
+        ),
+        secret_field: field(
+            reference.and_then(|r| r.secret_key_field.as_ref()),
+            "secretKey",
+        ),
+        shown: AccessKey {
+            name: name_of(credentials.object),
+            user: user.clone().unwrap_or_default(),
+            id: filled(status.and_then(|s| s.access_key.as_ref())),
+            phase: status.and_then(|s| s.phase.clone()),
+        },
+        user,
+    }
+}
+
+/// The IAM objects of the store `name`, by kind and name.
+fn iam_origins(
     namespace: &str,
-    seaweed: &DynamicObject,
-    buckets: &[DynamicObject],
-    credentials: &[DynamicObject],
-    iam: Iam<'_>,
-) -> Result<ObjectStorage, NotReadable> {
-    let view: view::Seaweed = read(seaweed, OPERATOR)?;
-    let name = name_of(seaweed);
-    let mut gaps = Gaps::default();
-    if view.spec.is_none() {
-        // Without a spec nothing is known of the parts or where to connect.
-        for own in [&mut gaps.state, &mut gaps.shown, &mut gaps.connection] {
-            own.push(ViewGap::unset("spec", OPERATOR));
-        }
-    }
-    let spec = view.spec.unwrap_or_default();
-    let status = view.status.unwrap_or_default();
-    let buckets = buckets
-        .iter()
-        .map(|o| locate(o, "Bucket", bucket_store))
-        .collect::<Result<Vec<_>, _>>()?;
-    let credentials = credentials
-        .iter()
-        .map(|o| locate(o, "S3Credentials", credentials_store))
-        .collect::<Result<Vec<_>, _>>()?;
-    let identities = iam
-        .identities
-        .iter()
-        .map(|o| locate(o, "S3Identity", referring_store))
-        .collect::<Result<Vec<_>, _>>()?;
-    let policies = iam
-        .policies
-        .iter()
-        .map(|o| locate(o, "S3Policy", referring_store))
-        .collect::<Result<Vec<_>, _>>()?;
-    let bindings = iam
-        .bindings
-        .iter()
-        .map(|o| locate(o, "S3PolicyBinding", referring_store))
-        .collect::<Result<Vec<_>, _>>()?;
-    // An object whose store is not known may be this one's.
-    for located in &buckets {
-        gaps.shown.extend(located.undetermined.iter().cloned());
-    }
-    for located in &credentials {
-        gaps.connection.extend(located.undetermined.iter().cloned());
-    }
-    for undetermined in identities
-        .iter()
-        .map(|l| &l.undetermined)
-        .chain(policies.iter().map(|l| &l.undetermined))
-        .chain(bindings.iter().map(|l| &l.undetermined))
-    {
-        gaps.shown.extend(undetermined.iter().cloned());
-    }
-
-    let (members, ready) = counts(&spec, &status, &mut gaps.state);
-    let listed = conditions(&status, &mut gaps.state);
-    let generic = GenericStatus {
-        observed_generation: status
-            .observed_generation
-            .get("status.observedGeneration", OPERATOR, &mut gaps.state)
-            .copied(),
-        conditions: listed.clone(),
-    };
-    let state = if gaps.state.is_empty() {
-        state(&seaweed.metadata, &generic, members, ready)
-    } else {
-        State::Unknown
-    };
-    let image = filled(spec.image.get("spec.image", OPERATOR, &mut gaps.shown));
-    let volume = spec.volume.get("spec.volume", OPERATOR, &mut gaps.shown);
-    let storage = volume
-        .and_then(|v| {
-            v.requests
-                .get("spec.volume.requests", OPERATOR, &mut gaps.shown)
-        })
-        .and_then(storage_request);
-    let storage_class = volume.and_then(|v| {
-        filled(
-            v.storage_class_name
-                .get("spec.volume.storageClassName", OPERATOR, &mut gaps.shown),
-        )
-    });
-    let version = filled(spec.version.get("spec.version", OPERATOR, &mut gaps.shown))
-        .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let port = spec
-        .s3
-        .get("spec.s3", OPERATOR, &mut gaps.connection)
-        .and_then(|s3| s3.port.get("spec.s3.port", OPERATOR, &mut gaps.connection))
-        .and_then(|p| u16::try_from(*p).ok())
-        .unwrap_or(8333);
-
-    let key = access_key(&name, &credentials);
-    let mut own = Vec::new();
-    let mut display = Vec::new();
-    let secret = key.and_then(|k| {
-        let spec = k.view.spec.as_ref()?;
-        let reference = spec.secret_ref.get("spec.secretRef", OPERATOR, &mut own);
-        let named = |field: Option<&Field<String>>, path: &str, own: &mut Vec<ViewGap>| {
-            filled(field.and_then(|f| f.get(path, OPERATOR, own)))
-        };
-        let secret = named(reference.map(|r| &r.name), "spec.secretRef.name", &mut own)
-            .or_else(|| k.object.metadata.name.clone())
-            .unwrap_or_default();
-        let access = named(
-            reference.map(|r| &r.access_key_field),
-            "spec.secretRef.accessKeyField",
-            &mut own,
-        )
-        .unwrap_or_else(|| "accessKey".to_owned());
-        let private = named(
-            reference.map(|r| &r.secret_key_field),
-            "spec.secretRef.secretKeyField",
-            &mut own,
-        )
-        .unwrap_or_else(|| "secretKey".to_owned());
-        let user = filled(k.view.status.as_ref().and_then(|s| {
-            s.identity_name
-                .get("status.identityName", OPERATOR, &mut display)
-        }))
-        .or_else(|| {
-            filled(
-                spec.identity_ref
-                    .need("spec.identityRef", OPERATOR, &mut own)
-                    .and_then(|r| r.name.need("spec.identityRef.name", OPERATOR, &mut own)),
-            )
-        });
-        Some((secret, access, private, user))
-    });
-    let access = key.map(|k| {
-        let status = k.view.status.as_ref();
-        AccessKey {
-            name: name_of(k.object),
-            user: secret
-                .as_ref()
-                .and_then(|s| s.3.clone())
-                .unwrap_or_default(),
-            id: filled(
-                status.and_then(|s| s.access_key.get("status.accessKey", OPERATOR, &mut display)),
-            ),
-            phase: status
-                .and_then(|s| s.phase.get("status.phase", OPERATOR, &mut display))
-                .cloned(),
-        }
-    });
-    if let Some(k) = key {
-        gaps.connection.extend(of("S3Credentials", k.object, own));
-        // The access key id and phase are shown; the Secret is where the connection reads them.
-        gaps.shown.extend(of("S3Credentials", k.object, display));
-    }
-
-    let mut rows: Vec<Bucket> = buckets
-        .iter()
-        .filter(|b| b.store.as_deref() == Some(name.as_str()))
-        .map(|b| bucket(namespace, b, &mut gaps.shown))
-        .collect();
-    rows.sort_by(|a, b| a.s3_name.cmp(&b.s3_name));
-
+    name: &str,
+    credentials: &[Located<'_, crd::S3Credentials>],
+    identities: &[Located<'_, crd::S3Identity>],
+    policies: &[Located<'_, crd::S3Policy>],
+    bindings: &[Located<'_, crd::S3PolicyBinding>],
+) -> Vec<zeabur_model::Origin> {
     let mut objects: Vec<zeabur_model::Origin> = [
         (
             "S3Credentials",
@@ -739,7 +528,7 @@ pub fn object_storage(
     .flat_map(|(kind, found)| {
         found
             .into_iter()
-            .filter(|(_, store)| store.as_deref() == Some(name.as_str()))
+            .filter(|(_, store)| store.as_deref() == Some(name))
             .filter_map(move |(object, _)| {
                 Some(zeabur_model::Origin::complete(
                     API_VERSION,
@@ -751,20 +540,97 @@ pub fn object_storage(
     })
     .collect();
     objects.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
+    objects
+}
+
+/// One `Seaweed` as an object store, with its buckets and the access key services use.
+///
+/// A `Seaweed` with no `status` yet is progressing. A bucket, access key or IAM object that does
+/// not read as its kind is named in `unread`: it may be this store's, so what needs it is left
+/// out.
+///
+/// # Errors
+///
+/// When the `Seaweed` does not read as its kind: a missing `spec` or part count, a `status` of
+/// another shape than the CRD gives.
+pub fn object_storage(
+    namespace: &str,
+    seaweed: &DynamicObject,
+    buckets: &[DynamicObject],
+    credentials: &[DynamicObject],
+    iam: Iam<'_>,
+) -> Result<ObjectStorage, NotReadable> {
+    let parsed = try_parsed::<crd::Seaweed>(seaweed)?;
+    let name = name_of(seaweed);
+    let spec = &parsed.spec;
+    let mut gaps = Gaps::default();
+    let buckets = locate(buckets, bucket_ref, &mut gaps.shown);
+    let credentials = locate(
+        credentials,
+        |c: &crd::S3Credentials| Some(&c.spec.seaweed_ref),
+        &mut gaps.connection,
+    );
+    let identities = locate(
+        iam.identities,
+        |i: &crd::S3Identity| Some(&i.spec.seaweed_ref),
+        &mut gaps.shown,
+    );
+    let policies = locate(
+        iam.policies,
+        |p: &crd::S3Policy| Some(&p.spec.seaweed_ref),
+        &mut gaps.shown,
+    );
+    let bindings = locate(
+        iam.bindings,
+        |b: &crd::S3PolicyBinding| Some(&b.spec.seaweed_ref),
+        &mut gaps.shown,
+    );
+
+    let (members, ready) = counts(spec, parsed.status.as_ref());
+    let (state, listed) = status_of(&seaweed.metadata, parsed.status.as_ref(), members, ready);
+    let image = filled(spec.image.as_ref());
+    let volume = spec.volume.as_ref();
+    let storage = volume
+        .and_then(|v| v.requests.as_ref())
+        .and_then(storage_request);
+    let storage_class = volume.and_then(|v| filled(v.storage_class_name.as_ref()));
+    let version = filled(spec.version.as_ref())
+        .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
+    let port = spec
+        .s3
+        .and_then(|s3| s3.port)
+        .and_then(|p| u16::try_from(p).ok())
+        .unwrap_or(8333);
+
+    let key = access_key(&name, &credentials).map(key_of);
+
+    let mut rows: Vec<Bucket> = buckets
+        .iter()
+        .filter(|b| b.store.as_deref() == Some(name.as_str()))
+        .map(|b| bucket(namespace, b))
+        .collect();
+    rows.sort_by(|a, b| a.s3_name.cmp(&b.s3_name));
+
+    let objects = iam_origins(
+        namespace,
+        &name,
+        &credentials,
+        &identities,
+        &policies,
+        &bindings,
+    );
 
     let connection = if gaps.connection.is_empty() {
-        secret
-            .as_ref()
-            .map(|(secret, access, private, user)| Connection {
-                host: format!("{name}-s3.{namespace}.svc"),
-                port,
-                database: None,
-                username: user.clone(),
-                secret: secret.clone(),
-                username_key: Some(access.clone()),
-                password_key: private.clone(),
-                options: None,
-            })
+        key.as_ref().map(|key| Connection {
+            host: format!("{name}-s3.{namespace}.svc"),
+            port,
+            database: None,
+            username: key.user.clone(),
+            secret: key.secret.clone(),
+            username_key: Some(key.access_field.clone()),
+            password_key: key.secret_field.clone(),
+            options: None,
+        })
     } else {
         None
     };
@@ -783,14 +649,43 @@ pub fn object_storage(
         storage_class,
         iam: objects,
         connection,
-        access_key: access,
+        access_key: key.map(|key| key.shown),
         buckets: rows,
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: written(seaweed),
         pods: Vec::new(),
-        unread: unique(&[gaps.state, gaps.shown, gaps.connection].concat()),
+        unread: unique(&[gaps.shown, gaps.connection].concat()),
         name,
     })
+}
+
+impl ObjectStorage {
+    /// A row for `seaweed`, which does not read because of `error`. Everything else is empty: the
+    /// row stands for an object that is there, not for a healthy one.
+    #[must_use]
+    pub fn unreadable(namespace: &str, seaweed: &DynamicObject, error: &NotReadable) -> Self {
+        let name = name_of(seaweed);
+        Self {
+            origin: zeabur_model::Origin::complete(API_VERSION, "Seaweed", Some(namespace), &name),
+            state: State::Unknown,
+            message: Some(error.to_string()),
+            members: 0,
+            ready: 0,
+            version: None,
+            image: None,
+            storage: None,
+            storage_class: None,
+            iam: Vec::new(),
+            connection: None,
+            access_key: None,
+            buckets: Vec::new(),
+            created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
+            object: written(seaweed),
+            pods: Vec::new(),
+            unread: Vec::new(),
+            name,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -829,6 +724,13 @@ mod tests {
 
     fn store(seaweed: &DynamicObject) -> ObjectStorage {
         object_storage("shop", seaweed, &[], &[], NO_IAM).unwrap()
+    }
+
+    #[test]
+    fn a_storage_quantity_in_bytes_reads_beyond_32_bits() {
+        let mut big = seaweed(&serde_json::json!({}));
+        big.data["spec"]["volume"]["requests"]["storage"] = serde_json::json!(10_737_418_240_i64);
+        assert_eq!(store(&big).storage.as_deref(), Some("10737418240"));
     }
 
     #[test]
@@ -944,133 +846,187 @@ mod tests {
     }
 
     #[test]
-    fn a_store_the_operator_has_not_reported_on_is_unknown_without_a_gap() {
-        for status in [None, Some(serde_json::json!(null))] {
+    fn a_store_with_no_status_yet_is_progressing() {
+        for status in [
+            None,
+            Some(serde_json::json!(null)),
+            Some(serde_json::json!({})),
+        ] {
             let mut fresh = seaweed(&serde_json::json!({}));
             match status {
-                Some(null) => fresh.data["status"] = null,
+                Some(status) => fresh.data["status"] = status,
                 None => {
                     fresh.data.as_object_mut().unwrap().remove("status");
                 }
             }
             let store = store(&fresh);
-            assert_eq!((store.state, store.members), (State::Unknown, 4));
+            assert_eq!(
+                (store.state, store.members, store.ready),
+                (State::Progressing, 4, 0)
+            );
             assert_eq!(store.unread, []);
         }
     }
 
     #[test]
-    fn a_store_with_no_spec_says_so_and_does_not_read_as_a_default() {
-        for spec in [Some(serde_json::json!(null)), None] {
-            let mut bare = seaweed(&serde_json::json!({
-                "conditions": [{"type": "Ready", "status": "True"}]
-            }));
-            match spec {
-                Some(null) => bare.data["spec"] = null,
-                None => {
-                    bare.data.as_object_mut().unwrap().remove("spec");
-                }
-            }
-            let store = store(&bare);
-            assert_eq!(store.state, State::Unknown);
-            assert!(store.connection.is_none());
-            assert!(
-                store
-                    .unread
-                    .iter()
-                    .any(|g| g.path == "spec" && g.reason == zeabur_model::ViewGapReason::Unset)
+    fn a_status_that_does_not_read_is_an_unreadable_store_and_not_a_state() {
+        let statuses = [
+            serde_json::json!("Ready"),
+            serde_json::json!({"master": {"replicas": "one"}}),
+            serde_json::json!({"conditions": [{"type": "Ready", "status": "Maybe"}]}),
+            serde_json::json!({"conditions": [{"status": "True"}]}),
+            serde_json::json!({"observedGeneration": "first"}),
+        ];
+        for status in statuses {
+            let error = object_storage("shop", &seaweed(&status), &[], &[], NO_IAM).unwrap_err();
+            assert_eq!(
+                (error.kind.as_str(), error.name.as_str()),
+                ("Seaweed", "files")
             );
         }
     }
 
     #[test]
-    fn a_part_count_of_another_shape_leaves_only_the_state_unknown() {
-        let mut odd = seaweed(&serde_json::json!({
+    fn a_store_that_does_not_read_is_one_row_that_says_so() {
+        let mut no_spec = seaweed(&serde_json::json!({}));
+        no_spec.data.as_object_mut().unwrap().remove("spec");
+        let mut null_spec = seaweed(&serde_json::json!({}));
+        null_spec.data["spec"] = serde_json::json!(null);
+        let mut odd_count = seaweed(&serde_json::json!({
             "conditions": [{"type": "Ready", "status": "True"}]
         }));
-        odd.data["spec"]["master"]["replicas"] = serde_json::json!("three");
-        let store = store(&odd);
-        assert_eq!(store.state, State::Unknown);
-        assert_eq!(store.version.as_deref(), Some("4.48"));
-        assert_eq!(store.storage.as_deref(), Some("10Gi"));
-        assert!(
-            store
-                .unread
-                .iter()
-                .any(|g| g.path == "spec.master.replicas")
-        );
+        odd_count.data["spec"]["master"]["replicas"] = serde_json::json!("three");
+        let mut no_count = seaweed(&serde_json::json!({}));
+        no_count.data["spec"]["filer"] = serde_json::json!({"persistence": {"enabled": true}});
+        for bad in [no_spec, null_spec, odd_count, no_count] {
+            let error = object_storage("shop", &bad, &[], &[], NO_IAM).unwrap_err();
+            let row = ObjectStorage::unreadable("shop", &bad, &error);
+            assert_eq!((row.name.as_str(), row.state), ("files", State::Unknown));
+            assert!(row.message.as_deref().is_some_and(|m| m.contains("files")));
+            assert_eq!((row.members, row.ready), (0, 0));
+            assert!(row.connection.is_none() && row.buckets.is_empty());
+            assert_eq!(row.object["kind"], "Seaweed");
+        }
     }
 
     #[test]
-    fn a_bucket_field_of_another_shape_is_named_and_leaves_the_rest() {
-        let buckets = [object(serde_json::json!({
-            "apiVersion": API_VERSION, "kind": "Bucket",
-            "metadata": {"name": "uploads", "namespace": "shop"},
-            "spec": {"seaweedRef": {"name": "files"}, "reclaimPolicy": 3},
-            "status": {"phase": "Ready", "usage": {"sizeBytes": "big", "objectCount": 3}}
-        }))];
+    fn a_bucket_that_does_not_read_is_named_and_the_others_still_read() {
+        let buckets = [
+            object(serde_json::json!({
+                "apiVersion": API_VERSION, "kind": "Bucket",
+                "metadata": {"name": "uploads", "namespace": "shop"},
+                "spec": {"seaweedRef": {"name": "files"}, "reclaimPolicy": 3},
+                "status": {"phase": "Ready"}
+            })),
+            object(serde_json::json!({
+                "apiVersion": API_VERSION, "kind": "Bucket",
+                "metadata": {"name": "media", "namespace": "shop"},
+                "spec": {"seaweedRef": {"name": "files"}},
+                "status": {"phase": "Ready", "usage": {"sizeBytes": 5, "objectCount": 1}}
+            })),
+            object(serde_json::json!({
+                "apiVersion": API_VERSION, "kind": "Bucket",
+                "metadata": {"name": "no-spec", "namespace": "shop"}
+            })),
+        ];
         let store = object_storage(
             "shop",
             &seaweed(&serde_json::json!({
                 "conditions": [{"type": "Ready", "status": "True"}],
-                "master": {"replicas": 1, "readyReplicas": 1}
+                "master": {"replicas": 1, "readyReplicas": 1},
+                "volume": {"replicas": 1, "readyReplicas": 1},
+                "filer": {"replicas": 1, "readyReplicas": 1},
+                "s3": {"replicas": 1, "readyReplicas": 1}
             })),
             &buckets,
             &[],
             NO_IAM,
         )
         .unwrap();
-        let bucket = &store.buckets[0];
-        assert_eq!(bucket.deletes_contents, None);
-        assert_eq!((bucket.used_bytes, bucket.objects), (None, Some(3)));
-        assert_eq!(bucket.phase.as_deref(), Some("Ready"));
-        let paths: Vec<_> = store.unread.iter().map(|g| g.path.as_str()).collect();
-        assert!(paths.contains(&"spec.reclaimPolicy"));
-        assert!(paths.contains(&"status.usage.sizeBytes"));
+        assert_eq!(store.state, State::Ready);
+        let names: Vec<_> = store.buckets.iter().map(|b| b.s3_name.as_str()).collect();
+        assert_eq!(names, ["media"]);
+        assert_eq!(store.buckets[0].used_bytes, Some(5));
+        let gapped: Vec<_> = store
+            .unread
+            .iter()
+            .filter_map(|g| g.object.as_deref())
+            .collect();
+        assert_eq!(gapped, ["Bucket uploads", "Bucket no-spec"]);
     }
 
     #[test]
-    fn a_bucket_or_credentials_with_no_spec_may_be_the_stores_so_the_connection_is_unknown() {
-        let credentials = [object(serde_json::json!({
-            "apiVersion": API_VERSION, "kind": "S3Credentials",
-            "metadata": {"name": "files-app", "namespace": "shop"}
-        }))];
-        let store = object_storage(
-            "shop",
-            &seaweed(&serde_json::json!({"conditions": [{"type": "Ready", "status": "True"}]})),
-            &[],
-            &credentials,
-            NO_IAM,
-        )
-        .unwrap();
-        assert!(store.connection.is_none());
-        assert!(store.unread.iter().any(|g| {
-            g.object.as_deref() == Some("S3Credentials files-app") && g.path == "spec"
-        }));
+    fn credentials_that_do_not_read_may_be_the_stores_so_the_connection_is_unknown() {
+        let broken = [
+            serde_json::json!({}),
+            serde_json::json!({"spec": {"seaweedRef": {"name": "files"}}}),
+            serde_json::json!({"spec": {"seaweedRef": {"name": "files"},
+                "identityRef": {"name": "app"}}, "status": {"phase": 3}}),
+        ];
+        for extra in broken {
+            let mut credentials = object(serde_json::json!({
+                "apiVersion": API_VERSION, "kind": "S3Credentials",
+                "metadata": {"name": "files-app", "namespace": "shop"}
+            }));
+            if let Some(map) = extra.as_object() {
+                credentials.data = Value::Object(map.clone());
+            }
+            let store = object_storage(
+                "shop",
+                &seaweed(&serde_json::json!({"conditions": [{"type": "Ready", "status": "True"}]})),
+                &[],
+                &[credentials],
+                NO_IAM,
+            )
+            .unwrap();
+            assert!(store.connection.is_none());
+            assert!(
+                store
+                    .unread
+                    .iter()
+                    .any(|g| g.object.as_deref() == Some("S3Credentials files-app"))
+            );
+        }
     }
 
     #[test]
-    fn a_status_of_the_key_that_does_not_read_only_costs_what_is_shown() {
+    fn an_iam_object_that_does_not_read_is_named_and_leaves_the_connection() {
         let credentials = [object(serde_json::json!({
             "apiVersion": API_VERSION, "kind": "S3Credentials",
             "metadata": {"name": "files-app", "namespace": "shop"},
             "spec": {"seaweedRef": {"name": "files"}, "identityRef": {"name": "app"},
                      "secretRef": {"name": "files-app-s3"}},
-            "status": {"phase": 3, "accessKey": ["AKIA1"], "identityName": {"a": 1}}
+            "status": {"phase": "Ready", "accessKey": "AKIA1", "identityName": "app"}
+        }))];
+        let policies = [object(serde_json::json!({
+            "apiVersion": API_VERSION, "kind": "S3Policy",
+            "metadata": {"name": "read-only", "namespace": "shop"},
+            "spec": {"seaweedRef": "files"}
         }))];
         let store = object_storage(
             "shop",
             &seaweed(&serde_json::json!({"conditions": [{"type": "Ready", "status": "True"}]})),
             &[],
             &credentials,
-            NO_IAM,
+            Iam {
+                identities: &[],
+                policies: &policies,
+                bindings: &[],
+            },
         )
         .unwrap();
-        assert!(store.connection.is_some());
-        let paths: Vec<&str> = store.unread.iter().map(|g| g.path.as_str()).collect();
-        assert!(paths.contains(&"status.phase") && paths.contains(&"status.accessKey"));
-        assert!(paths.contains(&"status.identityName"));
-        assert_eq!(store.connection.unwrap().username.as_deref(), Some("app"));
+        let connection = store.connection.unwrap();
+        assert_eq!(connection.secret, "files-app-s3");
+        assert_eq!(connection.username.as_deref(), Some("app"));
+        let key = store.access_key.unwrap();
+        assert_eq!(key.id.as_deref(), Some("AKIA1"));
+        assert_eq!(key.phase.as_deref(), Some("Ready"));
+        let gapped: Vec<_> = store
+            .unread
+            .iter()
+            .filter_map(|g| g.object.as_deref())
+            .collect();
+        assert_eq!(gapped, ["S3Policy read-only"]);
     }
 
     #[test]
@@ -1144,9 +1100,9 @@ mod tests {
     }
 
     #[test]
-    fn extra_fields_and_a_new_enum_value_still_read() {
+    fn extra_fields_and_a_new_open_set_value_still_read() {
         let mut newer = seaweed(&serde_json::json!({
-            "conditions": [{"type": "Ready", "status": "Maybe", "futureField": 1}],
+            "conditions": [{"type": "AFutureOne", "status": "True", "futureField": 1}],
             "master": {"replicas": 1, "readyReplicas": 1, "futureStatus": {"a": 1}},
             "futureStatus": [1, 2]
         }));
@@ -1156,15 +1112,16 @@ mod tests {
             "apiVersion": API_VERSION, "kind": "Bucket",
             "metadata": {"name": "media", "namespace": "shop"},
             "spec": {"seaweedRef": {"name": "files"}, "reclaimPolicy": "ASoonNewPolicy", "extra": 1},
-            "status": {"phase": "ANewPhase", "conditions": [{"status": "Maybe", "message": "m"}]}
+            "status": {"phase": "ANewPhase", "conditions": [{"type": "Ready", "status": "False",
+                "message": "m"}]}
         }))];
         let store = object_storage("shop", &newer, &buckets, &[], NO_IAM).unwrap();
         assert_eq!(store.version.as_deref(), Some("4.48"));
-        // A status Zeabur does not know is not "True", and it reads.
-        assert_eq!(store.state, State::Unknown);
+        // No `Ready` condition yet: the operator has not reported.
+        assert_eq!(store.state, State::Progressing);
         assert_eq!(store.unread, Vec::<ViewGap>::new());
         assert_eq!(store.buckets[0].phase.as_deref(), Some("ANewPhase"));
-        assert_eq!(store.buckets[0].deletes_contents, Some(false));
+        assert_eq!(store.buckets[0].deletes_contents, None);
         assert_eq!(store.buckets[0].message.as_deref(), Some("m"));
     }
 }
