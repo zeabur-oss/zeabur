@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useRouterState, type LinkProps } from "@tanstack/react-router"
 import { Fragment, useMemo } from "react"
 import ArchiveIcon from "~icons/ph/archive"
+import WarningCircleIcon from "~icons/ph/warning-circle"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import CubeIcon from "~icons/ph/cube"
 import DatabaseIcon from "~icons/ph/database"
@@ -221,6 +222,7 @@ function ProjectNav({ project }: { project: string }) {
       </div>
       <SearchRow />
       <SidebarContent>
+        {split ? <NeedsAction project={project} data={split} /> : null}
         <SidebarGroup>{pages.map(pageRow)}</SidebarGroup>
         {variant === "I" ? <PlacementSidebar project={project} selected={selected} /> : null}
         {variant === "J" ? <CapabilitySidebar project={project} selected={selected} /> : null}
@@ -267,6 +269,37 @@ function ProjectNav({ project }: { project: string }) {
         <ContextMenu />
       </SidebarFooter>
     </Sidebar>
+  )
+}
+
+/** PROTOTYPE: what needs someone, each row opening where it is fixed. */
+function NeedsAction({
+  project,
+  data,
+}: {
+  project: string
+  data: { project: Project; volumeBackups: Map<string, VolumeBackup[]> }
+}) {
+  const rows = data.project.services.flatMap((service) =>
+    (data.volumeBackups.get(serviceId(service)) ?? [])
+      .filter((b) => b.failed.length > 0)
+      .map((b) => ({ service, b })),
+  )
+  if (rows.length === 0) return null
+  return (
+    <SidebarSection title="需要處理">
+      {rows.map(({ service, b }) => (
+        <SidebarItem
+          key={`${serviceId(service)}/${b.claim}`}
+          render={<Link {...serviceLink(project, service, { tab: "storage" })} />}
+          icon={<WarningCircleIcon aria-hidden="true" />}
+          trailing={<StatusDot health="fail" />}
+        >
+          <span translate="no">{b.claim}</span>
+          {b.failed.includes("backup") ? " 備份失敗" : " 清理舊備份失敗"}
+        </SidebarItem>
+      ))}
+    </SidebarSection>
   )
 }
 
