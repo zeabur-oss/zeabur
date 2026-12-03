@@ -1037,6 +1037,8 @@ export const en = {
   "logs.whatHistory": "Reading this project's log history",
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
+  "logs.historyProxyHint":
+    "Zeabur reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
   "logs.historyUnavailable": "The log store did not respond.",
   "dock.show": "Show terminal",
   "dock.hide": "Hide terminal",

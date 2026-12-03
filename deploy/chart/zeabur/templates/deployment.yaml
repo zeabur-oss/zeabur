@@ -87,6 +87,10 @@ spec:
             - name: ZEABUR_METRICS_SERVICE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.logsStore.service }}
+            - name: ZEABUR_LOGS_SERVICE
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.terminal }}
             {{- with .debugImage }}
             - name: ZEABUR_DEBUG_IMAGE

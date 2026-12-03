@@ -76,15 +76,23 @@ fn proxy_refused(backend: Backend, project: &str, message: String) -> Unreadable
 /// caller decodes.
 pub(crate) async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Result<String, Missed> {
     match source {
-        Source::Store(cluster, service) => proxy_text(cluster, service, &format!("{path}?{encoded}"))
-            .await
-            .map_err(|ProxyFailure { state, status, message }| {
-                let refusal = (state == StoreState::Unreadable)
-                    .then_some(status)
-                    .flatten()
-                    .map(|status| proxy_refusal(service, status));
-                Missed::Failed(state, refusal, message)
-            }),
+        Source::Store(cluster, service) => {
+            proxy_text(cluster, service, &format!("{path}?{encoded}"))
+                .await
+                .map_err(
+                    |ProxyFailure {
+                         state,
+                         status,
+                         message,
+                     }| {
+                        let refusal = (state == StoreState::Unreadable)
+                            .then_some(status)
+                            .flatten()
+                            .map(|status| proxy_refusal(service, status));
+                        Missed::Failed(state, refusal, message)
+                    },
+                )
+        }
         Source::Proxy(proxy, token, project, backend) => {
             let namespace = form_urlencoded::Serializer::new(String::new())
                 .append_pair("namespace", project)

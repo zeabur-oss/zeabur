@@ -7900,16 +7900,20 @@ export type LogHistory = {
   /** The lines, oldest first: the newest ones when there were more than `limit`. */
   lines: LogHistoryLine[]
   /**
-   * Zeabur Proxy's or VictoriaLogs' words when it was not read.
+   * Zeabur Proxy's, kube-apiserver's or VictoriaLogs' words when it was not read.
    * @nullable
    */
   message?: string | null
   /** The range. */
   range: PrometheusRange
+  /** The log store. */
+  source: HistorySource
   /** Whether it could be read. */
   state: LogHistoryState
   /** Whether there were more lines in the range than returned. */
   truncated: boolean
+  /** The right the person lacks, when they may not read the history. */
+  unreadable: UnreadableView[]
 }
 
 /**
@@ -15505,10 +15509,11 @@ export const getGetServiceLogHistoryUrl = (
 
 /**
  * @summary What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-since, as you, from the cluster's VictoriaLogs through Zeabur Proxy. Always `200` once the
-parameters are valid: `state` says when Zeabur Proxy is not installed, you may not read the
-project's log history (`get` on `logs.proxy.zeabur.com` in its namespace), or it did not
-answer.
+since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
+`state` says when there is no log store, you may not read the history (`unreadable` names the
+right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
+in the project's namespace, which project developers have; otherwise it is `get` on the log
+store's `services/proxy`, which is reading every project's logs.
  */
 export const getServiceLogHistory = async (
   project: ProjectName,

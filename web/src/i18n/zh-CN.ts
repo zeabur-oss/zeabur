@@ -950,6 +950,8 @@ export const zhCN: Messages = {
   "logs.whatHistory": "读取这个项目的日志历史记录",
   "logs.historyRoles":
     "项目的开发者有这个权限，Namespace 里有 Kubernetes view 角色的人也有。查看者不能读取日志。",
+  "logs.historyProxyHint":
+    "Zeabur 以你的身份通过 Kubernetes API 读取日志存储服务。能这样读取的人可以看到所有项目的日志，所以通常只有管理员有这项权限。",
   "logs.historyUnavailable": "日志存储服务没有响应。",
   "logs.count": (n) => `${n} 行`,
   "logs.of": (n) => `共 ${n} 行`,

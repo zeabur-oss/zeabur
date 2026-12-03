@@ -8,11 +8,11 @@
 //!
 //! - Through Zeabur Proxy (`crates/zeabur-proxy`), when Zeabur has one. Zeabur hands it the
 //!   person's token, the proxy asks kube-apiserver whether they may `get` `logs.proxy.zeabur.com`
-//!   in the project's namespace, and reads that namespace's lines only. Developers and anyone
-//!   with Kubernetes' `view` have that right (the chart's `zeabur-proxy-logs-reader`), the same
-//!   people who may read the pods' logs (`pods/log`); Viewers do not.
-//! - Otherwise, through kube-apiserver's service proxy as the person, so the right that decides
-//!   is `get` on `services/proxy` for the log store's Service. That is the right to read every
+//!   in the project's namespace, and reads that namespace's lines only. Developers and anyone with
+//!   Kubernetes' `view` have that right (the chart's `zeabur-proxy-logs-reader`), the same people
+//!   who may read the pods' logs (`pods/log`); Viewers do not.
+//! - Otherwise, through kube-apiserver's service proxy as the person, so the right that decides is
+//!   `get` on `services/proxy` for the log store's Service. That is the right to read every
 //!   project's logs, which only people who may see the whole cluster should have.
 
 use axum::extract::{RawQuery, State};
@@ -158,7 +158,8 @@ fn params(raw: Option<&str>) -> Result<Params, ApiError> {
 /// pattern's own. The namespace is a stream filter on the field the collector sets from the
 /// pod's own metadata, which a line cannot change.
 fn logsql(project: &str, pods: &str, container: Option<&str>) -> String {
-    let pods = format!("{{kubernetes.pod_namespace=\"{project}\"}} kubernetes.pod_name:~\"^{pods}$\"");
+    let pods =
+        format!("{{kubernetes.pod_namespace=\"{project}\"}} kubernetes.pod_name:~\"^{pods}$\"");
     match container {
         Some(container) => format!("{pods} kubernetes.container_name:=\"{container}\""),
         None => pods,

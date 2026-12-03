@@ -448,9 +448,13 @@ function History({
           <Refused
             refusal="unreadable"
             what={t("logs.whatHistory")}
-            missing={["get logs.proxy.zeabur.com"]}
+            missing={data.unreadable.map((u) => `get ${u.resource}`)}
           >
-            <p className="type-meta text-muted-foreground">{t("logs.historyRoles")}</p>
+            <p className="type-meta text-muted-foreground">
+              {t(
+                data.source.via === "zeabur-proxy" ? "logs.historyRoles" : "logs.historyProxyHint",
+              )}
+            </p>
           </Refused>
         </div>
       )

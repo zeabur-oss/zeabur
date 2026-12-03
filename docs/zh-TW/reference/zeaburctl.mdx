@@ -55,6 +55,7 @@ zeaburctl templates export miniflux --project shop --domain rss.example.com
 | `--context <name>` | kubeconfig 的目前 context |
 | `--no-browser` | 不自動開啟瀏覽器，仍會印出連結 |
 | `--metrics-service <namespace/name:port>` | 指定支援 Prometheus HTTP API 的 Kubernetes Service，也可用 `ZEABUR_METRICS_SERVICE` 環境變數 |
+| `--logs-service <namespace/name:port>` | 指定提供 VictoriaLogs HTTP API 的 Kubernetes Service，也可用 `ZEABUR_LOGS_SERVICE` 環境變數 |
 
 例如改從既有的 Prometheus 讀取用量歷史：
 
@@ -64,6 +65,8 @@ zeaburctl ui --context production \
 ```
 
 不指定時，讀取 Zeabur Catalog 的 VictoriaMetrics：`observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`。Zeabur 開源版透過 Kubernetes API 的 Service proxy 讀取，所以你還需要這個 Service 的 `get services/proxy` 權限。即時 CPU 和記憶體來自 metrics-server。
+
+日誌歷史紀錄同樣讀取 Zeabur Catalog 的 VictoriaLogs：`observability/vlsingle-victoria-logs:9428`，需要這個 Service 的 `get services/proxy` 權限。有這項權限的人可以讀取所有專案的日誌。
 
 `zeaburctl ui` 只監聽 `127.0.0.1`，連接埠由作業系統分配。終端機印出的連結帶一次性權杖，第一次開啟後換成瀏覽器工作階段，之後同一個連結就不能再用。
 

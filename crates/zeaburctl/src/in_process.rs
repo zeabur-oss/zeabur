@@ -20,8 +20,9 @@ use crate::answer::{self, internal};
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
 /// The settings of Zeabur on this machine: the metrics store `--metrics-service` names and the log
-/// store `--logs-service` names, or the defaults. It keeps no settings of its own (no namespace), so they cannot be changed in it. The
-/// interface checks for a newer zeaburctl unless the environment turns update checks off.
+/// store `--logs-service` names, or the defaults. It keeps no settings of its own (no namespace),
+/// so they cannot be changed in it. The interface checks for a newer zeaburctl unless the
+/// environment turns update checks off.
 pub(crate) fn settings(
     metrics_service: Option<&str>,
     logs_service: Option<&str>,

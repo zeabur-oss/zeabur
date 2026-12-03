@@ -952,6 +952,8 @@ export const zhTW: Messages = {
   "logs.whatHistory": "讀取這個專案的日誌歷史紀錄",
   "logs.historyRoles":
     "專案的開發者有這個權限，Namespace 裡有 Kubernetes view 角色的人也有。檢視者不能讀取日誌。",
+  "logs.historyProxyHint":
+    "Zeabur 以你的身分透過 Kubernetes API 讀取日誌儲存服務。能這樣讀取的人可以看到所有專案的日誌，所以通常只有管理員有這項權限。",
   "logs.historyUnavailable": "日誌儲存服務沒有回應。",
   "logs.count": (n) => `${n} 行`,
   "logs.of": (n) => `共 ${n} 行`,

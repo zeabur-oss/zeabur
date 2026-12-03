@@ -1,5 +1,6 @@
-//! A service's log history through Zeabur Proxy: the person's token and one namespace's query
-//! reach it, and each of its answers becomes a state the interface can explain.
+//! A service's log history: through Zeabur Proxy when Zeabur has one (the person's token and one
+//! namespace's query reach it), else through kube-apiserver's service proxy as the person. Each
+//! answer becomes a state the interface can explain.
 
 #[cfg(test)]
 mod tests {
@@ -12,6 +13,7 @@ mod tests {
     use secrecy::ExposeSecret as _;
     use serde_json::json;
     use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
+    use zeabur_core::problem::KubernetesStatus;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
 
@@ -65,6 +67,47 @@ mod tests {
         }
     }
 
+    const STORE: &str = "observability/vlsingle-victoria-logs:9428";
+
+    const LINES: &str = concat!(
+        r#"{"_time":"2026-10-22T14:44:11Z","_msg":"later","kubernetes.pod_name":"web-6d9-abcde","kubernetes.container_name":"app"}"#,
+        "\n",
+        r#"{"_time":"2026-10-22T14:44:10.5Z","_msg":"earlier","kubernetes.pod_name":"web-5c8-fghij","kubernetes.container_name":"app"}"#,
+        "\n",
+    );
+
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a `ProxyTextAnswer`, which may fail"
+    )]
+    fn store(_: &str) -> Result<String, KubernetesStatus> {
+        Ok(LINES.to_owned())
+    }
+
+    fn store_refuses(_: &str) -> Result<String, KubernetesStatus> {
+        Err(KubernetesStatus::new(
+            403,
+            "Forbidden",
+            "services \"vlsingle-victoria-logs:9428\" is forbidden: User \"alice\" cannot get resource \"services/proxy\"",
+        ))
+    }
+
+    /// Zeabur without Zeabur Proxy, as `zeaburctl ui` runs it, over a cluster whose log store
+    /// answers `answer`.
+    fn without_proxy(
+        answer: fn(&str) -> Result<String, KubernetesStatus>,
+    ) -> (Router, MemoryCluster) {
+        let cluster = MemoryCluster::new(State::default());
+        cluster.update(|s| {
+            s.proxied_text.insert(STORE.to_owned(), answer);
+        });
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_clock(now)
+            .router();
+        (app, cluster)
+    }
+
     const PATH: &str = "/api/v1/projects/shop/services/deployment/web/logs/history";
 
     #[tokio::test]
@@ -86,6 +129,8 @@ mod tests {
             json!({
                 "id": "projects/shop/services/deployment/web/logs/history",
                 "state": "available",
+                "source": {"service": STORE, "via": "zeabur-proxy"},
+                "unreadable": [],
                 "limit": 2,
                 "range": "6h",
                 "truncated": true,
@@ -111,7 +156,7 @@ mod tests {
                 ("namespace".to_owned(), "shop".to_owned()),
                 (
                     "query".to_owned(),
-                    r#"kubernetes.pod_name:~"^web-[a-z0-9]{1,10}-[a-z0-9]{5}$" kubernetes.container_name:="app""#
+                    r#"{kubernetes.pod_namespace="shop"} kubernetes.pod_name:~"^web-[a-z0-9]{1,10}-[a-z0-9]{5}$" kubernetes.container_name:="app""#
                         .to_owned()
                 ),
                 ("start".to_owned(), (NOW - 21_600).to_string()),
@@ -148,13 +193,16 @@ mod tests {
             ),
         ] {
             let (app, _) = app(answer);
-            let (status, body) = send(&app, "GET", PATH, None).await;
+            let (status, mut body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
+            let unreadable = body["unreadable"].take();
             assert_eq!(
                 body,
                 json!({
                     "id": "projects/shop/services/deployment/web/logs/history",
                     "state": state,
+                    "source": {"service": STORE, "via": "zeabur-proxy"},
+                    "unreadable": null,
                     "range": "1h",
                     "lines": [],
                     "limit": 1000,
@@ -162,36 +210,96 @@ mod tests {
                     "message": message,
                 })
             );
+            if state == "unreadable" {
+                assert_eq!(unreadable[0]["resource"], "logs.proxy.zeabur.com (shop)");
+            } else {
+                assert_eq!(unreadable, json!([]));
+            }
         }
     }
 
     #[tokio::test]
-    async fn without_a_proxy_or_a_token_to_pass_on_it_is_not_installed() {
+    async fn without_a_proxy_the_log_store_is_read_as_the_person() {
+        let (app, cluster) = without_proxy(store);
+        let (status, body) = send(&app, "GET", &format!("{PATH}?limit=5"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "available", "{body}");
+        assert_eq!(
+            body["source"],
+            json!({"service": STORE, "via": "service-proxy"})
+        );
+        assert_eq!(body["lines"][0]["message"], "earlier");
+        assert_eq!(body["lines"][1]["message"], "later");
+        let asked = cluster.inspect(|s| s.proxy_requests.clone()).unwrap();
+        let [request] = asked.as_slice() else {
+            panic!("{asked:?}")
+        };
+        let (route, query) = request.split_once('?').unwrap();
+        assert_eq!(route, format!("{STORE}/select/logsql/query"));
+        let params: std::collections::BTreeMap<String, String> =
+            form_urlencoded::parse(query.as_bytes())
+                .into_owned()
+                .collect();
+        assert!(
+            params["query"].starts_with(r#"{kubernetes.pod_namespace="shop"} "#),
+            "{params:?}"
+        );
+        assert_eq!(params["limit"], "5");
+    }
+
+    #[tokio::test]
+    async fn without_the_right_to_use_the_log_stores_service_proxy_it_is_named() {
+        let (app, _) = without_proxy(store_refuses);
+        let (status, body) = send(&app, "GET", PATH, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "unreadable", "{body}");
+        assert_eq!(body["source"]["via"], "service-proxy");
+        assert_eq!(
+            body["unreadable"][0]["resource"],
+            "services/proxy (observability/vlsingle-victoria-logs)"
+        );
+        assert_eq!(body["lines"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn without_a_log_store_it_is_not_installed() {
         let cluster = MemoryCluster::new(State::default());
         for app in [
             TestApi::new(&cluster).signed_in(TOKEN).router(),
             TestApi::new(&cluster)
                 .with_clock(now)
                 .with_zeabur_proxy(Arc::new(Fake {
-                    answer: Ok(answer(200, "")),
+                    answer: Ok(answer(404, "")),
                     asked: Mutex::new(Vec::new()),
                 }))
+                .signed_in(TOKEN)
                 .router(),
         ] {
             let (status, body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            assert_eq!(
-                body,
-                json!({
-                    "id": "projects/shop/services/deployment/web/logs/history",
-                    "state": "not-installed",
-                    "range": "1h",
-                    "lines": [],
-                    "limit": 1000,
-                    "truncated": false,
-                })
-            );
+            assert_eq!(body["state"], "not-installed", "{body}");
+            assert_eq!(body["source"]["via"], "service-proxy");
+            assert_eq!(body["lines"], json!([]));
         }
+    }
+
+    #[tokio::test]
+    async fn a_proxy_without_logs_leaves_the_store_to_the_person() {
+        let cluster = MemoryCluster::new(State::default());
+        cluster.update(|s| {
+            s.proxied_text.insert(STORE.to_owned(), store);
+        });
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_clock(now)
+            .with_zeabur_proxy(Arc::new(Fake {
+                answer: Ok(answer(404, "")),
+                asked: Mutex::new(Vec::new()),
+            }))
+            .router();
+        let (_, body) = send(&app, "GET", PATH, None).await;
+        assert_eq!(body["state"], "available", "{body}");
+        assert_eq!(body["source"]["via"], "service-proxy");
     }
 
     #[tokio::test]

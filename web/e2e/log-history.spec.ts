@@ -15,6 +15,8 @@ function logHistory(state: string, extra: object = {}) {
   return {
     id: `projects/${namespace}/services/deployment/${service}/logs/history`,
     state,
+    source: { service: "observability/vlsingle-victoria-logs:9428", via: "zeabur-proxy" },
+    unreadable: [],
     range: "1h",
     lines: [],
     limit: 1000,

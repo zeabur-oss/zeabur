@@ -1547,11 +1547,12 @@ impl Cluster for MemoryCluster {
             let json = state.proxied.get(&key).copied();
             drop(state);
             match (text, json) {
-                (Some(answer), _) => answer(path_and_query),
-                (None, Some(answer)) => answer(path_and_query).map(|value| value.to_string()),
+                (Some(answer), _) => answer(path_and_query).map_err(ClusterError::Status),
+                (None, Some(answer)) => answer(path_and_query)
+                    .map(|value| value.to_string())
+                    .map_err(ClusterError::Status),
                 (None, None) => Err(not_found(&format!("services \"{}\"", service.name))),
             }
-            .map_err(ClusterError::Status)
         })
     }
 }
