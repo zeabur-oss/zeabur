@@ -14,7 +14,12 @@ import XIcon from "~icons/ph/x"
 import type { Schemas } from "@/api/client"
 import { databasesQuery, objectQuery, projectQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { DescribeYaml } from "@/components/describe-yaml"
+import { ObjectOverview } from "@/components/object-overview"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
+import { YamlView } from "@/components/yaml-view"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { parseObjectKey } from "@/lib/objects"
@@ -872,57 +877,178 @@ function byRole(items: Item[]) {
   return [...roles.entries()].sort(([a], [b]) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b))
 }
 
-function RealObject({ project, item, label, onClose }: { project: string; item: Item; label: string; onClose: () => void }) {
-  const address = parseObjectKey(item.key)
-  const object = useQuery({ ...objectQuery(project, address ?? { group: "", version: "", resource: "", name: "" }), enabled: !!address })
-  const where = whereInZeabur(item.owner, item)
-  const href = ownerHref(project, item.owner, item)
-  const status = object.data?.status
+type Ref = { apiVersion: string; kind: string; name: string }
+
+/** PROTOTYPE: the server would return these; here they are read off the YAML text. */
+function ownerRefs(yaml?: string): Ref[] {
+  const block = yaml?.match(/\n  ownerReferences:\n((?:  [- ] .*\n)+)/)?.[1]
+  if (!block) return []
+  return block
+    .split(/\n  - /)
+    .map((entry) => ({
+      apiVersion: entry.match(/apiVersion: (\S+)/)?.[1] ?? "",
+      kind: entry.match(/kind: (\S+)/)?.[1] ?? "",
+      name: entry.match(/name: (\S+)/)?.[1] ?? "",
+    }))
+    .filter((r) => r.kind && r.name)
+}
+
+function keyOfRef(kinds: Kind[], ref: Ref) {
+  const [group, version] = ref.apiVersion.includes("/") ? ref.apiVersion.split("/") : ["", ref.apiVersion]
+  const kind = kinds.find((k) => k.group === group && k.kind === ref.kind)
+  return kind ? `${group || "core"}/${version}/${kind.resource}/${ref.name}` : undefined
+}
+
+const READINESS: Record<string, [Health, string]> = {
+  current: ["ok", "就緒"],
+  inProgress: ["progress", "進行中"],
+  failed: ["fail", "失敗"],
+  terminating: ["progress", "刪除中"],
+  notFound: ["idle", "不存在"],
+}
+
+/** The ownerReferences above `objectKey`, outermost first, each a button. */
+function Chain({
+  project,
+  kinds,
+  objectKey,
+  depth,
+  onSelect,
+}: {
+  project: string
+  kinds: Kind[]
+  objectKey: string
+  depth: number
+  onSelect: (key: string) => void
+}) {
+  const address = parseObjectKey(objectKey)
+  const object = useQuery({ ...objectQuery(project, address!), enabled: !!address })
+  const ref = ownerRefs(object.data?.yaml)[0]
+  const up = ref ? keyOfRef(kinds, ref) : undefined
+  const label = `${object.data?.origin.kind ?? ""} ${address?.name ?? ""}`
+  return (
+    <>
+      {up && depth < 5 ? (
+        <>
+          <Chain project={project} kinds={kinds} objectKey={up} depth={depth + 1} onSelect={onSelect} />
+          <CaretRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </>
+      ) : null}
+      {depth === 0 ? (
+        <span className="font-mono text-xs font-medium" translate="no">
+          {label}
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onSelect(objectKey)}
+          className="rounded px-1 font-mono text-xs text-muted-foreground underline-offset-2 hover:bg-hover hover:text-foreground hover:underline"
+          translate="no"
+        >
+          {label}
+        </button>
+      )}
+    </>
+  )
+}
+
+function RealObject({
+  project,
+  kinds,
+  objectKey,
+  item,
+  onSelect,
+  onClose,
+}: {
+  project: string
+  kinds: Kind[]
+  objectKey: string
+  item?: Item
+  onSelect: (key: string) => void
+  onClose: () => void
+}) {
+  const address = parseObjectKey(objectKey)
+  const object = useQuery({ ...objectQuery(project, address!, { poll: true }), enabled: !!address })
+  if (!address) return null
+  const kind = object.data?.origin.kind
+  const where = item ? whereInZeabur(item.owner, item) : undefined
+  const href = item ? ownerHref(project, item.owner, item) : undefined
+  const [health, word] = READINESS[object.data?.readiness?.status ?? ""] ?? ["idle", "沒有狀態"]
+  const owner = item && item.owner.type !== "none" ? ownerName(item.owner) : undefined
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-sm font-medium" translate="no">
-            {item.name}
-          </p>
-          <p className="font-mono text-xs text-muted-foreground" translate="no">
-            {label} · {item.group ? `${item.group}/` : ""}
-            {item.version}
-          </p>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          {owner ? (
+            <>
+              {href ? (
+                <a href={href} className="rounded px-1 text-xs font-medium hover:bg-hover hover:underline">
+                  {owner}
+                </a>
+              ) : (
+                <span className="px-1 text-xs font-medium">{owner}</span>
+              )}
+              <CaretRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </>
+          ) : null}
+          <Chain project={project} kinds={kinds} objectKey={objectKey} depth={0} onSelect={onSelect} />
         </div>
         <button type="button" onClick={onClose} aria-label="關閉" className="rounded p-1 hover:bg-muted md:hidden">
           <XIcon className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-sm">
+          <StatusDot health={health} />
+          {word}
+          {object.data?.readiness?.reason ? (
+            <span className="font-mono text-xs text-muted-foreground" translate="no">
+              {object.data.readiness.reason}
+            </span>
+          ) : null}
+        </span>
         {where && href ? (
           <a href={href} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm hover:bg-hover">
             <span className="text-muted-foreground">在 Zeabur 看：</span>
             {where}
             <ArrowSquareOutIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
           </a>
-        ) : (
-          <span className="rounded-lg border border-dashed px-3 py-1.5 text-sm text-muted-foreground">
-            Zeabur 沒有對應的畫面
-          </span>
-        )}
-        <span className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-sm">
-          <StatusDot health={item.health} />
-          {item.why ?? "正常"}
+        ) : null}
+        <span className="font-mono text-xs text-muted-foreground" translate="no">
+          {address.group ? `${address.group}/` : ""}
+          {address.version}
         </span>
       </div>
-      {item.reason ? (
-        <p className="font-mono text-xs text-fail" translate="no">
-          {item.reason}
-        </p>
-      ) : null}
-      <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
-        <p className="border-b bg-muted/30 px-4 py-2 type-meta text-muted-foreground">實際的物件</p>
-        <pre className="max-h-[60vh] overflow-auto px-4 py-3 font-mono text-xs leading-5" translate="no">
-          {object.isPending ? "讀取中…" : object.isError ? "讀不到這個物件" : object.data.yaml}
-          {status && Object.keys(status).length ? `\n# status\n${JSON.stringify(status, null, 2)}` : ""}
-        </pre>
-      </div>
+      {object.isPending ? (
+        <LoadingRows label="讀取中" rows={6} />
+      ) : object.isError ? (
+        <Problem error={object.error} />
+      ) : (
+        <div className="rounded-xl border border-v2-border bg-card p-4">
+          <DescribeYaml
+            describe={
+              <ObjectOverview
+                project={project}
+                address={address}
+                kind={object.data.origin.kind}
+                status={object.data.status}
+                failed={object.data.failedCondition}
+              />
+            }
+            yaml={
+              <YamlView
+                project={project}
+                address={address}
+                yaml={object.data.yaml}
+                managedBy={object.data.provenance.tool}
+                kind={kind}
+                onDeleted={onClose}
+              />
+            }
+            className="flex flex-col gap-4"
+          />
+        </div>
+      )}
     </div>
   )
 }
@@ -932,7 +1058,9 @@ export function VariantG({ project, kinds }: Props) {
   const labelOf = kindLabels(items)
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
   const [open, setOpen] = useState<Set<string>>(new Set(["none", "service/StatefulSet/redis"]))
-  const [selected, setSelected] = useState<string | undefined>(wide ? "data-redis-0-backup-nightly-1" : undefined)
+  const [selected, setSelected] = useState<string | undefined>(
+    wide ? "core/v1/pods/redis-0" : undefined,
+  )
   const owners = new Map<string, { o: Owner; items: Item[] }>()
   for (const i of items) {
     const k = ownerKey(i.owner)
@@ -940,7 +1068,7 @@ export function VariantG({ project, kinds }: Props) {
     g.items.push(i)
     owners.set(k, g)
   }
-  const current = items.find((i) => i.name === selected)
+  const current = items.find((i) => i.key === selected)
   const section = (title: string, type: Owner["type"]) => {
     const list = [...owners.entries()].filter(([, g]) => g.o.type === type)
     if (!list.length) return null
@@ -979,10 +1107,10 @@ export function VariantG({ project, kinds }: Props) {
                         <button
                           key={i.key}
                           type="button"
-                          onClick={() => setSelected(i.name)}
+                          onClick={() => setSelected(i.key)}
                           className={cn(
                             "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left",
-                            selected === i.name ? "bg-muted" : "hover:bg-hover",
+                            selected === i.key ? "bg-muted" : "hover:bg-hover",
                           )}
                         >
                           <StatusDot health={i.health} />
@@ -1011,9 +1139,20 @@ export function VariantG({ project, kinds }: Props) {
         {section("資料庫", "database")}
         {section("其他", "zeabur")}
       </nav>
-      {current ? (
+      {selected ? (
         <div className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:sticky md:top-4 md:z-auto md:min-w-0 md:flex-1 md:self-start md:overflow-visible md:bg-transparent md:p-0">
-          <RealObject project={project} item={current} label={labelOf(current)} onClose={() => setSelected(undefined)} />
+          <RealObject
+            project={project}
+            kinds={kinds}
+            objectKey={selected}
+            item={current}
+            onSelect={(key) => {
+              const owner = items.find((i) => i.key === key)?.owner
+              if (owner) setOpen(new Set(open).add(ownerKey(owner)))
+              setSelected(key)
+            }}
+            onClose={() => setSelected(undefined)}
+          />
         </div>
       ) : (
         <p className="hidden flex-1 pt-10 text-center text-sm text-muted-foreground md:block">從左邊選一個物件</p>
