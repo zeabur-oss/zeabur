@@ -15,6 +15,7 @@ pub mod install;
 pub mod installed;
 mod kube_version;
 pub mod measured;
+pub mod readme;
 pub mod templates;
 pub mod versions;
 pub mod zeabur;
