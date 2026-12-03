@@ -22477,7 +22477,7 @@ components:
           $ref: "#/components/schemas/BackupState"
           description: |-
             How it stands: not reachable, or the newest finished backup that wrote to it
-            ([`location_state`]).
+            ([`locate`]).
         unreadable:
           type:
           - string

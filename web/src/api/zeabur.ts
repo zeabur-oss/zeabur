@@ -3406,7 +3406,7 @@ export type VeleroLocation = {
   region?: string | null
   /**
    * How it stands: not reachable, or the newest finished backup that wrote to it
-   * ([`location_state`]).
+   * ([`locate`]).
    */
   state: BackupState
   /**
