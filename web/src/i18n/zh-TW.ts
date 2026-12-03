@@ -2331,9 +2331,9 @@ export const zhTW: Messages = {
   "clusterBackups.phase.unavailable": "無法連線",
   "clusterBackups.phase.unknown": "尚未檢查",
   "clusterBackups.phase.lastFailed": "上次備份失敗",
-  "clusterBackups.phase.noBackup": "可連線，還沒有備份",
-  "clusterBackups.targets.title": "需要看一下的備份",
-  "clusterBackups.targets.unread": (names) => `讀不到 ${names} 的備份`,
+  "clusterBackups.phase.noBackup": "可連線，但還沒有備份",
+  "clusterBackups.targets.title": "要留意的備份",
+  "clusterBackups.targets.unread": (names) => `無法讀取備份：${names}`,
   "clusterBackups.checked": "上次檢查",
   "clusterBackups.outside":
     "請用叢集以外的儲存，例如 Cloudflare R2、Backblaze B2 或 AWS S3，叢集出事時備份才還在。",
