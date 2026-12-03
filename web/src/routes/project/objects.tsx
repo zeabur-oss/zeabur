@@ -24,6 +24,7 @@ import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
+import { PlacementDemo } from "@/routes/project/placement.prototype"
 import {
   PrototypeSwitcher,
   VariantB,
@@ -114,6 +115,14 @@ export function ObjectsPage() {
     ].filter((k) => !kinds.get(k)?.listed),
   )
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
+
+  if (search.variant === "I")
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <PlacementDemo project={project} selected={search.object} />
+        <PrototypeSwitcher current="I" />
+      </div>
+    )
 
   if (search.variant === "H" && search.object)
     return (

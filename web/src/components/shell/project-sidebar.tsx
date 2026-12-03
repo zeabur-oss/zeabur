@@ -22,6 +22,7 @@ import { SearchRow } from "@/components/shell/search-row"
 import { ProjectSwitcher } from "@/components/shell/switchers"
 import { StatusDot, StatusPill, useStatusWord } from "@/components/status"
 import { useSidebarObjects } from "@/routes/project/objects.prototype"
+import { PlacementSidebar } from "@/routes/project/placement.prototype"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { formatAgo } from "@/lib/format"
@@ -146,6 +147,9 @@ function ProjectNav({ project }: { project: string }) {
     select: (s) => (s.location.search as Record<string, unknown>).variant as string | undefined,
   })
   const prototype = variant !== undefined
+  const selected = useRouterState({
+    select: (s) => (s.location.search as Record<string, unknown>).object as string | undefined,
+  })
 
   const pageRow = ({ entry, to, icon: EntryIcon }: PageEntry) => (
     <SidebarItem
@@ -193,7 +197,9 @@ function ProjectNav({ project }: { project: string }) {
       <SearchRow />
       <SidebarContent>
         <SidebarGroup>{pages.map(pageRow)}</SidebarGroup>
+        {variant === "I" ? <PlacementSidebar project={project} selected={selected} /> : null}
         <SidebarSection
+          className={variant === "I" ? "hidden" : undefined}
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
@@ -207,11 +213,11 @@ function ProjectNav({ project }: { project: string }) {
             </div>
           ) : null}
         </SidebarSection>
-        <DatabaseSection project={project} />
-        <ObjectStorageSection project={project} />
+        {variant === "I" ? null : <DatabaseSection project={project} />}
+        {variant === "I" ? null : <ObjectStorageSection project={project} />}
         {variant === "H" ? <PrototypeObjects project={project} /> : null}
         <SidebarSection
-          className={variant === "H" ? "hidden" : undefined}
+          className={variant === "H" || variant === "I" ? "hidden" : undefined}
           title={t("column.advanced")}
           open={advancedOpen || advancedHolds}
           // Held open by the page shown, a click is not a choice to remember.

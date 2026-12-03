@@ -1389,6 +1389,7 @@ export const VARIANTS = [
   { key: "F", name: "依種類" },
   { key: "G", name: "整理過的樹＋實際物件" },
   { key: "H", name: "物件放進側邊欄" },
+  { key: "I", name: "三條規則擺放示範" },
 ] as const
 
 export function PrototypeSwitcher({ current }: { current: string }) {
