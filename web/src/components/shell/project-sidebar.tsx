@@ -164,7 +164,8 @@ function ProjectNav({ project }: { project: string }) {
         <Link to={to} params={{ project }} activeOptions={{ exact: true, includeSearch: false }} />
       }
       icon={<EntryIcon aria-hidden="true" />}
-      current={place.entry === entry}
+      // Under G2-lax a tree row is the current place, not the page.
+      current={place.entry === entry && !(lax && entry === "objects")}
       trailing={
         prototype && entry === "objects" && (!lax || fixtureAttention(LAX)) ? <StatusDot health="fail" /> : undefined
       }
@@ -196,6 +197,7 @@ function ProjectNav({ project }: { project: string }) {
           </Link>
           <ProjectSwitcher current={project} />
         </div>
+        {lax ? <p className="truncate text-xs text-tertiary">模擬：lax 叢集上的專案</p> : null}
         {summary?.description && !lax ? (
           <p className="truncate text-xs text-tertiary" title={summary.description}>
             {summary.description}

@@ -169,7 +169,7 @@ export function ObjectsPage() {
             project={project}
             kinds={[...kinds.values()]}
             onOpen={(key) => set({ object: key })}
-            fixture={search.variant === "G2-lax" ? { label: "模擬：lax 叢集的 kazan-furtimes-legacy", objs: LAX } : undefined}
+            fixture={search.variant === "G2-lax" ? { objs: LAX } : undefined}
           />
         ) : search.variant === "H" ? (
           <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />

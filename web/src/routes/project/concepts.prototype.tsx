@@ -218,7 +218,7 @@ function concepts(objs: Obj[]): Concept[] {
         id: `backup/${s.name}`,
         where,
         type: "backup",
-        title: `${cron(s.yaml.match(/schedule: "?([^"\n]+)"?\n\s+prune/)?.[1] ?? s.yaml.match(/schedule: (.+)/)?.[1])} 備份 ${pvc.name}`,
+        title: `${pvc.name} 備份`,
         health: runs[0]?.health ?? "idle",
         summary: summarize(runs, snapshots.length, restores.length),
         members: [s, ...secrets, ...backups, ...snapshots, ...restores, ...prunes, ...jobs],
@@ -253,7 +253,7 @@ function concepts(objs: Obj[]): Concept[] {
         id: `backup/${b.name}`,
         where: k,
         type: "backup",
-        title: `${cron(first(/cron: (.+)/, b.yaml))} 備份 ${owner.name}`,
+        title: "排程備份",
         health: runs[0]?.health ?? "idle",
         summary: summarize(runs, 0, 0),
         members: take([b, ...of("CronJob").filter((c) => c.name === b.name), ...jobs]),
@@ -356,31 +356,97 @@ const rootsOf = (objs: Obj[]) => {
 }
 const rootName = (o: Owner) => (o.type === "service" || o.type === "database" ? o.name : "")
 
-/** The project sidebar's services and databases for simulated objects; a row opens that root on the objects page. */
-export function FixtureSidebar({ project, objs, variant }: { project: string; objs: Obj[]; variant: string }) {
-  const list = concepts(objs)
-  const hash = useRouterState({ select: (s) => s.location.hash })
-  const rows = (type: Owner["type"]) =>
-    [...rootsOf(objs)]
-      .filter(([, o]) => o.type === type)
-      .map(([k, o]) => {
-        const health = worst(list.filter((c) => c.where === k).map((c) => c.health))
-        return (
-          <SidebarItem
-            key={k}
-            render={<Link to="/projects/$project/objects" params={{ project }} search={{ variant }} hash={rootName(o)} />}
-            icon={type === "database" ? <DatabaseIcon /> : <GlobeIcon />}
-            current={hash === rootName(o)}
-            trailing={<StatusDot health={health} />}
-          >
-            <span translate="no">{rootName(o)}</span>
-          </SidebarItem>
-        )
-      })
+const byOrder = (a: Concept, b: Concept) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type)
+const fromHash = (hash: string) => {
+  try {
+    return decodeURIComponent(hash)
+  } catch {
+    return hash
+  }
+}
+
+/** The row a page shows: the one in the hash, else the first that needs handling, else the first row of the first root. */
+function pickConcept(list: Concept[], roots: Map<string, Owner>, hash: string) {
+  const first = [...roots.keys()][0]
+  return (
+    list.find((c) => c.id === fromHash(hash)) ??
+    list.find((c) => c.where === "attention") ??
+    list.filter((c) => c.where === first).sort(byOrder)[0]
+  )
+}
+
+/** The concept tree: 需要處理, services, databases and the project-level sections. */
+function Tree({
+  list,
+  roots,
+  selected,
+  item,
+}: {
+  list: Concept[]
+  roots: Map<string, Owner>
+  selected?: string
+  item: (c: Concept) => { onClick?: () => void; render?: React.ReactElement }
+}) {
+  const row = (c: Concept, withWord = false) => (
+    <SidebarItem
+      key={c.id}
+      tone={withWord ? "default" : "child"}
+      icon={ICON[c.type]}
+      current={selected === c.id}
+      trailing={c.health === "ok" ? undefined : <StatusDot health={c.health} />}
+      {...item(c)}
+    >
+      {withWord ? <span className="text-tertiary">{WORD[c.type]} </span> : null}
+      <span translate="no">{c.title}</span>
+    </SidebarItem>
+  )
+  const rootMenu = (k: string, o: Owner) => {
+    const mine = list.filter((c) => c.where === k).sort(byOrder)
+    const health = worst(mine.map((c) => c.health))
+    return (
+      <SidebarMenu
+        key={k}
+        icon={o.type === "database" ? <DatabaseIcon /> : <CubeIcon />}
+        label={<span translate="no">{rootName(o)}</span>}
+        badge={RANK[health] >= RANK.progress ? <StatusDot health={health} /> : undefined}
+        active={mine.some((c) => c.id === selected)}
+        defaultOpen={mine.some((c) => c.id === selected || RANK[c.health] >= RANK.warn)}
+      >
+        {mine.map((c) => row(c))}
+      </SidebarMenu>
+    )
+  }
+  const section = (title: string, where: string) => {
+    const mine = list.filter((c) => c.where === where)
+    return mine.length ? <SidebarSection title={title}>{mine.map((c) => row(c, true))}</SidebarSection> : null
+  }
+  const byType = (t: Owner["type"]) => [...roots].filter(([, o]) => o.type === t)
   return (
     <>
-      <SidebarSection title="服務">{rows("service")}</SidebarSection>
-      <SidebarSection title="資料庫">{rows("database")}</SidebarSection>
+      {section("需要處理", "attention")}
+      <SidebarSection title="服務">{byType("service").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
+      <SidebarSection title="資料庫">{byType("database").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
+      {section("專案共用", "shared")}
+      {section("Zeabur 管理", "zeabur")}
+      {section("其他", "other")}
+    </>
+  )
+}
+
+/** The concept tree in the project sidebar, for simulated objects. A row opens on the objects page. */
+export function FixtureSidebar({ project, objs, variant }: { project: string; objs: Obj[]; variant: string }) {
+  const list = concepts(objs)
+  const roots = rootsOf(objs)
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const onObjects = useRouterState({ select: (s) => s.location.pathname.endsWith("/objects") })
+  return (
+    <>
+      <Tree
+        list={list}
+        roots={roots}
+        selected={onObjects ? pickConcept(list, roots, hash)?.id : undefined}
+        item={(c) => ({ render: <Link to="/projects/$project/objects" params={{ project }} search={{ variant }} hash={c.id} /> })}
+      />
     </>
   )
 }
@@ -397,88 +463,44 @@ export function VariantG2({
   project: string
   kinds: Schemas.ObjectKind[]
   onOpen: (key: string) => void
-  /** Simulated objects shown instead of the project's own; they open inline, not in the sheet. */
-  fixture?: { label: string; objs: Obj[] }
+  /** Simulated objects; the tree is in the project sidebar and objects open inline, not in the sheet. */
+  fixture?: { objs: Obj[] }
 }) {
   const items = useItems(project, fixture ? [] : kinds)
   const live = useObjects(project, items)
   const objs = fixture?.objs ?? live
   const list = objs ? concepts(objs) : []
+  const roots = rootsOf(objs ?? [])
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
-  // A project sidebar row sets the hash to a root's name; it opens that root's first row.
   const hash = useRouterState({ select: (s) => s.location.hash })
-  const [pick, setPick] = useState<{ id: string; hash: string } | undefined>()
-  const picked = pick?.hash === hash ? pick.id : undefined
-  const setPicked = (id: string | undefined) => setPick(id ? { id, hash } : undefined)
-  const fromHash = [...rootsOf(objs ?? [])].find(([, o]) => rootName(o) === hash)?.[0]
-  const selected =
-    list.find((c) => c.id === picked) ??
-    (fromHash ? list.filter((c) => c.where === fromHash).sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))[0] : undefined) ??
-    (wide ? list.find((c) => c.where === "attention") : undefined)
+  const [picked, setPicked] = useState<string | undefined>()
   if (!objs) return <p className="py-10 text-center type-body text-secondary">讀取中…</p>
 
-  const roots = new Map<string, Owner>()
-  for (const o of objs) if (o.owner.type === "service" || o.owner.type === "database") roots.set(ownerKey(o.owner), o.owner)
-  const row = (c: Concept, withWord = false) => (
-    <SidebarItem
+  const view = (c: Concept, onBack?: () => void) => (
+    <ConceptView
       key={c.id}
-      icon={ICON[c.type]}
-      current={selected?.id === c.id}
-      onClick={() => setPicked(c.id)}
-      trailing={c.health === "ok" ? undefined : <StatusDot health={c.health} />}
-    >
-      {withWord ? <span className="text-tertiary">{WORD[c.type]} </span> : null}
-      <span translate="no">{c.title}</span>
-    </SidebarItem>
+      project={project}
+      c={c}
+      root={fixture ? undefined : roots.get(c.where)}
+      rootName={roots.has(c.where) ? rootName(roots.get(c.where)!) : undefined}
+      onBack={onBack}
+      onOpen={fixture ? undefined : onOpen}
+    />
   )
-  const rootMenu = (k: string, o: Owner) => {
-    const mine = list.filter((c) => c.where === k).sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
-    const health = worst(mine.map((c) => c.health))
-    return (
-      <SidebarMenu
-        // Remounts when the project sidebar picks a root, so that root opens.
-        key={`${k}#${hash}`}
-        icon={o.type === "database" ? <DatabaseIcon /> : <CubeIcon />}
-        label={o.type === "service" || o.type === "database" ? o.name : k}
-        badge={RANK[health] >= RANK.progress ? <StatusDot health={health} /> : undefined}
-        active={mine.some((c) => c.id === selected?.id)}
-        defaultOpen={mine.some((c) => c.id === selected?.id || RANK[c.health] >= RANK.warn)}
-      >
-        {mine.map((c) => row(c))}
-      </SidebarMenu>
-    )
+  if (fixture) {
+    const c = pickConcept(list, roots, hash)
+    return <div className="w-full max-w-3xl">{c ? view(c) : null}</div>
   }
-  const section = (title: string, where: string) => {
-    const mine = list.filter((c) => c.where === where)
-    return mine.length ? <SidebarSection title={title}>{mine.map((c) => row(c, true))}</SidebarSection> : null
-  }
-  const byType = (t: Owner["type"]) => [...roots].filter(([, o]) => o.type === t)
 
+  const selected = list.find((c) => c.id === picked) ?? (wide ? list.find((c) => c.where === "attention") : undefined)
   return (
     <div className="flex min-h-0 flex-1 gap-6">
       <nav aria-label="專案內容" className="flex w-full shrink-0 flex-col self-start rounded-xl border border-v2-border bg-card p-2 md:w-80">
-        {fixture ? <p className="px-2 pt-1 pb-2 type-nano text-tertiary">{fixture.label}</p> : null}
-        {section("需要處理", "attention")}
-        <SidebarSection title="服務">{byType("service").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
-        <SidebarSection title="資料庫">{byType("database").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
-        {section("專案共用", "shared")}
-        {section("Zeabur 管理", "zeabur")}
-        {section("其他", "other")}
+        <Tree list={list} roots={roots} selected={selected?.id} item={(c) => ({ onClick: () => setPicked(c.id) })} />
       </nav>
       {selected ? (
         <div className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:sticky md:top-4 md:z-auto md:min-w-0 md:flex-1 md:self-start md:overflow-visible md:bg-transparent md:p-0">
-          <ConceptView
-            key={selected.id}
-            project={project}
-            c={selected}
-            root={fixture ? undefined : roots.get(selected.where)}
-            rootName={(() => {
-              const r = roots.get(selected.where)
-              return r && (r.type === "service" || r.type === "database") ? r.name : undefined
-            })()}
-            onBack={() => setPicked(undefined)}
-            onOpen={fixture ? undefined : onOpen}
-          />
+          {view(selected, () => setPicked(undefined))}
         </div>
       ) : (
         <p className="hidden flex-1 pt-10 text-center type-body text-secondary md:block">從左邊選一項</p>
@@ -590,7 +612,8 @@ function ConceptView({
   c: Concept
   root?: Owner
   rootName?: string
-  onBack: () => void
+  /** Shown on phones when the tree sits on the same page. */
+  onBack?: () => void
   /** Opens an object in the side sheet; without it the YAML opens inline. */
   onOpen?: (key: string) => void
 }) {
@@ -598,10 +621,12 @@ function ConceptView({
   const [inline, setInline] = useState<string | undefined>()
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Button variant="ghost" size="sm" className="self-start md:hidden" onClick={onBack}>
-        <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
-        返回
-      </Button>
+      {onBack ? (
+        <Button variant="ghost" size="sm" className="self-start md:hidden" onClick={onBack}>
+          <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
+          返回
+        </Button>
+      ) : null}
       <p className="-mb-3 flex items-center gap-1.5 type-nano text-tertiary [&_svg]:size-3.5">
         {ICON[c.type]}
         {WORD[c.type]}
@@ -638,7 +663,7 @@ function ConceptView({
                 <span className="w-24 shrink-0" title={r.obj.name}>
                   <Ago iso={r.obj.createdAt} />
                 </span>
-                <span className={cn("min-w-0 flex-1 truncate", r.health === "fail" && !r.muted ? "text-fail-strong" : "text-secondary")}>
+                <span className={cn("min-w-0 flex-1 md:truncate", r.health === "fail" && !r.muted ? "text-fail-strong" : "text-secondary")}>
                   {r.health === "fail" ? (r.obj.why ?? "失敗") + (r.muted ? "（之後已經成功）" : "") : "成功"}
                 </span>
               </li>
