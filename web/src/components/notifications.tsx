@@ -36,7 +36,6 @@ import {
   settingsOf,
   STORED_FIELDS,
   statusHealth,
-  verdictOf,
   type ChannelForm,
   type ChannelKind,
   type Event,
@@ -116,18 +115,13 @@ type Open =
 function VerdictLine({ data }: { data: Data }) {
   const t = useT()
   const v = data.verdict
-  const shown = verdictOf(data)
   return (
     <p
       className="flex min-w-0 flex-1 items-center gap-2 type-body font-medium text-main"
       role="status"
     >
-      <StatusDot health={shown.health} />
-      {shown.unread !== undefined
-        ? t("notify.verdict.unread", shown.unread)
-        : v.outcome === "none"
-          ? t("notify.verdict.none")
-          : t(`notify.verdict.${v.outcome}`, v.count)}
+      <StatusDot health={v.health} />
+      {v.outcome === "none" ? t("notify.verdict.none") : t(`notify.verdict.${v.outcome}`, v.count)}
     </p>
   )
 }

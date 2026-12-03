@@ -415,6 +415,9 @@ pub enum ChannelsOutcome {
     Waiting,
     /// Channels are active; `count` says how many.
     Ok,
+    /// Channels that could not be read leave it unknown, and none is refused or loading; `count`
+    /// says how many could not be read.
+    Unknown,
 }
 
 /// The first line of a set of channels: whether alerts reach anyone, and what is wrong when not.
@@ -430,9 +433,9 @@ pub struct ChannelsVerdict {
 }
 
 impl ChannelsVerdict {
-    /// The verdict of `channels`.
+    /// The verdict of `channels`, when `unread` more could not be read.
     #[must_use]
-    pub fn of(channels: &[AlertmanagerChannel]) -> Self {
+    pub fn of(channels: &[AlertmanagerChannel], unread: usize) -> Self {
         let count = |status| channels.iter().filter(|c| c.status == status).count();
         let (outcome, count, health) = if channels.is_empty() {
             (ChannelsOutcome::None, 0, Health::Idle)
@@ -450,6 +453,15 @@ impl ChannelsVerdict {
                 count(AlertmanagerChannelStatus::Active),
                 Health::Ok,
             )
+        };
+        let (outcome, count, health) = if unread > 0
+            && !matches!(
+                outcome,
+                ChannelsOutcome::Rejected | ChannelsOutcome::Waiting
+            ) {
+            (ChannelsOutcome::Unknown, unread, Health::Warn)
+        } else {
+            (outcome, count, health)
         };
         Self {
             outcome,
@@ -1563,7 +1575,7 @@ mod tests {
         };
         let verdict = |statuses: &[AlertmanagerChannelStatus]| {
             let channels: Vec<_> = statuses.iter().copied().map(channel).collect();
-            let v = ChannelsVerdict::of(&channels);
+            let v = ChannelsVerdict::of(&channels, 0);
             (v.outcome, v.count, v.health)
         };
         assert_eq!(verdict(&[]), (ChannelsOutcome::None, 0, Health::Idle));
@@ -1584,6 +1596,38 @@ mod tests {
                 AlertmanagerChannelStatus::Waiting
             ]),
             (ChannelsOutcome::Ok, 1, Health::Ok)
+        );
+    }
+
+    #[test]
+    fn channels_that_could_not_be_read_leave_the_verdict_unknown_unless_one_is_refused() {
+        let channel = |status| AlertmanagerChannel {
+            name: "c".to_owned(),
+            config: "c".to_owned(),
+            kind: AlertmanagerChannelKind::Slack,
+            target: None,
+            events: Vec::new(),
+            managed: true,
+            status,
+            reason: None,
+            fix: None,
+            fields: BTreeMap::new(),
+        };
+        let verdict = |statuses: &[AlertmanagerChannelStatus], unread| {
+            let channels: Vec<_> = statuses.iter().copied().map(channel).collect();
+            let v = ChannelsVerdict::of(&channels, unread);
+            (v.outcome, v.count, v.health)
+        };
+        let unknown = |count| (ChannelsOutcome::Unknown, count, Health::Warn);
+        assert_eq!(verdict(&[], 1), unknown(1));
+        assert_eq!(verdict(&[AlertmanagerChannelStatus::Active], 2), unknown(2));
+        assert_eq!(
+            verdict(&[AlertmanagerChannelStatus::Rejected], 1),
+            (ChannelsOutcome::Rejected, 1, Health::Fail)
+        );
+        assert_eq!(
+            verdict(&[AlertmanagerChannelStatus::Waiting], 1),
+            (ChannelsOutcome::Waiting, 1, Health::Idle)
         );
     }
 

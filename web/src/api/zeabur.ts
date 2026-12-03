@@ -2990,6 +2990,7 @@ export const ChannelsOutcome = {
   rejected: "rejected",
   waiting: "waiting",
   ok: "ok",
+  unknown: "unknown",
 } as const
 
 /**

@@ -334,7 +334,7 @@ async fn answer(
         namespace: namespace.to_owned(),
         events: scope.events().to_vec(),
         channels: Vec::new(),
-        verdict: ChannelsVerdict::of(&[]),
+        verdict: ChannelsVerdict::of(&[], 0),
         rules: None,
         can_change: Permission::Unknown,
         can_test: Permission::Unknown,
@@ -368,7 +368,7 @@ async fn answer(
         }
     }
     channels.sort_by(|a, b| (!a.managed, &a.name).cmp(&(!b.managed, &b.name)));
-    out.verdict = ChannelsVerdict::of(&channels);
+    out.verdict = ChannelsVerdict::of(&channels, out.unread.len());
     out.channels = channels;
     if scope == Scope::Cluster {
         out.rules = cluster

@@ -2709,7 +2709,7 @@ export const en = {
       : `Waiting for Alertmanager to load ${n} channels.`,
   "notify.verdict.ok": (n: number) =>
     n === 1 ? "1 channel receives alerts." : `${n} channels receive alerts.`,
-  "notify.verdict.unread": (n: number) =>
+  "notify.verdict.unknown": (n: number) =>
     n === 1
       ? "A channel can't be read, so Zeabur can't tell whether alerts reach it."
       : `${n} channels can't be read, so Zeabur can't tell whether alerts reach them.`,

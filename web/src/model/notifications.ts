@@ -126,16 +126,3 @@ export function settingsOf(form: ChannelForm): Settings {
 }
 
 export const statusHealth = { active: "ok", rejected: "fail", waiting: "idle" } as const
-
-/** The first line of the channels: the server's verdict, unless channels that could not be read
- * leave it unknown. A channel that was refused or is still loading stays the first thing to say. */
-export function verdictOf(data: Pick<Schemas.Notifications, "verdict" | "unread">): {
-  health: Schemas.Health
-  unread: number | undefined
-} {
-  const unread = data.unread?.length ?? 0
-  const known = data.verdict.outcome === "rejected" || data.verdict.outcome === "waiting"
-  return unread > 0 && !known
-    ? { health: "warn", unread }
-    : { health: data.verdict.health, unread: undefined }
-}

@@ -2471,7 +2471,7 @@ export const zhTW: Messages = {
   "notify.verdict.rejected": (n) => `Alertmanager 拒絕了 ${n} 個管道，這些管道收不到警示。`,
   "notify.verdict.waiting": (n) => `等待 Alertmanager 載入 ${n} 個管道。`,
   "notify.verdict.ok": (n) => `${n} 個管道會收到警示。`,
-  "notify.verdict.unread": (n) => `有 ${n} 個管道讀不到，無法確定警示是否會送到。`,
+  "notify.verdict.unknown": (n) => `有 ${n} 個管道讀不到，無法確定警示是否會送到。`,
   "notify.rules.missing": "Zeabur 的警示規則沒有安裝，管道只會收到其他規則的警示。",
   "notify.rules.outdated": "Zeabur 的警示規則來自其他 Zeabur 版本，有些事件可能不會送到管道。",
   "notify.rules.missingApply": "安裝規則",
