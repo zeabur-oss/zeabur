@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SidebarItem, SidebarMenu, SidebarSection } from "@zeabur-oss/design-system/components/sidebar"
-import { useQueries } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link, useRouterState } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
@@ -27,23 +27,26 @@ import KeyIcon from "~icons/ph/key"
 import PlugsIcon from "~icons/ph/plugs"
 import QuestionIcon from "~icons/ph/question"
 import SlidersIcon from "~icons/ph/sliders"
+import ShieldIcon from "~icons/ph/shield"
 import UsersIcon from "~icons/ph/users"
 
 import type { Schemas } from "@/api/client"
-import { objectQuery } from "@/api/queries"
+import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
 import { Ago, Panel, Row, Rows } from "@/components/bits"
 import { StatusDot, StatusPill } from "@/components/status"
 import { kindName } from "@/i18n/kind-name"
 import { parseObjectKey } from "@/lib/objects"
 import type { Icon } from "@/lib/icon"
+import { databaseLink, serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
+import { withoutBackups } from "@/model/backup-parts.prototype"
 import type { Health } from "@/model/service"
 import { ownerHref, ownerKey, useItems, type Item, type Owner } from "@/routes/project/objects.prototype"
 import { StoreShell } from "@/routes/store/shell"
 
 type Obj = Item & { yaml: string; ready: Health }
 type Run = { obj: Obj; health: Health; muted: boolean }
-type Type = "run" | "domain" | "address" | "vars" | "disk" | "backup" | "store" | "access" | "alerts" | "other"
+type Type = "run" | "domain" | "address" | "vars" | "disk" | "backup" | "users" | "store" | "access" | "alerts" | "policy" | "other"
 type Concept = {
   id: string
   /** The root it belongs to (an owner key), or a project-level section. */
@@ -69,9 +72,11 @@ const ICON: Record<Type, ReactNode> = {
   vars: <SlidersIcon />,
   disk: <HardDrivesIcon />,
   backup: <ArchiveIcon />,
+  users: <UsersIcon />,
   store: <KeyIcon />,
   access: <UsersIcon />,
   alerts: <GearSixIcon />,
+  policy: <ShieldIcon />,
   other: <QuestionIcon />,
 }
 const WORD: Record<Type, string> = {
@@ -81,12 +86,14 @@ const WORD: Record<Type, string> = {
   vars: "變數",
   disk: "磁碟",
   backup: "備份",
+  users: "資料庫帳號",
   store: "密鑰來源",
   access: "成員與權杖",
   alerts: "告警通知",
+  policy: "網路規則",
   other: "其他",
 }
-const ORDER: Type[] = ["run", "domain", "address", "vars", "disk", "backup", "store", "access", "alerts", "other"]
+const ORDER: Type[] = ["run", "domain", "address", "vars", "disk", "backup", "users", "store", "access", "alerts", "policy", "other"]
 const RANK: Record<Health, number> = { fail: 4, warn: 3, progress: 2, idle: 1, ok: 0 }
 const worst = (hs: Health[]) => hs.reduce<Health>((a, b) => (RANK[b] > RANK[a] ? b : a), "ok")
 const READY: Record<string, Health> = { current: "ok", inProgress: "progress", failed: "fail" }
@@ -161,7 +168,8 @@ function concepts(objs: Obj[]): Concept[] {
     const certs = take(of("Certificate").filter((c) => all(/- (\S+)/g, c.yaml.split("dnsNames:")[1] ?? "").includes(host)))
     const challenges = take(of("Challenge").filter((ch) => certs.some((c) => ch.name.startsWith(`${c.name}-`))))
     const middlewares = take(of("Middleware").filter((m) => h.members.some((i) => m.name.startsWith(`${i.name}-`)) && middlewareHost(m, hosts) === host))
-    const members = [...new Set([...h.members, ...certs, ...challenges, ...middlewares])]
+    const tls = take(of("Secret").filter((x) => certs.some((c) => c.yaml.includes(`secretName: ${x.name}\n`))))
+    const members = [...new Set([...h.members, ...certs, ...challenges, ...middlewares, ...tls])]
     const cert = worst([...certs, ...challenges].map((m) => m.ready))
     const broken = certs.find((c) => c.ready === "fail")
     add({
@@ -238,6 +246,10 @@ function concepts(objs: Obj[]): Concept[] {
     }
   }
 
+  // K8up runs backups as its own ServiceAccount, bound in the namespace (fixtures/charts/k8up.yaml).
+  const k8up = out.find((c) => c.type === "backup" && c.members.some((m) => m.kind === "Schedule" && m.group === "k8up.io"))
+  if (k8up) k8up.members.push(...take(objs.filter((o) => o.name === "pod-executor" || o.name === "pod-executor-namespaced")))
+
   // Database backups that name their database in a field (CloudNativePG spec.cluster.name).
   for (const [k, owner] of roots) {
     if (owner.type !== "database") continue
@@ -286,13 +298,28 @@ function concepts(objs: Obj[]): Concept[] {
       runs,
     })
   }
+  // mariadb-operator accounts and databases name theirs in spec.mariaDbRef.name.
+  for (const [k, owner] of roots) {
+    if (owner.type !== "database") continue
+    const members = take(objs.filter((o) => o.group === "k8s.mariadb.com" && ["Database", "User", "Grant"].includes(o.kind) && o.yaml.includes(`mariaDbRef:\n    name: ${owner.name}\n`)))
+    if (members.length)
+      add({
+        id: `${k}/users`,
+        where: k,
+        type: "users",
+        title: `${members.filter((m) => m.kind === "User").length} 個帳號`,
+        health: members.some((m) => m.ready === "fail") ? "fail" : "ok",
+        summary: `${members.filter((m) => m.kind === "Database").length} 個資料庫，${members.filter((m) => m.kind === "Grant").length} 條權限`,
+        members,
+      })
+  }
   for (const c of out)
     if (c.type === "disk" && !c.backup && roots.get(c.where)?.type === "database" && out.some((b) => b.where === c.where && b.type === "backup"))
       c.backup = "跟著資料庫備份"
 
   // Variables: a ConfigMap or Secret belongs to the services that read it; two or more make it shared.
   const readers = (name: string) =>
-    [...new Set(objs.filter((o) => RUN.includes(o.kind) && o.kind !== "Pod" && new RegExp(`name: ${name}\\n`).test(o.yaml)).map((o) => ownerKey(o.owner)))]
+    [...new Set(objs.filter((o) => RUN.includes(o.kind) && o.kind !== "Pod" && o.owner.type !== "none" && new RegExp(`name: ${name}\\n`).test(o.yaml)).map((o) => ownerKey(o.owner)))]
   for (const v of [...of("ConfigMap"), ...of("Secret")].filter((v) => !used.has(v.key))) {
     const synced = of("ExternalSecret").filter((e) => e.name === v.name || e.yaml.includes(`target:\n    name: ${v.name}\n`))
     const by = readers(v.name)
@@ -318,6 +345,13 @@ function concepts(objs: Obj[]): Concept[] {
   }
   zeabur("access", "RoleBinding", "專案成員的權限")
   zeabur("alerts", "VMAlertmanagerConfig", "告警送到哪裡")
+  zeabur("policy", "NetworkPolicy", "只讓這個專案的服務互相連線")
+
+  // An object named like a member of a row (a ServiceAccount of a backup run) joins that row.
+  for (const o of objs.filter((o) => !used.has(o.key))) {
+    const row = out.find((c) => c.where !== "other" && c.members.some((m) => m.name === o.name))
+    if (row) row.members.push(...take([o]))
+  }
 
   for (const o of objs.filter((o) => !used.has(o.key)))
     add({
@@ -877,5 +911,107 @@ function ConceptView({
         </ul>
       </details>
     </div>
+  )
+}
+
+// ---------- PROTOTYPE (VITE_PROTO_BACKUPS=1): the tree from the cluster's real objects ----------
+
+const KUBERNETES = new Set(["ConfigMap/kube-root-ca.crt", "ServiceAccount/default"])
+/** A run of one of these is a backup or a task, not part of a service. */
+const RUNS = new Set(["Backup", "Prune", "CronJob", "Job"])
+
+/** The concepts of the real project. A database's objects belong to the database, and backup runs
+ * belong to no service: the backup rows take them. */
+export function useLiveConcepts(project: string) {
+  const kinds = useQuery(objectsQuery(project, { all: true })).data?.items ?? []
+  const raw = useQuery({ ...projectQuery(project), select: undefined }).data
+  const dbs = useQuery(databasesQuery(project)).data?.items ?? []
+  const kept = new Set(raw ? withoutBackups(raw).project.services.map((s) => `${s.kind}/${s.name}`) : [])
+  const parts = new Set((raw?.services ?? []).map((s) => `${s.kind}/${s.name}`).filter((k) => !kept.has(k)))
+  const health = new Map((raw?.services ?? []).map((s) => [`${s.kind}/${s.name}`, s.status.health] as const))
+  const items = useItems(project, kinds)
+    // Every namespace has these; nobody in the project made them.
+    .filter((i) => !KUBERNETES.has(`${i.kind}/${i.name}`) && !(i.kind === "Pod" && i.ownerKind === "Job"))
+    .map((i): Item => {
+      // A mariadb-operator Backup runs as a Job of the same name; the Job says whether it worked.
+      const h = health.get(`${i.kind}/${i.name}`) ?? (i.kind === "Backup" ? health.get(`Job/${i.name}`) : undefined)
+      const own = h && h !== "ok" ? { ...i, health: h } : i
+      if (RUNS.has(i.ownerKind ?? "")) return { ...own, owner: { type: "none" } }
+      if (own.owner.type !== "service") return own
+      const db = dbs.find((d) => d.name === own.owner.name)
+      if (db) return { ...own, owner: { type: "database", engine: db.engine, name: db.name } }
+      if (parts.has(`${own.owner.kind}/${own.owner.name}`)) return { ...own, owner: { type: "none" } }
+      return own
+    })
+  const objs = useObjects(project, items)
+  if (!objs || !kinds.length) return undefined
+  return { list: concepts(objs), roots: rootsOf(objs) }
+}
+
+const conceptPage = (project: string, c: Concept) => (
+  <Link to="/projects/$project/objects" params={{ project }} search={{ variant: "G2-live" }} hash={c.id} />
+)
+
+/** Where a row opens: the tab of the service or database page that already shows it, else its own page. */
+function destination(project: string, c: Concept, root?: Owner) {
+  if (root?.type === "service") {
+    const tab = { run: undefined, domain: "networking", address: "networking", vars: "variables", disk: "storage" }[
+      c.type as "run" | "domain" | "address" | "vars" | "disk"
+    ]
+    if (c.type === "backup" || !(c.type in { run: 1, domain: 1, address: 1, vars: 1, disk: 1 })) return conceptPage(project, c)
+    return <Link {...serviceLink(project, root, { tab: tab as "networking" | undefined })} />
+  }
+  if (root?.type === "database")
+    return <Link {...databaseLink(project, root, c.type === "backup" ? "backups" : undefined)} />
+  return conceptPage(project, c)
+}
+
+/** The concept tree in the project sidebar, from real objects. */
+export function LiveSidebar({ project }: { project: string }) {
+  const live = useLiveConcepts(project)
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  if (!live) return null
+  const { list, roots } = live
+  const onConcept = path.endsWith("/objects")
+  const pageOf = (o: Owner) =>
+    o.type === "service"
+      ? `/projects/${project}/services/${o.kind}/${o.name}`
+      : o.type === "database"
+        ? `/projects/${project}/databases/${o.engine}/${o.name}`
+        : ""
+  const openRoot = onConcept
+    ? openRootOf(list, roots, hash)
+    : [...roots].find(([, o]) => pageOf(o) && decodeURIComponent(path) === pageOf(o))?.[0]
+  return (
+    <Tree
+      list={list}
+      roots={roots}
+      selected={onConcept ? list.find((c) => c.id === fromHash(hash))?.id : undefined}
+      item={(c) => ({ render: destination(project, c, roots.get(c.where)) })}
+      rootLink={(k) => {
+        const o = roots.get(k)!
+        return o.type === "database" ? <Link {...databaseLink(project, o)} /> : <Link {...serviceLink(project, o as { kind: string; name: string })} />
+      }}
+      openRoot={openRoot}
+    />
+  )
+}
+
+/** A row that no service or database page shows: backup history, shared things, things nobody owns. */
+export function LiveConceptPage({ project }: { project: string }) {
+  const live = useLiveConcepts(project)
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  if (!live) return <p className="py-10 text-center type-body text-secondary">讀取中…</p>
+  const c = live.list.find((x) => x.id === fromHash(hash))
+  const root = c && live.roots.get(c.where)
+  return (
+    <PageColumn width="content" className="mb-16 pt-6 md:pt-8">
+      {c ? (
+        <ConceptView project={project} c={c} root={root} rootName={root ? rootName(root) : undefined} />
+      ) : (
+        <PageHeader title="從左邊選一項" />
+      )}
+    </PageColumn>
   )
 }

@@ -24,7 +24,7 @@ import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
-import { VariantG2 } from "@/routes/project/concepts.prototype"
+import { LiveConceptPage, VariantG2 } from "@/routes/project/concepts.prototype"
 import { LAX } from "@/routes/project/lax.prototype"
 import { CapabilityDemo } from "@/routes/project/capabilities.prototype"
 import { PlacementDemo } from "@/routes/project/placement.prototype"
@@ -118,6 +118,8 @@ export function ObjectsPage() {
     ].filter((k) => !kinds.get(k)?.listed),
   )
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
+
+  if (search.variant === "G2-live") return <LiveConceptPage project={project} />
 
   if (search.variant === "G2-lax")
     return (
