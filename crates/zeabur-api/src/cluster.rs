@@ -263,6 +263,12 @@ pub(crate) async fn capabilities(
             {
                 installation.unstarted = zeabur_catalog::engine::unstarted(file, &facts);
             }
+            installation.outdated = components::zeaburs_outdated(
+                cluster.as_ref(),
+                installation,
+                &components::zeabur_namespace(&state),
+            )
+            .await?;
         }
     }
     let installed = capabilities.iter().filter(|c| c.existing).count();

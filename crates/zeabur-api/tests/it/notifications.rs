@@ -1,6 +1,7 @@
 //! Notification channels: not installed is an answer, a refused read is not "not installed", a
 //! channel's URL stays in its Secret and out of every answer, and a channel is added, changed,
-//! edited, tested and removed through plans.
+//! edited, tested and removed through plans. Out-of-date rules are an update of VictoriaMetrics
+//! on the capabilities list only when Zeabur installed it; otherwise this page updates them.
 
 #[cfg(test)]
 mod tests {
@@ -272,6 +273,75 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn outdated_rules_are_an_update_on_the_list_only_when_zeabur_installed_victoria_metrics()
+    {
+        const CLUSTER: &str = "/api/v1/cluster/notifications";
+        let cluster = alerting();
+        let app = app(&cluster);
+        let outdated = |app: &Router| {
+            let app = app.clone();
+            async move {
+                let (status, list) = send(&app, "GET", "/api/v1/cluster/capabilities", None).await;
+                assert_eq!(status, StatusCode::OK, "{list}");
+                list["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|c| c["installations"].as_array().unwrap())
+                    .find(|i| i["component"] == "victoria-metrics")
+                    .unwrap()
+                    .get("outdated")
+                    .cloned()
+            }
+        };
+        // VictoriaMetrics installed with Helm, by hand; the rules from this page, by an older
+        // Zeabur.
+        cluster.update(|s| {
+            s.facts
+                .crds
+                .insert("vmsingles.operator.victoriametrics.com".to_owned());
+            s.facts.workload_labels.push((
+                "Deployment".to_owned(),
+                [(
+                    "helm.sh/chart".to_owned(),
+                    "victoria-metrics-k8s-stack-0.96.0".to_owned(),
+                )]
+                .into(),
+            ));
+        });
+        applied(&app, CLUSTER, &json!({"op": "rules"})).await;
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.metadata.name.as_deref() == Some("zeabur-notifications") {
+                    object.metadata.annotations.get_or_insert_default().insert(
+                        "catalog.zeabur.com/source-digest".to_owned(),
+                        "older".to_owned(),
+                    );
+                }
+            }
+        });
+        assert_eq!(outdated(&app).await, None);
+        let (_, found) = send(&app, "GET", CLUSTER, None).await;
+        assert_eq!(found["rules"], "outdated");
+
+        // The same rules with VictoriaMetrics from a HelmChart Zeabur wrote.
+        cluster.update(|s| {
+            s.facts.workload_labels.clear();
+            s.facts.k3s_helm_chart_labels.insert(
+                "kube-system/vm".to_owned(),
+                [
+                    ("app.kubernetes.io/managed-by", "zeabur"),
+                    ("catalog.zeabur.com/component", "victoria-metrics"),
+                    ("catalog.zeabur.com/release", "k8s-stack"),
+                ]
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .into(),
+            );
+        });
+        assert_eq!(outdated(&app).await, Some(json!(true)));
     }
 
     #[tokio::test]

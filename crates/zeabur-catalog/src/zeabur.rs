@@ -8,9 +8,9 @@
 //! [`engine::steps_of`]: crate::engine::steps_of
 
 use sha2::{Digest as _, Sha256};
-use zeabur_kube::DynamicObject;
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
+use zeabur_kube::{DynamicObject, ResourceRef};
 
 use crate::engine::{SOURCE_DIGEST, dynamic, label_release};
 
@@ -42,10 +42,24 @@ fn file(component: &str) -> Option<&'static str> {
 
 /// The SHA-256 of the file of `component`'s objects, hex; `None` when Zeabur adds none. A
 /// written object carries it in [`SOURCE_DIGEST`], so a different value means another Zeabur
-/// version wrote it.
-#[must_use]
-pub fn digest(component: &str) -> Option<String> {
+/// version wrote it, and [`crate::engine::holds`] writes it again.
+fn digest(component: &str) -> Option<String> {
     file(component).map(|text| hex::encode(Sha256::digest(text)))
+}
+
+/// The resource of one of the [`objects`], to read it with.
+#[must_use]
+pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
+    match object.types.as_ref()?.kind.as_str() {
+        NetworkPolicy::KIND => Some(ResourceRef::of::<NetworkPolicy>()),
+        "VMRule" => Some(ResourceRef::new(
+            "operator.victoriametrics.com",
+            "v1beta1",
+            "vmrules",
+            "VMRule",
+        )),
+        _ => None,
+    }
 }
 
 /// The objects Zeabur adds to `component`, labelled as the component's [`RELEASE`] step, for a
@@ -130,6 +144,29 @@ mod tests {
         for (component, _) in FILES {
             let objects = objects(component, "zeabur").unwrap();
             assert!(!objects.is_empty(), "{component}");
+            for object in &objects {
+                let resource = resource(object).unwrap();
+                assert_eq!(
+                    object.types.as_ref().unwrap().api_version,
+                    resource.api_version()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_object_from_another_zeabur_version_is_written_again() {
+        for (component, _) in FILES {
+            for desired in objects(component, "zeabur").unwrap() {
+                assert!(crate::engine::holds(&desired, &desired), "{component}");
+                let mut older = desired.clone();
+                older
+                    .metadata
+                    .annotations
+                    .get_or_insert_default()
+                    .insert(SOURCE_DIGEST.to_owned(), "0".repeat(64));
+                assert!(!crate::engine::holds(&desired, &older), "{component}");
+            }
         }
     }
 

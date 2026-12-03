@@ -2769,6 +2769,11 @@ export type Installation = {
    */
   managedBy?: string | null
   /**
+   * Zeabur's own objects for it ([`crate::zeabur`]) are missing or from another Zeabur
+   * version: its plan writes them again.
+   */
+  outdated?: boolean
+  /**
    * The packaged `HelmChart` in `kube-system` (`traefik`, `rke2-traefik`). A `HelmChartConfig`
    * of the same name changes its values [k3s-helmchartconfig]. Absent when the distribution
    * deploys the component as plain manifests, as k3s does with metrics-server.

@@ -46,7 +46,6 @@ use std::sync::Arc;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_catalog::InstallSource;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::engine::{
     self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, INPUTS, InputKind, InputState,
@@ -54,6 +53,7 @@ use zeabur_catalog::engine::{
 };
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, InputValue, Release};
+use zeabur_catalog::{InstallSource, Installation};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
@@ -477,6 +477,56 @@ pub(crate) async fn apply(
     Ok(Json(ComponentApplied { plan, written }))
 }
 
+/// The namespace Zeabur runs in.
+pub(crate) fn zeabur_namespace(state: &AppState) -> String {
+    state
+        .settings
+        .namespace
+        .clone()
+        .unwrap_or_else(|| "zeabur".to_owned())
+}
+
+/// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
+/// it knows manages. It refuses the others.
+pub(crate) const fn plans(source: InstallSource) -> bool {
+    matches!(source, InstallSource::Zeabur | InstallSource::Other)
+}
+
+/// Whether the plan of `installation` writes Zeabur's own objects for it again: Zeabur [`plans`]
+/// it, wrote those objects, and one of them is now missing or does not hold what this Zeabur
+/// writes ([`engine::holds`]). None found means Zeabur did not install the component, so
+/// nothing is out of date.
+pub(crate) async fn zeaburs_outdated(
+    cluster: &dyn Cluster,
+    installation: &Installation,
+    zeabur_namespace: &str,
+) -> Result<bool, ApiError> {
+    if !plans(installation.source) {
+        return Ok(false);
+    }
+    let component = installation.component.as_str();
+    let objects = zeabur_catalog::zeabur::objects(component, zeabur_namespace)
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
+    let mut written = false;
+    let mut stale = false;
+    for desired in &objects {
+        let (Some(resource), Some(name)) = (
+            zeabur_catalog::zeabur::resource(desired),
+            desired.metadata.name.as_deref(),
+        ) else {
+            continue;
+        };
+        let what = format!("{} {name}", resource.kind);
+        let found = cluster
+            .find_object(&resource, desired.metadata.namespace.as_deref(), name)
+            .await
+            .map_err(|e| ApiError::from(e.into_problem(&what)))?;
+        written |= found.is_some();
+        stale |= !found.is_some_and(|f| engine::holds(desired, &f));
+    }
+    Ok(written && stale)
+}
+
 /// Whether writing `step` completes an install: it is the last step not ready, written for the
 /// first time.
 fn completes_install(
@@ -638,11 +688,7 @@ impl World {
             written,
             packaged,
             helm_releases: facts.helm_releases.clone(),
-            zeabur_namespace: state
-                .settings
-                .namespace
-                .clone()
-                .unwrap_or_else(|| "zeabur".to_owned()),
+            zeabur_namespace: zeabur_namespace(state),
             now: (state.clock)(),
         })
     }
@@ -729,11 +775,7 @@ impl World {
 
     /// Refuses a component that is installed and that Zeabur did not install.
     fn refuse_installed_elsewhere(&self, id: &str) -> Result<(), ApiError> {
-        if self
-            .sources
-            .get(id)
-            .is_some_and(|s| !matches!(s, InstallSource::Zeabur | InstallSource::Other))
-        {
+        if self.sources.get(id).is_some_and(|s| !plans(*s)) {
             return Err(ApiError::from(Problem::new(
                 Kind::Conflict,
                 format!(

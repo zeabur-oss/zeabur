@@ -1213,6 +1213,8 @@ export const zhTW: Messages = {
   "components.manage": "管理",
   "components.incomplete": "安裝未完成",
   "components.unstarted": (steps) => `${steps} 還沒開始，按「管理」把它裝完。`,
+  "components.outdated": "有更新",
+  "components.outdatedNote": "這版 Zeabur 改了它幫這個元件加的設定，按「管理」寫入更新。",
   "components.installing": "安裝中…",
   "components.removing": "移除中…",
   "components.hide": "隱藏",

@@ -12826,6 +12826,11 @@ components:
           - string
           - "null"
           description: "The tool that manages it and upgrades it (`k3s`, `RKE2`): never flagged for an upgrade."
+        outdated:
+          type: boolean
+          description: |-
+            Zeabur's own objects for it ([`crate::zeabur`]) are missing or from another Zeabur
+            version: its plan writes them again.
         packagedChart:
           type:
           - string

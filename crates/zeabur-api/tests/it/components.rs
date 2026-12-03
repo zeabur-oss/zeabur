@@ -9,7 +9,8 @@
 //! Controller from its files, Falco without the policy report CRDs another tool installed, and a
 //! file that does not match its digest. A component that adds values to K3s's packaged Traefik
 //! writes its `HelmChartConfig`, unless the person wrote one, and writes it again when its values
-//! differ.
+//! differ. Zeabur's own objects for a component, written by another Zeabur version, are an
+//! update its plan writes.
 
 #[cfg(test)]
 mod tests {
@@ -55,6 +56,14 @@ mod tests {
         (
             "velero",
             include_bytes!("../../../zeabur-catalog/tests/api/velero.json"),
+        ),
+        (
+            "victoria-logs",
+            include_bytes!("../../../zeabur-catalog/tests/api/victoria-logs.json"),
+        ),
+        (
+            "victoria-metrics-operator",
+            include_bytes!("../../../zeabur-catalog/tests/api/victoria-metrics-operator.json"),
         ),
     ];
 
@@ -1597,6 +1606,64 @@ mod tests {
         cnpg_chart(&cluster, "plugin-barman-cloud", "plugin-barman-cloud");
         let installation = cnpg_installation(&app).await;
         assert_eq!(installation.get("unstarted"), None, "{installation}");
+    }
+
+    /// Zeabur's NetworkPolicy for VictoriaLogs as this Zeabur writes it, or with another digest.
+    fn proxy_logs(digest: Option<&str>) -> Value {
+        let objects = zeabur_catalog::zeabur::objects("victoria-logs", "zeabur").unwrap();
+        let mut policy = serde_json::to_value(&objects[0]).unwrap();
+        if let Some(digest) = digest {
+            policy["metadata"]["annotations"]["catalog.zeabur.com/source-digest"] = json!(digest);
+        }
+        policy
+    }
+
+    /// VictoriaLogs on the capabilities page, and the state of its step of Zeabur's objects.
+    async fn logs(app: &Router) -> (Value, Value) {
+        let (status, list) = send(app, "GET", "/api/v1/cluster/capabilities", None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let installation = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["installations"].as_array().unwrap())
+            .find(|i| i["component"] == "victoria-logs")
+            .cloned()
+            .unwrap();
+        let (status, plan) = call_for(app, "victoria-logs", "plan", "install", "0.6.1").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let step = plan["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["release"] == "zeabur")
+            .unwrap()["state"]
+            .clone();
+        (installation, step)
+    }
+
+    #[tokio::test]
+    async fn zeaburs_objects_from_another_zeabur_version_are_an_update_the_plan_writes() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        cluster.update(|s| {
+            s.facts
+                .crds
+                .insert("vlsingles.operator.victoriametrics.com".to_owned());
+        });
+        let (installation, step) = logs(&app).await;
+        assert_eq!(installation.get("outdated"), None, "{installation}");
+        assert_eq!(step, "pending");
+
+        put(&cluster, proxy_logs(None));
+        let (installation, step) = logs(&app).await;
+        assert_eq!(installation.get("outdated"), None, "{installation}");
+        assert_ne!(step, "pending");
+
+        put(&cluster, proxy_logs(Some("older")));
+        let (installation, step) = logs(&app).await;
+        assert_eq!(installation["outdated"], true, "{installation}");
+        assert_eq!(step, "pending");
     }
 
     #[tokio::test]

@@ -27,8 +27,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_catalog::engine::SOURCE_DIGEST;
-use zeabur_catalog::zeabur;
+use zeabur_catalog::{engine, zeabur};
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
@@ -358,7 +357,8 @@ async fn answer(
             .find_object(&am::RULES.resource(), Some(namespace), am::RULES_NAME)
             .await
             .ok()
-            .map(|rules| rules_state(rules.as_ref().map(|r| &r.metadata)));
+            .map(|rules| rules_state(rules.as_ref()))
+            .transpose()?;
     }
     let configs = permission(cluster, "create", am::CONFIGS.resource, namespace).await;
     let secrets = permission(cluster, "create", "secrets", namespace).await;
@@ -445,19 +445,17 @@ struct Computed {
     writes: Vec<Planned>,
 }
 
-/// Whether `found`, the rule set on the cluster, is the one this Zeabur writes.
-fn rules_state(found: Option<&ObjectMeta>) -> RulesState {
-    let written = found.map(|rules| {
-        rules
-            .annotations
-            .as_ref()
-            .and_then(|a| a.get(SOURCE_DIGEST))
-    });
-    match written {
-        None => RulesState::Missing,
-        Some(digest) if digest == zeabur::digest(RULES_COMPONENT).as_ref() => RulesState::Current,
-        Some(_) => RulesState::Outdated,
-    }
+/// Whether `found`, the rule set on the cluster, holds what this Zeabur writes, as the
+/// VictoriaMetrics component's plan judges it with [`engine::holds`].
+fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
+    let Some(found) = found else {
+        return Ok(RulesState::Missing);
+    };
+    Ok(if engine::holds(&rules_object()?, found) {
+        RulesState::Current
+    } else {
+        RulesState::Outdated
+    })
 }
 
 /// The rule set as this Zeabur writes it.
