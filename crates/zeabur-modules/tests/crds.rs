@@ -12,8 +12,8 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, dragonfly, falco, k8up, mongodb_kubernetes, percona_mongodb,
-        seaweedfs, system_upgrade_controller, velero,
+        alertmanager, dragonfly, falco, k8up, mongodb_kubernetes, percona_mongodb, seaweedfs,
+        system_upgrade_controller, velero,
     };
 
     #[test]

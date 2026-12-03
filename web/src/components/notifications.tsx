@@ -113,6 +113,25 @@ type Open =
   | { as: "edit"; channel: Channel }
   | { as: "plan"; request: Request; title: string }
 
+function VerdictLine({ data }: { data: Data }) {
+  const t = useT()
+  const v = data.verdict
+  const shown = verdictOf(data)
+  return (
+    <p
+      className="flex min-w-0 flex-1 items-center gap-2 type-body font-medium text-main"
+      role="status"
+    >
+      <StatusDot health={shown.health} />
+      {shown.unread !== undefined
+        ? t("notify.verdict.unread", shown.unread)
+        : v.outcome === "none"
+          ? t("notify.verdict.none")
+          : t(`notify.verdict.${v.outcome}`, v.count)}
+    </p>
+  )
+}
+
 function Channels({ data, project }: { data: Data; project?: string }) {
   const t = useT()
   const change = useHintGate(
@@ -123,22 +142,10 @@ function Channels({ data, project }: { data: Data; project?: string }) {
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   const plan = (request: Request, title: string) => setOpen({ as: "plan", request, title })
-  const v = data.verdict
-  const shown = verdictOf(data)
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p
-          className="flex min-w-0 flex-1 items-center gap-2 type-body font-medium text-main"
-          role="status"
-        >
-          <StatusDot health={shown.health} />
-          {shown.unread !== undefined
-            ? t("notify.verdict.unread", shown.unread)
-            : v.outcome === "none"
-              ? t("notify.verdict.none")
-              : t(`notify.verdict.${v.outcome}`, v.count)}
-        </p>
+        <VerdictLine data={data} />
         <GateTip gate={change}>
           <Button size="sm" variant="outline" onClick={() => setOpen({ as: "add" })}>
             {t("notify.add")}
