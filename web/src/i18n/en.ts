@@ -617,6 +617,9 @@ export const en = {
   "deletion.restore": (action: string) =>
     `To get the project back later, use ${action} on the cluster's backups page.`,
   "deletion.openBackups": "Open backups",
+  "deletion.restoreFromS3":
+    "To get a database or volume back later, restore it from its S3 backup in a new project.",
+  "deletion.restoreSteps": "How to restore from S3",
   "deleting.title": "Deleting this project",
   "deleting.gone": "This project is deleted",
   "deleting.toProjects": "Back to projects",
@@ -2367,6 +2370,7 @@ export const en = {
   "alerts.severity.info": "Info",
   "alerts.output": "Falco's message",
   "alerts.recent": "Up to 100 recent alerts per project; when full, Falco drops the oldest first.",
+  "alerts.recentNodes": "Up to 100 recent node alerts; when full, Falco drops the oldest first.",
   "alerts.seeing": "Seeing runtime alerts",
   "alerts.filter": "Filter alerts",
   "backups.title": "Backups",

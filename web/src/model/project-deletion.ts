@@ -52,6 +52,15 @@ export function backupFates(backups: Backup[]): {
   }
 }
 
+/** How the project's data comes back after the deletion: with Velero's "Restore deleted project"
+ * when the cluster holds a Velero backup of the project, else from each database's or volume's
+ * own S3 backup that stays. */
+export function restoreAfterDeletion(backups: Backup[]): "project" | "s3" | undefined {
+  if (backups.some((b) => b.kind === "project")) return "project"
+  if (backups.some((b) => b.fate === "stays")) return "s3"
+  return undefined
+}
+
 /** The deletion warning of a plan, when it deletes the project. */
 export function projectDeletionOf(
   warnings: Schemas.PlanWarning[],

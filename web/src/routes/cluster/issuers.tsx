@@ -86,8 +86,12 @@ function List({ data }: { data: Data }) {
             {issuer.staging ? <Badge variant="warn">{t("issuers.staging")}</Badge> : null}
           </div>
           <p className="type-meta text-muted-foreground">
-            <span translate="no">{issuer.solvers.map(solverLabel).join(", ") || "—"}</span>
-            {t("common.sep")}
+            {issuer.solvers.length > 0 ? (
+              <>
+                <span translate="no">{issuer.solvers.map(solverLabel).join(", ")}</span>
+                {t("common.sep")}
+              </>
+            ) : null}
             {issuer.wildcards ? t("issuers.wildcards") : t("issuers.noWildcard")}
           </p>
           {issuer.ready === "notReady" && issuer.message ? (

@@ -9,12 +9,19 @@ import WarningIcon from "~icons/ph/warning"
 import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import { CoverageRow, useBackups, type Coverage } from "@/components/backups"
+import { DocsLink } from "@/components/docs-link"
 import { bounded } from "@/components/plan/groups"
 import type { PlanAsk } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT, type Translate } from "@/i18n"
 import { backUpNow, backUpNowSummary, canBackUpNow } from "@/model/databases"
-import { backupFates, dataFate, projectDeletionOf, recentBackup } from "@/model/project-deletion"
+import {
+  backupFates,
+  dataFate,
+  projectDeletionOf,
+  recentBackup,
+  restoreAfterDeletion,
+} from "@/model/project-deletion"
 import { backUpVolumeNow, scheduleOf } from "@/model/volume-backups"
 
 type DeletesProject = Extract<Schemas.PlanWarning, { code: "deletesProject" }>
@@ -67,6 +74,31 @@ function BackupAlerts({ backups }: { backups: Schemas.BackupDeletion[] }) {
       ) : null}
     </>
   )
+}
+
+function RestoreLine({ backups }: { backups: Schemas.BackupDeletion[] }) {
+  const t = useT()
+  switch (restoreAfterDeletion(backups)) {
+    case "project":
+      return (
+        <p className="type-meta text-muted-foreground">
+          {t("deletion.restore", t("clusterBackups.restoreGoneAction"))}
+          {t("common.gap")}
+          <Link to="/cluster/backups" className="text-foreground hover:underline">
+            {t("deletion.openBackups")}
+          </Link>
+        </p>
+      )
+    case "s3":
+      return (
+        <>
+          <p className="type-meta text-muted-foreground">{t("deletion.restoreFromS3")}</p>
+          <DocsLink page="configure/delete-project">{t("deletion.restoreSteps")}</DocsLink>
+        </>
+      )
+    case undefined:
+      return null
+  }
 }
 
 function StayingBackups({ staying }: { staying: Schemas.BackupDeletion[] }) {
@@ -188,15 +220,7 @@ function Deletion({
         </h3>
         <StayingBackups staying={staying} />
         <p className="type-meta text-muted-foreground">{t("deletion.staysOutside")}</p>
-        {staying.length > 0 ? (
-          <p className="type-meta text-muted-foreground">
-            {t("deletion.restore", t("clusterBackups.restoreGoneAction"))}
-            {t("common.gap")}
-            <Link to="/cluster/backups" className="text-foreground hover:underline">
-              {t("deletion.openBackups")}
-            </Link>
-          </p>
-        ) : null}
+        <RestoreLine backups={deletion.backups} />
       </section>
     </div>
   )

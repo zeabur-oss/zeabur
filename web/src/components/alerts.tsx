@@ -78,10 +78,14 @@ export function AlertList({
   )
 }
 
-/** A report keeps only its newest alerts, so the list says so. */
-export function RecentNote() {
+/** A report keeps only its newest alerts, so the list says so. Node alerts share one report. */
+export function RecentNote({ nodes = false }: { nodes?: boolean }) {
   const t = useT()
-  return <p className="type-meta text-muted-foreground">{t("alerts.recent")}</p>
+  return (
+    <p className="type-meta text-muted-foreground">
+      {t(nodes ? "alerts.recentNodes" : "alerts.recent")}
+    </p>
+  )
 }
 
 export function AlertsRefused({ data }: { data: Schemas.RuntimeAlerts }) {

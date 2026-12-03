@@ -6,6 +6,7 @@ import {
   deletingCommands,
   projectDeletionOf,
   recentBackup,
+  restoreAfterDeletion,
 } from "@/model/project-deletion"
 
 const now = Date.parse("2026-10-26T12:00:00Z")
@@ -30,6 +31,16 @@ describe("project deletion", () => {
     expect(fates.staying.map((b) => b.name)).toEqual(["orders"])
     expect(fates.unknown.map((b) => b.name)).toEqual(["shop"])
     expect(backupFates([])).toEqual({ going: [], unknown: [], staying: [] })
+  })
+
+  test("the restore offered is the one the cluster can do", () => {
+    const orders = { kind: "database", name: "orders", fate: "stays" } as const
+    const velero = { kind: "project", name: "shop", fate: "unknown" } as const
+    expect(restoreAfterDeletion([orders, velero])).toBe("project")
+    // Without a Velero backup of the project, only the S3 backups bring data back.
+    expect(restoreAfterDeletion([orders])).toBe("s3")
+    expect(restoreAfterDeletion([{ ...orders, fate: "goes", keptIn: "files" }])).toBe(undefined)
+    expect(restoreAfterDeletion([])).toBe(undefined)
   })
 
   test("only a backup that succeeded within a day is recent", () => {

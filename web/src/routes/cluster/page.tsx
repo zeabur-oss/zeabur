@@ -54,7 +54,7 @@ function NodeAlerts() {
     <Section id="cluster-alerts" title={t("alerts.nodes")} count={folded(data.items).length}>
       <div className="flex flex-col gap-2">
         <AlertList alerts={data.items} limit={ALERTS_SHOWN} />
-        <RecentNote />
+        <RecentNote nodes />
         <Gaps gaps={data.unread ?? []} />
       </div>
     </Section>
