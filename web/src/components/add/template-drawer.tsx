@@ -316,7 +316,7 @@ function DomainField({
   )
 }
 
-/** The template's README; the setup guide's page links to the same text. */
+/** The template's README, folded. */
 function Guide({ readme }: { readme: TemplateReadme }) {
   const t = useT()
   const { locale } = useI18n()
