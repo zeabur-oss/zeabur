@@ -6,7 +6,7 @@ import LightbulbIcon from "~icons/ph/lightbulb"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
 import type { Schemas } from "@/api/client"
-import { projectGapsQuery, projectIncidentsQuery, projectQuery } from "@/api/queries"
+import { objectsQuery, projectGapsQuery, projectIncidentsQuery, projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { AddMenu } from "@/components/add/menu"
@@ -15,6 +15,7 @@ import { ProjectDeleting } from "@/components/project-deleting"
 import { GapList } from "@/components/gaps"
 import { IncidentRow, isTakenDown, takenDown } from "@/components/incident"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
+import { ObjectProblems } from "@/routes/project/objects.prototype"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -328,6 +329,7 @@ function ProblemList({
         {shown.map((group) => (
           <ProblemGroupRow key={group.key} project={project} group={group} />
         ))}
+        <PrototypeObjectProblems project={project} />
       </ul>
       {shown.length < groups.length || all ? (
         <div className="border-t border-rule px-2 py-1.5">
@@ -456,4 +458,10 @@ function ListView({
       </div>
     </PageColumn>
   )
+}
+
+// PROTOTYPE (proto/objects-page): failing objects in the attention card, in plain words.
+function PrototypeObjectProblems({ project }: { project: string }) {
+  const kinds = useQuery(objectsQuery(project, { all: true })).data?.items ?? []
+  return <ObjectProblems project={project} kinds={kinds} />
 }

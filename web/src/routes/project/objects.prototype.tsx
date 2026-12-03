@@ -33,12 +33,15 @@ export type Item = {
   name: string
   kind: string
   group: string
+  version: string
   source: string
   createdAt?: string | null
   owner: Owner
   shared: string[]
   health: Health
   why?: string
+  reason?: string
+  next?: string
 }
 
 const SOURCES: Record<string, string> = {
@@ -58,12 +61,31 @@ const SOURCES: Record<string, string> = {
 const source = (group: string) => SOURCES[group] ?? (group ? group : "Kubernetes")
 
 // PROTOTYPE: made-up states so every layout has something to flag.
-const STUB: Record<string, { health: Health; why: string }> = {
-  "orders-20261025-020000": { health: "fail", why: "備份失敗（較舊，後面一次已成功）" },
-  "data-redis-0-backup-nightly-1": { health: "fail", why: "備份失敗：儲存空間拒絕寫入" },
-  "api-tls-1-3141592": { health: "progress", why: "正在驗證網域" },
-  "old-uploads": { health: "warn", why: "沒有任何服務在用" },
-  "shop-tls": { health: "fail", why: "憑證已過期" },
+const STUB: Record<string, { health: Health; why: string; reason?: string; next?: string }> = {
+  "orders-20261025-020000": {
+    health: "fail",
+    why: "備份失敗（較舊，後面一次已成功）",
+    reason: "Failed: pod orders-1 exited 1",
+  },
+  "data-redis-0-backup-nightly-1": {
+    health: "fail",
+    why: "備份失敗：儲存空間拒絕寫入",
+    reason: "Failed: s3 PutObject 403 AccessDenied",
+    next: "檢查備份儲存空間的金鑰",
+  },
+  "api-tls-1-3141592": { health: "progress", why: "正在驗證網域", reason: "Pending: waiting for HTTP-01" },
+  "old-uploads": {
+    health: "warn",
+    why: "沒有任何服務在用",
+    reason: "Bound, no pod mounts it",
+    next: "確認沒用後刪掉，磁碟才不會繼續計費",
+  },
+  "shop-tls": {
+    health: "fail",
+    why: "憑證已過期",
+    reason: "Ready=False: Expired, no Ingress refers to it",
+    next: "沒有網域在用它，確認後刪掉",
+  },
 }
 
 const ownerKey = (o: Owner) =>
@@ -143,12 +165,15 @@ function useItems(project: string, kinds: Kind[]): Item[] {
         name: object.name,
         kind: kind.kind,
         group: kind.group,
+        version: kind.version,
         source: source(kind.group),
         createdAt: object.createdAt,
         owner,
         shared: (a?.owners ?? []).slice(1).map((o) => o.name),
         health: stub?.health ?? "ok",
         why: stub?.why,
+        reason: stub?.reason,
+        next: stub?.next,
       })
     }
   }
@@ -237,12 +262,14 @@ function Row({
   label,
   showOwner,
   onOpen,
+  raw = false,
 }: {
   project: string
   item: Item
   label: string
   showOwner: boolean
   onOpen: (item: Item) => void
+  raw?: boolean
 }) {
   return (
     <button
@@ -255,11 +282,15 @@ function Row({
         {item.name}
       </span>
       {item.why && bad(item.health) ? (
-        <span className="hidden truncate type-meta text-fail md:inline">{item.why}</span>
+        <span className="hidden truncate type-meta text-fail md:inline" translate={raw ? "no" : undefined}>
+          {raw ? (item.reason ?? item.why) : item.why}
+        </span>
       ) : null}
-      <span className="hidden w-44 shrink-0 truncate text-right type-meta text-muted-foreground sm:inline" translate="no">
-        {label}
-      </span>
+      {label ? (
+        <span className="hidden w-44 shrink-0 truncate text-right type-meta text-muted-foreground sm:inline" translate="no">
+          {label}
+        </span>
+      ) : null}
       {showOwner ? (
         <span className="flex w-28 shrink-0 justify-end">
           <OwnerChip project={project} item={item} />
@@ -690,6 +721,137 @@ export function VariantD({ project, kinds, onYaml }: Props) {
   )
 }
 
+// ---------- F: kind first, for people who know Kubernetes ----------
+
+export function VariantF({ project, kinds, onYaml }: Props) {
+  const items = useItems(project, kinds)
+  const labelOf = kindLabels(items)
+  const [q, setQ] = useState("")
+  const [problems, setProblems] = useState(false)
+  const [orphans, setOrphans] = useState(false)
+  const [byOwner, setByOwner] = useState(false)
+  const [show, panel] = useDetail(project, labelOf, onYaml)
+  const shown = items.filter(
+    (i) => matches(q, i) && (!problems || bad(i.health)) && (!orphans || i.owner.type === "none"),
+  )
+  const groups = new Map<string, { title: ReactNode; meta: string; items: Item[]; order: number }>()
+  for (const i of shown) {
+    const key = byOwner ? ownerKey(i.owner) : `${i.group}/${i.kind}`
+    const g = groups.get(key) ?? {
+      title: byOwner ? ownerName(i.owner) : i.kind,
+      meta: byOwner ? "" : `${i.group ? `${i.group}/` : ""}${i.version}`,
+      items: [],
+      order: byOwner ? (i.owner.type === "none" ? 0 : i.owner.type === "zeabur" ? 2 : 1) : 0,
+    }
+    g.items.push(i)
+    groups.set(key, g)
+  }
+  const sorted = [...groups.values()].sort(
+    (x, y) => x.order - y.order || String(x.title).localeCompare(String(y.title)) || x.meta.localeCompare(y.meta),
+  )
+  const count = (f: (i: Item) => boolean) => items.filter(f).length
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Search value={q} onChange={setQ} />
+        <Chip pressed={problems} onClick={() => setProblems(!problems)}>
+          有問題的
+          <span className="tabular-nums text-muted-foreground">{count((i) => bad(i.health))}</span>
+        </Chip>
+        <Chip pressed={orphans} onClick={() => setOrphans(!orphans)}>
+          沒有歸屬
+          <span className="tabular-nums text-muted-foreground">{count((i) => i.owner.type === "none")}</span>
+        </Chip>
+        <div className="ml-auto inline-flex rounded-lg border p-0.5 text-xs">
+          {[false, true].map((k) => (
+            <button
+              key={String(k)}
+              type="button"
+              onClick={() => setByOwner(k)}
+              className={cn("rounded-md px-2.5 py-1", byOwner === k ? "bg-muted font-medium" : "text-muted-foreground")}
+            >
+              {k ? "依歸屬" : "依種類"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
+        {sorted.map((g) => (
+          <section key={`${String(g.title)}/${g.meta}`} className="border-b last:border-b-0">
+            <p className="flex h-10 items-center gap-2 border-b bg-muted/30 px-4">
+              <span className="text-sm font-medium" translate={byOwner ? undefined : "no"}>
+                {g.title}
+              </span>
+              {g.meta ? (
+                <span className="font-mono text-xs text-muted-foreground" translate="no">
+                  {g.meta}
+                </span>
+              ) : null}
+              <span className="ml-auto type-meta text-muted-foreground tabular-nums">{g.items.length}</span>
+            </p>
+            {g.items.map((i) => (
+              <Row
+                key={i.key}
+                project={project}
+                item={i}
+                label={byOwner ? labelOf(i) : ""}
+                showOwner={!byOwner}
+                onOpen={show}
+                raw
+              />
+            ))}
+          </section>
+        ))}
+        {sorted.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">沒有符合的物件</p>
+        ) : null}
+      </div>
+      {panel}
+    </>
+  )
+}
+
+// ---------- overview: object problems in words a user reads ----------
+
+const PLAIN: Record<string, string> = {
+  Backup: "備份",
+  Certificate: "憑證",
+  Challenge: "網域驗證",
+  PersistentVolumeClaim: "磁碟",
+}
+
+/** Rows for the overview's attention card: what broke, whose it is, what to do next. */
+export function ObjectProblems({ project, kinds }: { project: string; kinds: Kind[] }) {
+  const items = useItems(project, kinds).filter((i) => bad(i.health) && i.next)
+  return items.map((i) => {
+    const href = ownerHref(project, i.owner, i) ?? `/projects/${project}/objects?object=${i.key}`
+    const thing = PLAIN[i.kind] ?? i.kind
+    const whose = i.owner.type === "none" ? `沒有歸屬的${thing}` : `${ownerName(i.owner)} 的${thing}`
+    return (
+      <li
+        key={i.key}
+        className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-rule px-4 py-3 first:border-t-0"
+      >
+        <StatusDot health={i.health} />
+        <div className="flex min-w-60 flex-1 flex-col gap-1">
+          <p className="text-sm font-medium">
+            {whose}：{i.why}
+          </p>
+          <p className="type-meta text-muted-foreground">
+            {i.next}
+            <span className="ml-2 font-mono" translate="no">
+              {i.name}
+            </span>
+          </p>
+        </div>
+        <a href={href} className="rounded-lg border px-3 py-1 text-sm hover:bg-hover">
+          {i.owner.type === "none" ? "查看" : `打開 ${ownerName(i.owner)}`}
+        </a>
+      </li>
+    )
+  })
+}
+
 // ---------- the switcher ----------
 
 export const VARIANTS = [
@@ -698,6 +860,7 @@ export const VARIANTS = [
   { key: "C", name: "問題優先＋篩選欄" },
   { key: "D", name: "左邊歸屬、右邊內容" },
   { key: "E", name: "B 加上 C 的問題清單" },
+  { key: "F", name: "依種類（建議）" },
 ] as const
 
 export function PrototypeSwitcher({ current }: { current: string }) {
