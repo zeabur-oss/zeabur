@@ -189,7 +189,8 @@ impl InputKind {
         match input.default {
             Some(InputValue::Flag(_)) => Self::Flag,
             Some(InputValue::Integer(_)) => Self::Integer,
-            Some(InputValue::Text(_)) | None => Self::Text,
+            // A map default is refused by `unsupported`.
+            Some(InputValue::Text(_) | InputValue::Map(_)) | None => Self::Text,
         }
     }
 
@@ -385,7 +386,11 @@ pub fn unsupported(file: &ComponentFile) -> Option<Unsupported> {
     if !d.contributes.is_empty() && !d.releases.iter().any(|r| r.helm().is_some()) {
         return Some(Unsupported::ContributesWithoutChart);
     }
-    (!d.known()).then_some(Unsupported::NewerRelease)
+    let map_default = d
+        .inputs
+        .iter()
+        .any(|i| matches!(i.default, Some(InputValue::Map(_))));
+    (!d.known() || map_default).then_some(Unsupported::NewerRelease)
 }
 
 /// The Pod Security level of `component`'s namespaces; `None` for a level this build does not know,
@@ -3048,6 +3053,30 @@ mod tests {
             .find_map(|d| d.object.data["spec"]["valuesContent"].as_str())
             .unwrap_or("{}");
         serde_saphyr::from_str(content).unwrap()
+    }
+
+    #[test]
+    fn a_component_whose_input_defaults_to_a_map_is_refused() {
+        let mut snapshot = snapshot();
+        let velero = snapshot.components.get_mut("velero").unwrap();
+        velero.declaration.inputs.push(Input {
+            name: "auth".to_owned(),
+            description: String::new(),
+            release: None,
+            path: Some("agent.auth".to_owned()),
+            secret: None,
+            generate: None,
+            required: false,
+            default: Some(InputValue::Map(BTreeMap::from([(
+                "type".to_owned(),
+                InputValue::Text("none".to_owned()),
+            )]))),
+            test_value: None,
+        });
+        assert_eq!(
+            unsupported(&snapshot.components["velero"]),
+            Some(Unsupported::NewerRelease)
+        );
     }
 
     #[test]

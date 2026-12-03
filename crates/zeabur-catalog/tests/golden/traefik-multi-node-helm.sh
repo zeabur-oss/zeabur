@@ -22,7 +22,7 @@ cat > traefik-values.yaml <<'ZEABUR_VALUES'
 # Pinned by digest; a tag alone can move.
 image:
   repository: traefik
-  tag: v3.7.18@sha256:9c437ac4f09ce6f4980a8544902d3475fdf70a1a7c578729581d2535dfa7d635
+  tag: v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
 providers:
   kubernetesGateway:
     # Route web services with HTTPRoute.

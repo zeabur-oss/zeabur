@@ -104,8 +104,24 @@ pub struct ComponentRequest {
     /// to `plan` and to every `apply`; an input left out keeps the value an earlier install
     /// wrote, and an empty text is no value.
     #[serde(default)]
-    #[schema(value_type = BTreeMap<String, BTreeMap<String, InputValue>>)]
+    #[schema(value_type = BTreeMap<String, BTreeMap<String, InputValueSchema>>)]
     pub values: Values,
+}
+
+// The schema of `InputValue`, which Zeabur Catalog's crate does not describe. It has no map:
+// `engine::unsupported` refuses a component whose input defaults to one.
+/// The value of an input.
+#[derive(Serialize, ToSchema)]
+#[schema(as = InputValue)]
+#[serde(untagged)]
+#[expect(dead_code, reason = "only describes the API")]
+enum InputValueSchema {
+    /// `true` or `false`.
+    Flag(bool),
+    /// A whole number.
+    Integer(i64),
+    /// Text.
+    Text(String),
 }
 
 /// How far a step or check has come.
@@ -286,6 +302,7 @@ pub struct ComponentInput {
     pub required: bool,
     /// The catalog's value when none is given.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<InputValueSchema>)]
     pub default: Option<InputValue>,
     /// Zeabur makes a random value when none is given or kept.
     pub generated: bool,
@@ -293,6 +310,7 @@ pub struct ComponentInput {
     pub state: InputState,
     /// The value the plan writes; never for a Secret.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<InputValueSchema>)]
     pub value: Option<InputValue>,
 }
 
