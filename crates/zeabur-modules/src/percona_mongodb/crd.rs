@@ -1,0 +1,328 @@
+//! Percona Operator for MongoDB's `psmdb.percona.com/v1` kinds, with only the fields Zeabur reads
+//! [psmdb-cr].
+//!
+//! A field the reading needs is required, so an object without it does not read. The tests check
+//! every type against the CRDs of the chart release the catalogue installs
+//! (`fixtures/crds/percona-mongodb.yaml`).
+//!
+//! [psmdb-cr]: https://docs.percona.com/percona-operator-for-mongodb/operator.html
+
+use std::collections::BTreeMap;
+
+use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
+use kube::CustomResource;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// `PerconaServerMongoDB`: the replica sets, where their data lives, and the backups.
+#[derive(CustomResource, Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[kube(
+    group = "psmdb.percona.com",
+    version = "v1",
+    kind = "PerconaServerMongoDB",
+    namespaced,
+    status = "ClusterStatus"
+)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterSpec {
+    /// The Percona Server for MongoDB image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// The replica sets; the first is the one Zeabur shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replsets: Vec<Replset>,
+    /// The Secrets the operator reads and writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<Secrets>,
+    /// Backups through Percona Backup for MongoDB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<BackupSettings>,
+    /// The users the operator makes for applications.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<User>,
+}
+
+/// One replica set.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Replset {
+    /// Its name; `rs0` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// How many members it has.
+    pub size: i64,
+    /// Where each member's data lives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_spec: Option<VolumeSpec>,
+    /// The members' resources, shown as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Value>,
+}
+
+/// Where a member's data lives.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeSpec {
+    /// The claim template of the member's StatefulSet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persistent_volume_claim: Option<ClaimSpec>,
+}
+
+/// The part of a claim Zeabur shows.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimSpec {
+    /// Its `StorageClass`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_class_name: Option<String>,
+    /// How much it asks for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<ClaimResources>,
+}
+
+/// What a claim asks for.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct ClaimResources {
+    /// By resource, such as `storage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requests: Option<BTreeMap<String, Quantity>>,
+}
+
+/// The Secrets of a cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Secrets {
+    /// The system users and their passwords; the operator's own name when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub users: Option<String>,
+}
+
+/// A cluster's backups.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct BackupSettings {
+    /// Whether the backup agents run.
+    pub enabled: bool,
+    /// The scheduled backups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<Task>,
+    /// Where backups go, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub storages: BTreeMap<String, Storage>,
+}
+
+/// One scheduled backup.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    /// Its name.
+    pub name: String,
+    /// Whether it runs.
+    pub enabled: bool,
+    /// The five-field cron expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+    /// The storage it writes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_name: Option<String>,
+    /// How many backups it keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention: Option<Retention>,
+    /// How many backups it keeps, in the operator's older field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<i64>,
+}
+
+/// How many backups a task keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Retention {
+    /// The number of backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+}
+
+/// One place backups go.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Storage {
+    /// An S3-compatible bucket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3: Option<S3>,
+}
+
+/// An S3-compatible bucket.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct S3 {
+    /// The bucket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
+    /// A folder in the bucket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    /// The store's address, when it is not AWS S3's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint_url: Option<String>,
+    /// The Secret with the access keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials_secret: Option<String>,
+    /// The region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+}
+
+/// A user the operator makes.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    /// Its name.
+    pub name: String,
+    /// The database it authenticates against; `admin` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db: Option<String>,
+    /// The Secret key with its password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_secret_ref: Option<PasswordRef>,
+}
+
+/// A Secret key with a password.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct PasswordRef {
+    /// The Secret.
+    pub name: String,
+    /// The key; `password` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// A cluster's status.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterStatus {
+    /// The operator's word for the cluster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<ClusterState>,
+    /// What the operator says of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The MongoDB version the members run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mongo_version: Option<String>,
+    /// The generation of the spec the operator last saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// Each replica set's members, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub replsets: BTreeMap<String, ReplsetStatus>,
+    /// What the operator checked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<Condition>,
+}
+
+/// The operator's word for a cluster. The set may grow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[expect(missing_docs, reason = "the operator's words")]
+pub enum ClusterState {
+    Initializing,
+    Ready,
+    Error,
+    Stopping,
+    Paused,
+    /// Another word.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A replica set's members.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct ReplsetStatus {
+    /// How many are ready.
+    pub ready: i64,
+}
+
+/// A check the operator made of a cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Condition {
+    /// What it checked.
+    #[serde(rename = "type")]
+    pub kind: ConditionType,
+    /// Whether it holds.
+    pub status: ConditionStatus,
+}
+
+/// The condition types Zeabur reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub enum ConditionType {
+    /// The backup agents run with the current storage.
+    #[serde(rename = "PBMReady")]
+    PbmReady,
+    /// Another type.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A condition's status; Kubernetes fixes the three values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[expect(missing_docs, reason = "the values say it")]
+pub enum ConditionStatus {
+    True,
+    False,
+    Unknown,
+}
+
+/// `PerconaServerMongoDBBackup`: one backup of a cluster.
+#[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[kube(
+    group = "psmdb.percona.com",
+    version = "v1",
+    kind = "PerconaServerMongoDBBackup",
+    namespaced,
+    status = "BackupStatus"
+)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSpec {
+    /// The cluster it backs up.
+    pub cluster_name: String,
+    /// The storage it goes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_name: Option<String>,
+}
+
+/// A backup's status.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct BackupStatus {
+    /// Where the backup is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<BackupState>,
+    /// When it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Time>,
+    /// When it finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed: Option<Time>,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// What a restore names to use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+}
+
+/// Where a backup is. The set may grow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[expect(missing_docs, reason = "the operator's words")]
+pub enum BackupState {
+    Waiting,
+    Requested,
+    Running,
+    Ready,
+    Error,
+    Rejected,
+    /// Another word.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}

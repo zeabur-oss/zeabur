@@ -8,7 +8,7 @@ mod tests {
 
     use kube::CustomResourceExt;
     use serde_json::{Value, json};
-    use zeabur_modules::{k8up, velero};
+    use zeabur_modules::{dragonfly, k8up, mongodb_kubernetes, percona_mongodb, velero};
 
     #[test]
     fn the_k8up_kinds_are_in_its_crds() {
@@ -26,6 +26,22 @@ mod tests {
         aligned::<velero::crd::PodVolumeBackup>("velero");
         aligned::<velero::crd::Restore>("velero");
         aligned::<velero::crd::DownloadRequest>("velero");
+    }
+
+    #[test]
+    fn the_percona_mongodb_kinds_are_in_its_crds() {
+        aligned::<percona_mongodb::crd::PerconaServerMongoDB>("percona-mongodb");
+        aligned::<percona_mongodb::crd::PerconaServerMongoDBBackup>("percona-mongodb");
+    }
+
+    #[test]
+    fn the_dragonfly_kind_is_in_its_crd() {
+        aligned::<dragonfly::crd::Dragonfly>("dragonfly-operator");
+    }
+
+    #[test]
+    fn the_mongodb_community_kind_is_in_its_crd() {
+        aligned::<mongodb_kubernetes::crd::MongoDBCommunity>("mongodb-kubernetes");
     }
 
     /// Panics with every field of `K` that its CRD in `fixtures/crds/<component>.yaml` does not
