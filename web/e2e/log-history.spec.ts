@@ -84,7 +84,9 @@ test("history shows replaced replicas' lines, oldest first, and keeps the range"
 })
 
 test("history in each state: not allowed, not answering, cut at the limit", async ({ page }) => {
-  await stub(page, logHistory("unreadable"))
+  const resource = "logs.proxy.zeabur.com"
+  const forbidden = { code: 403, reason: "Forbidden", message: `${resource} is forbidden` }
+  await stub(page, logHistory("unreadable", { unreadable: [{ resource, kubernetes: forbidden }] }))
   const logs = await openHistory(page)
   await expect(logs).toContainText(/Reading this project's log history needs /)
   await logs.getByRole("button", { name: "Details" }).click()
