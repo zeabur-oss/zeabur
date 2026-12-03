@@ -488,7 +488,7 @@ pub(crate) fn zeabur_namespace(state: &AppState) -> String {
 
 /// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
 /// it knows manages. It refuses the others.
-pub(crate) fn plans(source: InstallSource) -> bool {
+pub(crate) const fn plans(source: InstallSource) -> bool {
     matches!(source, InstallSource::Zeabur | InstallSource::Other)
 }
 
