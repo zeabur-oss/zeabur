@@ -948,7 +948,7 @@ export const zhTW: Messages = {
   "logs.historyLatest": (n) => `最新 ${n} 行`,
   "logs.historyNotInstalled": "還沒有開啟日誌歷史紀錄",
   "logs.historyNotInstalledBody":
-    "目前只能看執行中副本的日誌。叢集管理員可以用 Helm chart 的 proxy.enabled 開啟歷史紀錄。",
+    "目前只能看執行中副本的日誌。要有歷史紀錄，叢集裡要有日誌儲存服務（Zeabur Catalog 的 VictoriaLogs），而且 Zeabur 連得到它。管理員可以開啟 Helm chart 的 proxy.enabled；在自己電腦上用 zeaburctl ui 時，加上 --logs-service。",
   "logs.whatHistory": "讀取這個專案的日誌歷史紀錄",
   "logs.historyRoles":
     "專案的開發者有這個權限，Namespace 裡有 Kubernetes view 角色的人也有。檢視者不能讀取日誌。",

@@ -1033,7 +1033,7 @@ export const en = {
   "logs.historyLatest": (n: number) => `Latest ${n} lines`,
   "logs.historyNotInstalled": "Log history isn't turned on",
   "logs.historyNotInstalledBody":
-    "Logs come from running replicas only. A cluster administrator turns history on with the Helm chart's proxy.enabled.",
+    "Logs come from running replicas only. History needs a log store (VictoriaLogs from Zeabur Catalog) that Zeabur can reach. An administrator turns on the Helm chart's proxy.enabled, or, on your own computer, you run zeaburctl ui with --logs-service.",
   "logs.whatHistory": "Reading this project's log history",
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
