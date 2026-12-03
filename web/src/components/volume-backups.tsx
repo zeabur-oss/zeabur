@@ -74,8 +74,7 @@ export function VolumeBackups({
   const rows = data.coverage.filter(
     (c) => c.target.kind === "volume" && claims.includes(c.target.name),
   )
-  const projectRow = data.coverage.find((c) => c.target.kind === "namespace")
-  const inProject = projectRow && projectRow.scheduledBy.some((s) => s.startsWith("velero:"))
+  const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
   return (
     <section aria-labelledby="storage-backups" className="flex flex-col">
       <h2 id="storage-backups" className="mb-1 flex items-baseline gap-1.5 text-sm font-medium">
