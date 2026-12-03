@@ -135,7 +135,7 @@ mod tests {
         let version = &ours.spec.versions[0];
         let schema =
             serde_json::to_value(&version.schema.as_ref().unwrap().open_api_v3_schema).unwrap();
-        aligned_to(component, K::crd_name().as_ref(), &version.name, &schema);
+        aligned_to(component, K::crd_name(), &version.name, &schema);
     }
 
     /// Panics with every field of `ours` that version `version` of CRD `name` in
