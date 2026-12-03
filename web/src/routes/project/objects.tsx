@@ -12,7 +12,7 @@ import PushPinFillIcon from "~icons/ph/push-pin-fill"
 
 import type { Schemas } from "@/api/client"
 import { objectsQuery, refreshObjects } from "@/api/queries"
-import { Ago } from "@/components/bits"
+import { Ago, Segmented } from "@/components/bits"
 import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -128,18 +128,15 @@ export function ObjectsPage() {
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
         {backupsPrototype ? (
-          <div role="group" aria-label="排列方式" className="flex gap-1">
-            <Toggle pressed={!search.by} onChange={() => set({ by: undefined })} hidden={false}>
-              依組成
-            </Toggle>
-            <Toggle
-              pressed={search.by === "kind"}
-              onChange={() => set({ by: "kind" })}
-              hidden={false}
-            >
-              依種類
-            </Toggle>
-          </div>
+          <Segmented
+            label="排列方式"
+            value={search.by ?? "parts"}
+            options={[
+              { value: "parts", label: "依組成" },
+              { value: "kind", label: "依種類" },
+            ]}
+            onChange={(by) => set({ by: by === "kind" ? "kind" : undefined })}
+          />
         ) : null}
         {backupsPrototype && !search.by ? (
           <Composition

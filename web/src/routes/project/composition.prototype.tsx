@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import ArrowRightIcon from "~icons/ph/arrow-right"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
@@ -15,6 +16,9 @@ import { StatusDot, StatusPill } from "@/components/status"
 import { addressOf, objectKey, parseObjectKey } from "@/lib/objects"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
+import { useT } from "@/i18n"
+import { kindName } from "@/i18n/kind-name"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { withoutBackups } from "@/model/backup-parts.prototype"
 import { withoutDatabases } from "@/model/database-parts"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
@@ -257,7 +261,7 @@ function useComposition(
   return { roots, others }
 }
 
-const runPill: Record<Health, string> = {
+const runWord: Record<Health, string> = {
   ok: "成功",
   idle: "完成",
   fail: "失敗",
@@ -266,66 +270,130 @@ const runPill: Record<Health, string> = {
 }
 const picks = (r: Run, selected?: string) =>
   !!selected && (r.key === selected || r.job === selected)
-const holds = (n: Node, selected?: string): boolean =>
-  n.key === selected ||
-  (n.runs ?? []).some((r) => picks(r, selected)) ||
-  n.children.some((c) => holds(c, selected))
 /** The name without its parent's name in front: `backup-7jlcw` under `wordpress-data-backup`. */
-const short = (name: string, parent?: string) =>
+const short = (name: string, parent: string) =>
   parent && name.startsWith(`${parent}-`) ? name.slice(parent.length + 1) : name
+const problem = (h?: Health) => h === "fail" || h === "warn" || h === "progress"
 
-const KIND_COLUMN = "w-72 max-sm:w-40"
+/** Tree guides: one rule per level, so a row's place shows without a caret. */
+function Guides({ depth }: { depth: number }) {
+  return Array.from({ length: depth }, (_, i) => (
+    <span
+      key={i}
+      aria-hidden="true"
+      className="ml-1.5 h-full w-3.5 shrink-0 border-l border-v2-border"
+    />
+  ))
+}
 
-function Line({
-  depth,
-  caret,
-  kind,
-  current,
-  children,
-}: {
-  depth: number
-  caret?: { open: boolean; toggle: () => void }
-  kind: ReactNode
-  current?: boolean
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
+function useCurrent(current: boolean) {
+  const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (current) ref.current?.scrollIntoView({ block: "center" })
   }, [current])
+  return ref
+}
+
+const rowClass =
+  "flex h-8.5 w-full items-center gap-2 px-4 text-left text-sm focus-inset hover:bg-hover"
+
+function ObjectRow({
+  node,
+  depth,
+  selected,
+  onOpen,
+}: {
+  node: Node
+  depth: number
+  selected?: string
+  onOpen: (key: string) => void
+}) {
+  const t = useT()
+  const current = node.key === selected
+  const ref = useCurrent(current)
+  const plain = kindName(t, node.kind)
   return (
-    <div
-      ref={ref}
-      className={cn(
-        "flex h-9 items-center gap-2 rounded-md pr-3 hover:bg-subtle",
-        current && "bg-subtle ring-1 ring-v2-border",
-      )}
-    >
-      <span
-        className={cn("flex shrink-0 items-center gap-1 overflow-hidden", KIND_COLUMN)}
-        style={{ paddingLeft: `${depth * 16 + 4}px` }}
+    <li>
+      <button
+        ref={ref}
+        type="button"
+        onClick={() => onOpen(node.key)}
+        aria-current={current || undefined}
+        className={cn(rowClass, current && "bg-v2-surface-active")}
       >
-        {caret ? (
-          <button
-            type="button"
-            aria-expanded={caret.open}
-            aria-label={caret.open ? "收合" : "展開"}
-            onClick={caret.toggle}
-            className="flex size-5 shrink-0 items-center justify-center rounded text-tertiary hover:text-main"
-          >
-            <CaretRightIcon
-              className={cn("size-3 transition-transform", caret.open && "rotate-90")}
-            />
-          </button>
-        ) : (
-          <span className="size-5 shrink-0" />
-        )}
-        <span className="min-w-0 truncate type-meta text-secondary" translate="no">
-          {kind}
+        <Guides depth={depth} />
+        <span className="min-w-0 truncate font-mono text-xs" translate="no">
+          {node.name}
         </span>
-      </span>
-      {children}
-    </div>
+        <span
+          className="min-w-0 flex-1 truncate type-meta text-muted-foreground"
+          translate={plain === node.kind ? "no" : undefined}
+          title={node.by ? `${node.kind} · ${node.by}` : node.kind}
+        >
+          {plain}
+          {node.by ? <span className="max-sm:hidden"> · {node.by}</span> : null}
+        </span>
+        {problem(node.health) ? (
+          <StatusPill health={node.health!} size="sm">
+            {runWord[node.health!]}
+          </StatusPill>
+        ) : null}
+      </button>
+      <Branch
+        nodes={node.children}
+        runs={node.runs ?? []}
+        parent={node.name}
+        depth={depth + 1}
+        selected={selected}
+        onOpen={onOpen}
+      />
+    </li>
+  )
+}
+
+function RunRow({
+  run,
+  parent,
+  depth,
+  selected,
+  onOpen,
+}: {
+  run: Run
+  parent: string
+  depth: number
+  selected?: string
+  onOpen: (key: string) => void
+}) {
+  const current = picks(run, selected)
+  const ref = useCurrent(current)
+  return (
+    <li>
+      <button
+        ref={ref}
+        type="button"
+        onClick={() => onOpen(run.job ?? run.key)}
+        title={run.name}
+        aria-current={current || undefined}
+        className={cn(rowClass, current && "bg-v2-surface-active")}
+      >
+        <Guides depth={depth} />
+        <span className="w-20 shrink-0 type-meta text-muted-foreground">
+          {run.at ? <Ago iso={run.at} /> : null}
+        </span>
+        <span className="shrink-0">{run.word}</span>
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground max-sm:invisible"
+          translate="no"
+        >
+          {short(run.name, parent)}
+        </span>
+        {run.health ? (
+          <StatusPill health={run.health} size="sm">
+            {runWord[run.health]}
+          </StatusPill>
+        ) : null}
+      </button>
+    </li>
   )
 }
 
@@ -344,76 +412,57 @@ function Runs({
 }) {
   const [open, setOpen] = useState(() => runs.some((r) => picks(r, selected)))
   const [all, setAll] = useState(false)
+  const shown = all ? runs : runs.slice(0, 6)
   const words = Object.values(RUN_WORD).filter((w) => runs.some((r) => r.word === w))
-  const shown = all ? runs : runs.slice(0, 8)
+  const failed = runs.filter((r) => r.health === "fail").length
   return (
     <li>
-      <Line depth={depth} caret={{ open, toggle: () => setOpen(!open) }} kind="執行紀錄">
-        <span className="min-w-0 flex-1 truncate type-meta text-secondary">
-          {words.map((w, i) => {
-            const mine = runs.filter((r) => r.word === w)
-            const failed = mine.filter((r) => r.health === "fail").length
-            return (
-              <span key={w}>
-                {i > 0 ? "、" : null}
-                {w} {mine.length} 次
-                {failed > 0 ? <span className="text-destructive">（{failed} 失敗）</span> : null}
-              </span>
-            )
-          })}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={rowClass}
+      >
+        <Guides depth={depth} />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <CaretRightIcon
+            aria-hidden="true"
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground motion-safe:transition-transform",
+              open && "rotate-90",
+            )}
+          />
+          <span className="shrink-0">執行紀錄</span>
+          <span className="truncate type-meta text-muted-foreground">
+            {words.map((w) => `${w} ${runs.filter((r) => r.word === w).length} 次`).join("、")}
+          </span>
         </span>
-      </Line>
+        {failed > 0 ? (
+          <StatusPill health="fail" size="sm">
+            {failed} 次失敗
+          </StatusPill>
+        ) : null}
+      </button>
       {open ? (
         <ul>
           {shown.map((r) => (
-            <li key={r.key}>
-              <Line
-                depth={depth + 1}
-                kind={r.at ? <Ago iso={r.at} /> : null}
-                current={picks(r, selected)}
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpen(r.key)}
-                  title={r.name}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  <span className="shrink-0 type-body">{r.word}</span>
-                  <span
-                    className="min-w-0 truncate font-mono text-xs text-tertiary max-sm:hidden"
-                    translate="no"
-                  >
-                    {short(r.name, parent)}
-                  </span>
-                </button>
-                {r.job ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpen(r.job!)}
-                    className="shrink-0 type-meta underline decoration-rule underline-offset-2 hover:decoration-current"
-                  >
-                    Job
-                  </button>
-                ) : null}
-                {r.health ? (
-                  <StatusPill health={r.health} size="sm">
-                    {runPill[r.health]}
-                  </StatusPill>
-                ) : null}
-              </Line>
-            </li>
+            <RunRow
+              key={r.key}
+              run={r}
+              parent={parent}
+              depth={depth + 1}
+              selected={selected}
+              onOpen={onOpen}
+            />
           ))}
           {runs.length > shown.length ? (
             <li>
-              <Line depth={depth + 1} kind={null}>
-                <button
-                  type="button"
-                  onClick={() => setAll(true)}
-                  className="type-meta text-secondary hover:text-main"
-                >
+              <button type="button" onClick={() => setAll(true)} className={rowClass}>
+                <Guides depth={depth + 1} />
+                <span className="type-meta text-muted-foreground">
                   再顯示 {runs.length - shown.length} 筆
-                </button>
-              </Line>
+                </span>
+              </button>
             </li>
           ) : null}
         </ul>
@@ -437,13 +486,13 @@ function Branch({
   selected?: string
   onOpen: (key: string) => void
 }) {
+  if (nodes.length === 0 && runs.length === 0) return null
   return (
     <ul>
       {nodes.map((n) => (
-        <Row
+        <ObjectRow
           key={n.key + n.name}
           node={n}
-          parent={parent}
           depth={depth}
           selected={selected}
           onOpen={onOpen}
@@ -456,62 +505,12 @@ function Branch({
   )
 }
 
-function Row({
-  node,
-  parent,
-  depth,
-  selected,
-  onOpen,
-}: {
-  node: Node
-  parent: string
-  depth: number
-  selected?: string
-  onOpen: (key: string) => void
-}) {
-  const runs = node.runs ?? []
-  const nested = node.children.length > 0 || runs.length > 0
-  const [open, setOpen] = useState(
-    () =>
-      depth < 1 ||
-      node.children.some((c) => c.kind === "Pod") ||
-      healthOf(node) === "fail" ||
-      (holds(node, selected) && node.key !== selected),
-  )
+function Group({ header, children }: { header: ReactNode; children: ReactNode }) {
   return (
-    <li>
-      <Line
-        depth={depth}
-        caret={nested ? { open, toggle: () => setOpen(!open) } : undefined}
-        current={node.key === selected}
-        kind={
-          <>
-            {node.kind}
-            {node.by ? <span className="text-tertiary"> · {node.by}</span> : null}
-          </>
-        }
-      >
-        <button
-          type="button"
-          onClick={() => onOpen(node.key)}
-          className="min-w-0 flex-1 truncate text-left font-mono text-xs"
-          translate="no"
-        >
-          {node.name}
-        </button>
-        {node.health && node.health !== "idle" ? <StatusDot health={node.health} /> : null}
-      </Line>
-      {open && nested ? (
-        <Branch
-          nodes={node.children}
-          runs={runs}
-          parent={node.name}
-          depth={depth + 1}
-          selected={selected}
-          onOpen={onOpen}
-        />
-      ) : null}
-    </li>
+    <section className="overflow-hidden rounded-xl border border-v2-border bg-card">
+      <header className="flex h-10 items-center gap-2 border-b bg-muted/30 px-4">{header}</header>
+      {children}
+    </section>
   )
 }
 
@@ -527,16 +526,30 @@ export function Composition({
   const tree = useComposition(project)
   if (!tree) return <LoadingRows label="讀取中" rows={8} />
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {tree.roots.map((root) => (
-        <section key={root.title} className="rounded-xl border border-v2-border bg-card p-2">
-          <header className="flex items-center gap-2 px-2 pt-1 pb-2">
-            <StatusDot health={root.health} />
-            <Link {...root.link} className="font-medium hover:underline" translate="no">
-              {root.title}
-            </Link>
-            <span className="type-meta text-tertiary">{root.word}</span>
-          </header>
+        <Group
+          key={root.title}
+          header={
+            <>
+              <StatusDot health={root.health} />
+              <span className="text-sm font-medium" translate="no">
+                {root.title}
+              </span>
+              <span className="type-meta text-muted-foreground">{root.word}</span>
+              <Link
+                {...root.link}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "-mr-2 ml-auto text-muted-foreground",
+                )}
+              >
+                {root.word === "服務" ? "開啟服務" : "開啟資料庫"}
+                <ArrowRightIcon aria-hidden="true" data-icon="inline-end" />
+              </Link>
+            </>
+          }
+        >
           <Branch
             nodes={root.children}
             runs={root.runs}
@@ -545,14 +558,17 @@ export function Composition({
             selected={selected}
             onOpen={onOpen}
           />
-        </section>
+        </Group>
       ))}
       {tree.others.children.length + tree.others.runs.length > 0 ? (
-        <section className="rounded-xl border border-v2-border bg-card p-2">
-          <header className="px-2 pt-1 pb-2">
-            <span className="font-medium">沒有歸屬</span>
-            <span className="ml-2 type-meta text-tertiary">不屬於任何服務或資料庫</span>
-          </header>
+        <Group
+          header={
+            <>
+              <span className="text-sm font-medium">沒有歸屬</span>
+              <span className="type-meta text-muted-foreground">不屬於任何服務或資料庫</span>
+            </>
+          }
+        >
           <Branch
             nodes={tree.others.children}
             runs={tree.others.runs}
@@ -561,7 +577,7 @@ export function Composition({
             selected={selected}
             onOpen={onOpen}
           />
-        </section>
+        </Group>
       ) : null}
     </div>
   )
