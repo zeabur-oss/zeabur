@@ -10,7 +10,8 @@
 //! file that does not match its digest. A component that adds values to K3s's packaged Traefik
 //! writes its `HelmChartConfig`, unless the person wrote one, and writes it again when its values
 //! differ. Zeabur's own objects for a component, written by another Zeabur version, are an
-//! update its plan writes.
+//! update its plan writes. An input that takes a map refuses other values, goes to its path as
+//! one object and is kept.
 
 #[cfg(test)]
 mod tests {
@@ -119,6 +120,8 @@ mod tests {
         contributes: Option<Contributes>,
         /// Velero asks for a fixed ClusterIP, as Zeabur Builder's zot does.
         cluster_ip: bool,
+        /// Velero takes its pod labels as a map, as Zeabur Builder takes `agentAuth`.
+        map_input: bool,
     }
 
     /// A contribution the catalog files do not have.
@@ -206,6 +209,17 @@ mod tests {
                                 "generate": {"type": "clusterIP"},
                             }));
                     }
+                    if self.map_input && id == "velero" {
+                        file["declaration"]["inputs"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!({
+                                "name": "podLabels",
+                                "description": "Labels on Velero's pod.",
+                                "path": "podLabels",
+                                "testValue": {"team": "backups"},
+                            }));
+                    }
                     serde_json::to_vec(&file).unwrap()
                 };
                 Ok(Fetched::Body { bytes, etag: None })
@@ -287,6 +301,15 @@ mod tests {
             Some(&json!({"action": "install", "catalogVersion": "0.6.1", "values": values})),
         )
         .await
+    }
+
+    fn input_of<'a>(plan: &'a Value, name: &str) -> &'a Value {
+        plan["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == name)
+            .unwrap()
     }
 
     fn states(plan: &Value) -> Vec<String> {
@@ -583,6 +606,73 @@ mod tests {
             .unwrap();
         assert_eq!(input["state"], "generated", "{input}");
         assert_eq!(input["value"], "10.43.0.3");
+    }
+
+    #[tokio::test]
+    async fn a_map_input_is_checked_written_and_kept() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api {
+                map_input: true,
+                ..Api::default()
+            }))
+            .router();
+        let values = |labels: Option<Value>| {
+            let mut values = json!({"velero": {
+                "bucket": "backups",
+                "s3Url": "http://s3.test:9000",
+                "credentials": "[default]\naws_access_key_id=a\naws_secret_access_key=b\n",
+            }});
+            if let Some(labels) = labels {
+                values["velero"]["podLabels"] = labels;
+            }
+            values
+        };
+        for verb in ["plan", "apply"] {
+            let (status, refused) = velero(&app, verb, &values(Some(json!("team: backups")))).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert!(
+                refused["detail"].as_str().unwrap().contains("podLabels"),
+                "{refused}"
+            );
+        }
+        let (status, refused) =
+            velero(&app, "apply", &values(Some(json!({"teams": ["a", "b"]})))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(
+            refused["detail"].as_str().unwrap().contains("podLabels"),
+            "{refused}"
+        );
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+
+        let given = json!({"team": "backups", "owner": {"name": "ops"}});
+        let (status, plan) = velero(&app, "plan", &values(Some(given.clone()))).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let input = input_of(&plan, "podLabels");
+        assert_eq!(input["kind"], "map");
+        assert_eq!(input["value"], given);
+
+        let (status, applied) = velero(&app, "apply", &values(Some(given.clone()))).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let chart = dynamic(&cluster, "HelmChart", "velero").unwrap();
+        let written: Value = serde_json::from_str(
+            chart["metadata"]["annotations"]["catalog.zeabur.com/inputs"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(written["podLabels"], given);
+        let content: Value =
+            serde_saphyr::from_str(chart["spec"]["valuesContent"].as_str().unwrap()).unwrap();
+        assert_eq!(content["podLabels"], given);
+
+        // Settings plan without the value and show the one the chart keeps.
+        let (status, plan) = velero(&app, "plan", &values(None)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let input = input_of(&plan, "podLabels");
+        assert_eq!(input["state"], "kept", "{input}");
+        assert_eq!(input["value"], given);
     }
 
     #[tokio::test]

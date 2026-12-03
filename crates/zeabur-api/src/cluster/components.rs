@@ -104,8 +104,25 @@ pub struct ComponentRequest {
     /// to `plan` and to every `apply`; an input left out keeps the value an earlier install
     /// wrote, and an empty text is no value.
     #[serde(default)]
-    #[schema(value_type = BTreeMap<String, BTreeMap<String, InputValue>>)]
+    #[schema(value_type = BTreeMap<String, BTreeMap<String, InputValueSchema>>)]
     pub values: Values,
+}
+
+// Stands in for Zeabur Catalog's `InputValue`, which has no OpenAPI schema.
+/// The value of an input.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+#[schema(as = InputValue, no_recursion)]
+#[expect(dead_code, reason = "only its schema is used")]
+enum InputValueSchema {
+    /// `true` or `false`.
+    Flag(bool),
+    /// A whole number.
+    Integer(i64),
+    /// Text.
+    Text(String),
+    /// Values by key, set at the input's `path` as one object.
+    Map(BTreeMap<String, InputValueSchema>),
 }
 
 /// How far a step or check has come.
@@ -286,6 +303,7 @@ pub struct ComponentInput {
     pub required: bool,
     /// The catalog's value when none is given.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<InputValueSchema>)]
     pub default: Option<InputValue>,
     /// Zeabur makes a random value when none is given or kept.
     pub generated: bool,
@@ -293,6 +311,7 @@ pub struct ComponentInput {
     pub state: InputState,
     /// The value the plan writes; never for a Secret.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<InputValueSchema>)]
     pub value: Option<InputValue>,
 }
 

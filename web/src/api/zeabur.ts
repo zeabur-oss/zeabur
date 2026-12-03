@@ -4547,9 +4547,9 @@ export type ComponentCheck = {
 }
 
 /**
- * The value of an input.
+ * The value of an input, Zeabur Catalog's `InputValue`, which has no OpenAPI schema of its own.
  */
-export type InputValue = boolean | number | string
+export type InputValue = boolean | number | string | { [key: string]: InputValue }
 
 /**
  * How a form asks for an input.
@@ -4561,6 +4561,7 @@ export const InputKind = {
   flag: "flag",
   integer: "integer",
   secret: "secret",
+  map: "map",
 } as const
 
 /**

@@ -177,18 +177,21 @@ pub enum InputKind {
     Integer,
     /// Text stored in a Secret, never shown back.
     Secret,
+    /// A map, set at the input's `path` as one object.
+    Map,
 }
 
 impl InputKind {
-    /// The kind of `input`: a Secret's, else its default's.
+    /// The kind of `input`: a Secret's, else its default's, else its test value's.
     #[must_use]
-    pub const fn of(input: &Input) -> Self {
+    pub fn of(input: &Input) -> Self {
         if input.secret.is_some() {
             return Self::Secret;
         }
-        match input.default {
+        match input.default.as_ref().or(input.test_value.as_ref()) {
             Some(InputValue::Flag(_)) => Self::Flag,
             Some(InputValue::Integer(_)) => Self::Integer,
+            Some(InputValue::Map(_)) => Self::Map,
             Some(InputValue::Text(_)) | None => Self::Text,
         }
     }
@@ -199,6 +202,7 @@ impl InputKind {
             (Self::Text | Self::Secret, InputValue::Text(_))
                 | (Self::Flag, InputValue::Flag(_))
                 | (Self::Integer, InputValue::Integer(_))
+                | (Self::Map, InputValue::Map(_))
         )
     }
 }
@@ -626,6 +630,7 @@ fn resolve(
                         InputKind::Flag => "true or false",
                         InputKind::Integer => "a whole number",
                         InputKind::Text | InputKind::Secret => "text",
+                        InputKind::Map => "a map",
                     },
                 });
             }
