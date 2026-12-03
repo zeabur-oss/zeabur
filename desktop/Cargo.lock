@@ -15,6 +15,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -4372,7 +4373,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d43fb82d550b07e6f929a58d7d0935182602f48ddead875f5ee313c41c8f07fe"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.21.7",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -5299,7 +5300,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6744,8 +6745,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-builder-api"
-version = "0.3.1"
-source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.1#f6b7cffdb66fdaf2aea6ef25f547d747d7a22a0e"
+version = "0.3.2"
+source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.2#718ab33d90665c9d340cb0b6cf484b89ea7590e8"
 dependencies = [
  "jiff 0.2.46",
  "k8s-openapi",
@@ -6876,8 +6877,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-api"
-version = "0.3.5"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.5#f59ee5201cd2fb9dda910f149533d8904a16badc"
+version = "0.3.6"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.6#e08e2f381552002d4a869d7eca0226a494e82781"
 dependencies = [
  "aws-lc-rs",
  "k8s-openapi",

@@ -454,7 +454,7 @@ fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
         "metadata": {"name": "agent"},
-        "spec": {"type": "agent", "agent": {"image": "ghcr.io/zeabur-oss/builder-job:v0.3.1",
+        "spec": {"type": "agent", "agent": {"image": "ghcr.io/zeabur-oss/builder-job:v0.3.2",
             "model": {"provider": "anthropic", "model": "claude-sonnet-5-5",
             "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "api-key"}}}},
             "frontend": {"type": "dockerfile.v0"}},
