@@ -48,6 +48,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, writeSentence } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
+import { backupsPrototype, withoutBackups } from "@/model/backup-parts.prototype"
 import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
@@ -154,7 +155,7 @@ function ServiceView({
   const search = route.useSearch()
   const navigate = route.useNavigate()
   const events = useProjectEvents(project)
-  const edges = edgesOf(data)
+  const edges = edgesOf(backupsPrototype ? { ...data, ...withoutBackups(data).project } : data)
   const mine = eventsFor(events, service)
   const logs = useLogsReadable(project)
   const tab: Page = search.tab === "logs" && !logs ? "overview" : (search.tab ?? "overview")
