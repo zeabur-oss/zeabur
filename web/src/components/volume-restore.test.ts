@@ -8,12 +8,23 @@ import { DraftProvider, type Draft } from "@/components/plan/draft"
 describe("the steps after a restore", () => {
   test("open their plan at once instead of waiting in the page's draft", () => {
     const staged: unknown[] = []
-    const draft = {
+    const draft: Draft = {
+      changes: [],
+      count: 0,
+      parts: [],
+      generation: 0,
+      unstage: () => {},
+      discard: () => {},
+      applied: () => {},
+      editing: false,
+      notes: [],
+      hold: () => {},
+      withHeld: () => [],
       stage: (ask: unknown) => {
         staged.push(ask)
         return true
       },
-    } as unknown as Draft
+    }
     let waited: boolean | undefined
     function Step() {
       const planner = useRestorePlanner("memos")
