@@ -34,6 +34,8 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 在组件卡片上点击**安装**，弹窗会列出每个步骤和它要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
+组件需要你填写的值列在**设置值**下，每一项下方有 Zeabur Catalog 的说明。有些值是一整组设置，例如 Zeabur Builder 的 `agentAuth`，用 YAML 填写，如 `{type: apiKey, apiKey: {name: model, key: anthropic}}`。
+
 </Step>
 <Step>
 
