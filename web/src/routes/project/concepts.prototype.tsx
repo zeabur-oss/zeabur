@@ -46,6 +46,8 @@ type Concept = {
   attention?: string
   members: Obj[]
   runs?: Run[]
+  /** For a disk: how its data is backed up. */
+  backup?: string
 }
 
 const ICON: Record<Type, ReactNode> = {
@@ -97,7 +99,7 @@ function concepts(objs: Obj[]): Concept[] {
   for (const o of objs) if (o.owner.type === "service" || o.owner.type === "database") roots.set(ownerKey(o.owner), o.owner)
 
   // Workloads and their instances.
-  const RUN = ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "CronJob", "Job", "Pod", "Cluster", "PerconaServerMongoDB"]
+  const RUN = ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "CronJob", "Job", "Pod", "Cluster", "PerconaServerMongoDB", "MariaDB"]
   for (const [k, owner] of roots) {
     const members = take(objs.filter((o) => RUN.includes(o.kind) && ownerKey(o.owner) === k))
     if (!members.length) continue
@@ -121,7 +123,10 @@ function concepts(objs: Obj[]): Concept[] {
         id: `${k}/address`,
         where: k,
         type: "address",
-        title: members.map((m) => `${m.name}:${m.yaml.match(/port: (\d+)/)?.[1] ?? ""}`).join("、"),
+        // A headless Service only gives each instance its own name; it is not an address people use.
+        title: (members.filter((m) => !/clusterIP: None/.test(m.yaml)).length ? members.filter((m) => !/clusterIP: None/.test(m.yaml)) : members)
+          .map((m) => `${m.name}:${m.yaml.match(/port: (\d+)/)?.[1] ?? ""}`)
+          .join("、"),
         summary: members.some((m) => /type: (LoadBalancer|NodePort)/.test(m.yaml)) ? "有對外連接埠" : "只在叢集內",
         members,
       })
@@ -188,13 +193,24 @@ function concepts(objs: Obj[]): Concept[] {
       continue
     }
     const where = ownerKey(owner)
-    add({ id: `disk/${pvc.name}`, where, type: "disk", title: pvc.name, summary: "已掛載", members: [pvc] })
+    const schedules = of("Schedule").filter((s) => s.yaml.includes(`zeabur.com/backup-volume: ${pvc.name}`))
+    add({
+      id: `disk/${pvc.name}`,
+      where,
+      type: "disk",
+      title: pvc.name,
+      summary: "已掛載",
+      members: [pvc],
+      backup: schedules.length ? `${cron(first(/backup:\n\s+schedule: (.+)/, schedules[0]!.yaml))}，K8up` : undefined,
+    })
 
-    for (const s of of("Schedule").filter((s) => s.yaml.includes(`zeabur.com/backup-volume: ${pvc.name}`))) {
+    for (const s of schedules) {
       const secrets = take(of("Secret").filter((x) => all(/name: (\S+)/g, s.yaml.split("backend:")[1]?.split("backup:")[0] ?? "").includes(x.name)))
       const backups = take(of("Backup").filter((b) => b.group === "k8up.io" && b.name.startsWith(`${s.name}-`)))
       const snapshots = take(of("Snapshot").filter((x) => x.yaml.includes(`/${pvc.name}\n`)))
       const restores = take(of("Restore").filter((r) => r.name.startsWith(`${pvc.name}-restore`)))
+      const jobs = take(of("Job").filter((j) => backups.some((b) => j.name === `backup-${b.name}-0`) || j.name.startsWith(`prune-${s.name}-prune-`)))
+      const prunes = take(of("Prune").filter((x) => x.name.startsWith(`${s.name}-prune-`)))
       used.add(s.key)
       const runs = newestFirst(backups)
       add({
@@ -204,7 +220,7 @@ function concepts(objs: Obj[]): Concept[] {
         title: `${cron(s.yaml.match(/schedule: "?([^"\n]+)"?\n\s+prune/)?.[1] ?? s.yaml.match(/schedule: (.+)/)?.[1])} 備份 ${pvc.name}`,
         health: runs[0]?.health ?? "idle",
         summary: summarize(runs, snapshots.length, restores.length),
-        members: [s, ...secrets, ...backups, ...snapshots, ...restores],
+        members: [s, ...secrets, ...backups, ...snapshots, ...restores, ...prunes, ...jobs],
         runs,
       })
     }
@@ -218,6 +234,49 @@ function concepts(objs: Obj[]): Concept[] {
     const runs = newestFirst(backups)
     add({ id: `${k}/backup`, where: k, type: "backup", title: "手動備份", health: runs[0]?.health ?? "idle", summary: summarize(runs, 0, 0), members: backups, runs })
   }
+
+  // mariadb-operator backups name their database in spec.mariaDbRef.name. A scheduled one runs as a
+  // CronJob; a manual one is its own run. A manual failure is settled once a newer backup succeeded.
+  for (const [k, owner] of roots) {
+    if (owner.type !== "database") continue
+    const mine = of("Backup").filter((b) => b.group === "k8s.mariadb.com" && b.yaml.includes(`mariaDbRef:\n    name: ${owner.name}\n`))
+    const scheduled = mine.filter((b) => /schedule:\n\s+cron:/.test(b.yaml))
+    const manual = mine.filter((b) => !scheduled.includes(b))
+    let lastOk: string | undefined
+    for (const b of scheduled) {
+      const jobs = of("Job").filter((j) => j.name.startsWith(`${b.name}-`))
+      const runs = newestFirst(jobs)
+      const ok = runs.find((r) => r.health === "ok")?.obj.createdAt ?? undefined
+      if (ok && (!lastOk || ok > lastOk)) lastOk = ok
+      add({
+        id: `backup/${b.name}`,
+        where: k,
+        type: "backup",
+        title: `${cron(first(/cron: (.+)/, b.yaml))} 備份 ${owner.name}`,
+        health: runs[0]?.health ?? "idle",
+        summary: summarize(runs, 0, 0),
+        members: take([b, ...of("CronJob").filter((c) => c.name === b.name), ...jobs]),
+        runs,
+      })
+    }
+    if (!manual.length) continue
+    const runs = newestFirst(manual, lastOk)
+    const live = runs.filter((r) => !r.muted)
+    const failed = runs.filter((r) => r.health === "fail").length
+    add({
+      id: `${k}/manual`,
+      where: k,
+      type: "backup",
+      title: "手動備份",
+      health: live[0]?.health ?? "ok",
+      summary: live.length ? summarize(live, 0, 0) : `${failed} 次失敗，之後的排程備份已經成功`,
+      members: take([...manual, ...of("Job").filter((j) => manual.some((b) => b.name === j.name))]),
+      runs,
+    })
+  }
+  for (const c of out)
+    if (c.type === "disk" && !c.backup && roots.get(c.where)?.type === "database" && out.some((b) => b.where === c.where && b.type === "backup"))
+      c.backup = "跟著資料庫備份"
 
   // Variables: a ConfigMap or Secret belongs to the services that read it; two or more make it shared.
   const readers = (name: string) =>
@@ -259,11 +318,14 @@ function middlewareHost(m: Obj, hosts: Map<string, { members: Obj[] }>) {
   return mine.filter((h) => m.name.endsWith(slug(h))).sort((a, b) => b.length - a.length)[0] ?? mine[0]
 }
 
-function newestFirst(os: Obj[]): Run[] {
-  const sorted = [...os].sort((a, b) => b.name.localeCompare(a.name))
+function newestFirst(os: Obj[], okAfter?: string): Run[] {
+  const sorted = [...os].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "") || b.name.localeCompare(a.name))
   const runs = sorted.map((obj) => ({ obj, health: obj.health !== "ok" ? obj.health : obj.ready, muted: false }))
-  // A failure is settled once a newer run succeeded.
-  return runs.map((r, i) => ({ ...r, muted: runs.slice(0, i).some((n) => n.health === "ok") }))
+  // A failure is settled once a newer run succeeded, here or in another row of the same root.
+  return runs.map((r, i) => ({
+    ...r,
+    muted: runs.slice(0, i).some((n) => n.health === "ok") || (!!okAfter && (r.obj.createdAt ?? "") < okAfter),
+  }))
 }
 
 function summarize(runs: Run[], snapshots: number, restores: number) {
@@ -286,9 +348,21 @@ function useObjects(project: string, items: Item[]): Obj[] | undefined {
 
 // ---------- page ----------
 
-export function VariantG2({ project, kinds, onOpen }: { project: string; kinds: Schemas.ObjectKind[]; onOpen: (key: string) => void }) {
-  const items = useItems(project, kinds)
-  const objs = useObjects(project, items)
+export function VariantG2({
+  project,
+  kinds,
+  onOpen,
+  fixture,
+}: {
+  project: string
+  kinds: Schemas.ObjectKind[]
+  onOpen: (key: string) => void
+  /** Simulated objects shown instead of the project's own; they open inline, not in the sheet. */
+  fixture?: { label: string; objs: Obj[] }
+}) {
+  const items = useItems(project, fixture ? [] : kinds)
+  const live = useObjects(project, items)
+  const objs = fixture?.objs ?? live
   const list = objs ? concepts(objs) : []
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
   const [picked, setPicked] = useState<string | undefined>()
@@ -334,6 +408,7 @@ export function VariantG2({ project, kinds, onOpen }: { project: string; kinds: 
   return (
     <div className="flex min-h-0 flex-1 gap-6">
       <nav aria-label="專案內容" className="flex w-full shrink-0 flex-col self-start rounded-xl border border-v2-border bg-card p-2 md:w-80">
+        {fixture ? <p className="px-2 pt-1 pb-2 type-nano text-tertiary">{fixture.label}</p> : null}
         {section("需要處理", "attention")}
         <SidebarSection title="服務">{byType("service").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
         <SidebarSection title="資料庫">{byType("database").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
@@ -343,7 +418,18 @@ export function VariantG2({ project, kinds, onOpen }: { project: string; kinds: 
       </nav>
       {selected ? (
         <div className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:sticky md:top-4 md:z-auto md:min-w-0 md:flex-1 md:self-start md:overflow-visible md:bg-transparent md:p-0">
-          <ConceptView key={selected.id} project={project} c={selected} root={roots.get(selected.where)} onBack={() => setPicked(undefined)} onOpen={onOpen} />
+          <ConceptView
+            key={selected.id}
+            project={project}
+            c={selected}
+            root={fixture ? undefined : roots.get(selected.where)}
+            rootName={(() => {
+              const r = roots.get(selected.where)
+              return r && (r.type === "service" || r.type === "database") ? r.name : undefined
+            })()}
+            onBack={() => setPicked(undefined)}
+            onOpen={fixture ? undefined : onOpen}
+          />
         </div>
       ) : (
         <p className="hidden flex-1 pt-10 text-center type-body text-secondary md:block">從左邊選一項</p>
@@ -408,11 +494,19 @@ function facts(c: Concept): [string, ReactNode][] {
       return [
         ["容量", first(/storage: (\S+)/, pvc) ?? "—"],
         ["儲存類別", first(/storageClassName: (\S+)/, pvc) ?? "預設"],
-        ["備份", /k8up.io\/backup: "true"/.test(pvc ?? "") ? "有排程" : "沒有"],
+        ["備份", c.backup ?? "沒有"],
       ]
     }
     case "backup": {
       const sch = y("Schedule")
+      const mdb = c.members.find((m) => m.group === "k8s.mariadb.com")?.yaml
+      if (mdb)
+        return [
+          ["排程", /cron:/.test(mdb) ? cron(first(/cron: (.+)/, mdb)) : "手動，每次一個 Backup"],
+          ...(/maxRetention/.test(mdb) ? [["保留", `${Number.parseInt(first(/maxRetention: (\d+)h/, mdb) ?? "0") / 24} 天`] as [string, ReactNode]] : []),
+          ["存放位置", mono(`${first(/bucket: (\S+)/, mdb) ?? "—"}${first(/prefix: (\S+)/, mdb) ? `/${first(/prefix: (\S+)/, mdb)}` : ""}`)],
+          ["方式", "mariadb-operator"],
+        ]
       const keep = ["keepLast", "keepDaily", "keepWeekly"].map((n) => first(new RegExp(`${n}: (\\d+)`), sch)).filter(Boolean)
       return sch
         ? [
@@ -439,17 +533,20 @@ function ConceptView({
   project,
   c,
   root,
+  rootName,
   onBack,
   onOpen,
 }: {
   project: string
   c: Concept
   root?: Owner
+  rootName?: string
   onBack: () => void
-  onOpen: (key: string) => void
+  /** Opens an object in the side sheet; without it the YAML opens inline. */
+  onOpen?: (key: string) => void
 }) {
   const href = root ? ownerHref(project, root) : undefined
-  const rootName = root && (root.type === "service" || root.type === "database") ? root.name : undefined
+  const [inline, setInline] = useState<string | undefined>()
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Button variant="ghost" size="sm" className="self-start md:hidden" onClick={onBack}>
@@ -508,7 +605,7 @@ function ConceptView({
         <ul className="border-t border-rule">
           {c.members.map((m) => (
             <li key={m.key} className="border-t border-rule first:border-t-0">
-              <button type="button" onClick={() => onOpen(m.key)} className="flex w-full items-center gap-3 px-5 py-2.5 text-left type-body hover:bg-hover">
+              <button type="button" onClick={() => (onOpen ? onOpen(m.key) : setInline(inline === m.key ? undefined : m.key))} className="flex w-full items-center gap-3 px-5 py-2.5 text-left type-body hover:bg-hover">
                 <StatusDot health={m.ready} />
                 <span className="min-w-0 flex-1 truncate" translate="no">
                   {m.name}
@@ -517,6 +614,11 @@ function ConceptView({
                   {m.kind}
                 </span>
               </button>
+              {inline === m.key ? (
+                <pre className="overflow-x-auto bg-muted px-5 py-3 font-mono text-xs text-secondary" translate="no">
+                  {m.yaml || "（模擬資料沒有這個物件的內容）"}
+                </pre>
+              ) : null}
             </li>
           ))}
         </ul>

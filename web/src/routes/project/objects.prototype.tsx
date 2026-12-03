@@ -1389,6 +1389,7 @@ export const VARIANTS = [
   { key: "F", name: "依種類" },
   { key: "G", name: "整理過的樹＋實際物件" },
   { key: "G2", name: "依概念整理的樹" },
+  { key: "G2-lax", name: "G2 模擬 lax 專案" },
   { key: "H", name: "物件放進側邊欄" },
   { key: "I", name: "三條規則擺放示範" },
   { key: "J", name: "固定能力分頁" },

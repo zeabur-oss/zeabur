@@ -25,6 +25,7 @@ import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
 import { VariantG2 } from "@/routes/project/concepts.prototype"
+import { LAX } from "@/routes/project/lax.prototype"
 import { CapabilityDemo } from "@/routes/project/capabilities.prototype"
 import { PlacementDemo } from "@/routes/project/placement.prototype"
 import {
@@ -163,8 +164,13 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {search.variant === "G2" ? (
-          <VariantG2 project={project} kinds={[...kinds.values()]} onOpen={(key) => set({ object: key })} />
+        {search.variant === "G2" || search.variant === "G2-lax" ? (
+          <VariantG2
+            project={project}
+            kinds={[...kinds.values()]}
+            onOpen={(key) => set({ object: key })}
+            fixture={search.variant === "G2-lax" ? { label: "模擬：lax 叢集的 kazan-furtimes-legacy", objs: LAX } : undefined}
+          />
         ) : search.variant === "H" ? (
           <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />
         ) : search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
