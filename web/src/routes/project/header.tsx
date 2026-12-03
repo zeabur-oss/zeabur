@@ -9,16 +9,12 @@ export function ProjectHeader({
   entry,
   description,
   actions,
-  hidden,
 }: {
   entry: Exclude<ProjectEntry, "overview">
   description?: ReactNode
   actions?: ReactNode
-  /** PROTOTYPE G2-lax: the page names its own place. */
-  hidden?: boolean
 }) {
   const t = useT()
-  if (hidden) return null
   return (
     <header className="shrink-0 pt-6 pb-4 md:pt-8">
       <PageColumn>

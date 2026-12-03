@@ -3,12 +3,19 @@
 // make it up are listed on the right. The server would build the concepts; here the page reads the
 // YAML of each object with regexes.
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SidebarItem, SidebarMenu, SidebarSection } from "@zeabur-oss/design-system/components/sidebar"
 import { useQueries } from "@tanstack/react-query"
 import { Link, useRouterState } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
+import BracketsCurlyIcon from "~icons/ph/brackets-curly"
+import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
+import FolderIcon from "~icons/ph/folder"
+import InfoIcon from "~icons/ph/info"
+import ListBulletsIcon from "~icons/ph/list-bullets"
+import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
@@ -28,9 +35,11 @@ import { Ago, Panel, Row, Rows } from "@/components/bits"
 import { StatusDot, StatusPill } from "@/components/status"
 import { kindName } from "@/i18n/kind-name"
 import { parseObjectKey } from "@/lib/objects"
+import type { Icon } from "@/lib/icon"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
 import { ownerHref, ownerKey, useItems, type Item, type Owner } from "@/routes/project/objects.prototype"
+import { StoreShell } from "@/routes/store/shell"
 
 type Obj = Item & { yaml: string; ready: Health }
 type Run = { obj: Obj; health: Health; muted: boolean }
@@ -49,6 +58,8 @@ type Concept = {
   runs?: Run[]
   /** For a disk: how its data is backed up. */
   backup?: string
+  /** For variables: the roots that read them. */
+  readers?: string[]
 }
 
 const ICON: Record<Type, ReactNode> = {
@@ -294,6 +305,7 @@ function concepts(objs: Obj[]): Concept[] {
       title: v.name,
       summary: by.length ? summary : `${summary}，沒有服務在用`,
       members: [v, ...synced],
+      readers: by,
     })
   }
   for (const s of of("SecretStore").filter((s) => !used.has(s.key)))
@@ -304,7 +316,7 @@ function concepts(objs: Obj[]): Concept[] {
     const members = take(of(kind).filter((o) => o.name.startsWith("zeabur-")))
     if (members.length) add({ id: `zeabur/${type}`, where: "zeabur", type, title: `${members.length} 項`, summary, members })
   }
-  zeabur("access", "RoleBinding", "專案成員和 API 權杖的權限")
+  zeabur("access", "RoleBinding", "專案成員的權限")
   zeabur("alerts", "VMAlertmanagerConfig", "告警送到哪裡")
 
   for (const o of objs.filter((o) => !used.has(o.key)))
@@ -380,11 +392,16 @@ function Tree({
   roots,
   selected,
   item,
+  rootLink,
+  openRoot,
 }: {
   list: Concept[]
   roots: Map<string, Owner>
   selected?: string
   item: (c: Concept) => { onClick?: () => void; render?: React.ReactElement }
+  /** Makes a root a link to its page; its rows show while that page is open. */
+  rootLink?: (k: string) => React.ReactElement
+  openRoot?: string
 }) {
   const row = (c: Concept, withWord = false) => (
     <SidebarItem
@@ -402,6 +419,20 @@ function Tree({
   const rootMenu = (k: string, o: Owner) => {
     const mine = list.filter((c) => c.where === k).sort(byOrder)
     const health = worst(mine.map((c) => c.health))
+    if (rootLink)
+      return (
+        <div key={k} className="flex flex-col gap-y-1">
+          <SidebarItem
+            render={rootLink(k)}
+            icon={o.type === "database" ? <DatabaseIcon /> : <CubeIcon />}
+            current={openRoot === k && !mine.some((c) => c.id === selected)}
+            trailing={<StatusDot health={health} />}
+          >
+            <span translate="no">{rootName(o)}</span>
+          </SidebarItem>
+          {openRoot === k ? mine.map((c) => row(c)) : null}
+        </div>
+      )
     return (
       <SidebarMenu
         key={k}
@@ -428,7 +459,6 @@ function Tree({
       <SidebarSection title="服務">{byType("service").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
       <SidebarSection title="資料庫">{byType("database").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
       {section("專案共用", "shared")}
-      {section("Zeabur 管理", "zeabur")}
       {others.length ? (
         <SidebarSection title="其他">
           <SidebarMenu
@@ -458,8 +488,86 @@ export function FixtureSidebar({ project, objs, variant }: { project: string; ob
         roots={roots}
         selected={onObjects ? list.find((c) => c.id === fromHash(hash))?.id : undefined}
         item={(c) => ({ render: <Link to="/projects/$project/objects" params={{ project }} search={{ variant }} hash={c.id} /> })}
+        rootLink={(k) => <Link to="/projects/$project/objects" params={{ project }} search={{ variant }} hash={k} />}
+        openRoot={onObjects ? openRootOf(list, roots, hash) : undefined}
       />
     </>
+  )
+}
+
+/** The root whose page the hash opens: the root itself, or the root of a row. */
+const openRootOf = (list: Concept[], roots: Map<string, Owner>, hash: string) => {
+  const h = fromHash(hash)
+  if (roots.has(h)) return h
+  const where = list.find((c) => c.id === h)?.where
+  return where && roots.has(where) ? where : undefined
+}
+
+type Tab = { id: string; label: string; icon: Icon; types: Type[] }
+const SERVICE_TABS: Tab[] = [
+  { id: "overview", label: "概覽", icon: InfoIcon, types: ["run"] },
+  { id: "logs", label: "日誌", icon: TextAlignLeftIcon, types: [] },
+  { id: "deployments", label: "部署紀錄", icon: ClockCounterClockwiseIcon, types: [] },
+  { id: "networking", label: "網路", icon: GlobeIcon, types: ["domain", "address"] },
+  { id: "variables", label: "環境變數", icon: BracketsCurlyIcon, types: ["vars"] },
+  { id: "files", label: "檔案", icon: FolderIcon, types: ["disk", "backup"] },
+  { id: "settings", label: "設定", icon: GearSixIcon, types: [] },
+]
+const DATABASE_TABS: Tab[] = [
+  { id: "overview", label: "概覽", icon: InfoIcon, types: ["run", "address", "disk"] },
+  { id: "logs", label: "日誌", icon: TextAlignLeftIcon, types: [] },
+  { id: "backups", label: "備份", icon: ArchiveIcon, types: ["backup"] },
+  { id: "events", label: "事件", icon: ListBulletsIcon, types: [] },
+  { id: "settings", label: "設定", icon: GearSixIcon, types: ["vars"] },
+]
+
+/** A service's or database's page with its usual tabs; each tab holds the rows of its kind. */
+function RootPage({ project, k, root, list, focus }: { project: string; k: string; root: Owner; list: Concept[]; focus?: Concept }) {
+  const tabs = root.type === "database" ? DATABASE_TABS : SERVICE_TABS
+  const [tab, setTab] = useState(() => (focus && tabs.find((t) => t.types.includes(focus.type))?.id) || "overview")
+  const mine = list.filter((c) => c.where === k)
+  const shown = list.filter((c) => c.where === k || c.readers?.includes(k)).sort(byOrder)
+  const health = worst(mine.map((c) => c.health))
+  return (
+    <StoreShell
+      project={project}
+      icon={root.type === "database" ? <DatabaseIcon className="size-5" /> : <GlobeIcon className="size-5" />}
+      name={rootName(root)}
+      state={<StatusPill health={health}>{STATE[health]}</StatusPill>}
+      kind={root.type === "database" ? root.engine : undefined}
+      created={mine[0]?.members[0]?.createdAt}
+      updatedAt={0}
+      failed={false}
+      actions={null}
+      tab={tab}
+      tabs={tabs.map((t) => ({
+        id: t.id,
+        icon: t.icon,
+        label: t.label,
+        render: () => {
+          const here = shown.filter((c) => t.types.includes(c.type))
+          return here.length ? (
+            <div className="flex flex-col gap-10">
+              {here.map((c) => (
+                <div
+                  key={c.id}
+                  ref={(el) => {
+                    if (el && c.id === focus?.id) el.scrollIntoView({ block: "start" })
+                  }}
+                  className="scroll-mt-4"
+                >
+                  <ConceptView project={project} c={c} shared={c.where !== k} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="py-10 text-center type-body text-secondary">模擬資料沒有這一頁。</p>
+          )
+        },
+      }))}
+      tabsLabel={root.type === "database" ? "資料庫分頁" : "服務分頁"}
+      onTab={setTab}
+    />
   )
 }
 
@@ -504,40 +612,49 @@ export function VariantG2({
   )
   if (fixture) {
     const c = list.find((c) => c.id === fromHash(hash))
-    const root = c ? roots.get(c.where) : undefined
-    const mine = (k: string) => list.filter((x) => x.where === k)
-    const health = root ? worst(mine(c!.where).map((x) => x.health)) : undefined
+    const k = openRootOf(list, roots, hash)
+    if (k) return <RootPage key={hash} project={project} k={k} root={roots.get(k)!} list={list} focus={c} />
+    const mine = (where: string) => list.filter((x) => x.where === where)
+    const access = mine("zeabur").find((x) => x.type === "access")
     return (
-      <div className="flex w-full max-w-3xl flex-col gap-6">
-        <PageHeader
-          title={<span translate="no">{root ? rootName(root) : c ? SECTION[c.where] : fixture.name}</span>}
-          badges={health ? <StatusPill health={health}>{STATE[health]}</StatusPill> : undefined}
-          description={
-            root?.type === "database" ? `${root.engine} 資料庫` : root ? "服務" : c ? undefined : "從左邊選一個服務或資料庫，展開後是它的網域、磁碟、備份等項目。"
-          }
-        />
-        {c ? (
-          <ConceptView key={c.id} project={project} c={c} onOpen={undefined} />
-        ) : (
-          <Panel title="概況">
-            <Rows>
-              {[...roots].map(([k, o]) => {
-                const h = worst(mine(k).map((x) => x.health))
-                return (
-                  <Row key={k} label={<span translate="no">{rootName(o)}</span>}>
-                    <span className="flex items-center gap-2">
-                      <StatusDot health={h} />
-                      {STATE[h]}，{mine(k).length} 項
-                    </span>
+      <PageColumn width="content" className="mb-16 pt-6 md:pt-8">
+        <div className="flex flex-col gap-6">
+          <PageHeader
+            title={<span translate="no">{c ? SECTION[c.where] : fixture.name}</span>}
+            description={c ? undefined : "從左邊選一個服務或資料庫，會打開它平常的頁面。"}
+          />
+          {c ? (
+            <ConceptView key={c.id} project={project} c={c} />
+          ) : (
+            <Panel title="概況">
+              <Rows>
+                {[...roots].map(([rk, o]) => {
+                  const h = worst(mine(rk).map((x) => x.health))
+                  return (
+                    <Row key={rk} label={<span translate="no">{rootName(o)}</span>}>
+                      <span className="flex items-center gap-2">
+                        <StatusDot health={h} />
+                        {STATE[h]}
+                      </span>
+                    </Row>
+                  )
+                })}
+                <Row label="需要處理">{mine("attention").length ? `${mine("attention").length} 項` : "沒有"}</Row>
+                <Row label="沒有歸屬">{mine("other").length ? `${mine("other").length} 項` : "沒有"}</Row>
+                {access ? (
+                  <Row label="成員">
+                    {access.members.length} 位成員可以存取，在
+                    <Link to="/members" className="mx-1 text-link underline-offset-2 hover:underline">
+                      成員
+                    </Link>
+                    頁管理
                   </Row>
-                )
-              })}
-              <Row label="需要處理">{mine("attention").length ? `${mine("attention").length} 項` : "沒有"}</Row>
-              <Row label="沒有歸屬">{mine("other").length ? `${mine("other").length} 項` : "沒有"}</Row>
-            </Rows>
-          </Panel>
-        )}
-      </div>
+                ) : null}
+              </Rows>
+            </Panel>
+          )}
+        </div>
+      </PageColumn>
     )
   }
 
@@ -664,11 +781,14 @@ function ConceptView({
   rootName,
   onBack,
   onOpen,
+  shared,
 }: {
   project: string
   c: Concept
   root?: Owner
   rootName?: string
+  /** Shown on a root's page but shared with other roots. */
+  shared?: boolean
   /** Shown on phones when the tree sits on the same page. */
   onBack?: () => void
   /** Opens an object in the side sheet; without it the YAML opens inline. */
@@ -688,6 +808,7 @@ function ConceptView({
         {ICON[c.type]}
         {WORD[c.type]}
         {rootName ? <span translate="no">· {rootName}</span> : null}
+        {shared ? <span>· 專案共用</span> : null}
       </p>
       <PageHeader
         size="name"

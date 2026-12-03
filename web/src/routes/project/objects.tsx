@@ -119,6 +119,19 @@ export function ObjectsPage() {
   )
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
 
+  if (search.variant === "G2-lax")
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <VariantG2
+          project={project}
+          kinds={[]}
+          onOpen={() => {}}
+          fixture={{ objs: LAX, name: "kazan-furtimes-legacy" }}
+        />
+        <PrototypeSwitcher current="G2-lax" />
+      </div>
+    )
+
   if (search.variant === "J")
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -150,9 +163,7 @@ export function ObjectsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {search.variant === "G2-lax" ? <div className="pt-6 md:pt-8" /> : null}
       <ProjectHeader
-        hidden={search.variant === "G2-lax"}
         entry="objects"
         actions={
           <Link
@@ -166,13 +177,8 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {search.variant === "G2" || search.variant === "G2-lax" ? (
-          <VariantG2
-            project={project}
-            kinds={[...kinds.values()]}
-            onOpen={(key) => set({ object: key })}
-            fixture={search.variant === "G2-lax" ? { objs: LAX, name: "kazan-furtimes-legacy" } : undefined}
-          />
+        {search.variant === "G2" ? (
+          <VariantG2 project={project} kinds={[...kinds.values()]} onOpen={(key) => set({ object: key })} />
         ) : search.variant === "H" ? (
           <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />
         ) : search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
