@@ -86,7 +86,17 @@ crd_names() {
   case $1 in
   k8up) echo "backups.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
+  percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
+  dragonfly-operator) echo "dragonflies.dragonflydb.io" ;;
   esac
+}
+
+# The kinds of a product that the catalogue does not install, which Zeabur still reads: its CRD at
+# the release the module follows, downloaded as it is. One line per file: the component, the
+# release, the CRD's name and its address.
+outside_crds() {
+  local raw=https://raw.githubusercontent.com
+  echo "mongodb-kubernetes 1.16.0 mongodbcommunity.mongodbcommunity.mongodb.com $raw/mongodb/mongodb-kubernetes/1.16.0/config/crd/bases/mongodbcommunity.mongodb.com_mongodbcommunity.yaml"
 }
 
 # The licence of each component's sources, as read in its chart's or manifests' repository (the
@@ -144,6 +154,9 @@ licence() {
     echo "[Apache-2.0]($gh/prometheus-community/helm-charts/blob/main/LICENSE)"
     ;;
   k8up) echo "[Apache-2.0]($gh/k8up-io/k8up/blob/master/LICENSE)" ;;
+  mongodb-kubernetes)
+    echo "[Apache-2.0]($gh/mongodb/mongodb-kubernetes/blob/1.16.0/LICENSE-MCK) (to manage MongoDB Community clusters)"
+    ;;
   velero) echo "[Apache-2.0]($gh/vmware-tanzu/helm-charts/blob/main/LICENSE)" ;;
   trivy-operator)
     echo "[Apache-2.0]($gh/aquasecurity/trivy-operator/blob/main/LICENSE), NOTICE in \`LICENSE-trivy-operator-NOTICE.txt\`"
@@ -200,6 +213,19 @@ for path in "$src"/components/*/component.yaml; do
     "$versions" "$licence_cell" "$docs" "$bytes" >>"$rows"
 done
 
+while read -r component release name url; do
+  if ! licence_cell=$(licence "$component"); then
+    failed+=("$component (no licence entry)")
+    continue
+  fi
+  curl -fsSL "$url" >"$crd_dir/$component.yaml"
+  if ! rg -q "^  name: $name\$" "$crd_dir/$component.yaml"; then
+    failed+=("$component (no CRD $name at $url)")
+  fi
+  printf '| %s | %s | %s | %s | %s |\n' "$component" "\`$component.yaml\`" "$component@$release" \
+    "\`$name\`" "$licence_cell" >>"$crd_rows"
+done < <(outside_crds)
+
 total=$(cat "$out_dir"/*.yaml | wc -c)
 {
   cat <<EOF
@@ -255,7 +281,8 @@ the catalogue installs.
 
 - Source: \`zeabur-oss/catalog\` at commit \`$commit\`,
   profile \`$PROFILE\`, Kubernetes version \`$kube_version\`, rendered as \`../charts\` is (see its README).
-- Only the CRDs that \`crd_names\` in \`scripts/render-chart-corpus.sh\` lists, verbatim.
+- Only the CRDs that \`crd_names\` in \`scripts/render-chart-corpus.sh\` lists, verbatim. A product the
+  catalogue does not install has its CRD from the release the module follows (\`outside_crds\`).
 
 Regenerate with network access to the chart registries:
 

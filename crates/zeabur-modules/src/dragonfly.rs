@@ -20,18 +20,13 @@
 //! [df-api]: https://github.com/dragonflydb/dragonfly-operator/blob/v1.7.1/api/v1alpha1/dragonfly_types.go
 //! [df-backups]: https://www.dragonflydb.io/docs/managing-dragonfly/backups
 
-use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use serde::Deserialize;
-use serde_json::Value;
+pub mod crd;
+
 use zeabur_kube::DynamicObject;
-use zeabur_model::{Field, ViewGap};
 
+use self::crd::{Dragonfly, Phase};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
-use crate::view::{read, unique};
-use crate::{Module, NotReadable, Read, filled};
-
-/// The operator release the view follows, named in a gap.
-const VERSION: &str = "Dragonfly Operator v1.7.1";
+use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -50,131 +45,46 @@ pub const STORES: Read = Read {
     kind: "Dragonfly",
 };
 
-/// The fields of a `Dragonfly` that Zeabur reads [df-api].
-#[derive(Default, Deserialize)]
-struct View {
-    spec: Option<Spec>,
-    #[serde(default)]
-    status: Status,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Spec {
-    /// `spec.replicas`.
-    replicas: Field<i64>,
-    /// `spec.image`.
-    image: Field<String>,
-    /// `spec.authentication`.
-    authentication: Field<Authentication>,
-    /// `spec.snapshot`.
-    snapshot: Field<Snapshot>,
-    /// `spec.resources`, as written.
-    resources: Option<Value>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Authentication {
-    password_from_secret: Option<SecretKey>,
-}
-
-#[derive(Default, Deserialize)]
-struct SecretKey {
-    name: Option<String>,
-    key: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Snapshot {
-    persistent_volume_claim_spec: Option<ClaimSpec>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ClaimSpec {
-    storage_class_name: Option<String>,
-    resources: Option<ClaimResources>,
-}
-
-#[derive(Default, Deserialize)]
-struct ClaimResources {
-    requests: Option<std::collections::BTreeMap<String, IntOrString>>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Status {
-    /// `status.phase`.
-    phase: Field<String>,
-}
-
-fn state(phase: Option<&str>, members: i64) -> State {
+/// A store with no status yet has not been seen by the operator: it is starting.
+const fn state(phase: Option<&Phase>, members: i64) -> State {
     match phase {
-        Some("Ready") => databases::by_members(members, members),
-        Some("Configuring" | "RollingUpdate" | "ResourcesCreated") => State::Progressing,
-        Some("NotReady") => State::Degraded,
-        Some(_) | None => State::Unknown,
+        Some(Phase::Ready) => databases::by_members(members, members),
+        None | Some(Phase::Configuring | Phase::RollingUpdate | Phase::ResourcesCreated) => {
+            State::Progressing
+        }
+        Some(Phase::NotReady) => State::Degraded,
+        Some(Phase::Other(_)) => State::Unknown,
     }
 }
 
 /// One `Dragonfly` as a database.
 ///
-/// A field that does not read leaves out only what needs it: without `spec.replicas` or
-/// `status.phase` the state is unknown, without `spec.authentication` there is no Secret to name.
-/// `Database::unread` says which field.
+/// A store with no status yet is starting.
 ///
 /// # Errors
 ///
-/// When the object is not a map of `spec` and `status`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one object's fields, read top to bottom"
-)]
+/// When the object does not read as its kind: a missing `spec`, a field of
+/// another shape than the CRD gives.
 pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotReadable> {
     let name = store.metadata.name.clone().unwrap_or_default();
-    let view: View = read(store, VERSION)?;
-    let (mut state_gaps, mut connection_gaps, mut shown_gaps) =
-        (Vec::new(), Vec::new(), Vec::new());
-    if view.spec.is_none() {
-        for own in [&mut state_gaps, &mut connection_gaps, &mut shown_gaps] {
-            own.push(ViewGap::unset("spec", VERSION));
-        }
-    }
-    let spec = view.spec.unwrap_or_default();
-    let replicas = spec
-        .replicas
-        .get("spec.replicas", VERSION, &mut state_gaps)
-        .copied();
-    let members = replicas.unwrap_or(1);
-    let phase = view
-        .status
-        .phase
-        .get("status.phase", VERSION, &mut state_gaps)
-        .and_then(|p| filled(Some(p)));
-    let state = if state_gaps.is_empty() {
-        state(phase.as_deref(), members)
-    } else {
-        State::Unknown
-    };
-    let image = spec
-        .image
-        .get("spec.image", VERSION, &mut shown_gaps)
-        .and_then(|i| filled(Some(i)));
+    let parsed = try_parsed::<Dragonfly>(store)?;
+    let spec = &parsed.spec;
+    let members = spec.replicas;
+    let phase = parsed.status.as_ref().and_then(|s| s.phase.as_ref());
+    let state = state(phase, members);
+    let image = filled(spec.image.as_ref());
     let claim = spec
         .snapshot
-        .get("spec.snapshot", VERSION, &mut shown_gaps)
+        .as_ref()
         .and_then(|s| s.persistent_volume_claim_spec.as_ref());
     let secret = spec
         .authentication
-        .get("spec.authentication", VERSION, &mut connection_gaps)
-        .and_then(|a| a.password_from_secret.as_ref());
+        .as_ref()
+        .and_then(|a| a.password_from_secret.as_ref())
+        .filter(|s| !s.name.is_empty());
     let password = (
-        secret.and_then(|s| filled(s.name.as_ref())),
-        secret
-            .and_then(|s| filled(s.key.as_ref()))
-            .unwrap_or_else(|| "password".to_owned()),
+        secret.map(|s| s.name.clone()),
+        secret.map_or_else(|| "password".to_owned(), |s| s.key.clone()),
     );
     let storage = claim
         .and_then(|c| c.resources.as_ref())
@@ -182,7 +92,6 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         .and_then(|r| r.get("storage"))
         .and_then(databases::quantity);
     let storage_class = claim.and_then(|c| filled(c.storage_class_name.as_ref()));
-    let unread: Vec<ViewGap> = unique(&[state_gaps, shown_gaps, connection_gaps].concat());
     Ok(Database {
         origin: zeabur_model::Origin::complete(
             "dragonflydb.io/v1alpha1",
@@ -198,7 +107,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         kind: STORES.kind.to_owned(),
         resource: STORES.resource.to_owned(),
         state,
-        phase,
+        phase: phase.and_then(wire_name),
         message: None,
         members,
         ready: if state == State::Ready { members } else { 0 },
@@ -234,7 +143,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         pods: Vec::new(),
         restored: databases::restored(store),
         unmanaged: false,
-        unread,
+        unread: Vec::new(),
         unreadable: None,
         name,
     })
@@ -242,10 +151,24 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    fn store(spec: Value, status: Option<Value>) -> DynamicObject {
+        let mut store = json!({
+            "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
+            "metadata": {"name": "cache", "namespace": "shop"},
+        });
+        store["spec"] = spec;
+        if let Some(status) = status {
+            store["status"] = status;
+        }
+        object(store)
     }
 
     fn database(namespace: &str, store: &DynamicObject) -> Database {
@@ -256,10 +179,8 @@ mod tests {
     fn snapshots_in_a_bucket_are_not_backups() {
         let db = database(
             "shop",
-            &object(serde_json::json!({
-                "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-                "metadata": {"name": "cache", "namespace": "shop"},
-                "spec": {
+            &store(
+                json!({
                     "replicas": 2,
                     "image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1",
                     "args": ["--s3_endpoint=s3.example.com"],
@@ -267,9 +188,9 @@ mod tests {
                         "name": "cache-backups-s3", "key": "AWS_SECRET_ACCESS_KEY"}}}],
                     "authentication": {"passwordFromSecret": {"name": "cache-auth", "key": "password"}},
                     "snapshot": {"dir": "s3://b/cache", "cron": "0 3 * * *"}
-                },
-                "status": {"phase": "Ready"}
-            })),
+                }),
+                Some(json!({"phase": "Ready"})),
+            ),
         );
         assert_eq!((db.state, db.ready), (State::Ready, 2));
         assert_eq!(db.version.as_deref(), Some("1.34.1"));
@@ -281,14 +202,12 @@ mod tests {
     fn snapshots_on_a_volume_are_not_backups() {
         let db = database(
             "shop",
-            &object(serde_json::json!({
-                "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-                "metadata": {"name": "cache", "namespace": "shop"},
-                "spec": {"snapshot": {"cron": "*/5 * * * *", "persistentVolumeClaimSpec": {
-                    "storageClassName": "local-path",
-                    "resources": {"requests": {"storage": "2Gi"}}}}},
-                "status": {"phase": "Configuring"}
-            })),
+            &store(
+                json!({"replicas": 1, "snapshot": {"cron": "*/5 * * * *",
+                    "persistentVolumeClaimSpec": {"storageClassName": "local-path",
+                        "resources": {"requests": {"storage": "2Gi"}}}}}),
+                Some(json!({"phase": "Configuring"})),
+            ),
         );
         assert_eq!(db.state, State::Progressing);
         assert_eq!(db.storage.as_deref(), Some("2Gi"));
@@ -297,58 +216,63 @@ mod tests {
     }
 
     #[test]
-    fn a_field_of_another_shape_still_lists_the_store_and_leaves_out_what_needs_it() {
-        let broken = object(serde_json::json!({
-            "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-            "metadata": {"name": "cache", "namespace": "shop"},
-            "spec": {"replicas": "two",
-                     "image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1"},
-            "status": {"phase": "Ready"}
-        }));
-        let db = database("shop", &broken);
-        assert_eq!(db.name, "cache");
-        assert_eq!(db.unreadable, None);
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.version.as_deref(), Some("1.34.1"));
-        assert_eq!(db.unread.len(), 1);
-        assert_eq!(db.unread[0].path, "spec.replicas");
-        assert_eq!(db.unread[0].version, "Dragonfly Operator v1.7.1");
+    fn a_store_without_status_is_progressing_and_a_status_that_does_not_read_is_a_gap() {
+        let spec = json!({"replicas": 1});
+        let db = database("shop", &store(spec.clone(), None));
+        assert_eq!((db.state, db.phase), (State::Progressing, None));
+        for status in [json!("Ready"), json!({"phase": 3})] {
+            let error = super::database("shop", &store(spec.clone(), Some(status))).unwrap_err();
+            assert_eq!(error.name, "cache");
+        }
     }
 
     #[test]
-    fn a_store_without_a_spec_is_unknown_not_empty() {
-        let mut store = object(serde_json::json!({
-            "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-            "metadata": {"name": "cache", "namespace": "shop"},
-            "status": {"phase": "Ready"}
-        }));
-        store.data["spec"] = Value::Null;
-        let db = database("shop", &store);
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
-        let absent = object(serde_json::json!({
+    fn a_store_that_does_not_read_is_an_error_for_that_object_alone() {
+        for spec in [
+            json!({"replicas": "two", "image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1"}),
+            Value::Null,
+        ] {
+            let error =
+                super::database("shop", &store(spec, Some(json!({"phase": "Ready"})))).unwrap_err();
+            assert_eq!(
+                (error.kind.as_str(), error.name.as_str()),
+                ("Dragonfly", "cache")
+            );
+        }
+        let absent = object(json!({
             "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
             "metadata": {"name": "cache", "namespace": "shop"}
         }));
-        assert_eq!(
-            database("shop", &absent).unread,
-            [ViewGap::unset("spec", VERSION)]
-        );
+        assert!(super::database("shop", &absent).is_err());
+    }
+
+    #[test]
+    fn a_store_without_replicas_has_none() {
+        let db = database("shop", &store(json!({}), None));
+        assert_eq!(db.members, 0);
     }
 
     #[test]
     fn a_newer_operator_with_extra_fields_and_a_new_phase_still_reads() {
         let db = database(
             "shop",
-            &object(serde_json::json!({
-                "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
-                "metadata": {"name": "cache", "namespace": "shop"},
-                "spec": {"replicas": 1, "futureSpec": {"a": 1},
-                         "snapshot": {"futureSnapshot": true}},
-                "status": {"phase": "Hibernating", "futureStatus": 1}
-            })),
+            &store(
+                json!({"replicas": 1, "futureSpec": {"a": 1}, "snapshot": {"futureSnapshot": true}}),
+                Some(json!({"phase": "Hibernating", "futureStatus": 1})),
+            ),
         );
         assert_eq!(db.state, State::Unknown);
         assert_eq!(db.phase.as_deref(), Some("Hibernating"));
+    }
+
+    #[test]
+    fn the_example_of_the_pinned_release_reads() {
+        let store: DynamicObject = serde_saphyr::from_str(include_str!(
+            "../fixtures/upstream/dragonfly-operator-v1.7.1/dragonfly.yaml"
+        ))
+        .unwrap();
+        let db = database("shop", &store);
+        assert_eq!((db.state, db.members), (State::Progressing, 2));
+        assert!(db.resources.is_some());
     }
 }

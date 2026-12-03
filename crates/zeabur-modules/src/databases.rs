@@ -182,9 +182,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mongodb,
         clusters: crate::mongodb_kubernetes::CLUSTERS,
         with: &[],
-        database: |namespace, cluster, _| {
-            Ok(crate::mongodb_kubernetes::database(namespace, cluster))
-        },
+        database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
         unmanaged: true,
         restart: false,
     },

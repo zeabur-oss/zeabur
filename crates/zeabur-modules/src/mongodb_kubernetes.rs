@@ -32,12 +32,13 @@
 //! [mck-sts]: https://github.com/mongodb/mongodb-kubernetes/blob/1.16.0/mongodb-community-operator/controllers/construct/mongodbstatefulset.go
 //! [mck-controller]: https://github.com/mongodb/mongodb-kubernetes/blob/1.16.0/mongodb-community-operator/controllers/replica_set_controller.go
 
-use k8s_openapi::api::core::v1::{Container, PersistentVolumeClaim};
-use serde::Deserialize;
+pub mod crd;
+
 use zeabur_kube::DynamicObject;
 
+use self::crd::{MongoDBCommunity, MongoDBCommunitySpec, Phase};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
-use crate::{Module, Read, filled, read_as};
+use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -61,101 +62,13 @@ const DATA_VOLUME: &str = "data-volume";
 /// The container `mongod` runs in.
 const MONGOD: &str = "mongod";
 
-/// The fields of a `MongoDBCommunity` that Zeabur reads [mck-crd].
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct View {
-    spec: Spec,
-    status: Status,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Spec {
-    members: Option<i64>,
-    version: Option<String>,
-    users: Vec<User>,
-    security: Security,
-    additional_mongod_config: MongodConfig,
-    stateful_set: StatefulSetOverride,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct User {
-    name: Option<String>,
-    db: Option<String>,
-    connection_string_secret_name: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Security {
-    tls: Tls,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Tls {
-    enabled: bool,
-}
-
-/// `mongod`'s settings, as nested maps or dotted keys: the operator reads both.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct MongodConfig {
-    net: Net,
-    #[serde(rename = "net.port")]
-    net_port: Option<u16>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Net {
-    port: Option<u16>,
-}
-
-/// `spec.statefulSet`, merged by the operator into the StatefulSet it makes.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct StatefulSetOverride {
-    spec: StatefulSetSpec,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct StatefulSetSpec {
-    service_name: Option<String>,
-    volume_claim_templates: Vec<PersistentVolumeClaim>,
-    template: PodTemplate,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct PodTemplate {
-    spec: PodSpec,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct PodSpec {
-    containers: Vec<Container>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Status {
-    phase: Option<String>,
-    version: Option<String>,
-    message: Option<String>,
-}
-
-fn state(phase: Option<&str>, members: i64) -> State {
+/// A replica set with no status yet has not been seen by the operator: it is starting.
+const fn state(phase: Option<&Phase>, members: i64) -> State {
     match phase {
-        Some("Running") => databases::by_members(members, members),
-        Some("Pending") => State::Progressing,
-        Some("Failed") => State::Failed,
-        Some(_) | None => State::Unknown,
+        Some(Phase::Running) => databases::by_members(members, members),
+        None | Some(Phase::Pending) => State::Progressing,
+        Some(Phase::Failed) => State::Failed,
+        Some(Phase::Other(_)) => State::Unknown,
     }
 }
 
@@ -191,9 +104,9 @@ fn subdomain(name: &str) -> String {
 }
 
 /// The first user, and the Secret the operator writes its credentials to.
-fn first_user(view: &View, name: &str) -> Option<AppUser> {
-    let user = view.spec.users.first()?;
-    let username = filled(user.name.as_ref())?;
+fn first_user(spec: &MongoDBCommunitySpec, name: &str) -> Option<AppUser> {
+    let user = spec.users.first()?;
+    let username = filled(Some(&user.name))?;
     let db = filled(user.db.as_ref()).unwrap_or_else(|| "admin".to_owned());
     let secret = filled(user.connection_string_secret_name.as_ref())
         .unwrap_or_else(|| subdomain(&format!("{name}-{db}-{username}")));
@@ -206,45 +119,53 @@ fn first_user(view: &View, name: &str) -> Option<AppUser> {
 }
 
 /// One `MongoDBCommunity` as an unmanaged database.
-#[must_use]
-pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
+///
+/// A replica set with no status yet is starting.
+///
+/// # Errors
+///
+/// When the object does not read as its kind: a missing `spec.users`, a status
+/// without `phase`, a field of another shape than the CRD gives.
+pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, NotReadable> {
     let name = cluster.metadata.name.clone().unwrap_or_default();
-    let read: View = read_as(cluster);
-    let spec = &read.spec;
-    let members = spec.members.unwrap_or(0);
-    let phase = filled(read.status.phase.as_ref());
-    let state = state(phase.as_deref(), members);
-    let service = filled(spec.stateful_set.spec.service_name.as_ref())
+    let parsed = try_parsed::<MongoDBCommunity>(cluster)?;
+    let spec = &parsed.spec;
+    let status = parsed.status.as_ref();
+    let members = spec.members;
+    let phase = status.map(|s| &s.phase);
+    let state = state(phase, members);
+    let stateful_set = spec.stateful_set.as_ref().map(|s| &s.spec);
+    let service = stateful_set
+        .and_then(|s| filled(s.service_name.as_ref()))
         .unwrap_or_else(|| format!("{name}-svc"));
-    let port = spec
-        .additional_mongod_config
-        .net_port
-        .or(spec.additional_mongod_config.net.port)
+    let config = spec.additional_mongod_config.as_ref();
+    let port = config
+        .and_then(|c| c.net_port.or_else(|| c.net.and_then(|n| n.port)))
         .unwrap_or(27017);
-    let claim = spec
-        .stateful_set
-        .spec
-        .volume_claim_templates
-        .iter()
-        .find(|c| c.metadata.name.as_deref() == Some(DATA_VOLUME))
+    let claim = stateful_set
+        .into_iter()
+        .flat_map(|s| &s.volume_claim_templates)
+        .find(|c| c.metadata.as_ref().and_then(|m| m.name.as_deref()) == Some(DATA_VOLUME))
         .and_then(|c| c.spec.as_ref());
-    let resources = spec
-        .stateful_set
-        .spec
-        .template
-        .spec
-        .containers
-        .iter()
+    let resources = stateful_set
+        .and_then(|s| s.template.as_ref())
+        .and_then(|t| t.spec.as_ref())
+        .into_iter()
+        .flat_map(|s| &s.containers)
         .find(|c| c.name == MONGOD)
-        .and_then(|c| c.resources.as_ref())
-        .and_then(|r| serde_json::to_value(r).ok());
-    let user = first_user(&read, &name);
-    let options = if spec.security.tls.enabled {
+        .and_then(|c| c.resources.clone());
+    let user = first_user(spec, &name);
+    let tls = spec
+        .security
+        .as_ref()
+        .and_then(|s| s.tls)
+        .is_some_and(|t| t.enabled);
+    let options = if tls {
         format!("replicaSet={name}&tls=true")
     } else {
         format!("replicaSet={name}")
     };
-    Database {
+    Ok(Database {
         origin: zeabur_model::Origin::complete(
             "mongodbcommunity.mongodb.com/v1",
             "MongoDBCommunity",
@@ -259,12 +180,14 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
-        phase,
-        message: filled(read.status.message.as_ref()),
+        phase: phase.and_then(wire_name),
+        message: status.and_then(|s| filled(s.message.as_ref())),
         members,
         ready: if state == State::Ready { members } else { 0 },
         primary: None,
-        version: filled(read.status.version.as_ref()).or_else(|| filled(spec.version.as_ref())),
+        version: status
+            .and_then(|s| filled(s.version.as_ref()))
+            .or_else(|| filled(spec.version.as_ref())),
         image: None,
         storage: Some(
             claim
@@ -296,25 +219,41 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Database {
         unread: Vec::new(),
         unreadable: None,
         name,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
-    fn object(value: serde_json::Value) -> DynamicObject {
+    fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
+    }
+
+    fn cluster(spec: Value, status: Option<Value>) -> DynamicObject {
+        let mut cluster = json!({
+            "apiVersion": "mongodbcommunity.mongodb.com/v1", "kind": "MongoDBCommunity",
+            "metadata": {"name": "mongo", "namespace": "shop"},
+        });
+        cluster["spec"] = spec;
+        if let Some(status) = status {
+            cluster["status"] = status;
+        }
+        object(cluster)
+    }
+
+    fn database(namespace: &str, cluster: &DynamicObject) -> Database {
+        super::database(namespace, cluster).unwrap()
     }
 
     #[test]
     fn a_running_replica_set_with_its_first_user() {
         let db = database(
             "shop",
-            &object(serde_json::json!({
-                "apiVersion": "mongodbcommunity.mongodb.com/v1", "kind": "MongoDBCommunity",
-                "metadata": {"name": "mongo", "namespace": "shop"},
-                "spec": {
+            &cluster(
+                json!({
                     "members": 3, "type": "ReplicaSet", "version": "8.0.4",
                     "security": {"authentication": {"modes": ["SCRAM"]}},
                     "users": [{"name": "my-user", "db": "admin",
@@ -325,10 +264,12 @@ mod tests {
                         "metadata": {"name": "data-volume"},
                         "spec": {"storageClassName": "local-path",
                             "resources": {"requests": {"storage": "5Gi"}}}}]}}
-                },
-                "status": {"phase": "Running", "version": "8.0.4", "mongoUri": "mongodb://x",
-                    "currentMongoDBMembers": 3, "currentStatefulSetReplicas": 3}
-            })),
+                }),
+                Some(
+                    json!({"phase": "Running", "version": "8.0.4", "mongoUri": "mongodb://x",
+                    "currentMongoDBMembers": 3, "currentStatefulSetReplicas": 3}),
+                ),
+            ),
         );
         assert!(db.unmanaged);
         assert_eq!((db.state, db.members, db.ready), (State::Ready, 3, 3));
@@ -350,19 +291,17 @@ mod tests {
     fn the_spec_moves_the_service_port_and_user_secret() {
         let db = database(
             "shop",
-            &object(serde_json::json!({
-                "apiVersion": "mongodbcommunity.mongodb.com/v1", "kind": "MongoDBCommunity",
-                "metadata": {"name": "mongo", "namespace": "shop"},
-                "spec": {
+            &cluster(
+                json!({
                     "members": 1, "type": "ReplicaSet", "version": "7.0.12",
                     "security": {"tls": {"enabled": true}},
                     "additionalMongodConfig": {"net.port": 27018},
                     "users": [{"name": "App_User", "db": "shop",
                         "connectionStringSecretName": "shop-login"}],
                     "statefulSet": {"spec": {"serviceName": "db"}}
-                },
-                "status": {"phase": "Pending", "message": "ReplicaSet is not yet ready"}
-            })),
+                }),
+                Some(json!({"phase": "Pending", "message": "ReplicaSet is not yet ready"})),
+            ),
         );
         assert_eq!(db.state, State::Progressing);
         assert_eq!(db.storage.as_deref(), Some("10G"));
@@ -383,15 +322,74 @@ mod tests {
     fn without_users_there_is_no_one_to_connect_as() {
         let db = database(
             "shop",
-            &object(serde_json::json!({
-                "apiVersion": "mongodbcommunity.mongodb.com/v1", "kind": "MongoDBCommunity",
-                "metadata": {"name": "mongo", "namespace": "shop"},
-                "spec": {"members": 3, "type": "ReplicaSet", "users": []},
-                "status": {"phase": "Failed", "message": "error"}
-            })),
+            &cluster(
+                json!({"members": 3, "type": "ReplicaSet", "users": []}),
+                Some(json!({"phase": "Failed", "message": "error"})),
+            ),
         );
         assert_eq!((db.state, db.ready), (State::Failed, 0));
         assert_eq!(db.connection.secret, "");
         assert_eq!(db.app, None);
+    }
+
+    #[test]
+    fn a_replica_set_without_status_is_progressing_and_a_status_that_does_not_read_is_a_gap() {
+        let spec = json!({"members": 1, "users": []});
+        let db = database("shop", &cluster(spec.clone(), None));
+        assert_eq!((db.state, db.phase), (State::Progressing, None));
+        for status in [
+            json!("Running"),
+            json!({"phase": 3}),
+            json!({"version": "8.0.4"}),
+        ] {
+            let error = super::database("shop", &cluster(spec.clone(), Some(status))).unwrap_err();
+            assert_eq!(error.name, "mongo");
+        }
+    }
+
+    #[test]
+    fn a_replica_set_that_does_not_read_is_an_error_for_that_object_alone() {
+        for spec in [
+            json!({"members": "three", "users": []}),
+            json!({"members": 1}),
+            Value::Null,
+        ] {
+            let error = super::database("shop", &cluster(spec, None)).unwrap_err();
+            assert_eq!(
+                (error.kind.as_str(), error.name.as_str()),
+                ("MongoDBCommunity", "mongo")
+            );
+        }
+    }
+
+    #[test]
+    fn a_replica_set_without_members_has_none() {
+        let db = database("shop", &cluster(json!({"users": []}), None));
+        assert_eq!(db.members, 0);
+    }
+
+    #[test]
+    fn a_newer_operator_with_extra_fields_and_a_new_phase_still_reads() {
+        let db = database(
+            "shop",
+            &cluster(
+                json!({"members": 1, "users": [], "futureSpec": {"a": 1}}),
+                Some(json!({"phase": "Hibernating", "futureStatus": 1})),
+            ),
+        );
+        assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.phase.as_deref(), Some("Hibernating"));
+    }
+
+    #[test]
+    fn the_example_of_the_pinned_release_reads() {
+        let cluster: DynamicObject = serde_saphyr::from_str(include_str!(
+            "../fixtures/upstream/mongodb-kubernetes-1.16.0/mongodbcommunity.yaml"
+        ))
+        .unwrap();
+        let db = database("shop", &cluster);
+        assert_eq!((db.state, db.members), (State::Progressing, 3));
+        assert_eq!(db.version.as_deref(), Some("6.0.5"));
+        assert_eq!(db.connection.secret, "example-mongodb-admin-my-user");
     }
 }
