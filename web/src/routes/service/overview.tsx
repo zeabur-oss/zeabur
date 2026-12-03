@@ -11,9 +11,6 @@ import GitBranchIcon from "~icons/ph/git-branch"
 import GlobeIcon from "~icons/ph/globe"
 import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
-import { backupsPrototype } from "@/model/backup-parts.prototype"
-import { MadeOf } from "@/routes/service/made-of.prototype"
-import { Parts } from "@/routes/service/parts.prototype"
 import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { CopyButton } from "@/components/bits"
@@ -167,8 +164,6 @@ export function OverviewTab({
           <ConnectionsCard project={project} service={service} services={services} edges={edges} />
         </div>
       </div>
-      {backupsPrototype ? <Parts project={project} service={service} /> : null}
-      {backupsPrototype ? <MadeOf project={project} service={service} /> : null}
     </div>
   )
 }

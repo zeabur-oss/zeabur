@@ -1,9 +1,8 @@
-// PROTOTYPE (VITE_PROTO_BACKUPS=1): a service as the parts it is made of. `partsOf` stands in for
+// PROTOTYPE (VITE_PROTO_BACKUPS=1): a service as the parts it is made of, in the sidebar. `partsOf` stands in for
 // the ServiceParts the server would answer (zeabur#1350); the page only shows them.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ComponentType, SVGProps } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 import ClockIcon from "~icons/ph/clock"
 import CubeIcon from "~icons/ph/cube"
 import GlobeIcon from "~icons/ph/globe"
@@ -13,9 +12,9 @@ import RocketIcon from "~icons/ph/rocket-launch"
 
 import type { Schemas } from "@/api/client"
 import { backupsQuery, projectQuery } from "@/api/queries"
-import { Ago } from "@/components/bits"
 import { StatusDot } from "@/components/status"
-import { serviceLink } from "@/lib/place"
+import { serviceLink, usePlace } from "@/lib/place"
+import { SidebarItem } from "@zeabur-oss/design-system/components/sidebar"
 import type { ServicePlace } from "@/routes/search"
 import type { Health, Project, Service } from "@/model/service"
 
@@ -29,7 +28,6 @@ export interface ServiceParts {
   disks: { claim: string; size?: string | null; path: string; backup?: LastRun }[]
   domains: { host: string }[]
   addresses: string[]
-  deploy: { image?: string | null; since?: string | null }
   variables: { own: number; imported: number }
   runs?: { schedule: string; last?: LastRun }
 }
@@ -75,7 +73,6 @@ export function partsOf(
       }),
     domains: [...new Set(routes.flatMap((r) => r.hostnames))].map((host) => ({ host })),
     addresses: service.endpointNames,
-    deploy: { image: containers[0]?.image ?? service.image, since: service.createdAt },
     variables: {
       own: containers.reduce((n, c) => n + (c.env?.length ?? 0), 0),
       imported: containers.reduce((n, c) => n + (c.importedEnv?.length ?? 0), 0),
@@ -90,20 +87,19 @@ const worst = (healths: Health[]): Health =>
 interface Row {
   icon: ComponentType<SVGProps<SVGSVGElement>>
   name: string
-  summary: React.ReactNode
+  hint?: string
   health?: Health
   to: ServicePlace
 }
 
 function rowsOf(parts: ServiceParts): Row[] {
-  const { instances, disks, domains, addresses, deploy, variables, runs } = parts
-  const failedBackup = disks.find((d) => d.backup?.health === "fail")
+  const { instances, disks, domains, addresses, variables, runs } = parts
+  const vars = variables.own + variables.imported
   return [
     {
       icon: CubeIcon,
       name: "實例",
-      summary:
-        instances.want === 0 ? "已停止" : `${instances.ready} / ${instances.want} 個正在執行`,
+      hint: instances.want === 0 ? "已停止" : `${instances.ready}/${instances.want}`,
       health: instances.health,
       to: "deployments",
     },
@@ -112,20 +108,7 @@ function rowsOf(parts: ServiceParts): Row[] {
           {
             icon: HardDrivesIcon,
             name: "磁碟",
-            summary: (
-              <>
-                {disks.map((d) => `${d.claim}${d.size ? ` ${d.size}` : ""}`).join("、")}
-                {failedBackup?.backup ? (
-                  <>
-                    ，最近一次備份失敗（<Ago iso={failedBackup.backup.at} />）
-                  </>
-                ) : disks.some((d) => d.backup) ? (
-                  "，最近一次備份成功"
-                ) : (
-                  "，沒有備份"
-                )}
-              </>
-            ),
+            hint: disks.map((d) => d.claim).join("、"),
             health: worst(disks.map((d) => d.backup?.health ?? "ok")),
             to: "storage" as const,
           },
@@ -134,86 +117,37 @@ function rowsOf(parts: ServiceParts): Row[] {
     {
       icon: GlobeIcon,
       name: "網域",
-      summary:
-        domains.length > 0
-          ? domains.map((d) => d.host).join("、")
-          : addresses.length > 0
-            ? `只有內部位址 ${addresses.join("、")}`
-            : "沒有對外網址",
+      hint: domains[0]?.host ?? addresses[0],
       to: "networking",
     },
-    {
-      icon: RocketIcon,
-      name: "建置與部署",
-      summary: (
-        <>
-          <span translate="no" className="font-mono text-xs">
-            {deploy.image?.split("/").pop() ?? "沒有映像"}
-          </span>
-          {deploy.since ? (
-            <>
-              ，<Ago iso={deploy.since} />建立
-            </>
-          ) : null}
-        </>
-      ),
-      to: "deployments",
-    },
-    {
-      icon: ListIcon,
-      name: "變數",
-      summary:
-        variables.own + variables.imported === 0
-          ? "沒有設定"
-          : [
-              variables.own > 0 ? `${variables.own} 個變數` : "",
-              variables.imported > 0 ? `從 ${variables.imported} 個來源匯入` : "",
-            ]
-              .filter(Boolean)
-              .join("，"),
-      to: "variables",
-    },
-    ...(runs
-      ? [
-          {
-            icon: ClockIcon,
-            name: "排程執行",
-            summary: `排程 ${runs.schedule}`,
-            to: "schedule" as const,
-          },
-        ]
-      : []),
+    { icon: RocketIcon, name: "建置與部署", to: "deployments" },
+    { icon: ListIcon, name: "變數", hint: vars > 0 ? String(vars) : undefined, to: "variables" },
+    ...(runs ? [{ icon: ClockIcon, name: "排程執行", to: "schedule" as const }] : []),
   ]
 }
 
-export function Parts({ project, service }: { project: string; service: Service }) {
+/** The open service's parts, as rows under it in the project sidebar. */
+export function SidebarParts({ project, service }: { project: string; service: Service }) {
   const data = useQuery({ ...projectQuery(project), select: undefined }).data
   const backups = useQuery(backupsQuery(project)).data
+  const place = usePlace()
   if (!data) return null
-  const rows = rowsOf(partsOf(service, data, backups))
-  return (
-    <section aria-labelledby="parts" className="rounded-xl border border-v2-border bg-card">
-      <h2 id="parts" className="px-5 pt-4 pb-2 text-sm font-medium">
-        組成
-      </h2>
-      <ul>
-        {rows.map((r) => (
-          <li key={r.name} className="border-t border-rule">
-            <Link
-              {...serviceLink(project, service, { tab: r.to })}
-              className="flex items-center gap-3 px-5 py-3 type-body hover:bg-hover max-sm:flex-wrap"
-            >
-              <r.icon className="size-4 shrink-0 text-secondary" aria-hidden="true" />
-              <span className="w-24 shrink-0">{r.name}</span>
-              <span className="min-w-0 flex-1 truncate text-secondary max-sm:basis-full max-sm:pl-7 max-sm:whitespace-normal">
-                {r.summary}
-              </span>
-              {r.health && r.health !== "ok" ? <StatusDot health={r.health} /> : null}
-              <CaretRightIcon className="size-3.5 shrink-0 text-tertiary max-sm:hidden" aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
+  return rowsOf(partsOf(service, data, backups)).map((r) => (
+    <SidebarItem
+      key={r.name}
+      tone="child"
+      className="pl-6"
+      render={<Link {...serviceLink(project, service, { tab: r.to })} />}
+      icon={<r.icon aria-hidden="true" />}
+      current={place.tab === r.to}
+      trailing={r.health && r.health !== "ok" ? <StatusDot health={r.health} /> : undefined}
+    >
+      {r.name}
+      {r.hint ? (
+        <span translate="no" className="ml-1.5 truncate text-tertiary">
+          {r.hint}
+        </span>
+      ) : null}
+    </SidebarItem>
+  ))
 }
