@@ -33,18 +33,6 @@ interface Node {
   health?: Health
   at?: string | null
   children: Node[]
-  /** Runs this object started, folded out of the tree. */
-  runs?: Run[]
-}
-
-/** One run: a Job, or the custom object (a K8up Backup) that ran as one. */
-interface Run {
-  key: string
-  job?: string
-  word: string
-  name: string
-  health?: Health
-  at?: string | null
 }
 
 interface Root {
@@ -53,7 +41,6 @@ interface Root {
   link: React.ComponentProps<typeof Link>
   health: Health
   children: Node[]
-  runs: Run[]
 }
 
 const BY: Record<string, string> = {
@@ -65,48 +52,13 @@ const BY: Record<string, string> = {
 const RANK: Record<Health, number> = { fail: 4, warn: 3, progress: 2, idle: 1, ok: 0 }
 const worst = (hs: (Health | undefined)[]) =>
   hs.reduce<Health>((a, b) => (b && RANK[b] > RANK[a] ? b : a), "ok")
-const healthOf = (n: Node): Health =>
-  worst([n.health, ...(n.runs ?? []).map((r) => r.health), ...n.children.map(healthOf)])
+const healthOf = (n: Node): Health => worst([n.health, ...n.children.map(healthOf)])
+const contains = (n: Node, k?: string): boolean =>
+  !!k && (n.key === k || n.children.some((c) => contains(c, k)))
 const newestFirst = (a: Node, b: Node) => (b.at ?? "").localeCompare(a.at ?? "")
 const key = (address?: ObjectAddress) => (address ? objectKey(address) : "")
 
-const RUN_WORD: Record<string, string> = {
-  Backup: "備份",
-  Prune: "清理",
-  Restore: "還原",
-  Check: "檢查",
-  Archive: "封存",
-  Job: "執行",
-}
-const K8UP_RUNS = new Set(["Backup", "Prune", "Restore", "Check", "Archive"])
-const jobIn = (n: Node) => n.children.find((c) => c.kind === "Job")
-const isRun = (n: Node) =>
-  n.kind === "Job" ||
-  (n.by === "K8up" && K8UP_RUNS.has(n.kind)) ||
-  (n.kind !== "CronJob" && !!jobIn(n) && n.children.every((c) => c.kind === "Job"))
-
-/** Moves runs out of the tree into one history per parent, newest first. */
-function fold(nodes: Node[], seen = new Set<Node>()): { children: Node[]; runs: Run[] } {
-  const runs = nodes.filter(isRun).map((n) => ({
-    key: n.key,
-    job: n.kind === "Job" ? undefined : jobIn(n)?.key,
-    word: RUN_WORD[n.kind] ?? n.kind,
-    name: n.name,
-    health: n.health ?? jobIn(n)?.health,
-    at: n.at,
-  }))
-  const children = nodes.filter((n) => !isRun(n))
-  for (const c of children) {
-    if (seen.has(c)) continue
-    seen.add(c)
-    Object.assign(c, fold(c.children, seen))
-  }
-  return { children, runs: runs.toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? "")) }
-}
-
-function useComposition(
-  project: string,
-): { roots: Root[]; others: { children: Node[]; runs: Run[] } } | undefined {
+function useComposition(project: string): { roots: Root[]; others: Node[] } | undefined {
   const raw = useQuery({ ...projectQuery(project), select: undefined }).data
   const databases = useQuery(databasesQuery(project)).data?.items
   const backups = useQuery(backupsQuery(project)).data
@@ -231,12 +183,12 @@ function useComposition(
       word: "服務",
       link: serviceLink(project, s),
       health: s.status.health,
-      ...fold(children),
+      children,
     })
   }
   for (const d of databases) {
     const top = owners.find((o) => o.engine && ownerName(o) === d.name)
-    const runs = owners.filter(
+    const labelled = owners.filter(
       (o) =>
         o.metadata.labels &&
         (o.metadata.labels as Record<string, string>)["zeabur.com/database"] === d.name,
@@ -245,7 +197,7 @@ function useComposition(
     const children = [
       ...(top ? [ownerNode(top)] : []),
       ...resourcesOf([d.name, ...workloads.map((w) => w.name)]),
-      ...runs.map(ownerNode).sort(newestFirst),
+      ...labelled.map(ownerNode).sort(newestFirst),
     ]
     children.forEach(visit)
     roots.push({
@@ -253,27 +205,25 @@ function useComposition(
       word: "資料庫",
       link: databaseLink(project, d),
       health: worst(children.map(healthOf)),
-      ...fold(children),
+      children,
     })
   }
-  const others = fold(tops.filter((n) => !placed.has(n.key)))
-  others.children.forEach(visit)
+  const others = tops.filter((n) => !placed.has(n.key))
+  others.forEach(visit)
   return { roots, others }
 }
 
-const runWord: Record<Health, string> = {
-  ok: "成功",
+const healthWord: Record<Health, string> = {
+  ok: "正常",
   idle: "完成",
   fail: "失敗",
   warn: "注意",
   progress: "進行中",
 }
-const picks = (r: Run, selected?: string) =>
-  !!selected && (r.key === selected || r.job === selected)
-/** The name without its parent's name in front: `backup-7jlcw` under `wordpress-data-backup`. */
-const short = (name: string, parent: string) =>
-  parent && name.startsWith(`${parent}-`) ? name.slice(parent.length + 1) : name
 const problem = (h?: Health) => h === "fail" || h === "warn" || h === "progress"
+/** More siblings of one kind than this fold into one row. */
+const FOLD = 3
+const SHOWN = 6
 
 /** Tree guides: one rule per level, so a row's place shows without a caret. */
 function Guides({ depth }: { depth: number }) {
@@ -297,124 +247,98 @@ function useCurrent(current: boolean) {
 const rowClass =
   "flex h-8.5 w-full items-center gap-2 px-4 text-left text-sm focus-inset hover:bg-hover"
 
+interface RowProps {
+  depth: number
+  selected?: string
+  onOpen: (key: string) => void
+}
+
 function ObjectRow({
   node,
   depth,
   selected,
   onOpen,
-}: {
-  node: Node
-  depth: number
-  selected?: string
-  onOpen: (key: string) => void
-}) {
+  dated,
+}: RowProps & { node: Node; dated?: boolean }) {
   const t = useT()
-  const current = node.key === selected
+  // A lone child with nothing under it (Backup → Job) sits at the end of its parent's row.
+  const only =
+    node.children.length === 1 && node.children[0]!.children.length === 0
+      ? node.children[0]
+      : undefined
+  const current = node.key === selected || only?.key === selected
   const ref = useCurrent(current)
   const plain = kindName(t, node.kind)
+  const health = worst([node.health, only?.health])
   return (
     <li>
-      <button
-        ref={ref}
-        type="button"
-        onClick={() => onOpen(node.key)}
-        aria-current={current || undefined}
-        className={cn(rowClass, current && "bg-v2-surface-active")}
-      >
-        <Guides depth={depth} />
-        <span className="min-w-0 truncate font-mono text-xs" translate="no">
-          {node.name}
-        </span>
-        <span
-          className="min-w-0 flex-1 truncate type-meta text-muted-foreground"
-          translate={plain === node.kind ? "no" : undefined}
-          title={node.by ? `${node.kind} · ${node.by}` : node.kind}
+      <div className={cn("flex items-center hover:bg-hover", current && "bg-v2-surface-active")}>
+        <button
+          ref={ref}
+          type="button"
+          onClick={() => onOpen(node.key)}
+          aria-current={node.key === selected || undefined}
+          className={cn(rowClass, "min-w-0 flex-1 pr-2 hover:bg-transparent")}
         >
-          {plain}
-          {node.by ? <span className="max-sm:hidden"> · {node.by}</span> : null}
-        </span>
-        {problem(node.health) ? (
-          <StatusPill health={node.health!} size="sm">
-            {runWord[node.health!]}
-          </StatusPill>
+          <Guides depth={depth} />
+          <span className="min-w-0 truncate font-mono text-xs" translate="no">
+            {node.name}
+          </span>
+          {dated ? (
+            <span className="min-w-0 flex-1 truncate type-meta text-muted-foreground">
+              {node.at ? <Ago iso={node.at} /> : null}
+            </span>
+          ) : (
+            <span
+              className="min-w-0 flex-1 truncate type-meta text-muted-foreground"
+              translate={plain === node.kind ? "no" : undefined}
+              title={node.by ? `${node.kind} · ${node.by}` : node.kind}
+            >
+              {plain}
+              {node.by ? <span className="max-sm:hidden"> · {node.by}</span> : null}
+            </span>
+          )}
+          {problem(health) ? (
+            <StatusPill health={health} size="sm">
+              {healthWord[health]}
+            </StatusPill>
+          ) : null}
+        </button>
+        {only ? (
+          <button
+            type="button"
+            onClick={() => onOpen(only.key)}
+            aria-current={only.key === selected || undefined}
+            title={only.name}
+            translate="no"
+            className="mr-2 shrink-0 rounded-sm px-2 py-1 type-meta text-muted-foreground underline decoration-rule underline-offset-2 focus-inset hover:text-foreground hover:decoration-current"
+          >
+            {kindName(t, only.kind)}
+          </button>
         ) : null}
-      </button>
-      <Branch
-        nodes={node.children}
-        runs={node.runs ?? []}
-        parent={node.name}
-        depth={depth + 1}
-        selected={selected}
-        onOpen={onOpen}
-      />
+      </div>
+      {only ? null : (
+        <Branch nodes={node.children} depth={depth + 1} selected={selected} onOpen={onOpen} />
+      )}
     </li>
   )
 }
 
-function RunRow({
-  run,
-  parent,
+/** Siblings of one kind, folded into one row with their failures counted. */
+function KindFold({
+  kind,
+  nodes,
   depth,
   selected,
   onOpen,
-}: {
-  run: Run
-  parent: string
-  depth: number
-  selected?: string
-  onOpen: (key: string) => void
-}) {
-  const current = picks(run, selected)
-  const ref = useCurrent(current)
-  return (
-    <li>
-      <button
-        ref={ref}
-        type="button"
-        onClick={() => onOpen(run.job ?? run.key)}
-        title={run.name}
-        aria-current={current || undefined}
-        className={cn(rowClass, current && "bg-v2-surface-active")}
-      >
-        <Guides depth={depth} />
-        <span className="w-20 shrink-0 type-meta text-muted-foreground">
-          {run.at ? <Ago iso={run.at} /> : null}
-        </span>
-        <span className="shrink-0">{run.word}</span>
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground max-sm:invisible"
-          translate="no"
-        >
-          {short(run.name, parent)}
-        </span>
-        {run.health ? (
-          <StatusPill health={run.health} size="sm">
-            {runWord[run.health]}
-          </StatusPill>
-        ) : null}
-      </button>
-    </li>
-  )
-}
-
-function Runs({
-  runs,
-  parent,
-  depth,
-  selected,
-  onOpen,
-}: {
-  runs: Run[]
-  parent: string
-  depth: number
-  selected?: string
-  onOpen: (key: string) => void
-}) {
-  const [open, setOpen] = useState(() => runs.some((r) => picks(r, selected)))
+}: RowProps & { kind: string; nodes: Node[] }) {
+  const t = useT()
+  const [open, setOpen] = useState(() => nodes.some((n) => contains(n, selected)))
   const [all, setAll] = useState(false)
-  const shown = all ? runs : runs.slice(0, 6)
-  const words = Object.values(RUN_WORD).filter((w) => runs.some((r) => r.word === w))
-  const failed = runs.filter((r) => r.health === "fail").length
+  const sorted = nodes.toSorted(newestFirst)
+  const shown = all ? sorted : sorted.slice(0, SHOWN)
+  const failed = nodes.filter((n) => healthOf(n) === "fail").length
+  const plain = kindName(t, kind)
   return (
     <li>
       <button
@@ -432,35 +356,35 @@ function Runs({
               open && "rotate-90",
             )}
           />
-          <span className="shrink-0">執行紀錄</span>
-          <span className="truncate type-meta text-muted-foreground">
-            {words.map((w) => `${w} ${runs.filter((r) => r.word === w).length} 次`).join("、")}
+          <span className="shrink-0" translate={plain === kind ? "no" : undefined}>
+            {plain}
           </span>
+          <span className="truncate type-meta text-muted-foreground">{nodes.length} 個</span>
         </span>
         {failed > 0 ? (
           <StatusPill health="fail" size="sm">
-            {failed} 次失敗
+            {failed} 個失敗
           </StatusPill>
         ) : null}
       </button>
       {open ? (
         <ul>
-          {shown.map((r) => (
-            <RunRow
-              key={r.key}
-              run={r}
-              parent={parent}
+          {shown.map((n) => (
+            <ObjectRow
+              key={n.key + n.name}
+              node={n}
               depth={depth + 1}
               selected={selected}
               onOpen={onOpen}
+              dated
             />
           ))}
-          {runs.length > shown.length ? (
+          {sorted.length > shown.length ? (
             <li>
               <button type="button" onClick={() => setAll(true)} className={rowClass}>
                 <Guides depth={depth + 1} />
                 <span className="type-meta text-muted-foreground">
-                  再顯示 {runs.length - shown.length} 筆
+                  再顯示 {sorted.length - shown.length} 個
                 </span>
               </button>
             </li>
@@ -471,36 +395,33 @@ function Runs({
   )
 }
 
-function Branch({
-  nodes,
-  runs,
-  parent,
-  depth,
-  selected,
-  onOpen,
-}: {
-  nodes: Node[]
-  runs: Run[]
-  parent: string
-  depth: number
-  selected?: string
-  onOpen: (key: string) => void
-}) {
-  if (nodes.length === 0 && runs.length === 0) return null
+function Branch({ nodes, depth, selected, onOpen }: RowProps & { nodes: Node[] }) {
+  if (nodes.length === 0) return null
+  const byKind = Map.groupBy(nodes, (n) => n.kind)
   return (
     <ul>
-      {nodes.map((n) => (
-        <ObjectRow
-          key={n.key + n.name}
-          node={n}
-          depth={depth}
-          selected={selected}
-          onOpen={onOpen}
-        />
-      ))}
-      {runs.length > 0 ? (
-        <Runs runs={runs} parent={parent} depth={depth} selected={selected} onOpen={onOpen} />
-      ) : null}
+      {[...byKind].flatMap(([kind, same]) =>
+        same.length > FOLD ? (
+          <KindFold
+            key={kind}
+            kind={kind}
+            nodes={same}
+            depth={depth}
+            selected={selected}
+            onOpen={onOpen}
+          />
+        ) : (
+          same.map((n) => (
+            <ObjectRow
+              key={n.key + n.name}
+              node={n}
+              depth={depth}
+              selected={selected}
+              onOpen={onOpen}
+            />
+          ))
+        ),
+      )}
     </ul>
   )
 }
@@ -550,17 +471,10 @@ export function Composition({
             </>
           }
         >
-          <Branch
-            nodes={root.children}
-            runs={root.runs}
-            parent={root.title}
-            depth={0}
-            selected={selected}
-            onOpen={onOpen}
-          />
+          <Branch nodes={root.children} depth={0} selected={selected} onOpen={onOpen} />
         </Group>
       ))}
-      {tree.others.children.length + tree.others.runs.length > 0 ? (
+      {tree.others.length > 0 ? (
         <Group
           header={
             <>
@@ -569,14 +483,7 @@ export function Composition({
             </>
           }
         >
-          <Branch
-            nodes={tree.others.children}
-            runs={tree.others.runs}
-            parent=""
-            depth={0}
-            selected={selected}
-            onOpen={onOpen}
-          />
+          <Branch nodes={tree.others} depth={0} selected={selected} onOpen={onOpen} />
         </Group>
       ) : null}
     </div>
