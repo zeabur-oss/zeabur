@@ -20,7 +20,7 @@ describe("the steps after a restore", () => {
       waited ??= planner.plan({ title: "Start memos", changes: [] })
       return null
     }
-    renderToString(createElement(DraftProvider, { draft }, createElement(Step)))
+    renderToString(createElement(DraftProvider, { draft, children: createElement(Step) }))
     expect(waited).toBe(false)
     expect(staged).toEqual([])
   })
