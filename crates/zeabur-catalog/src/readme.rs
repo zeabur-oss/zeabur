@@ -17,6 +17,7 @@ const MAX_DEPTH: usize = 16;
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ToSchema,
 )]
+#[schema(as = ReadmeLanguage)]
 pub enum Language {
     /// English, `README.md`.
     #[default]
@@ -31,6 +32,9 @@ pub enum Language {
 }
 
 impl Language {
+    /// Every language.
+    pub const ALL: [Self; 3] = [Self::En, Self::ZhTw, Self::ZhCn];
+
     /// The tag the template file's `readmes` lists (`zh-TW`).
     #[must_use]
     pub const fn tag(self) -> &'static str {
@@ -64,6 +68,7 @@ impl Language {
 /// A block of a README.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[schema(as = ReadmeBlock)]
 pub enum Block {
     /// A heading.
     Heading {
@@ -82,6 +87,7 @@ pub enum Block {
         /// Numbered, or with bullets.
         ordered: bool,
         /// Each item's blocks.
+        #[schema(no_recursion)]
         items: Vec<Vec<Self>>,
     },
     /// Code, kept as written.
@@ -97,6 +103,7 @@ pub enum Block {
 /// Text inside a block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[schema(as = ReadmeInline)]
 pub enum Inline {
     /// Plain text.
     Text {
@@ -111,11 +118,13 @@ pub enum Inline {
     /// Emphasised text.
     Emphasis {
         /// Its text.
+        #[schema(no_recursion)]
         content: Vec<Self>,
     },
     /// Strong text.
     Strong {
         /// Its text.
+        #[schema(no_recursion)]
         content: Vec<Self>,
     },
     /// A link to an http or https URL.
@@ -123,6 +132,7 @@ pub enum Inline {
         /// The URL.
         href: String,
         /// Its text.
+        #[schema(no_recursion)]
         content: Vec<Self>,
     },
     /// A hard line break.

@@ -1275,6 +1275,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/templates/{template}/readme":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The README of a template Zeabur offers, as a tree of headings, paragraphs, lists, code and
+        links, in the language asked for, else in English. Raw HTML, images and links that are not
+        http or https are left out. `404` when the catalog release has no README for it.
+      operationId: getTemplateReadme
+      parameters:
+      - name: template
+        in: path
+        description: The template's id (`ghost`).
+        required: true
+        schema:
+          type: string
+      - name: language
+        in: query
+        description: The language to read it in; English when the release has no README in it.
+        required: false
+        schema:
+          $ref: "#/components/schemas/ReadmeLanguage"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateReadme"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/tools:
     get:
       tags:
@@ -18335,6 +18373,178 @@ components:
       - current
       - inProgress
       - failed
+    ReadmeBlock:
+      oneOf:
+      - type: object
+        description: A heading.
+        required:
+        - level
+        - content
+        - type
+        properties:
+          content:
+            type: array
+            items:
+              $ref: "#/components/schemas/ReadmeInline"
+            description: Its text.
+          level:
+            type: integer
+            format: int32
+            description: 1 to 6, as `#` to `######`.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - heading
+      - type: object
+        description: A paragraph.
+        required:
+        - content
+        - type
+        properties:
+          content:
+            type: array
+            items:
+              $ref: "#/components/schemas/ReadmeInline"
+            description: Its text.
+          type:
+            type: string
+            enum:
+            - paragraph
+      - type: object
+        description: A list.
+        required:
+        - ordered
+        - items
+        - type
+        properties:
+          items:
+            type: array
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReadmeBlock"
+            description: Each item's blocks.
+          ordered:
+            type: boolean
+            description: Numbered, or with bullets.
+          type:
+            type: string
+            enum:
+            - list
+      - type: object
+        description: Code, kept as written.
+        required:
+        - code
+        - type
+        properties:
+          code:
+            type: string
+            description: The code.
+          language:
+            type:
+            - string
+            - "null"
+            description: The language its fence names (`sh`).
+          type:
+            type: string
+            enum:
+            - code
+      description: A block of a README.
+    ReadmeInline:
+      oneOf:
+      - type: object
+        description: Plain text.
+        required:
+        - text
+        - type
+        properties:
+          text:
+            type: string
+            description: The text.
+          type:
+            type: string
+            enum:
+            - text
+      - type: object
+        description: Inline code.
+        required:
+        - code
+        - type
+        properties:
+          code:
+            type: string
+            description: The code.
+          type:
+            type: string
+            enum:
+            - code
+      - type: object
+        description: Emphasised text.
+        required:
+        - content
+        - type
+        properties:
+          content:
+            type: array
+            items:
+              $ref: "#/components/schemas/ReadmeInline"
+            description: Its text.
+          type:
+            type: string
+            enum:
+            - emphasis
+      - type: object
+        description: Strong text.
+        required:
+        - content
+        - type
+        properties:
+          content:
+            type: array
+            items:
+              $ref: "#/components/schemas/ReadmeInline"
+            description: Its text.
+          type:
+            type: string
+            enum:
+            - strong
+      - type: object
+        description: A link to an http or https URL.
+        required:
+        - href
+        - content
+        - type
+        properties:
+          content:
+            type: array
+            items:
+              $ref: "#/components/schemas/ReadmeInline"
+            description: Its text.
+          href:
+            type: string
+            description: The URL.
+          type:
+            type: string
+            enum:
+            - link
+      - type: object
+        description: A hard line break.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - lineBreak
+      description: Text inside a block.
+    ReadmeLanguage:
+      type: string
+      description: A language a README is written in.
+      enum:
+      - en
+      - zh-TW
+      - zh-CN
     RedirectChange:
       type: object
       description: A [`Change::Redirect`].
@@ -20928,6 +21138,21 @@ components:
           items:
             $ref: "#/components/schemas/TemplateView"
           description: Every template, by id.
+    TemplateReadme:
+      type: object
+      description: A template's README.
+      required:
+      - language
+      - blocks
+      properties:
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReadmeBlock"
+          description: Its blocks.
+        language:
+          $ref: "#/components/schemas/ReadmeLanguage"
+          description: "The language it is in: the one asked for, else English."
     TemplateRisk:
       type: object
       description: A known risk of a template, with how to contain it.
