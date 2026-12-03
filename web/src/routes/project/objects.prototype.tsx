@@ -101,7 +101,7 @@ const STUB: Record<string, { health: Health; why: string; reason?: string; next?
   },
 }
 
-const ownerKey = (o: Owner) =>
+export const ownerKey = (o: Owner) =>
   o.type === "service"
     ? `service/${o.kind}/${o.name}`
     : o.type === "database"
@@ -115,7 +115,7 @@ const ownerName = (o: Owner) =>
       ? "Zeabur 自己的"
       : "沒有歸屬"
 
-const ownerHref = (project: string, o: Owner, item?: Item) =>
+export const ownerHref = (project: string, o: Owner, item?: Item) =>
   o.type === "service"
     ? `/projects/${project}/services/${o.kind}/${o.name}`
     : o.type === "database"
@@ -134,7 +134,7 @@ const whereInZeabur = (o: Owner, item: Item) => {
   return undefined
 }
 
-function useItems(project: string, kinds: Kind[]): Item[] {
+export function useItems(project: string, kinds: Kind[]): Item[] {
   const data = useQuery(projectQuery(project)).data
   const dbs = useQuery(databasesQuery(project)).data
   const services = data?.services ?? []
@@ -994,7 +994,7 @@ function Chain({
   )
 }
 
-function RealObject({
+export function RealObject({
   project,
   kinds,
   objectKey,
@@ -1388,6 +1388,7 @@ export const VARIANTS = [
   { key: "E", name: "B 加上 C 的問題清單" },
   { key: "F", name: "依種類" },
   { key: "G", name: "整理過的樹＋實際物件" },
+  { key: "G2", name: "依概念整理的樹" },
   { key: "H", name: "物件放進側邊欄" },
   { key: "I", name: "三條規則擺放示範" },
   { key: "J", name: "固定能力分頁" },

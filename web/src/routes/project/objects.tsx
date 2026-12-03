@@ -24,6 +24,7 @@ import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
+import { VariantG2 } from "@/routes/project/concepts.prototype"
 import { CapabilityDemo } from "@/routes/project/capabilities.prototype"
 import { PlacementDemo } from "@/routes/project/placement.prototype"
 import {
@@ -162,7 +163,9 @@ export function ObjectsPage() {
         }
       />
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
-        {search.variant === "H" ? (
+        {search.variant === "G2" ? (
+          <VariantG2 project={project} kinds={[...kinds.values()]} />
+        ) : search.variant === "H" ? (
           <VariantH project={project} kinds={[...kinds.values()]} onYaml={() => {}} />
         ) : search.variant === "B" || search.variant === "C" || search.variant === "D" || search.variant === "E" || search.variant === "F" || search.variant === "G" ? (
           <Prototype

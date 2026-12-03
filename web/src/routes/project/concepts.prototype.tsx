@@ -1,0 +1,422 @@
+// PROTOTYPE (throwaway, branch proto/objects-page): ?variant=G2. G's tree, but a row is one thing a
+// person knows (a domain, a backup schedule, a volume), not one Kubernetes object. The objects that
+// make it up are listed on the right. The server would build the concepts; here the page reads the
+// YAML of each object with regexes.
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
+import { SidebarItem, SidebarMenu, SidebarSection } from "@zeabur-oss/design-system/components/sidebar"
+import { useQueries } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
+import ArchiveIcon from "~icons/ph/archive"
+import ArrowLeftIcon from "~icons/ph/arrow-left"
+import CaretRightIcon from "~icons/ph/caret-right"
+import CubeIcon from "~icons/ph/cube"
+import DatabaseIcon from "~icons/ph/database"
+import GearSixIcon from "~icons/ph/gear-six"
+import GlobeIcon from "~icons/ph/globe"
+import HardDrivesIcon from "~icons/ph/hard-drives"
+import KeyIcon from "~icons/ph/key"
+import PlugsIcon from "~icons/ph/plugs"
+import QuestionIcon from "~icons/ph/question"
+import SlidersIcon from "~icons/ph/sliders"
+import UsersIcon from "~icons/ph/users"
+
+import type { Schemas } from "@/api/client"
+import { objectQuery } from "@/api/queries"
+import { Ago, Panel } from "@/components/bits"
+import { StatusDot, StatusPill } from "@/components/status"
+import { kindName } from "@/i18n/kind-name"
+import { parseObjectKey } from "@/lib/objects"
+import { cn } from "@/lib/utils"
+import type { Health } from "@/model/service"
+import { RealObject, ownerHref, ownerKey, useItems, type Item, type Owner } from "@/routes/project/objects.prototype"
+
+type Obj = Item & { yaml: string; ready: Health }
+type Run = { obj: Obj; health: Health; muted: boolean }
+type Type = "run" | "domain" | "address" | "vars" | "disk" | "backup" | "store" | "access" | "alerts" | "other"
+type Concept = {
+  id: string
+  /** The root it belongs to (an owner key), or a project-level section. */
+  where: string
+  type: Type
+  title: string
+  health: Health
+  summary: string
+  /** Why it is listed under 需要處理, and what to do. */
+  attention?: string
+  members: Obj[]
+  runs?: Run[]
+}
+
+const ICON: Record<Type, ReactNode> = {
+  run: <CubeIcon />,
+  domain: <GlobeIcon />,
+  address: <PlugsIcon />,
+  vars: <SlidersIcon />,
+  disk: <HardDrivesIcon />,
+  backup: <ArchiveIcon />,
+  store: <KeyIcon />,
+  access: <UsersIcon />,
+  alerts: <GearSixIcon />,
+  other: <QuestionIcon />,
+}
+const WORD: Record<Type, string> = {
+  run: "執行",
+  domain: "網域",
+  address: "連線位址",
+  vars: "變數",
+  disk: "磁碟",
+  backup: "備份",
+  store: "密鑰來源",
+  access: "成員與權杖",
+  alerts: "告警通知",
+  other: "其他",
+}
+const ORDER: Type[] = ["run", "domain", "address", "vars", "disk", "backup", "store", "access", "alerts", "other"]
+const RANK: Record<Health, number> = { fail: 4, warn: 3, progress: 2, idle: 1, ok: 0 }
+const worst = (hs: Health[]) => hs.reduce<Health>((a, b) => (RANK[b] > RANK[a] ? b : a), "ok")
+const READY: Record<string, Health> = { current: "ok", inProgress: "progress", failed: "fail" }
+
+const all = (re: RegExp, s: string) => [...s.matchAll(re)].map((m) => m[1]!)
+const cron = (c?: string) => {
+  const m = c?.match(/^(\d+) (\d+) \* \* \*$/)
+  return m ? `每天 ${m[2]!.padStart(2, "0")}:${m[1]!.padStart(2, "0")}` : (c ?? "")
+}
+
+/** Places every object in a concept. Stands in for the server's graph. */
+function concepts(objs: Obj[]): Concept[] {
+  const out: Concept[] = []
+  const used = new Set<string>()
+  const of = (kind: string) => objs.filter((o) => o.kind === kind)
+  const take = (os: Obj[]) => (os.forEach((o) => used.add(o.key)), os)
+  const rootOf = (name: string) => objs.find((o) => o.owner.type !== "none" && o.name === name)?.owner
+  const add = (c: Omit<Concept, "health"> & { health?: Health }) =>
+    out.push({ ...c, health: c.health ?? worst(c.members.map((m) => m.ready)) })
+
+  const roots = new Map<string, Owner>()
+  for (const o of objs) if (o.owner.type === "service" || o.owner.type === "database") roots.set(ownerKey(o.owner), o.owner)
+
+  // Workloads and their instances.
+  const RUN = ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "CronJob", "Job", "Pod", "Cluster", "PerconaServerMongoDB"]
+  for (const [k, owner] of roots) {
+    const members = take(objs.filter((o) => RUN.includes(o.kind) && ownerKey(o.owner) === k))
+    if (!members.length) continue
+    const pods = members.filter((m) => m.kind === "Pod")
+    const ready = pods.filter((p) => p.ready === "ok").length
+    add({
+      id: `${k}/run`,
+      where: k,
+      type: "run",
+      title: owner.type === "service" && owner.kind === "CronJob" ? "排程工作" : `${pods.length} 個執行個體`,
+      summary: pods.length ? `${ready} / ${pods.length} 個就緒` : "目前沒有在跑",
+      members,
+    })
+  }
+
+  // Connection addresses: every Service of a root in one row.
+  for (const [k] of roots) {
+    const members = take(of("Service").filter((s) => ownerKey(s.owner) === k))
+    if (members.length)
+      add({ id: `${k}/address`, where: k, type: "address", title: members.map((m) => m.name).join("、"), summary: "叢集內的連線位址", members })
+  }
+
+  // Domains: one row per host, with the Ingresses, Certificates, Challenges and Middlewares behind it.
+  const hosts = new Map<string, { where: string; members: Obj[] }>()
+  for (const ing of of("Ingress")) {
+    const backend = all(/service:\n\s+name: (\S+)/g, ing.yaml)[0]
+    const owner = backend ? rootOf(backend) : undefined
+    const where = owner ? ownerKey(owner) : ownerKey(ing.owner)
+    for (const host of new Set(all(/host: (\S+)/g, ing.yaml))) {
+      const h = hosts.get(host) ?? { where, members: [] }
+      h.members.push(ing)
+      hosts.set(host, h)
+    }
+    used.add(ing.key)
+  }
+  for (const [host, h] of hosts) {
+    const certs = take(of("Certificate").filter((c) => all(/- (\S+)/g, c.yaml.split("dnsNames:")[1] ?? "").includes(host)))
+    const challenges = take(of("Challenge").filter((ch) => certs.some((c) => ch.name.startsWith(`${c.name}-`))))
+    const middlewares = take(of("Middleware").filter((m) => h.members.some((i) => m.name.startsWith(`${i.name}-`)) && middlewareHost(m, hosts) === host))
+    const members = [...new Set([...h.members, ...certs, ...challenges, ...middlewares])]
+    const cert = worst([...certs, ...challenges].map((m) => m.ready))
+    const broken = certs.find((c) => c.ready === "fail")
+    add({
+      id: `domain/${host}`,
+      where: h.where,
+      type: "domain",
+      title: host,
+      summary: broken ? (broken.why ?? "憑證有問題") : cert === "progress" ? "憑證簽發中" : middlewares.some((m) => m.name.includes("redirect")) ? "轉址到其他網域" : !certs.length ? "沒有 HTTPS 憑證" : middlewares.length ? `HTTPS，${middlewares.length} 條轉址規則` : "HTTPS",
+      members,
+    })
+  }
+  for (const c of of("Certificate").filter((c) => !used.has(c.key)))
+    add({
+      id: `cert/${c.name}`,
+      where: "attention",
+      type: "domain",
+      title: c.name,
+      summary: c.why ?? "沒有網域在用",
+      attention: "沒有網域在用這張憑證。確認不需要後刪掉。",
+      members: take([c, ...of("Challenge").filter((ch) => ch.name.startsWith(`${c.name}-`))]),
+    })
+
+  // Volumes and their backups.
+  const mounts = (o: Obj) => all(/claimName: (\S+)/g, o.yaml)
+  for (const pvc of of("PersistentVolumeClaim")) {
+    const sts = objs.find((o) => o.kind === "StatefulSet" && pvc.name.match(new RegExp(`^[a-z]+-${o.name}-\\d+$`)))
+    const mounter = objs.find((o) => mounts(o).includes(pvc.name))
+    const owner = pvc.owner.type !== "none" ? pvc.owner : sts ? sts.owner : mounter?.owner
+    used.add(pvc.key)
+    if (!owner || owner.type === "none") {
+      add({
+        id: `disk/${pvc.name}`,
+        where: "attention",
+        type: "disk",
+        title: pvc.name,
+        health: "warn",
+        summary: "沒有服務在用",
+        attention: "沒有任何服務掛載這顆磁碟，它仍在計費。確認不需要後刪掉。",
+        members: [pvc],
+      })
+      continue
+    }
+    const where = ownerKey(owner)
+    add({ id: `disk/${pvc.name}`, where, type: "disk", title: pvc.name, summary: "已掛載", members: [pvc] })
+
+    for (const s of of("Schedule").filter((s) => s.yaml.includes(`zeabur.com/backup-volume: ${pvc.name}`))) {
+      const secrets = take(of("Secret").filter((x) => all(/name: (\S+)/g, s.yaml.split("backend:")[1]?.split("backup:")[0] ?? "").includes(x.name)))
+      const backups = take(of("Backup").filter((b) => b.group === "k8up.io" && b.name.startsWith(`${s.name}-`)))
+      const snapshots = take(of("Snapshot").filter((x) => x.yaml.includes(`/${pvc.name}\n`)))
+      const restores = take(of("Restore").filter((r) => r.name.startsWith(`${pvc.name}-restore`)))
+      used.add(s.key)
+      const runs = newestFirst(backups)
+      add({
+        id: `backup/${s.name}`,
+        where,
+        type: "backup",
+        title: `${cron(s.yaml.match(/schedule: "?([^"\n]+)"?\n\s+prune/)?.[1] ?? s.yaml.match(/schedule: (.+)/)?.[1])} 備份 ${pvc.name}`,
+        health: runs[0]?.health ?? "idle",
+        summary: summarize(runs, snapshots.length, restores.length),
+        members: [s, ...secrets, ...backups, ...snapshots, ...restores],
+        runs,
+      })
+    }
+  }
+
+  // Database backups that name their database in a field (CloudNativePG spec.cluster.name).
+  for (const [k, owner] of roots) {
+    if (owner.type !== "database") continue
+    const backups = take(of("Backup").filter((b) => b.group === "postgresql.cnpg.io" && b.yaml.includes(`cluster:\n    name: ${owner.name}\n`)))
+    if (!backups.length) continue
+    const runs = newestFirst(backups)
+    add({ id: `${k}/backup`, where: k, type: "backup", title: "手動備份", health: runs[0]?.health ?? "idle", summary: summarize(runs, 0, 0), members: backups, runs })
+  }
+
+  // Variables: a ConfigMap or Secret belongs to the services that read it; two or more make it shared.
+  const readers = (name: string) =>
+    [...new Set(objs.filter((o) => RUN.includes(o.kind) && o.kind !== "Pod" && new RegExp(`name: ${name}\\n`).test(o.yaml)).map((o) => ownerKey(o.owner)))]
+  for (const v of [...of("ConfigMap"), ...of("Secret")].filter((v) => !used.has(v.key))) {
+    const synced = of("ExternalSecret").filter((e) => e.name === v.name || e.yaml.includes(`target:\n    name: ${v.name}\n`))
+    const by = readers(v.name)
+    take([v, ...synced])
+    const summary = [synced.length ? "從 External Secrets 同步" : v.kind === "Secret" ? "機密變數" : "設定檔", by.length > 1 ? `${by.length} 個服務在用` : ""].filter(Boolean).join("，")
+    add({
+      id: `vars/${v.name}`,
+      where: by.length === 1 ? by[0]! : by.length > 1 ? "shared" : "other",
+      type: "vars",
+      title: v.name,
+      summary: by.length ? summary : `${summary}，沒有服務在用`,
+      members: [v, ...synced],
+    })
+  }
+  for (const s of of("SecretStore").filter((s) => !used.has(s.key)))
+    add({ id: `store/${s.name}`, where: "shared", type: "store", title: s.name, summary: "External Secrets 從這裡讀密鑰", members: take([s]) })
+
+  // Zeabur's own objects, one row per purpose.
+  const zeabur = (type: Type, kind: string, summary: string) => {
+    const members = take(of(kind).filter((o) => o.name.startsWith("zeabur-")))
+    if (members.length) add({ id: `zeabur/${type}`, where: "zeabur", type, title: `${members.length} 項`, summary, members })
+  }
+  zeabur("access", "RoleBinding", "專案成員和 API 權杖的權限")
+  zeabur("alerts", "VMAlertmanagerConfig", "告警送到哪裡")
+
+  for (const o of objs.filter((o) => !used.has(o.key)))
+    add({ id: `other/${o.key}`, where: "other", type: "other", title: o.name, summary: kindName(o.kind) ?? o.kind, members: [o] })
+  return out
+}
+
+/** A Middleware belongs to the host its name ends with, the longest match first; else the first host. */
+function middlewareHost(m: Obj, hosts: Map<string, { members: Obj[] }>) {
+  const mine = [...hosts].filter(([, h]) => h.members.some((i) => m.name.startsWith(`${i.name}-`))).map(([host]) => host)
+  const slug = (h: string) => h.replaceAll(".", "-")
+  return mine.filter((h) => m.name.endsWith(slug(h))).sort((a, b) => b.length - a.length)[0] ?? mine[0]
+}
+
+function newestFirst(os: Obj[]): Run[] {
+  const sorted = [...os].sort((a, b) => b.name.localeCompare(a.name))
+  const runs = sorted.map((obj) => ({ obj, health: obj.health !== "ok" ? obj.health : obj.ready, muted: false }))
+  // A failure is settled once a newer run succeeded.
+  return runs.map((r, i) => ({ ...r, muted: runs.slice(0, i).some((n) => n.health === "ok") }))
+}
+
+function summarize(runs: Run[], snapshots: number, restores: number) {
+  const last = runs[0]
+  const head = !last ? "還沒有執行過" : last.health === "fail" ? (last.obj.why ? `最近一次失敗：${last.obj.why}` : "最近一次失敗") : "最近一次成功"
+  return [head, snapshots ? `${snapshots} 份備份檔` : "", restores ? `還原過 ${restores} 次` : ""].filter(Boolean).join("，")
+}
+
+function useObjects(project: string, items: Item[]): Obj[] | undefined {
+  const read = items.filter((i) => i.kind !== "Pod")
+  const results = useQueries({ queries: read.map((i) => objectQuery(project, parseObjectKey(i.key)!)) })
+  if (results.some((r) => r.isPending)) return undefined
+  const byKey = new Map(read.map((i, n) => [i.key, results[n]?.data] as const))
+  return items.map((i) => {
+    const d = byKey.get(i.key)
+    const ready = i.kind === "Pod" ? "ok" : (READY[d?.readiness?.status ?? ""] ?? "ok")
+    return { ...i, yaml: d?.yaml ?? "", ready: i.health !== "ok" ? i.health : ready }
+  })
+}
+
+// ---------- page ----------
+
+export function VariantG2({ project, kinds }: { project: string; kinds: Schemas.ObjectKind[] }) {
+  const items = useItems(project, kinds)
+  const objs = useObjects(project, items)
+  const list = objs ? concepts(objs) : []
+  const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
+  const [picked, setPicked] = useState<string | undefined>()
+  const selected = list.find((c) => c.id === picked) ?? (wide ? list.find((c) => c.where === "attention") : undefined)
+  if (!objs) return <p className="py-10 text-center type-body text-secondary">讀取中…</p>
+
+  const roots = new Map<string, Owner>()
+  for (const o of objs) if (o.owner.type === "service" || o.owner.type === "database") roots.set(ownerKey(o.owner), o.owner)
+  const row = (c: Concept, withWord = false) => (
+    <SidebarItem
+      key={c.id}
+      icon={ICON[c.type]}
+      current={selected?.id === c.id}
+      onClick={() => setPicked(c.id)}
+      trailing={c.health === "ok" ? undefined : <StatusDot health={c.health} />}
+    >
+      {withWord ? <span className="text-tertiary">{WORD[c.type]} </span> : null}
+      <span translate="no">{c.title}</span>
+    </SidebarItem>
+  )
+  const rootMenu = (k: string, o: Owner) => {
+    const mine = list.filter((c) => c.where === k).sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
+    const health = worst(mine.map((c) => c.health))
+    return (
+      <SidebarMenu
+        key={k}
+        icon={o.type === "database" ? <DatabaseIcon /> : <CubeIcon />}
+        label={o.type === "service" || o.type === "database" ? o.name : k}
+        badge={RANK[health] >= RANK.progress ? <StatusDot health={health} /> : undefined}
+        active={mine.some((c) => c.id === selected?.id)}
+        defaultOpen={mine.some((c) => c.id === selected?.id || RANK[c.health] >= RANK.warn)}
+      >
+        {mine.map((c) => row(c))}
+      </SidebarMenu>
+    )
+  }
+  const section = (title: string, where: string) => {
+    const mine = list.filter((c) => c.where === where)
+    return mine.length ? <SidebarSection title={title}>{mine.map((c) => row(c, true))}</SidebarSection> : null
+  }
+  const byType = (t: Owner["type"]) => [...roots].filter(([, o]) => o.type === t)
+
+  return (
+    <div className="flex min-h-0 flex-1 gap-6">
+      <nav aria-label="專案內容" className="flex w-full shrink-0 flex-col self-start rounded-xl border border-v2-border bg-card p-2 md:w-80">
+        {section("需要處理", "attention")}
+        <SidebarSection title="服務">{byType("service").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
+        <SidebarSection title="資料庫">{byType("database").map(([k, o]) => rootMenu(k, o))}</SidebarSection>
+        {section("專案共用", "shared")}
+        {section("Zeabur 管理", "zeabur")}
+        {section("其他", "other")}
+      </nav>
+      {selected ? (
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:sticky md:top-4 md:z-auto md:min-w-0 md:flex-1 md:self-start md:overflow-visible md:bg-transparent md:p-0">
+          <ConceptView key={selected.id} project={project} c={selected} root={roots.get(selected.where)} onBack={() => setPicked(undefined)} />
+        </div>
+      ) : (
+        <p className="hidden flex-1 pt-10 text-center type-body text-secondary md:block">從左邊選一項</p>
+      )}
+    </div>
+  )
+}
+
+function ConceptView({ project, c, root, onBack }: { project: string; c: Concept; root?: Owner; onBack: () => void }) {
+  const [open, setOpen] = useState<string | undefined>()
+  const href = root ? ownerHref(project, root) : undefined
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Button variant="ghost" size="sm" className="self-start md:hidden" onClick={onBack}>
+        <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
+        返回
+      </Button>
+      <PageHeader
+        size="name"
+        title={
+          <span className="flex items-center gap-2" translate="no">
+            <span className="text-secondary [&_svg]:size-5">{ICON[c.type]}</span>
+            {c.title}
+          </span>
+        }
+        badges={<StatusPill health={c.health}>{c.summary}</StatusPill>}
+        actions={
+          href ? (
+            <a href={href} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              在 {root && root.type !== "none" && root.type !== "zeabur" ? root.name : ""} 打開
+            </a>
+          ) : undefined
+        }
+        description={c.attention ?? `${WORD[c.type]}${root && (root.type === "service" || root.type === "database") ? ` · ${root.name}` : ""}`}
+      />
+      {c.runs?.length ? (
+        <Panel title="執行紀錄" bodyClassName="p-0">
+          <ul>
+            {c.runs.map((r) => (
+              <li key={r.obj.key} className="flex items-center gap-3 border-t border-rule px-5 py-2.5 type-body first:border-t-0">
+                <StatusDot health={r.muted && r.health === "fail" ? "idle" : r.health} />
+                <span className="w-24 shrink-0" title={r.obj.name}>
+                  <Ago iso={r.obj.createdAt} />
+                </span>
+                <span className={cn("min-w-0 flex-1 truncate", r.health === "fail" && !r.muted ? "text-fail-strong" : "text-secondary")}>
+                  {r.health === "fail" ? (r.obj.why ?? "失敗") + (r.muted ? "（之後已經成功）" : "") : "成功"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+      <Panel title={`組成 · ${c.members.length} 個 Kubernetes 物件`} bodyClassName="p-0">
+        <ul>
+          {c.members.map((m) => (
+            <li key={m.key} className="border-t border-rule first:border-t-0">
+              <button
+                type="button"
+                aria-expanded={open === m.key}
+                onClick={() => setOpen(open === m.key ? undefined : m.key)}
+                className="flex w-full items-center gap-3 px-5 py-2.5 text-left type-body hover:bg-hover"
+              >
+                <StatusDot health={m.ready} />
+                <span className="min-w-0 flex-1 truncate" translate="no">
+                  {m.name}
+                </span>
+                <span className="shrink-0 type-nano text-tertiary" translate="no">
+                  {m.kind} · {m.source}
+                </span>
+                <CaretRightIcon className={cn("size-3.5 shrink-0 text-tertiary transition-transform", open === m.key && "rotate-90")} aria-hidden="true" />
+              </button>
+              {open === m.key ? (
+                <div className="border-t border-rule bg-muted/30 p-4">
+                  <RealObject project={project} kinds={[]} objectKey={m.key} item={m} onSelect={setOpen} onClose={() => setOpen(undefined)} />
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </div>
+  )
+}
