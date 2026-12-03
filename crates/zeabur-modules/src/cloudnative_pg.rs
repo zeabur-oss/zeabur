@@ -128,6 +128,7 @@ fn target_named(cluster: &str) -> Option<Target> {
     (!cluster.is_empty()).then(|| Target {
         kind: TargetKind::Database,
         name: cluster.to_owned(),
+        engine: Some(Engine::Postgresql),
     })
 }
 
@@ -140,6 +141,7 @@ pub fn databases(clusters: &[DynamicObject]) -> Vec<Target> {
         .map(|name| Target {
             kind: TargetKind::Database,
             name,
+            engine: Some(Engine::Postgresql),
         })
         .collect();
     out.sort();
@@ -1537,6 +1539,7 @@ mod tests {
         let claim = Target {
             kind: TargetKind::Volume,
             name: "data".to_owned(),
+            engine: None,
         };
         let volume =
             crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);

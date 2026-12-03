@@ -579,6 +579,7 @@ impl Database {
         Target {
             kind: TargetKind::Database,
             name: self.name.clone(),
+            engine: Some(self.engine),
         }
     }
 
@@ -631,7 +632,12 @@ pub(crate) fn restored(object: &DynamicObject) -> Option<Restored> {
 
 /// The runs of the backup Jobs whose owner (a `CronJob` or the backup object) is named in
 /// `owners`. The restore point is the time the Job finished.
-pub(crate) fn job_runs(provider: &str, target: &str, jobs: &[Job], owners: &[String]) -> Vec<Run> {
+pub(crate) fn job_runs(
+    provider: &str,
+    target: &Target,
+    jobs: &[Job],
+    owners: &[String],
+) -> Vec<Run> {
     jobs.iter()
         .filter(|job| {
             job.metadata.owner_references.as_ref().is_some_and(|refs| {
@@ -654,10 +660,7 @@ pub(crate) fn job_runs(provider: &str, target: &str, jobs: &[Job], owners: &[Str
                 unreadable: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
-                targets: vec![Target {
-                    kind: TargetKind::Database,
-                    name: target.to_owned(),
-                }],
+                targets: vec![target.clone()],
                 outcome,
                 started_at: status
                     .and_then(|s| s.start_time.as_ref())

@@ -400,6 +400,7 @@ fn backups_of(
     let target = Target {
         kind: TargetKind::Database,
         name: name.to_owned(),
+        engine: Some(Engine::Mongodb),
     };
     let mut schedules: Vec<Schedule> = backup
         .tasks

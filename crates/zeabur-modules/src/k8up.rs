@@ -132,6 +132,7 @@ fn covered(selectors: &[LabelSelector], volumes: &[Volume]) -> Vec<Target> {
         .map(|v| Target {
             kind: TargetKind::Volume,
             name: v.name.clone(),
+            engine: None,
         })
         .collect()
 }
@@ -805,6 +806,7 @@ mod tests {
         let cache = Target {
             kind: TargetKind::Volume,
             name: "cache".to_owned(),
+            engine: None,
         };
         let covered = crate::backups::coverage(&[cache], &[found]);
         assert_eq!(covered[0].state, crate::backups::CoverageState::Failing);

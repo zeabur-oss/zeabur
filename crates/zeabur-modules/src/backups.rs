@@ -40,6 +40,10 @@ pub struct Target {
     pub kind: TargetKind,
     /// Its name: the claim, the database cluster or the namespace.
     pub name: String,
+    /// A database's engine. Databases of different engines may share a name, so the engine is
+    /// part of which database this is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<crate::databases::Engine>,
 }
 
 /// How a backup run went.
@@ -208,9 +212,6 @@ pub struct Coverage {
     pub target: Target,
     /// How its backups stand.
     pub state: CoverageState,
-    /// The engine, for a database.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub engine: Option<crate::databases::Engine>,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
@@ -263,6 +264,7 @@ pub fn targets(namespace: &str, volumes: &[String], databases: &[Target]) -> Vec
         .map(|name| Target {
             kind: TargetKind::Volume,
             name: name.clone(),
+            engine: None,
         })
         .collect();
     claims.sort();
@@ -272,6 +274,7 @@ pub fn targets(namespace: &str, volumes: &[String], databases: &[Target]) -> Vec
         .chain([Target {
             kind: TargetKind::Namespace,
             name: namespace.to_owned(),
+            engine: None,
         }])
         .collect()
 }
@@ -323,7 +326,6 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             Coverage {
                 target: target.clone(),
                 state,
-                engine: None,
                 scheduled_by,
                 points,
                 unreadable,
@@ -343,7 +345,8 @@ pub fn unscheduled(coverage: &[Coverage]) -> Vec<&Coverage> {
         .iter()
         .filter(|c| {
             c.target.kind != TargetKind::Namespace
-                && c.engine
+                && c.target
+                    .engine
                     .is_none_or(|e| e == crate::databases::Engine::Postgresql)
                 && c.scheduled_by.is_empty()
                 && c.unreadable.is_empty()
@@ -500,6 +503,7 @@ mod tests {
         Target {
             kind: TargetKind::Volume,
             name: name.to_owned(),
+            engine: None,
         }
     }
 
@@ -621,6 +625,7 @@ mod tests {
         let namespace = Target {
             kind: TargetKind::Namespace,
             name: "shop".to_owned(),
+            engine: None,
         };
         let runs = vec![
             run_of(&data, "data-1", Outcome::Succeeded, 1),
@@ -645,9 +650,9 @@ mod tests {
             target: Target {
                 kind: TargetKind::Volume,
                 name: "data-db-0".to_owned(),
+                engine: None,
             },
             state: CoverageState::Unscheduled,
-            engine: None,
             scheduled_by: Vec::new(),
             points: Vec::new(),
             unreadable: Vec::new(),

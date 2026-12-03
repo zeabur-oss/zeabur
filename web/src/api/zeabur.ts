@@ -534,19 +534,6 @@ export type Attribution = {
 }
 
 /**
- * A database engine.
- */
-export type DatabaseEngine = (typeof DatabaseEngine)[keyof typeof DatabaseEngine]
-
-export const DatabaseEngine = {
-  postgresql: "postgresql",
-  mongodb: "mongodb",
-  mysql: "mysql",
-  mariadb: "mariadb",
-  dragonfly: "dragonfly",
-} as const
-
-/**
  * Where one object is on the Objects page: the project (its namespace) and the object's API
  * resource and name. The server names it, so the interface does not rebuild it from a kind.
  */
@@ -577,6 +564,19 @@ export const BackupOutcome = {
 } as const
 
 /**
+ * A database engine.
+ */
+export type DatabaseEngine = (typeof DatabaseEngine)[keyof typeof DatabaseEngine]
+
+export const DatabaseEngine = {
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  dragonfly: "dragonfly",
+} as const
+
+/**
  * What a backup covers.
  */
 export type BackupTargetKind = (typeof BackupTargetKind)[keyof typeof BackupTargetKind]
@@ -591,6 +591,7 @@ export const BackupTargetKind = {
  * One thing a backup covers.
  */
 export type BackupTarget = {
+  engine?: DatabaseEngine | null
   /** What it is. */
   kind: BackupTargetKind
   /** Its name: the claim, the database cluster or the namespace. */
@@ -656,7 +657,6 @@ export const BackupState = {
  * One target's coverage across providers.
  */
 export type BackupCoverage = {
-  engine?: DatabaseEngine | null
   /**
    * Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
    * every unreadable one that names it.

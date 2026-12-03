@@ -927,7 +927,7 @@ function Runs({ project, database }: { project: string; database: Database }) {
     (c) =>
       c.target.kind === "database" &&
       c.target.name === database.name &&
-      c.engine === database.engine,
+      c.target.engine === database.engine,
   )
   if (!coverage) return null
   const schedule = database.backups.schedules.find((s) => !s.paused && !s.unreadable)

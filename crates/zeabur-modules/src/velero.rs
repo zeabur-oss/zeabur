@@ -83,11 +83,13 @@ impl Scope<'_> {
         let mut out = vec![Target {
             kind: TargetKind::Namespace,
             name: namespace.to_owned(),
+            engine: None,
         }];
         if self.fs_backup == Some(true) {
             out.extend(volumes.iter().map(|v| Target {
                 kind: TargetKind::Volume,
                 name: v.clone(),
+                engine: None,
             }));
         }
         out

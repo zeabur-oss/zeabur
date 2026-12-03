@@ -176,8 +176,6 @@ struct Gathered {
     findings: Vec<Findings>,
     providers: Vec<BackupProvider>,
     databases: Vec<Target>,
-    /// The engine of each database, by name.
-    engines: BTreeMap<String, Engine>,
     unreadable: Vec<UnreadableView>,
 }
 
@@ -254,11 +252,6 @@ async fn gather(
         {
             Ok([clusters, scheduled, runs]) => {
                 g.databases = cloudnative_pg::databases(&clusters);
-                g.engines.extend(
-                    g.databases
-                        .iter()
-                        .map(|t| (t.name.clone(), Engine::Postgresql)),
-                );
                 g.findings
                     .push(cloudnative_pg::findings(project, &scheduled, &runs));
                 ProviderState::Installed
@@ -281,7 +274,6 @@ async fn gather(
             .iter()
             .any(|o| o.module == database.provider && o.backups == ProviderState::Refused);
         g.databases.push(database.backup_target());
-        g.engines.insert(database.name.clone(), database.engine);
         g.findings.push(database.backup_findings(refused));
     }
     g.databases.sort();
@@ -378,7 +370,6 @@ pub(crate) async fn read(
         findings,
         providers,
         databases,
-        engines,
         mut unreadable,
     } = gather(cluster, catalogue, &project, &claims, &names)
         .await
@@ -388,12 +379,7 @@ pub(crate) async fn read(
         .map_err(failed)?;
 
     let targets = backups::targets(&project, &volumes, &databases);
-    let mut coverage = backups::coverage(&targets, &findings);
-    for row in &mut coverage {
-        if row.target.kind == backups::TargetKind::Database {
-            row.engine = engines.get(&row.target.name).copied();
-        }
-    }
+    let coverage = backups::coverage(&targets, &findings);
     let unscheduled = backups::unscheduled(&coverage)
         .into_iter()
         .map(|c| c.target.clone())
