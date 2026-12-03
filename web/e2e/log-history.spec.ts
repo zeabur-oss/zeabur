@@ -47,7 +47,7 @@ test.beforeAll(() => {
 test("without Zeabur Proxy, history says how it is turned on", async ({ page }) => {
   const logs = await openHistory(page)
   await expect(logs).toContainText("Log history isn't turned on")
-  await expect(logs).toContainText("proxy.enabled")
+  await expect(logs).toContainText("install VictoriaLogs")
   // History is every replica's: no replica to pick, nothing to follow.
   await expect(logs.getByRole("button", { name: /^Replica / })).toHaveCount(0)
   await expect(logs.getByRole("button", { name: "Follow" })).toHaveCount(0)

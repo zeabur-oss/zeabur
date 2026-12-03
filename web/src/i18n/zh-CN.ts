@@ -946,7 +946,7 @@ export const zhCN: Messages = {
   "logs.historyLatest": (n) => `最新 ${n} 行`,
   "logs.historyNotInstalled": "还没有开启日志历史记录",
   "logs.historyNotInstalledBody":
-    "目前只能看运行中副本的日志。要有历史记录，集群里要有日志存储服务（Zeabur Catalog 的 VictoriaLogs），而且 Zeabur 连得到它。管理员可以开启 Helm chart 的 proxy.enabled；在自己电脑上用 zeaburctl ui 时，加上 --logs-service。",
+    "目前只能看运行中副本的日志。要保留历史记录，请在设置的组件里安装 VictoriaLogs。如果日志存储服务在别的地方，用 --logs-service 或 Helm chart 的 logsStore.service 告诉 Zeabur 它的 Service。",
   "logs.whatHistory": "读取这个项目的日志历史记录",
   "logs.historyRoles":
     "项目的开发者有这个权限，Namespace 里有 Kubernetes view 角色的人也有。查看者不能读取日志。",
