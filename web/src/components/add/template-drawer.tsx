@@ -323,7 +323,7 @@ function Guide({ readme }: { readme: TemplateReadme }) {
   const english = readme.language !== locale
   return (
     <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
+      <CollapsibleTrigger variant="disclosure" data-testid="template-guide">
         <CaretRightIcon aria-hidden="true" />
         {t("add.templateGuide")}
       </CollapsibleTrigger>

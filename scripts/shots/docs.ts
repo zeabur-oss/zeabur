@@ -595,6 +595,7 @@ test("template-form", async ({ page, shot }) => {
   await page.locator('[data-testid="add"]').click()
   await page.locator('[data-testid="add-template"]').click()
   await page.locator('[data-testid="template-miniflux"]').click()
+  await expect(page.locator('[data-testid="template-guide"]')).toBeVisible()
   await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
