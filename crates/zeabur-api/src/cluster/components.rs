@@ -46,7 +46,6 @@ use std::sync::Arc;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_catalog::InstallSource;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::engine::{
     self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, INPUTS, InputKind, InputState,
@@ -54,6 +53,7 @@ use zeabur_catalog::engine::{
 };
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, InputValue, Release};
+use zeabur_catalog::{InstallSource, Installation};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
@@ -486,14 +486,25 @@ pub(crate) fn zeabur_namespace(state: &AppState) -> String {
         .unwrap_or_else(|| "zeabur".to_owned())
 }
 
-/// Whether Zeabur wrote its own objects for `component` and one of them is now missing or does
-/// not hold what this Zeabur writes, as the component's plan judges it with [`engine::holds`].
-/// None found means Zeabur did not install the component, so nothing is out of date.
+/// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
+/// it knows manages. It refuses the others.
+pub(crate) fn plans(source: InstallSource) -> bool {
+    matches!(source, InstallSource::Zeabur | InstallSource::Other)
+}
+
+/// Whether the plan of `installation` writes Zeabur's own objects for it again: Zeabur [`plans`]
+/// it, wrote those objects, and one of them is now missing or does not hold what this Zeabur
+/// writes ([`engine::holds`]). None found means Zeabur did not install the component, so
+/// nothing is out of date.
 pub(crate) async fn zeaburs_outdated(
     cluster: &dyn Cluster,
-    component: &str,
+    installation: &Installation,
     zeabur_namespace: &str,
 ) -> Result<bool, ApiError> {
+    if !plans(installation.source) {
+        return Ok(false);
+    }
+    let component = installation.component.as_str();
     let objects = zeabur_catalog::zeabur::objects(component, zeabur_namespace)
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let mut written = false;
@@ -764,11 +775,7 @@ impl World {
 
     /// Refuses a component that is installed and that Zeabur did not install.
     fn refuse_installed_elsewhere(&self, id: &str) -> Result<(), ApiError> {
-        if self
-            .sources
-            .get(id)
-            .is_some_and(|s| !matches!(s, InstallSource::Zeabur | InstallSource::Other))
-        {
+        if self.sources.get(id).is_some_and(|s| !plans(*s)) {
             return Err(ApiError::from(Problem::new(
                 Kind::Conflict,
                 format!(
