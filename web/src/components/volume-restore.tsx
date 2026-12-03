@@ -213,6 +213,9 @@ function Done({
   )
 }
 
+/** The steps after a restore plan at once: they sit on the volume's page, where a draft would hide them. */
+export const useRestorePlanner = (project: string) => usePlanner(project, undefined, true)
+
 function Swap({
   project,
   service,
@@ -225,7 +228,7 @@ function Swap({
   into: string
 }) {
   const t = useT()
-  const planner = usePlanner(project)
+  const planner = useRestorePlanner(project)
   const gate = useGate(project, "changeStorage")
   return (
     <>
@@ -262,7 +265,7 @@ function StartAgain({
   replicas: number
 }) {
   const t = useT()
-  const planner = usePlanner(project)
+  const planner = useRestorePlanner(project)
   const gate = useGate(project, "scale")
   if ((service.replicas?.desired ?? 0) > 0) return null
   return (
