@@ -63,12 +63,12 @@ const DATA_VOLUME: &str = "data-volume";
 const MONGOD: &str = "mongod";
 
 /// A replica set with no status yet has not been seen by the operator: it is starting.
-const fn state(phase: Option<Phase>, members: i64) -> State {
+const fn state(phase: Option<&Phase>, members: i64) -> State {
     match phase {
         Some(Phase::Running) => databases::by_members(members, members),
         None | Some(Phase::Pending) => State::Progressing,
         Some(Phase::Failed) => State::Failed,
-        Some(Phase::Unknown) => State::Unknown,
+        Some(Phase::Other(_)) => State::Unknown,
     }
 }
 
@@ -124,7 +124,7 @@ fn first_user(spec: &MongoDBCommunitySpec, name: &str) -> Option<AppUser> {
 ///
 /// # Errors
 ///
-/// When the object does not read as its kind: a missing `spec.members` or `spec.users`, a status
+/// When the object does not read as its kind: a missing `spec.users`, a status
 /// without `phase`, a field of another shape than the CRD gives.
 pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, NotReadable> {
     let name = cluster.metadata.name.clone().unwrap_or_default();
@@ -132,7 +132,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
     let spec = &parsed.spec;
     let status = parsed.status.as_ref();
     let members = spec.members;
-    let phase = status.map(|s| s.phase);
+    let phase = status.map(|s| &s.phase);
     let state = state(phase, members);
     let stateful_set = spec.stateful_set.as_ref().map(|s| &s.spec);
     let service = stateful_set
@@ -180,9 +180,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
-        phase: phase
-            .filter(|p| *p != Phase::Unknown)
-            .and_then(|p| wire_name(&p)),
+        phase: phase.and_then(wire_name),
         message: status.and_then(|s| filled(s.message.as_ref())),
         members,
         ready: if state == State::Ready { members } else { 0 },
@@ -353,7 +351,6 @@ mod tests {
     fn a_replica_set_that_does_not_read_is_an_error_for_that_object_alone() {
         for spec in [
             json!({"members": "three", "users": []}),
-            json!({"users": []}),
             json!({"members": 1}),
             Value::Null,
         ] {
@@ -366,6 +363,12 @@ mod tests {
     }
 
     #[test]
+    fn a_replica_set_without_members_has_none() {
+        let db = database("shop", &cluster(json!({"users": []}), None));
+        assert_eq!(db.members, 0);
+    }
+
+    #[test]
     fn a_newer_operator_with_extra_fields_and_a_new_phase_still_reads() {
         let db = database(
             "shop",
@@ -375,7 +378,7 @@ mod tests {
             ),
         );
         assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase, None);
+        assert_eq!(db.phase.as_deref(), Some("Hibernating"));
     }
 
     #[test]

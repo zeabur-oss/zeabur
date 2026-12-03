@@ -28,6 +28,7 @@ use serde_json::Value;
 #[serde(rename_all = "camelCase")]
 pub struct MongoDBCommunitySpec {
     /// How many members the replica set has.
+    #[serde(default)]
     pub members: i64,
     /// The MongoDB version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,7 +197,7 @@ pub struct MongoDBCommunityStatus {
 /// Where the operator is [mck-controller]. The set may grow.
 ///
 /// [mck-controller]: https://github.com/mongodb/mongodb-kubernetes/blob/1.16.0/mongodb-community-operator/controllers/replica_set_controller.go
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub enum Phase {
     /// Every member has reached its goal.
     Running,
@@ -204,8 +205,8 @@ pub enum Phase {
     Pending,
     /// It cannot.
     Failed,
-    /// Another word.
-    #[serde(other)]
+    /// Another word, kept as the operator wrote it.
+    #[serde(untagged)]
     #[schemars(skip)]
-    Unknown,
+    Other(String),
 }

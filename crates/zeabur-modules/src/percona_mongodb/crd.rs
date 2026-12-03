@@ -219,7 +219,7 @@ pub struct ClusterStatus {
 }
 
 /// The operator's word for a cluster. The set may grow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[expect(missing_docs, reason = "the operator's words")]
 pub enum ClusterState {
@@ -228,10 +228,10 @@ pub enum ClusterState {
     Error,
     Stopping,
     Paused,
-    /// Another word.
-    #[serde(other)]
+    /// Another word, kept as the operator wrote it.
+    #[serde(untagged)]
     #[schemars(skip)]
-    Unknown,
+    Other(String),
 }
 
 /// A replica set's members.

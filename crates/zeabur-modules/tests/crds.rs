@@ -44,8 +44,20 @@ mod tests {
         aligned::<mongodb_kubernetes::crd::MongoDBCommunity>("mongodb-kubernetes");
     }
 
+    /// Fields that Zeabur needs to read an object and that its CRD leaves optional.
+    const NEEDED: &[(&str, &str)] = &[
+        ("snapshots.k8up.io", "spec.date"),
+        ("snapshots.k8up.io", "spec.id"),
+        ("snapshots.k8up.io", "spec.paths"),
+        ("snapshots.k8up.io", "spec.repository"),
+        (
+            "perconaservermongodbbackups.psmdb.percona.com",
+            "spec.clusterName",
+        ),
+    ];
+
     /// Panics with every field of `K` that its CRD in `fixtures/crds/<component>.yaml` does not
-    /// have.
+    /// have, and every required field that the CRD does not require and that is not in `NEEDED`.
     fn aligned<K: CustomResourceExt>(component: &str) {
         let ours = K::crd();
         let version = &ours.spec.versions[0];
@@ -67,7 +79,14 @@ mod tests {
             .iter()
             .find(|v| v["name"] == version.name.as_str())
             .unwrap_or_else(|| panic!("{name} has no version {}", version.name));
-        let errors = subset(&ours, &theirs["schema"]["openAPIV3Schema"]);
+        let errors: Vec<_> = subset(&ours, &theirs["schema"]["openAPIV3Schema"])
+            .into_iter()
+            .filter(|e| {
+                !NEEDED
+                    .iter()
+                    .any(|(kind, field)| *kind == name && e.starts_with(field))
+            })
+            .collect();
         assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
     }
 
@@ -109,6 +128,17 @@ mod tests {
                 if !value.is_null() && !allowed.contains(value) {
                     errors.push(format!("{at}: {value} is not in the CRD's enum"));
                 }
+            }
+        }
+        // `spec` is required of every object: `kube` adds it, the CRD need not.
+        let defaulted = |name: &str| theirs["properties"][name].get("default").is_some();
+        for name in ours["required"].as_array().into_iter().flatten() {
+            let required = theirs["required"]
+                .as_array()
+                .is_some_and(|required| required.contains(name));
+            if !path.is_empty() && !required && !name.as_str().is_some_and(defaulted) {
+                let field = name.as_str().unwrap_or_default();
+                errors.push(format!("{at}.{field}: required here, not in the CRD"));
             }
         }
         for (name, sub) in ours["properties"].as_object().into_iter().flatten() {
@@ -192,6 +222,16 @@ mod tests {
         assert_eq!(
             subset(&ours, &crd()),
             [r#"spec.status: "Maybe" is not in the CRD's enum"#]
+        );
+    }
+
+    #[test]
+    fn a_field_the_crd_does_not_require_fails_with_its_path() {
+        let mut ours = spec(json!({"keepLast": {"type": "integer"}}));
+        ours["properties"]["spec"]["required"] = json!(["keepLast"]);
+        assert_eq!(
+            subset(&ours, &crd()),
+            ["spec.keepLast: required here, not in the CRD"]
         );
     }
 

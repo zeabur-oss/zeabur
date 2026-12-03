@@ -76,13 +76,13 @@ pub const RESTORES: Read = Read {
 pub const STORAGE: &str = "backups";
 
 /// A cluster with no status yet has not been seen by the operator: it is starting.
-const fn state(word: Option<ClusterState>, members: i64, ready: i64) -> State {
+const fn state(word: Option<&ClusterState>, members: i64, ready: i64) -> State {
     match word {
         None | Some(ClusterState::Initializing) => State::Progressing,
         Some(ClusterState::Ready) => databases::by_members(members, ready),
         Some(ClusterState::Error) => State::Failed,
         Some(ClusterState::Paused | ClusterState::Stopping) => State::Paused,
-        Some(ClusterState::Unknown) => State::Unknown,
+        Some(ClusterState::Other(_)) => State::Unknown,
     }
 }
 
@@ -120,8 +120,8 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
 /// One `PerconaServerMongoDBBackup` as a run of the cluster `name`; none when it is another
 /// cluster's.
 ///
-/// An object that does not read can still say whose it is. One that does not say stays, as a row
-/// that does not read, for every cluster: it may be this one's.
+/// An object that does not read can still say whose it is, and stays as a row that does not read.
+/// One that does not say belongs to no cluster.
 fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
     let parsed = try_parsed::<PerconaServerMongoDBBackup>(object);
     let cluster = parsed.as_ref().map_or_else(
@@ -133,7 +133,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         },
         |backup| Some(backup.spec.cluster_name.as_str()),
     );
-    if cluster.is_some_and(|cluster| cluster != name) {
+    if cluster != Some(name) {
         return None;
     }
     let mut run = Run {
@@ -230,7 +230,7 @@ fn backups_of(
         && seen
         && pbm
         && !unreadable
-        && status.and_then(|s| s.state) == Some(ClusterState::Ready);
+        && status.and_then(|s| s.state.as_ref()) == Some(&ClusterState::Ready);
     Backups {
         endpoints: storages
             .values()
@@ -299,7 +299,7 @@ pub fn database(
     let ready = status
         .and_then(|s| s.replsets.get(&rs))
         .map_or(0, |r| r.ready);
-    let word = status.and_then(|s| s.state);
+    let word = status.and_then(|s| s.state.as_ref());
     let image = filled(spec.image.as_ref());
     let version = status
         .and_then(|s| filled(s.mongo_version.as_ref()))
@@ -328,9 +328,7 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state: state(word, members, ready),
-        phase: word
-            .filter(|w| *w != ClusterState::Unknown)
-            .and_then(|w| wire_name(&w)),
+        phase: word.and_then(wire_name),
         message: status.and_then(|s| filled(s.message.as_ref())),
         members,
         ready,
@@ -559,7 +557,7 @@ mod tests {
         );
         let db = database("shop", &cluster, &[]);
         assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase, None);
+        assert_eq!(db.phase.as_deref(), Some("hibernating"));
     }
 
     #[test]
@@ -621,12 +619,25 @@ mod tests {
             "{runs:?}"
         );
         assert!(runs.contains(&("odd", Outcome::Unknown, true)), "{runs:?}");
-        assert!(
-            runs.contains(&("nobody", Outcome::Unknown, true)),
-            "{runs:?}"
-        );
-        assert_eq!(runs.len(), 3);
+        assert!(runs.iter().all(|r| r.0 != "theirs"), "{runs:?}");
         assert!(!db.backups.ready);
+    }
+
+    #[test]
+    fn a_backup_that_names_no_cluster_belongs_to_none() {
+        let cluster = object(json!({
+            "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+            "metadata": {"name": "mongo", "namespace": "shop", "generation": 1},
+            "spec": {"replsets": [{"name": "rs0", "size": 1}],
+                     "backup": {"enabled": true, "storages": {"backups": {"type": "s3"}}}},
+            "status": {"state": "ready", "observedGeneration": 1,
+                       "replsets": {"rs0": {"ready": 1}},
+                       "conditions": [{"type": "PBMReady", "status": "True"}]}
+        }));
+        let nobody = backup("nobody", json!({}), None);
+        let db = database("shop", &cluster, &[nobody]);
+        assert!(db.backups.runs.iter().all(|r| r.name != "nobody"));
+        assert!(db.backups.ready);
     }
 
     #[test]
@@ -643,6 +654,7 @@ mod tests {
         );
         let db = database("shop", &cluster, &[backup]);
         assert_eq!(db.state, State::Unknown);
+        assert_eq!(db.phase.as_deref(), Some("hibernating"));
         assert_eq!(db.backups.runs[0].outcome, Outcome::Unknown);
         assert_eq!(db.backups.runs[0].unreadable, None);
     }
@@ -660,7 +672,7 @@ mod tests {
         assert_eq!(db.state, State::Progressing);
         assert_eq!(db.members, 3);
         assert_eq!(db.version.as_deref(), Some("8.0.32-14"));
-        assert_eq!(db.backups.runs.len(), 1);
+        assert_eq!(db.backups.runs[0].name, "backup1");
         assert_eq!(db.backups.runs[0].unreadable, None);
     }
 }

@@ -46,14 +46,14 @@ pub const STORES: Read = Read {
 };
 
 /// A store with no status yet has not been seen by the operator: it is starting.
-const fn state(phase: Option<Phase>, members: i64) -> State {
+const fn state(phase: Option<&Phase>, members: i64) -> State {
     match phase {
         Some(Phase::Ready) => databases::by_members(members, members),
         None | Some(Phase::Configuring | Phase::RollingUpdate | Phase::ResourcesCreated) => {
             State::Progressing
         }
         Some(Phase::NotReady) => State::Degraded,
-        Some(Phase::Unknown) => State::Unknown,
+        Some(Phase::Other(_)) => State::Unknown,
     }
 }
 
@@ -63,14 +63,14 @@ const fn state(phase: Option<Phase>, members: i64) -> State {
 ///
 /// # Errors
 ///
-/// When the object does not read as its kind: a missing `spec` or `spec.replicas`, a field of
+/// When the object does not read as its kind: a missing `spec`, a field of
 /// another shape than the CRD gives.
 pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotReadable> {
     let name = store.metadata.name.clone().unwrap_or_default();
     let parsed = try_parsed::<Dragonfly>(store)?;
     let spec = &parsed.spec;
     let members = spec.replicas;
-    let phase = parsed.status.and_then(|s| s.phase);
+    let phase = parsed.status.as_ref().and_then(|s| s.phase.as_ref());
     let state = state(phase, members);
     let image = filled(spec.image.as_ref());
     let claim = spec
@@ -107,9 +107,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         kind: STORES.kind.to_owned(),
         resource: STORES.resource.to_owned(),
         state,
-        phase: phase
-            .filter(|p| *p != Phase::Unknown)
-            .and_then(|p| wire_name(&p)),
+        phase: phase.and_then(wire_name),
         message: None,
         members,
         ready: if state == State::Ready { members } else { 0 },
@@ -232,7 +230,6 @@ mod tests {
     fn a_store_that_does_not_read_is_an_error_for_that_object_alone() {
         for spec in [
             json!({"replicas": "two", "image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1"}),
-            json!({"image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1"}),
             Value::Null,
         ] {
             let error =
@@ -250,6 +247,12 @@ mod tests {
     }
 
     #[test]
+    fn a_store_without_replicas_has_none() {
+        let db = database("shop", &store(json!({}), None));
+        assert_eq!(db.members, 0);
+    }
+
+    #[test]
     fn a_newer_operator_with_extra_fields_and_a_new_phase_still_reads() {
         let db = database(
             "shop",
@@ -259,7 +262,7 @@ mod tests {
             ),
         );
         assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase, None);
+        assert_eq!(db.phase.as_deref(), Some("Hibernating"));
     }
 
     #[test]

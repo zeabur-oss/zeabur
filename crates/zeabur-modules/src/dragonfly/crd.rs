@@ -28,6 +28,7 @@ use serde_json::Value;
 #[serde(rename_all = "camelCase")]
 pub struct DragonflySpec {
     /// How many instances it runs, the master included.
+    #[serde(default)]
     pub replicas: i64,
     /// The Dragonfly image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,7 +83,7 @@ pub struct ClaimResources {
 }
 
 /// A store's status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 pub struct DragonflyStatus {
     /// The operator's word for the store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,7 +91,7 @@ pub struct DragonflyStatus {
 }
 
 /// The operator's word for a store. The set may grow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub enum Phase {
     /// It serves requests.
     Ready,
@@ -102,8 +103,8 @@ pub enum Phase {
     RollingUpdate,
     /// Its resources exist and are not configured yet.
     ResourcesCreated,
-    /// Another word.
-    #[serde(other)]
+    /// Another word, kept as the operator wrote it.
+    #[serde(untagged)]
     #[schemars(skip)]
-    Unknown,
+    Other(String),
 }
