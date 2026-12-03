@@ -6,6 +6,7 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SidebarItem, SidebarMenu, SidebarSection } from "@zeabur-oss/design-system/components/sidebar"
 import { useQueries } from "@tanstack/react-query"
+import { Link, useRouterState } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
@@ -348,6 +349,45 @@ function useObjects(project: string, items: Item[]): Obj[] | undefined {
 
 // ---------- page ----------
 
+const rootsOf = (objs: Obj[]) => {
+  const roots = new Map<string, Owner>()
+  for (const o of objs) if (o.owner.type === "service" || o.owner.type === "database") roots.set(ownerKey(o.owner), o.owner)
+  return roots
+}
+const rootName = (o: Owner) => (o.type === "service" || o.type === "database" ? o.name : "")
+
+/** The project sidebar's services and databases for simulated objects; a row opens that root on the objects page. */
+export function FixtureSidebar({ project, objs, variant }: { project: string; objs: Obj[]; variant: string }) {
+  const list = concepts(objs)
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const rows = (type: Owner["type"]) =>
+    [...rootsOf(objs)]
+      .filter(([, o]) => o.type === type)
+      .map(([k, o]) => {
+        const health = worst(list.filter((c) => c.where === k).map((c) => c.health))
+        return (
+          <SidebarItem
+            key={k}
+            render={<Link to="/projects/$project/objects" params={{ project }} search={{ variant }} hash={rootName(o)} />}
+            icon={type === "database" ? <DatabaseIcon /> : <GlobeIcon />}
+            current={hash === rootName(o)}
+            trailing={<StatusDot health={health} />}
+          >
+            <span translate="no">{rootName(o)}</span>
+          </SidebarItem>
+        )
+      })
+  return (
+    <>
+      <SidebarSection title="服務">{rows("service")}</SidebarSection>
+      <SidebarSection title="資料庫">{rows("database")}</SidebarSection>
+    </>
+  )
+}
+
+/** Whether any simulated object needs handling, for the dot on the 物件 entry. */
+export const fixtureAttention = (objs: Obj[]) => concepts(objs).some((c) => c.where === "attention")
+
 export function VariantG2({
   project,
   kinds,
@@ -365,8 +405,16 @@ export function VariantG2({
   const objs = fixture?.objs ?? live
   const list = objs ? concepts(objs) : []
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
-  const [picked, setPicked] = useState<string | undefined>()
-  const selected = list.find((c) => c.id === picked) ?? (wide ? list.find((c) => c.where === "attention") : undefined)
+  // A project sidebar row sets the hash to a root's name; it opens that root's first row.
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const [pick, setPick] = useState<{ id: string; hash: string } | undefined>()
+  const picked = pick?.hash === hash ? pick.id : undefined
+  const setPicked = (id: string | undefined) => setPick(id ? { id, hash } : undefined)
+  const fromHash = [...rootsOf(objs ?? [])].find(([, o]) => rootName(o) === hash)?.[0]
+  const selected =
+    list.find((c) => c.id === picked) ??
+    (fromHash ? list.filter((c) => c.where === fromHash).sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))[0] : undefined) ??
+    (wide ? list.find((c) => c.where === "attention") : undefined)
   if (!objs) return <p className="py-10 text-center type-body text-secondary">讀取中…</p>
 
   const roots = new Map<string, Owner>()
@@ -388,7 +436,8 @@ export function VariantG2({
     const health = worst(mine.map((c) => c.health))
     return (
       <SidebarMenu
-        key={k}
+        // Remounts when the project sidebar picks a root, so that root opens.
+        key={`${k}#${hash}`}
         icon={o.type === "database" ? <DatabaseIcon /> : <CubeIcon />}
         label={o.type === "service" || o.type === "database" ? o.name : k}
         badge={RANK[health] >= RANK.progress ? <StatusDot health={health} /> : undefined}
@@ -441,7 +490,7 @@ export function VariantG2({
 const STATE: Record<Health, string> = { ok: "正常", warn: "需要注意", fail: "失敗", progress: "進行中", idle: "沒有狀態" }
 const first = (re: RegExp, s?: string) => s?.match(re)?.[1]
 const mono = (v: ReactNode) => (
-  <span className="font-mono text-sm" translate="no">
+  <span className="font-mono text-sm break-all" translate="no">
     {v}
   </span>
 )

@@ -23,6 +23,8 @@ import { ProjectSwitcher } from "@/components/shell/switchers"
 import { StatusDot, StatusPill, useStatusWord } from "@/components/status"
 import { useSidebarObjects } from "@/routes/project/objects.prototype"
 import { CapabilitySidebar } from "@/routes/project/capabilities.prototype"
+import { FixtureSidebar, fixtureAttention } from "@/routes/project/concepts.prototype"
+import { LAX } from "@/routes/project/lax.prototype"
 import { PlacementSidebar } from "@/routes/project/placement.prototype"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -148,6 +150,9 @@ function ProjectNav({ project }: { project: string }) {
     select: (s) => (s.location.search as Record<string, unknown>).variant as string | undefined,
   })
   const prototype = variant !== undefined
+  // PROTOTYPE G2-lax: the whole sidebar shows the simulated lax project, not this one.
+  const lax = variant === "G2-lax"
+  const replaced = variant === "I" || variant === "J" || lax
   const selected = useRouterState({
     select: (s) => (s.location.search as Record<string, unknown>).object as string | undefined,
   })
@@ -160,7 +165,9 @@ function ProjectNav({ project }: { project: string }) {
       }
       icon={<EntryIcon aria-hidden="true" />}
       current={place.entry === entry}
-      trailing={prototype && entry === "objects" ? <StatusDot health="fail" /> : undefined}
+      trailing={
+        prototype && entry === "objects" && (!lax || fixtureAttention(LAX)) ? <StatusDot health="fail" /> : undefined
+      }
     >
       {t(`project.entry.${entry}`)}
     </SidebarItem>
@@ -176,7 +183,7 @@ function ProjectNav({ project }: { project: string }) {
       </SidebarItem>
       <div className="flex shrink-0 flex-col gap-1 px-2">
         <div className="flex min-w-0 items-center gap-2">
-          {summary?.icon ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
+          {summary?.icon && !lax ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
           <Link
             to="/projects/$project"
             params={{ project }}
@@ -185,11 +192,11 @@ function ProjectNav({ project }: { project: string }) {
             translate="no"
             title={summary?.displayName ? project : undefined}
           >
-            {projectTitle(summary, project)}
+            {lax ? "kazan-furtimes-legacy" : projectTitle(summary, project)}
           </Link>
           <ProjectSwitcher current={project} />
         </div>
-        {summary?.description ? (
+        {summary?.description && !lax ? (
           <p className="truncate text-xs text-tertiary" title={summary.description}>
             {summary.description}
           </p>
@@ -200,8 +207,9 @@ function ProjectNav({ project }: { project: string }) {
         <SidebarGroup>{pages.map(pageRow)}</SidebarGroup>
         {variant === "I" ? <PlacementSidebar project={project} selected={selected} /> : null}
         {variant === "J" ? <CapabilitySidebar project={project} selected={selected} /> : null}
+        {lax ? <FixtureSidebar project={project} objs={LAX} variant={variant} /> : null}
         <SidebarSection
-          className={variant === "I" || variant === "J" ? "hidden" : undefined}
+          className={replaced ? "hidden" : undefined}
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
@@ -215,8 +223,8 @@ function ProjectNav({ project }: { project: string }) {
             </div>
           ) : null}
         </SidebarSection>
-        {variant === "I" || variant === "J" ? null : <DatabaseSection project={project} />}
-        {variant === "I" || variant === "J" ? null : <ObjectStorageSection project={project} />}
+        {replaced ? null : <DatabaseSection project={project} />}
+        {replaced ? null : <ObjectStorageSection project={project} />}
         {variant === "H" ? <PrototypeObjects project={project} /> : null}
         <SidebarSection
           className={variant === "H" || variant === "I" || variant === "J" ? "hidden" : undefined}
