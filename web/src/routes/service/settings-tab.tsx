@@ -1,5 +1,5 @@
 import { useLocation } from "@tanstack/react-router"
-import { lazy, Suspense, useEffect, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react"
 
 import { useQuery } from "@tanstack/react-query"
 
@@ -163,8 +163,14 @@ function partsOf(service: Service, built: boolean): SettingsPart[] {
 
 function Part({ id, children }: { id: SettingsPart; children: ReactNode }) {
   const t = useT()
+  const hash = useLocation({ select: (l) => l.hash })
+  const ref = useRef<HTMLElement>(null)
+  // The parts mount after their data loads, later than the tab's own effect runs.
+  useEffect(() => {
+    if (hash === id) ref.current?.scrollIntoView({ block: "start" })
+  }, [hash, id])
   return (
-    <section id={id} aria-label={t(`part.${id}`)} className="scroll-mt-6">
+    <section ref={ref} id={id} aria-label={t(`part.${id}`)} className="scroll-mt-6">
       {children}
     </section>
   )
