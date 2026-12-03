@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useRouterState, type LinkProps } from "@tanstack/react-router"
-import { useMemo } from "react"
+import { Fragment, useMemo } from "react"
+import ArchiveIcon from "~icons/ph/archive"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import CubeIcon from "~icons/ph/cube"
 import DatabaseIcon from "~icons/ph/database"
@@ -11,7 +12,7 @@ import InfoIcon from "~icons/ph/info"
 import SquaresFourIcon from "~icons/ph/squares-four"
 import StackIcon from "~icons/ph/stack"
 
-import { databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
+import { backupsQuery, databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
 import { AddMenu } from "@/components/add/menu"
 import { RoleIcon, ServiceIcon } from "@/components/service-icon"
 import { DockToggle } from "@/components/shell/dock-slot"
@@ -23,8 +24,7 @@ import { ProjectSwitcher } from "@/components/shell/switchers"
 import { StatusDot, StatusPill, useStatusWord } from "@/components/status"
 import { useSidebarObjects } from "@/routes/project/objects.prototype"
 import { CapabilitySidebar } from "@/routes/project/capabilities.prototype"
-import { FixtureSidebar, LiveSidebar, fixtureAttention } from "@/routes/project/concepts.prototype"
-import { backupsPrototype } from "@/model/backup-parts.prototype"
+import { FixtureSidebar, fixtureAttention } from "@/routes/project/concepts.prototype"
 import { LAX } from "@/routes/project/lax.prototype"
 import { PlacementSidebar } from "@/routes/project/placement.prototype"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -42,6 +42,7 @@ import {
 } from "@/lib/place"
 import { useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
+import { backupsPrototype, withoutBackups, type VolumeBackup } from "@/model/backup-parts.prototype"
 import { withoutDatabases } from "@/model/database-parts"
 import { stateHealth } from "@/model/databases"
 import { projectTitle } from "@/model/project"
@@ -142,7 +143,18 @@ function ProjectNav({ project }: { project: string }) {
   const place = usePlace()
   // Owned Jobs included: the sidebar folds them under their owners.
   const view = useQuery({ ...projectQuery(project), select: undefined })
-  const data = useMemo(() => view.data && withoutDatabases(view.data), [view.data])
+  const backups = useQuery({ ...backupsQuery(project), enabled: backupsPrototype })
+  const split = useMemo(
+    () =>
+      view.data && backupsPrototype
+        ? withoutBackups(withoutDatabases(view.data), backups.data)
+        : undefined,
+    [view.data, backups.data],
+  )
+  const data = useMemo(
+    () => split?.project ?? (view.data && withoutDatabases(view.data)),
+    [split, view.data],
+  )
   const summary = useProjectSummary(project)
   const advancedOpen = advancedSection.useValue()
   const advancedHolds = place.entry === "objects"
@@ -153,7 +165,7 @@ function ProjectNav({ project }: { project: string }) {
   const prototype = variant !== undefined
   // PROTOTYPE G2-lax: the whole sidebar shows the simulated lax project, not this one.
   const lax = variant === "G2-lax"
-  const replaced = variant === "I" || variant === "J" || lax || backupsPrototype
+  const replaced = variant === "I" || variant === "J" || lax
   const selected = useRouterState({
     select: (s) => (s.location.search as Record<string, unknown>).object as string | undefined,
   })
@@ -166,7 +178,7 @@ function ProjectNav({ project }: { project: string }) {
       }
       icon={<EntryIcon aria-hidden="true" />}
       // Under G2-lax a tree row is the current place, not the page.
-      current={place.entry === entry && !((lax || variant === "G2-live") && entry === "objects")}
+      current={place.entry === entry && !(lax && entry === "objects")}
       trailing={
         prototype && entry === "objects" && (!lax || fixtureAttention(LAX)) ? (
           <StatusDot health={(lax && fixtureAttention(LAX)) || "fail"} />
@@ -213,14 +225,13 @@ function ProjectNav({ project }: { project: string }) {
         {variant === "I" ? <PlacementSidebar project={project} selected={selected} /> : null}
         {variant === "J" ? <CapabilitySidebar project={project} selected={selected} /> : null}
         {lax ? <FixtureSidebar project={project} objs={LAX} variant={variant} /> : null}
-        {backupsPrototype && !lax ? <LiveSidebar project={project} /> : null}
         <SidebarSection
           className={replaced ? "hidden" : undefined}
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
           {data ? (
-            <Services project={project} data={data} />
+            <Services project={project} data={data} volumeBackups={split?.volumeBackups} />
           ) : view.isPending ? (
             <div className="flex flex-col gap-1.5">
               {Array.from({ length: 4 }, (_, i) => (
@@ -246,7 +257,7 @@ function ProjectNav({ project }: { project: string }) {
             to: "/projects/$project/objects",
             icon: CubeIcon,
           })}
-          {!prototype && !backupsPrototype && data && data.resources.length > 0 ? (
+          {!prototype && data && data.resources.length > 0 ? (
             <OtherObjects project={project} data={data} />
           ) : null}
         </SidebarSection>
@@ -272,7 +283,15 @@ function ServicesActions({ project, data }: { project: string; data?: Project })
 
 const attention = (health: Health) => health === "fail" || health === "warn"
 
-function Services({ project, data }: { project: string; data: Project }) {
+function Services({
+  project,
+  data,
+  volumeBackups,
+}: {
+  project: string
+  data: Project
+  volumeBackups?: Map<string, VolumeBackup[]>
+}) {
   const t = useT()
   const place = usePlace()
   const roots = projectRoots(data.services, data.owners ?? [])
@@ -293,13 +312,21 @@ function Services({ project, data }: { project: string; data: Project }) {
         isCurrent={isCurrent}
       />
     ) : (
-      <ServiceRow
-        key={serviceId(root.lead)}
-        project={project}
-        service={root.lead}
-        child={child}
-        current={isCurrent(root.lead)}
-      />
+      <Fragment key={serviceId(root.lead)}>
+        <ServiceRow project={project} service={root.lead} child={child} current={isCurrent(root.lead)} />
+        {volumeBackups?.get(serviceId(root.lead))?.map((b) => (
+          <SidebarItem
+            key={b.claim}
+            tone="child"
+            className="pl-6"
+            render={<Link {...serviceLink(project, root.lead, { tab: "storage" })} />}
+            icon={<ArchiveIcon aria-hidden="true" />}
+            trailing={<HealthDot health={b.failed.length > 0 ? "fail" : b.schedule.rollup} />}
+          >
+            備份 <span translate="no" className="text-tertiary">{b.claim}</span>
+          </SidebarItem>
+        ))}
+      </Fragment>
     )
   if (groups.length === 1 && groups[0]?.role)
     return <>{groups[0].roots.map((root) => node(root, false))}</>
