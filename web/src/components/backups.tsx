@@ -50,9 +50,10 @@ export function useBackups(project: string) {
   return useQuery(backupsQuery(project))
 }
 
-export function providerOf(scheduledBy: string) {
-  return scheduledBy.split(":")[0] ?? scheduledBy
-}
+/** The backup tools that schedule a target, such as k8up and velero. */
+export const toolsOf = (coverage: Coverage) => [
+  ...new Set(coverage.scheduledBy.map((s) => s.split(":")[0] ?? s)),
+]
 
 /** A target's newest backup that reads. */
 export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.unreadable)
@@ -123,7 +124,7 @@ export function CoverageRow({
   action?: ReactNode
 }) {
   const t = useT()
-  const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
+  const providers = toolsOf(coverage)
   const unreadable = (coverage.unreadable?.length ?? 0) > 0
   return (
     <li className={cn(row, "flex-wrap")}>

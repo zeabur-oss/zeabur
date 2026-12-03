@@ -12,7 +12,7 @@ import { Segmented } from "@/components/bits"
 import {
   CoverageState,
   failingCoverage,
-  providerOf,
+  toolsOf,
   useBackups,
   type Coverage,
 } from "@/components/backups"
@@ -358,7 +358,6 @@ function ProblemList({
 
 function BackupProblemRow({ coverage }: { coverage: Coverage }) {
   const t = useT()
-  const providers = [...new Set(coverage.scheduledBy.map(providerOf))]
   return (
     <li className="flex items-center gap-x-4 border-t border-rule px-4 py-3 first:border-t-0">
       <ArchiveIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -369,7 +368,7 @@ function BackupProblemRow({ coverage }: { coverage: Coverage }) {
           </span>
           <CoverageState coverage={coverage} />
         </div>
-        <span className="type-meta text-muted-foreground">{providers.join(", ")}</span>
+        <span className="type-meta text-muted-foreground">{toolsOf(coverage).join(", ")}</span>
       </div>
     </li>
   )

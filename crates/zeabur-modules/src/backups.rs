@@ -519,7 +519,11 @@ mod tests {
     }
 
     fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> CoverageState {
-        coverage(std::slice::from_ref(target), &[Findings { schedules, runs }])[0].state
+        coverage(
+            std::slice::from_ref(target),
+            &[Findings { schedules, runs }],
+        )[0]
+        .state
     }
 
     #[test]
@@ -529,7 +533,10 @@ mod tests {
             run_of(&data, "old", Outcome::Succeeded, 1),
             run_of(&data, "new", Outcome::Failed, 2),
         ];
-        assert_eq!(state_of(&data, vec![scheduled(&data)], runs), CoverageState::Failing);
+        assert_eq!(
+            state_of(&data, vec![scheduled(&data)], runs),
+            CoverageState::Failing
+        );
     }
 
     #[test]
@@ -539,16 +546,25 @@ mod tests {
             run_of(&data, "done", Outcome::Succeeded, 1),
             run_of(&data, "now", Outcome::Running, 2),
         ];
-        assert_eq!(state_of(&data, vec![scheduled(&data)], ok), CoverageState::Ok);
+        assert_eq!(
+            state_of(&data, vec![scheduled(&data)], ok),
+            CoverageState::Ok
+        );
         let first = vec![run_of(&data, "now", Outcome::Running, 2)];
-        assert_eq!(state_of(&data, vec![scheduled(&data)], first), CoverageState::Waiting);
+        assert_eq!(
+            state_of(&data, vec![scheduled(&data)], first),
+            CoverageState::Waiting
+        );
     }
 
     #[test]
     fn an_old_success_without_a_schedule_is_unscheduled() {
         let data = volume("data");
         let runs = vec![run_of(&data, "old", Outcome::Succeeded, 1)];
-        assert_eq!(state_of(&data, Vec::new(), runs), CoverageState::Unscheduled);
+        assert_eq!(
+            state_of(&data, Vec::new(), runs),
+            CoverageState::Unscheduled
+        );
     }
 
     #[test]
