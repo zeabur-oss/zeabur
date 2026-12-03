@@ -42,7 +42,6 @@ import {
 } from "@/lib/place"
 import { useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
-import { SidebarParts } from "@/routes/service/parts.prototype"
 import { backupsPrototype, withoutBackups, type VolumeBackup } from "@/model/backup-parts.prototype"
 import { withoutDatabases } from "@/model/database-parts"
 import { stateHealth } from "@/model/databases"
@@ -315,10 +314,7 @@ function Services({
     ) : (
       <Fragment key={serviceId(root.lead)}>
         <ServiceRow project={project} service={root.lead} child={child} current={isCurrent(root.lead)} />
-        {backupsPrototype && isCurrent(root.lead) ? (
-          <SidebarParts project={project} service={root.lead} />
-        ) : null}
-        {!isCurrent(root.lead) && volumeBackups?.get(serviceId(root.lead))?.map((b) => (
+        {volumeBackups?.get(serviceId(root.lead))?.map((b) => (
           <SidebarItem
             key={b.claim}
             tone="child"
