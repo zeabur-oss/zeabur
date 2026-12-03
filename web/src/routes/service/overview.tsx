@@ -4,7 +4,6 @@ import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import BookOpenIcon from "~icons/ph/book-open"
-import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
 import GitBranchIcon from "~icons/ph/git-branch"
@@ -13,11 +12,11 @@ import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
 import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
-import { CopyButton } from "@/components/bits"
+import { CopyButton, More } from "@/components/bits"
 import { Diagnoses } from "@/components/diagnoses"
 import { useWrongPort } from "@/components/wrong-port"
 import { EventList } from "@/components/events"
-import { PodList, replicaCounts } from "@/components/pods"
+import { replicaCounts, ReplicaCount, Started } from "@/components/pods"
 import { RouteLine } from "@/components/route-trace"
 import { ServiceIcon } from "@/components/service-icon"
 import { useBrowserChecks } from "@/components/browser-check"
@@ -27,29 +26,21 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@zeabur-oss/design-system/components/popover"
-import {
   SummaryCard,
-  SummaryCardCount,
   SummaryCardFact,
   SummaryCardFacts,
   SummaryCardMain,
-  SummaryCardSince,
   SummaryCardStatus,
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { TermDetail } from "@zeabur-oss/design-system/components/term"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useI18n, useSentence, useT, type Translate } from "@/i18n"
+import { useSentence, useT, type Translate } from "@/i18n"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { formatAgo, formatTime } from "@/lib/format"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Schemas } from "@/api/client"
@@ -426,19 +417,6 @@ function buildWhy(
   return (refused ? t(`builds.refused.${refused}`) : undefined) ?? failureText(build, run)
 }
 
-function More({ onClick, children }: { onClick: () => void; children: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
-    >
-      {children}
-      <CaretRightIcon className="size-3.5" aria-hidden="true" />
-    </button>
-  )
-}
-
 function Summary({
   project,
   service,
@@ -454,17 +432,10 @@ function Summary({
   onTab: OnTab
 }) {
   const t = useT()
-  const { locale } = useI18n()
   const headline = useHeadline()
   const status = statusOf(service)
   const facts = useStatusFacts()(undefined, status.pod)
   const term = status.pod?.running ? undefined : status.reason
-  const started = service.pods
-    .map((pod) => pod.createdAt)
-    .filter((created): created is string => !!created)
-    .toSorted()
-    .at(-1)
-  const since = started ?? service.createdAt ?? undefined
   const setup = verdict.reach ? reachSetup(verdict.reach) : undefined
   const buildSaid = buildSays(service)
   return (
@@ -484,13 +455,7 @@ function Summary({
             more={setup ? <More onClick={() => onTab("networking")}>{t(setup)}</More> : undefined}
           />
         ) : null}
-        {since ? (
-          <SummaryCardSince>
-            <Tooltip content={formatTime(since, locale)}>
-              <time dateTime={since}>{t("overview.started", formatAgo(since, locale))}</time>
-            </Tooltip>
-          </SummaryCardSince>
-        ) : null}
+        <Started pods={service.pods} created={service.createdAt} />
         {buildSaid ? <BuildLine project={project} service={service} onTab={onTab} /> : null}
         {(facts || term) && !isHealthy(status) && !buildSaid ? (
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
@@ -654,22 +619,17 @@ function Replicas({
   const { ready, desired } = replicaCounts(service)
   const scalable = service.kind === "Deployment" || service.kind === "StatefulSet"
   return (
-    <Popover>
-      <PopoverTrigger
-        render={<SummaryCardCount aria-label={t("overview.replicas", ready, desired)} />}
-      >
-        <SwapText variant="number">{`${ready}/${desired}`}</SwapText>
-        <CaretDownIcon aria-hidden="true" />
-      </PopoverTrigger>
-      <PopoverContent>
-        <PodList project={project} pods={service.pods} onLogs={(pod) => onTab("logs", pod)} />
-        {scalable ? (
-          <div className="mt-1 border-t border-v2-border px-2 pt-2 pb-1">
-            <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+    <ReplicaCount
+      project={project}
+      pods={service.pods}
+      ready={ready}
+      desired={desired}
+      onLogs={(pod) => onTab("logs", pod)}
+    >
+      {scalable ? (
+        <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>
+      ) : null}
+    </ReplicaCount>
   )
 }
 

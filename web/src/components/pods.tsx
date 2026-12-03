@@ -1,10 +1,23 @@
 import { Link } from "@tanstack/react-router"
+import type { ReactNode } from "react"
+import CaretDownIcon from "~icons/ph/caret-down"
 
 import { useLogsReadable } from "@/api/logs-access"
 import { Ago } from "@/components/bits"
 import { plainReason, StatusDot } from "@/components/status"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@zeabur-oss/design-system/components/popover"
+import {
+  SummaryCardCount,
+  SummaryCardSince,
+} from "@zeabur-oss/design-system/components/summary-card"
+import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatAgo, formatTime } from "@/lib/format"
 import { podLogsLink, podObjectLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { podHealth, podReason, type Pod, type Service } from "@/model/service"
@@ -99,13 +112,16 @@ export function PodCells({
 }
 
 /** Each pod with its state, a logs button and a link to its YAML. */
-export function PodList({
+function PodList({
   project,
   pods,
+  primary,
   onLogs,
 }: {
   project: string
   pods: Pod[]
+  /** The pod a database writes through. */
+  primary?: string | null
   onLogs: (pod: string) => void
 }) {
   const t = useT()
@@ -124,6 +140,9 @@ export function PodList({
               <span className="min-w-0 flex-1 truncate font-mono" translate="no">
                 {pod.name}
               </span>
+              {pod.name === primary ? (
+                <span className="shrink-0 type-meta text-muted-foreground">{t("pod.primary")}</span>
+              ) : null}
               {logs ? (
                 <button
                   type="button"
@@ -156,5 +175,65 @@ export function PodList({
         )
       })}
     </ul>
+  )
+}
+
+/** The ready count beside a status word; it opens the replicas. */
+export function ReplicaCount({
+  project,
+  pods,
+  ready,
+  desired,
+  primary,
+  onLogs,
+  children,
+}: {
+  project: string
+  pods: Pod[]
+  ready: number
+  desired: number
+  primary?: string | null
+  onLogs: (pod: string) => void
+  /** Under the list, such as the way to the replica settings. */
+  children?: ReactNode
+}) {
+  const t = useT()
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<SummaryCardCount aria-label={t("overview.replicas", ready, desired)} />}
+      >
+        <SwapText variant="number">{`${ready}/${desired}`}</SwapText>
+        <CaretDownIcon aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent>
+        <PodList project={project} pods={pods} primary={primary} onLogs={onLogs} />
+        {children ? (
+          <div className="mt-1 border-t border-v2-border px-2 pt-2 pb-1">{children}</div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** When the newest replica started, or when the object was created before any did. */
+export function Started({ pods, created }: { pods: Pod[]; created?: string | null }) {
+  const t = useT()
+  const { locale } = useI18n()
+  const since =
+    pods
+      .map((pod) => pod.createdAt)
+      .filter((at): at is string => !!at)
+      .toSorted()
+      .at(-1) ??
+    created ??
+    undefined
+  if (!since) return null
+  return (
+    <SummaryCardSince>
+      <Tooltip content={formatTime(since, locale)}>
+        <time dateTime={since}>{t("overview.started", formatAgo(since, locale))}</time>
+      </Tooltip>
+    </SummaryCardSince>
   )
 }

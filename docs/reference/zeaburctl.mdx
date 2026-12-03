@@ -161,7 +161,7 @@ The project is the one before `/` in the target, else `--project`, else the name
 
 `<name>` is looked up among the project's databases first. For a database, the command prints a connection string; it works for every engine. Otherwise `<name>` is a service, and the command prints the local address, such as `127.0.0.1:52341`. A service is reached through the ports of its Kubernetes Services. If there is more than one, add the one you want, as in `shop/api:8080`; without it the command lists the ports and stops.
 
-You need `get` and `create` on `pods/portforward` in the project, and for a database also `list` on its resources; Developers have both. If you can't read the database's secret, the connection string has `PASSWORD` in place of the password. For MongoDB the string connects to one instance directly, since the other instances' addresses only work inside the cluster. With more than one instance, that instance may not be the primary, and then the database refuses writes; the command says so before it prints the string.
+You need `get` and `create` on `pods/portforward` in the project, and for a database also `list` on its resources; Developers have both. If you can't read the database's secret, the connection string has `PASSWORD` in place of the password. For MongoDB the string connects to one replica directly, since the other replicas' addresses only work inside the cluster. With more than one replica, that replica may not be the primary, and then the database refuses writes; the command says so before it prints the string.
 
 | Option | Default and purpose |
 |---|---|

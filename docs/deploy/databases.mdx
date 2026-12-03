@@ -9,12 +9,12 @@ Choose a database engine from the project's **Add** menu, set the version and st
 
 - You have a project and permission to create databases and the required secrets. To connect a service, you also need permission to modify that service.
 - An administrator has installed the operator for the engine you choose. If it's missing, the **Add** menu says under the engine which operator to install first, and clicking it opens its install dialog in **Cluster** → **Components**. See [View and install cluster components](../cluster/components.mdx).
-- The cluster has an available storage class and enough space. When you create multiple instances, the capacity and resources in the form apply to each instance.
+- The cluster has an available storage class and enough space. When you create multiple replicas, the capacity and resources in the form apply to each replica.
 - To set up backups, have an S3-compatible endpoint reachable from the cluster, an existing bucket, and access keys, or a [shared S3 destination](../cluster/s3-destinations.mdx) you can read. PostgreSQL backups also require the Barman Cloud plugin.
 
 ## Choose an engine
 
-| Engine | Management component | Versions available in the creation form | Default capacity per instance |
+| Engine | Management component | Versions available in the creation form | Default capacity per replica |
 | --- | --- | --- | --- |
 | PostgreSQL | CloudNativePG | 19, 18, 17, 16 | 5 GiB |
 | MongoDB | Percona Operator for MongoDB | 8.0, 7.0 | 10 GiB |
@@ -37,13 +37,13 @@ Zeabur OSS also shows MongoDB databases that MongoDB Controllers for Kubernetes 
 
 In the project, select **Add** → the engine you need, or select **New database**.
 
-Enter a **Name**, then choose the **Version**, **Instances**, **Storage per instance**, **Size**, and storage class. Names can contain up to 30 characters, must use lowercase letters, numbers, and hyphens, and must start with a letter.
+Enter a **Name**, then choose the **Version**, **Replicas**, **Storage per replica**, **Size**, and storage class. Names can contain up to 30 characters, must use lowercase letters, numbers, and hyphens, and must start with a letter.
 
-Single-node clusters default to one instance. On multi-node clusters, MongoDB and MySQL default to three instances; the other engines default to one. MongoDB and MySQL support 1, 3, or 5 instances. For other engines, choose from the counts available in the form.
+Single-node clusters default to one replica. On multi-node clusters, MongoDB and MySQL default to three replicas; the other engines default to one. MongoDB and MySQL support 1, 3, or 5 replicas. For other engines, choose from the counts available in the form.
 
-With only one instance, no other instance can take over after a failure, and there's only one copy of the data on one volume. For fault tolerance, plan instance placement and storage locations as well as the instance count.
+With only one replica, no other replica can take over after a failure, and there's only one copy of the data on one volume. For fault tolerance, plan replica placement and storage locations as well as the replica count.
 
-![New PostgreSQL form with the name, version, instance count, and storage filled in, and a warning about using only one instance](../images/shots/database-form.avif)
+![New PostgreSQL form with the name, version, replica count, and storage filled in, and a warning about using only one replica](../images/shots/database-form.avif)
 
 </Step>
 <Step>
@@ -68,9 +68,9 @@ Passwords stay in secrets, and services read them through secret references. If 
 
 ### Review and apply
 
-Select **Review changes** and check the engine, name, instance count, and capacity. If you're also connecting services, check which services will have their connections updated.
+Select **Review changes** and check the engine, name, replica count, and capacity. If you're also connecting services, check which services will have their connections updated.
 
-After applying the changes, open the database, wait for **Ready**, and check the instance count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and instance status.
+After applying the changes, open the database, wait for **Ready**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
 
 </Step>
 </Steps>
@@ -212,7 +212,7 @@ A PostgreSQL Backup succeeds when its `PHASE` is `completed`; a MongoDB backup s
 
 ## Do the same with kubectl
 
-Each engine's operator manages its databases. Zeabur OSS only writes the objects the operator reads. If you remove Zeabur OSS, the operators keep running. The YAML below matches what the form creates with default values: one instance and the **Small** size. Save it to a file and apply it with `kubectl -n shop apply -f <file>`. Replace `<24 alphanumeric characters>` with a password you generate, for example with `openssl rand -base64 18 | tr -d '/+='`.
+Each engine's operator manages its databases. Zeabur OSS only writes the objects the operator reads. If you remove Zeabur OSS, the operators keep running. The YAML below matches what the form creates with default values: one replica and the **Small** size. Save it to a file and apply it with `kubectl -n shop apply -f <file>`. Replace `<24 alphanumeric characters>` with a password you generate, for example with `openssl rand -base64 18 | tr -d '/+='`.
 
 <Tabs items={["PostgreSQL", "MongoDB", "MySQL", "MariaDB", "Dragonfly"]}>
 <Tab value="PostgreSQL">
@@ -285,7 +285,7 @@ spec:
     image: percona/percona-backup-mongodb:2.15.0
 ```
 
-With only one or two instances, add `unsafeFlags.replsetSize: true`. For MongoDB 7.0, use `percona/percona-server-mongodb:7.0.43-23`; it doesn't need `GLIBC_TUNABLES`. The operator stores the `app` user's password in the `app` key of `catalog-custom-user-secret`. Services connect to `catalog-rs0` on port 27017.
+With only one or two replicas, add `unsafeFlags.replsetSize: true`. For MongoDB 7.0, use `percona/percona-server-mongodb:7.0.43-23`; it doesn't need `GLIBC_TUNABLES`. The operator stores the `app` user's password in the `app` key of `catalog-custom-user-secret`. Services connect to `catalog-rs0` on port 27017.
 
 </Tab>
 <Tab value="MySQL">
@@ -480,7 +480,7 @@ spec:
       drop: [ALL]
 ```
 
-For two or more instances, add `replication: {enabled: true}` and connect services to `blogdb-primary`. With one instance, connect to `blogdb` on port 3306.
+For two or more replicas, add `replication: {enabled: true}` and connect services to `blogdb-primary`. With one replica, connect to `blogdb` on port 3306.
 
 </Tab>
 <Tab value="Dragonfly">
@@ -722,7 +722,7 @@ The `zeabur.com/restored-*` annotations make the interface show restore informat
 
 ## Resize and troubleshoot failures
 
-- To change **Instances**, **Size**, or **Storage per instance**, edit them in **Settings**, then select **Review changes**. Storage can only increase, and the storage class must support expansion. Dragonfly's snapshot volume size is set at creation; the settings form doesn't support expanding it.
+- To change **Replicas**, **Size**, or **Storage per replica**, edit them in **Settings**, then select **Review changes**. Storage can only increase, and the storage class must support expansion. Dragonfly's snapshot volume size is set at creation; the settings form doesn't support expanding it.
 - If you can't find a database engine, check its operator in **Components**. If the page explicitly says you don't have permission to read it, ask an administrator for the required permission.
 - If a database stays **Unknown** or isn't ready after creation, check **Events** and **Logs** to confirm that the operator, volumes, node resources, and image are available.
 - If you can't set up PostgreSQL backups, first check that the Barman Cloud plugin is installed and you can read it. The plugin comes with the CloudNativePG component, and **How to install** on the **Backups** tab lists the commands.

@@ -5,7 +5,6 @@ import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
-import CaretDownIcon from "~icons/ph/caret-down"
 import DatabaseIcon from "~icons/ph/database"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
 import GearSixIcon from "~icons/ph/gear-six"
@@ -17,7 +16,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
-import { Ago } from "@/components/bits"
+import { Ago, More } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
 import { Gaps } from "@/components/view-gaps"
@@ -25,7 +24,7 @@ import { CopyText } from "@/components/copy-text"
 import { useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
-import { PodList } from "@/components/pods"
+import { ReplicaCount, Started } from "@/components/pods"
 import {
   CardRow,
   CardRows,
@@ -106,21 +105,14 @@ import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@zeabur-oss/design-system/components/popover"
-import {
   SummaryCard,
   SummaryCardAside,
-  SummaryCardCount,
   SummaryCardFact,
   SummaryCardFacts,
   SummaryCardMain,
   SummaryCardStatus,
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
-import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { claimObjectLink, databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
@@ -241,7 +233,7 @@ function Body({
       project={project}
       icon={<DatabaseIcon aria-hidden="true" className="size-5" />}
       name={database.name}
-      state={<DatabaseState database={database} size="md" />}
+      state={<DatabaseState database={database} size="md" counts />}
       kind={`${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`}
       created={database.createdAt}
       updatedAt={updatedAt}
@@ -255,6 +247,7 @@ function Body({
             events={events}
             onEvents={() => setTab("events")}
             onLogs={logsOf}
+            onSettings={() => setTab("settings")}
           />
         )),
         entry("logs", () => (
@@ -462,15 +455,16 @@ function Overview({
   events,
   onEvents,
   onLogs,
+  onSettings,
 }: {
   project: string
   database: Database
   events: Event[]
   onEvents: () => void
   onLogs: (pod: string) => void
+  onSettings: () => void
 }) {
   const t = useT()
-  const { amount } = useQuantityFormat()
   const preset = presetOf(database.engine, database.resources)
   return (
     <div className="flex flex-col gap-7">
@@ -479,25 +473,26 @@ function Overview({
         <SummaryCardMain>
           <SummaryCardStatus tone={stateHealth[database.state]}>
             <SummaryCardWord>{t(`db.state.${database.state}`)}</SummaryCardWord>
+            <ReplicaCount
+              project={project}
+              pods={database.pods}
+              ready={database.ready}
+              desired={database.members}
+              primary={database.primary}
+              onLogs={onLogs}
+            >
+              <More onClick={onSettings}>{t("overview.replicaSettings")}</More>
+            </ReplicaCount>
           </SummaryCardStatus>
+          <Started pods={database.pods} created={database.createdAt} />
           <SummaryCardFacts>
-            <SummaryCardFact label={t("db.fact.members")}>
-              <Members project={project} database={database} onLogs={onLogs} />
-            </SummaryCardFact>
-            {database.primary ? (
-              <SummaryCardFact label={t("db.fact.primary")}>
-                <span className="truncate type-mono" translate="no">
-                  {database.primary}
-                </span>
-              </SummaryCardFact>
-            ) : null}
             <SummaryCardFact label={t("db.fact.version")}>
               <span className="truncate" translate="no" title={database.image ?? undefined}>
                 {database.version ?? "—"}
               </span>
             </SummaryCardFact>
             <SummaryCardFact label={t("db.fact.storage")}>
-              <span translate="no">{storageOf(database, amount)}</span>
+              <Storage project={project} database={database} />
             </SummaryCardFact>
             <SummaryCardFact label={t("db.fact.size")}>
               {preset ? t(`db.size.${preset}`) : t("db.fact.custom")}
@@ -523,52 +518,29 @@ function Overview({
   )
 }
 
-/** The pods and volumes the database owns, as the service page lists its replicas. */
-function Members({
-  project,
-  database,
-  onLogs,
-}: {
-  project: string
-  database: Database
-  onLogs: (pod: string) => void
-}) {
-  const t = useT()
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <SummaryCardCount aria-label={t("db.membersReady", database.ready, database.members)} />
+/** The storage each replica has, linked to its volume, or to the objects of the database when
+ * it has several. */
+function Storage({ project, database }: { project: string; database: Database }) {
+  const { amount } = useQuantityFormat()
+  const text = storageOf(database, amount)
+  const [claim, ...more] = database.claims
+  if (!claim) return <span translate="no">{text}</span>
+  const link =
+    more.length > 0
+      ? {
+          to: "/projects/$project/objects" as const,
+          params: { project },
+          search: { q: database.name },
         }
-      >
-        <SwapText variant="number">{`${database.ready}/${database.members}`}</SwapText>
-        <CaretDownIcon aria-hidden="true" />
-      </PopoverTrigger>
-      <PopoverContent>
-        <PodList project={project} pods={database.pods} onLogs={onLogs} />
-        {database.claims.length > 0 ? (
-          <div className="mt-1 border-t border-v2-border pt-1">
-            <p className="px-2 py-1.5 type-meta text-muted-foreground">{t("storage.title")}</p>
-            <ul className="flex flex-col">
-              {database.claims.map((claim) => (
-                <li key={claim} className="flex min-w-0 items-center gap-2 px-2 py-1.5 text-xs">
-                  <span className="min-w-0 flex-1 truncate font-mono" translate="no">
-                    {claim}
-                  </span>
-                  <Link
-                    {...claimObjectLink(project, claim)}
-                    className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
-                    aria-label={t("yaml.label", claim)}
-                  >
-                    {t("pod.yaml")}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+      : claimObjectLink(project, claim)
+  return (
+    <Link
+      {...link}
+      translate="no"
+      className="underline decoration-rule underline-offset-2 hover:decoration-current"
+    >
+      {text}
+    </Link>
   )
 }
 
