@@ -21,7 +21,6 @@ export const service = (over: Partial<Schemas.Service> = {}): Schemas.Service =>
   const kind = over.kind ?? "Deployment"
   const name = over.name ?? "web"
   return {
-    group: "",
     kind,
     name,
     namespace: "shop",

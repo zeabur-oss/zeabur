@@ -7,11 +7,8 @@ use k8s_openapi::api::core::v1::{
     ResourceRequirements, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
-use zeabur_model::adapters::group::{
-    DATABASES_GROUP, OPERATORS_GROUP, explicit_group_with, resolve_group_with,
-};
-use zeabur_model::adapters::operators::{database_engine, is_operator};
-use zeabur_model::adapters::{Conventions, api_group, controller_of, documentation};
+use zeabur_model::adapters::group::explicit_group_with;
+use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
     Classification, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
@@ -241,11 +238,7 @@ pub(crate) fn find_container<'a>(workload: Workload<'a>, name: &str) -> Option<C
         .and_then(|spec| containers(spec).find(|container| container.name == name))
 }
 
-/// Where a workload is listed.
-///
-/// A workload whose controller is a database object goes to the `databases` group, and an
-/// operator's own Deployment to `operators`. The explicit group label wins over both; otherwise
-/// the labels decide ([`resolve_group`](zeabur_model::adapters::group::resolve_group)).
+/// Where a workload is listed: the group its group label names.
 #[must_use]
 pub fn classify(workload: Workload<'_>) -> Classification {
     classify_with(workload, &Conventions::ZEABUR)
@@ -254,34 +247,8 @@ pub fn classify(workload: Workload<'_>) -> Classification {
 /// [`classify`] with the group label of `conventions`.
 #[must_use]
 pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Classification {
-    let meta = workload.meta();
-    let labels = meta.labels.as_ref();
-    let explicit = explicit_group_with(labels, conventions);
-    let database = controller_of(meta)
-        .is_some_and(|owner| database_engine(api_group(&owner.api_version), &owner.kind).is_some());
-    if database {
-        return Classification {
-            group: explicit.unwrap_or(DATABASES_GROUP).to_owned(),
-            grouped: explicit.is_some(),
-        };
-    }
-    let operator = explicit.is_none()
-        && matches!(workload, Workload::Deployment(_))
-        && is_operator(
-            labels,
-            workload
-                .pod_template()
-                .and_then(|template| template.metadata.as_ref())
-                .and_then(|meta| meta.labels.as_ref()),
-        );
     Classification {
-        group: if operator {
-            OPERATORS_GROUP
-        } else {
-            resolve_group_with(labels, conventions)
-        }
-        .to_owned(),
-        grouped: explicit.is_some(),
+        group: explicit_group_with(workload.meta().labels.as_ref(), conventions).map(str::to_owned),
     }
 }
 

@@ -46,9 +46,6 @@ mod tests {
                 "{params}: {error}"
             );
         }
-        let group = case("graph", "resolve-group-explicit-label-wins");
-        let error = with_params(group, json!({"labels": {"zeabur.com/group": 1}})).unwrap_err();
-        assert!(error.contains("params of graph.resolveGroup"), "{error}");
         let phase = case("graph", "deployment-phase-fully-rolled-out-is-running");
         let error = with_params(phase, json!({"namespace": "demo"})).unwrap_err();
         assert!(error.contains("params of graph.deploymentPhase"), "{error}");
@@ -155,7 +152,6 @@ mod tests {
                     {
                         "kind": "Deployment",
                         "name": "n8n",
-                        "group": "default",
                         "containers": [{
                             "name": "app",
                             "importedEnv": [{

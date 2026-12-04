@@ -1,0 +1,2 @@
+description: A Deployment with only the component label app.kubernetes.io/component is in no group; the label names a role, not an application.
+operation: graph.classify

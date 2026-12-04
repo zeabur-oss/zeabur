@@ -5,7 +5,7 @@ import { groupChange, groupMoves, groupSections } from "@/model/service-group"
 import { service as serviceOf } from "@/test/fixtures"
 
 const service = (name: string, fields: Partial<Service> = {}) =>
-  serviceOf({ kind: "Deployment", name, group: "default", ...fields })
+  serviceOf({ kind: "Deployment", name, ...fields })
 
 const names = (sections: ReturnType<typeof groupSections>) =>
   sections.map((s) => [s.name, s.services.map((x) => x.name)])
@@ -18,7 +18,7 @@ describe("a service's group", () => {
       workload,
       group: "shop",
     })
-    const grouped = service("web", { group: "shop", grouped: true })
+    const grouped = service("web", { group: "shop" })
     expect(groupChange(grouped, "admin")).toStrictEqual({
       op: "group",
       workload,
@@ -28,18 +28,18 @@ describe("a service's group", () => {
   })
 
   test("asks for nothing when the group stays or the name is not valid", () => {
-    expect(groupChange(service("web", { group: "shop", grouped: true }), "shop")).toBeUndefined()
-    expect(groupChange(service("db", { group: "primary" }), "")).toBeUndefined()
+    expect(groupChange(service("web", { group: "shop" }), "shop")).toBeUndefined()
+    expect(groupChange(service("db"), "")).toBeUndefined()
     expect(groupChange(service("web"), "my shop")).toBeUndefined()
   })
 })
 
 describe("the group dialog", () => {
   const services = [
-    service("web", { group: "shop", grouped: true }),
-    service("db", { group: "primary" }),
-    service("api", { group: "shop", grouped: true }),
-    service("mail", { group: "admin", grouped: true }),
+    service("web", { group: "shop" }),
+    service("db"),
+    service("api", { group: "shop" }),
+    service("mail", { group: "admin" }),
   ]
 
   test("lists the groups by name, the services in no group last", () => {
@@ -96,7 +96,7 @@ describe("the group dialog", () => {
   test("lets a service not moved here follow a refresh", () => {
     const placement = { "Deployment/db": "billing" }
     const refreshed = services.map((s) =>
-      s.name === "web" ? service("web", { group: "admin", grouped: true }) : s,
+      s.name === "web" ? service("web", { group: "admin" }) : s,
     )
     expect(names(groupSections(refreshed, placement))).toStrictEqual([
       ["admin", ["mail", "web"]],

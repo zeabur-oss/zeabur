@@ -1,7 +1,7 @@
 import type { Schemas } from "@/api/client"
 import { serviceId, type Service } from "@/model/service"
 
-const current = (service: Service) => (service.grouped ? service.group : "")
+const current = (service: Service) => service.group ?? ""
 
 /** A label value Kubernetes accepts: at most 63 letters, digits, `-`, `_` or `.`, starting and
  * ending with a letter or digit. */

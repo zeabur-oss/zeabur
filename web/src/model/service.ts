@@ -264,10 +264,10 @@ export interface ServiceGroup {
  * with no name; else by role.
  */
 export function groupServices(services: Service[]): ServiceGroup[] {
-  if (services.some((s) => s.grouped)) {
+  if (services.some((s) => s.group)) {
     const groups = new Map<string, Service[]>()
     for (const service of services) {
-      const key = service.grouped ? service.group : ""
+      const key = service.group ?? ""
       groups.set(key, [...(groups.get(key) ?? []), service])
     }
     return [...groups.entries()]

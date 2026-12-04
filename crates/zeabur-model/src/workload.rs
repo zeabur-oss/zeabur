@@ -214,16 +214,13 @@ pub enum Phase {
 }
 
 /// Where a workload is listed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Classification {
-    /// The group the workload is listed in.
-    pub group: String,
-    /// Whether `group` comes from the group label (`zeabur.com/group`). Else it comes from the
-    /// chart's component label, the database or operator the workload runs for, or is `default`.
-    #[serde(default)]
-    pub grouped: bool,
+    /// The group the group label (`zeabur.com/group`) names. None when the label is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// Ready and desired replicas (per node for a DaemonSet, completions for a Job).

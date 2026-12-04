@@ -1,2 +1,0 @@
-description: A Deployment with no operator owner keeps the group from its component label.
-operation: graph.classify
