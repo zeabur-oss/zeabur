@@ -456,8 +456,6 @@ struct Target {
 enum Dest<'a> {
     /// Not known: a rule that lists ports gives [`Access::Limited`].
     Unknown,
-    /// Cluster DNS, port 53.
-    Dns,
     /// The ports of the destination, as the Services of the callee map them.
     Ports(&'a [Target]),
 }
@@ -494,6 +492,18 @@ fn targets(w: &Workload) -> Option<Vec<Target>> {
         .collect()
 }
 
+/// The ports of cluster DNS, as k3s names them: 53/UDP `dns` and 53/TCP `dns-tcp` [k3s-coredns].
+///
+/// [k3s-coredns]: https://github.com/k3s-io/k3s/blob/master/manifests/coredns.yaml
+fn dns_targets() -> [Target; 2] {
+    let port = |protocol: &str, name: &str| Target {
+        number: 53,
+        protocol: protocol.to_owned(),
+        names: vec![name.to_owned()],
+    };
+    [port("UDP", "dns"), port("TCP", "dns-tcp")]
+}
+
 /// The destination of a connection to a workload whose ports are `targets`.
 fn dest_of(targets: Option<&[Target]>) -> Dest<'_> {
     targets.map_or(Dest::Unknown, Dest::Ports)
@@ -526,16 +536,6 @@ fn port_access(ports: Option<&Vec<NetworkPolicyPort>>, dest: Dest<'_>) -> Access
     };
     match dest {
         Dest::Unknown => Access::Limited,
-        Dest::Dns => {
-            let covers_53 = ports.iter().any(|p| match &p.port {
-                None => true,
-                Some(IntOrString::Int(n)) => {
-                    *n == 53 || p.end_port.is_some_and(|end| *n <= 53 && 53 <= end)
-                }
-                Some(IntOrString::String(name)) => name.starts_with("dns"),
-            });
-            Access::from(covers_53)
-        }
         Dest::Ports(targets) => aggregate(
             targets
                 .iter()
@@ -556,52 +556,80 @@ fn aggregate(mut each: impl Iterator<Item = Access>) -> Access {
     }
 }
 
-/// How far the rules of a policy admit a peer: each rule's peer access and ports. Rules add up
-/// port by port, so one rule may admit a port and another a second port.
-fn rules_access(rules: &[(Access, Option<&Vec<NetworkPolicyPort>>)], dest: Dest<'_>) -> Access {
-    let fold = |dest: Dest<'_>| {
-        rules.iter().fold(Access::Blocked, |best, &(peer, ports)| {
-            best.or(peer.and(port_access(ports, dest)))
-        })
-    };
+/// The ports `dest` is judged on one by one: each target, or one slot when the ports are not
+/// known.
+fn slots(dest: Dest<'_>) -> Vec<Dest<'_>> {
     match dest {
-        Dest::Ports(targets) if !targets.is_empty() => aggregate(
-            targets
-                .iter()
-                .map(|t| fold(Dest::Ports(std::slice::from_ref(t)))),
-        ),
-        Dest::Ports(_) => fold(Dest::Unknown),
-        Dest::Unknown | Dest::Dns => fold(dest),
+        Dest::Ports(targets) if !targets.is_empty() => targets
+            .iter()
+            .map(|t| Dest::Ports(std::slice::from_ref(t)))
+            .collect(),
+        Dest::Ports(_) | Dest::Unknown => vec![Dest::Unknown],
     }
 }
 
-/// One side of a connection: how far the policies that isolate it admit the peer, and which.
+/// How far the rules of a policy admit a peer, port by port: each rule's peer access and ports.
+/// Rules add up port by port, so one rule may admit a port and another a second port.
+fn rules_access(
+    rules: &[(Access, Option<&Vec<NetworkPolicyPort>>)],
+    dest: Dest<'_>,
+) -> Vec<Access> {
+    slots(dest)
+        .into_iter()
+        .map(|slot| {
+            rules.iter().fold(Access::Blocked, |best, &(peer, ports)| {
+                best.or(peer.and(port_access(ports, slot)))
+            })
+        })
+        .collect()
+}
+
+/// One side of a connection: how far the policies that isolate it admit the peer, port by port,
+/// and which policies.
 struct Side<'p> {
-    access: Access,
-    /// The isolating policies, each with how far its own rules admit the peer.
-    by: Vec<(&'p NetworkPolicy, Access)>,
+    /// Port by port, the union of what every isolating policy admits [k8s-netpol].
+    ///
+    /// [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    ports: Vec<Access>,
+    /// The isolating policies, each with how far its own rules admit the peer, port by port.
+    by: Vec<(&'p NetworkPolicy, Vec<Access>)>,
 }
 
 impl<'p> Side<'p> {
-    fn new(by: Vec<(&'p NetworkPolicy, Access)>) -> Self {
-        let access = if by.is_empty() {
+    fn new(dest: Dest<'_>, by: Vec<(&'p NetworkPolicy, Vec<Access>)>) -> Self {
+        let fill = if by.is_empty() {
             Access::Allowed
         } else {
-            by.iter()
-                .fold(Access::Blocked, |best, (_, access)| best.or(*access))
+            Access::Blocked
         };
-        Self { access, by }
+        let mut ports = vec![fill; slots(dest).len()];
+        for (_, each) in &by {
+            for (port, access) in ports.iter_mut().zip(each) {
+                *port = port.or(*access);
+            }
+        }
+        Self { ports, by }
     }
 
-    /// The policies that decide it: those that admit the peer, or, when none does, every one that
-    /// isolates it.
+    fn access(&self) -> Access {
+        aggregate(self.ports.iter().copied())
+    }
+
+    /// The policies that decide it: those that admit the peer on some port, or, when none does,
+    /// every one that isolates it.
     fn deciding(&self) -> impl Iterator<Item = &'p NetworkPolicy> + '_ {
-        let blocked = self.access == Access::Blocked;
+        let blocked = self.access() == Access::Blocked;
         self.by
             .iter()
-            .filter(move |(_, access)| blocked || *access != Access::Blocked)
+            .filter(move |(_, each)| blocked || each.iter().any(|a| *a != Access::Blocked))
             .map(|(policy, _)| *policy)
     }
+}
+
+/// A connection needs both sides to admit the same port, so the sides join port by port before
+/// the ports add up.
+fn joined(out: &Side<'_>, into: &Side<'_>) -> Access {
+    aggregate(out.ports.iter().zip(&into.ports).map(|(o, i)| o.and(*i)))
 }
 
 /// Ingress to `labels` (pods of `namespace`) from `pod`.
@@ -613,6 +641,7 @@ fn ingress_side<'p>(
     dest: Dest<'_>,
 ) -> Side<'p> {
     Side::new(
+        dest,
         policies
             .iter()
             .filter(|p| types(p).0 && selects(p, labels))
@@ -640,7 +669,7 @@ fn ingress(
     pod: &Pod<'_>,
     dest: Dest<'_>,
 ) -> Access {
-    ingress_side(policies, namespace, labels, pod, dest).access
+    ingress_side(policies, namespace, labels, pod, dest).access()
 }
 
 /// Egress from `labels`: to `pod`, or with `pod` `None` to the outside.
@@ -652,6 +681,7 @@ fn egress_side<'p>(
     dest: Dest<'_>,
 ) -> Side<'p> {
     Side::new(
+        dest,
         policies
             .iter()
             .filter(|p| types(p).1 && selects(p, labels))
@@ -686,7 +716,7 @@ fn egress(
     pod: Option<&Pod<'_>>,
     dest: Dest<'_>,
 ) -> Access {
-    egress_side(policies, namespace, labels, pod, dest).access
+    egress_side(policies, namespace, labels, pod, dest).access()
 }
 
 /// The labels of the namespace `name` among those read; `None` when it was not read.
@@ -737,10 +767,10 @@ fn between<'p>(
 /// The policies, by name, that decide a connection: when it is blocked, those of each side that
 /// blocks it; otherwise those that admit it on either side.
 fn via(out: &Side<'_>, into: &Side<'_>) -> Vec<String> {
-    let blocked = out.access.and(into.access) == Access::Blocked;
+    let blocked = joined(out, into) == Access::Blocked;
     let mut names: Vec<String> = [out, into]
         .into_iter()
-        .filter(|side| !blocked || side.access == Access::Blocked)
+        .filter(|side| !blocked || side.access() == Access::Blocked)
         .flat_map(Side::deciding)
         .filter_map(|p| p.metadata.name.clone())
         .collect();
@@ -778,7 +808,7 @@ fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> Servic
                 let (out, into) = between(policies, namespace, input.namespaces, other, w);
                 Peer {
                     service: other.id.clone(),
-                    access: out.access.and(into.access),
+                    access: joined(&out, &into),
                     via: via(&out, &into),
                 }
             })
@@ -827,7 +857,7 @@ fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> Servic
                 namespace_labels: namespace_labels(input.namespaces, "kube-system"),
                 labels: Some(&core_dns),
             }),
-            Dest::Dns,
+            Dest::Ports(&dns_targets()),
         ),
         to_outside: egress(policies, namespace, &w.labels, None, Dest::Unknown),
         egress_limit: egress_limit(policies, w),
@@ -872,18 +902,23 @@ pub fn reachability(input: Input<'_>) -> Reachability {
                 return None;
             };
             let (out, into) = between(&policies, input.namespace, input.namespaces, a, b);
-            let (out, into) = (out.access, into.access);
+            let access = joined(&out, &into);
+            // Each side may admit some ports and still block the connection, when the two admit
+            // different ports: then both stop it.
+            let mismatch = access == Access::Blocked
+                && out.access() != Access::Blocked
+                && into.access() != Access::Blocked;
             let mut blocked_at = Vec::new();
-            if out == Access::Blocked {
+            if mismatch || out.access() == Access::Blocked {
                 blocked_at.push("egress".to_owned());
             }
-            if into == Access::Blocked {
+            if mismatch || into.access() == Access::Blocked {
                 blocked_at.push("ingress".to_owned());
             }
             Some(Connection {
                 from: from.clone(),
                 to: to.clone(),
-                access: out.and(into),
+                access,
                 blocked_at,
             })
         })
@@ -1976,5 +2011,87 @@ mod tests {
     fn ports_of_a_callee_no_service_selects_stay_limited() {
         let policy = ingress_from_web(&json!([{"port": 8080}]));
         assert_eq!(web_to(workload("api", "api"), policy), Access::Limited);
+    }
+
+    /// `api` behind Service ports 80 and 443.
+    fn api_on_two_ports() -> Workload {
+        Workload {
+            service_targets: [80, 443]
+                .map(|n| ServiceTarget {
+                    target: PortRef::Number(n),
+                    protocol: "TCP".to_owned(),
+                })
+                .to_vec(),
+            ..workload("api", "api")
+        }
+    }
+
+    fn port(n: i32) -> Value {
+        json!([{"port": n}])
+    }
+
+    #[test]
+    fn two_ingress_policies_on_different_ports_add_up() {
+        let mut second = ingress_from_web(&port(443));
+        second.metadata.name = Some("api-in-tls".to_owned());
+        let workloads = [workload("web", "web"), api_on_two_ports()];
+        let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];
+        let r = reachability(input(
+            &workloads,
+            &[ingress_from_web(&port(80)), second],
+            &connections,
+        ));
+        assert_eq!(r.connections[0].access, Access::Allowed);
+    }
+
+    #[test]
+    fn egress_and_ingress_on_different_ports_block_the_connection_at_both() {
+        let egress = object(json!({
+            "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+            "metadata": {"name": "web-out", "namespace": "shop"},
+            "spec": {"podSelector": {"matchLabels": {"app": "web"}}, "policyTypes": ["Egress"],
+                "egress": [{"to": [{"podSelector": {"matchLabels": {"app": "api"}}}], "ports": [{"port": 80}]}]}
+        }));
+        let workloads = [workload("web", "web"), api_on_two_ports()];
+        let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];
+        let r = reachability(input(
+            &workloads,
+            &[egress, ingress_from_web(&port(443))],
+            &connections,
+        ));
+        assert_eq!(r.connections[0].access, Access::Blocked);
+        assert_eq!(r.connections[0].blocked_at, ["egress", "ingress"]);
+        assert_eq!(gaps("shop", &r, &workloads).len(), 1);
+    }
+
+    fn dns_egress(ports: &Value) -> Access {
+        let policy = object(json!({
+            "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+            "metadata": {"name": "web-dns", "namespace": "shop"},
+            "spec": {"podSelector": {}, "policyTypes": ["Egress"],
+                "egress": [{"ports": ports}]}
+        }));
+        let workloads = [workload("web", "web")];
+        reachability(input(&workloads, &[policy], &[])).services[0].to_dns
+    }
+
+    #[test]
+    fn dns_needs_port_53_on_udp_and_tcp() {
+        assert_eq!(
+            dns_egress(&json!([{"port": 53, "protocol": "UDP"}, {"port": 53}])),
+            Access::Allowed
+        );
+        assert_eq!(
+            dns_egress(&json!([{"port": 53, "protocol": "UDP"}])),
+            Access::Limited
+        );
+        assert_eq!(
+            dns_egress(&json!([{"port": 53, "protocol": "SCTP"}])),
+            Access::Blocked
+        );
+        assert_eq!(
+            dns_egress(&json!([{"port": "dns", "protocol": "UDP"}, {"port": "dns-tcp"}])),
+            Access::Allowed
+        );
     }
 }
