@@ -46,6 +46,7 @@ nix develop -c scripts/render-chart-corpus.sh
 | keel | `keel.yaml` | keel@v1.2.3, webhook-policy@inline | [MPL-2.0](https://github.com/keel-hq/keel/blob/master/LICENSE) | 7 | 4440 |
 | longhorn | `longhorn.yaml` | longhorn@1.13.0, ui-policy@inline | longhorn: [Apache-2.0](https://github.com/longhorn/charts/blob/v1.13.x/LICENSE); ui-policy: [Apache-2.0](https://github.com/zeabur-oss/catalog/blob/main/LICENSE) (catalogue) | 37 | 37975 |
 | mariadb-operator | `mariadb-operator.yaml` | mariadb-operator-crds@26.10.2, mariadb-operator@26.10.2 | [MIT](https://github.com/mariadb-operator/mariadb-operator/blob/main/LICENSE), notice in `LICENSE-mariadb-operator.txt` | 16 | 19984 |
+| local-path-provisioner | `local-path-provisioner.yaml` | local-path-provisioner@0.0.37 | [Apache-2.0](https://github.com/rancher/local-path-provisioner/blob/master/LICENSE) | 8 | 8689 |
 | metrics-server | `metrics-server.yaml` | metrics-server@3.14.0 | [Apache-2.0](https://github.com/kubernetes-sigs/metrics-server/blob/master/LICENSE) | 9 | 7044 |
 | moco | `moco.yaml` | moco@0.28.0 | [Apache-2.0](https://github.com/cybozu-go/moco/blob/main/LICENSE) | 20 | 17121 |
 | percona-mongodb | `percona-mongodb.yaml` | psmdb-operator@1.23.2 | [Apache-2.0](https://github.com/percona/percona-helm-charts/blob/main/LICENSE) | 4 | 6350 |
