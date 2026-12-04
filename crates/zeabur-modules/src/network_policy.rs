@@ -764,13 +764,29 @@ fn between<'p>(
     (out, into)
 }
 
+/// Which sides stop a blocked connection, egress then ingress: each that blocks every port, or
+/// both when each admits some port but no port is admitted by both.
+fn stopped_at(out: &Side<'_>, into: &Side<'_>) -> [bool; 2] {
+    let sides = [out.access(), into.access()].map(|a| a == Access::Blocked);
+    if sides == [false, false] {
+        [true, true]
+    } else {
+        sides
+    }
+}
+
 /// The policies, by name, that decide a connection: when it is blocked, those of each side that
-/// blocks it; otherwise those that admit it on either side.
+/// stops it; otherwise those that admit it on either side.
 fn via(out: &Side<'_>, into: &Side<'_>) -> Vec<String> {
-    let blocked = joined(out, into) == Access::Blocked;
+    let stops = if joined(out, into) == Access::Blocked {
+        stopped_at(out, into)
+    } else {
+        [true, true]
+    };
     let mut names: Vec<String> = [out, into]
         .into_iter()
-        .filter(|side| !blocked || side.access() == Access::Blocked)
+        .zip(stops)
+        .filter_map(|(side, stops)| stops.then_some(side))
         .flat_map(Side::deciding)
         .filter_map(|p| p.metadata.name.clone())
         .collect();
@@ -903,18 +919,16 @@ pub fn reachability(input: Input<'_>) -> Reachability {
             };
             let (out, into) = between(&policies, input.namespace, input.namespaces, a, b);
             let access = joined(&out, &into);
-            // Each side may admit some ports and still block the connection, when the two admit
-            // different ports: then both stop it.
-            let mismatch = access == Access::Blocked
-                && out.access() != Access::Blocked
-                && into.access() != Access::Blocked;
-            let mut blocked_at = Vec::new();
-            if mismatch || out.access() == Access::Blocked {
-                blocked_at.push("egress".to_owned());
-            }
-            if mismatch || into.access() == Access::Blocked {
-                blocked_at.push("ingress".to_owned());
-            }
+            let blocked_at = if access == Access::Blocked {
+                ["egress", "ingress"]
+                    .into_iter()
+                    .zip(stopped_at(&out, &into))
+                    .filter(|&(_, stops)| stops)
+                    .map(|(at, _)| at.to_owned())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             Some(Connection {
                 from: from.clone(),
                 to: to.clone(),
@@ -2061,6 +2075,7 @@ mod tests {
         ));
         assert_eq!(r.connections[0].access, Access::Blocked);
         assert_eq!(r.connections[0].blocked_at, ["egress", "ingress"]);
+        assert_eq!(r.services[1].from_services[0].via, ["api-in", "web-out"]);
         assert_eq!(gaps("shop", &r, &workloads).len(), 1);
     }
 
