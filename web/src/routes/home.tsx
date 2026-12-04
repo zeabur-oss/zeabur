@@ -101,11 +101,7 @@ export function HomePage() {
         <LoadingRows label={t("common.loading")} rows={4} />
       ) : (
         <>
-          {problems.pending ? (
-            <LoadingRows label={t("common.loading")} rows={2} />
-          ) : (
-            <ProblemsSection problems={problems} />
-          )}
+          <ProblemsPlace problems={problems} />
           {empty ? (
             <Offered items={items} />
           ) : (
@@ -335,6 +331,16 @@ function ClusterFacts() {
         </StatusPill>
       ) : null}
     </span>
+  )
+}
+
+/** The problems, or loading rows in their place while they are read. */
+function ProblemsPlace({ problems }: { problems: Problems }) {
+  const t = useT()
+  return problems.pending ? (
+    <LoadingRows label={t("common.loading")} rows={2} />
+  ) : (
+    <ProblemsSection problems={problems} />
   )
 }
 
