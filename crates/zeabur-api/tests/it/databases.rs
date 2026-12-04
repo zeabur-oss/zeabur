@@ -234,10 +234,31 @@ mod tests {
                 "spec": {"replicas": 1},
                 "status": {"phase": "Ready"}
             }))],
+            objects: BTreeMap::from([(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    stateful_sets: vec![
+                        serde_json::from_value(json!({
+                            "metadata": {"name": "cache", "namespace": "shop", "uid": "sts-cache",
+                                "ownerReferences": [{"apiVersion": "dragonflydb.io/v1alpha1",
+                                    "kind": "Dragonfly", "name": "cache", "uid": "uid-cache",
+                                    "controller": true}]},
+                            "spec": {"serviceName": "cache",
+                                "selector": {"matchLabels": {"app": "cache"}},
+                                "template": {"metadata": {"labels": {"app": "cache"}},
+                                    "spec": {"containers": [{"name": "dragonfly",
+                                        "image": "docker.dragonflydb.io/dragonflydb/dragonfly"}]}}}
+                        }))
+                        .unwrap(),
+                    ],
+                    ..NamespaceObjects::default()
+                },
+            )]),
             ..State::default()
         })
     }
 
+    /// The Dragonfly's own StatefulSet counts as the database, not as a second service.
     #[tokio::test]
     async fn the_projects_list_counts_a_database_as_a_service() {
         let app = app(&database_only());

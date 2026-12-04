@@ -48,6 +48,7 @@ import {
   rootHealth,
   type Entry,
   type Listed,
+  type ListedGroup,
   type Owner,
 } from "@/model/owners"
 import { serviceId, statusOf, type Health, type Project, type Service } from "@/model/service"
@@ -182,15 +183,15 @@ function ProjectNav({ project }: { project: string }) {
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
-          {data ? (
-            <Services project={project} data={data} />
-          ) : view.isPending ? (
+          {view.isPending ? (
             <div className="flex flex-col gap-1.5">
               {Array.from({ length: 4 }, (_, i) => (
                 <Skeleton key={i} className="h-8 w-full" />
               ))}
             </div>
-          ) : null}
+          ) : (
+            <Services project={project} data={data} />
+          )}
         </SidebarSection>
         <ObjectStorageSection project={project} />
         <SidebarSection
@@ -232,14 +233,38 @@ function ServicesActions({ project, data }: { project: string; data?: Project })
 
 const attention = (health: Health) => health === "fail" || health === "warn"
 
-function Services({ project, data }: { project: string; data: Project }) {
+const health = ({ root, database }: Listed) =>
+  database ? stateHealth[database.state] : rootHealth(root)
+
+// The databases are read on their own: a person may list them when the project document is
+// refused.
+function Services({ project, data }: { project: string; data?: Project }) {
+  const t = useT()
+  const databases = useQuery(databasesQuery(project)).data?.items ?? []
+  const roots = data ? projectRoots(data.services, data.owners ?? []) : []
+  const groups = groupListed(roots, databases)
+  if (groups.length > 0)
+    return (
+      <ServiceGroups
+        project={project}
+        groups={groups}
+        many={roots.length + databases.length > OPEN_ALL}
+      />
+    )
+  return data ? <p className="px-2 py-1 text-xs text-tertiary">{t("project.noServices")}</p> : null
+}
+
+function ServiceGroups({
+  project,
+  groups,
+  many,
+}: {
+  project: string
+  groups: ListedGroup[]
+  many: boolean
+}) {
   const t = useT()
   const place = usePlace()
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
-  const roots = projectRoots(data.services, data.owners ?? [])
-  const groups = groupListed(roots, databases)
-  if (groups.length === 0)
-    return <p className="px-2 py-1 text-xs text-tertiary">{t("project.noServices")}</p>
   const isCurrent = (service: Service) => !place.entry && place.service === serviceId(service)
   const isDatabase = (database: Database) =>
     place.database === `${databaseKind(database)}/${database.name}`
@@ -249,8 +274,6 @@ function Services({ project, data }: { project: string; data: Project }) {
       : root.owner
         ? root.entries.some((e) => isCurrent(e.service))
         : isCurrent(root.lead)
-  const health = ({ root, database }: Listed) =>
-    database ? stateHealth[database.state] : rootHealth(root)
   const node = ({ root, database }: Listed, child: boolean) =>
     database ? (
       <StoreItem
@@ -282,7 +305,6 @@ function Services({ project, data }: { project: string; data: Project }) {
     )
   if (groups.length === 1 && !groups[0]?.name)
     return <>{groups[0].items.map((item) => node(item, false))}</>
-  const many = roots.length + databases.length > OPEN_ALL
   return (
     <>
       {groups.map((group) => {

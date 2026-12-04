@@ -234,13 +234,14 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     let (snapshot, _) = snapshot(objects, now);
     let mut projection = zeabur_graph::project(&snapshot);
     builds::built_images(cluster.as_ref(), &project, &mut projection.services, now).await;
+    let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
+    // A database's own workloads, such as an operator's StatefulSet, count as the database.
     let services: Vec<ServiceSummary> = projection
         .services
         .iter()
-        .filter(|s| !s.workload.is_owned_job())
+        .filter(|s| !s.workload.is_owned_job() && !part_of_database(s, &databases))
         .map(service_summary)
         .collect();
-    let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
     let counts = ProjectHealth::count(
         services
             .iter()
@@ -248,6 +249,25 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
             .chain(databases.iter().map(|d| d.state.health())),
     );
     Health::Read(counts, services)
+}
+
+/// Whether a database controls the service's workload.
+fn part_of_database(
+    service: &zeabur_model::Service,
+    databases: &[zeabur_modules::databases::Database],
+) -> bool {
+    service
+        .workload
+        .owner_references
+        .iter()
+        .filter(|r| r.controller == Some(true))
+        .any(|r| {
+            databases.iter().any(|d| {
+                d.kind == r.kind
+                    && d.name == r.name
+                    && d.api_group == zeabur_model::adapters::api_group(&r.api_version)
+            })
+        })
 }
 
 /// A service as the project list shows it.
