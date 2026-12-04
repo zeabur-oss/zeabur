@@ -576,7 +576,7 @@ impl<K> Default for Parsed<K> {
 
 impl<K> Parsed<K> {
     /// Some objects may be missing: the list was refused, or an object does not read.
-    fn incomplete(&self) -> bool {
+    const fn incomplete(&self) -> bool {
         self.refused || !self.unparsed.is_empty()
     }
 
