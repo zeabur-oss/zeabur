@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c bun install --frozen-lockfile
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/test.sh
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
           # fallow audit compares HEAD with HEAD^.
           fetch-depth: 2
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/ui.sh
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop .#desktop -c scripts/ci/desktop.sh
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/fuzz.sh
@@ -115,7 +115,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/no-ui.sh
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
       # zhtw-mcp builds from source; main's scheduled run keeps it, keyed on the lock file.
       - id: zhtw-mcp
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -155,7 +155,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/cluster.sh
@@ -168,7 +168,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/e2e.sh
@@ -190,7 +190,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/e2e-full.sh
@@ -204,7 +204,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/canary.sh
@@ -247,7 +247,7 @@ jobs:
         with:
           persist-credentials: false
       - if: steps.changed.outputs.run == 'true'
-        uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
+        uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
       - id: versions
         if: steps.changed.outputs.run == 'true'
         shell: bash
