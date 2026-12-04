@@ -29,7 +29,7 @@ import {
 } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { DnsHint, DomainSetup, DomainState } from "@/components/domain-setup"
-import { GateTip, useGate, useHintGate } from "@/components/gate"
+import { GateTip, useGate, gateOf } from "@/components/gate"
 import { ReviewWord, useDraft } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
@@ -58,7 +58,7 @@ import { createdKey, entrance } from "@/lib/created"
 import { cn } from "@/lib/utils"
 import { domainsLead, filterRoutes, plainFirst } from "@/model/domains"
 import { stagedDomains, stagedSettings } from "@/model/draft"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { canIssue } from "@/model/cluster-issuers"
 import { offered, parentOf } from "@/model/gateways"
 import { isLongList } from "@/model/lists"
@@ -698,7 +698,7 @@ function PrivateAddressFields({
     if (offerDomain && domain) onDomain()
   })
   const creatable = useQuery(creatableQuery(project)).data
-  const gate = useHintGate("createServices", rightsOf(creatable)("", "services"))
+  const gate = gateOf("createServices", rightsOf(creatable)("", "services"), "project")
   const number = Number(port)
   const valid = port.trim() !== "" && isPort(number)
   const [failure, setFailure] = useState<unknown>(undefined)

@@ -16,7 +16,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { YamlView } from "@/components/yaml-view"
 import { useT } from "@/i18n"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { isWarning, type Event } from "@/model/service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
@@ -161,6 +161,7 @@ export function ObjectYaml({ project, address }: { project: string; address: Obj
       address={address}
       yaml={object.data.yaml}
       managedBy={object.data.provenance.tool}
+      can={{ edit: object.data.canEdit, delete: object.data.canDelete }}
     />
   )
 }

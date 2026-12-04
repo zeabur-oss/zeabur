@@ -4,7 +4,7 @@ import type { ReactNode, Ref } from "react"
 
 import { GateTip } from "@/components/gate"
 import { useT } from "@/i18n"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 export function Section({

@@ -16,7 +16,7 @@ import {
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField } from "@/components/form-field"
-import { GateTip, useHintGate } from "@/components/gate"
+import { gateOf, GateTip, type Gate } from "@/components/gate"
 import { Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -128,11 +128,9 @@ function VerdictLine({ data }: { data: Data }) {
 
 function Channels({ data, project }: { data: Data; project?: string }) {
   const t = useT()
-  const change = useHintGate(
-    project ? "changeNotifications" : "changeClusterNotifications",
-    data.canChange,
-  )
-  const test = useHintGate(project ? "testNotifications" : "testClusterNotifications", data.canTest)
+  const ask = project ? "project" : "cluster"
+  const change = gateOf("changeNotifications", data.canChange, ask)
+  const test = gateOf("testNotifications", data.canTest, ask)
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   const plan = (request: Request, title: string) => setOpen({ as: "plan", request, title })
@@ -263,8 +261,8 @@ function ChannelRow({
 }: {
   channel: Channel
   offered: Event[]
-  change: ReturnType<typeof useHintGate>
-  test: ReturnType<typeof useHintGate>
+  change: Gate
+  test: Gate
   onTest: () => void
   onEdit: () => void
   onRemove: () => void

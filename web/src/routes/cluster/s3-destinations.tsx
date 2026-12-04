@@ -11,10 +11,10 @@ import {
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
-import { GateTip, useHintGate } from "@/components/gate"
+import { GateTip, gateOf } from "@/components/gate"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import {
   type Destination,
   type DestinationForm,
@@ -42,7 +42,7 @@ const refresh = () => {
 export function S3DestinationsSection() {
   const t = useT()
   const data = useQuery(s3DestinationsQuery).data
-  const gate = useHintGate("changeS3Destinations", data?.canChange)
+  const gate = gateOf("changeS3Destinations", data?.canChange, "cluster")
   const [editing, setEditing] = useState<Destination | "new">()
   const [plan, setPlan] = useState<Planned>()
   if (!data) return null

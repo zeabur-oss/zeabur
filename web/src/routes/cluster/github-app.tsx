@@ -17,7 +17,7 @@ import {
 } from "@/api/github-app"
 import { clusterQuery, projectsQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
-import { GateTip, useHintGate } from "@/components/gate"
+import { GateTip, gateOf } from "@/components/gate"
 import { GitHubAppPlanDialog } from "@/components/github-app-plan"
 import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"
@@ -30,7 +30,7 @@ import {
   nameProblem,
   webhookProblem,
 } from "@/model/github-app"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { FormButtons, Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -61,7 +61,7 @@ function GitHubAppSection({ project }: { project?: string }) {
   const t = useT()
   // Back from installing on GitHub in another tab, the installation shows at once.
   const data = useQuery({ ...gitHubAppQuery, refetchOnWindowFocus: true }).data
-  const gate = useHintGate("changeGitHubApp", data?.canChange)
+  const gate = gateOf("changeGitHubApp", data?.canChange, "cluster")
   if (!data) return null
   return (
     <Section

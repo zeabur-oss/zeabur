@@ -5,7 +5,7 @@ import UserPlusIcon from "~icons/ph/user-plus"
 
 import { membersQuery } from "@/api/members"
 import { InviteDialog } from "@/components/members/dialogs"
-import { GateTip, useHintGate } from "@/components/gate"
+import { GateTip, gateOf } from "@/components/gate"
 import { useT } from "@/i18n"
 import { linkState, memberName, projectPeople } from "@/model/members"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
@@ -22,7 +22,7 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
   const t = useT()
   const members = useQuery(membersQuery)
   const [inviting, setInviting] = useState(false)
-  const manage = useHintGate("changeMembers", members.data?.canManage)
+  const manage = gateOf("changeMembers", members.data?.canManage, "project")
   const data = members.data
   if (!namespace.adopted || !data?.installed) return null
   const people = projectPeople(data.items, project)

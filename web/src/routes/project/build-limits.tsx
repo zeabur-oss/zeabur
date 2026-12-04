@@ -2,7 +2,7 @@ import { useForm } from "@tanstack/react-form"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
-import { GateTip, useHintGate } from "@/components/gate"
+import { GateTip, gateOf } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import {
@@ -29,7 +29,7 @@ export function BuildLimits({ namespace }: { namespace: Schemas.ProjectNamespace
 function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   const planner = usePlanner(namespace.name)
-  const gate = useHintGate("changeBuildLimits", namespace.canAdopt)
+  const gate = gateOf("changeBuildLimits", namespace.canAdopt, "project")
   const closed = !gate.open
   const ceiling = buildCeiling(namespace)
   const initial = { buildMemory: namespace.buildMemory ?? "", buildCpu: namespace.buildCpu ?? "" }

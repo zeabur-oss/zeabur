@@ -263,9 +263,11 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         timeout: 60_000,
       })
       const connect = viewer.getByRole("region", { name: "Connect", exact: true })
-      // Closed, naming the role that opens it, rather than refused after a click.
+      // Closed, naming the missing action, rather than refused after a click.
       await expect(connect.getByRole("button", { name: "Reveal" })).toBeDisabled()
-      await expect(connect).toContainText("Needs Developer access")
+      await expect(connect).toContainText(
+        "You don't have permission to see secret values here. Ask a project admin.",
+      )
       // Viewers do not read logs or open terminals.
       await expect(viewer.getByRole("tab", { name: "Logs" })).toHaveCount(0)
       await expect(

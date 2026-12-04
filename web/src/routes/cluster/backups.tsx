@@ -18,7 +18,7 @@ import { ObjectName } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
-import { GateTip, useHintGate } from "@/components/gate"
+import { GateTip, gateOf } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { BackupTimeField, DestinationPicker } from "@/components/s3-fields"
@@ -54,7 +54,7 @@ import {
   writeThing,
 } from "@/model/cluster-backups"
 import { restoreEntry } from "@/model/restore-copy"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import {
   AttachFacts,
   CopyFacts,
@@ -151,8 +151,8 @@ function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
 }
 
 function Installed({ data }: { data: Data }) {
-  const gate = useHintGate("changeBackups", data.canChange)
-  const restoreGate = useHintGate("restoreBackups", data.canRestore)
+  const gate = gateOf("changeBackups", data.canChange, "cluster")
+  const restoreGate = gateOf("restoreBackups", data.canRestore, "cluster")
   const [plan, setPlan] = useState<{ request: Request; title: string; action?: string }>()
   const open = (request: Request, title: string, action?: string) =>
     setPlan({ request, title, action })

@@ -33,7 +33,7 @@ import {
   restoreProblem,
   rewriteChanges,
 } from "@/model/restore-copy"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { FormButtons, Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"

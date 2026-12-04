@@ -90,7 +90,7 @@ import {
   type BackupTarget,
   type Database,
 } from "@/model/databases"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import type { Event, Health } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
 import { FormButtons } from "@/routes/cluster/section"

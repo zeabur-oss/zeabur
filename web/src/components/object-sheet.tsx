@@ -105,6 +105,7 @@ export function ObjectSheet({
                   address={address}
                   yaml={object.data.yaml}
                   managedBy={object.data.provenance.tool}
+                  can={{ edit: object.data.canEdit, delete: object.data.canDelete }}
                   kind={kind}
                   note={replacedBy ? t("yaml.podReplaced", replacedBy) : undefined}
                   onDeleted={onClose}

@@ -78,7 +78,7 @@ import {
   type RowProblem,
 } from "@/model/env-edit"
 import { isLongList } from "@/model/lists"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { envSecretsOf, type Service } from "@/model/service"
 
 const UseShared = lazy(() => import("@/routes/service/use-shared"))
