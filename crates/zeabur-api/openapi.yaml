@@ -8343,9 +8343,9 @@ components:
           type:
           - string
           - "null"
-          description: >-
-            The group the group label (`zeabur.com/group`) names. None when the label is
-            absent.
+          description: |-
+            The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
+            None when neither is set, or when the group label is empty.
     ClientFrame:
       oneOf:
       - type: object

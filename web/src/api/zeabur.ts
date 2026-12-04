@@ -3106,7 +3106,8 @@ export type ClaimStorage = {
  */
 export type Classification = {
   /**
-   * The group the group label (`zeabur.com/group`) names. None when the label is absent.
+   * The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
+   * None when neither is set, or when the group label is empty.
    * @nullable
    */
   group?: string | null
