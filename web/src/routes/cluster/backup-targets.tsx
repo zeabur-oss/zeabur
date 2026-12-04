@@ -4,12 +4,20 @@ import { Link } from "@tanstack/react-router"
 
 import { clusterBackupTargetsQuery } from "@/api/queries"
 import { CoverageRow } from "@/components/backups"
+import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { Section } from "@/routes/cluster/section"
 
 export function BackupTargets() {
   const t = useT()
-  const data = useQuery(clusterBackupTargetsQuery).data
+  const targets = useQuery(clusterBackupTargetsQuery)
+  if (targets.isError)
+    return (
+      <Section id="backup-targets" title={t("clusterBackups.targets.title")}>
+        <Problem error={targets.error} what={t("clusterBackups.targets.what")} />
+      </Section>
+    )
+  const data = targets.data
   if (!data || (data.projects.length === 0 && data.unread.length === 0)) return null
   return (
     <Section id="backup-targets" title={t("clusterBackups.targets.title")}>

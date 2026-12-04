@@ -2334,6 +2334,7 @@ export const zhTW: Messages = {
   "clusterBackups.phase.noBackup": "可連線，但還沒有備份",
   "clusterBackups.phase.backupUnknown": "可連線，但無法確認上次備份的結果",
   "clusterBackups.targets.title": "要留意的備份",
+  "clusterBackups.targets.what": "檢查各專案的備份",
   "clusterBackups.targets.unread": (names) => `無法讀取備份：${names}`,
   "clusterBackups.checked": "上次檢查",
   "clusterBackups.outside":
