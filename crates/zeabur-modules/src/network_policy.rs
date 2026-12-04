@@ -51,7 +51,7 @@
 //! `--disable-network-policy` [k3s-netpol]. Clients say so wherever they show reachability.
 //!
 //! [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-//! [k8s-service-port]: https://kubernetes.io/docs/concepts/services-networking/service/#defining-a-service
+//! [k8s-service-port]: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
 //! [k8s-ns-label]: https://kubernetes.io/docs/reference/labels-annotations-taints/#kubernetes-io-metadata-name
 //! [k3s-traefik]: https://docs.k3s.io/networking/networking-services#traefik-ingress-controller
 //! [k3s-netpol]: https://docs.k3s.io/networking/basic-network-options#embedded-network-policy-controller
