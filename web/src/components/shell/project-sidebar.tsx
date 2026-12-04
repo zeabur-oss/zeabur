@@ -254,7 +254,7 @@ function Services({ project, data }: { project: string; data: Project }) {
   const node = ({ root, database }: Listed, child: boolean) =>
     database ? (
       <StoreItem
-        key={`${databaseKind(database)}/${database.name}`}
+        key={`database:${databaseKind(database)}/${database.name}`}
         link={databaseLink(project, database)}
         icon={DatabaseIcon}
         current={isDatabase(database)}
