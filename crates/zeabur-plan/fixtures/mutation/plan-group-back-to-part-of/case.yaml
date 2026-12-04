@@ -1,0 +1,3 @@
+description: "Moving a workload into the group its app.kubernetes.io/part-of label names removes the group label, so the workload follows part-of again."
+operation: mutation.plan
+params: {"request": {"changes": [{"op": "group", "workload": {"kind": "Deployment", "name": "web"}, "group": "shop"}]}}

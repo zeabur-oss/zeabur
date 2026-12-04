@@ -7,7 +7,7 @@ use k8s_openapi::api::core::v1::{
     ResourceRequirements, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
-use zeabur_model::adapters::group::explicit_group_with;
+use zeabur_model::adapters::group::group_with;
 use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
@@ -248,7 +248,7 @@ pub fn classify(workload: Workload<'_>) -> Classification {
 #[must_use]
 pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Classification {
     Classification {
-        group: explicit_group_with(workload.meta().labels.as_ref(), conventions).map(str::to_owned),
+        group: group_with(workload.meta().labels.as_ref(), conventions).map(str::to_owned),
     }
 }
 

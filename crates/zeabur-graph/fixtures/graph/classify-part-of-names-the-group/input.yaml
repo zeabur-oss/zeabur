@@ -1,0 +1,8 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: demo
+  labels:
+    app.kubernetes.io/part-of: shop
+    app.kubernetes.io/component: api

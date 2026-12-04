@@ -311,7 +311,9 @@ pub enum Change {
     Group {
         /// The workload.
         workload: WorkloadRef,
-        /// The group; absent takes the workload out of its group.
+        /// The group; absent takes the workload out of its group. The label holds only what
+        /// differs from `app.kubernetes.io/part-of`: the group `part-of` names removes the label,
+        /// and no group sets it empty when `part-of` names a group.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<String>,
     },

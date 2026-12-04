@@ -2351,7 +2351,9 @@ export type Change =
     }
   | {
       /**
-       * The group; absent takes the workload out of its group.
+       * The group; absent takes the workload out of its group. The label holds only what
+       * differs from `app.kubernetes.io/part-of`: the group `part-of` names removes the label,
+       * and no group sets it empty when `part-of` names a group.
        * @nullable
        */
       group?: string | null
@@ -3104,7 +3106,8 @@ export type ClaimStorage = {
  */
 export type Classification = {
   /**
-   * The group the group label (`zeabur.com/group`) names. None when the label is absent.
+   * The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
+   * None when neither is set, or when the group label is empty.
    * @nullable
    */
   group?: string | null

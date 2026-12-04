@@ -1,0 +1,14 @@
+{
+  "objects": [
+    {
+      "write": {
+        "operations": [
+          {"op": "test", "path": "/metadata/resourceVersion", "value": "41"},
+          {"op": "add", "path": "/metadata/labels/zeabur.com~1group", "value": ""}
+        ],
+        "type": "patch"
+      }
+    }
+  ],
+  "warnings": []
+}

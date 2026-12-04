@@ -219,12 +219,6 @@ export const zhTW: Messages = {
   "phase.Failed": "失敗",
   "phase.Unknown": "未知",
 
-  "role.web": "網站",
-  "role.internal": "私有服務",
-  "role.worker": "背景服務",
-  "role.job": "批次工作",
-  "role.data": "資料",
-
   "metric.restarts": "重新啟動次數",
   "metric.warnings": "警告",
   "metric.services": "服務",

@@ -11,8 +11,6 @@ export type Event = Schemas.EventView
 export type Health = Schemas.Health
 export type Role = Schemas.ServiceRole
 
-const roles: Role[] = ["web", "internal", "worker", "job", "data"]
-
 export const serviceId = (service: { kind: string; name: string }) =>
   `${service.kind}/${service.name}`
 
@@ -250,43 +248,6 @@ export function envSecretsOf(service: Service): string[] {
     for (const { source } of [...container.env, ...container.importedEnv])
       if (source.kind === "Secret" && source.name) names.add(source.name)
   return [...names]
-}
-
-export interface ServiceGroup {
-  key: string
-  role?: Role
-  name?: string
-  services: Service[]
-}
-
-/**
- * By the group label (`zeabur.com/group`) when a service has one, with the rest under a group
- * with no name; else by role.
- */
-export function groupServices(services: Service[]): ServiceGroup[] {
-  if (services.some((s) => s.group)) {
-    const groups = new Map<string, Service[]>()
-    for (const service of services) {
-      const key = service.group ?? ""
-      groups.set(key, [...(groups.get(key) ?? []), service])
-    }
-    return [...groups.entries()]
-      .toSorted(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
-      .map(([key, list]) => ({
-        key,
-        ...(key ? { name: key } : {}),
-        services: list.toSorted((a, b) => a.name.localeCompare(b.name)),
-      }))
-  }
-  return roles
-    .map((role) => ({
-      key: role,
-      role,
-      services: services
-        .filter((service) => service.role === role)
-        .toSorted((a, b) => a.name.localeCompare(b.name)),
-    }))
-    .filter((group) => group.services.length > 0)
 }
 
 export type Project = Schemas.Project

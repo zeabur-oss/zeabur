@@ -13,7 +13,7 @@ import StackIcon from "~icons/ph/stack"
 
 import { databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
 import { AddMenu } from "@/components/add/menu"
-import { RoleIcon, ServiceIcon } from "@/components/service-icon"
+import { ServiceIcon } from "@/components/service-icon"
 import { DockToggle } from "@/components/shell/dock-slot"
 import { GroupButton } from "@/components/shell/service-groups"
 import { ContextMenu } from "@/components/shell/user-menu"
@@ -62,14 +62,6 @@ import {
 } from "@zeabur-oss/design-system/components/sidebar"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-
-const roleKube: Record<string, string> = {
-  web: "Ingress",
-  internal: "Service",
-  worker: "Deployment",
-  job: "CronJob",
-  data: "StatefulSet",
-}
 
 type PageEntry = { entry: ProjectEntry; to: string; icon: Icon }
 
@@ -270,7 +262,7 @@ function Services({ project, data }: { project: string; data: Project }) {
         current={isCurrent(root.lead)}
       />
     )
-  if (groups.length === 1 && groups[0]?.role)
+  if (groups.length === 1 && !groups[0]?.name)
     return <>{groups[0].roots.map((root) => node(root, false))}</>
   const many = roots.length > OPEN_ALL
   return (
@@ -279,11 +271,7 @@ function Services({ project, data }: { project: string; data: Project }) {
         const trouble = group.roots.filter((root) => attention(rootHealth(root)))
         const failing = trouble.filter((root) => rootHealth(root) === "fail").length
         const active = group.roots.some(holds)
-        const label = group.role ? (
-          <Tooltip content={roleKube[group.role]}>
-            <span>{t(`role.${group.role}`)}</span>
-          </Tooltip>
-        ) : group.name ? (
+        const label = group.name ? (
           <span translate="no">{group.name}</span>
         ) : (
           <span>{t("project.ungrouped")}</span>
@@ -291,9 +279,7 @@ function Services({ project, data }: { project: string; data: Project }) {
         return (
           <SidebarMenu
             key={group.key}
-            icon={
-              group.role ? <RoleIcon role={group.role} /> : <FolderSimpleIcon aria-hidden="true" />
-            }
+            icon={<FolderSimpleIcon aria-hidden="true" />}
             label={label}
             badge={
               <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">

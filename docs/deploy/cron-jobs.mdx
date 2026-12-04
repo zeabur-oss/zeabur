@@ -166,7 +166,7 @@ spec:
                   drop: [ALL]
 ```
 
-- The `zeabur.com/task-of` label holds the source service’s name. The interface uses it to list the job under the source service’s **Scheduled tasks**. If the source service has a `zeabur.com/group` label, that’s copied too.
+- The `zeabur.com/task-of` label holds the source service’s name. The interface uses it to list the job under the source service’s **Scheduled tasks**. If the source service is in a group, the job gets a `zeabur.com/group` label with that group too.
 - The container’s `image`, `env`, `envFrom`, `workingDir`, `imagePullPolicy`, `resources`, `securityContext`, and `volumeMounts` are copied from the source container. The replica’s `serviceAccountName`, `securityContext`, `imagePullSecrets`, `nodeSelector`, `affinity`, and `tolerations` are copied from the source replica. If it mounts volumes, the `volumes` it uses are copied too.
 - The command is always written as `["/bin/sh", "-c", "<command>"]`.
 - The `concurrencyPolicy` values `Forbid`, `Allow`, and `Replace` correspond to **Skip the new run**, **Run both**, and **Stop the last run and start the new one**, respectively.
