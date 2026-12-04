@@ -31,12 +31,7 @@ mod tests {
 
     #[tokio::test]
     async fn head_and_get_refuse_when_no_read_is_allowed() {
-        let cluster = refusing(&[
-            "list schedules",
-            "list backups",
-            "list backupstoragelocations",
-            "list configmaps",
-        ]);
+        let cluster = refusing(&["list deployments", "list configmaps"]);
         let app = app(&cluster);
         let (status, body) = send(&app, "HEAD", BACKUPS, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);

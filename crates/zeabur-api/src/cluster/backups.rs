@@ -72,9 +72,8 @@ const HIDDEN: &str = "(hidden)";
 pub struct ClusterBackups {
     /// Whether Velero is installed and its objects could be read.
     pub state: ProviderState,
-    /// The namespace Velero's server works in; absent when no Velero server was found.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
+    /// The namespace Velero's server works in; Velero's default when no server was found.
+    pub namespace: String,
     /// Where backups go.
     pub locations: Vec<v::Location>,
     /// When they run.
@@ -754,7 +753,7 @@ fn empty(
 ) -> ClusterBackups {
     ClusterBackups {
         state,
-        namespace: namespace.map(str::to_owned),
+        namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
         locations: Vec::new(),
         schedules: Vec::new(),
         backups: Vec::new(),
@@ -831,27 +830,35 @@ pub(crate) async fn get(
     };
     let namespace = match velero_namespace(cluster).await? {
         Velero::In(namespace) => namespace,
-        Velero::NotInstalled => {
-            let state = ProviderState::NotInstalled;
-            return Ok(Json(empty(None, state, unreadable, providers(state))));
-        }
-        Velero::Refused(refusal) => {
-            unreadable.push(refusal);
-            let state = ProviderState::Refused;
+        found @ (Velero::NotInstalled | Velero::Refused(_)) => {
+            let state = if let Velero::Refused(refusal) = found {
+                unreadable.push(refusal);
+                ProviderState::Refused
+            } else {
+                ProviderState::NotInstalled
+            };
             return Ok(Json(empty(None, state, unreadable, providers(state))));
         }
     };
-    let within = Some(namespace.as_str());
+    read_velero(cluster, &namespace, k8up, unreadable, providers)
+        .await
+        .map(Json)
+}
+
+/// The cluster's backups as Velero keeps them in `namespace`.
+async fn read_velero(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    k8up: ProviderState,
+    mut unreadable: Vec<UnreadableView>,
+    providers: impl Fn(ProviderState) -> Vec<BackupProvider>,
+) -> Result<ClusterBackups, ApiError> {
+    let within = Some(namespace);
     let Some(schedules) =
         reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, within, &mut unreadable).await?
     else {
-        let providers = providers(ProviderState::NotInstalled);
-        return Ok(Json(empty(
-            Some(&namespace),
-            ProviderState::NotInstalled,
-            unreadable,
-            providers,
-        )));
+        let state = ProviderState::NotInstalled;
+        return Ok(empty(Some(namespace), state, unreadable, providers(state)));
     };
     let locations =
         reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, within, &mut unreadable)
@@ -869,13 +876,8 @@ pub(crate) async fn get(
         .await?
         .unwrap_or_default();
     if refused == 3 {
-        let providers = providers(ProviderState::Refused);
-        return Ok(Json(empty(
-            Some(&namespace),
-            ProviderState::Refused,
-            unreadable,
-            providers,
-        )));
+        let state = ProviderState::Refused;
+        return Ok(empty(Some(namespace), state, unreadable, providers(state)));
     }
     let bytes = v::volume_bytes(&volumes.objects);
     let mut readable_locations: Vec<v::Location> =
@@ -886,12 +888,12 @@ pub(crate) async fn get(
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
-    let keys_from = keys_from(cluster, &namespace, &readable_locations).await;
+    let keys_from = keys_from(cluster, namespace, &readable_locations).await;
     let mut readable_schedules: Vec<v::ScheduleView> =
         schedules.objects.iter().map(v::schedule).collect();
     readable_schedules.sort_by(|a, b| (!a.zeabur, &a.name).cmp(&(!b.zeabur, &b.name)));
-    let can_change = may_create(cluster, "schedules", &namespace).await;
-    let can_restore = may_create(cluster, "restores", &namespace).await;
+    let can_change = may_create(cluster, "schedules", namespace).await;
+    let can_restore = may_create(cluster, "restores", namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
     // verdict about them is certain.
     let verdict = if !locations.incomplete() && !schedules.incomplete() && !backups.incomplete() {
@@ -899,10 +901,10 @@ pub(crate) async fn get(
     } else {
         Verdict::of(VerdictState::Unreadable)
     };
-    Ok(Json(ClusterBackups {
+    Ok(ClusterBackups {
         verdict,
         state: ProviderState::Installed,
-        namespace: Some(namespace.clone()),
+        namespace: namespace.to_owned(),
         locations: with_unreadable(
             readable_locations,
             &locations.unparsed,
@@ -925,7 +927,7 @@ pub(crate) async fn get(
         keys_from,
         unreadable,
         providers: providers(ProviderState::Installed),
-    }))
+    })
 }
 
 /// Whether K8up is installed, from a cluster-wide read of its schedules.

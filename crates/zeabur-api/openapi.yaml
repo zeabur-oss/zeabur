@@ -8420,6 +8420,7 @@ components:
       description: The cluster's backups as Velero keeps them.
       required:
       - state
+      - namespace
       - locations
       - schedules
       - backups
@@ -8453,10 +8454,10 @@ components:
             $ref: "#/components/schemas/VeleroLocation"
           description: Where backups go.
         namespace:
-          type:
-          - string
-          - "null"
-          description: The namespace Velero's server works in; absent when no Velero server was found.
+          type: string
+          description: >-
+            The namespace Velero's server works in; Velero's default when no server was
+            found.
         providers:
           type: array
           items:

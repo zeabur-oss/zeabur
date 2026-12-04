@@ -22,7 +22,7 @@ pub const LABELS: [(&str, &str); 2] = [
 ];
 
 /// The namespace when neither the argument nor the variable names one.
-const DEFAULT: &str = "velero";
+pub const DEFAULT: &str = "velero";
 
 /// Whether `deployment` runs `velero server`.
 #[must_use]
@@ -103,7 +103,7 @@ mod tests {
 
     use super::*;
 
-    fn deployment(container: serde_json::Value) -> Deployment {
+    fn deployment(container: &serde_json::Value) -> Deployment {
         serde_json::from_value(json!({
             "metadata": {"name": "velero", "namespace": "backup"},
             "spec": {"selector": {}, "template": {"spec": {"containers": [container]}}}
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn the_chart_works_in_the_pods_namespace() {
-        let found = deployment(json!({
+        let found = deployment(&json!({
             "name": "velero", "args": ["server", "--uploader-type=kopia"],
             "env": [{"name": "VELERO_NAMESPACE",
                      "valueFrom": {"fieldRef": {"fieldPath": "metadata.namespace"}}}]
@@ -123,30 +123,30 @@ mod tests {
 
     #[test]
     fn the_argument_wins_over_the_variable() {
-        let found = deployment(json!({
+        let found = deployment(&json!({
             "name": "velero", "args": ["server", "--namespace", "elsewhere"],
             "env": [{"name": "VELERO_NAMESPACE", "value": "backup"}]
         }));
         assert_eq!(namespace(&found).as_deref(), Some("elsewhere"));
-        let found = deployment(json!({"name": "velero", "args": ["server", "-n=other"]}));
+        let found = deployment(&json!({"name": "velero", "args": ["server", "-n=other"]}));
         assert_eq!(namespace(&found).as_deref(), Some("other"));
     }
 
     #[test]
     fn without_either_it_is_velero() {
-        let found = deployment(json!({"name": "velero", "args": ["server"]}));
+        let found = deployment(&json!({"name": "velero", "args": ["server"]}));
         assert_eq!(namespace(&found).as_deref(), Some("velero"));
     }
 
     #[test]
     fn a_variable_from_a_config_map_or_no_server_cannot_tell() {
-        let found = deployment(json!({
+        let found = deployment(&json!({
             "name": "velero", "args": ["server"],
             "env": [{"name": "VELERO_NAMESPACE",
                      "valueFrom": {"configMapKeyRef": {"name": "c", "key": "k"}}}]
         }));
         assert_eq!(namespace(&found), None);
-        let found = deployment(json!({"name": "proxy", "args": ["--port", "80"]}));
+        let found = deployment(&json!({"name": "proxy", "args": ["--port", "80"]}));
         assert_eq!(namespace(&found), None);
     }
 }

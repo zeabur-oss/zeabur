@@ -1373,7 +1373,7 @@ mod tests {
         });
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert!(found.get("namespace").is_none(), "{found}");
+        assert_eq!(found["namespace"], "velero", "{found}");
         assert!(found["locations"].as_array().unwrap().is_empty(), "{found}");
     }
 
