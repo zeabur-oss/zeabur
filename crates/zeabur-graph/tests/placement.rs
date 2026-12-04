@@ -336,6 +336,32 @@ mod tests {
     }
 
     #[test]
+    fn a_scheduled_backup_its_database_controls_is_on_the_backups_tab_and_counts_to_its_state() {
+        let mut snapshot = snapshot(vec![]);
+        snapshot.owners.push(mariadb("db"));
+        snapshot.declared.push(declared(
+            "k8s.mariadb.com/v1alpha1",
+            "Backup",
+            meta(
+                "nightly",
+                1,
+                Some(("k8s.mariadb.com/v1alpha1", "MariaDB", "db")),
+            ),
+            &json!({"schedule": {"cron": "0 3 * * *"}}),
+            &json!([{"type": "Stalled", "status": "True"}]),
+        ));
+
+        let placement = place(&snapshot, &declarations());
+
+        let db = root(&placement, "MariaDB", "db");
+        let backups = tab(db, Capability::Backups);
+        assert_eq!(names(backups), [("Backup", "nightly")]);
+        assert_eq!(backups[0].rule, PlacementRule::Owner);
+        assert_eq!(db.state, Some(Status::Failed));
+        assert_eq!(placement.other, []);
+    }
+
+    #[test]
     fn old_failed_manual_backups_do_not_keep_a_database_red_once_a_newer_one_succeeds() {
         let mut snapshot = failing_database(Some(false));
         // The schedule's last run succeeded too.

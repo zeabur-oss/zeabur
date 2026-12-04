@@ -209,13 +209,17 @@ impl<'a> Placer<'a> {
         let mut entries = Vec::new();
         let mut other = Vec::new();
         for root in roots.keys() {
-            entries.extend(self.nearest_runs(root).into_iter().map(|run| Entry {
-                root: (*root).clone(),
-                capability: self.run_capability(&run),
-                object: run,
-                parent: None,
-                rule: PlacementRule::Owner,
-            }));
+            entries.extend(
+                self.nearest_below(root, true)
+                    .into_iter()
+                    .map(|object| Entry {
+                        root: (*root).clone(),
+                        capability: self.run_capability(&object),
+                        object,
+                        parent: None,
+                        rule: PlacementRule::Owner,
+                    }),
+            );
         }
         for key in self.graph.roots() {
             if roots.contains_key(key) || !self.graph.is_read(key) {
@@ -471,6 +475,13 @@ impl<'a> Placer<'a> {
 
     /// The runs below `key` with no run between them and `key`, in key order.
     fn nearest_runs(&self, key: &ObjectKey) -> Vec<ObjectKey> {
+        self.nearest_below(key, false)
+    }
+
+    /// The objects `key` controls that the project lists: runs, and with `items` also the
+    /// objects of a declared kind that are not runs, such as a scheduled `Backup`. Nothing is
+    /// listed below a run.
+    fn nearest_below(&self, key: &ObjectKey, items: bool) -> Vec<ObjectKey> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::from([key.clone()]);
         let mut queue = VecDeque::from([key.clone()]);
@@ -481,9 +492,12 @@ impl<'a> Placer<'a> {
                 }
                 if self.is_run(child) {
                     out.push(child.clone());
-                } else {
-                    queue.push_back(child.clone());
+                    continue;
                 }
+                if items && self.declaration(child).is_some() {
+                    out.push(child.clone());
+                }
+                queue.push_back(child.clone());
             }
         }
         out.sort();
