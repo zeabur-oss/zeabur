@@ -337,7 +337,13 @@ mod tests {
 
     #[test]
     fn a_scheduled_backup_its_database_controls_is_on_the_backups_tab_and_counts_to_its_state() {
-        let mut snapshot = snapshot(vec![]);
+        let mut snapshot = snapshot(vec![
+            json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                   "metadata": meta("nightly", 0, Some(("k8s.mariadb.com/v1alpha1", "Backup", "nightly"))),
+                   "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec": {
+                       "containers": [{"name": "backup", "image": "mariadb"}]}}}}}}),
+            job("nightly-1", 20, ("batch/v1", "CronJob", "nightly"), false),
+        ]);
         snapshot.owners.push(mariadb("db"));
         snapshot.declared.push(declared(
             "k8s.mariadb.com/v1alpha1",
@@ -357,6 +363,8 @@ mod tests {
         let backups = tab(db, Capability::Backups);
         assert_eq!(names(backups), [("Backup", "nightly")]);
         assert_eq!(backups[0].rule, PlacementRule::Owner);
+        assert_eq!(backups[0].runs.len(), 1);
+        assert_eq!(tab(db, Capability::Runs), []);
         assert_eq!(db.state, Some(Status::Failed));
         assert_eq!(placement.other, []);
     }

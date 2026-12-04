@@ -480,7 +480,7 @@ impl<'a> Placer<'a> {
 
     /// The objects `key` controls that the project lists: runs, and with `items` also the
     /// objects of a declared kind that are not runs, such as a scheduled `Backup`. Nothing is
-    /// listed below a run.
+    /// listed below a run or such an object, which lists its own runs.
     fn nearest_below(&self, key: &ObjectKey, items: bool) -> Vec<ObjectKey> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::from([key.clone()]);
@@ -496,6 +496,7 @@ impl<'a> Placer<'a> {
                 }
                 if items && self.declaration(child).is_some() {
                     out.push(child.clone());
+                    continue;
                 }
                 queue.push_back(child.clone());
             }
