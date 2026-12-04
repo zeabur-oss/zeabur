@@ -37,8 +37,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # scripts/api-break.ts reads the commits since the base for a `BREAKING CHANGE:` footer.
-          fetch-depth: 0
       - uses: zeabur-oss/.github/actions/ci-setup@a563e950a438622374b4bfe1dc3c0cb8b558ecd5 # main
         with:
           rust-cache: true
