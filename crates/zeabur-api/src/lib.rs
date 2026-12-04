@@ -17,10 +17,10 @@
 //!
 //! # Compatibility
 //!
-//! The web interface is embedded in the same binary as the API, so the two always ship together.
-//! Once the API is promised to other clients, it changes only by addition [aip-180]
-//! [k8s-api-changes]; until then a change that breaks a client is marked `BREAKING CHANGE:` in
-//! its commit.
+//! Every client runs the API of its own build: the server embeds the web interface, and Zeabur
+//! Desktop and `zeaburctl` serve the API in their own process. A change to the API therefore
+//! never meets a client of another version. Once the API is promised to other clients, it
+//! changes only by addition [aip-180] [k8s-api-changes].
 //!
 //! # References
 //!
