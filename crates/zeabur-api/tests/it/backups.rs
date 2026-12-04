@@ -1363,6 +1363,31 @@ mod tests {
         );
     }
 
+    /// Two Velero servers still leave a project's pages readable: its backups are those of
+    /// every server.
+    #[tokio::test]
+    async fn two_velero_servers_leave_a_project_readable() {
+        let mut elsewhere = schedule();
+        elsewhere.metadata.namespace = Some("velero-2".to_owned());
+        let cluster = velero(vec![location(), elsewhere]);
+        cluster.update(|s| {
+            run_velero(s, "velero-2");
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+        });
+        let app = app(&cluster);
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        assert_eq!(
+            project["schedules"][0]["name"], "velero-2/zeabur",
+            "{project}"
+        );
+        let (status, gaps) = send(&app, "GET", "/api/v1/projects/shop/gaps", None).await;
+        assert_eq!(status, StatusCode::OK, "{gaps}");
+    }
+
     /// Velero's resources without its server: Velero is not installed.
     #[tokio::test]
     async fn velero_without_its_server_is_not_installed() {

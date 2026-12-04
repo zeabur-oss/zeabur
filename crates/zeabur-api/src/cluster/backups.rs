@@ -531,6 +531,8 @@ pub(crate) async fn objects(cluster: &dyn Cluster, namespace: &str) -> Result<Fo
 pub(crate) enum Velero {
     /// The namespace its server works in.
     In(String),
+    /// Servers run in more than one namespace, in order.
+    Several(Vec<String>),
     /// No Deployment runs a Velero server.
     NotInstalled,
     /// The person may not list Deployments in every namespace.
@@ -541,8 +543,7 @@ pub(crate) enum Velero {
 ///
 /// # Errors
 ///
-/// When kube-apiserver fails, or when the servers run in more than one namespace: then Zeabur
-/// cannot tell which namespace holds the cluster's backups.
+/// When kube-apiserver fails.
 pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, ApiError> {
     let deployments = ResourceRef::of::<Deployment>();
     let mut namespaces = std::collections::BTreeSet::new();
@@ -561,23 +562,30 @@ pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, Ap
             }
         }
     }
-    let mut namespaces = namespaces.into_iter();
-    match (namespaces.next(), namespaces.next()) {
-        (None, _) => Ok(Velero::NotInstalled),
-        (Some(namespace), None) => Ok(Velero::In(namespace)),
-        (Some(first), Some(second)) => Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            format!(
-                "Velero runs in more than one namespace ({first}, {second}), so Zeabur cannot tell which one holds the cluster's backups."
-            ),
-        ))),
-    }
+    let mut namespaces: Vec<String> = namespaces.into_iter().collect();
+    Ok(match namespaces.len() {
+        0 => Velero::NotInstalled,
+        1 => Velero::In(namespaces.remove(0)),
+        _ => Velero::Several(namespaces),
+    })
+}
+
+/// The answer when a page or plan must pick one Velero namespace and servers run in several.
+fn several_veleros(namespaces: &[String]) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::Conflict,
+        format!(
+            "Velero runs in more than one namespace ({}), so Zeabur cannot tell which one holds the cluster's backups.",
+            namespaces.join(", ")
+        ),
+    ))
 }
 
 /// Velero's namespace for a page or plan that needs Velero: "not installed" when none runs.
 pub(crate) async fn installed_velero(cluster: &dyn Cluster) -> Result<String, ApiError> {
     match velero_namespace(cluster).await? {
         Velero::In(namespace) => Ok(namespace),
+        Velero::Several(namespaces) => Err(several_veleros(&namespaces)),
         Velero::NotInstalled => Err(not_installed()),
         Velero::Refused(_) => {
             let mut problem = Problem::new(
@@ -797,6 +805,7 @@ pub(crate) async fn get(
     };
     let namespace = match velero_namespace(cluster).await? {
         Velero::In(namespace) => namespace,
+        Velero::Several(namespaces) => return Err(several_veleros(&namespaces)),
         found @ (Velero::NotInstalled | Velero::Refused(_)) => {
             let state = if let Velero::Refused(refusal) = found {
                 unreadable.push(refusal);
