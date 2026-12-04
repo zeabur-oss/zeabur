@@ -9,28 +9,68 @@ pub use crate::kernel::data_store::DataStore;
 /// Repository names (the last path segment, without tag or digest) of widely used images for
 /// data stores: databases, caches, queues and object stores, with the kind of each.
 const DATA_STORES: &[(&str, DataStore)] = &[
+    ("arangodb", DataStore::Other),
     ("cassandra", DataStore::Other),
+    ("chroma", DataStore::Search),
     ("clickhouse", DataStore::Search),
     ("clickhouse-server", DataStore::Search),
     ("cockroach", DataStore::Postgres),
+    ("couchbase", DataStore::Other),
     ("couchdb", DataStore::Other),
+    ("cp-kafka", DataStore::Queue),
+    ("dragonfly", DataStore::Redis),
+    ("eclipse-mosquitto", DataStore::Queue),
     ("elasticsearch", DataStore::Search),
+    ("emqx", DataStore::Queue),
     ("etcd", DataStore::Other),
+    ("ferretdb", DataStore::Mongo),
+    ("influxdb", DataStore::Other),
     ("kafka", DataStore::Queue),
     ("keydb", DataStore::Redis),
+    ("kvrocks", DataStore::Redis),
     ("mariadb", DataStore::Mysql),
+    ("mariadb-galera", DataStore::Mysql),
+    ("meilisearch", DataStore::Search),
     ("memcached", DataStore::Redis),
+    ("milvus", DataStore::Search),
     ("minio", DataStore::Other),
     ("mongo", DataStore::Mongo),
     ("mongodb", DataStore::Mongo),
+    ("mongodb-community-server", DataStore::Mongo),
     ("mysql", DataStore::Mysql),
+    ("mysql-server", DataStore::Mysql),
     ("nats", DataStore::Queue),
+    ("neo4j", DataStore::Other),
     ("opensearch", DataStore::Search),
+    ("paradedb", DataStore::Postgres),
+    ("percona", DataStore::Mysql),
+    ("percona-server", DataStore::Mysql),
+    ("percona-server-mongodb", DataStore::Mongo),
+    ("pgvector", DataStore::Postgres),
+    ("postgis", DataStore::Postgres),
     ("postgres", DataStore::Postgres),
     ("postgresql", DataStore::Postgres),
+    ("postgresql-repmgr", DataStore::Postgres),
+    ("pulsar", DataStore::Queue),
+    ("qdrant", DataStore::Search),
+    ("questdb", DataStore::Other),
     ("rabbitmq", DataStore::Queue),
     ("redis", DataStore::Redis),
+    ("redis-cluster", DataStore::Redis),
+    ("redis-stack", DataStore::Redis),
+    ("redis-stack-server", DataStore::Redis),
+    ("redpanda", DataStore::Queue),
+    ("rethinkdb", DataStore::Other),
+    ("scylla", DataStore::Other),
+    ("seaweedfs", DataStore::Other),
+    ("solr", DataStore::Search),
+    ("surrealdb", DataStore::Other),
+    ("timescaledb", DataStore::Postgres),
+    ("timescaledb-ha", DataStore::Postgres),
+    ("typesense", DataStore::Search),
     ("valkey", DataStore::Redis),
+    ("victoria-metrics", DataStore::Other),
+    ("weaviate", DataStore::Search),
 ];
 
 /// The repository name of `image`: its last path segment without tag or digest, so
@@ -71,6 +111,24 @@ mod tests {
             Some(DataStore::Postgres)
         );
         assert_eq!(data_store_image("valkey/valkey:8"), Some(DataStore::Redis));
+        assert_eq!(
+            data_store_image("docker.io/redis/redis-stack-server@sha256:798ab84d"),
+            Some(DataStore::Redis)
+        );
+        assert_eq!(
+            data_store_image("docker.dragonflydb.io/dragonflydb/dragonfly:v1.30"),
+            Some(DataStore::Redis)
+        );
+        assert_eq!(
+            data_store_image("timescale/timescaledb-ha:pg17"),
+            Some(DataStore::Postgres)
+        );
+        assert_eq!(
+            data_store_image("getmeili/meilisearch:v1.15"),
+            Some(DataStore::Search)
+        );
+        assert_eq!(data_store_image("oliver006/redis_exporter:v1"), None);
+        assert_eq!(data_store_image("mongo-express:1"), None);
         assert_eq!(
             data_store_image("clickhouse/clickhouse-server:25.8"),
             Some(DataStore::Search)

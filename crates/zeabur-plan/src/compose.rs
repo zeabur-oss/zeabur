@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use zeabur_model::adapters::images::repository_name;
 
 use crate::plan::{ErrorKind, PlanError, error};
 
@@ -479,16 +480,8 @@ fn refused_fields(spec: &Value, findings: &mut Vec<Finding>) {
     }
 }
 
-/// The image's repository without registry, namespace or tag: `postgres` for
-/// `docker.io/library/postgres:16`.
-fn repository(image: &str) -> &str {
-    let image = image.split('@').next().unwrap_or(image);
-    let last = image.rsplit('/').next().unwrap_or(image);
-    last.split(':').next().unwrap_or(last)
-}
-
 fn counterpart(image: &str) -> Option<Counterpart> {
-    match repository(image) {
+    match repository_name(image) {
         "postgres" | "postgis" => Some(Counterpart::Postgresql),
         "mysql" => Some(Counterpart::Mysql),
         "mariadb" => Some(Counterpart::Mariadb),
@@ -1002,6 +995,28 @@ mod tests {
     use super::*;
 
     const WAIT: &str = "busybox:1.37.0";
+
+    #[test]
+    fn every_image_with_a_counterpart_is_a_data_store() {
+        for image in [
+            "postgres",
+            "postgis",
+            "mysql",
+            "mariadb",
+            "mongo",
+            "mongodb",
+            "redis",
+            "valkey",
+            "redis-stack-server",
+            "minio",
+        ] {
+            assert!(counterpart(image).is_some(), "{image} has no counterpart");
+            assert!(
+                zeabur_model::adapters::images::data_store_image(image).is_some(),
+                "{image} is not a data store"
+            );
+        }
+    }
 
     fn convert_yaml(yaml: &str, env_files: &[(&str, &str)]) -> Conversion {
         let request = ComposeRequest {
