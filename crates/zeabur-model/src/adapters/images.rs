@@ -23,6 +23,7 @@ const DATA_STORES: &[(&str, DataStore)] = &[
     ("elasticsearch", DataStore::Search),
     ("emqx", DataStore::Queue),
     ("etcd", DataStore::Other),
+    ("ferretdb", DataStore::Mongo),
     ("influxdb", DataStore::Other),
     ("kafka", DataStore::Queue),
     ("keydb", DataStore::Redis),
