@@ -473,4 +473,56 @@ mod tests {
                 .all(|i| i.rule == PlacementRule::Core)
         );
     }
+
+    #[test]
+    fn a_secret_a_database_owns_is_on_the_variables_tab_of_the_app_that_reads_it() {
+        let mut web = deployment("web");
+        web["spec"]["template"]["spec"]["containers"][0]["envFrom"] =
+            json!([{"secretRef": {"name": "db-app"}}]);
+        let mut snapshot = snapshot(vec![
+            web,
+            json!({"apiVersion": "v1", "kind": "Secret",
+                   "metadata": meta("db-app", 0, Some(("k8s.mariadb.com/v1alpha1", "MariaDB", "db")))}),
+        ]);
+        snapshot.owners.push(mariadb("db"));
+
+        let placement = place(&snapshot, &declarations());
+
+        let web = root(&placement, "Deployment", "web");
+        assert_eq!(
+            names(tab(web, Capability::Variables)),
+            [("Secret", "db-app")]
+        );
+        assert_eq!(tab(web, Capability::Variables)[0].rule, PlacementRule::Core);
+        assert_eq!(
+            tab(root(&placement, "MariaDB", "db"), Capability::Variables),
+            []
+        );
+    }
+
+    #[test]
+    fn the_autoscaler_a_scaled_object_owns_is_not_listed_beside_it() {
+        let mut snapshot = snapshot(vec![
+            deployment("web"),
+            json!({"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+                   "metadata": meta("keda-hpa-web", 1, Some(("keda.sh/v1alpha1", "ScaledObject", "web"))),
+                   "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
+                            "maxReplicas": 3}}),
+        ]);
+        snapshot.declared.push(declared(
+            "keda.sh/v1alpha1",
+            "ScaledObject",
+            meta("web", 1, None),
+            &json!({"scaleTargetRef": {"name": "web"}}),
+            &json!([]),
+        ));
+
+        let placement = place(&snapshot, &declarations());
+
+        let web = root(&placement, "Deployment", "web");
+        assert_eq!(
+            names(tab(web, Capability::Scaling)),
+            [("ScaledObject", "web")]
+        );
+    }
 }

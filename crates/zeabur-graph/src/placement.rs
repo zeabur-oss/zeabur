@@ -9,7 +9,9 @@
 //!    its parent in its own namespace. The parent's root is the object's root.
 //! 3. A reference of a built-in kind ([`crate::relations`]): an Ingress routes to the workload
 //!    (Domains), a `HorizontalPodAutoscaler` or `PodDisruptionBudget` targets it (Scaling), a
-//!    ConfigMap or Secret is an environment variable source or a volume (Variables).
+//!    ConfigMap or Secret is an environment variable source or a volume (Variables). This also
+//!    places an object that has an owner, such as the Secret a database operator creates for an app
+//!    to read, unless an object above it is placed.
 //! 4. Otherwise a declared object, or an owner read through discovery, is in Other resources.
 //!
 //! An object whose parent the snapshot does not hold, such as one created first, is in Other
@@ -253,6 +255,31 @@ impl<'a> Placer<'a> {
                     object: local(key),
                     api_version: facts.api_version.clone(),
                     state: facts.state,
+                });
+            }
+        }
+        let placed: BTreeSet<ObjectKey> = entries.iter().map(|e| e.object.clone()).collect();
+        for (key, parents) in &core {
+            if self.graph.root(key) == key
+                || self
+                    .graph
+                    .owners(key)
+                    .iter()
+                    .any(|owner| placed.contains(*owner))
+            {
+                continue;
+            }
+            for (capability, parent) in parents {
+                let root = self.graph.root(parent);
+                if !roots.contains_key(root) {
+                    continue;
+                }
+                entries.push(Entry {
+                    root: root.clone(),
+                    capability: *capability,
+                    object: key.clone(),
+                    parent: (parent != root).then(|| parent.clone()),
+                    rule: PlacementRule::Core,
                 });
             }
         }
