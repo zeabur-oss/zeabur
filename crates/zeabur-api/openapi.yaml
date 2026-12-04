@@ -8336,11 +8336,6 @@ components:
       type: object
       description: Where a workload is listed.
       properties:
-        database:
-          type: boolean
-          description: >-
-            The workload's controller is a database object, such as a CloudNativePG
-            `Cluster`.
         group:
           type:
           - string

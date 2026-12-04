@@ -1,2 +1,0 @@
-description: A data StatefulSet controlled by the PostgresCluster that a PerconaPGCluster creates is run by a database operator.
-operation: graph.classify

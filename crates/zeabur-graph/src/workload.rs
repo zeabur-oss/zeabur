@@ -8,8 +8,7 @@ use k8s_openapi::api::core::v1::{
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_model::adapters::group::explicit_group_with;
-use zeabur_model::adapters::operators::database_engine;
-use zeabur_model::adapters::{Conventions, api_group, controller_of, documentation};
+use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
     Classification, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
@@ -239,8 +238,7 @@ pub(crate) fn find_container<'a>(workload: Workload<'a>, name: &str) -> Option<C
         .and_then(|spec| containers(spec).find(|container| container.name == name))
 }
 
-/// Where a workload is listed: the group its group label names, and whether its controller is a
-/// database object.
+/// Where a workload is listed: the group its group label names.
 #[must_use]
 pub fn classify(workload: Workload<'_>) -> Classification {
     classify_with(workload, &Conventions::ZEABUR)
@@ -249,11 +247,8 @@ pub fn classify(workload: Workload<'_>) -> Classification {
 /// [`classify`] with the group label of `conventions`.
 #[must_use]
 pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Classification {
-    let meta = workload.meta();
     Classification {
-        group: explicit_group_with(meta.labels.as_ref(), conventions).map(str::to_owned),
-        database: controller_of(meta)
-            .is_some_and(|owner| database_engine(api_group(&owner.api_version), &owner.kind).is_some()),
+        group: explicit_group_with(workload.meta().labels.as_ref(), conventions).map(str::to_owned),
     }
 }
 

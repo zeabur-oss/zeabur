@@ -221,9 +221,6 @@ pub struct Classification {
     /// The group the group label (`zeabur.com/group`) names. None when the label is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
-    /// The workload's controller is a database object, such as a CloudNativePG `Cluster`.
-    #[serde(default)]
-    pub database: bool,
 }
 
 /// Ready and desired replicas (per node for a DaemonSet, completions for a Job).

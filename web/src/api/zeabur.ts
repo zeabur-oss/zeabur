@@ -3103,8 +3103,6 @@ export type ClaimStorage = {
  * Where a workload is listed.
  */
 export type Classification = {
-  /** The workload's controller is a database object, such as a CloudNativePG `Cluster`. */
-  database?: boolean
   /**
    * The group the group label (`zeabur.com/group`) names. None when the label is absent.
    * @nullable
