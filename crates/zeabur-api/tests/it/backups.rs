@@ -1202,6 +1202,8 @@ mod tests {
             for resource in ["schedules", "backupstoragelocations", "backups"] {
                 s.forbidden_resources
                     .insert(format!("{resource}.velero.io"));
+                s.forbidden_in_namespaces
+                    .insert(format!("{resource}.velero.io"));
             }
         });
         let app = app(&cluster);
@@ -1315,6 +1317,34 @@ mod tests {
         );
     }
 
+    /// The page shows one Velero install; a second one's backups do not count for it.
+    #[tokio::test]
+    async fn another_velero_namespace_does_not_mix_into_the_one_shown() {
+        let run = |namespace: &str, phase: &str, started: &str| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": "zeabur-1", "namespace": namespace, "resourceVersion": "4"},
+                "spec": {"includedNamespaces": ["*"]},
+                "status": {"phase": phase, "startTimestamp": started}
+            }))
+        };
+        let mut other = location();
+        other.metadata.namespace = Some("velero-2".to_owned());
+        let cluster = velero(vec![
+            location(),
+            other,
+            schedule(),
+            run("velero", "Completed", "2026-12-02T01:00:00Z"),
+            run("velero-2", "Failed", "2026-12-02T02:00:00Z"),
+        ]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["namespace"], "velero", "{found}");
+        assert_eq!(found["locations"].as_array().unwrap().len(), 1, "{found}");
+        assert_eq!(found["locations"][0]["state"], "ok", "{found}");
+        assert_eq!(found["totalBackups"], 1, "{found}");
+    }
+
     /// The newest backup is the one that started last, on both pages, even when an older one
     /// finishes later.
     #[tokio::test]
@@ -1369,7 +1399,8 @@ mod tests {
     async fn a_location_whose_backups_are_refused_is_unknown_not_waiting() {
         let cluster = velero(vec![location(), schedule()]);
         cluster.update(|s| {
-            s.forbidden_resources.insert("backups.velero.io".to_owned());
+            s.forbidden_in_namespaces
+                .insert("backups.velero.io".to_owned());
         });
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
