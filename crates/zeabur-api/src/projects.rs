@@ -56,6 +56,7 @@ pub mod network_policy;
 pub mod object_storage;
 pub mod oci_push;
 mod owners;
+pub mod placement;
 pub mod private_address;
 pub mod project_isolation;
 pub mod source_upload;
@@ -294,6 +295,7 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Unr
         horizontal_pod_autoscalers: objects.horizontal_pod_autoscalers,
         pod_disruption_budgets: objects.pod_disruption_budgets,
         others: Vec::new(),
+        declared: Vec::new(),
         owners: Vec::new(),
         now: Some(now),
     };

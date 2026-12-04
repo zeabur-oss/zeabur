@@ -143,6 +143,7 @@ licence() {
     echo "crowdsec: [MIT]($gh/crowdsecurity/helm-charts/blob/main/LICENSE), notice in \`LICENSE-crowdsec-helm-charts.txt\`; bouncer-middleware: $catalog"
     ;;
   victoria-logs) echo "$catalog" ;;
+  local-path-provisioner) echo "[Apache-2.0]($gh/rancher/local-path-provisioner/blob/master/LICENSE)" ;;
   metrics-server) echo "[Apache-2.0]($gh/kubernetes-sigs/metrics-server/blob/master/LICENSE)" ;;
   victoria-metrics | victoria-metrics-operator)
     echo "[Apache-2.0]($gh/VictoriaMetrics/helm-charts/blob/master/LICENSE)"

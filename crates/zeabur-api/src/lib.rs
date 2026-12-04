@@ -213,6 +213,7 @@ macro_rules! handlers {
             incidents::cluster,
             projects::list,
             projects::get,
+            projects::placement::get,
             projects::namespace::get,
             projects::gateways::list,
             services::service,

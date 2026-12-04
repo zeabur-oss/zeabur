@@ -3468,6 +3468,32 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/placement":
+    get:
+      tags:
+      - projects
+      summary: |-
+        Where each object of a project belongs: under a service, database or volume and on one of its
+        tabs, or in Other resources.
+      operationId: getProjectPlacement
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlacementDocument"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/plan":
     post:
       tags:
@@ -13269,6 +13295,25 @@ components:
         name:
           type: string
           description: The listener's name, a parent's `sectionName`.
+    LocalObjectRef:
+      type: object
+      description: |-
+        An object of the namespace by API group, kind and name, as Kubernetes'
+        `TypedLocalObjectReference` names one.
+      required:
+      - group
+      - kind
+      - name
+      properties:
+        group:
+          type: string
+          description: Its API group, empty for the core group.
+        kind:
+          type: string
+          description: Its kind.
+        name:
+          type: string
+          description: Its name.
     LogHistory:
       type: object
       description: A service's log lines over a range, every pod's, also those replaced since.
@@ -15521,6 +15566,24 @@ components:
           description: |-
             The value read at that field, as evidence names it (`4` at a quota's
             `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
+    OtherResource:
+      type: object
+      description: An object that belongs to no root.
+      required:
+      - object
+      - apiVersion
+      properties:
+        apiVersion:
+          type: string
+          description: Its `apiVersion`.
+        object:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The object.
+        state:
+          oneOf:
+          - $ref: "#/components/schemas/ReadinessStatus"
+            description: Its state; `None` when Zeabur cannot judge it.
+          - type: "null"
     Owner:
       type: object
       description: An object that controls other objects of the project, of any kind.
@@ -15732,6 +15795,118 @@ components:
         A Git host whose SSH host keys Zeabur pins; any other host takes the person's
         known_hosts.
       pattern: ^(github\.com|gitlab\.com)$
+    PlacedItem:
+      type: object
+      description: An object on a tab.
+      required:
+      - object
+      - rule
+      - run
+      - counts
+      properties:
+        counts:
+          type: boolean
+          description: |-
+            Whether it counts toward the tab's state: `false` for a run that is not the newest of its
+            kind on the tab.
+        object:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The object.
+        parent:
+          oneOf:
+          - $ref: "#/components/schemas/LocalObjectRef"
+            description: |-
+              The object it names as its parent, when that is not the root, such as a volume of the
+              root that a backup schedule selects.
+          - type: "null"
+        rule:
+          $ref: "#/components/schemas/PlacementRule"
+          description: Why it is here.
+        run:
+          type: boolean
+          description: Whether it is a run, such as a one-off backup.
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlacedRun"
+          description: The runs it made, newest first; only the newest of each kind counts.
+        state:
+          oneOf:
+          - $ref: "#/components/schemas/ReadinessStatus"
+            description: Its own state; `None` when Zeabur cannot judge it.
+          - type: "null"
+    PlacedRoot:
+      type: object
+      description: A service, database or volume and its tabs.
+      required:
+      - object
+      - role
+      - tabs
+      properties:
+        object:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The object.
+        role:
+          $ref: "#/components/schemas/RootRole"
+          description: What it is.
+        state:
+          oneOf:
+          - $ref: "#/components/schemas/ReadinessStatus"
+            description: The worst state of its tabs; `None` when no tab has a known state.
+          - type: "null"
+        tabs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tab"
+          description: The tabs with objects, in [`Capability`] order.
+    PlacedRun:
+      type: object
+      description: A run an item made.
+      required:
+      - object
+      - counts
+      properties:
+        counts:
+          type: boolean
+          description: Whether it is the newest run of its kind, the one that counts.
+        object:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The run.
+        state:
+          oneOf:
+          - $ref: "#/components/schemas/ReadinessStatus"
+            description: Its state; `None` when Zeabur cannot judge it.
+          - type: "null"
+    PlacementCapability:
+      type: string
+      description: A tab of a service, database or volume. Zeabur owns this list.
+      enum:
+      - backups
+      - domains
+      - scaling
+      - variables
+      - runs
+    PlacementDocument:
+      allOf:
+      - $ref: "#/components/schemas/ProjectPlacement"
+        description: The roots and Other resources.
+      - type: object
+        required:
+        - unreadable
+        properties:
+          unreadable:
+            type: array
+            items:
+              $ref: "#/components/schemas/UnreadableView"
+            description: The kinds the person could not read; their objects are missing.
+      description: The objects of a project, placed.
+    PlacementRule:
+      type: string
+      description: Why an object is on a tab.
+      enum:
+      - owner
+      - declared
+      - core
     Plan:
       type: object
       description: What a plan will do.
@@ -18023,6 +18198,23 @@ components:
           items:
             $ref: "#/components/schemas/UnreadableView"
           description: What could not be read.
+    ProjectPlacement:
+      type: object
+      description: The objects of a project, placed.
+      required:
+      - roots
+      - other
+      properties:
+        other:
+          type: array
+          items:
+            $ref: "#/components/schemas/OtherResource"
+          description: The objects that belong to no root, in object order.
+        roots:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlacedRoot"
+          description: The services, databases and volumes, in object order.
     ProjectRepository:
       type: object
       description: A repository a project may build with an installation.
@@ -19345,6 +19537,13 @@ components:
       - stuck
       - paused
       - waitsForDeletion
+    RootRole:
+      type: string
+      description: What a root is.
+      enum:
+      - service
+      - database
+      - volume
     Route:
       type: object
       description: |-
@@ -20955,6 +21154,26 @@ components:
           items:
             $ref: "#/components/schemas/SystemUpgradeControllerPlan"
           description: The Plans, by namespace and name.
+    Tab:
+      type: object
+      description: One tab of a root.
+      required:
+      - capability
+      - items
+      properties:
+        capability:
+          $ref: "#/components/schemas/PlacementCapability"
+          description: Which tab.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlacedItem"
+          description: The objects on it, in object order.
+        state:
+          oneOf:
+          - $ref: "#/components/schemas/ReadinessStatus"
+            description: The worst state of the items that count; `None` when none has a known state.
+          - type: "null"
     Taint:
       type: object
       description: A node taint.

@@ -35,6 +35,7 @@ mod metrics_history;
 mod namespace;
 mod node_shell;
 mod notifications;
+mod placement;
 mod pod_security;
 mod preview;
 mod project_deletion;
