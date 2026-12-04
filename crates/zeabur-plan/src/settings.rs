@@ -42,6 +42,8 @@ use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Map, Value, json};
 use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
+use zeabur_model::adapters::group::PART_OF_LABEL;
+use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
 use zeabur_model::{SourceKind, WorkloadKind, WorkloadRef};
 
@@ -426,10 +428,15 @@ impl<'a> Planner<'a> {
         let current = self.current(index);
         let path = pointer(&["metadata", "labels", &key]);
         let before = current.pointer(&path).cloned();
-        let operations = match (before, group) {
-            (Some(before), Some(group)) if before.as_str() == Some(group) => vec![],
-            (Some(before), Some(group)) => vec![test(&path, before), replace(&path, json!(group))],
-            (None, Some(group)) => set_key(&current, "labels", &key, group),
+        // Without the label, `part-of` would group the workload again: an empty label keeps it out.
+        let part_of = label(found.meta().labels.as_ref(), PART_OF_LABEL).is_some();
+        let target = group.or(part_of.then_some(""));
+        let operations = match (before, target) {
+            (Some(before), Some(target)) if before.as_str() == Some(target) => vec![],
+            (Some(before), Some(target)) => {
+                vec![test(&path, before), replace(&path, json!(target))]
+            }
+            (None, Some(target)) => set_key(&current, "labels", &key, target),
             (Some(before), None) => vec![test(&path, before), remove(&path)],
             (None, None) => vec![],
         };

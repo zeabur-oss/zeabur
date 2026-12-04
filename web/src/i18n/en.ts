@@ -227,11 +227,6 @@ export const en = {
   "phase.Unknown": "Unknown",
 
   // Roles
-  "role.web": "Web",
-  "role.internal": "Private services",
-  "role.worker": "Background",
-  "role.job": "Jobs",
-  "role.data": "Data",
 
   // Metrics
   "metric.restarts": "Restarts",

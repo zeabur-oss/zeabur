@@ -169,7 +169,7 @@ describe("an image reference", () => {
 
 describe("grouping services in the sidebar", () => {
   const names = (services: Service[]) =>
-    groupServices(services).map((g) => [g.name ?? g.role ?? "", g.services.map((s) => s.name)])
+    groupServices(services).map((g) => [g.name ?? "", g.services.map((s) => s.name)])
 
   test("one named group lists the rest as ungrouped", () => {
     const shop = service("shop", { group: "shop" })
@@ -180,12 +180,9 @@ describe("grouping services in the sidebar", () => {
     ])
   })
 
-  test("with no named group, services group by role", () => {
+  test("with no named group, services of every role share one list", () => {
     const db = service("db", { role: "data" })
     const api = service("api")
-    expect(names([api, db])).toStrictEqual([
-      ["worker", ["api"]],
-      ["data", ["db"]],
-    ])
+    expect(names([db, api])).toStrictEqual([["", ["api", "db"]]])
   })
 })

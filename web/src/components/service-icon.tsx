@@ -54,8 +54,3 @@ export function ServiceIcon({
     <Glyph aria-hidden="true" className={cn("shrink-0 text-muted-foreground", glyph, className)} />
   )
 }
-
-export function RoleIcon({ role, className }: { role: Role; className?: string }) {
-  const Glyph = roleIcons[role]
-  return <Glyph aria-hidden="true" className={cn("shrink-0", className)} />
-}

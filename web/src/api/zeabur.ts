@@ -2351,7 +2351,9 @@ export type Change =
     }
   | {
       /**
-       * The group; absent takes the workload out of its group.
+       * The group; absent takes the workload out of its group. A workload with
+       * `app.kubernetes.io/part-of` then gets an empty group label, so `part-of` does not
+       * group it again.
        * @nullable
        */
       group?: string | null

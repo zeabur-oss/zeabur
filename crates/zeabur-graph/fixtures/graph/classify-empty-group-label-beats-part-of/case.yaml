@@ -1,0 +1,2 @@
+description: An empty group label puts a workload in no group, even when app.kubernetes.io/part-of names an application.
+operation: graph.classify

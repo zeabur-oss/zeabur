@@ -132,7 +132,7 @@ containers:
 
 ## 在側邊欄把服務分組
 
-專案側邊欄預設按角色列出服務，例如網頁服務和資料庫。想改用你取的組名來分：
+專案側邊欄預設把服務列成一張清單。想改用你取的組名來分：
 
 1. 在專案側邊欄點**服務**旁邊的**服務分組**按鈕。
 2. 把服務拖到想放的組。沒有分組的服務列在最後的**未分組**。用鍵盤的話，先把焦點移到服務上，按空白鍵拿起，用方向鍵移到其他組，再按空白鍵放下。
@@ -154,7 +154,13 @@ kubectl -n demo label deployment/web zeabur.com/group=shop
 kubectl -n demo label deployment/web zeabur.com/group-
 ```
 
-第二行指令會把服務移出分組。Helm chart 設定的 `app.kubernetes.io/component` 標籤不算分組。
+第二行指令會把服務移出分組。
+
+工作負載沒有 `zeabur.com/group` 標籤時，會分到 `app.kubernetes.io/part-of` 標籤寫的組，所以設定了 `part-of` 的 Helm chart，服務會列在一起。這類工作負載要留在未分組，就把 `zeabur.com/group` 設成空值；在**服務分組**把它拖到**未分組**時會自動設好。`app.kubernetes.io/component` 標籤不算分組。
+
+```sh
+kubectl -n demo label deployment/web zeabur.com/group=
+```
 
 ## 確認結果
 

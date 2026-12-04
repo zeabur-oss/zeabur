@@ -132,7 +132,7 @@ If a service has settings beyond what Compatible permits, such as host access, t
 
 ## Group services in the sidebar
 
-The project sidebar lists services by role, such as web services and databases. To list them by groups you name instead:
+The project sidebar lists services in one list. To list them by groups you name instead:
 
 1. In the project sidebar, select the **Group services** button next to **Services**.
 2. Drag each service into a group. The services in no group are under **Ungrouped**, at the end. With the keyboard, focus a service, press Space to pick it up, use the arrow keys to move it to another group and press Space to drop it.
@@ -154,7 +154,13 @@ kubectl -n demo label deployment/web zeabur.com/group=shop
 kubectl -n demo label deployment/web zeabur.com/group-
 ```
 
-The second command takes the service out of its group. The `app.kubernetes.io/component` label that Helm charts set doesn't make a group.
+The second command takes the service out of its group.
+
+A workload with no `zeabur.com/group` label is in the group its `app.kubernetes.io/part-of` label names, so a Helm chart that sets `part-of` lists its services together. An empty `zeabur.com/group` label keeps such a workload in no group; **Group services** sets it when you move one to **Ungrouped**. The `app.kubernetes.io/component` label doesn't make a group.
+
+```sh
+kubectl -n demo label deployment/web zeabur.com/group=
+```
 
 ## Verify the result
 

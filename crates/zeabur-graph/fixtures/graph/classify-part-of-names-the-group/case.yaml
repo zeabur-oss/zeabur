@@ -1,0 +1,2 @@
+description: A Deployment with app.kubernetes.io/part-of and no group label is in the group part-of names.
+operation: graph.classify

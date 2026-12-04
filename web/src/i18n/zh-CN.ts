@@ -220,12 +220,6 @@ export const zhCN: Messages = {
   "phase.Failed": "失败",
   "phase.Unknown": "未知",
 
-  "role.web": "网站",
-  "role.internal": "私有服务",
-  "role.worker": "后台服务",
-  "role.job": "批处理任务",
-  "role.data": "数据",
-
   "metric.restarts": "重启次数",
   "metric.warnings": "警告",
   "metric.services": "服务",

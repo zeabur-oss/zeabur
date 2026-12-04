@@ -23,6 +23,7 @@ use k8s_openapi::api::core::v1::{Container, PodSpec, PodTemplateSpec, Volume};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use serde_json::{Value, json};
 use zeabur_model::adapters::LABEL_TASK_OF;
+use zeabur_model::adapters::group::group_with;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
@@ -104,13 +105,8 @@ impl<'a> Planner<'a> {
             (SERVICE_LABEL.to_owned(), task.name.to_owned()),
             (LABEL_TASK_OF.to_owned(), task.from.name.clone()),
         ]);
-        if let Some(group) = found
-            .meta()
-            .labels
-            .as_ref()
-            .and_then(|l| l.get(self.conventions.group_label.as_ref()))
-        {
-            labels.insert(self.conventions.group_label.to_string(), group.clone());
+        if let Some(group) = group_with(found.meta().labels.as_ref(), &self.conventions) {
+            labels.insert(self.conventions.group_label.to_string(), group.to_owned());
         }
         let cron_job = CronJob {
             metadata: ObjectMeta {

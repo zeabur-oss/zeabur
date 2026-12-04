@@ -92,11 +92,13 @@ test("builds are left out", () => {
 test("a root goes to the group of its strongest workload", () => {
   const app = owner("apps.example.com/v1", "App", "shop", "2026-10-01T00:00:00Z")
   const services = [
-    service("Deployment", "shop-worker", "worker", app),
-    service("Deployment", "shop-web", "web", app),
+    { ...service("Deployment", "shop-worker", "worker", app), group: "jobs" },
+    { ...service("Deployment", "shop-web", "web", app), group: "shop" },
   ]
   const groups = groupRoots(projectRoots(services, [app]))
-  expect(groups.map((g) => [g.role, g.roots.map((r) => r.owner?.kind)])).toEqual([["web", ["App"]]])
+  expect(groups.map((g) => [g.name, g.roots.map((r) => r.owner?.kind)])).toEqual([
+    ["shop", ["App"]],
+  ])
 })
 
 test("the chain names each owner up to the root", () => {

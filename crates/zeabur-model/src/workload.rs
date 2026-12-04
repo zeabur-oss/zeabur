@@ -218,7 +218,8 @@ pub enum Phase {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Classification {
-    /// The group the group label (`zeabur.com/group`) names. None when the label is absent.
+    /// The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
+    /// None when neither is set, or when the group label is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
 }

@@ -166,7 +166,7 @@ spec:
                   drop: [ALL]
 ```
 
-- 标签 `zeabur.com/task-of` 的值是源服务的名称，界面据此将任务列在源服务的**定时任务**中。如果源服务有 `zeabur.com/group` 标签，也会一并复制。
+- 标签 `zeabur.com/task-of` 的值是源服务的名称，界面据此将任务列在源服务的**定时任务**中。如果源服务在某个分组里，任务也会带上该分组的 `zeabur.com/group` 标签。
 - 容器的 `image`、`env`、`envFrom`、`workingDir`、`imagePullPolicy`、`resources`、`securityContext`、`volumeMounts` 从源容器复制，Pod 的 `serviceAccountName`、`securityContext`、`imagePullSecrets`、`nodeSelector`、`affinity`、`tolerations` 从源 Pod 复制。如果挂载了卷，也会复制用到的 `volumes`。
 - 命令统一写成 `["/bin/sh", "-c", "<命令>"]`。
 - `concurrencyPolicy` 的 `Forbid`、`Allow`、`Replace` 依次对应**跳过这次**、**两次同时运行**、**停止上一次，改运行这次**。

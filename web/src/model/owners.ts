@@ -150,7 +150,7 @@ export interface RootGroup extends Omit<ServiceGroup, "services"> {
   roots: Root[]
 }
 
-/** The role groups of `groupServices`, each root placed by its lead workload. */
+/** The groups of `groupServices`, each root placed by its lead workload. */
 export function groupRoots(roots: Root[]): RootGroup[] {
   const byLead = new Map(roots.map((root) => [root.lead, root]))
   return groupServices(roots.map((root) => root.lead)).map(({ services, ...group }) => ({
