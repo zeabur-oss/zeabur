@@ -548,10 +548,12 @@ fn in_namespace<K: kube::Resource>(objects: Vec<K>, namespace: &str) -> Vec<K> {
         .collect()
 }
 
-/// What one cluster-wide read gave: the objects that read as `K`, and those that do not.
+/// What one cluster-wide read gave: the objects that read as `K`, those that do not, and
+/// whether the person may not list them at all.
 struct Parsed<K> {
     objects: Vec<K>,
     unparsed: Vec<Unparsed>,
+    refused: bool,
 }
 
 /// An object that does not read as its kind: where it is and why.
@@ -567,11 +569,17 @@ impl<K> Default for Parsed<K> {
         Self {
             objects: Vec::new(),
             unparsed: Vec::new(),
+            refused: false,
         }
     }
 }
 
 impl<K> Parsed<K> {
+    /// Some objects may be missing: the list was refused, or an object does not read.
+    fn incomplete(&self) -> bool {
+        self.refused || !self.unparsed.is_empty()
+    }
+
     /// The objects in `namespace` that do not read.
     fn unparsed_in(&self, namespace: &str) -> Vec<&Unparsed> {
         self.unparsed
@@ -665,7 +673,10 @@ where
         Reading::NotInstalled => Ok(None),
         Reading::Refused(refusal) => {
             unreadable.push(refusal);
-            Ok(Some(Parsed::default()))
+            Ok(Some(Parsed {
+                refused: true,
+                ..Parsed::default()
+            }))
         }
     }
 }
@@ -807,11 +818,7 @@ pub(crate) async fn get(
         locations.objects.iter().map(v::location).collect();
     let mut listed = newest_first(&backups, &bytes, &readable_locations, &volumes);
     let total_backups = listed.len();
-    v::locate(
-        &mut readable_locations,
-        &listed,
-        !backups.unparsed.is_empty(),
-    );
+    v::locate(&mut readable_locations, &listed, backups.incomplete());
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores, &namespace);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
@@ -823,10 +830,7 @@ pub(crate) async fn get(
     let can_restore = may_create(cluster, "restores", &namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
     // verdict about them is certain.
-    let verdict = if locations.unparsed.is_empty()
-        && schedules.unparsed.is_empty()
-        && backups.unparsed.is_empty()
-    {
+    let verdict = if !locations.incomplete() && !schedules.incomplete() && !backups.incomplete() {
         Verdict::read(&readable_locations, &readable_schedules, &listed)
     } else {
         Verdict::of(VerdictState::Unreadable)

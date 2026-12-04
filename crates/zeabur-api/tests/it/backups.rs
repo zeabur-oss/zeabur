@@ -1316,6 +1316,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_location_whose_backups_are_refused_is_unknown_not_waiting() {
+        let cluster = velero(vec![location(), schedule()]);
+        cluster.update(|s| {
+            s.forbidden_resources.insert("backups.velero.io".to_owned());
+        });
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["locations"][0]["state"], "unknown", "{found}");
+        assert_eq!(found["verdict"]["state"], "unreadable", "{found}");
+    }
+
+    #[tokio::test]
     async fn a_project_whose_backups_are_refused_is_unread_on_the_cluster() {
         let cluster = velero(vec![location(), schedule()]);
         cluster.update(|s| {

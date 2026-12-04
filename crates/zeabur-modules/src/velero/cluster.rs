@@ -630,7 +630,8 @@ fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Opt
 /// Sets each location's `state` from the backups that wrote to it.
 ///
 /// Velero's failed check comes first, then the newest finished backup's outcome. `backups_unread`
-/// says some backup did not read, so what the rest show may hide a later failure.
+/// says some backup did not read or the list was refused, so what the rest show may hide a
+/// later failure.
 pub fn locate(locations: &mut [Location], backups: &[BackupView], backups_unread: bool) {
     for location in locations {
         location.state = location_state(location.phase, &location.name, backups, backups_unread);
