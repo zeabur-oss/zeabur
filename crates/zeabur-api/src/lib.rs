@@ -63,6 +63,7 @@ pub mod rules;
 pub mod services;
 pub mod settings;
 pub mod timeline;
+mod timing;
 pub mod tools;
 pub mod used;
 pub mod views;
@@ -573,6 +574,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         .route("/api", axum::routing::any(handlers::not_found))
         .route("/api/{*rest}", axum::routing::any(handlers::not_found))
         .layer(axum::middleware::from_fn(cache::no_store))
+        .layer(axum::middleware::from_fn(timing::server_timing))
         .layer(handlers::catch_panic())
         .with_state(state)
 }

@@ -43,6 +43,7 @@ pub mod port;
 pub mod recording;
 mod request;
 mod secrets;
+pub mod timing;
 mod watch;
 mod wide;
 mod write;
@@ -472,6 +473,14 @@ fn client(
                 ),
         )
         .map_err(tower::BoxError::from)
+        .map_future(|response| {
+            let start = std::time::Instant::now();
+            async move {
+                let response = response.await;
+                timing::record(start);
+                response
+            }
+        })
         .service(pool);
     Ok(kube::Client::new(service, config.default_namespace))
 }
