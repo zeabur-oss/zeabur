@@ -75,12 +75,11 @@ pub fn namespace(deployment: &Deployment) -> Option<String> {
         .flatten()
         .find(|e| e.name == "VELERO_NAMESPACE")
     else {
-        // `envFrom` may set the variable from a ConfigMap or Secret.
-        return server
-            .env_from
-            .as_ref()
-            .is_none_or(Vec::is_empty)
-            .then(|| DEFAULT.to_owned());
+        // An `envFrom` source may set the variable unless its prefix rules it out.
+        return (!server.env_from.iter().flatten().any(|source| {
+            "VELERO_NAMESPACE".starts_with(source.prefix.as_deref().unwrap_or_default())
+        }))
+        .then(|| DEFAULT.to_owned());
     };
     variable_value(variable, deployment.metadata.namespace.as_deref())
 }
@@ -188,5 +187,10 @@ mod tests {
             "envFrom": [{"configMapRef": {"name": "velero-env"}}]
         }));
         assert_eq!(namespace(&found), None);
+        let found = deployment(&json!({
+            "name": "velero", "args": ["server"],
+            "envFrom": [{"prefix": "AWS_", "secretRef": {"name": "keys"}}]
+        }));
+        assert_eq!(namespace(&found).as_deref(), Some("velero"));
     }
 }
