@@ -250,29 +250,6 @@ export function envSecretsOf(service: Service): string[] {
   return [...names]
 }
 
-export interface ServiceGroup {
-  key: string
-  /** The group label, or absent for the services in no group. */
-  name?: string
-  services: Service[]
-}
-
-/** By group (`zeabur.com/group`, else `app.kubernetes.io/part-of`), the services in no group last. */
-export function groupServices(services: Service[]): ServiceGroup[] {
-  const groups = new Map<string, Service[]>()
-  for (const service of services) {
-    const key = service.group ?? ""
-    groups.set(key, [...(groups.get(key) ?? []), service])
-  }
-  return [...groups.entries()]
-    .toSorted(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
-    .map(([key, list]) => ({
-      key,
-      ...(key ? { name: key } : {}),
-      services: list.toSorted((a, b) => a.name.localeCompare(b.name)),
-    }))
-}
-
 export type Project = Schemas.Project
 
 /** The domains of every service in the project. */

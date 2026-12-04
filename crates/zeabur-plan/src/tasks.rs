@@ -105,7 +105,7 @@ impl<'a> Planner<'a> {
             (SERVICE_LABEL.to_owned(), task.name.to_owned()),
             (LABEL_TASK_OF.to_owned(), task.from.name.clone()),
         ]);
-        if let Some(group) = group_with(found.meta().labels.as_ref(), &self.conventions) {
+        if let Some(group) = group_with(found.meta().labels.as_ref(), self.conventions) {
             labels.insert(self.conventions.group_label.to_string(), group.to_owned());
         }
         let cron_job = CronJob {

@@ -15,8 +15,10 @@ pub fn group_with<'a>(
     labels: Option<&'a BTreeMap<String, String>>,
     conventions: &Conventions,
 ) -> Option<&'a str> {
-    match labels.and_then(|labels| labels.get(conventions.group_label.as_ref())) {
-        Some(group) => Some(group.as_str()).filter(|group| !group.is_empty()),
-        None => label(labels, PART_OF_LABEL),
-    }
+    labels
+        .and_then(|labels| labels.get(conventions.group_label.as_ref()))
+        .map_or_else(
+            || label(labels, PART_OF_LABEL),
+            |group| Some(group.as_str()).filter(|group| !group.is_empty()),
+        )
 }

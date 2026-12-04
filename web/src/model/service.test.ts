@@ -6,7 +6,6 @@ import {
   canonicalKind,
   domainsOf,
   envSecretsOf,
-  groupServices,
   imageParts,
   imageTag,
   serviceOfPod,
@@ -164,25 +163,5 @@ describe("an image reference", () => {
     expect(imageTag(`r.example.com/web:main-1@${DIGEST}`)).toBe("main-1")
     expect(imageTag(`r.example.com/web@${DIGEST}`)).toBe("0123456789ab")
     expect(imageTag("r.example.com:5000/web")).toBe("latest")
-  })
-})
-
-describe("grouping services in the sidebar", () => {
-  const names = (services: Service[]) =>
-    groupServices(services).map((g) => [g.name ?? "", g.services.map((s) => s.name)])
-
-  test("one named group lists the rest as ungrouped", () => {
-    const shop = service("shop", { group: "shop" })
-    const api = service("api")
-    expect(names([api, shop])).toStrictEqual([
-      ["shop", ["shop"]],
-      ["", ["api"]],
-    ])
-  })
-
-  test("with no named group, services of every role share one list", () => {
-    const db = service("db", { role: "data" })
-    const api = service("api")
-    expect(names([db, api])).toStrictEqual([["", ["api", "db"]]])
   })
 })

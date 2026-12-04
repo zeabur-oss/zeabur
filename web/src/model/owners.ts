@@ -1,13 +1,5 @@
 import type { Schemas } from "@/api/client"
-import {
-  groupServices,
-  serviceId,
-  statusOf,
-  type Health,
-  type Role,
-  type Service,
-  type ServiceGroup,
-} from "@/model/service"
+import { serviceId, statusOf, type Health, type Role, type Service } from "@/model/service"
 
 export type Owner = Schemas.Owner
 
@@ -64,7 +56,7 @@ export interface Entry {
 export interface Root {
   /** Absent for a workload that no object in the document controls. */
   owner?: Owner
-  /** The workload whose role places the root in a group. */
+  /** The workload that stands for the root: its health and row. */
   lead: Service
   /** The workloads under the owner, newest run first. */
   entries: Entry[]
@@ -146,17 +138,26 @@ export function projectRoots(services: Service[], owners: readonly Owner[]): Roo
   return [...plain, ...owned]
 }
 
-export interface RootGroup extends Omit<ServiceGroup, "services"> {
+export interface RootGroup {
+  key: string
+  /** The group label, or absent for the roots in no group. */
+  name?: string
   roots: Root[]
 }
 
-/** The groups of `groupServices`, each root placed by its lead workload. */
+/** A root's group: its lead's, else the first of its workloads that has one. */
+const groupOf = (root: Root): string =>
+  root.lead.group ?? root.entries.find((entry) => entry.service.group)?.service.group ?? ""
+
+/** By group (`zeabur.com/group`, else `app.kubernetes.io/part-of`), the roots in no group last. */
 export function groupRoots(roots: Root[]): RootGroup[] {
-  const byLead = new Map(roots.map((root) => [root.lead, root]))
-  return groupServices(roots.map((root) => root.lead)).map(({ services, ...group }) => ({
-    ...group,
-    roots: services
-      .flatMap((lead) => byLead.get(lead) ?? [])
-      .toSorted((a, b) => rootName(a).localeCompare(rootName(b))),
-  }))
+  const groups = new Map<string, Root[]>()
+  for (const root of roots) groups.set(groupOf(root), [...(groups.get(groupOf(root)) ?? []), root])
+  return [...groups.entries()]
+    .toSorted(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
+    .map(([key, list]) => ({
+      key,
+      ...(key ? { name: key } : {}),
+      roots: list.toSorted((a, b) => rootName(a).localeCompare(rootName(b))),
+    }))
 }

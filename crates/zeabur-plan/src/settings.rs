@@ -428,9 +428,15 @@ impl<'a> Planner<'a> {
         let current = self.current(index);
         let path = pointer(&["metadata", "labels", &key]);
         let before = current.pointer(&path).cloned();
-        // Without the label, `part-of` would group the workload again: an empty label keeps it out.
-        let part_of = label(found.meta().labels.as_ref(), PART_OF_LABEL).is_some();
-        let target = group.or(part_of.then_some(""));
+        // The label holds only what differs from `part-of`: the group `part-of` names needs no
+        // label, and no group needs an empty one when `part-of` names a group.
+        let part_of = label(found.meta().labels.as_ref(), PART_OF_LABEL);
+        let target = match (group, part_of) {
+            (Some(group), Some(part_of)) if group == part_of => None,
+            (Some(group), _) => Some(group),
+            (None, Some(_)) => Some(""),
+            (None, None) => None,
+        };
         let operations = match (before, target) {
             (Some(before), Some(target)) if before.as_str() == Some(target) => vec![],
             (Some(before), Some(target)) => {

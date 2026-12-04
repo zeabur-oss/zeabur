@@ -156,7 +156,7 @@ kubectl -n demo label deployment/web zeabur.com/group-
 
 The second command takes the service out of its group.
 
-A workload with no `zeabur.com/group` label is in the group its `app.kubernetes.io/part-of` label names, so a Helm chart that sets `part-of` lists its services together. An empty `zeabur.com/group` label keeps such a workload in no group; **Group services** sets it when you move one to **Ungrouped**. The `app.kubernetes.io/component` label doesn't make a group.
+A workload with no `zeabur.com/group` label is in the group its `app.kubernetes.io/part-of` label names, so a Helm chart that sets `part-of` lists its services together. An empty `zeabur.com/group` label keeps such a workload in no group; **Group services** sets it when you move one to **Ungrouped**. Moving the workload back to the group `part-of` names removes the label, so the workload follows the chart again. The `app.kubernetes.io/component` label doesn't make a group.
 
 ```sh
 kubectl -n demo label deployment/web zeabur.com/group=

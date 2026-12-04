@@ -156,7 +156,7 @@ kubectl -n demo label deployment/web zeabur.com/group-
 
 第二行指令會把服務移出分組。
 
-工作負載沒有 `zeabur.com/group` 標籤時，會分到 `app.kubernetes.io/part-of` 標籤寫的組，所以設定了 `part-of` 的 Helm chart，服務會列在一起。這類工作負載要留在未分組，就把 `zeabur.com/group` 設成空值；在**服務分組**把它拖到**未分組**時會自動設好。`app.kubernetes.io/component` 標籤不算分組。
+工作負載沒有 `zeabur.com/group` 標籤時，會分到 `app.kubernetes.io/part-of` 標籤寫的組，所以設定了 `part-of` 的 Helm chart，服務會列在一起。這類工作負載要留在未分組，就把 `zeabur.com/group` 設成空值；在**服務分組**把它拖到**未分組**時會自動設好。再把它拖回 `part-of` 寫的那個組，標籤就會被移除，服務又會跟著 chart 分組。`app.kubernetes.io/component` 標籤不算分組。
 
 ```sh
 kubectl -n demo label deployment/web zeabur.com/group=
