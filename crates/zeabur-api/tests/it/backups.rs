@@ -1486,6 +1486,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_velero_s_api_a_person_who_cannot_list_deployments_sees_it_not_installed() {
+        let cluster = MemoryCluster::new(State::default());
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+            s.forbidden_resources.insert("deployments.apps".to_owned());
+        });
+        let app = app(&cluster);
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        let velero = project["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["module"] == "velero")
+            .unwrap();
+        assert_eq!(velero["state"], "not-installed", "{project}");
+    }
+
+    #[tokio::test]
     async fn a_project_restore_is_sent_after_it_is_written() {
         let cluster = velero(vec![
             location(),

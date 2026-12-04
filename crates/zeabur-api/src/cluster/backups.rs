@@ -533,18 +533,25 @@ pub(crate) enum Velero {
     In(String),
     /// Servers run in more than one namespace, in order.
     Several(Vec<String>),
-    /// No Deployment runs a Velero server.
+    /// kube-apiserver does not serve Velero's API, or no Deployment runs its server.
     NotInstalled,
     /// The person may not list Deployments in every namespace.
     Refused(UnreadableView),
 }
 
-/// Finds Velero's server Deployments by their labels; Velero works in their namespace.
+/// Finds Velero's server Deployments by their labels; Velero works in their namespace. Without
+/// Velero's API it is not installed, whatever the person may list.
 ///
 /// # Errors
 ///
 /// When kube-apiserver fails.
 pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, ApiError> {
+    let api = format!("{}/{}", velero::SCHEDULES.group, velero::SCHEDULES.version);
+    match cluster.serves(&api).await {
+        Ok(Some(false)) => return Ok(Velero::NotInstalled),
+        Ok(_) => {}
+        Err(error) => return Err(ApiError::from(error.into_problem("Velero's API"))),
+    }
     let deployments = ResourceRef::of::<Deployment>();
     let mut namespaces = std::collections::BTreeSet::new();
     for (key, value) in velero::server::LABELS {
