@@ -382,15 +382,7 @@ async fn backups(
         Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),
     }
-    let namespace = match crate::cluster::backups::velero_namespace(cluster).await? {
-        crate::cluster::backups::Velero::In(namespace) => namespace,
-        crate::cluster::backups::Velero::NotInstalled => return Ok(out),
-        crate::cluster::backups::Velero::Refused(refusal) => {
-            unreadable.push(refused_list(&refusal, None));
-            return Ok(out);
-        }
-    };
-    let velero = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, Some(&namespace))
+    let velero = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, None)
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
@@ -405,7 +397,7 @@ async fn backups(
             }
         }
         Reading::NotInstalled => {}
-        Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(&namespace))),
+        Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, None)),
     }
     Ok(out)
 }

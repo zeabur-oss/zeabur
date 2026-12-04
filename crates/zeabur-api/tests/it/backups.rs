@@ -17,7 +17,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, run_velero, send};
+    use crate::common::{app, send};
+    use crate::velero::run_velero;
 
     const SECRET_KEY: &str = "very-secret-access-key";
 

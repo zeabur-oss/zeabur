@@ -46,7 +46,7 @@ mod tests {
             .collect(),
             ..State::default()
         });
-        cluster.update(|s| crate::common::run_velero(s, "velero"));
+        cluster.update(|s| crate::velero::run_velero(s, "velero"));
         cluster
     }
 

@@ -52,6 +52,8 @@ mod terminal;
 mod timeline;
 mod trace;
 mod usage;
+#[cfg(test)]
+mod velero;
 mod volume_restores;
 mod writes;
 mod zeabur_version;
