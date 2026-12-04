@@ -156,7 +156,7 @@ pub(crate) async fn fetch(
     backup: &str,
     what: Download,
 ) -> Result<axum::body::Body, ApiError> {
-    let namespace = super::backups::velero_namespace(state).await?;
+    let namespace = super::backups::installed_velero(cluster).await?;
     let super::backups::Found::Read(found) = objects(cluster, &namespace).await? else {
         return Err(not_installed());
     };

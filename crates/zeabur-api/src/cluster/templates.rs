@@ -363,7 +363,6 @@ mod tests {
                 ..Detection::default()
             },
             tested_version: None,
-            namespace: None,
             unsupported: None,
             memory: None,
         }

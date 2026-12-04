@@ -93,3 +93,26 @@ pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Va
     assert_eq!(status, StatusCode::OK, "{applied}");
     planned
 }
+
+/// Runs Velero's server in `namespace`, as its chart installs it.
+pub(crate) fn run_velero(state: &mut zeabur_kube::memory::State, namespace: &str) {
+    let server = serde_json::from_value(json!({
+        "metadata": {"name": "velero", "namespace": namespace,
+                     "labels": {"app.kubernetes.io/name": "velero"}},
+        "spec": {"selector": {}, "template": {"spec": {"containers": [{
+            "name": "velero", "args": ["server"],
+            "env": [{"name": "VELERO_NAMESPACE",
+                     "valueFrom": {"fieldRef": {"fieldPath": "metadata.namespace"}}}]
+        }]}}}
+    }))
+    .expect("a Deployment");
+    state
+        .objects
+        .entry(namespace.to_owned())
+        .or_insert_with(|| zeabur_kube::NamespaceObjects {
+            namespace: namespace.to_owned(),
+            ..zeabur_kube::NamespaceObjects::default()
+        })
+        .deployments
+        .push(server);
+}

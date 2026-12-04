@@ -64,7 +64,6 @@ pub(super) async fn compute(
     now: &str,
     read_at: Timestamp,
     zeabur_namespaces: Vec<String>,
-    components: &[zeabur_catalog::Component],
 ) -> Result<Plan, ApiError> {
     let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
     let what = format!("namespace {project}");
@@ -97,7 +96,7 @@ pub(super) async fn compute(
         .into_iter()
         .filter_map(|p| p.metadata.name)
         .collect();
-    let backups = backups(cluster, components, project, read_at, &mut unreadable).await?;
+    let backups = backups(cluster, project, read_at, &mut unreadable).await?;
     let deletion = DeletionInput {
         zeabur_namespaces,
         databases,
@@ -341,7 +340,6 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
 /// [`Backups::stored`]: zeabur_modules::databases::Backups::stored
 async fn backups(
     cluster: &dyn Cluster,
-    components: &[zeabur_catalog::Component],
     project: &str,
     now: Timestamp,
     unreadable: &mut Vec<Denied>,
@@ -384,8 +382,15 @@ async fn backups(
         Reading::NotInstalled => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),
     }
-    let namespace = crate::cluster::modules::namespace(components, &velero::MODULE)?;
-    let velero = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, Some(namespace))
+    let namespace = match crate::cluster::backups::velero_namespace(cluster).await? {
+        crate::cluster::backups::Velero::In(namespace) => namespace,
+        crate::cluster::backups::Velero::NotInstalled => return Ok(out),
+        crate::cluster::backups::Velero::Refused(refusal) => {
+            unreadable.push(refused_list(&refusal, None));
+            return Ok(out);
+        }
+    };
+    let velero = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, Some(&namespace))
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
@@ -400,7 +405,7 @@ async fn backups(
             }
         }
         Reading::NotInstalled => {}
-        Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(namespace))),
+        Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(&namespace))),
     }
     Ok(out)
 }

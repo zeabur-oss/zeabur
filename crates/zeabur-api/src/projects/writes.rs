@@ -320,7 +320,6 @@ async fn compute_any(
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
-    components: &[zeabur_catalog::Component],
 ) -> Result<(Plan, ReadyPods), ApiError> {
     let none = |plan| (plan, ReadyPods::new());
     made::refuse_unknown_restarts(request)?;
@@ -351,7 +350,6 @@ async fn compute_any(
             now,
             read_at,
             project_deletion::zeabur_namespaces(settings),
-            components,
         )
         .await
         .map(none)
@@ -390,8 +388,7 @@ pub(crate) async fn plan(
         handoff: handoff.as_ref(),
         zeabur: state.terminals.as_deref(),
     };
-    let current = crate::cluster::catalog::current(&state).await;
-    let catalog = current.templates;
+    let catalog = crate::cluster::catalog::current(&state).await.templates;
     templates::check_forms(&catalog, &request)?;
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
     let templates::Opened {
@@ -411,7 +408,6 @@ pub(crate) async fn plan(
         &made_at,
         now,
         &state.settings,
-        &current.components,
     )
     .await?;
     if creations::creates(&opened) {
@@ -546,9 +542,8 @@ async fn apply_claims(
         handoff: handoff.as_ref(),
         zeabur: state.terminals.as_deref(),
     };
-    let current = crate::cluster::catalog::current(state).await;
     let opened = templates::open_as_planned(
-        &current.templates,
+        &crate::cluster::catalog::current(state).await.templates,
         project,
         state.settings.domains.cluster_issuer.as_deref(),
         claims.request.clone(),
@@ -562,7 +557,6 @@ async fn apply_claims(
         &claims.made_at,
         (state.clock)(),
         &state.settings,
-        &current.components,
     )
     .await?;
     let (namespace, target_cluster) = planner.writer(&claims.request, project, cluster.as_ref())?;

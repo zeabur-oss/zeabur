@@ -61,11 +61,6 @@ pub struct Component {
     #[serde(skip)]
     #[schema(ignore)]
     pub tested_version: Option<String>,
-    /// The namespace its first release installs into (`velero`): where Zeabur installs it, so
-    /// the only namespace Zeabur reads it in.
-    #[serde(skip)]
-    #[schema(ignore)]
-    pub namespace: Option<String>,
     /// What it uses that Zeabur cannot install yet, from the catalog release Zeabur read; absent
     /// when Zeabur installs it, or has not read the catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -152,11 +147,6 @@ pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
                     .collect(),
                 kube_version: declaration.kube_version.clone(),
                 tested_version: tested_version(&declaration.releases, &declaration.detection),
-                namespace: declaration
-                    .releases
-                    .iter()
-                    .find_map(Release::namespace)
-                    .map(str::to_owned),
                 memory: idle(&file.measurements)
                     .map(|idle| component_memory(idle, declaration.resources.as_ref())),
                 detection: declaration.detection.clone(),
@@ -610,7 +600,6 @@ mod tests {
             kube_version: kube_version.to_owned(),
             detection: Detection::default(),
             tested_version: None,
-            namespace: None,
             unsupported: None,
             memory: None,
         }

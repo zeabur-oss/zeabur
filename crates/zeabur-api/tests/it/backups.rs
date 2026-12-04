@@ -17,7 +17,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, send};
+    use crate::common::{app, run_velero, send};
 
     const SECRET_KEY: &str = "very-secret-access-key";
 
@@ -40,11 +40,17 @@ mod tests {
     }
 
     fn velero(dynamic: Vec<DynamicObject>) -> MemoryCluster {
-        MemoryCluster::new(State {
+        velero_in("velero", dynamic)
+    }
+
+    fn velero_in(namespace: &str, dynamic: Vec<DynamicObject>) -> MemoryCluster {
+        let mut state = State {
             served: served(),
             dynamic,
             ..State::default()
-        })
+        };
+        run_velero(&mut state, namespace);
+        MemoryCluster::new(state)
     }
 
     async fn plan(app: &Router, request: &Value) -> (StatusCode, Value) {
@@ -142,6 +148,7 @@ mod tests {
                 forbidden_resources: forbidden.into_iter().map(str::to_owned).collect(),
                 ..State::default()
             });
+            cluster.update(|s| run_velero(s, "velero"));
             let (status, found) =
                 send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
             assert_eq!(status, StatusCode::OK, "{found}");
@@ -355,14 +362,7 @@ mod tests {
         }))
         .unwrap();
         cluster.update(|s| {
-            s.objects.insert(
-                "velero".to_owned(),
-                NamespaceObjects {
-                    namespace: "velero".to_owned(),
-                    daemon_sets: vec![agent],
-                    ..NamespaceObjects::default()
-                },
-            );
+            s.objects.get_mut("velero").unwrap().daemon_sets.push(agent);
         });
         let app = app(&cluster);
         applied(
@@ -514,6 +514,7 @@ mod tests {
             refused_rights: ["create restores".to_owned()].into(),
             ..State::default()
         });
+        cluster.update(|s| run_velero(s, "velero"));
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["canChange"], "allowed");
@@ -592,7 +593,7 @@ mod tests {
         schedule.metadata.namespace = Some("backup-tools".to_owned());
         schedule.data["spec"]["schedule"] = json!(5);
         let (status, found) = send(
-            &app(&velero(vec![location, schedule])),
+            &app(&velero_in("backup-tools", vec![location, schedule])),
             "GET",
             "/api/v1/cluster/backups",
             None,
@@ -1317,10 +1318,10 @@ mod tests {
         );
     }
 
-    /// Velero is read only in the namespace the catalog installs it in; an install elsewhere
-    /// is not Zeabur's, and its locations and backups do not count.
+    /// Velero is read where its server works: an install of its own in another namespace
+    /// counts, and objects in a namespace no server works in do not.
     #[tokio::test]
-    async fn velero_outside_the_catalog_namespace_is_not_read() {
+    async fn velero_is_read_where_its_server_works() {
         let run = |namespace: &str, phase: &str, started: &str| {
             object(json!({
                 "apiVersion": "velero.io/v1", "kind": "Backup",
@@ -1331,19 +1332,48 @@ mod tests {
         };
         let mut other = location();
         other.metadata.namespace = Some("velero-2".to_owned());
-        let cluster = velero(vec![
-            location(),
-            other,
-            schedule(),
-            run("velero", "Completed", "2026-12-02T01:00:00Z"),
-            run("velero-2", "Failed", "2026-12-02T02:00:00Z"),
-        ]);
+        let cluster = velero_in(
+            "velero-2",
+            vec![
+                location(),
+                other,
+                run("velero", "Completed", "2026-12-02T01:00:00Z"),
+                run("velero-2", "Failed", "2026-12-02T02:00:00Z"),
+            ],
+        );
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["namespace"], "velero", "{found}");
+        assert_eq!(found["namespace"], "velero-2", "{found}");
         assert_eq!(found["locations"].as_array().unwrap().len(), 1, "{found}");
-        assert_eq!(found["locations"][0]["state"], "ok", "{found}");
         assert_eq!(found["totalBackups"], 1, "{found}");
+    }
+
+    /// Two Velero servers in different namespaces: the page says it cannot tell which is
+    /// Zeabur's instead of picking one.
+    #[tokio::test]
+    async fn two_velero_servers_are_a_conflict() {
+        let cluster = velero(vec![location()]);
+        cluster.update(|s| run_velero(s, "velero-2"));
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{found}");
+        assert!(
+            found["detail"].as_str().unwrap().contains("velero-2"),
+            "{found}"
+        );
+    }
+
+    /// Velero's resources without its server: Velero is not installed.
+    #[tokio::test]
+    async fn velero_without_its_server_is_not_installed() {
+        let cluster = MemoryCluster::new(State {
+            served: served(),
+            dynamic: vec![location()],
+            ..State::default()
+        });
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert!(found.get("namespace").is_none(), "{found}");
+        assert!(found["locations"].as_array().unwrap().is_empty(), "{found}");
     }
 
     /// The newest backup is the one that started last, on both pages, even when an older one
@@ -1417,7 +1447,8 @@ mod tests {
                 "shop",
                 &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
             ));
-            s.forbidden_resources.insert("backups.velero.io".to_owned());
+            s.forbidden_in_namespaces
+                .insert("backups.velero.io".to_owned());
         });
         let app = app(&cluster);
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;

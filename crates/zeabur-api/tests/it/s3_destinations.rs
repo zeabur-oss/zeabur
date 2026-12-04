@@ -26,7 +26,7 @@ mod tests {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();
-        MemoryCluster::new(State {
+        let cluster = MemoryCluster::new(State {
             namespaces: vec![namespace],
             objects: BTreeMap::from([(
                 "shop".to_owned(),
@@ -45,7 +45,9 @@ mod tests {
             .map(|(r, k)| ServedResource::readable("velero.io", "v1", r, k, true))
             .collect(),
             ..State::default()
-        })
+        });
+        cluster.update(|s| crate::common::run_velero(s, "velero"));
+        cluster
     }
 
     async fn applied(app: &Router, base: &str, request: &Value) -> (Value, Value) {

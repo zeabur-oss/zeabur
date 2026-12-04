@@ -7,10 +7,7 @@
 use std::time::Duration;
 
 use zeabur_catalog::{Component, ComponentRef};
-use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError};
-
-use crate::error::ApiError;
 
 /// How long a `metrics.k8s.io` read may take. metrics-server answers in milliseconds; when
 /// kube-apiserver cannot reach it, it answers only after about a minute, and the pages that show
@@ -76,31 +73,6 @@ pub(crate) fn component(
     module: &zeabur_modules::Module,
 ) -> Option<ComponentRef> {
     zeabur_catalog::component_ref(catalogue, module.component?)
-}
-
-/// The namespace Zeabur installs `module`'s component in, from the catalogue: the only namespace
-/// its objects are read in. An install elsewhere is not Zeabur's and is not read.
-///
-/// # Errors
-///
-/// `Unavailable` when the catalogue is not read yet or names no namespace for the component.
-pub(crate) fn namespace<'a>(
-    catalogue: &'a [Component],
-    module: &zeabur_modules::Module,
-) -> Result<&'a str, ApiError> {
-    module
-        .component
-        .and_then(|id| catalogue.iter().find(|c| c.id == id))
-        .and_then(|c| c.namespace.as_deref())
-        .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::Unavailable,
-                format!(
-                    "Zeabur has not read the catalog yet, so it does not know where {} is installed.",
-                    module.id
-                ),
-            ))
-        })
 }
 
 #[cfg(test)]

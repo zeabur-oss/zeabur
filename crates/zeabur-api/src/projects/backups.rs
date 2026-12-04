@@ -24,6 +24,7 @@ use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target};
 use zeabur_modules::databases::Engine;
 use zeabur_modules::{Module, Reading};
 
+use crate::cluster::backups::Velero;
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -186,7 +187,7 @@ async fn gather(
     project: &str,
     claims: &[ObjectMeta],
     names: &[String],
-    velero_namespace: &str,
+    velero_at: Velero,
 ) -> Result<Gathered, ClusterError> {
     let mut g = Gathered::default();
     let unreadable = &mut g.unreadable;
@@ -219,20 +220,27 @@ async fn gather(
     }
     {
         use zeabur_modules::velero;
-        let state = match read_all(
-            cluster,
-            [&velero::SCHEDULES, &velero::BACKUPS],
-            Some(velero_namespace),
-            unreadable,
-        )
-        .await?
-        {
-            Ok([schedules, runs]) => {
-                g.findings
-                    .push(velero::findings(project, &schedules, &runs, names));
-                ProviderState::Installed
+        let state = match velero_at {
+            Velero::NotInstalled => ProviderState::NotInstalled,
+            Velero::Refused(refusal) => {
+                unreadable.push(refusal);
+                ProviderState::Refused
             }
-            Err(state) => state,
+            Velero::In(namespace) => match read_all(
+                cluster,
+                [&velero::SCHEDULES, &velero::BACKUPS],
+                Some(&namespace),
+                unreadable,
+            )
+            .await?
+            {
+                Ok([schedules, runs]) => {
+                    g.findings
+                        .push(velero::findings(project, &schedules, &runs, names));
+                    ProviderState::Installed
+                }
+                Err(state) => state,
+            },
         };
         g.providers
             .push(provider(catalogue, &velero::MODULE, state));
@@ -367,14 +375,13 @@ pub(crate) async fn read(
         })?
         .unwrap_or_default();
     let names: Vec<String> = claims.iter().filter_map(|c| c.name.clone()).collect();
-    let velero_namespace =
-        crate::cluster::modules::namespace(catalogue, &zeabur_modules::velero::MODULE)?;
+    let velero_at = crate::cluster::backups::velero_namespace(cluster).await?;
     let Gathered {
         findings,
         providers,
         databases,
         mut unreadable,
-    } = gather(cluster, catalogue, &project, &claims, &names, velero_namespace)
+    } = gather(cluster, catalogue, &project, &claims, &names, velero_at)
         .await
         .map_err(failed)?;
     let volumes = volumes(cluster, &project, &claims, &mut unreadable)

@@ -698,8 +698,9 @@ mod tests {
                 s.served
                     .push(ServedResource::readable(group, "v1", resource, kind, true));
             }
-            s.forbidden_resources
+            s.forbidden_in_namespaces
                 .insert("schedules.velero.io".to_owned());
+            crate::common::run_velero(s, "velero");
             if let Some(objects) = s.objects.get_mut("shop") {
                 objects.persistent_volume_claims.push(
                     serde_json::from_value(json!({
@@ -779,6 +780,7 @@ mod tests {
                     true,
                 ));
             }
+            crate::common::run_velero(s, "velero");
         });
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
         assert_eq!(coverage["cluster"], json!({"as": "notCovered"}));
