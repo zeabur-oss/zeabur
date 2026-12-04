@@ -737,11 +737,11 @@ pub(crate) async fn get(
     Person(cluster): Person,
 ) -> Result<Json<ClusterBackups>, ApiError> {
     let cluster = cluster.as_ref();
-    let namespace = velero_namespace(&state).await?;
+    let components = crate::cluster::catalog::current(&state).await.components;
+    let namespace = crate::cluster::modules::namespace(&components, &velero::MODULE)?.to_owned();
     crate::head::require(cluster, &reads(&namespace), "the cluster's backups").await?;
     let mut unreadable = Vec::new();
     let k8up = k8up_state(cluster, &mut unreadable).await?;
-    let components = crate::cluster::catalog::current(&state).await.components;
     let providers = |velero_state| {
         vec![
             provider(&components, &k8up::MODULE, k8up),
