@@ -533,67 +533,33 @@ pub(crate) enum Velero {
     In(String),
     /// No Deployment runs a Velero server.
     NotInstalled,
-    /// The person may not list or read the Deployments that may run Velero.
+    /// The person may not list Deployments in every namespace.
     Refused(UnreadableView),
 }
 
-/// Finds Velero's server Deployments by their labels and reads where each works.
+/// Finds Velero's server Deployments by their labels; Velero works in their namespace.
 ///
 /// # Errors
 ///
-/// When kube-apiserver fails, or when the servers work in more than one namespace or one does not
-/// say where: then Zeabur cannot tell which namespace holds the cluster's backups.
+/// When kube-apiserver fails, or when the servers run in more than one namespace: then Zeabur
+/// cannot tell which namespace holds the cluster's backups.
 pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, ApiError> {
     let deployments = ResourceRef::of::<Deployment>();
-    let what = "Velero's Deployment";
-    let mut found = std::collections::BTreeSet::new();
+    let mut namespaces = std::collections::BTreeSet::new();
     for (key, value) in velero::server::LABELS {
         match cluster.list_labelled(&deployments, None, key, value).await {
-            Ok(listed) => found.extend(
-                listed
-                    .into_iter()
-                    .filter_map(|meta| Some((meta.namespace?, meta.name?))),
-            ),
+            Ok(listed) => namespaces.extend(listed.into_iter().filter_map(|meta| meta.namespace)),
             Err(error) => {
                 return match error.into_unreadable(&deployments.key()) {
                     Ok(refusal) => Ok(Velero::Refused(refusal.into())),
                     Err(error) => Err(read_problem(
                         error,
-                        what,
+                        "Velero's Deployment",
                         list_read("apps", "deployments", None),
                     )),
                 };
             }
         }
-    }
-    let mut namespaces = std::collections::BTreeSet::new();
-    for (namespace, name) in &found {
-        let deployment = match cluster.find::<Deployment>(Some(namespace), name).await {
-            Ok(Some(deployment)) => deployment,
-            Ok(None) => continue,
-            Err(error) => {
-                return match error.into_unreadable(&deployments.key()) {
-                    Ok(refusal) => Ok(Velero::Refused(refusal.into())),
-                    Err(error) => Err(read_problem(
-                        error,
-                        what,
-                        get_read("apps", "deployments", Some(namespace), name),
-                    )),
-                };
-            }
-        };
-        if !velero::server::runs_server(&deployment) {
-            continue;
-        }
-        let Some(works_in) = velero::server::namespace(&deployment) else {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                format!(
-                    "Deployment {namespace}/{name} runs Velero, but its VELERO_NAMESPACE comes from a source Zeabur does not read, so Zeabur cannot tell where Velero keeps its backups."
-                ),
-            )));
-        };
-        namespaces.insert(works_in);
     }
     let mut namespaces = namespaces.into_iter();
     match (namespaces.next(), namespaces.next()) {
