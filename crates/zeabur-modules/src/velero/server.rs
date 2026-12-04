@@ -30,7 +30,8 @@ pub fn runs_server(deployment: &Deployment) -> bool {
     server(deployment).is_some()
 }
 
-fn server(deployment: &Deployment) -> Option<&Container> {
+/// The container that runs `velero server`, and the arguments after `server`.
+fn server(deployment: &Deployment) -> Option<(&Container, Vec<&String>)> {
     deployment
         .spec
         .as_ref()?
@@ -39,15 +40,30 @@ fn server(deployment: &Deployment) -> Option<&Container> {
         .as_ref()?
         .containers
         .iter()
-        .find(|c| is_server(c))
+        .find_map(|c| server_flags(c).map(|flags| (c, flags)))
+}
+
+/// The flags after `server` in the container's command and arguments together: `server` is the
+/// first of them when the image's entrypoint is the binary, else the word after the binary.
+fn server_flags(container: &Container) -> Option<Vec<&String>> {
+    let mut argv: Vec<&String> = container
+        .command
+        .iter()
+        .flatten()
+        .chain(container.args.iter().flatten())
+        .collect();
+    let at = argv.iter().enumerate().position(|(i, a)| {
+        *a == "server" && (i == 0 || argv[i - 1].rsplit('/').next() == Some("velero"))
+    })?;
+    Some(argv.split_off(at + 1))
 }
 
 /// The namespace the Velero server of `deployment` works in; `None` when the Deployment runs no
-/// Velero server, or the variable comes from somewhere Zeabur does not read.
+/// Velero server, or the variable may come from somewhere Zeabur does not read.
 #[must_use]
 pub fn namespace(deployment: &Deployment) -> Option<String> {
-    let server = server(deployment)?;
-    if let Some(namespace) = argument(server.args.as_deref().unwrap_or_default()) {
+    let (server, flags) = server(deployment)?;
+    if let Some(namespace) = argument(&flags) {
         return Some(namespace);
     }
     let Some(variable) = server
@@ -56,26 +72,23 @@ pub fn namespace(deployment: &Deployment) -> Option<String> {
         .flatten()
         .find(|e| e.name == "VELERO_NAMESPACE")
     else {
-        return Some(DEFAULT.to_owned());
+        // `envFrom` may set the variable from a ConfigMap or Secret.
+        return server
+            .env_from
+            .as_ref()
+            .is_none_or(Vec::is_empty)
+            .then(|| DEFAULT.to_owned());
     };
     variable_value(variable, deployment.metadata.namespace.as_deref())
 }
 
-/// The container that runs `velero server`.
-fn is_server(container: &Container) -> bool {
-    container
-        .args
-        .as_deref()
-        .is_some_and(|args| args.first().is_some_and(|a| a == "server"))
-}
-
 /// The value of `--namespace`, `--namespace=`, `-n` or `-n=`; the last one wins, as with pflag.
-fn argument(args: &[String]) -> Option<String> {
+fn argument(args: &[&String]) -> Option<String> {
     let mut found = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == "--namespace" || arg == "-n" {
-            found = args.next().cloned();
+        if *arg == "--namespace" || *arg == "-n" {
+            found = args.next().map(|a| (*a).clone());
         } else if let Some(value) = arg
             .strip_prefix("--namespace=")
             .or_else(|| arg.strip_prefix("-n="))
@@ -147,6 +160,27 @@ mod tests {
         }));
         assert_eq!(namespace(&found), None);
         let found = deployment(&json!({"name": "proxy", "args": ["--port", "80"]}));
+        assert_eq!(namespace(&found), None);
+    }
+
+    #[test]
+    fn the_server_may_be_named_in_the_command() {
+        let found = deployment(&json!({
+            "name": "velero", "command": ["/velero", "server"], "args": ["-n", "backup2"]
+        }));
+        assert_eq!(namespace(&found).as_deref(), Some("backup2"));
+        let found = deployment(&json!({
+            "name": "velero", "command": ["/velero"], "args": ["server"]
+        }));
+        assert_eq!(namespace(&found).as_deref(), Some("velero"));
+    }
+
+    #[test]
+    fn a_variable_maybe_from_env_from_cannot_tell() {
+        let found = deployment(&json!({
+            "name": "velero", "args": ["server"],
+            "envFrom": [{"configMapRef": {"name": "velero-env"}}]
+        }));
         assert_eq!(namespace(&found), None);
     }
 }
