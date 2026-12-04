@@ -3744,6 +3744,7 @@ export const en = {
   "gate.action.readSecrets": "see secret values",
   "gate.action.changeSecrets": "change secrets",
   "gate.action.changeConfig": "change config files",
+  "gate.action.changeSharedVariables": "change shared variables",
   "gate.action.changeDomains": "change domains",
   "gate.action.createServices": "add Kubernetes Services",
   "gate.action.changeStorage": "change volumes",

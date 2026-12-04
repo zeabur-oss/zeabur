@@ -3411,6 +3411,7 @@ export const zhTW: Messages = {
   "gate.action.readSecrets": "看機密變數內容",
   "gate.action.changeSecrets": "變更機密變數",
   "gate.action.changeConfig": "變更設定檔",
+  "gate.action.changeSharedVariables": "變更共用變數",
   "gate.action.changeDomains": "變更網域",
   "gate.action.createServices": "新增 Kubernetes Service",
   "gate.action.changeStorage": "變更磁碟區",

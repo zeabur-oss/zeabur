@@ -3402,6 +3402,7 @@ export const zhCN: Messages = {
   "gate.action.readSecrets": "查看机密变量内容",
   "gate.action.changeSecrets": "变更机密变量",
   "gate.action.changeConfig": "变更配置文件",
+  "gate.action.changeSharedVariables": "变更共享变量",
   "gate.action.changeDomains": "变更域名",
   "gate.action.createServices": "添加 Kubernetes Service",
   "gate.action.changeStorage": "变更卷",
