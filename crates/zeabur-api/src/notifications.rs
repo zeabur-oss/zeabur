@@ -266,29 +266,20 @@ fn exists(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::AlreadyExists, detail))
 }
 
-fn right(verb: &str, resource: &str, namespace: &str, name: Option<&str>) -> Denied {
-    let group = match resource {
-        "secrets" => "",
-        "jobs" => "batch",
-        _ => am::CONFIGS.group,
-    };
-    Denied {
-        verb: verb.to_owned(),
-        group: group.to_owned(),
-        resource: resource.to_owned(),
-        name: name.map(str::to_owned),
-        namespace: Some(namespace.to_owned()),
-    }
-}
-
 async fn permission(
     cluster: &dyn Cluster,
-    verb: &str,
+    group: &str,
     resource: &str,
     namespace: &str,
 ) -> Permission {
     match cluster
-        .review_access(&right(verb, resource, namespace, None))
+        .review_access(&Denied::new(
+            "create",
+            group,
+            resource,
+            Some(namespace),
+            None,
+        ))
         .await
     {
         Ok(true) => Permission::Allowed,
@@ -378,10 +369,10 @@ async fn answer(
             .map(|rules| rules_state(rules.as_ref()))
             .transpose()?;
     }
-    let configs = permission(cluster, "create", am::CONFIGS.resource, namespace).await;
-    let secrets = permission(cluster, "create", "secrets", namespace).await;
+    let configs = permission(cluster, am::CONFIGS.group, am::CONFIGS.resource, namespace).await;
+    let secrets = permission(cluster, "", "secrets", namespace).await;
     out.can_change = configs.and(secrets);
-    out.can_test = permission(cluster, "create", "jobs", namespace).await;
+    out.can_test = permission(cluster, "batch", "jobs", namespace).await;
     out.unreadable = unreadable;
     Ok(out)
 }
@@ -1045,10 +1036,11 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
             read_problem(
                 error,
                 &format!("{} {} in {}", target.kind, target.name, target.namespace),
-                right(
+                Denied::new(
                     verb,
+                    &target.resource().group,
                     &target.plural,
-                    &target.namespace,
+                    Some(&target.namespace),
                     (write.action != NotificationWriteAction::Create)
                         .then_some(target.name.as_str()),
                 ),

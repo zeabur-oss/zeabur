@@ -350,13 +350,7 @@ fn github_problem(error: &str) -> ApiError {
 }
 
 async fn permission(cluster: &dyn Cluster, plural: &str) -> Permission {
-    let right = Denied {
-        verb: "create".to_owned(),
-        group: String::new(),
-        resource: plural.to_owned(),
-        name: None,
-        namespace: Some(NAMESPACE.to_owned()),
-    };
+    let right = Denied::new("create", "", plural, Some(NAMESPACE), None);
     match cluster.review_access(&right).await {
         Ok(true) => Permission::Allowed,
         Ok(false) => Permission::Denied,
@@ -1208,13 +1202,13 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
     };
     let target = &write.target;
     let create = write.action == GitHubAppWriteAction::Create;
-    let denied = Denied {
-        verb: if create { "create" } else { "patch" }.to_owned(),
-        group: String::new(),
-        resource: target.plural.clone(),
-        name: (!create).then(|| target.name.clone()),
-        namespace: Some(target.namespace.clone()),
-    };
+    let denied = Denied::new(
+        if create { "create" } else { "patch" },
+        "",
+        &target.plural,
+        Some(&target.namespace),
+        (!create).then_some(target.name.as_str()),
+    );
     cluster.write(&request).await.map(|_| ()).map_err(|error| {
         read_problem(
             error,

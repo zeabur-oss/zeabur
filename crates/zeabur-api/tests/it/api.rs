@@ -1306,6 +1306,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_object_says_whether_you_may_change_and_delete_it() {
+        let cluster = cluster_with_a_certificate();
+        let uri = "/api/v1/projects/shop/objects/cert-manager.io/v1/certificates/shop-tls";
+        let object = get(&cluster, uri).await;
+        assert_eq!(
+            (&object["canEdit"], &object["canDelete"]),
+            (&json!("allowed"), &json!("allowed"))
+        );
+
+        cluster.update(|s| {
+            s.refused_rights.insert("delete certificates".to_owned());
+        });
+        let object = get(&cluster, uri).await;
+        assert_eq!(
+            (&object["canEdit"], &object["canDelete"]),
+            (&json!("allowed"), &json!("denied"))
+        );
+    }
+
+    #[tokio::test]
     async fn a_secret_yaml_has_its_values_in_base64_for_a_person_who_may_read_them() {
         use base64::Engine as _;
         let cluster = cluster();

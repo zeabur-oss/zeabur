@@ -458,13 +458,13 @@ async fn may_change(
     name: &str,
     bucket: &str,
 ) -> Result<(), ApiError> {
-    let right = Denied {
-        verb: "update".to_owned(),
-        group: seaweedfs::BUCKETS.group.to_owned(),
-        resource: seaweedfs::BUCKETS.resource.to_owned(),
-        name: Some(name.to_owned()),
-        namespace: Some(project.to_owned()),
-    };
+    let right = Denied::new(
+        "update",
+        seaweedfs::BUCKETS.group,
+        seaweedfs::BUCKETS.resource,
+        Some(project),
+        Some(name),
+    );
     match cluster.review_access(&right).await {
         Ok(true) => Ok(()),
         Ok(false) => {

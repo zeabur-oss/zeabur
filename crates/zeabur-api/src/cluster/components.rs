@@ -468,7 +468,13 @@ pub(crate) async fn apply(
                 (None, None) => continue,
             };
             let target = object.target.clone();
-            let refused = right(verb, &target);
+            let refused = Denied::new(
+                verb,
+                &target.resource().group,
+                &target.plural,
+                target.namespace(),
+                Some(&target.name),
+            );
             let deleting = matches!(body, WriteBody::Delete(_));
             let result = match send(cluster.as_ref(), target, body, dry_run, refused).await {
                 Ok(result) => result,
@@ -561,21 +567,6 @@ fn completes_install(
             .filter(|s| s.state != StepState::Ready)
             .count()
             == 1
-}
-
-fn right(verb: &str, target: &ObjectTarget) -> Denied {
-    let group = target
-        .api_version
-        .split_once('/')
-        .map_or("", |(g, _)| g)
-        .to_owned();
-    Denied {
-        verb: verb.to_owned(),
-        group,
-        resource: target.plural.clone(),
-        name: Some(target.name.clone()),
-        namespace: target.namespace().map(str::to_owned),
-    }
 }
 
 /// One object of a step, to apply or to delete.
@@ -1746,7 +1737,13 @@ async fn warnings(
         target.clone(),
         WriteBody::Apply(body),
         true,
-        right("patch", target),
+        Denied::new(
+            "patch",
+            &target.resource().group,
+            &target.plural,
+            target.namespace(),
+            Some(&target.name),
+        ),
     )
     .await;
     Ok(match dry_run {

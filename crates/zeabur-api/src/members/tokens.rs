@@ -134,13 +134,7 @@ pub(crate) fn service_accounts() -> ResourceRef {
 
 /// Whether the person may create ServiceAccounts in the token namespace.
 pub(crate) async fn can_manage(cluster: &dyn Cluster) -> Permission {
-    let request = Denied {
-        verb: "create".to_owned(),
-        group: String::new(),
-        resource: "serviceaccounts".to_owned(),
-        name: None,
-        namespace: Some(NAMESPACE.to_owned()),
-    };
+    let request = Denied::new("create", "", "serviceaccounts", Some(NAMESPACE), None);
     match cluster.review_access(&request).await {
         Ok(true) => Permission::Allowed,
         Ok(false) => Permission::Denied,
@@ -210,13 +204,7 @@ pub(crate) async fn account(
         Err(error) => Err(read_problem(
             error,
             &format!("ServiceAccount {name} in {NAMESPACE}"),
-            Denied {
-                verb: "get".to_owned(),
-                group: String::new(),
-                resource: "serviceaccounts".to_owned(),
-                name: Some(name.to_owned()),
-                namespace: Some(NAMESPACE.to_owned()),
-            },
+            Denied::new("get", "", "serviceaccounts", Some(NAMESPACE), Some(name)),
         )),
     }
 }

@@ -42,7 +42,7 @@ paths:
       summary: |-
         The cluster: its name and where that comes from, kube-apiserver's version and distribution.
         Readable by every signed-in person; the name may come from the nodes when they may list them.
-        `can` is one `SelfSubjectRulesReview` in `kube-system`.
+        `can` is one cluster-wide `SelfSubjectAccessReview` per action (`views::ClusterRights`).
       operationId: getCluster
       responses:
         "200":
@@ -5031,21 +5031,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/rights:
-    get:
-      tags:
-      - identity
-      summary: |-
-        The rights the interface gates actions by, what holds each, and the resources each covers.
-        The same for everyone; whether you hold one is in the project's, the cluster's or the page's
-        answer.
-      operationId: listRights
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Rights"
   /api/v1/session:
     get:
       tags:
@@ -14261,12 +14246,6 @@ components:
               What its pods use now, with `pods` the number measured; absent unless `metrics` is
               `available`.
           - type: "null"
-    NeededRole:
-      type: string
-      description: The least product role that holds a right.
-      enum:
-      - developer
-      - admin
     NetworkPolicyAccess:
       type: string
       description: How far a peer may reach.
@@ -15259,7 +15238,15 @@ components:
       - yaml
       - origin
       - provenance
+      - canEdit
+      - canDelete
       properties:
+        canDelete:
+          $ref: "#/components/schemas/Permission"
+          description: "Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it."
+        canEdit:
+          $ref: "#/components/schemas/Permission"
+          description: "Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it."
         failedCondition:
           type:
           - string
@@ -19213,23 +19200,6 @@ components:
         version:
           type: string
           description: The version.
-    ResourceRights:
-      type: object
-      description: The rights that change and delete objects of one resource.
-      required:
-      - resource
-      - edit
-      - delete
-      properties:
-        delete:
-          $ref: "#/components/schemas/Right"
-          description: The right to delete one.
-        edit:
-          $ref: "#/components/schemas/Right"
-          description: The right to change one.
-        resource:
-          type: string
-          description: The resource (plural, `deployments`).
     Resources:
       type: object
       description: CPU, memory and pods in plain units.
@@ -19298,83 +19268,6 @@ components:
             $ref: "#/components/schemas/SecretValue"
           propertyNames:
             type: string
-    Right:
-      type: string
-      description: An action the interface gates.
-      enum:
-      - deploy
-      - changeServices
-      - deleteServices
-      - scale
-      - readSecrets
-      - changeSecrets
-      - changeConfig
-      - changeDomains
-      - createServices
-      - changeStorage
-      - changeDatabases
-      - changeObjectStorage
-      - backUpDatabases
-      - backUpVolumes
-      - restoreVolumes
-      - openTerminal
-      - portForward
-      - readLogs
-      - build
-      - deployFromGit
-      - changeNetworkPolicies
-      - changeMembers
-      - changeApiTokens
-      - changeNodes
-      - deleteNodes
-      - changeBackups
-      - restoreBackups
-      - changeDomainSuffixes
-      - changeNotifications
-      - testNotifications
-      - changeClusterNotifications
-      - testClusterNotifications
-      - changeS3Destinations
-      - changeGitHubApp
-      - changeBuildLimits
-    RightNeeds:
-      type: object
-      description: What holds a right.
-      required:
-      - right
-      - role
-      - rule
-      properties:
-        right:
-          $ref: "#/components/schemas/Right"
-          description: The right.
-        role:
-          $ref: "#/components/schemas/NeededRole"
-          description: The least product role that holds it.
-        rule:
-          type: string
-          description: >-
-            The Kubernetes rule that grants it, for someone who is not a Zeabur Identity
-            member.
-    Rights:
-      type: object
-      description: |-
-        Every right, and the resources a right covers. A resource not listed is left to the plan's
-        dry run.
-      required:
-      - rights
-      - resources
-      properties:
-        resources:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResourceRights"
-          description: The resources a right covers.
-        rights:
-          type: array
-          items:
-            $ref: "#/components/schemas/RightNeeds"
-          description: Every right, with what holds it.
     Risk:
       type: object
       description: The risk of a plan's changes.

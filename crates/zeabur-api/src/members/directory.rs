@@ -524,13 +524,7 @@ pub(crate) fn request(
     namespace: &str,
     name: Option<&str>,
 ) -> Denied {
-    Denied {
-        verb: verb.to_owned(),
-        group: GROUP.to_owned(),
-        resource: kind.plural().to_owned(),
-        name: name.map(str::to_owned),
-        namespace: Some(namespace.to_owned()),
-    }
+    Denied::new(verb, GROUP, kind.plural(), Some(namespace), name)
 }
 
 /// A passkey: a way to sign in that lives on a device or in a password manager.

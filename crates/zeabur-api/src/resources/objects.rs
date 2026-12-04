@@ -44,7 +44,7 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
@@ -54,6 +54,7 @@ use zeabur_model::{Origin, Provenance};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::projects::namespace::Permission;
 use crate::views::UnreadableView;
 
 /// How many kinds are listed at the same time.
@@ -224,6 +225,10 @@ pub struct ObjectDocument {
     pub origin: Origin,
     /// The tool that manages it, if any.
     pub provenance: Provenance,
+    /// Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it.
+    pub can_edit: Permission,
+    /// Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it.
+    pub can_delete: Permission,
 }
 
 const fn segment(group: &str) -> &str {
@@ -535,6 +540,10 @@ pub(crate) async fn get(
             (explained.readiness, failed.map(|c| c.condition.to_owned()))
         });
     let (readiness, failed_condition) = explained.unzip();
+    let review = |verb: &str| Denied::new(verb, &group, &resource, Some(&project), Some(&name));
+    let (edit, delete) = (review("patch"), review("delete"));
+    let (can_edit, can_delete) =
+        futures_util::join!(cluster.review_access(&edit), cluster.review_access(&delete));
     Ok(Json(ObjectDocument {
         id: object_id(&project, &reference, &name),
         resource: reference.resource.clone(),
@@ -550,5 +559,7 @@ pub(crate) async fn get(
             &name,
         ),
         provenance,
+        can_edit: can_edit.into(),
+        can_delete: can_delete.into(),
     }))
 }

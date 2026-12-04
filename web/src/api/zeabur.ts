@@ -8509,16 +8509,6 @@ export type NamespaceAccessRequest = {
 }
 
 /**
- * The least product role that holds a right.
- */
-export type NeededRole = (typeof NeededRole)[keyof typeof NeededRole]
-
-export const NeededRole = {
-  developer: "developer",
-  admin: "admin",
-} as const
-
-/**
  * How far a peer may reach.
  */
 export type NetworkPolicyAccess = (typeof NetworkPolicyAccess)[keyof typeof NetworkPolicyAccess]
@@ -9264,6 +9254,10 @@ export type ObjectReadiness = {
  * One object as YAML.
  */
 export type ObjectDocument = {
+  /** Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it. */
+  canDelete: Permission
+  /** Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it. */
+  canEdit: Permission
   /**
    * The type of the condition that fails the object, when `readiness` is failed because of one.
    * @nullable
@@ -11404,61 +11398,6 @@ export type Requirement = {
 }
 
 /**
- * An action the interface gates.
- */
-export type Right = (typeof Right)[keyof typeof Right]
-
-export const Right = {
-  deploy: "deploy",
-  changeServices: "changeServices",
-  deleteServices: "deleteServices",
-  scale: "scale",
-  readSecrets: "readSecrets",
-  changeSecrets: "changeSecrets",
-  changeConfig: "changeConfig",
-  changeDomains: "changeDomains",
-  createServices: "createServices",
-  changeStorage: "changeStorage",
-  changeDatabases: "changeDatabases",
-  changeObjectStorage: "changeObjectStorage",
-  backUpDatabases: "backUpDatabases",
-  backUpVolumes: "backUpVolumes",
-  restoreVolumes: "restoreVolumes",
-  openTerminal: "openTerminal",
-  portForward: "portForward",
-  readLogs: "readLogs",
-  build: "build",
-  deployFromGit: "deployFromGit",
-  changeNetworkPolicies: "changeNetworkPolicies",
-  changeMembers: "changeMembers",
-  changeApiTokens: "changeApiTokens",
-  changeNodes: "changeNodes",
-  deleteNodes: "deleteNodes",
-  changeBackups: "changeBackups",
-  restoreBackups: "restoreBackups",
-  changeDomainSuffixes: "changeDomainSuffixes",
-  changeNotifications: "changeNotifications",
-  testNotifications: "testNotifications",
-  changeClusterNotifications: "changeClusterNotifications",
-  testClusterNotifications: "testClusterNotifications",
-  changeS3Destinations: "changeS3Destinations",
-  changeGitHubApp: "changeGitHubApp",
-  changeBuildLimits: "changeBuildLimits",
-} as const
-
-/**
- * The rights that change and delete objects of one resource.
- */
-export type ResourceRights = {
-  /** The right to delete one. */
-  delete: Right
-  /** The right to change one. */
-  edit: Right
-  /** The resource (plural, `deployments`). */
-  resource: string
-}
-
-/**
  * One value of a revealed Secret.
  */
 export type SecretValue = {
@@ -11481,29 +11420,6 @@ export type RevealedSecret = {
   origin: Origin
   /** Its values by key. */
   values: RevealedSecretValues
-}
-
-/**
- * What holds a right.
- */
-export type RightNeeds = {
-  /** The right. */
-  right: Right
-  /** The least product role that holds it. */
-  role: NeededRole
-  /** The Kubernetes rule that grants it, for someone who is not a Zeabur Identity member. */
-  rule: string
-}
-
-/**
- * Every right, and the resources a right covers. A resource not listed is left to the plan's
- * dry run.
- */
-export type Rights = {
-  /** The resources a right covers. */
-  resources: ResourceRights[]
-  /** Every right, with what holds it. */
-  rights: RightNeeds[]
 }
 
 /**
@@ -13032,7 +12948,7 @@ export const getGetClusterUrl = () => {
 /**
  * @summary The cluster: its name and where that comes from, kube-apiserver's version and distribution.
 Readable by every signed-in person; the name may come from the nodes when they may list them.
-`can` is one `SelfSubjectRulesReview` in `kube-system`.
+`can` is one cluster-wide `SelfSubjectAccessReview` per action (`views::ClusterRights`).
  */
 export const getCluster = async (options?: Parameters<typeof zeaburFetch>[1]): Promise<Cluster> => {
   return zeaburFetch<Cluster>(getGetClusterUrl(), {
@@ -16176,22 +16092,6 @@ export const getVolumeRestores = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<VolumeRestores> => {
   return zeaburFetch<VolumeRestores>(getGetVolumeRestoresUrl(project, claim), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getListRightsUrl = () => {
-  return `/api/v1/rights`
-}
-
-/**
- * @summary The rights the interface gates actions by, what holds each, and the resources each covers.
-The same for everyone; whether you hold one is in the project's, the cluster's or the page's
-answer.
- */
-export const listRights = async (options?: Parameters<typeof zeaburFetch>[1]): Promise<Rights> => {
-  return zeaburFetch<Rights>(getListRightsUrl(), {
     ...options,
     method: "GET",
   })

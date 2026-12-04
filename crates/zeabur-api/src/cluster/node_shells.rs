@@ -215,16 +215,6 @@ pub(crate) fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
 
-fn right(verb: &str, group: &str, resource: &str, namespace: Option<&str>) -> Denied {
-    Denied {
-        verb: verb.to_owned(),
-        group: group.to_owned(),
-        resource: resource.to_owned(),
-        name: None,
-        namespace: namespace.map(str::to_owned),
-    }
-}
-
 /// Refused unless kube-apiserver says the person may do everything everywhere; `why` ends the
 /// refusal's sentence.
 pub(crate) async fn require_admin(
@@ -235,7 +225,7 @@ pub(crate) async fn require_admin(
     if crate::account::cluster_admin(cluster).await {
         return Ok(());
     }
-    let mut refusal = review_refusal(what, right("*", "*", "*", None));
+    let mut refusal = review_refusal(what, Denied::new("*", "*", "*", None, None));
     format!("Only cluster administrators can use {what}: {why}").clone_into(&mut refusal.0.detail);
     Err(refusal)
 }
@@ -676,10 +666,7 @@ async fn apply_remove(cluster: &dyn Cluster, claims: Claims) -> Result<NodeShell
     if found.metadata.uid != claims.uid {
         return Err(moved(&format!("Pod {}", claims.pod)));
     }
-    let refused = Denied {
-        name: Some(claims.pod.clone()),
-        ..right("delete", "", "pods", Some(NAMESPACE))
-    };
+    let refused = Denied::new("delete", "", "pods", Some(NAMESPACE), Some(&claims.pod));
     for dry_run in [true, false] {
         send(
             cluster,
@@ -735,7 +722,7 @@ async fn apply_open(
         } else {
             "patch"
         };
-        let refused = right(verb, "", "namespaces", None);
+        let refused = Denied::new(verb, "", "namespaces", None, None);
         send(
             cluster,
             namespace_target(),
@@ -751,16 +738,17 @@ async fn apply_open(
         (
             pod_target(&pod),
             WriteBody::Create(shell::pod_body(&request)),
-            right("create", "", "pods", Some(NAMESPACE)),
+            Denied::new("create", "", "pods", Some(NAMESPACE), None),
         ),
         (
             event_target(&pod),
             WriteBody::Create(shell::event_body(&request, &now.to_string())),
-            right(
+            Denied::new(
                 "create",
                 "events.k8s.io",
                 "events",
                 Some(shell::EVENT_NAMESPACE),
+                None,
             ),
         ),
     ];
@@ -855,13 +843,7 @@ async fn claim(cluster: &dyn Cluster, found: &Pod, pod: &str) -> Result<(), ApiE
         Err(error) => Err(read_problem(
             error,
             &format!("node shell {pod}"),
-            Denied {
-                verb: "patch".to_owned(),
-                group: String::new(),
-                resource: "pods".to_owned(),
-                name: Some(pod.to_owned()),
-                namespace: Some(NAMESPACE.to_owned()),
-            },
+            Denied::new("patch", "", "pods", Some(NAMESPACE), Some(pod)),
         )),
     }
 }

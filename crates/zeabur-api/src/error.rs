@@ -92,13 +92,7 @@ pub(crate) fn review_refusal(what: &str, denied: Denied) -> ApiError {
 /// A `list` of `resource` in `group` (empty for the core group), in `namespace` or, when that is
 /// `None`, across the cluster.
 pub(crate) fn list_read(group: &str, resource: &str, namespace: Option<&str>) -> Denied {
-    Denied {
-        verb: "list".to_owned(),
-        group: group.to_owned(),
-        resource: resource.to_owned(),
-        name: None,
-        namespace: namespace.map(str::to_owned),
-    }
+    Denied::new("list", group, resource, namespace, None)
 }
 
 /// A `get` of the object `name`; a subresource is part of `resource` (`pods/log`), as RBAC rules
@@ -106,11 +100,7 @@ pub(crate) fn list_read(group: &str, resource: &str, namespace: Option<&str>) ->
 ///
 /// [k8s-subresource]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
 pub(crate) fn get_read(group: &str, resource: &str, namespace: Option<&str>, name: &str) -> Denied {
-    Denied {
-        verb: "get".to_owned(),
-        name: Some(name.to_owned()),
-        ..list_read(group, resource, namespace)
-    }
+    Denied::new("get", group, resource, namespace, Some(name))
 }
 
 /// The read refused when a project's objects are refused as a whole: `zeabur-kube` answers with

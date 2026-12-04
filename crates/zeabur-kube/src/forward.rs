@@ -27,13 +27,13 @@ impl PodPort {
     /// The right a port-forward to this pod needs: `create` on `pods/portforward`.
     #[must_use]
     pub fn right(&self) -> Denied {
-        Denied {
-            verb: "create".to_owned(),
-            group: String::new(),
-            resource: "pods/portforward".to_owned(),
-            name: Some(self.pod.clone()),
-            namespace: Some(self.namespace.clone()),
-        }
+        Denied::new(
+            "create",
+            "",
+            "pods/portforward",
+            Some(&self.namespace),
+            Some(&self.pod),
+        )
     }
 }
 

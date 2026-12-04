@@ -26,3 +26,24 @@ pub struct Denied {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
 }
+
+impl Denied {
+    /// The request `verb` on `resource` in `group` (empty for the core group), in `namespace` or,
+    /// when that is `None`, across the cluster. A subresource is part of `resource` (`pods/exec`).
+    #[must_use]
+    pub fn new(
+        verb: &str,
+        group: &str,
+        resource: &str,
+        namespace: Option<&str>,
+        name: Option<&str>,
+    ) -> Self {
+        Self {
+            verb: verb.to_owned(),
+            group: group.to_owned(),
+            resource: resource.to_owned(),
+            name: name.map(str::to_owned),
+            namespace: namespace.map(str::to_owned),
+        }
+    }
+}
