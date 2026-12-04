@@ -18,9 +18,9 @@ const YamlEditor = lazy(() =>
   import("@/components/yaml-editor").then((m) => ({ default: m.YamlEditor })),
 )
 
-/** Kinds Kubernetes makes on its own or that a plan cannot edit as a whole. */
 type Can = { edit?: Schemas.Permission; delete?: Schemas.Permission }
 
+/** Kinds Kubernetes makes on its own or that a plan cannot edit as a whole. */
 const readOnlyResources = new Set(["pods", "events", "replicasets", "controllerrevisions"])
 
 /** Recreated when deleted; the server refuses one a tool or a controller would make again. */
@@ -49,6 +49,22 @@ function useObjectGates(project: string, can: Can): { editGate: Gate; deleteGate
   return {
     editGate: gateOf("changeObject", objectPermission(readOnly, can.edit), "project"),
     deleteGate: gateOf("deleteObject", objectPermission(readOnly, can.delete), "project"),
+  }
+}
+
+/** Why Edit and Delete cannot be offered at all, whatever the person may do. */
+function useBlocks(
+  resource: string,
+  managedBy: string | null | undefined,
+): { blocked?: string; undeletable?: string } {
+  const t = useT()
+  if (managedBy) {
+    const managed = t("common.managedByDetail", managedBy)
+    return { blocked: managed, undeletable: managed }
+  }
+  return {
+    blocked: readOnlyResources.has(resource) ? t("yaml.notEditable") : undefined,
+    undeletable: undeletableResources.has(resource) ? t("yaml.notDeletable") : undefined,
   }
 }
 
@@ -115,16 +131,7 @@ export function YamlView({
   const deleter = usePlanner(project, onDeleted)
   const label = t("yaml.label", address.name)
   const { editGate, deleteGate } = useObjectGates(project, can)
-  const blocked = managedBy
-    ? t("common.managedByDetail", managedBy)
-    : readOnlyResources.has(address.resource)
-      ? t("yaml.notEditable")
-      : undefined
-  const undeletable = managedBy
-    ? t("common.managedByDetail", managedBy)
-    : undeletableResources.has(address.resource)
-      ? t("yaml.notDeletable")
-      : undefined
+  const { blocked, undeletable } = useBlocks(address.resource, managedBy)
   const planDeletion = () =>
     deleter.plan({
       title: t("title.delete", kind ? kindName(t, kind) : address.resource, address.name),

@@ -540,10 +540,7 @@ pub(crate) async fn get(
             (explained.readiness, failed.map(|c| c.condition.to_owned()))
         });
     let (readiness, failed_condition) = explained.unzip();
-    let review = |verb: &str| Denied::new(verb, &group, &resource, Some(&project), Some(&name));
-    let (edit, delete) = (review("patch"), review("delete"));
-    let (can_edit, can_delete) =
-        futures_util::join!(cluster.review_access(&edit), cluster.review_access(&delete));
+    let (can_edit, can_delete) = may_change(cluster.as_ref(), &reference, &project, &name).await;
     Ok(Json(ObjectDocument {
         id: object_id(&project, &reference, &name),
         resource: reference.resource.clone(),
@@ -559,7 +556,29 @@ pub(crate) async fn get(
             &name,
         ),
         provenance,
-        can_edit: can_edit.into(),
-        can_delete: can_delete.into(),
+        can_edit,
+        can_delete,
     }))
+}
+
+/// Whether the person may patch and delete the object, one `SelfSubjectAccessReview` each.
+async fn may_change(
+    cluster: &dyn Cluster,
+    resource: &ResourceRef,
+    project: &str,
+    name: &str,
+) -> (Permission, Permission) {
+    let review = |verb: &str| {
+        Denied::new(
+            verb,
+            &resource.group,
+            &resource.resource,
+            Some(project),
+            Some(name),
+        )
+    };
+    let (edit, delete) = (review("patch"), review("delete"));
+    let (edit, delete) =
+        futures_util::join!(cluster.review_access(&edit), cluster.review_access(&delete));
+    (edit.into(), delete.into())
 }

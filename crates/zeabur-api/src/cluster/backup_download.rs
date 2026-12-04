@@ -83,13 +83,7 @@ async fn signed_url(
             read_problem(
                 e,
                 &format!("DownloadRequest {name} in {namespace}"),
-                Denied::new(
-                    verb,
-                    GROUP,
-                    "downloadrequests",
-                    Some(namespace),
-                    None,
-                ),
+                Denied::new(verb, GROUP, "downloadrequests", Some(namespace), None),
             )
         })?;
         // A request whose status does not read fails here, not at the timeout.
@@ -223,13 +217,7 @@ pub(crate) async fn fetch(
             read_problem(
                 e,
                 &format!("DownloadRequest {name} in {namespace}"),
-                Denied::new(
-                    "create",
-                    GROUP,
-                    "downloadrequests",
-                    Some(namespace),
-                    None,
-                ),
+                Denied::new("create", GROUP, "downloadrequests", Some(namespace), None),
             )
         })?;
     let url = signed_url(cluster, &request, namespace, &name).await?;
