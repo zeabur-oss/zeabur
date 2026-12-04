@@ -1363,6 +1363,19 @@ mod tests {
         );
     }
 
+    /// Listing Deployments works but reading one is refused: the page still answers.
+    #[tokio::test]
+    async fn a_refused_velero_deployment_leaves_the_page_readable() {
+        let cluster = velero(vec![location()]);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("deployments.apps".to_owned());
+        });
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_ne!(found["unreadable"], json!([]), "{found}");
+    }
+
     /// Velero's resources without its server: Velero is not installed.
     #[tokio::test]
     async fn velero_without_its_server_is_not_installed() {

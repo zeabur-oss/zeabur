@@ -85,17 +85,18 @@ pub fn namespace(deployment: &Deployment) -> Option<String> {
     variable_value(variable, deployment.metadata.namespace.as_deref())
 }
 
-/// The value of `--namespace`, `--namespace=`, `-n` or `-n=`; the last one wins, as with pflag.
+/// The value of `--namespace`, `--namespace=`, `-n`, `-n=` or `-n<value>`; the last one wins, as
+/// with pflag.
 fn argument(args: &[&String]) -> Option<String> {
     let mut found = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if *arg == "--namespace" || *arg == "-n" {
             found = args.next().map(|a| (*a).clone());
-        } else if let Some(value) = arg
-            .strip_prefix("--namespace=")
-            .or_else(|| arg.strip_prefix("-n="))
-        {
+        } else if let Some(value) = arg.strip_prefix("--namespace=").or_else(|| {
+            arg.strip_prefix("-n")
+                .map(|attached| attached.strip_prefix('=').unwrap_or(attached))
+        }) {
             found = Some(value.to_owned());
         }
     }
@@ -146,6 +147,8 @@ mod tests {
         assert_eq!(namespace(&found).as_deref(), Some("elsewhere"));
         let found = deployment(&json!({"name": "velero", "args": ["server", "-n=other"]}));
         assert_eq!(namespace(&found).as_deref(), Some("other"));
+        let found = deployment(&json!({"name": "velero", "args": ["server", "-nattached"]}));
+        assert_eq!(namespace(&found).as_deref(), Some("attached"));
     }
 
     #[test]

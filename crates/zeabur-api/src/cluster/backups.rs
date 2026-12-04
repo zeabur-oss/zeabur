@@ -533,7 +533,7 @@ pub(crate) enum Velero {
     In(String),
     /// No Deployment runs a Velero server.
     NotInstalled,
-    /// The person may not list Deployments in every namespace.
+    /// The person may not list or read the Deployments that may run Velero.
     Refused(UnreadableView),
 }
 
@@ -568,18 +568,19 @@ pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, Ap
     }
     let mut namespaces = std::collections::BTreeSet::new();
     for (namespace, name) in &found {
-        let Some(deployment) = cluster
-            .find::<Deployment>(Some(namespace), name)
-            .await
-            .map_err(|e| {
-                read_problem(
-                    e,
-                    what,
-                    get_read("apps", "deployments", Some(namespace), name),
-                )
-            })?
-        else {
-            continue;
+        let deployment = match cluster.find::<Deployment>(Some(namespace), name).await {
+            Ok(Some(deployment)) => deployment,
+            Ok(None) => continue,
+            Err(error) => {
+                return match error.into_unreadable(&deployments.key()) {
+                    Ok(refusal) => Ok(Velero::Refused(refusal.into())),
+                    Err(error) => Err(read_problem(
+                        error,
+                        what,
+                        get_read("apps", "deployments", Some(namespace), name),
+                    )),
+                };
+            }
         };
         if !velero::server::runs_server(&deployment) {
             continue;
