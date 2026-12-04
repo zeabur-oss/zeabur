@@ -53,7 +53,10 @@ fn server_flags(container: &Container) -> Option<Vec<&String>> {
         .chain(container.args.iter().flatten())
         .collect();
     let at = argv.iter().enumerate().position(|(i, a)| {
-        *a == "server" && (i == 0 || argv[i - 1].rsplit('/').next() == Some("velero"))
+        *a == "server"
+            && i.checked_sub(1)
+                .and_then(|before| argv.get(before))
+                .is_none_or(|binary| binary.rsplit('/').next() == Some("velero"))
     })?;
     Some(argv.split_off(at + 1))
 }
