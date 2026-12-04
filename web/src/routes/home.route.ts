@@ -1,8 +1,11 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
 import {
+  capabilitiesQuery,
+  clusterIncidentsQuery,
   clusterQuery,
   nodesQuery,
   projectsQuery,
+  queryClient,
   recentWarningsQuery,
   upgradesQuery,
 } from "@/api/queries"
@@ -16,13 +19,15 @@ export const route = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   validateSearch: projectsSearch,
-  loader: () =>
-    load(
-      ensure(projectsQuery),
-      ensure(clusterQuery),
-      ensure(nodesQuery),
-      ensure(upgradesQuery),
-      ensure(recentWarningsQuery),
-    ),
+  // The page opens with the projects; the rest starts at once and fills its own place.
+  loader: () => {
+    void queryClient.prefetchQuery(clusterIncidentsQuery)
+    void queryClient.prefetchQuery(clusterQuery)
+    void queryClient.prefetchQuery(nodesQuery)
+    void queryClient.prefetchQuery(upgradesQuery)
+    void queryClient.prefetchQuery(capabilitiesQuery)
+    void queryClient.prefetchQuery(recentWarningsQuery)
+    return load(ensure(projectsQuery))
+  },
   component: lazyRouteComponent(() => import("@/routes/home"), "HomePage"),
 })

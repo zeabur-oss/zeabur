@@ -97,13 +97,15 @@ export function HomePage() {
           problems={problems}
         />
       </div>
-      {/* Problems come in after the projects; showing both at once keeps them from pushing the
-          projects down. */}
-      {projects.isPending || problems.pending ? (
+      {projects.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
       ) : (
         <>
-          <ProblemsSection problems={problems} />
+          {problems.pending ? (
+            <LoadingRows label={t("common.loading")} rows={2} />
+          ) : (
+            <ProblemsSection problems={problems} />
+          )}
           {empty ? (
             <Offered items={items} />
           ) : (
