@@ -208,10 +208,7 @@ mod tests {
                 kind,
                 name: "y".to_owned(),
                 namespace: "p".to_owned(),
-                classification: Classification {
-                    group: "default".to_owned(),
-                    grouped: false,
-                },
+                classification: Classification::default(),
                 phase,
                 replicas: replicas.map(|(ready, desired)| Replicas { ready, desired }),
                 image: None,

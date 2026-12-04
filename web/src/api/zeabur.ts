@@ -3103,13 +3103,13 @@ export type ClaimStorage = {
  * Where a workload is listed.
  */
 export type Classification = {
-  /** The group the workload is listed in. */
-  group: string
+  /** The workload's controller is a database object, such as a CloudNativePG `Cluster`. */
+  database?: boolean
   /**
-   * Whether `group` comes from the group label (`zeabur.com/group`). Else it comes from the
-   * chart's component label, the database or operator the workload runs for, or is `default`.
+   * The group the group label (`zeabur.com/group`) names. None when the label is absent.
+   * @nullable
    */
-  grouped?: boolean
+  group?: string | null
 }
 
 /**

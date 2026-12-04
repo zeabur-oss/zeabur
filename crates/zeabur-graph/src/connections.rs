@@ -17,7 +17,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zeabur_model::adapters::group::DATABASES_GROUP;
 use zeabur_model::adapters::images::{DataStore, data_store_image};
 use zeabur_model::{
     Connection, ConnectionEvidence, MountCategory, ObjectRef, Service, SourceKind, WorkloadKind,
@@ -27,7 +26,7 @@ use zeabur_model::{
 /// The kind of data store a service is, if it is one.
 ///
 /// It is one when it runs a data store image (the first container whose image is named like
-/// one decides the kind), is in the `databases` group, or is a StatefulSet with persistent
+/// one decides the kind), is run by a database operator, or is a StatefulSet with persistent
 /// storage.
 #[must_use]
 pub fn data_store(service: &Service) -> Option<DataStore> {
@@ -37,7 +36,7 @@ pub fn data_store(service: &Service) -> Option<DataStore> {
         .iter()
         .filter_map(|container| container.image.as_deref())
         .find_map(data_store_image);
-    let by_storage = workload.classification.group == DATABASES_GROUP
+    let by_storage = workload.classification.database
         || (workload.kind == WorkloadKind::StatefulSet
             && service.containers.iter().any(|container| {
                 container

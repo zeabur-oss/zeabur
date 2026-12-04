@@ -8335,17 +8335,19 @@ components:
     Classification:
       type: object
       description: Where a workload is listed.
-      required:
-      - group
       properties:
-        group:
-          type: string
-          description: The group the workload is listed in.
-        grouped:
+        database:
           type: boolean
-          description: |-
-            Whether `group` comes from the group label (`zeabur.com/group`). Else it comes from the
-            chart's component label, the database or operator the workload runs for, or is `default`.
+          description: >-
+            The workload's controller is a database object, such as a CloudNativePG
+            `Cluster`.
+        group:
+          type:
+          - string
+          - "null"
+          description: >-
+            The group the group label (`zeabur.com/group`) names. None when the label is
+            absent.
     ClientFrame:
       oneOf:
       - type: object

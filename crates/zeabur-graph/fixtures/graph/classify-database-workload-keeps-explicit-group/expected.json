@@ -1,3 +1,4 @@
 {
-  "group": "backend"
+  "group": "backend",
+  "database": true
 }

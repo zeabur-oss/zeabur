@@ -1,2 +1,2 @@
-description: A Job controlled by a CloudNativePG Cluster (its initdb or join Job) is in the databases group.
+description: A Job controlled by a CloudNativePG Cluster (its initdb or join Job) is run by a database operator.
 operation: graph.classify

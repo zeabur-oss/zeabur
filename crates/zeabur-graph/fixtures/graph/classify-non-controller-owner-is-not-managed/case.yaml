@@ -1,2 +1,2 @@
-description: An ownerReference to a database resource that is not the controller does not put the workload in the databases group.
+description: An ownerReference to a database resource that is not the controller does not mark the workload as run by a database operator.
 operation: graph.classify

@@ -144,10 +144,7 @@ mod tests {
                 kind,
                 name: "web".to_owned(),
                 namespace: "p".to_owned(),
-                classification: Classification {
-                    group: "default".to_owned(),
-                    grouped: false,
-                },
+                classification: Classification::default(),
                 phase: Phase::Running,
                 replicas: Some(Replicas { ready: 0, desired }),
                 image: None,

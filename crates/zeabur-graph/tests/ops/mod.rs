@@ -19,7 +19,6 @@ use zeabur_test_support::fixtures::{Fixture, FixtureOp, NoParams, run_op};
 pub(crate) fn run(fixture: &Fixture) -> Result<Value, String> {
     match fixture.case.operation.as_str() {
         Classify::NAME => run_op::<Classify>(fixture),
-        ResolveGroup::NAME => run_op::<ResolveGroup>(fixture),
         Attribution::NAME => run_op::<Attribution>(fixture),
         DeploymentPhase::NAME => run_op::<DeploymentPhase>(fixture),
         IsMachinerySecret::NAME => run_op::<IsMachinerySecret>(fixture),
@@ -94,25 +93,6 @@ impl FixtureOp for Classify {
     fn run(input: &[Value], _: Self::Params) -> Result<Value, String> {
         let snapshot = snapshot(input, DEMO)?;
         wire(classify(workload(&snapshot)?))
-    }
-}
-
-struct ResolveGroup;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ResolveGroupParams {
-    labels: BTreeMap<String, String>,
-}
-
-impl FixtureOp for ResolveGroup {
-    const NAME: &'static str = "graph.resolveGroup";
-    type Params = ResolveGroupParams;
-
-    fn run(_: &[Value], params: Self::Params) -> Result<Value, String> {
-        Ok(json!(zeabur_model::adapters::group::resolve_group(Some(
-            &params.labels
-        ))))
     }
 }
 
