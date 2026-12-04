@@ -80,6 +80,7 @@ fn reach(
         workloads.push(network_policy::Workload {
             id: id(&name(deployment)?),
             labels: strings(deployment.pointer("/spec/template/metadata/labels"))?,
+            ..network_policy::Workload::default()
         });
     }
     let mut connections = Vec::new();
@@ -92,6 +93,7 @@ fn reach(
         workloads: &workloads,
         policies: &policies,
         connections: &connections,
+        namespaces: &[],
     });
     Ok((workloads, reach))
 }

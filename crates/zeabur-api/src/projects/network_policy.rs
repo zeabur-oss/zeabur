@@ -7,42 +7,88 @@
 //! makes the document fail. Whether the cluster's network plugin enforces the policies is not
 //! known; clients say it depends on the plugin.
 
+use std::collections::BTreeMap;
+
 use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_graph::{Snapshot, workloads};
 use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{HttpRouteExt, Project, WorkloadKind, id};
 use zeabur_modules::Reading;
-use zeabur_modules::network_policy::{self, Preset, Reachability, Workload};
+use zeabur_modules::network_policy::{
+    self, ContainerPort, PortRef, Preset, Reachability, ServiceTarget, Workload,
+};
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::UnreadableView;
 
-/// The project's services as reachability sees them: their ids and pod template labels.
+/// The project's services as reachability sees them: their ids, pod template labels and ports, and
+/// the ports of the Kubernetes Services that select their pods.
 pub(crate) fn services(snapshot: &Snapshot) -> Vec<Workload> {
     workloads(snapshot)
         .into_iter()
-        .map(|w| Workload {
-            id: id::service(&snapshot.namespace, w.kind(), w.name()),
-            labels: w
+        .map(|w| {
+            let labels = w
                 .pod_template()
                 .and_then(|t| t.metadata.as_ref())
                 .and_then(|m| m.labels.clone())
-                .unwrap_or_default(),
+                .unwrap_or_default();
+            let container_ports = w
+                .pod_spec()
+                .into_iter()
+                .flat_map(|spec| &spec.containers)
+                .flat_map(|c| c.ports.iter().flatten())
+                .map(|p| ContainerPort {
+                    name: p.name.clone(),
+                    number: p.container_port,
+                    protocol: p.protocol.clone().unwrap_or_else(|| "TCP".to_owned()),
+                })
+                .collect();
+            let service_targets = snapshot
+                .services
+                .iter()
+                .filter_map(|s| s.spec.as_ref())
+                .filter(|spec| selects(spec.selector.as_ref(), &labels))
+                .flat_map(|spec| spec.ports.iter().flatten())
+                .map(|p| ServiceTarget {
+                    target: match &p.target_port {
+                        Some(IntOrString::String(name)) => PortRef::Name(name.clone()),
+                        Some(IntOrString::Int(n)) => PortRef::Number(*n),
+                        None => PortRef::Number(p.port),
+                    },
+                    protocol: p.protocol.clone().unwrap_or_else(|| "TCP".to_owned()),
+                })
+                .collect();
+            Workload {
+                id: id::service(&snapshot.namespace, w.kind(), w.name()),
+                labels,
+                container_ports,
+                service_targets,
+            }
         })
         .collect()
+}
+
+/// A Service with a selector sends traffic to the pods that carry every label of it; one without
+/// a selector selects none.
+fn selects(selector: Option<&BTreeMap<String, String>>, labels: &BTreeMap<String, String>) -> bool {
+    selector.is_some_and(|s| !s.is_empty() && s.iter().all(|(k, v)| labels.get(k) == Some(v)))
 }
 
 /// What reachability is computed from, as read for one project.
 pub(crate) struct Facts {
     pub(crate) namespace: String,
     pub(crate) policies: Vec<NetworkPolicy>,
+    /// The namespaces the person may list; empty when they may not.
+    pub(crate) namespaces: Vec<Namespace>,
     pub(crate) workloads: Vec<Workload>,
     pub(crate) connections: Vec<(String, String)>,
 }
@@ -54,6 +100,7 @@ impl Facts {
             workloads: &self.workloads,
             policies: &self.policies,
             connections: &self.connections,
+            namespaces: &self.namespaces,
         }
     }
 }
@@ -113,8 +160,11 @@ pub(crate) async fn read(
             )
         })
         .collect();
+    // A namespace the person cannot list stays unread, and a selector on its labels stays Limited.
+    let namespaces = cluster.namespaces().await.unwrap_or_default();
     Ok(Some(Facts {
         namespace: snapshot.namespace.clone(),
+        namespaces,
         policies: objects
             .into_iter()
             .filter_map(|object| object.try_parse().ok())
