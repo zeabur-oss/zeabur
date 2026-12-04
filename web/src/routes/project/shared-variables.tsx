@@ -37,7 +37,7 @@ export function SharedVariablesSection({ project }: { project: string }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<{ kind: Kind; name: string }>()
   const gates = useGates(project)
-  const gate = gates("changeConfig")
+  const gate = gates("changeSharedVariables")
   const shown = all ? groups : groups.slice(0, SHOWN)
   return (
     <section id="shared-variables">

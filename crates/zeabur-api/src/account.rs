@@ -122,12 +122,8 @@ pub(crate) async fn role(
     project: &str,
     read_only: Option<bool>,
 ) -> Option<AccountRole> {
-    let review = |verb: &str, group: &str, resource: &str| Denied {
-        verb: verb.to_owned(),
-        group: group.to_owned(),
-        resource: resource.to_owned(),
-        name: None,
-        namespace: Some(project.to_owned()),
+    let review = |verb: &str, group: &str, resource: &str| {
+        Denied::new(verb, group, resource, Some(project), None)
     };
     let admin = review("create", "rbac.authorization.k8s.io", "rolebindings");
     let pods = review("list", "", "pods");
@@ -148,13 +144,7 @@ pub(crate) async fn role(
 
 /// Whether the person may do every verb on every resource, cluster-wide.
 pub(crate) async fn cluster_admin(cluster: &dyn Cluster) -> bool {
-    let everything = Denied {
-        verb: "*".to_owned(),
-        group: "*".to_owned(),
-        resource: "*".to_owned(),
-        name: None,
-        namespace: None,
-    };
+    let everything = Denied::new("*", "*", "*", None, None);
     cluster.review_access(&everything).await.unwrap_or(false)
 }
 

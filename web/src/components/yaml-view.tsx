@@ -3,8 +3,9 @@ import { lazy, Suspense, useState } from "react"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import TrashIcon from "~icons/ph/trash"
 
-import { rightsQuery, type ObjectAddress } from "@/api/queries"
-import { GateTip, useGates } from "@/components/gate"
+import type { Schemas } from "@/api/client"
+import { namespaceQuery, type ObjectAddress } from "@/api/queries"
+import { gateOf, GateTip, objectPermission, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -12,14 +13,14 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { rightOfResource, type Gate } from "@/model/rights"
 
 const YamlEditor = lazy(() =>
   import("@/components/yaml-editor").then((m) => ({ default: m.YamlEditor })),
 )
 
+type Can = { edit?: Schemas.Permission; delete?: Schemas.Permission }
+
 /** Kinds Kubernetes makes on its own or that a plan cannot edit as a whole. */
-const open: Gate = { open: true }
 const readOnlyResources = new Set(["pods", "events", "replicasets", "controllerrevisions"])
 
 /** Recreated when deleted; the server refuses one a tool or a controller would make again. */
@@ -41,17 +42,32 @@ function Intro({ address, note }: { address: ObjectAddress; note?: string }) {
   )
 }
 
-/** Whether the person may change and delete an object of `resource`: closed by the right the
- * server names for it, open for any other kind. */
-function useObjectGates(project: string, resource: string): { editGate: Gate; deleteGate: Gate } {
-  const gates = useGates(project)
-  const rights = useQuery(rightsQuery).data
-  const gateOf = (change: "edit" | "delete") => {
-    const right = rightOfResource(rights, resource, change)
-    return right ? gates(right) : open
+/** Whether the person may change and delete the object: closed when the project is read-only or
+ * the object's own review says no. */
+function useObjectGates(project: string, can: Can): { editGate: Gate; deleteGate: Gate } {
+  const readOnly = useQuery(namespaceQuery(project)).data?.readOnly
+  return {
+    editGate: gateOf("changeObject", objectPermission(readOnly, can.edit), "project"),
+    deleteGate: gateOf("deleteObject", objectPermission(readOnly, can.delete), "project"),
   }
-  return { editGate: gateOf("edit"), deleteGate: gateOf("delete") }
 }
+
+/** Why Edit and Delete cannot be offered at all, whatever the person may do. */
+function useBlocks(
+  resource: string,
+  managedBy: string | null | undefined,
+): { blocked?: string; undeletable?: string } {
+  const t = useT()
+  if (managedBy) {
+    const managed = t("common.managedByDetail", managedBy)
+    return { blocked: managed, undeletable: managed }
+  }
+  return {
+    blocked: readOnlyResources.has(resource) ? t("yaml.notEditable") : undefined,
+    undeletable: undeletableResources.has(resource) ? t("yaml.notDeletable") : undefined,
+  }
+}
+
 /** A Delete or Edit button: disabled with the reason when blocked, else behind its gate. */
 function YamlAction({
   icon: Icon,
@@ -94,11 +110,14 @@ export function YamlView({
   managedBy,
   kind,
   note,
+  can,
   onDeleted,
 }: {
   project: string
   address: ObjectAddress
   yaml: string
+  /** The object's own answers for a change and a delete. */
+  can: Can
   managedBy?: string | null
   kind?: string
   /** Follows the intro. */
@@ -111,17 +130,8 @@ export function YamlView({
   const planner = usePlanner(project, () => setDraft(null))
   const deleter = usePlanner(project, onDeleted)
   const label = t("yaml.label", address.name)
-  const { editGate, deleteGate } = useObjectGates(project, address.resource)
-  const blocked = managedBy
-    ? t("common.managedByDetail", managedBy)
-    : readOnlyResources.has(address.resource)
-      ? t("yaml.notEditable")
-      : undefined
-  const undeletable = managedBy
-    ? t("common.managedByDetail", managedBy)
-    : undeletableResources.has(address.resource)
-      ? t("yaml.notDeletable")
-      : undefined
+  const { editGate, deleteGate } = useObjectGates(project, can)
+  const { blocked, undeletable } = useBlocks(address.resource, managedBy)
   const planDeletion = () =>
     deleter.plan({
       title: t("title.delete", kind ? kindName(t, kind) : address.resource, address.name),

@@ -5,7 +5,7 @@ import CopyIcon from "~icons/ph/copy"
 import InfoIcon from "~icons/ph/info"
 
 import { GateTip } from "@/components/gate"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"

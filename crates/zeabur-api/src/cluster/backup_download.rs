@@ -24,7 +24,7 @@ use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::Response;
 use futures_util::StreamExt as _;
 use serde::de::DeserializeOwned;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
@@ -83,7 +83,7 @@ async fn signed_url(
             read_problem(
                 e,
                 &format!("DownloadRequest {name} in {namespace}"),
-                super::backups::right(verb, "downloadrequests", namespace, None),
+                Denied::new(verb, GROUP, "downloadrequests", Some(namespace), None),
             )
         })?;
         // A request whose status does not read fails here, not at the timeout.
@@ -217,7 +217,7 @@ pub(crate) async fn fetch(
             read_problem(
                 e,
                 &format!("DownloadRequest {name} in {namespace}"),
-                super::backups::right("create", "downloadrequests", namespace, None),
+                Denied::new("create", GROUP, "downloadrequests", Some(namespace), None),
             )
         })?;
     let url = signed_url(cluster, &request, namespace, &name).await?;

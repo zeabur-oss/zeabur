@@ -155,7 +155,7 @@ fn optional<T>(
 
 /// The cluster: its name and where that comes from, kube-apiserver's version and distribution.
 /// Readable by every signed-in person; the name may come from the nodes when they may list them.
-/// `can` is one `SelfSubjectRulesReview` in `kube-system`.
+/// `can` is one cluster-wide `SelfSubjectAccessReview` per action (`views::ClusterRights`).
 #[utoipa::path(get, path = "/api/v1/cluster", tag = "cluster", operation_id = "getCluster",
     responses((status = 200, body = Cluster), Problems<401>))]
 pub(crate) async fn get(

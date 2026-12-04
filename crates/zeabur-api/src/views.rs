@@ -115,12 +115,8 @@ pub struct ClusterRights {
 impl ClusterRights {
     /// Asks `cluster` for each right.
     pub async fn read(cluster: &dyn zeabur_kube::Cluster) -> Self {
-        let review = |verb: &str, group: &str, resource: &str| zeabur_core::problem::Denied {
-            verb: verb.to_owned(),
-            group: group.to_owned(),
-            resource: resource.to_owned(),
-            name: None,
-            namespace: None,
+        let review = |verb: &str, group: &str, resource: &str| {
+            zeabur_core::problem::Denied::new(verb, group, resource, None, None)
         };
         let nodes = review("patch", "", "nodes");
         let delete_nodes = review("delete", "", "nodes");

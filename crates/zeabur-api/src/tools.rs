@@ -152,13 +152,7 @@ impl Scope {
 
 /// `create` on `pods/exec` in `namespace`, for any pod.
 fn exec_in(namespace: &str) -> Denied {
-    Denied {
-        verb: "create".to_owned(),
-        group: String::new(),
-        resource: "pods/exec".to_owned(),
-        name: None,
-        namespace: Some(namespace.to_owned()),
-    }
+    Denied::new("create", "", "pods/exec", Some(namespace), None)
 }
 
 /// Zeabur's own service account in the terminal namespace, from `settings.token_file`.

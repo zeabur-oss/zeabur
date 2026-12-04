@@ -29,7 +29,7 @@ import {
   SetupLinkDialog,
 } from "@/components/members/dialogs"
 import { Problem } from "@/components/problem"
-import { GatedMenuItem, GateTip, useHintGate } from "@/components/gate"
+import { GatedMenuItem, GateTip, gateOf } from "@/components/gate"
 import { RefusedSome } from "@/components/refused"
 import { Undecoded } from "@/components/undecoded"
 import { useI18n, useT } from "@/i18n"
@@ -69,12 +69,12 @@ import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import type { Schemas } from "@/api/client"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 
 const open: Gate = { open: true }
 
 function useManageGate(): Gate {
-  return useHintGate("changeMembers", useQuery(membersQuery).data?.canManage)
+  return gateOf("changeMembers", useQuery(membersQuery).data?.canManage, "cluster")
 }
 
 type Open =
@@ -92,7 +92,7 @@ export function MembersPage() {
   const data = members.data
   const ready = data ? linkState(data.setupLinks) === "ready" : false
   const projectRoles = data?.projectRoles ?? false
-  const manage = useHintGate("changeMembers", data?.canManage)
+  const manage = gateOf("changeMembers", data?.canManage, "cluster")
   const invite = (
     <Button size="sm" disabled={!ready} onClick={() => setOpen({ kind: "invite" })}>
       <UserPlusIcon aria-hidden="true" data-icon="inline-start" />
@@ -139,7 +139,7 @@ function MembersBody({
   onOpen: (open: Open) => void
 }) {
   const t = useT()
-  const manageTokens = useHintGate("changeApiTokens", data.canManageTokens)
+  const manageTokens = gateOf("changeApiTokens", data.canManageTokens, "cluster")
   return (
     <>
       {data.installed ? (

@@ -646,13 +646,7 @@ fn file_problem(
                 e,
                 &format!("files in pod {pod}"),
                 // As a terminal: the upgrade is a WebSocket handshake, a GET.
-                Denied {
-                    verb: "get".to_owned(),
-                    group: String::new(),
-                    resource: "pods/exec".to_owned(),
-                    name: Some(pod.to_owned()),
-                    namespace: Some(project.to_owned()),
-                },
+                Denied::new("get", "", "pods/exec", Some(project), Some(pod)),
             );
             if refusal.0.kind == Kind::Forbidden {
                 refusal.0.fix_for_occasion(
@@ -770,13 +764,13 @@ async fn reader(
             reason: None,
         });
     }
-    let right = Denied {
-        verb: "patch".to_owned(),
-        group: String::new(),
-        resource: "pods/ephemeralcontainers".to_owned(),
-        name: Some(name.to_owned()),
-        namespace: Some(project.to_owned()),
-    };
+    let right = Denied::new(
+        "patch",
+        "",
+        "pods/ephemeralcontainers",
+        Some(project),
+        Some(name),
+    );
     Ok(FileReader {
         kind: FileReaderKind::None,
         via: None,

@@ -893,7 +893,13 @@ async fn k8up_state(
 
 async fn may_create(cluster: &dyn Cluster, resource: &str, namespace: &str) -> Permission {
     match cluster
-        .review_access(&right("create", resource, namespace, None))
+        .review_access(&Denied::new(
+            "create",
+            GROUP,
+            resource,
+            Some(namespace),
+            None,
+        ))
         .await
     {
         Ok(true) => Permission::Allowed,
@@ -921,27 +927,6 @@ async fn keys_from(
 
 fn secrets() -> ResourceRef {
     ResourceRef::of::<Secret>()
-}
-
-pub(crate) fn right(verb: &str, resource: &str, namespace: &str, name: Option<&str>) -> Denied {
-    let group = if resource == "secrets" { "" } else { GROUP };
-    right_in(group, verb, resource, namespace, name)
-}
-
-fn right_in(
-    group: &str,
-    verb: &str,
-    resource: &str,
-    namespace: &str,
-    name: Option<&str>,
-) -> Denied {
-    Denied {
-        verb: verb.to_owned(),
-        group: group.to_owned(),
-        resource: resource.to_owned(),
-        name: name.map(str::to_owned),
-        namespace: (!namespace.is_empty()).then(|| namespace.to_owned()),
-    }
 }
 
 /// One write of a plan. `before` and `shown` are the JSON the plan shows as YAML, and `body` is
@@ -2002,14 +1987,11 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
             read_problem(
                 error,
                 &format!("{} {} in {}", target.kind, target.name, target.namespace),
-                right_in(
-                    target
-                        .api_version
-                        .split_once('/')
-                        .map_or("", |(group, _)| group),
+                Denied::new(
                     verb,
+                    &target.resource().group,
                     &target.plural,
-                    &target.namespace,
+                    target.namespace(),
                     (write.action != BackupWriteAction::Create).then_some(target.name.as_str()),
                 ),
             )

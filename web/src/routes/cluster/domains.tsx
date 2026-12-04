@@ -11,7 +11,7 @@ import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { clusterQuery, domainsQuery, refresh, setQueryData } from "@/api/queries"
 import { CheckAgain, Records } from "@/components/domain-setup"
-import { GateTip, useHintGate } from "@/components/gate"
+import { GateTip, gateOf } from "@/components/gate"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
@@ -38,7 +38,7 @@ export function DomainsSection() {
   const t = useT()
   const query = useQuery(domainsQuery)
   const data = query.data
-  const gate = useHintGate("changeDomainSuffixes", data?.canChange)
+  const gate = gateOf("changeDomainSuffixes", data?.canChange, "cluster")
   const [editing, setEditing] = useState(false)
   const save = useMutation({
     mutationFn: async (suffixes: string[] | null) => await zeabur.setDomains({ suffixes }),

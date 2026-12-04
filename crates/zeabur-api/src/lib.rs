@@ -58,7 +58,6 @@ mod query;
 pub mod releases;
 pub mod resolve;
 pub mod resources;
-pub mod rights;
 mod role_yaml;
 pub mod rules;
 pub mod services;
@@ -154,7 +153,6 @@ macro_rules! handlers {
     ($then:ident) => {
         $then! {
             identity::whoami,
-            rights::list,
             identity::get,
             cluster::get,
             cluster::zeabur::get,

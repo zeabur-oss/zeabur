@@ -174,17 +174,19 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       canReadSecrets: "denied",
     })
 
-    // Closed rather than missing, each with the role that opens it.
+    // Closed rather than missing, each naming the missing action and whom to ask.
     const header = viewer.locator("main header").first()
-    // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root.
-    const tip = viewer
-      .locator("body > :not(#root)")
-      .getByText("Needs Developer access", { exact: true })
-    for (const name of ["Restart", "Terminal"]) {
+    for (const [name, action] of [
+      ["Restart", "change services"],
+      ["Terminal", "open a terminal"],
+    ]) {
+      const reason = `You don't have permission to ${action} here. Ask a project admin.`
+      // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root.
+      const tip = viewer.locator("body > :not(#root)").getByText(reason, { exact: true })
       const button = viewer.getByRole("button", { name, exact: true })
       await expect(header.locator(button)).toBeDisabled({ timeout: 30_000 })
       const closed = header.locator("span[tabindex='0']").filter({ has: button })
-      await expect(closed).toContainText("Needs Developer access")
+      await expect(closed).toContainText(reason)
       await closed.hover()
       await expect(tip).toBeVisible()
       await viewer.mouse.move(0, 0)
@@ -195,7 +197,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     await header.getByRole("button", { name: "More" }).click()
     const remove = viewer.getByRole("menuitem", { name: /^Delete/ })
     await expect(remove).toHaveAttribute("aria-disabled", "true")
-    await expect(remove).toContainText("Needs Developer access")
+    await expect(remove).toContainText("Ask a project admin.")
     await viewer.keyboard.press("Escape")
 
     await viewer.goto(`/projects/${encodeURIComponent(second)}`)

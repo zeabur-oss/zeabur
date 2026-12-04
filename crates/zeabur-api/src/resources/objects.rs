@@ -44,7 +44,7 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
@@ -54,6 +54,7 @@ use zeabur_model::{Origin, Provenance};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::projects::namespace::Permission;
 use crate::views::UnreadableView;
 
 /// How many kinds are listed at the same time.
@@ -224,6 +225,10 @@ pub struct ObjectDocument {
     pub origin: Origin,
     /// The tool that manages it, if any.
     pub provenance: Provenance,
+    /// Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it.
+    pub can_edit: Permission,
+    /// Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it.
+    pub can_delete: Permission,
 }
 
 const fn segment(group: &str) -> &str {
@@ -469,7 +474,11 @@ pub(crate) async fn get(
         return Err(not_found(&project, &what));
     };
     let reference = found.as_ref();
-    let object = match cluster.get_object(&reference, Some(&project), &name).await {
+    let (object, (can_edit, can_delete)) = futures_util::join!(
+        cluster.get_object(&reference, Some(&project), &name),
+        may_change(cluster.as_ref(), &reference, &project, &name),
+    );
+    let object = match object {
         Ok(Some(object)) => object,
         Ok(None) => return Err(not_found(&project, &what)),
         Err(error) if error.code() == Some(404) => return Err(not_found(&project, &what)),
@@ -489,8 +498,7 @@ pub(crate) async fn get(
         top.insert("kind".to_owned(), reference.kind.clone().into());
     }
     let is_secret = reference.is_secret();
-    let mut secret_data = None;
-    if is_secret {
+    let secret_data = if is_secret {
         let values = cluster
             .reveal_secret(&project, &name)
             .await
@@ -501,19 +509,10 @@ pub(crate) async fn get(
                     read_problem(error, &what, get_read("", "secrets", Some(&project), &name))
                 }
             })?;
-        if let Some(top) = value.as_object_mut() {
-            top.remove("stringData");
-            top.remove("data");
-            let data: BTreeMap<String, String> = values
-                .iter()
-                .map(|(key, bytes)| (key.clone(), STANDARD.encode(bytes)))
-                .collect();
-            if !data.is_empty() {
-                top.insert("data".to_owned(), json!(data));
-            }
-            secret_data = Some(data);
-        }
-    }
+        show_data(&mut value, &values)
+    } else {
+        None
+    };
     let yaml = zeabur_graph::manifest::to_yaml(&value)
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let status = if is_secret {
@@ -550,5 +549,48 @@ pub(crate) async fn get(
             &name,
         ),
         provenance,
+        can_edit,
+        can_delete,
     }))
+}
+
+/// Puts a Secret's `values` in its `data`, in base64, in place of `data` and `stringData`; the
+/// same map, or `None` when `secret` is not an object.
+fn show_data(
+    secret: &mut serde_json::Value,
+    values: &BTreeMap<String, Vec<u8>>,
+) -> Option<BTreeMap<String, String>> {
+    let top = secret.as_object_mut()?;
+    top.remove("stringData");
+    top.remove("data");
+    let data: BTreeMap<String, String> = values
+        .iter()
+        .map(|(key, bytes)| (key.clone(), STANDARD.encode(bytes)))
+        .collect();
+    if !data.is_empty() {
+        top.insert("data".to_owned(), json!(data));
+    }
+    Some(data)
+}
+
+/// Whether the person may patch and delete the object, one `SelfSubjectAccessReview` each.
+async fn may_change(
+    cluster: &dyn Cluster,
+    resource: &ResourceRef,
+    project: &str,
+    name: &str,
+) -> (Permission, Permission) {
+    let review = |verb: &str| {
+        Denied::new(
+            verb,
+            &resource.group,
+            &resource.resource,
+            Some(project),
+            Some(name),
+        )
+    };
+    let (edit, delete) = (review("patch"), review("delete"));
+    let (edit, delete) =
+        futures_util::join!(cluster.review_access(&edit), cluster.review_access(&delete));
+    (edit.into(), delete.into())
 }

@@ -174,13 +174,7 @@ pub(crate) async fn get(
     let metadata = namespace.metadata;
     let guarded = state.settings.identity.project_roles;
     let read_only = rules.as_ref().ok().and_then(AccessRules::read_only);
-    let get = |resource: &str| Denied {
-        verb: "get".to_owned(),
-        group: String::new(),
-        resource: resource.to_owned(),
-        name: None,
-        namespace: Some(project.clone()),
-    };
+    let get = |resource: &str| Denied::new("get", "", resource, Some(&project), None);
     let (logs, secrets) = (get("pods/log"), get("secrets"));
     let ((can_change, can_adopt), logs, secrets, role) = futures_util::join!(
         rights(cluster.as_ref(), &project, guarded),
@@ -223,13 +217,7 @@ pub(crate) async fn rights(
     project: &str,
     guarded: bool,
 ) -> (Permission, Permission) {
-    let review = |verb: &str| Denied {
-        verb: verb.to_owned(),
-        group: String::new(),
-        resource: "namespaces".to_owned(),
-        name: Some(project.to_owned()),
-        namespace: Some(project.to_owned()),
-    };
+    let review = |verb: &str| Denied::new(verb, "", "namespaces", Some(project), Some(project));
     let patch = review("patch");
     let (patch, manage) = futures_util::join!(cluster.review_access(&patch), async {
         if guarded {

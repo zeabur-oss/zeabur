@@ -560,13 +560,13 @@ pub(crate) mod store {
     ) -> Permission {
         let verb = if exists { "patch" } else { "create" };
         // Creating has no name to authorise yet.
-        let request = Denied {
-            verb: verb.to_owned(),
-            group: String::new(),
-            resource: "configmaps".to_owned(),
-            name: exists.then(|| name.to_owned()),
-            namespace: Some(namespace.to_owned()),
-        };
+        let request = Denied::new(
+            verb,
+            "",
+            "configmaps",
+            Some(namespace),
+            exists.then_some(name),
+        );
         cluster.review_access(&request).await.into()
     }
 
@@ -616,13 +616,13 @@ pub(crate) mod store {
                      make your change.",
                 ));
             }
-            let refused = Denied {
-                verb: verb.to_owned(),
-                group: String::new(),
-                resource: "configmaps".to_owned(),
-                name: (verb == "patch").then(|| name.to_owned()),
-                namespace: Some(namespace.to_owned()),
-            };
+            let refused = Denied::new(
+                verb,
+                "",
+                "configmaps",
+                Some(namespace),
+                (verb == "patch").then_some(name),
+            );
             read_problem(error, "the settings ConfigMap", refused)
         })
     }

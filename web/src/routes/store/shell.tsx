@@ -17,7 +17,7 @@ import { useI18n, useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import {
   modeSearch,
   podSearch,

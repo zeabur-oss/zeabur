@@ -121,19 +121,15 @@ pub(super) async fn compute(
         request,
     )
     .map_err(plan_problem)?;
-    let mut wanted = vec![Denied {
-        verb: "delete".to_owned(),
-        group: String::new(),
-        resource: "namespaces".to_owned(),
-        name: Some(project.to_owned()),
-        namespace: None,
-    }];
-    wanted.extend(deletion.databases.iter().map(|d| Denied {
-        verb: "delete".to_owned(),
-        group: d.resource.group.clone(),
-        resource: d.resource.resource.clone(),
-        name: meta_of(&d.object).name,
-        namespace: Some(project.to_owned()),
+    let mut wanted = vec![Denied::new("delete", "", "namespaces", None, Some(project))];
+    wanted.extend(deletion.databases.iter().map(|d| {
+        Denied::new(
+            "delete",
+            &d.resource.group,
+            &d.resource.resource,
+            Some(project),
+            meta_of(&d.object).name.as_deref(),
+        )
     }));
     let mut missing = terminal::denied(cluster, wanted).await;
     missing.extend(unreadable);
@@ -176,13 +172,13 @@ pub(super) async fn compute_force(
             map.entry("kind")
                 .or_insert_with(|| resource.kind.clone().into());
         }
-        wanted.push(Denied {
-            verb: "patch".to_owned(),
-            group: resource.group.clone(),
-            resource: resource.resource.clone(),
-            name,
-            namespace: Some(project.to_owned()),
-        });
+        wanted.push(Denied::new(
+            "patch",
+            &resource.group,
+            &resource.resource,
+            Some(project),
+            name.as_deref(),
+        ));
         held.push(ProjectObject {
             resource: zeabur_plan::ResourceRef {
                 group: resource.group,
@@ -241,13 +237,13 @@ async fn databases(
             Reading::Objects(objects) => objects,
             Reading::NotInstalled => continue,
             Reading::Refused(_) => {
-                unreadable.push(Denied {
-                    verb: "list".to_owned(),
-                    group: read.group.to_owned(),
-                    resource: read.resource.to_owned(),
-                    name: None,
-                    namespace: Some(project.to_owned()),
-                });
+                unreadable.push(Denied::new(
+                    "list",
+                    read.group,
+                    read.resource,
+                    Some(project),
+                    None,
+                ));
                 continue;
             }
         };
@@ -413,13 +409,7 @@ fn refused_list(unread: &crate::views::UnreadableView, namespace: Option<&str>) 
         .resource
         .split_once('.')
         .unwrap_or((unread.resource.as_str(), ""));
-    Denied {
-        verb: "list".to_owned(),
-        group: group.to_owned(),
-        resource: resource.to_owned(),
-        name: None,
-        namespace: namespace.map(str::to_owned),
-    }
+    Denied::new("list", group, resource, namespace, None)
 }
 
 /// What a read found, or nothing when it was refused, its right named in `unreadable`.

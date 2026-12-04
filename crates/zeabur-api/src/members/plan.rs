@@ -420,13 +420,13 @@ async fn get<K: kube::Resource + DeserializeOwned>(
         Err(error) => Err(read_problem(
             error,
             &format!("{} {name}", resource.kind),
-            Denied {
-                verb: "get".to_owned(),
-                group: resource.group.clone(),
-                resource: resource.resource.clone(),
-                name: Some(name.to_owned()),
-                namespace: namespace.map(str::to_owned),
-            },
+            Denied::new(
+                "get",
+                &resource.group,
+                &resource.resource,
+                namespace,
+                Some(name),
+            ),
         )),
     }
 }
@@ -1012,13 +1012,13 @@ fn denied_of(target: &ObjectTarget, verb: &str) -> Denied {
         let name = (verb != "create").then_some(target.name.as_str());
         return request(verb, kind, &target.namespace, name);
     }
-    Denied {
-        verb: verb.to_owned(),
-        group: group.to_owned(),
-        resource: target.plural.clone(),
-        name: (verb != "create").then(|| target.name.clone()),
-        namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
-    }
+    Denied::new(
+        verb,
+        group,
+        &target.plural,
+        target.namespace(),
+        (verb != "create").then_some(target.name.as_str()),
+    )
 }
 
 const fn op_target(op: &Op) -> Option<&ObjectTarget> {
@@ -1194,13 +1194,13 @@ async fn issue_token(
             read_problem(
                 e,
                 &format!("a token for ServiceAccount {name} in {namespace}"),
-                Denied {
-                    verb: "create".to_owned(),
-                    group: String::new(),
-                    resource: "serviceaccounts/token".to_owned(),
-                    name: Some(name.to_owned()),
-                    namespace: Some(namespace.to_owned()),
-                },
+                Denied::new(
+                    "create",
+                    "",
+                    "serviceaccounts/token",
+                    Some(namespace),
+                    Some(name),
+                ),
             )
         })?;
     let record = WriteRequest {

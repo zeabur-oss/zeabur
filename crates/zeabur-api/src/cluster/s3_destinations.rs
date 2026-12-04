@@ -261,18 +261,11 @@ fn invalid(detail: &str) -> ApiError {
     ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
-fn right(verb: &str, plural: &str, name: Option<&str>) -> Denied {
-    Denied {
-        verb: verb.to_owned(),
-        group: String::new(),
-        resource: plural.to_owned(),
-        name: name.map(str::to_owned),
-        namespace: Some(NAMESPACE.to_owned()),
-    }
-}
-
 async fn permission(cluster: &dyn Cluster, verb: &str, plural: &str) -> Permission {
-    match cluster.review_access(&right(verb, plural, None)).await {
+    match cluster
+        .review_access(&Denied::new(verb, "", plural, Some(NAMESPACE), None))
+        .await
+    {
         Ok(true) => Permission::Allowed,
         Ok(false) => Permission::Denied,
         Err(_) => Permission::Unknown,
@@ -663,13 +656,7 @@ async fn copies(cluster: &dyn Cluster, name: &str) -> Result<Option<Vec<Copy>>, 
             continue;
         }
         if !writable.contains_key(&namespace) {
-            let review = Denied {
-                verb: "patch".to_owned(),
-                group: String::new(),
-                resource: "secrets".to_owned(),
-                name: None,
-                namespace: Some(namespace.clone()),
-            };
+            let review = Denied::new("patch", "", "secrets", Some(&namespace), None);
             let allowed = matches!(cluster.review_access(&review).await, Ok(true));
             writable.insert(namespace.clone(), allowed);
         }
@@ -993,12 +980,13 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
         S3DestinationWriteAction::Delete => "delete",
     };
     let target = &write.target;
-    let mut denied = right(
+    let denied = Denied::new(
         verb,
+        "",
         &target.plural,
+        target.namespace(),
         (write.action != S3DestinationWriteAction::Create).then_some(target.name.as_str()),
     );
-    denied.namespace = (!target.namespace.is_empty()).then(|| target.namespace.clone());
     cluster.write(&request).await.map(|_| ()).map_err(|error| {
         read_problem(
             error,

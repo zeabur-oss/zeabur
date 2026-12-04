@@ -344,13 +344,7 @@ async fn write_node(
             read_problem(
                 error,
                 &format!("the node {name}"),
-                Denied {
-                    verb: verb.to_owned(),
-                    group: String::new(),
-                    resource: "nodes".to_owned(),
-                    name: Some(name.to_owned()),
-                    namespace: None,
-                },
+                Denied::new(verb, "", "nodes", None, Some(name)),
             )
         })?;
     }

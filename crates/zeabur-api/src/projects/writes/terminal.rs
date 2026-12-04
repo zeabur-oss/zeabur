@@ -10,7 +10,7 @@ use zeabur_plan::{Change, Plan, PlanRequest, Warning};
 
 use super::plan_problem;
 use crate::access::Handoff;
-use crate::error::{ApiError, get_read, read_problem};
+use crate::error::{ApiError, get_read, list_read, read_problem};
 use crate::settings::TerminalSettings;
 
 /// Who a terminal plan is for.
@@ -108,16 +108,6 @@ pub(crate) async fn read_pod(
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))
 }
 
-fn right(verb: &str, resource: &str, namespace: &str, name: Option<&str>) -> Denied {
-    Denied {
-        verb: verb.to_owned(),
-        group: String::new(),
-        resource: resource.to_owned(),
-        name: name.map(str::to_owned),
-        namespace: Some(namespace.to_owned()),
-    }
-}
-
 /// The rights of `wanted` the person lacks; none when all are granted or kube-apiserver would not
 /// say.
 pub(super) async fn denied(cluster: &dyn Cluster, wanted: Vec<Denied>) -> Vec<Denied> {
@@ -150,14 +140,21 @@ async fn debug_container(
             .map_err(plan_problem)?;
     let mut wanted = Vec::new();
     if !plan.objects.is_empty() {
-        wanted.push(right(
+        wanted.push(Denied::new(
             "patch",
+            "",
             "pods/ephemeralcontainers",
-            project,
+            Some(project),
             Some(pod),
         ));
     }
-    wanted.push(right("get", "pods/exec", project, Some(pod)));
+    wanted.push(Denied::new(
+        "get",
+        "",
+        "pods/exec",
+        Some(project),
+        Some(pod),
+    ));
     plan.warnings.extend(rights_missing(cluster, wanted).await);
     Ok(plan)
 }
@@ -205,13 +202,7 @@ pub(crate) async fn list_pods(
             read_problem(
                 e,
                 &format!("the pods of {namespace}"),
-                Denied {
-                    verb: "list".to_owned(),
-                    group: String::new(),
-                    resource: "pods".to_owned(),
-                    name: None,
-                    namespace: Some(namespace.to_owned()),
-                },
+                list_read("", "pods", Some(namespace)),
             )
         })?;
     Ok(pods

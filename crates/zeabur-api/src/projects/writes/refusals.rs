@@ -173,24 +173,20 @@ pub(super) fn denied(write: &WriteRequest) -> Denied {
     let (verb, name, subresource) = match write.body {
         WriteBody::Create(_) => ("create", None, ""),
         WriteBody::JsonPatch(_) | WriteBody::MergePatch(_) | WriteBody::Apply(_) => {
-            ("patch", Some(target.name.clone()), "")
+            ("patch", Some(target.name.as_str()), "")
         }
         WriteBody::EphemeralContainers(_) => {
-            ("patch", Some(target.name.clone()), "/ephemeralcontainers")
+            ("patch", Some(target.name.as_str()), "/ephemeralcontainers")
         }
-        WriteBody::Delete(_) => ("delete", Some(target.name.clone()), ""),
+        WriteBody::Delete(_) => ("delete", Some(target.name.as_str()), ""),
     };
-    Denied {
-        verb: verb.to_owned(),
-        group: target
-            .api_version
-            .rsplit_once('/')
-            .map_or("", |(group, _)| group)
-            .to_owned(),
-        resource: format!("{}{subresource}", target.plural),
+    Denied::new(
+        verb,
+        &target.resource().group,
+        &format!("{}{subresource}", target.plural),
+        target.namespace(),
         name,
-        namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
-    }
+    )
 }
 
 #[cfg(test)]

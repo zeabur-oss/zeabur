@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
 import { GateTip, useGate } from "@/components/gate"
 import type { usePlanner } from "@/components/plan/planner"
-import type { Gate } from "@/model/rights"
+import type { Gate } from "@/components/gate"
 import { useT } from "@/i18n"
 import {
   addressRows,

@@ -201,13 +201,7 @@ pub(crate) async fn list(
 
 /// Whether the person may create a Namespace, from one `SelfSubjectAccessReview`.
 async fn can_create(cluster: &dyn Cluster) -> namespace::Permission {
-    let request = zeabur_core::problem::Denied {
-        verb: "create".to_owned(),
-        group: String::new(),
-        resource: "namespaces".to_owned(),
-        name: None,
-        namespace: None,
-    };
+    let request = zeabur_core::problem::Denied::new("create", "", "namespaces", None, None);
     match cluster.review_access(&request).await {
         Ok(true) => namespace::Permission::Allowed,
         Ok(false) => namespace::Permission::Denied,
