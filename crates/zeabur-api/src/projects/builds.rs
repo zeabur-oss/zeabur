@@ -215,9 +215,11 @@ pub(crate) async fn built_images(
     if services.is_empty() {
         return;
     }
-    let Ok(Reading::Objects(builds)) =
-        crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)).await
-    else {
+    let (builds, runs) = futures_util::join!(
+        crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)),
+        crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)),
+    );
+    let Ok(Reading::Objects(builds)) = builds else {
         return;
     };
     let Ok(builds) = zeabur_modules::try_parsed_all(&builds) else {
@@ -227,7 +229,7 @@ pub(crate) async fn built_images(
     if builds.is_empty() {
         return;
     }
-    let runs = match crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)).await {
+    let runs = match runs {
         Ok(Reading::Objects(runs)) => match zeabur_modules::try_parsed_all(&runs) {
             Ok(runs) => zeabur_builder::runs(&runs),
             Err(_) => return,

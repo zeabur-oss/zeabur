@@ -129,8 +129,13 @@ pub(super) async fn network_policies_opened(
     }
     let project = zeabur_graph::project(snapshot);
     let mut unreadable = Vec::new();
-    let Some(facts) =
-        crate::projects::network_policy::read(cluster, snapshot, &project, &mut unreadable).await?
+    let Some(facts) = crate::projects::network_policy::read(
+        cluster,
+        snapshot,
+        &project.connections,
+        &mut unreadable,
+    )
+    .await?
     else {
         return Ok(Vec::new());
     };
@@ -199,8 +204,13 @@ pub(super) async fn public_ports_blocked(
     }
     let project = zeabur_graph::project(snapshot);
     let mut unreadable = Vec::new();
-    let Some(facts) =
-        crate::projects::network_policy::read(cluster, snapshot, &project, &mut unreadable).await?
+    let Some(facts) = crate::projects::network_policy::read(
+        cluster,
+        snapshot,
+        &project.connections,
+        &mut unreadable,
+    )
+    .await?
     else {
         return Ok(Vec::new());
     };

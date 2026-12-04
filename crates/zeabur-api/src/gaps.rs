@@ -171,8 +171,13 @@ async fn module_findings(
     unreadable: &mut Vec<UnreadableView>,
 ) -> Result<Vec<Gap>, ApiError> {
     let mut found = Vec::new();
-    if let Some(facts) =
-        crate::projects::network_policy::read(cluster, snapshot, projection, unreadable).await?
+    if let Some(facts) = crate::projects::network_policy::read(
+        cluster,
+        snapshot,
+        &projection.connections,
+        unreadable,
+    )
+    .await?
     {
         use zeabur_modules::network_policy::{self, Exposed};
         let reachability = network_policy::reachability(facts.input());
