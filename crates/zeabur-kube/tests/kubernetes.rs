@@ -439,12 +439,14 @@ mod tests {
             "{status:?}"
         );
 
-        let request = |verb: &str, group: &str, resource: &str| zeabur_core::problem::Denied {
-            verb: verb.to_owned(),
-            group: group.to_owned(),
-            resource: resource.to_owned(),
-            name: None,
-            namespace: Some(sandbox.namespace().to_owned()),
+        let request = |verb: &str, group: &str, resource: &str| {
+            zeabur_core::problem::Denied::new(
+                verb,
+                group,
+                resource,
+                Some(sandbox.namespace()),
+                None,
+            )
         };
         let user = sandbox.user();
         assert!(
@@ -507,12 +509,8 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
 
-        let cluster_wide = |verb: &str, group: &str, resource: &str| zeabur_core::problem::Denied {
-            verb: verb.to_owned(),
-            group: group.to_owned(),
-            resource: resource.to_owned(),
-            name: None,
-            namespace: None,
+        let cluster_wide = |verb: &str, group: &str, resource: &str| {
+            zeabur_core::problem::Denied::new(verb, group, resource, None, None)
         };
         for request in [
             cluster_wide("patch", "", "nodes"),

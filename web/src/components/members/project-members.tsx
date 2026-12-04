@@ -22,7 +22,7 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
   const t = useT()
   const members = useQuery(membersQuery)
   const [inviting, setInviting] = useState(false)
-  const manage = gateOf("changeMembers", members.data?.canManage, "project")
+  const manage = gateOf("changeMembers", members.data?.canManage, "cluster")
   const data = members.data
   if (!namespace.adopted || !data?.installed) return null
   const people = projectPeople(data.items, project)
