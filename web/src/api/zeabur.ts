@@ -3574,7 +3574,7 @@ export type ClusterBackups = {
   keysFrom?: string | null
   /** Where backups go. */
   locations: VeleroLocation[]
-  /** Velero's namespace. */
+  /** The namespace Velero's server works in; Velero's default when no server was found. */
   namespace: string
   /** The backup tools of the cluster: K8up for volumes and Velero for whole projects. */
   providers: BackupProvider[]

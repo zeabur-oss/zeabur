@@ -24,6 +24,7 @@ use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target};
 use zeabur_modules::databases::Engine;
 use zeabur_modules::{Module, Reading};
 
+use crate::cluster::backups::Velero;
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -179,6 +180,45 @@ struct Gathered {
     unreadable: Vec<UnreadableView>,
 }
 
+/// Velero's schedules and backups of `project` where its servers work. A project's backups are
+/// those of every Velero server, wherever it works; the state is the last one that stopped a read.
+async fn read_velero(
+    cluster: &dyn Cluster,
+    project: &str,
+    names: &[String],
+    velero_at: Velero,
+    findings: &mut Vec<Findings>,
+    unreadable: &mut Vec<UnreadableView>,
+) -> Result<ProviderState, ClusterError> {
+    use zeabur_modules::velero;
+    let namespaces = match velero_at {
+        Velero::NotInstalled => return Ok(ProviderState::NotInstalled),
+        Velero::Refused(refusal) => {
+            unreadable.push(refusal);
+            return Ok(ProviderState::Refused);
+        }
+        Velero::In(namespace) => vec![namespace],
+        Velero::Several(namespaces) => namespaces,
+    };
+    let mut state = ProviderState::Installed;
+    for namespace in &namespaces {
+        match read_all(
+            cluster,
+            [&velero::SCHEDULES, &velero::BACKUPS],
+            Some(namespace),
+            unreadable,
+        )
+        .await?
+        {
+            Ok([schedules, runs]) => {
+                findings.push(velero::findings(project, &schedules, &runs, names));
+            }
+            Err(stopped) => state = stopped,
+        }
+    }
+    Ok(state)
+}
+
 /// Reads every provider this build has, as the person.
 async fn gather(
     cluster: &dyn Cluster,
@@ -186,6 +226,7 @@ async fn gather(
     project: &str,
     claims: &[ObjectMeta],
     names: &[String],
+    velero_at: Velero,
 ) -> Result<Gathered, ClusterError> {
     let mut g = Gathered::default();
     let unreadable = &mut g.unreadable;
@@ -216,26 +257,17 @@ async fn gather(
         };
         g.providers.push(provider(catalogue, &k8up::MODULE, state));
     }
-    {
-        use zeabur_modules::velero;
-        let state = match read_all(
-            cluster,
-            [&velero::SCHEDULES, &velero::BACKUPS],
-            None,
-            unreadable,
-        )
-        .await?
-        {
-            Ok([schedules, runs]) => {
-                g.findings
-                    .push(velero::findings(project, &schedules, &runs, names));
-                ProviderState::Installed
-            }
-            Err(state) => state,
-        };
-        g.providers
-            .push(provider(catalogue, &velero::MODULE, state));
-    }
+    let state = read_velero(
+        cluster,
+        project,
+        names,
+        velero_at,
+        &mut g.findings,
+        unreadable,
+    )
+    .await?;
+    g.providers
+        .push(provider(catalogue, &zeabur_modules::velero::MODULE, state));
     {
         use zeabur_modules::cloudnative_pg;
         let state = match read_all(
@@ -366,12 +398,13 @@ pub(crate) async fn read(
         })?
         .unwrap_or_default();
     let names: Vec<String> = claims.iter().filter_map(|c| c.name.clone()).collect();
+    let velero_at = crate::cluster::backups::velero_namespace(cluster).await?;
     let Gathered {
         findings,
         providers,
         databases,
         mut unreadable,
-    } = gather(cluster, catalogue, &project, &claims, &names)
+    } = gather(cluster, catalogue, &project, &claims, &names, velero_at)
         .await
         .map_err(failed)?;
     let volumes = volumes(cluster, &project, &claims, &mut unreadable)

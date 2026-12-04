@@ -8455,7 +8455,9 @@ components:
           description: Where backups go.
         namespace:
           type: string
-          description: Velero's namespace.
+          description: >-
+            The namespace Velero's server works in; Velero's default when no server was
+            found.
         providers:
           type: array
           items:

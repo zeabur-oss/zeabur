@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_kube::k8s_openapi::api::apps::v1::DaemonSet;
+use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
@@ -72,7 +72,7 @@ const HIDDEN: &str = "(hidden)";
 pub struct ClusterBackups {
     /// Whether Velero is installed and its objects could be read.
     pub state: ProviderState,
-    /// Velero's namespace.
+    /// The namespace Velero's server works in; Velero's default when no server was found.
     pub namespace: String,
     /// Where backups go.
     pub locations: Vec<v::Location>,
@@ -510,42 +510,99 @@ where
         .transpose()
 }
 
-/// The locations and schedules, from which Velero's namespace follows.
-pub(crate) async fn objects(
-    cluster: &dyn Cluster,
-    namespace: Option<&str>,
-) -> Result<Found, ApiError> {
-    let Some(locations) = list::<BackupStorageLocation>(cluster, &v::LOCATIONS, namespace).await?
+/// The locations and schedules in Velero's `namespace`.
+pub(crate) async fn objects(cluster: &dyn Cluster, namespace: &str) -> Result<Found, ApiError> {
+    let within = Some(namespace);
+    let Some(locations) = list::<BackupStorageLocation>(cluster, &v::LOCATIONS, within).await?
     else {
         return Ok(Found::NotInstalled);
     };
-    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, namespace)
+    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, within)
         .await?
         .unwrap_or_default();
-    let namespace = namespace.map_or_else(
-        || {
-            v::velero_namespace(
-                locations
-                    .iter()
-                    .map(|l| &l.metadata)
-                    .chain(schedules.iter().map(|s| &s.metadata))
-                    .filter_map(|meta| meta.namespace.as_deref()),
-            )
-        },
-        str::to_owned,
-    );
     Ok(Found::Read(Objects {
-        locations: in_namespace(locations, &namespace),
-        schedules: in_namespace(schedules, &namespace),
-        namespace,
+        locations,
+        schedules,
+        namespace: namespace.to_owned(),
     }))
 }
 
-fn in_namespace<K: kube::Resource>(objects: Vec<K>, namespace: &str) -> Vec<K> {
-    objects
-        .into_iter()
-        .filter(|o| o.meta().namespace.as_deref() == Some(namespace))
-        .collect()
+/// Where Velero works, from its server's Deployment ([`velero::server`]).
+pub(crate) enum Velero {
+    /// The namespace its server works in.
+    In(String),
+    /// Servers run in more than one namespace, in order.
+    Several(Vec<String>),
+    /// kube-apiserver does not serve Velero's API, or no Deployment runs its server.
+    NotInstalled,
+    /// The person may not list Deployments in every namespace.
+    Refused(UnreadableView),
+}
+
+/// Finds Velero's server Deployments by their labels; Velero works in their namespace. Without
+/// Velero's API it is not installed, whatever the person may list.
+///
+/// # Errors
+///
+/// When kube-apiserver fails.
+pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, ApiError> {
+    let api = format!("{}/{}", velero::SCHEDULES.group, velero::SCHEDULES.version);
+    match cluster.serves(&api).await {
+        Ok(Some(false)) => return Ok(Velero::NotInstalled),
+        Ok(_) => {}
+        Err(error) => return Err(ApiError::from(error.into_problem("Velero's API"))),
+    }
+    let deployments = ResourceRef::of::<Deployment>();
+    let mut namespaces = std::collections::BTreeSet::new();
+    for (key, value) in velero::server::LABELS {
+        match cluster.list_labelled(&deployments, None, key, value).await {
+            Ok(listed) => namespaces.extend(listed.into_iter().filter_map(|meta| meta.namespace)),
+            Err(error) => {
+                return match error.into_unreadable(&deployments.key()) {
+                    Ok(refusal) => Ok(Velero::Refused(refusal.into())),
+                    Err(error) => Err(read_problem(
+                        error,
+                        "Velero's Deployment",
+                        list_read("apps", "deployments", None),
+                    )),
+                };
+            }
+        }
+    }
+    let mut namespaces: Vec<String> = namespaces.into_iter().collect();
+    Ok(match namespaces.len() {
+        0 => Velero::NotInstalled,
+        1 => Velero::In(namespaces.remove(0)),
+        _ => Velero::Several(namespaces),
+    })
+}
+
+/// The answer when a page or plan must pick one Velero namespace and servers run in several.
+fn several_veleros(namespaces: &[String]) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::Conflict,
+        format!(
+            "Velero runs in more than one namespace ({}), so Zeabur cannot tell which one holds the cluster's backups.",
+            namespaces.join(", ")
+        ),
+    ))
+}
+
+/// Velero's namespace for a page or plan that needs Velero: "not installed" when none runs.
+pub(crate) async fn installed_velero(cluster: &dyn Cluster) -> Result<String, ApiError> {
+    match velero_namespace(cluster).await? {
+        Velero::In(namespace) => Ok(namespace),
+        Velero::Several(namespaces) => Err(several_veleros(&namespaces)),
+        Velero::NotInstalled => Err(not_installed()),
+        Velero::Refused(_) => {
+            let mut problem = Problem::new(
+                Kind::Forbidden,
+                "The cluster does not let you list Deployments in every namespace, so Zeabur cannot find Velero.",
+            );
+            problem.deny(list_read("apps", "deployments", None));
+            Err(ApiError::from(problem))
+        }
+    }
 }
 
 /// What one read gave: the objects that read as `K`, those that do not, and whether the person
@@ -578,16 +635,6 @@ impl<K> Parsed<K> {
     /// Some objects may be missing: the list was refused, or an object does not read.
     const fn incomplete(&self) -> bool {
         self.refused || !self.unparsed.is_empty()
-    }
-
-    /// Keeps only what is in `namespace`.
-    fn keep_in(&mut self, namespace: &str)
-    where
-        K: kube::Resource,
-    {
-        self.objects
-            .retain(|o| o.meta().namespace.as_deref() == Some(namespace));
-        self.unparsed.retain(|u| u.namespace == namespace);
     }
 }
 
@@ -681,13 +728,14 @@ where
 }
 
 fn empty(
+    namespace: Option<&str>,
     state: ProviderState,
     unreadable: Vec<UnreadableView>,
     providers: Vec<BackupProvider>,
 ) -> ClusterBackups {
     ClusterBackups {
         state,
-        namespace: v::DEFAULT_NAMESPACE.to_owned(),
+        namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
         locations: Vec::new(),
         schedules: Vec::new(),
         backups: Vec::new(),
@@ -706,13 +754,11 @@ fn empty(
     }
 }
 
-/// The reads of `GET /cluster/backups` that decide whether the page opens: Velero's schedules,
-/// backups and locations, cluster-wide, and the S3 destinations its manager lists.
+/// The reads of `GET /cluster/backups` that decide whether the page opens: the Deployments in
+/// every namespace, where Velero is found, and the S3 destinations its manager lists.
 pub(crate) fn reads() -> Vec<Denied> {
     vec![
-        list_read(velero::SCHEDULES.group, velero::SCHEDULES.resource, None),
-        list_read(velero::BACKUPS.group, velero::BACKUPS.resource, None),
-        list_read(v::LOCATIONS.group, v::LOCATIONS.resource, None),
+        list_read("apps", "deployments", None),
         list_read("", "configmaps", Some(s3_destinations::NAMESPACE)),
     ]
 }
@@ -722,26 +768,6 @@ pub(crate) fn reads() -> Vec<Denied> {
     operation_id = "checkClusterBackups", responses((status = 200, description = "The person may open the page."), (status = 403, description = "None of its reads is allowed."), (status = 503, description = "Whether it is allowed could not be checked.")))]
 pub(crate) async fn head(Person(cluster): Person) -> axum::http::StatusCode {
     crate::head::status(cluster.as_ref(), &reads()).await
-}
-
-fn found_namespace(
-    locations: &Parsed<BackupStorageLocation>,
-    schedules: &Parsed<VeleroSchedule>,
-) -> String {
-    v::velero_namespace(
-        locations
-            .objects
-            .iter()
-            .filter_map(|l| l.metadata.namespace.as_deref())
-            .chain(locations.unparsed.iter().map(|u| u.namespace.as_str()))
-            .chain(
-                schedules
-                    .objects
-                    .iter()
-                    .filter_map(|s| s.metadata.namespace.as_deref()),
-            )
-            .chain(schedules.unparsed.iter().map(|u| u.namespace.as_str())),
-    )
 }
 
 /// Every backup, newest first, with its size unknown where the volume backups did not read.
@@ -775,35 +801,52 @@ pub(crate) async fn get(
 ) -> Result<Json<ClusterBackups>, ApiError> {
     let cluster = cluster.as_ref();
     crate::head::require(cluster, &reads(), "the cluster's backups").await?;
+    let components = crate::cluster::catalog::current(&state).await.components;
     let mut unreadable = Vec::new();
     let k8up = k8up_state(cluster, &mut unreadable).await?;
-    let components = crate::cluster::catalog::current(&state).await.components;
     let providers = |velero_state| {
         vec![
             provider(&components, &k8up::MODULE, k8up),
             provider(&components, &velero::MODULE, velero_state),
         ]
     };
-    // Velero's namespace is not known before its schedules and locations are listed, so those
-    // two are read cluster-wide and cut to it; the rest are read in it.
-    let Some(mut schedules) =
-        reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, None, &mut unreadable).await?
-    else {
-        let providers = providers(ProviderState::NotInstalled);
-        return Ok(Json(empty(
-            ProviderState::NotInstalled,
-            unreadable,
-            providers,
-        )));
+    let namespace = match velero_namespace(cluster).await? {
+        Velero::In(namespace) => namespace,
+        Velero::Several(namespaces) => return Err(several_veleros(&namespaces)),
+        found @ (Velero::NotInstalled | Velero::Refused(_)) => {
+            let state = if let Velero::Refused(refusal) = found {
+                unreadable.push(refusal);
+                ProviderState::Refused
+            } else {
+                ProviderState::NotInstalled
+            };
+            return Ok(Json(empty(None, state, unreadable, providers(state))));
+        }
     };
-    let mut locations =
-        reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, None, &mut unreadable)
+    read_velero(cluster, &namespace, k8up, unreadable, providers)
+        .await
+        .map(Json)
+}
+
+/// The cluster's backups as Velero keeps them in `namespace`.
+async fn read_velero(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    k8up: ProviderState,
+    mut unreadable: Vec<UnreadableView>,
+    providers: impl Fn(ProviderState) -> Vec<BackupProvider>,
+) -> Result<ClusterBackups, ApiError> {
+    let within = Some(namespace);
+    let Some(schedules) =
+        reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, within, &mut unreadable).await?
+    else {
+        let state = ProviderState::NotInstalled;
+        return Ok(empty(Some(namespace), state, unreadable, providers(state)));
+    };
+    let locations =
+        reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, within, &mut unreadable)
             .await?
             .unwrap_or_default();
-    let namespace = found_namespace(&locations, &schedules);
-    schedules.keep_in(&namespace);
-    locations.keep_in(&namespace);
-    let within = Some(namespace.as_str());
     let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, within, &mut unreadable)
         .await?
         .unwrap_or_default();
@@ -816,8 +859,8 @@ pub(crate) async fn get(
         .await?
         .unwrap_or_default();
     if refused == 3 {
-        let providers = providers(ProviderState::Refused);
-        return Ok(Json(empty(ProviderState::Refused, unreadable, providers)));
+        let state = ProviderState::Refused;
+        return Ok(empty(Some(namespace), state, unreadable, providers(state)));
     }
     let bytes = v::volume_bytes(&volumes.objects);
     let mut readable_locations: Vec<v::Location> =
@@ -828,12 +871,12 @@ pub(crate) async fn get(
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
-    let keys_from = keys_from(cluster, &namespace, &readable_locations).await;
+    let keys_from = keys_from(cluster, namespace, &readable_locations).await;
     let mut readable_schedules: Vec<v::ScheduleView> =
         schedules.objects.iter().map(v::schedule).collect();
     readable_schedules.sort_by(|a, b| (!a.zeabur, &a.name).cmp(&(!b.zeabur, &b.name)));
-    let can_change = may_create(cluster, "schedules", &namespace).await;
-    let can_restore = may_create(cluster, "restores", &namespace).await;
+    let can_change = may_create(cluster, "schedules", namespace).await;
+    let can_restore = may_create(cluster, "restores", namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
     // verdict about them is certain.
     let verdict = if !locations.incomplete() && !schedules.incomplete() && !backups.incomplete() {
@@ -841,10 +884,10 @@ pub(crate) async fn get(
     } else {
         Verdict::of(VerdictState::Unreadable)
     };
-    Ok(Json(ClusterBackups {
+    Ok(ClusterBackups {
         verdict,
         state: ProviderState::Installed,
-        namespace: namespace.clone(),
+        namespace: namespace.to_owned(),
         locations: with_unreadable(
             readable_locations,
             &locations.unparsed,
@@ -867,7 +910,7 @@ pub(crate) async fn get(
         keys_from,
         unreadable,
         providers: providers(ProviderState::Installed),
-    }))
+    })
 }
 
 /// Whether K8up is installed, from a cluster-wide read of its schedules.
@@ -1842,7 +1885,8 @@ pub(crate) async fn plan(
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    let Found::Read(objects) = objects(cluster.as_ref(), None).await? else {
+    let namespace = installed_velero(cluster.as_ref()).await?;
+    let Found::Read(objects) = objects(cluster.as_ref(), &namespace).await? else {
         return Err(not_installed());
     };
     let now = (state.clock)();
@@ -2029,7 +2073,7 @@ pub(crate) async fn apply(
         )));
     }
     let cluster = cluster.as_ref();
-    let Found::Read(objects) = objects(cluster, Some(&claims.namespace)).await? else {
+    let Found::Read(objects) = objects(cluster, &claims.namespace).await? else {
         return Err(not_installed());
     };
     let computed = compute(

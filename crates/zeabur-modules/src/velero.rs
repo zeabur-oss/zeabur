@@ -28,6 +28,7 @@
 
 pub mod cluster;
 pub mod crd;
+pub mod server;
 
 use zeabur_kube::DynamicObject;
 
