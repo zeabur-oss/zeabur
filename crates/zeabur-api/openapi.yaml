@@ -22627,7 +22627,7 @@ components:
           description: Why it could not be used.
         version:
           type: string
-          description: The operator release the path is of, such as `CloudNativePG v1.30.1`.
+          description: The `apiVersion` the path is of, such as `postgresql.cnpg.io/v1`.
     ViewGapReason:
       oneOf:
       - type: object

@@ -1718,7 +1718,7 @@ mod tests {
         let found = findings("shop", &[schedule], &[backup]);
         let error = found.schedules[0].unreadable.as_deref().unwrap();
         assert!(
-            error.contains("spec.suspend (CloudNativePG v1.30.1)"),
+            error.contains("spec.suspend (postgresql.cnpg.io/v1)"),
             "{error}"
         );
         let run = &found.runs[0];

@@ -680,7 +680,7 @@ mod tests {
         database.unreadable = None;
         database.backups.unread.push(zeabur_model::ViewGap::unread(
             "spec.plugins",
-            "CloudNativePG v1.30.1",
+            "postgresql.cnpg.io/v1",
             &"invalid type",
         ));
         assert!(refuse_unreadable(std::slice::from_ref(&database)).is_ok());

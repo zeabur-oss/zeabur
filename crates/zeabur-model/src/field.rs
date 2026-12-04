@@ -15,7 +15,7 @@ pub struct ViewGap {
     pub object: Option<String>,
     /// The field's path in the operator's CRD, such as `spec.instances`.
     pub path: String,
-    /// The operator release the path is of, such as `CloudNativePG v1.30.1`.
+    /// The `apiVersion` the path is of, such as `postgresql.cnpg.io/v1`.
     pub version: String,
     /// Why it could not be used.
     pub reason: ViewGapReason,

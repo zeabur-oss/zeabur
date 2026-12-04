@@ -28,7 +28,8 @@ use crate::{Module, Read};
 
 pub mod crd;
 
-const VERSION: &str = "wgpolicyk8s.io/v1alpha2 at ed0ca5a";
+/// The `apiVersion` a policy report is read as, named in a gap.
+const VERSION: &str = "wgpolicyk8s.io/v1alpha2";
 
 /// The module.
 pub static MODULE: Module = Module {

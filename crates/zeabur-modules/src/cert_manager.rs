@@ -14,7 +14,8 @@ use crate::{NotReadable, Read};
 
 mod view;
 
-const VERSION: &str = "cert-manager v1.21.3";
+/// The `apiVersion` the views read, named in a gap.
+const VERSION: &str = "cert-manager.io/v1";
 
 /// `cert-manager.io/v1` `ClusterIssuer`.
 pub const CLUSTER_ISSUERS: Read = Read {

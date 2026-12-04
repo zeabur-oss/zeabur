@@ -35,8 +35,8 @@ use crate::databases::{self, Connection, State};
 use crate::view::unique;
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
-/// The operator release the types are checked against: the chart the catalogue installs.
-const OPERATOR: &str = "SeaweedFS Operator 0.1.47";
+/// The `apiVersion` the views read, named in a gap.
+const OPERATOR: &str = "seaweed.seaweedfs.com/v1";
 
 /// The module.
 pub static MODULE: Module = Module {

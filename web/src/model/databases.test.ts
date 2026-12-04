@@ -1455,7 +1455,7 @@ describe("backupUnreadable", () => {
           unread: [
             {
               path: "spec.plugins",
-              version: "CloudNativePG v1.30.1",
+              version: "postgresql.cnpg.io/v1",
               reason: { type: "unread", error: "invalid type" },
             },
           ],
@@ -1473,7 +1473,7 @@ describe("backupUnreadable", () => {
         unread: [
           {
             path: "spec.plugins",
-            version: "CloudNativePG v1.30.1",
+            version: "postgresql.cnpg.io/v1",
             reason: { type: "unread", error: "invalid type" },
           },
         ],

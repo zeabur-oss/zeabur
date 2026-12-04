@@ -54,8 +54,8 @@ pub static MODULE: Module = Module {
     http: &[],
 };
 
-/// The operator release the fields of a `VMAlertmanagerConfig` are of.
-pub const VERSION: &str = "operator.victoriametrics.com/v1beta1 at v0.75.2";
+/// The `apiVersion` a `VMAlertmanagerConfig` is read as, named in a gap.
+pub const VERSION: &str = "operator.victoriametrics.com/v1beta1";
 
 /// `operator.victoriametrics.com/v1beta1` `VMAlertmanagerConfig`, in the project's namespace or
 /// in [`CLUSTER_NAMESPACE`].
