@@ -214,4 +214,14 @@ describe("locationBadge", () => {
     )
     expect(locationBadge(echoT, location()).health).toBe("ok")
   })
+
+  test("a reachable location whose backups could not be read does not read as reachable", () => {
+    expect(locationBadge(echoT, location({ state: "unknown" }))).toEqual({
+      health: "idle",
+      label: "clusterBackups.phase.backupUnknown",
+    })
+    expect(locationBadge(echoT, location({ state: "unknown", phase: "unknown" })).label).toBe(
+      "clusterBackups.phase.unknown",
+    )
+  })
 })

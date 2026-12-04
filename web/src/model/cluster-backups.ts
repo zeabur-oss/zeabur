@@ -43,6 +43,10 @@ export function locationBadge(t: Translate, location: Location): { health: Healt
         : { health: "fail", label: t("clusterBackups.phase.lastFailed") }
     case "waiting":
       return { health: "idle", label: t("clusterBackups.phase.noBackup") }
+    case "unknown":
+      return location.phase === "unknown"
+        ? { health: "idle", label: t("clusterBackups.phase.unknown") }
+        : { health: "idle", label: t("clusterBackups.phase.backupUnknown") }
     default:
       return { health: "idle", label: t(`clusterBackups.phase.${location.phase}`) }
   }

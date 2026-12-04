@@ -2545,6 +2545,7 @@ export const en = {
   "clusterBackups.phase.unknown": "Not checked yet",
   "clusterBackups.phase.lastFailed": "Last backup failed",
   "clusterBackups.phase.noBackup": "Reachable, no backup yet",
+  "clusterBackups.phase.backupUnknown": "Reachable, last backup unclear",
   "clusterBackups.targets.title": "Backups that need a look",
   "clusterBackups.targets.unread": (names: string) => `Could not read the backups of ${names}.`,
   "clusterBackups.checked": "checked",
