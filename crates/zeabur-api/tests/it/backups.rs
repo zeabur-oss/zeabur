@@ -1317,9 +1317,10 @@ mod tests {
         );
     }
 
-    /// The page shows one Velero install; a second one's backups do not count for it.
+    /// Velero is read only in the namespace the catalog installs it in; an install elsewhere
+    /// is not Zeabur's, and its locations and backups do not count.
     #[tokio::test]
-    async fn another_velero_namespace_does_not_mix_into_the_one_shown() {
+    async fn velero_outside_the_catalog_namespace_is_not_read() {
         let run = |namespace: &str, phase: &str, started: &str| {
             object(json!({
                 "apiVersion": "velero.io/v1", "kind": "Backup",

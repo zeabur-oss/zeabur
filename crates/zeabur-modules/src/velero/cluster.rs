@@ -118,8 +118,6 @@ pub const HTTP_ROUTES: Read = Read {
     kind: "HTTPRoute",
 };
 
-/// Velero's namespace when none of its objects says otherwise, as its chart installs it.
-pub const DEFAULT_NAMESPACE: &str = "velero";
 /// The location Zeabur sets up, the one Velero's chart and CLI call `default`.
 pub const LOCATION: &str = "default";
 /// The schedule Zeabur sets up.
@@ -759,16 +757,6 @@ pub fn restore(object: &Restore) -> RestoreView {
         unreadable: None,
         object: RESTORES.object(&namespace(&object.metadata), &name(&object.metadata)),
     }
-}
-
-/// Velero's namespace: the first of `namespaces`, those of its locations then its schedules,
-/// else [`DEFAULT_NAMESPACE`]. An object that does not read still has its namespace.
-#[must_use]
-pub fn velero_namespace<'a>(namespaces: impl IntoIterator<Item = &'a str>) -> String {
-    namespaces
-        .into_iter()
-        .find(|namespace| !namespace.is_empty())
-        .map_or_else(|| DEFAULT_NAMESPACE.to_owned(), str::to_owned)
 }
 
 /// Where backups should go, as a person sets it.

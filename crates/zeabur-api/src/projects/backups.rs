@@ -218,10 +218,11 @@ async fn gather(
     }
     {
         use zeabur_modules::velero;
+        let namespace = crate::cluster::modules::namespace(catalogue, &velero::MODULE)?;
         let state = match read_all(
             cluster,
             [&velero::SCHEDULES, &velero::BACKUPS],
-            None,
+            Some(namespace),
             unreadable,
         )
         .await?
