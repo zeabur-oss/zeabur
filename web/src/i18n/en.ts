@@ -3185,10 +3185,7 @@ export const en = {
     `${name} takes the new setting (GLIBC_TUNABLES=glibc.pthread.rseq=1) and restarts one replica at a time.`,
   "db.onOneNode": "This cluster has one node, so one replica.",
   "db.planCreate": (name: string) => `Create database ${name}`,
-  "db.noOperator": "To create databases, install a database component.",
-  "db.refused": (engine: string) => `You don't have permission to read ${engine} databases.`,
   "db.notInstalled": (engine: string) => `${engine} is not installed in this cluster.`,
-  "db.empty": "No databases yet.",
   "db.notFound": "This database is not in the project.",
   "db.state.ready": "Ready",
   "db.state.progressing": "Starting",
@@ -3330,7 +3327,6 @@ export const en = {
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
   "db.backup.none": "Not backed up",
-  "db.backup.unreadable": "Some backup objects cannot be read",
   "db.gap.unset": (field: string, version: string) => `${field} is not set (${version})`,
   "db.gap.unread": (field: string, version: string, error: string) =>
     `${field} cannot be read (${version}): ${error}`,

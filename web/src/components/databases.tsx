@@ -1,11 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { databasesQuery, nodesQuery } from "@/api/queries"
-import { Ago } from "@/components/bits"
 import { SizeDetail } from "@/components/amount-input"
 import { FormField, NameField, quantity } from "@/components/form-field"
 import { ConnectFields, useNewConnections } from "@/components/connect"
@@ -13,11 +11,8 @@ import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
-import { useGate } from "@/components/gate"
-import { OpenButton } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { databaseLink } from "@/lib/place"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
 import { chosenClass } from "@/model/storage"
@@ -26,13 +21,10 @@ import {
   engineLicence,
   engineName,
   engines,
-  backupUnreadable,
-  lastRun,
   memberChoices,
   nameProblem,
   newDatabase,
   creatable,
-  operatorName,
   presetResources,
   sizePresets,
   stateHealth,
@@ -88,96 +80,6 @@ export function EngineVersion({ database }: { database: Database }) {
     <Tooltip content={<span className="type-mono">{database.version}</span>}>
       <span>{label}</span>
     </Tooltip>
-  )
-}
-
-export function DatabaseRow({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const run = lastRun(database)
-  return (
-    <li className="flex items-center gap-2.5 border-t border-rule py-2.75">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Link
-          {...databaseLink(project, database)}
-          className="truncate type-mono hover:underline"
-          translate="no"
-        >
-          {database.name}
-        </Link>
-        <span className="truncate type-meta text-muted-foreground">
-          <EngineVersion database={database} />
-          {t("common.sep")}
-          {backupUnreadable(database) ? (
-            t("db.backup.unreadable")
-          ) : run ? (
-            <>
-              {t("db.backup.last")} <Ago iso={run.finishedAt ?? run.startedAt} />
-            </>
-          ) : database.backups.schedules.length > 0 ? (
-            t("db.backup.noRun")
-          ) : (
-            t("db.backup.none")
-          )}
-        </span>
-      </div>
-      <DatabaseState database={database} />
-    </li>
-  )
-}
-
-/** What keeps databases from being listed or created: no operator, or no right to read one. */
-export function OperatorNotes({ data }: { data: Schemas.ProjectDatabases }) {
-  const t = useT()
-  const installed = installedEngines(data)
-  const refused = data.operators.filter((o) => o.state === "refused")
-  return (
-    <>
-      {installed.length === 0 && refused.length === 0 ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("db.noOperator")}
-          {t("common.gap")}
-          <Link to="/cluster/components" className="text-foreground hover:underline">
-            {t("backups.seeComponents")}
-          </Link>
-        </p>
-      ) : null}
-      {refused.map((o) => (
-        <p key={o.module} className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("db.refused", operatorName(o))}
-        </p>
-      ))}
-    </>
-  )
-}
-
-/** "New database", and its form, when an operator is installed. */
-export function NewDatabaseButton({
-  project,
-  data,
-  size = "xs",
-}: {
-  project: string
-  data: Schemas.ProjectDatabases
-  size?: "xs" | "sm"
-}) {
-  const t = useT()
-  const gate = useGate(project, "changeDatabases")
-  const available = installedEngines(data)
-  if (available.length === 0) return null
-  return (
-    <OpenButton
-      gate={gate}
-      label={t("db.new")}
-      size={size}
-      form={(close) => (
-        <NewDatabaseDrawer
-          project={project}
-          engines={available}
-          taken={data.items.map((d) => d.name)}
-          onClose={close}
-        />
-      )}
-    />
   )
 }
 

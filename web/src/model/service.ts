@@ -99,8 +99,21 @@ export function worstPod(service: Pick<Service, "pods">): Pod | undefined {
   )
 }
 
-export const restartsOf = (service: Service) =>
+export const restartsOf = (service: Pick<Service, "pods">) =>
   service.pods.reduce((sum, pod) => sum + pod.restarts, 0)
+
+/** The controller's count where there is one: during a rollout old and new pods overlap. */
+export function replicaCounts(service: Service): {
+  ready: number
+  desired: number
+} {
+  return (
+    service.replicas ?? {
+      ready: service.pods.filter((pod) => pod.ready).length,
+      desired: service.pods.length,
+    }
+  )
+}
 
 type StatusWord = Schemas.StatusWord
 

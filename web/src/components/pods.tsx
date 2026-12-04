@@ -20,7 +20,7 @@ import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
 import { podLogsLink, podObjectLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
-import { podHealth, podReason, type Pod, type Service } from "@/model/service"
+import { podHealth, podReason, type Pod } from "@/model/service"
 
 const cellColour = {
   fail: "bg-fail",
@@ -44,34 +44,22 @@ function usePodLabel() {
   }
 }
 
-/** The controller's count where there is one: during a rollout old and new pods overlap. */
-export function replicaCounts(service: Service): {
-  ready: number
-  desired: number
-} {
-  return (
-    service.replicas ?? {
-      ready: service.pods.filter((pod) => pod.ready).length,
-      desired: service.pods.length,
-    }
-  )
-}
-
 export function PodCells({
-  service,
-  project,
+  pods,
+  counts: { ready, desired },
+  logsOf,
   max = 10,
 }: {
-  service: Service
-  /** Given, each square links to the pod's logs. */
-  project?: string
+  pods: Pod[]
+  counts: { ready: number; desired: number }
+  /** Given, each square links to the pod's logs on this service. */
+  logsOf?: { project: string; service: { kind: string; name: string } }
   max?: number
 }) {
   const t = useT()
   const label = usePodLabel()
-  const logs = useLogsReadable(project)
-  const { ready, desired } = replicaCounts(service)
-  if (service.pods.length === 0 && desired === 0)
+  const logs = useLogsReadable(logsOf?.project)
+  if (pods.length === 0 && desired === 0)
     return <span className="text-xs text-muted-foreground">—</span>
   return (
     <span className="flex items-center gap-2">
@@ -79,7 +67,7 @@ export function PodCells({
         {ready}/{desired}
       </span>
       <ul className="flex items-center gap-0.5" aria-label={t("pod.pods")}>
-        {service.pods.slice(0, max).map((pod) => {
+        {pods.slice(0, max).map((pod) => {
           const health = podHealth(pod)
           const className = cn(
             "inline-flex items-center justify-center",
@@ -88,10 +76,10 @@ export function PodCells({
           )
           return (
             <li key={pod.name} className="flex">
-              {project && logs ? (
+              {logsOf && logs ? (
                 <Tooltip content={label(pod)}>
                   <Link
-                    {...podLogsLink(project, service, pod.name)}
+                    {...podLogsLink(logsOf.project, logsOf.service, pod.name)}
                     aria-label={t("pod.logsOf", pod.name)}
                     className={className}
                     onClick={(event) => event.stopPropagation()}
@@ -103,8 +91,8 @@ export function PodCells({
             </li>
           )
         })}
-        {service.pods.length > max ? (
-          <li className="pl-0.5 type-micro text-muted-foreground">+{service.pods.length - max}</li>
+        {pods.length > max ? (
+          <li className="pl-0.5 type-micro text-muted-foreground">+{pods.length - max}</li>
         ) : null}
       </ul>
     </span>

@@ -16,7 +16,7 @@ import { CopyButton, More } from "@/components/bits"
 import { Diagnoses } from "@/components/diagnoses"
 import { useWrongPort } from "@/components/wrong-port"
 import { EventList } from "@/components/events"
-import { replicaCounts, ReplicaCount, Started } from "@/components/pods"
+import { ReplicaCount, Started } from "@/components/pods"
 import { RouteLine } from "@/components/route-trace"
 import { ServiceIcon } from "@/components/service-icon"
 import { useBrowserChecks } from "@/components/browser-check"
@@ -57,6 +57,7 @@ import {
   imageParts,
   isHealthy,
   isTask,
+  replicaCounts,
   serviceId,
   statusOf,
   type Event,

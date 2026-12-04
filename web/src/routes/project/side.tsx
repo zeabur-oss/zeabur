@@ -32,13 +32,7 @@ import {
   ObjectStorageRow,
   useObjectStorage,
 } from "@/components/object-storage"
-import {
-  DatabaseRow,
-  installedEngines,
-  NewDatabaseButton,
-  OperatorNotes,
-  useDatabases,
-} from "@/components/databases"
+import { useDatabases } from "@/components/databases"
 import { storageRows, type StorageRow } from "@/model/database-parts"
 import { engineName } from "@/model/databases"
 import { useSentence, useT, type Translate } from "@/i18n"
@@ -852,45 +846,6 @@ export function ObjectStorageSection({
   )
 }
 
-/** The project's databases, when there are some or an operator is installed to make one. */
-export function Databases({ project, bare = false }: { project: string; bare?: boolean }) {
-  const t = useT()
-  const data = useDatabases(project).data
-  if (!data) return null
-  if (data.items.length === 0 && installedEngines(data).length === 0) return null
-  const body = (
-    <>
-      {data.items.length === 0 ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("db.empty")}
-        </p>
-      ) : (
-        <ul className="flex flex-col">
-          {data.items.map((database) => (
-            <DatabaseRow
-              key={`${database.engine}/${database.name}`}
-              project={project}
-              database={database}
-            />
-          ))}
-        </ul>
-      )}
-      <OperatorNotes data={data} />
-    </>
-  )
-  return (
-    <StoreSection
-      bare={bare}
-      id="project-databases"
-      title={t("db.title")}
-      count={data.items.length}
-      button={(size) => <NewDatabaseButton project={project} data={data} size={size} />}
-    >
-      {body}
-    </StoreSection>
-  )
-}
-
 /** A side section of what operators run; `bare` in a drawer, which has the title. */
 function StoreSection({
   bare,
@@ -1091,14 +1046,13 @@ export function SectionChips({
 }) {
   const t = useT()
   const [open, setOpen] = useState<
-    "alerts" | "activity" | "domains" | "storage" | "databases" | "objectStorage" | "backups"
+    "alerts" | "activity" | "domains" | "storage" | "objectStorage" | "backups"
   >()
   const { trouble } = useActivityCounts(project, events)
   const domains = projectDomains(data).length
   const volumes = claimsOf(data).length
   const backups = useBackupCount(project)
   const alerts = useProjectAlerts(project)
-  const databases = useDatabases(project).data?.items.length ?? 0
   const stores = useObjectStorage(project).data?.items.length ?? 0
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
   const chip = (key: NonNullable<typeof open>, label: string, count: ReactNode) => (
@@ -1112,7 +1066,6 @@ export function SectionChips({
     activity: t("project.activity"),
     domains: t("common.domains"),
     storage: t("tab.storage"),
-    databases: t("db.title"),
     objectStorage: t("s3.title"),
     backups: t("backups.title"),
   }
@@ -1133,7 +1086,6 @@ export function SectionChips({
     storage: () => (
       <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} bare />
     ),
-    databases: () => <Databases project={project} bare />,
     objectStorage: () => <ObjectStorageSection project={project} bare />,
     backups: () => <Backups project={project} bare />,
   }
@@ -1149,7 +1101,6 @@ export function SectionChips({
       {chip("activity", t("project.activity"), t("events.warningsCount", trouble))}
       {domains > 0 ? chip("domains", t("common.domains"), domains) : null}
       {volumes > 0 ? chip("storage", t("tab.storage"), volumes) : null}
-      {databases > 0 ? chip("databases", t("db.title"), databases) : null}
       {stores > 0 ? chip("objectStorage", t("s3.title"), stores) : null}
       {backups
         ? chip("backups", t("backups.title"), `${backups.scheduled}/${backups.total}`)

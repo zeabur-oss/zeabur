@@ -2894,10 +2894,7 @@ export const zhCN: Messages = {
     `${name} 会应用新设置（GLIBC_TUNABLES=glibc.pthread.rseq=1），一次重启一个副本。`,
   "db.onOneNode": "这个集群只有一个节点，所以默认一个副本。",
   "db.planCreate": (name) => `创建数据库 ${name}`,
-  "db.noOperator": "要创建数据库，请先安装数据库组件。",
-  "db.refused": (engine) => `你没有权限读取 ${engine} 数据库。`,
   "db.notInstalled": (engine) => `这个集群没有安装 ${engine}。`,
-  "db.empty": "还没有数据库。",
   "db.notFound": "这个项目里没有这个数据库。",
   "db.state.ready": "就绪",
   "db.state.progressing": "正在启动",
@@ -3029,7 +3026,6 @@ export const zhCN: Messages = {
   "db.backup.unmanaged":
     "这个数据库由 MongoDB Controllers for Kubernetes 运行，而它不提供 MongoDBCommunity 数据库的备份。Zeabur 无法备份或还原这个数据库。",
   "db.backup.none": "没有备份",
-  "db.backup.unreadable": "有备份对象读不懂",
   "db.gap.unset": (field, version) => `${field} 没有设置（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 读不懂（${version}）：${error}`,
   "db.backup.unknown": "Zeabur 无法判断备份怎么设置的，所以不会改动。读不懂的字段列在上面。",
