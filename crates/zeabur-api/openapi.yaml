@@ -9979,6 +9979,13 @@ components:
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
+        group:
+          type:
+          - string
+          - "null"
+          description: |-
+            The group it is listed in, from its labels as a workload's
+            ([`zeabur_model::adapters::group::group_with`]).
         image:
           type:
           - string
@@ -18034,7 +18041,9 @@ components:
           minimum: 0
         services:
           type: integer
-          description: Services (workloads, without the Jobs another object controls).
+          description: |-
+            Services (workloads, without the Jobs another object controls); the projects list counts
+            databases as services too.
           minimum: 0
         warning:
           type: integer

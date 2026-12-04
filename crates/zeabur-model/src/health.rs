@@ -141,7 +141,8 @@ impl StatusCause {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHealth {
-    /// Services (workloads, without the Jobs another object controls).
+    /// Services (workloads, without the Jobs another object controls); the projects list counts
+    /// databases as services too.
     pub services: usize,
     /// Services that are fine: [`Health::Ok`] or [`Health::Idle`].
     pub healthy: usize,

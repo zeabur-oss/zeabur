@@ -219,10 +219,14 @@ enum Health {
     Failed,
 }
 
-/// The service health counts of `project` and each service's health, from its workloads and
-/// pods.
+/// The health counts of `project`'s services and databases, and each service's health, from
+/// its workloads, pods and database objects. Databases that cannot be read are left out.
 async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -> Health {
-    let objects = match cluster.namespace_workloads(&project).await {
+    let (objects, databases) = futures_util::join!(
+        cluster.namespace_workloads(&project),
+        databases::read_found(cluster.as_ref(), &[], &project, |_| true),
+    );
+    let objects = match objects {
         Ok(objects) => objects,
         Err(e) if e.is_refused() => return Health::Refused,
         Err(_) => return Health::Failed,
@@ -236,7 +240,13 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
         .filter(|s| !s.workload.is_owned_job())
         .map(service_summary)
         .collect();
-    let counts = ProjectHealth::count(services.iter().map(|s| s.health));
+    let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
+    let counts = ProjectHealth::count(
+        services
+            .iter()
+            .map(|s| s.health)
+            .chain(databases.iter().map(|d| d.state.health())),
+    );
     Health::Read(counts, services)
 }
 

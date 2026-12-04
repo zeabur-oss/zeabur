@@ -267,6 +267,20 @@ pub enum State {
     Unknown,
 }
 
+impl State {
+    /// The health a service in this state has: paused and unknown count as idle.
+    #[must_use]
+    pub const fn health(self) -> zeabur_model::Health {
+        match self {
+            Self::Ready => zeabur_model::Health::Ok,
+            Self::Progressing => zeabur_model::Health::Progress,
+            Self::Degraded => zeabur_model::Health::Warn,
+            Self::Failed => zeabur_model::Health::Fail,
+            Self::Paused | Self::Unknown => zeabur_model::Health::Idle,
+        }
+    }
+}
+
 /// Where and as whom to connect, inside the cluster.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -441,6 +455,10 @@ pub struct Database {
     pub resource: String,
     /// Its name.
     pub name: String,
+    /// The group it is listed in, from its labels as a workload's
+    /// ([`zeabur_model::adapters::group::group_with`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// How it is.
     pub state: State,
     /// The operator's own words for it (`Cluster in healthy state`, `ready`).
@@ -523,6 +541,7 @@ impl Database {
         let name = object.metadata.name.clone().unwrap_or_default();
         let read = &provider.clusters;
         Self {
+            group: None,
             origin: zeabur_model::Origin::complete(
                 &format!("{}/{}", read.group, read.version),
                 read.kind,

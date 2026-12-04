@@ -25,10 +25,13 @@
 //! writes go with the person's credential.
 
 use axum::extract::State;
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject};
+use zeabur_model::adapters::Conventions;
+use zeabur_model::adapters::group::group_with;
 use zeabur_modules::Read;
 use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
 
@@ -135,8 +138,9 @@ pub(crate) struct Found {
     pub unreadable: Vec<UnreadableView>,
 }
 
-/// The databases of the providers `wanted` names, read as the person. What a database is read
-/// with is read once each, and only when one of the provider's databases is there.
+/// The databases of the providers `wanted` names, read as the person. The providers are read
+/// together; then what their databases are read with, once each, and only when one of the
+/// provider's databases is there.
 pub(crate) async fn read_found(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
@@ -144,22 +148,36 @@ pub(crate) async fn read_found(
     wanted: impl Fn(&DatabaseProvider) -> bool,
 ) -> Result<Found, zeabur_kube::ClusterError> {
     let mut unreadable = Vec::new();
+    let providers: Vec<&DatabaseProvider> = PROVIDERS.iter().filter(|p| wanted(p)).collect();
+    let reads = join_all(
+        providers
+            .iter()
+            .map(|provider| read_one(cluster, &provider.clusters, project)),
+    )
+    .await;
     let mut found = Vec::new();
-    for provider in PROVIDERS.iter().filter(|p| wanted(p)) {
-        let clusters = read_one(cluster, &provider.clusters, project, &mut unreadable).await?;
+    for (provider, read) in providers.into_iter().zip(reads) {
+        let (clusters, refused) = read?;
+        unreadable.extend(refused);
         found.push((provider, clusters));
     }
-    let mut with = Objects::default();
-    let mut with_states: Vec<(Read, ProviderState)> = Vec::new();
-    let needed = found
+    let mut needed: Vec<&Read> = Vec::new();
+    for read in found
         .iter()
         .filter(|(_, clusters)| clusters.as_ref().is_ok_and(|c| !c.is_empty()))
-        .flat_map(|(provider, _)| provider.with);
-    for read in needed {
-        if with_states.iter().any(|(r, _)| r == read) {
-            continue;
+        .flat_map(|(provider, _)| provider.with)
+    {
+        if !needed.contains(&read) {
+            needed.push(read);
         }
-        let state = match read_one(cluster, read, project, &mut unreadable).await? {
+    }
+    let reads = join_all(needed.iter().map(|read| read_one(cluster, read, project))).await;
+    let mut with = Objects::default();
+    let mut with_states: Vec<(Read, ProviderState)> = Vec::new();
+    for (read, result) in needed.into_iter().zip(reads) {
+        let (objects, refused) = result?;
+        unreadable.extend(refused);
+        let state = match objects {
             Ok(objects) => {
                 with.insert(*read, objects);
                 ProviderState::Installed
@@ -175,8 +193,11 @@ pub(crate) async fn read_found(
         let (state, backups) = match clusters {
             Ok(clusters) => {
                 items.extend(clusters.iter().map(|c| {
-                    (provider.database)(project, c, &with)
-                        .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error))
+                    let mut database = (provider.database)(project, c, &with)
+                        .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error));
+                    database.group = group_with(c.metadata.labels.as_ref(), &Conventions::ZEABUR)
+                        .map(str::to_owned);
+                    database
                 }));
                 let backups = with_states
                     .iter()
@@ -205,16 +226,24 @@ pub(crate) async fn read_found(
     })
 }
 
-/// The objects `read` lists in `project`, or the state that stopped it.
+/// The objects `read` lists in `project`, or the state that stopped it, with the read it was
+/// refused.
 async fn read_one(
     cluster: &dyn Cluster,
     read: &Read,
     project: &str,
-    unreadable: &mut Vec<UnreadableView>,
-) -> Result<Result<Vec<DynamicObject>, ProviderState>, zeabur_kube::ClusterError> {
-    Ok(read_all(cluster, [read], Some(project), unreadable)
+) -> Result<
+    (
+        Result<Vec<DynamicObject>, ProviderState>,
+        Vec<UnreadableView>,
+    ),
+    zeabur_kube::ClusterError,
+> {
+    let mut unreadable = Vec::new();
+    let objects = read_all(cluster, [read], Some(project), &mut unreadable)
         .await?
-        .map(|[objects]| objects))
+        .map(|[objects]| objects);
+    Ok((objects, unreadable))
 }
 
 /// Gives a database the pods and claims it owns, and Dragonfly its master.

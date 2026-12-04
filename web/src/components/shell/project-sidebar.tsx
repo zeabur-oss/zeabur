@@ -37,18 +37,18 @@ import {
 import { useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
-import { stateHealth } from "@/model/databases"
+import { stateHealth, type Database } from "@/model/databases"
 import { projectTitle } from "@/model/project"
 import {
   apiGroup,
-  groupRoots,
+  groupListed,
   ownerCreatedAt,
   ownerName,
   projectRoots,
   rootHealth,
   type Entry,
+  type Listed,
   type Owner,
-  type Root,
 } from "@/model/owners"
 import { serviceId, statusOf, type Health, type Project, type Service } from "@/model/service"
 import {
@@ -192,7 +192,6 @@ function ProjectNav({ project }: { project: string }) {
             </div>
           ) : null}
         </SidebarSection>
-        <DatabaseSection project={project} />
         <ObjectStorageSection project={project} />
         <SidebarSection
           title={t("column.advanced")}
@@ -236,15 +235,34 @@ const attention = (health: Health) => health === "fail" || health === "warn"
 function Services({ project, data }: { project: string; data: Project }) {
   const t = useT()
   const place = usePlace()
+  const databases = useQuery(databasesQuery(project)).data?.items ?? []
   const roots = projectRoots(data.services, data.owners ?? [])
-  const groups = groupRoots(roots)
+  const groups = groupListed(roots, databases)
   if (groups.length === 0)
     return <p className="px-2 py-1 text-xs text-tertiary">{t("project.noServices")}</p>
   const isCurrent = (service: Service) => !place.entry && place.service === serviceId(service)
-  const holds = (root: Root) =>
-    root.owner ? root.entries.some((e) => isCurrent(e.service)) : isCurrent(root.lead)
-  const node = (root: Root, child: boolean) =>
-    root.owner ? (
+  const isDatabase = (database: Database) =>
+    place.database === `${databaseKind(database)}/${database.name}`
+  const holds = ({ root, database }: Listed) =>
+    database
+      ? isDatabase(database)
+      : root.owner
+        ? root.entries.some((e) => isCurrent(e.service))
+        : isCurrent(root.lead)
+  const health = ({ root, database }: Listed) =>
+    database ? stateHealth[database.state] : rootHealth(root)
+  const node = ({ root, database }: Listed, child: boolean) =>
+    database ? (
+      <StoreItem
+        key={`${databaseKind(database)}/${database.name}`}
+        link={databaseLink(project, database)}
+        icon={DatabaseIcon}
+        current={isDatabase(database)}
+        state={database.state}
+        name={database.name}
+        child={child}
+      />
+    ) : root.owner ? (
       <OwnerRoot
         key={root.owner.id}
         project={project}
@@ -263,14 +281,14 @@ function Services({ project, data }: { project: string; data: Project }) {
       />
     )
   if (groups.length === 1 && !groups[0]?.name)
-    return <>{groups[0].roots.map((root) => node(root, false))}</>
-  const many = roots.length > OPEN_ALL
+    return <>{groups[0].items.map((item) => node(item, false))}</>
+  const many = roots.length + databases.length > OPEN_ALL
   return (
     <>
       {groups.map((group) => {
-        const trouble = group.roots.filter((root) => attention(rootHealth(root)))
-        const failing = trouble.filter((root) => rootHealth(root) === "fail").length
-        const active = group.roots.some(holds)
+        const trouble = group.items.filter((item) => attention(health(item)))
+        const failing = trouble.filter((item) => health(item) === "fail").length
+        const active = group.items.some(holds)
         const label = group.name ? (
           <span translate="no">{group.name}</span>
         ) : (
@@ -283,7 +301,7 @@ function Services({ project, data }: { project: string; data: Project }) {
             label={label}
             badge={
               <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
-                {group.roots.length}
+                {group.items.length}
                 {trouble.length > 0 ? (
                   <span className="flex items-center gap-1">
                     <StatusDot health={failing > 0 ? "fail" : "warn"} />
@@ -300,7 +318,7 @@ function Services({ project, data }: { project: string; data: Project }) {
             active={active}
             defaultOpen={!many || trouble.length > 0 || active}
           >
-            {group.roots.map((root) => node(root, true))}
+            {group.items.map((item) => node(item, true))}
           </SidebarMenu>
         )
       })}
@@ -499,27 +517,6 @@ function ServiceRow({
   )
 }
 
-function DatabaseSection({ project }: { project: string }) {
-  const t = useT()
-  const place = usePlace()
-  const items = useQuery(databasesQuery(project)).data?.items ?? []
-  if (items.length === 0) return null
-  return (
-    <SidebarSection title={t("db.title")}>
-      {items.map((database) => (
-        <StoreItem
-          key={`${database.engine}/${database.name}`}
-          link={databaseLink(project, database)}
-          icon={DatabaseIcon}
-          current={place.database === `${databaseKind(database)}/${database.name}`}
-          state={database.state}
-          name={database.name}
-        />
-      ))}
-    </SidebarSection>
-  )
-}
-
 function ObjectStorageSection({ project }: { project: string }) {
   const t = useT()
   const place = usePlace()
@@ -547,17 +544,20 @@ function StoreItem({
   current,
   state,
   name,
+  child = false,
 }: {
   link: LinkProps
   icon: Icon
   current: boolean
   state: keyof typeof stateHealth
   name: string
+  child?: boolean
 }) {
   const t = useT()
   const word = t(`db.state.${state}`)
   return (
     <SidebarItem
+      tone={child ? "child" : "default"}
       render={<Link {...link} activeOptions={{ exact: true, includeSearch: false }} />}
       icon={<ItemIcon aria-hidden="true" />}
       current={current}

@@ -746,6 +746,7 @@ pub fn database(
     let unread = unique(&[gaps.state, gaps.shown, gaps.connection.clone()].concat());
     let connected = gaps.connection.is_empty();
     Ok(Database {
+        group: None,
         origin: zeabur_model::Origin::complete(
             "postgresql.cnpg.io/v1",
             "Cluster",

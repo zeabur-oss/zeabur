@@ -5967,6 +5967,12 @@ export type Database = {
   /** The engine. */
   engine: DatabaseEngine
   /**
+   * The group it is listed in, from its labels as a workload's
+   * ([`zeabur_model::adapters::group::group_with`]).
+   * @nullable
+   */
+  group?: string | null
+  /**
    * The server image.
    * @nullable
    */
@@ -10770,7 +10776,8 @@ export type ProjectHealth = {
    */
   progressing: number
   /**
-   * Services (workloads, without the Jobs another object controls).
+   * Services (workloads, without the Jobs another object controls); the projects list counts
+   * databases as services too.
    * @minimum 0
    */
   services: number

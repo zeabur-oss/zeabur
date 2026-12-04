@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
-import { groupRoots, ownerChain, projectRoots, type Owner } from "@/model/owners"
+import type { Schemas } from "@/api/client"
+import { groupListed, ownerChain, projectRoots, type Owner } from "@/model/owners"
 import type { Role, Service } from "@/model/service"
 import { owner as ownerOf, service as serviceOf } from "@/test/fixtures"
 
@@ -95,8 +96,8 @@ test("a root goes to the group of its strongest workload", () => {
     { ...service("Deployment", "shop-worker", "worker", app), group: "jobs" },
     { ...service("Deployment", "shop-web", "web", app), group: "shop" },
   ]
-  const groups = groupRoots(projectRoots(services, [app]))
-  expect(groups.map((g) => [g.name, g.roots.map((r) => r.owner?.kind)])).toEqual([
+  const groups = groupListed(projectRoots(services, [app]))
+  expect(groups.map((g) => [g.name, g.items.map(({ root }) => root?.owner?.kind)])).toEqual([
     ["shop", ["App"]],
   ])
 })
@@ -104,8 +105,8 @@ test("a root goes to the group of its strongest workload", () => {
 test("named groups come first and the roots in no group last", () => {
   const shop = { ...service("Deployment", "shop", "web"), group: "shop" }
   const api = service("Deployment", "api", "worker")
-  const groups = groupRoots(projectRoots([api, shop], []))
-  expect(groups.map((g) => [g.name ?? "", g.roots.map((r) => r.lead.name)])).toEqual([
+  const groups = groupListed(projectRoots([api, shop], []))
+  expect(groups.map((g) => [g.name ?? "", g.items.map(({ root }) => root?.lead.name)])).toEqual([
     ["shop", ["shop"]],
     ["", ["api"]],
   ])
@@ -114,8 +115,8 @@ test("named groups come first and the roots in no group last", () => {
 test("with no group, every root shares one list", () => {
   const db = service("StatefulSet", "db", "data")
   const api = service("Deployment", "api", "worker")
-  const groups = groupRoots(projectRoots([db, api], []))
-  expect(groups.map((g) => [g.name ?? "", g.roots.map((r) => r.lead.name)])).toEqual([
+  const groups = groupListed(projectRoots([db, api], []))
+  expect(groups.map((g) => [g.name ?? "", g.items.map(({ root }) => root?.lead.name)])).toEqual([
     ["", ["api", "db"]],
   ])
 })
@@ -126,9 +127,23 @@ test("a root takes the group of any of its workloads when its lead has none", ()
     { ...service("Deployment", "shop-worker", "worker", app), group: "shop" },
     service("Deployment", "shop-web", "web", app),
   ]
-  const groups = groupRoots(projectRoots(services, [app]))
-  expect(groups.map((g) => [g.name, g.roots.map((r) => r.owner?.kind)])).toEqual([
+  const groups = groupListed(projectRoots(services, [app]))
+  expect(groups.map((g) => [g.name, g.items.map(({ root }) => root?.owner?.kind)])).toEqual([
     ["shop", ["App"]],
+  ])
+})
+
+test("a database sits in its group among the roots, by name", () => {
+  const web = { ...service("Deployment", "web", "web"), group: "shop" }
+  const api = service("Deployment", "api", "worker")
+  const database = { name: "orders", group: "shop" } as Schemas.Database
+  const cache = { name: "cache" } as Schemas.Database
+  const groups = groupListed(projectRoots([web, api], []), [database, cache])
+  expect(
+    groups.map((g) => [g.name ?? "", g.items.map((i) => i.root?.lead.name ?? i.database?.name)]),
+  ).toEqual([
+    ["shop", ["orders", "web"]],
+    ["", ["api", "cache"]],
   ])
 })
 

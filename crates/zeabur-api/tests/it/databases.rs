@@ -1,7 +1,8 @@
 //! A project's databases of MOCO, mariadb-operator and the Dragonfly Operator: their backup Jobs,
 //! Dragonfly's master, and exporting a dump: refused without `pods/exec`, a failed dump as a
 //! problem, and MOCO's password kept out of the command. A `MongoDBCommunity` of MongoDB
-//! Controllers for Kubernetes is unmanaged, and a refused read of it is named.
+//! Controllers for Kubernetes is unmanaged, and a refused read of it is named. A database is in
+//! the group its labels name, and the projects list counts it as a service.
 
 #[cfg(test)]
 mod tests {
@@ -215,6 +216,55 @@ mod tests {
             .iter()
             .find(|d| d["name"] == name)
             .unwrap()
+    }
+
+    /// A project with one ready Dragonfly in the `shop` application and no workloads.
+    fn database_only() -> MemoryCluster {
+        MemoryCluster::new(State {
+            namespaces: vec![
+                serde_json::from_value(json!({"metadata": {"name": "shop",
+                    "labels": {"zeabur.com/project": "true"}}}))
+                .unwrap(),
+            ],
+            served: served(),
+            dynamic: vec![object(json!({
+                "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
+                "metadata": {"name": "cache", "namespace": "shop", "uid": "uid-cache",
+                             "labels": {"app.kubernetes.io/part-of": "shop"}},
+                "spec": {"replicas": 1},
+                "status": {"phase": "Ready"}
+            }))],
+            ..State::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn the_projects_list_counts_a_database_as_a_service() {
+        let app = app(&database_only());
+        let (status, list) = send(&app, "GET", "/api/v1/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(
+            list["items"][0]["health"],
+            json!({"services": 1, "healthy": 1, "progressing": 0, "warning": 0, "failing": 0, "worst": "ok"})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_database_is_in_the_group_its_labels_name() {
+        let grouped = app(&database_only());
+        let (_, answer) = send(&grouped, "GET", "/api/v1/projects/shop/databases", None).await;
+        assert_eq!(named(&answer, "cache")["group"], "shop");
+        let (_, answer) = send(
+            &app(&cluster()),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        assert!(
+            named(&answer, "cache").get("group").is_none(),
+            "no group label"
+        );
     }
 
     #[tokio::test]
