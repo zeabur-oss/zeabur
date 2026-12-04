@@ -2543,6 +2543,12 @@ export const en = {
   "clusterBackups.phase.available": "Reachable",
   "clusterBackups.phase.unavailable": "Can't reach",
   "clusterBackups.phase.unknown": "Not checked yet",
+  "clusterBackups.phase.lastFailed": "Last backup failed",
+  "clusterBackups.phase.noBackup": "Reachable, no backup yet",
+  "clusterBackups.phase.backupUnknown": "Reachable, last backup unclear",
+  "clusterBackups.targets.title": "Backups that need a look",
+  "clusterBackups.targets.what": "Checking every project's backups",
+  "clusterBackups.targets.unread": (names: string) => `Could not read the backups of ${names}.`,
   "clusterBackups.checked": "checked",
   "clusterBackups.outside":
     "Use storage outside this cluster, such as Cloudflare R2, Backblaze B2 or AWS S3, so backups outlive the cluster.",

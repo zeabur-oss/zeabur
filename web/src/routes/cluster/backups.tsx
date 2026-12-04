@@ -39,6 +39,7 @@ import {
   mainLocation,
   mainSchedule,
   backupDownloadUrl,
+  locationBadge,
   outcomeHealth,
   scheduleForm,
   scheduleProblems,
@@ -62,6 +63,7 @@ import {
   RestoreList,
 } from "@/routes/cluster/backup-restore"
 import { BackupCoverage } from "@/routes/cluster/backup-coverage"
+import { BackupTargets } from "@/routes/cluster/backup-targets"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { CaField, S3DestinationsSection } from "@/routes/cluster/s3-destinations"
@@ -142,6 +144,7 @@ function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
           </EmptyContent>
         ) : null}
       </Empty>
+      <BackupTargets />
       <BackupCoverage data={data} />
     </>
   )
@@ -156,6 +159,7 @@ function Installed({ data }: { data: Data }) {
   return (
     <>
       <Verdict data={data} gate={gate} onPlan={open} />
+      <BackupTargets />
       <BackupCoverage data={data} />
       <S3DestinationsSection />
       <LocationSection data={data} gate={gate} onPlan={open} />
@@ -234,8 +238,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const phaseHealth = { available: "ok", unavailable: "fail", unknown: "idle" } as const
-
 function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const location = mainLocation(data)
@@ -307,9 +309,7 @@ function LocationView({
           ) : null}
         </Row>
         <Row label={t("clusterBackups.status")}>
-          <StatusPill health={phaseHealth[location.phase]} size="sm">
-            {t(`clusterBackups.phase.${location.phase}`)}
-          </StatusPill>
+          <LocationState location={location} />
           {location.lastValidatedAt ? (
             <span className="type-meta text-muted-foreground">
               {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />
@@ -321,6 +321,16 @@ function LocationView({
       </Rows>
       <LocationNotes location={location} />
     </>
+  )
+}
+
+function LocationState({ location }: { location: Schemas.VeleroLocation }) {
+  const t = useT()
+  const badge = locationBadge(t, location)
+  return (
+    <StatusPill health={badge.health} size="sm">
+      {badge.label}
+    </StatusPill>
   )
 }
 

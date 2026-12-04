@@ -626,7 +626,7 @@ export type BackupRun = {
    */
   restoreFrom?: string | null
   /**
-   * When it started.
+   * When it started, else when its object was created.
    * @nullable
    */
   startedAt?: string | null
@@ -3215,6 +3215,34 @@ export type Cluster = {
 }
 
 /**
+ * One project's failing and unreadable targets.
+ */
+export type ProjectBackupTargets = {
+  /** The project's namespace. */
+  project: string
+  /** Its targets that fail or cannot be read, failing ones first. */
+  targets: BackupCoverage[]
+}
+
+/**
+ * The projects whose backups need a look.
+ */
+export type ClusterBackupTargets = {
+  /** Projects with a failing or unreadable target, the most failing first. */
+  projects: ProjectBackupTargets[]
+  /**
+   * How many projects were read.
+   * @minimum 0
+   */
+  read: number
+  /**
+   * Projects whose backups could not be read in full: the read failed, or the project's
+   * Backups tab names something in `unreadable`.
+   */
+  unread: string[]
+}
+
+/**
  * Why a backup did not finish well, in the words the interface explains.
  */
 export type VeleroFailure = (typeof VeleroFailure)[keyof typeof VeleroFailure]
@@ -3264,6 +3292,11 @@ export type VeleroBackup = {
    * @nullable
    */
   items?: number | null
+  /**
+   * The location it wrote to: the one `spec.storageLocation` names, else the default one.
+   * @nullable
+   */
+  location?: string | null
   /** Its name. */
   name: string
   /** The namespaces it covers; empty for every namespace. */
@@ -3288,7 +3321,7 @@ export type VeleroBackup = {
    */
   schedule?: string | null
   /**
-   * When it started.
+   * When it started, else when its object was created.
    * @nullable
    */
   startedAt?: string | null
@@ -3374,6 +3407,8 @@ export type VeleroLocation = {
    * @nullable
    */
   region?: string | null
+  /** How it stands: not reachable, or the newest finished backup that wrote to it. */
+  state: BackupState
   /**
    * Why the object could not be read, when it does not match its definition. Every other field
    * is then empty or unknown, and the row counts for nothing.
@@ -13094,6 +13129,22 @@ export const planClusterBackups = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(backupsPlanRequest),
+  })
+}
+
+export const getGetClusterBackupTargetsUrl = () => {
+  return `/api/v1/cluster/backups/targets`
+}
+
+/**
+ * @summary Every adopted project's failing and unreadable backup targets, read as the person.
+ */
+export const getClusterBackupTargets = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterBackupTargets> => {
+  return zeaburFetch<ClusterBackupTargets>(getGetClusterBackupTargetsUrl(), {
+    ...options,
+    method: "GET",
   })
 }
 

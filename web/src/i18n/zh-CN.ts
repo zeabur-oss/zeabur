@@ -2326,6 +2326,12 @@ export const zhCN: Messages = {
   "clusterBackups.phase.available": "可访问",
   "clusterBackups.phase.unavailable": "无法访问",
   "clusterBackups.phase.unknown": "尚未检查",
+  "clusterBackups.phase.lastFailed": "上次备份失败",
+  "clusterBackups.phase.noBackup": "可访问，但还没有备份",
+  "clusterBackups.phase.backupUnknown": "可访问，但无法确定上次备份的结果",
+  "clusterBackups.targets.title": "要留意的备份",
+  "clusterBackups.targets.what": "检查各项目的备份",
+  "clusterBackups.targets.unread": (names) => `无法读取备份：${names}`,
   "clusterBackups.checked": "上次检查",
   "clusterBackups.outside":
     "请使用集群以外的存储，例如 Cloudflare R2、Backblaze B2 或 AWS S3，集群出问题时备份才还在。",

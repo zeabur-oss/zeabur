@@ -180,6 +180,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/backups/targets:
+    get:
+      tags:
+      - cluster
+      summary: >-
+        Every adopted project's failing and unreadable backup targets, read as the
+        person.
+      operationId: getClusterBackupTargets
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterBackupTargets"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/backups/{backup}/deleted-projects":
     get:
       tags:
@@ -5929,7 +5948,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it started.
+          description: When it started, else when its object was created.
         targets:
           type: array
           items:
@@ -8387,6 +8406,30 @@ components:
         nameSource:
           $ref: "#/components/schemas/NameSource"
           description: Where `name` comes from.
+    ClusterBackupTargets:
+      type: object
+      description: The projects whose backups need a look.
+      required:
+      - projects
+      - read
+      - unread
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectBackupTargets"
+          description: Projects with a failing or unreadable target, the most failing first.
+        read:
+          type: integer
+          description: How many projects were read.
+          minimum: 0
+        unread:
+          type: array
+          items:
+            type: string
+          description: |-
+            Projects whose backups could not be read in full: the read failed, or the project's
+            Backups tab names something in `unreadable`.
     ClusterBackups:
       type: object
       description: The cluster's backups as Velero keeps them.
@@ -17598,6 +17641,21 @@ components:
           - $ref: "#/components/schemas/AccountRole"
             description: Your role; absent when your rights there could not be read.
           - type: "null"
+    ProjectBackupTargets:
+      type: object
+      description: One project's failing and unreadable targets.
+      required:
+      - project
+      - targets
+      properties:
+        project:
+          type: string
+          description: The project's namespace.
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupCoverage"
+          description: Its targets that fail or cannot be read, failing ones first.
     ProjectBackups:
       type: object
       description: A project's backups across providers.
@@ -22251,6 +22309,11 @@ components:
           format: int64
           description: Objects copied.
           minimum: 0
+        location:
+          type:
+          - string
+          - "null"
+          description: "The location it wrote to: the one `spec.storageLocation` names, else the default one."
         name:
           type: string
           description: Its name.
@@ -22285,7 +22348,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it started.
+          description: When it started, else when its object was created.
         totalItems:
           type:
           - integer
@@ -22354,6 +22417,7 @@ components:
       - provider
       - bucket
       - phase
+      - state
       properties:
         bucket:
           type: string
@@ -22411,6 +22475,9 @@ components:
           - string
           - "null"
           description: The region.
+        state:
+          $ref: "#/components/schemas/BackupState"
+          description: "How it stands: not reachable, or the newest finished backup that wrote to it."
         unreadable:
           type:
           - string

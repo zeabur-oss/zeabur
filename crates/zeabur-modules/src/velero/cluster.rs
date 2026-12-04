@@ -75,7 +75,7 @@ use super::crd::{
     PodVolumeBackup, Restore, RestorePhase, RestoreSpec, Schedule, ScheduleSpec,
     StorageLocationPhase,
 };
-use crate::backups::{ObjectLink, Outcome};
+use crate::backups::{CoverageState, ObjectLink, Outcome};
 use crate::{Read, filled, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
@@ -188,6 +188,8 @@ pub struct Location {
     pub ca_cert_ref: Option<String>,
     /// Whether Velero can reach it.
     pub phase: LocationPhase,
+    /// How it stands: not reachable, or the newest finished backup that wrote to it.
+    pub state: CoverageState,
     /// When Velero last checked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_validated_at: Option<Timestamp>,
@@ -265,6 +267,9 @@ pub struct BackupView {
     /// The schedule that made it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
+    /// The location it wrote to: the one `spec.storageLocation` names, else the default one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
     /// The namespaces it covers; empty for every namespace.
     pub namespaces: Vec<String>,
     /// Velero's phase.
@@ -272,7 +277,7 @@ pub struct BackupView {
     pub phase: Option<String>,
     /// How it went.
     pub outcome: Outcome,
-    /// When it started.
+    /// When it started, else when its object was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,
     /// When it finished.
@@ -320,6 +325,7 @@ impl BackupView {
         Self {
             name: name.to_owned(),
             schedule: None,
+            location: None,
             namespaces: Vec::new(),
             phase: None,
             outcome: Outcome::Unknown,
@@ -339,10 +345,10 @@ impl BackupView {
         }
     }
 
-    /// The time it is sorted by: started, else finished.
+    /// The time it is sorted by: [`crate::backups::started_at`].
     #[must_use]
-    pub fn time(&self) -> Option<Timestamp> {
-        self.started_at.or(self.finished_at)
+    pub const fn time(&self) -> Option<Timestamp> {
+        self.started_at
     }
 }
 
@@ -405,6 +411,7 @@ impl Location {
             credential: None,
             ca_cert_ref: None,
             phase: LocationPhase::Unknown,
+            state: CoverageState::Unknown,
             last_validated_at: None,
             message: None,
             unreadable: Some(error.to_owned()),
@@ -496,6 +503,7 @@ pub fn location(object: &BackupStorageLocation) -> Location {
         credential: filled(spec.credential.map(|c| c.name).as_ref()),
         ca_cert_ref: filled(storage.ca_cert_ref.map(|r| r.name).as_ref()),
         phase,
+        state: CoverageState::Unknown,
         last_validated_at: status.last_validation_time.map(|t| t.0),
         message: filled(status.message.as_ref()),
         unreadable: None,
@@ -619,6 +627,41 @@ fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Opt
     filled(failure_reason).or_else(|| (!validation.is_empty()).then(|| validation.join("; ")))
 }
 
+/// Sets each location's `state` from the backups that wrote to it.
+///
+/// Velero's failed check comes first, then the newest finished backup's outcome. `backups_unread`
+/// says some backup did not read or the list was refused, so what the rest show may hide a
+/// later failure.
+pub fn locate(locations: &mut [Location], backups: &[BackupView], backups_unread: bool) {
+    for location in locations {
+        location.state = location_state(location.phase, &location.name, backups, backups_unread);
+    }
+}
+
+fn location_state(
+    phase: LocationPhase,
+    name: &str,
+    backups: &[BackupView],
+    backups_unread: bool,
+) -> CoverageState {
+    if phase == LocationPhase::Unavailable {
+        return CoverageState::Failing;
+    }
+    if backups_unread || phase == LocationPhase::Unknown {
+        return CoverageState::Unknown;
+    }
+    let newest = backups
+        .iter()
+        .filter(|b| b.location.as_deref() == Some(name) && b.outcome != Outcome::Running)
+        .max_by(|a, b| a.time().cmp(&b.time()).then_with(|| b.name.cmp(&a.name)));
+    match newest.map(|b| b.outcome) {
+        Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
+        Some(Outcome::Succeeded) => CoverageState::Ok,
+        Some(Outcome::Unknown) => CoverageState::Unknown,
+        Some(Outcome::Running) | None => CoverageState::Waiting,
+    }
+}
+
 /// A backup as the interface shows it; `bytes` from [`volume_bytes`]. Its location is the one
 /// `spec.storageLocation` names, else the default one, among `locations`.
 #[must_use]
@@ -632,10 +675,10 @@ pub fn backup(
     let phase = status.phase.as_ref();
     let errors = count(status.errors).unwrap_or(0);
     let named = filled(read.spec.storage_location.as_ref());
-    let location = locations
+    let written_to = locations
         .iter()
-        .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name))
-        .map(|l| l.phase);
+        .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name));
+    let location = written_to.map(|l| l.phase);
     let progress = status.progress.unwrap_or_default();
     let name = name(&object.metadata);
     BackupView {
@@ -645,11 +688,15 @@ pub fn backup(
             .as_ref()
             .and_then(|l| l.get(SCHEDULE_LABEL))
             .cloned(),
+        location: named.or_else(|| written_to.map(|l| l.name.clone())),
         namespaces: covered(read.spec.included_namespaces),
         failure: failure(phase, location, errors),
         phase: phase.and_then(wire_name),
         outcome: super::outcome(phase),
-        started_at: status.start_timestamp.map(|t| t.0),
+        started_at: crate::backups::started_at(
+            status.start_timestamp.map(|t| t.0),
+            &object.metadata,
+        ),
         finished_at: status.completion_timestamp.map(|t| t.0),
         expires_at: status.expiration.map(|t| t.0),
         items: count(progress.items_backed_up),
@@ -1934,6 +1981,49 @@ mod tests {
 
     fn unread<K: kube::Resource + serde::de::DeserializeOwned>(object: &DynamicObject) -> bool {
         crate::try_parsed::<K>(object).is_err()
+    }
+
+    fn written(name: &str, location: &str, phase: &str, started: &str) -> BackupView {
+        let object = dynamic(json!({"apiVersion": API_VERSION, "kind": "Backup",
+            "metadata": {"name": name, "namespace": "velero"},
+            "spec": {"storageLocation": location},
+            "status": {"phase": phase, "startTimestamp": started}}));
+        let locations = [location_named(location)];
+        backup(
+            &crate::try_parsed(&object).unwrap(),
+            &BTreeMap::new(),
+            &locations,
+        )
+    }
+
+    fn location_named(name: &str) -> Location {
+        location(
+            &crate::try_parsed(&dynamic(json!({"apiVersion": API_VERSION,
+            "kind": "BackupStorageLocation",
+            "metadata": {"name": name, "namespace": "velero"},
+            "spec": {"provider": "aws", "objectStorage": {"bucket": "backups"}},
+            "status": {"phase": "Available"}})))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_reachable_location_follows_its_newest_finished_backup() {
+        let backups = [
+            written("old", "main", "Completed", "2026-12-01T00:00:00Z"),
+            written("new", "main", "Failed", "2026-12-02T00:00:00Z"),
+            written("elsewhere", "other", "Completed", "2026-12-03T00:00:00Z"),
+        ];
+        let state =
+            |name: &str, unread| location_state(LocationPhase::Available, name, &backups, unread);
+        assert_eq!(state("main", false), CoverageState::Failing);
+        assert_eq!(state("other", false), CoverageState::Ok);
+        assert_eq!(state("empty", false), CoverageState::Waiting);
+        assert_eq!(state("other", true), CoverageState::Unknown);
+        let unreachable = location_state(LocationPhase::Unavailable, "other", &backups, false);
+        assert_eq!(unreachable, CoverageState::Failing);
+        let unchecked = location_state(LocationPhase::Unknown, "other", &backups, false);
+        assert_eq!(unchecked, CoverageState::Unknown);
     }
 
     #[test]

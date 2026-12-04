@@ -346,6 +346,14 @@ export const clusterBackupsQuery = queryOptions({
   retryOnMount: false,
 })
 
+export const clusterBackupTargetsQuery = queryOptions({
+  queryKey: ["cluster", "backups", "targets"],
+  queryFn: async ({ signal }) => await zeabur.getClusterBackupTargets({ signal }),
+  refetchInterval: CLUSTER_POLL,
+  refetchIntervalInBackground: false,
+  retryOnMount: false,
+})
+
 /** What a change to Velero's location or schedule writes, and the token; writes nothing. */
 export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
   queryOptions({

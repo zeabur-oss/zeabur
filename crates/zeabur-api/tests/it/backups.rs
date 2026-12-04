@@ -1202,6 +1202,8 @@ mod tests {
             for resource in ["schedules", "backupstoragelocations", "backups"] {
                 s.forbidden_resources
                     .insert(format!("{resource}.velero.io"));
+                s.forbidden_in_namespaces
+                    .insert(format!("{resource}.velero.io"));
             }
         });
         let app = app(&cluster);
@@ -1271,6 +1273,158 @@ mod tests {
                 "{request}: {planned}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_location_and_its_project_agree_on_a_failed_backup() {
+        let failed = object(json!({
+            "apiVersion": "velero.io/v1", "kind": "Backup",
+            "metadata": {"name": "zeabur-1", "namespace": "velero", "resourceVersion": "4"},
+            "spec": {"includedNamespaces": ["shop"]},
+            "status": {"phase": "Failed", "startTimestamp": "2026-12-02T03:00:00Z",
+                       "failureReason": "AccessDenied"}
+        }));
+        let cluster = velero(vec![location(), schedule(), failed]);
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+            s.namespaces.push(namespace("blog", &json!({})));
+        });
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["locations"][0]["phase"], "available");
+        assert_eq!(found["locations"][0]["state"], "failing");
+        assert_eq!(found["backups"][0]["location"], "default");
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        assert_eq!(status, StatusCode::OK, "{targets}");
+        assert_eq!(targets["read"], 1);
+        assert_eq!(targets["projects"][0]["project"], "shop");
+        let row = &targets["projects"][0]["targets"][0];
+        assert_eq!(row["target"]["kind"], "namespace");
+        assert_eq!(row["state"], "failing");
+        assert!(
+            project["coverage"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c == row),
+            "{project}"
+        );
+    }
+
+    /// The page shows one Velero install; a second one's backups do not count for it.
+    #[tokio::test]
+    async fn another_velero_namespace_does_not_mix_into_the_one_shown() {
+        let run = |namespace: &str, phase: &str, started: &str| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": "zeabur-1", "namespace": namespace, "resourceVersion": "4"},
+                "spec": {"includedNamespaces": ["*"]},
+                "status": {"phase": phase, "startTimestamp": started}
+            }))
+        };
+        let mut other = location();
+        other.metadata.namespace = Some("velero-2".to_owned());
+        let cluster = velero(vec![
+            location(),
+            other,
+            schedule(),
+            run("velero", "Completed", "2026-12-02T01:00:00Z"),
+            run("velero-2", "Failed", "2026-12-02T02:00:00Z"),
+        ]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["namespace"], "velero", "{found}");
+        assert_eq!(found["locations"].as_array().unwrap().len(), 1, "{found}");
+        assert_eq!(found["locations"][0]["state"], "ok", "{found}");
+        assert_eq!(found["totalBackups"], 1, "{found}");
+    }
+
+    /// The newest backup is the one that started last, on both pages, even when an older one
+    /// finishes later.
+    #[tokio::test]
+    async fn a_location_and_its_project_take_the_backup_that_started_last() {
+        let run = |name: &str, phase: &str, started: &str, finished: &str| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
+                "spec": {"includedNamespaces": ["shop"]},
+                "status": {"phase": phase, "startTimestamp": started,
+                           "completionTimestamp": finished}
+            }))
+        };
+        let cluster = velero(vec![
+            location(),
+            schedule(),
+            run(
+                "zeabur-1",
+                "Failed",
+                "2026-12-02T01:00:00Z",
+                "2026-12-02T03:00:00Z",
+            ),
+            run(
+                "zeabur-2",
+                "Completed",
+                "2026-12-02T02:00:00Z",
+                "2026-12-02T02:30:00Z",
+            ),
+        ]);
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+        });
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["locations"][0]["state"], "ok", "{found}");
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        let row = project["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"]["kind"] == "namespace")
+            .unwrap();
+        assert_eq!(row["state"], "ok", "{project}");
+    }
+
+    #[tokio::test]
+    async fn a_location_whose_backups_are_refused_is_unknown_not_waiting() {
+        let cluster = velero(vec![location(), schedule()]);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("backups.velero.io".to_owned());
+        });
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["locations"][0]["state"], "unknown", "{found}");
+        assert_eq!(found["verdict"]["state"], "unreadable", "{found}");
+    }
+
+    #[tokio::test]
+    async fn a_project_whose_backups_are_refused_is_unread_on_the_cluster() {
+        let cluster = velero(vec![location(), schedule()]);
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+            s.forbidden_resources.insert("backups.velero.io".to_owned());
+        });
+        let app = app(&cluster);
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        assert_ne!(project["unreadable"], json!([]), "{project}");
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        assert_eq!(status, StatusCode::OK, "{targets}");
+        assert_eq!(targets["unread"], json!(["shop"]), "{targets}");
     }
 
     #[tokio::test]

@@ -153,7 +153,8 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         Ok(backup) => {
             let status = backup.status.unwrap_or_default();
             run.outcome = outcome(status.state);
-            run.started_at = status.start.map(|t| t.0).or(run.started_at);
+            run.started_at =
+                crate::backups::started_at(status.start.map(|t| t.0), &object.metadata);
             run.finished_at = status.completed.map(|t| t.0);
             run.message = filled(status.error.as_ref());
             run.restore_from = (run.outcome == Outcome::Succeeded)

@@ -53,6 +53,7 @@
 
 pub mod admin_asks;
 pub mod backup_download;
+pub mod backup_targets;
 pub mod backups;
 pub mod capacity;
 pub mod catalog;

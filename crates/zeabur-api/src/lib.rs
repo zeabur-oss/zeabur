@@ -166,6 +166,7 @@ macro_rules! handlers {
             cluster::components::apply,
             cluster::backups::get,
             cluster::backups::head,
+            cluster::backup_targets::get,
             cluster::backups::plan,
             cluster::backups::apply,
             cluster::backup_download::download,
