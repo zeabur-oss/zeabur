@@ -3,8 +3,8 @@
 //!
 //! Each field's doc comment gives its path in the upstream CRD [cnpg-crds] [barman-crds]. Every
 //! field is optional, a value of another shape than expected is [`Field::Unread`], and unknown
-//! fields are allowed, so a newer operator's object still reads. The views are of the releases the
-//! catalog installs, [`OPERATOR`] and [`PLUGIN`].
+//! fields are allowed, so a newer operator's object still reads. A gap names the `apiVersion` read,
+//! [`OPERATOR`] or [`PLUGIN`].
 //!
 //! [cnpg-crds]: https://github.com/cloudnative-pg/cloudnative-pg/tree/v1.30.1/config/crd/bases
 //! [barman-crds]: https://github.com/cloudnative-pg/plugin-barman-cloud/tree/v0.15.1/config/crd/bases
@@ -16,11 +16,11 @@ use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use serde::Deserialize;
 use zeabur_model::Field;
 
-/// The CloudNativePG release the views are of.
-pub(super) const OPERATOR: &str = "CloudNativePG v1.30.1";
+/// The `apiVersion` the CloudNativePG views read, named in a gap.
+pub(super) const OPERATOR: &str = "postgresql.cnpg.io/v1";
 
-/// The Barman Cloud plugin release the `ObjectStore` view is of.
-pub(super) const PLUGIN: &str = "plugin-barman-cloud v0.15.1";
+/// The `apiVersion` the `ObjectStore` view reads, named in a gap.
+pub(super) const PLUGIN: &str = "barmancloud.cnpg.io/v1";
 
 /// A `Cluster` of `postgresql.cnpg.io/v1`.
 #[derive(Debug, Default, Deserialize)]

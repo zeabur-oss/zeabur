@@ -3743,7 +3743,7 @@ export type ViewGap = {
   path: string
   /** Why it could not be used. */
   reason: ViewGapReason
-  /** The operator release the path is of, such as `CloudNativePG v1.30.1`. */
+  /** The `apiVersion` the path is of, such as `postgresql.cnpg.io/v1`. */
   version: string
 }
 

@@ -37,8 +37,8 @@ use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, Sta
 use crate::view::{read, unique};
 use crate::{Module, NotReadable, Read, filled};
 
-/// The mariadb-operator release the views follow, named in a gap.
-const VERSION: &str = "mariadb-operator 26.10.2";
+/// The `apiVersion` the views read, named in a gap.
+const VERSION: &str = "k8s.mariadb.com/v1alpha1";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -642,7 +642,7 @@ mod tests {
         let gap = &db.backups.unread[0];
         assert_eq!(gap.object.as_deref(), Some("nightly"));
         assert_eq!(gap.path, "spec.schedule");
-        assert_eq!(gap.version, "mariadb-operator 26.10.2");
+        assert_eq!(gap.version, "k8s.mariadb.com/v1alpha1");
     }
 
     #[test]

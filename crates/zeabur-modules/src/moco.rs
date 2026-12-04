@@ -48,8 +48,8 @@ use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, Sta
 use crate::view::{read, unique};
 use crate::{Module, NotReadable, Read, filled};
 
-/// The MOCO release the views follow, named in a gap.
-const VERSION: &str = "MOCO v0.37.0";
+/// The `apiVersion` the views read, named in a gap.
+const VERSION: &str = "moco.cybozu.com/v1beta2";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -797,7 +797,7 @@ mod tests {
         assert_eq!(db.connection.port, 3306);
         assert_eq!(db.unread.len(), 1);
         assert_eq!(db.unread[0].path, "spec.replicas");
-        assert_eq!(db.unread[0].version, "MOCO v0.37.0");
+        assert_eq!(db.unread[0].version, "moco.cybozu.com/v1beta2");
         assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
     }
 

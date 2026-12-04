@@ -19,7 +19,8 @@ use crate::{Module, Read, filled, try_parsed};
 
 pub mod crd;
 
-const VERSION: &str = "system-upgrade-controller v0.21.1";
+/// The `apiVersion` a `Plan` is read as, named in a gap.
+const VERSION: &str = "upgrade.cattle.io/v1";
 
 /// The module.
 pub static MODULE: Module = Module {
