@@ -1014,7 +1014,10 @@ fn all_findings(
                 }
             })
         };
-        let started_at = time(started, "status.startedAt", &mut unread);
+        let started_at = crate::backups::started_at(
+            time(started, "status.startedAt", &mut unread),
+            &object.metadata,
+        );
         let finished_at = time(stopped, "status.stoppedAt", &mut unread);
         let message = filled(error.as_ref())
             .or_else(|| (!unread.is_empty()).then(|| format!("Cannot tell: {}", join(&unread))));
@@ -1195,7 +1198,8 @@ mod tests {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
             "metadata": {"name": "pg-2", "namespace": "shop"},
             "spec": {"cluster": {"name": "pg"}},
-            "status": {"phase": "completed", "stoppedAt": "2026-10-22T17:00:00Z"}
+            "status": {"phase": "completed", "startedAt": "2026-10-22T16:50:00Z",
+                       "stoppedAt": "2026-10-22T17:00:00Z"}
         }));
         assert!(
             database("shop", &before, &[store], &[], &[done])
@@ -1422,6 +1426,7 @@ mod tests {
                 "metadata": {"name": format!("pg-{n}"), "namespace": "shop"},
                 "spec": {"cluster": {"name": "pg"}},
                 "status": {"phase": phase,
+                           "startedAt": format!("2026-10-{:02}T02:00:00Z", n),
                            "stoppedAt": format!("2026-10-{:02}T03:00:00Z", n)}
             }))
         };

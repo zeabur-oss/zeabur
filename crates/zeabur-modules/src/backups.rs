@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -94,7 +95,7 @@ pub struct Run {
     pub targets: Vec<Target>,
     /// How it went.
     pub outcome: Outcome,
-    /// When it started.
+    /// When it started, else when its object was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,
     /// When it finished.
@@ -116,11 +117,20 @@ pub struct Run {
     pub unreadable: Option<String>,
 }
 
+/// When a backup started, else when its object was created.
+///
+/// The newest backup is the one that started last: it holds the most recent data a restore can
+/// bring back. `velero backup get` lists backups in the same order.
+#[must_use]
+pub fn started_at(start: Option<Timestamp>, metadata: &ObjectMeta) -> Option<Timestamp> {
+    start.or_else(|| metadata.creation_timestamp.as_ref().map(|t| t.0))
+}
+
 impl Run {
-    /// The time it is sorted by: finished, else started.
+    /// The time it is sorted by: [`started_at`].
     #[must_use]
-    pub fn time(&self) -> Option<Timestamp> {
-        self.finished_at.or(self.started_at)
+    pub const fn time(&self) -> Option<Timestamp> {
+        self.started_at
     }
 
     /// It left a backup in its store: it succeeded, or some items failed.

@@ -248,7 +248,8 @@ pub fn findings(
         row.targets = scope.targets(namespace, volumes);
         row.outcome = backup_outcome(&backup);
         let status = backup.status.unwrap_or_default();
-        row.started_at = status.start_timestamp.map(|t| t.0);
+        row.started_at =
+            crate::backups::started_at(status.start_timestamp.map(|t| t.0), &object.metadata);
         row.finished_at = status.completion_timestamp.map(|t| t.0);
         row.message = status
             .errors

@@ -660,10 +660,10 @@ pub(crate) fn job_runs(
                 provider: provider.to_owned(),
                 targets: vec![target.clone()],
                 outcome,
-                started_at: status
-                    .and_then(|s| s.start_time.as_ref())
-                    .map(|t| t.0)
-                    .or_else(|| job.metadata.creation_timestamp.as_ref().map(|t| t.0)),
+                started_at: crate::backups::started_at(
+                    status.and_then(|s| s.start_time.as_ref()).map(|t| t.0),
+                    &job.metadata,
+                ),
                 message: failed
                     .and_then(|c| c.message.clone())
                     .filter(|m| !m.is_empty()),

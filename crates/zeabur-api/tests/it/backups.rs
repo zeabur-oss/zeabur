@@ -1315,6 +1315,56 @@ mod tests {
         );
     }
 
+    /// The newest backup is the one that started last, on both pages, even when an older one
+    /// finishes later.
+    #[tokio::test]
+    async fn a_location_and_its_project_take_the_backup_that_started_last() {
+        let run = |name: &str, phase: &str, started: &str, finished: &str| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
+                "spec": {"includedNamespaces": ["shop"]},
+                "status": {"phase": phase, "startTimestamp": started,
+                           "completionTimestamp": finished}
+            }))
+        };
+        let cluster = velero(vec![
+            location(),
+            schedule(),
+            run(
+                "zeabur-1",
+                "Failed",
+                "2026-12-02T01:00:00Z",
+                "2026-12-02T03:00:00Z",
+            ),
+            run(
+                "zeabur-2",
+                "Completed",
+                "2026-12-02T02:00:00Z",
+                "2026-12-02T02:30:00Z",
+            ),
+        ]);
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+        });
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["locations"][0]["state"], "ok", "{found}");
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        let row = project["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"]["kind"] == "namespace")
+            .unwrap();
+        assert_eq!(row["state"], "ok", "{project}");
+    }
+
     #[tokio::test]
     async fn a_location_whose_backups_are_refused_is_unknown_not_waiting() {
         let cluster = velero(vec![location(), schedule()]);

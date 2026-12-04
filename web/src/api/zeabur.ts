@@ -626,7 +626,7 @@ export type BackupRun = {
    */
   restoreFrom?: string | null
   /**
-   * When it started.
+   * When it started, else when its object was created.
    * @nullable
    */
   startedAt?: string | null
@@ -3321,7 +3321,7 @@ export type VeleroBackup = {
    */
   schedule?: string | null
   /**
-   * When it started.
+   * When it started, else when its object was created.
    * @nullable
    */
   startedAt?: string | null

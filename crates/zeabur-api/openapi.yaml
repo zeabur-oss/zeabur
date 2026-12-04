@@ -5948,7 +5948,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it started.
+          description: When it started, else when its object was created.
         targets:
           type: array
           items:
@@ -22348,7 +22348,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it started.
+          description: When it started, else when its object was created.
         totalItems:
           type:
           - integer

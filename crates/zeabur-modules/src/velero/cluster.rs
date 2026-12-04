@@ -277,7 +277,7 @@ pub struct BackupView {
     pub phase: Option<String>,
     /// How it went.
     pub outcome: Outcome,
-    /// When it started.
+    /// When it started, else when its object was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,
     /// When it finished.
@@ -345,10 +345,10 @@ impl BackupView {
         }
     }
 
-    /// The time it is sorted by: started, else finished.
+    /// The time it is sorted by: [`crate::backups::started_at`].
     #[must_use]
-    pub fn time(&self) -> Option<Timestamp> {
-        self.started_at.or(self.finished_at)
+    pub const fn time(&self) -> Option<Timestamp> {
+        self.started_at
     }
 }
 
@@ -693,7 +693,10 @@ pub fn backup(
         failure: failure(phase, location, errors),
         phase: phase.and_then(wire_name),
         outcome: super::outcome(phase),
-        started_at: status.start_timestamp.map(|t| t.0),
+        started_at: crate::backups::started_at(
+            status.start_timestamp.map(|t| t.0),
+            &object.metadata,
+        ),
         finished_at: status.completion_timestamp.map(|t| t.0),
         expires_at: status.expiration.map(|t| t.0),
         items: count(progress.items_backed_up),

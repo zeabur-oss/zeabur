@@ -123,7 +123,7 @@ fn cluster_coverage(
         .filter(|r| r.provider == zeabur_modules::velero::MODULE.id)
     {
         return Some(ClusterCoverage::Last {
-            at: run.time(),
+            at: run.finished_at.or(run.started_at),
             outcome: run.outcome,
         });
     }
