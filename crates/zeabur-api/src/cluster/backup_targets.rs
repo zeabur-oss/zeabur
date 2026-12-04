@@ -14,6 +14,7 @@ use zeabur_modules::backups::{Coverage, CoverageState};
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
+use crate::projects::backups::ProjectBackups;
 
 /// How many projects are read at the same time.
 const CONCURRENCY: usize = 8;
@@ -26,7 +27,8 @@ pub struct ClusterBackupTargets {
     pub projects: Vec<ProjectBackupTargets>,
     /// How many projects were read.
     pub read: usize,
-    /// Projects whose backups could not be read.
+    /// Projects whose backups could not be read in full: the read failed, or the project's
+    /// Backups tab names something in `unreadable`.
     pub unread: Vec<String>,
 }
 
@@ -84,14 +86,14 @@ pub(crate) async fn get(
         .filter(|name| !is_system_namespace(name))
         .collect();
     names.sort();
-    let read: Vec<(String, Result<Vec<Coverage>, ApiError>)> = futures_util::stream::iter(names)
+    let read: Vec<(String, Result<ProjectBackups, ApiError>)> = futures_util::stream::iter(names)
         .map(|name| {
             let cluster = Arc::clone(&cluster);
             let components = Arc::clone(&components);
             async move {
                 let backups =
                     crate::projects::backups::read(cluster.as_ref(), &components, &name).await;
-                (name, backups.map(|b| b.coverage))
+                (name, backups)
             }
         })
         .buffered(CONCURRENCY)
@@ -100,10 +102,13 @@ pub(crate) async fn get(
     let total = read.len();
     let mut projects = Vec::new();
     let mut unread = Vec::new();
-    for (project, coverage) in read {
-        match coverage {
-            Ok(coverage) => {
-                let targets = needing_a_look(coverage);
+    for (project, backups) in read {
+        match backups {
+            Ok(backups) => {
+                if !backups.unreadable.is_empty() {
+                    unread.push(project.clone());
+                }
+                let targets = needing_a_look(backups.coverage);
                 if !targets.is_empty() {
                     projects.push(ProjectBackupTargets { project, targets });
                 }

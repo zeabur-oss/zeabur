@@ -1316,6 +1316,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_project_whose_backups_are_refused_is_unread_on_the_cluster() {
+        let cluster = velero(vec![location(), schedule()]);
+        cluster.update(|s| {
+            s.namespaces.push(namespace(
+                "shop",
+                &json!({zeabur_core::names::LABEL_PROJECT: "shop"}),
+            ));
+            s.forbidden_resources.insert("backups.velero.io".to_owned());
+        });
+        let app = app(&cluster);
+        let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        assert_ne!(project["unreadable"], json!([]), "{project}");
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        assert_eq!(status, StatusCode::OK, "{targets}");
+        assert_eq!(targets["unread"], json!(["shop"]), "{targets}");
+    }
+
+    #[tokio::test]
     async fn a_project_restore_is_sent_after_it_is_written() {
         let cluster = velero(vec![
             location(),

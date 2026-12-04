@@ -3235,7 +3235,10 @@ export type ClusterBackupTargets = {
    * @minimum 0
    */
   read: number
-  /** Projects whose backups could not be read. */
+  /**
+   * Projects whose backups could not be read in full: the read failed, or the project's
+   * Backups tab names something in `unreadable`.
+   */
   unread: string[]
 }
 
