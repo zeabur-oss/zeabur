@@ -34,7 +34,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 在组件卡片上点击**安装**，弹窗会列出每个步骤和它要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-组件需要你填写的值列在**设置值**下，每一项下方有 Zeabur Catalog 的说明。有些值是一整组设置，例如 Zeabur Builder 的 `agentAuth`，用 YAML 填写，如 `{type: apiKey, apiKey: {name: model, key: anthropic}}`。
+**设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把它写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
 
 </Step>
 <Step>
@@ -160,7 +160,7 @@ kubectl delete helmchartconfig traefik -n kube-system
 
 ## 目录从哪里下载
 
-Zeabur 开源版从 `https://oss-catalog.zeabur.com/v1/` 下载 Zeabur Catalog，手上的版本超过 10 分钟就重新下载。最后下载的版本保存在它所在 Namespace 的 ConfigMap `zeabur-catalog` 中，重启或目录暂时无法访问时仍可使用。组件页会显示当前使用的版本和下载时间。
+Zeabur 开源版从 `https://oss-catalog.zeabur.com/v2/` 下载 Zeabur Catalog，手上的版本超过 10 分钟就重新下载。最后下载的版本保存在它所在 Namespace 的 ConfigMap `zeabur-catalog` 中，重启或目录暂时无法访问时仍可使用。组件页会显示当前使用的版本和下载时间。
 
 如果 Zeabur 开源版下载不到目录，也没有保存的版本，页面会说明原因，并提供**重试**。已安装的组件和所有服务照常运行，只有安装组件时才需要目录。
 
