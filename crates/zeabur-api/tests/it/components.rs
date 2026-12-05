@@ -1614,6 +1614,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removal_keeps_a_config_with_the_persons_own_values() {
+        let (cluster, app) = packaged(PACKAGED_TRAEFIK);
+        call(&app, "apply", "install", "0.6.1").await;
+        chart_installed(&cluster);
+        call(&app, "apply", "install", "0.6.1").await;
+        call(&app, "apply", "install", "0.6.1").await;
+        established(&cluster, HTTP_ROUTE_CRD);
+        call(&app, "apply", "install", "0.6.1").await;
+        let mut config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
+        config["spec"]["values"] = json!({"logs": {"general": {"level": "DEBUG"}}});
+        put(&cluster, config);
+
+        let (status, plan) = call(&app, "plan", "remove", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let traefik_ops: Vec<&str> = plan["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["release"] == "traefik")
+            .flat_map(|s| s["writes"].as_array().unwrap())
+            .map(|w| w["op"].as_str().unwrap())
+            .collect();
+        assert_eq!(traefik_ops, ["apply"]);
+    }
+
+    #[tokio::test]
     async fn an_installed_config_with_other_values_is_written_again() {
         let (cluster, app) = packaged(PACKAGED_TRAEFIK);
         call(&app, "apply", "install", "0.6.1").await;

@@ -1353,16 +1353,24 @@ impl World {
                     continue;
                 }
             }
-            if config_values(&step).is_some_and(|v| v.is_empty()) {
+            let keep = if config_values(&step).is_some_and(|v| v.is_empty()) {
                 let found = match step.objects.first().and_then(|d| self.place(d)) {
                     Some(target) => read(cluster, &target).await?,
                     None => None,
                 };
                 // A config already deleted has no values to clear.
-                if found.is_none() {
+                let Some(found) = found else {
                     continue;
-                }
-            }
+                };
+                // The person's own values in `spec.values` keep the config.
+                found
+                    .data
+                    .pointer("/spec/values")
+                    .and_then(serde_json::Value::as_object)
+                    .is_some_and(|m| !m.is_empty())
+            } else {
+                false
+            };
             let earlier_ready = planned_steps
                 .iter()
                 .all(|s| s.view.state == StepState::Ready);
@@ -1372,7 +1380,7 @@ impl World {
             if planned.foreign.is_some() {
                 continue;
             }
-            if config_values(&step).is_some_and(|v| v.is_empty()) {
+            if !keep && config_values(&step).is_some_and(|v| v.is_empty()) {
                 emptied.push(step);
             }
             planned_steps.push(planned);
