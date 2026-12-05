@@ -24,12 +24,18 @@ export function useNewer(): {
   zeabur?: Schemas.ZeaburVersion
   newer?: Newer
   checked?: boolean
+  pending: boolean
 } {
-  const zeabur = useQuery(zeaburQuery).data
+  const { data: zeabur, isPending } = useQuery(zeaburQuery)
   const on = zeabur?.updateCheck === true
-  const update = useQuery(updateQuery(on)).data
+  const { data: update, isPending: updatePending } = useQuery(updateQuery(on))
   // A cached answer says nothing once the check is turned off.
-  return { zeabur, newer: (on && update?.newer) || undefined, checked: on && update !== undefined }
+  return {
+    zeabur,
+    newer: (on && update?.newer) || undefined,
+    checked: on && update !== undefined,
+    pending: isPending || (on && updatePending),
+  }
 }
 
 /** "Zeabur v0.1.1", and a pill when a newer release is out. */

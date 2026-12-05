@@ -43,6 +43,7 @@ export interface ClusterItem {
 export interface Attention {
   items: ClusterItem[]
   pending: boolean
+  updatePending: boolean
   /** Every read the list comes from answered (the components' refusal counts as an answer). */
   checked: boolean
   /** No read got an answer because the cluster does not answer. */
@@ -289,7 +290,7 @@ export function useAttention(): Attention {
   const upgrades = upgradesRead.data
   const nodes = nodesRead.data
   const capabilities = capabilitiesRead.data
-  const { zeabur, newer } = useNewer()
+  const { zeabur, newer, pending: updatePending } = useNewer()
   const update = zeabur && newer ? updateItem(t, zeabur, newer) : undefined
   const items = [
     ...[eolItem(t, date, upgrades), skewItem(t, upgrades)].filter((i) => i !== undefined),
@@ -303,6 +304,7 @@ export function useAttention(): Attention {
   return {
     items: items.toSorted((a, b) => healthRank[a.health] - healthRank[b.health]),
     pending: reads.some((r) => r.isPending),
+    updatePending,
     checked:
       answered(upgradesRead) &&
       answered(nodesRead) &&

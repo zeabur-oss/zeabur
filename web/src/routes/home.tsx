@@ -101,7 +101,6 @@ export function HomePage() {
         <LoadingRows label={t("common.loading")} rows={4} />
       ) : (
         <>
-          <ProblemsPlace problems={problems} />
           {empty ? (
             <Offered items={items} />
           ) : (
@@ -111,7 +110,12 @@ export function HomePage() {
               error={projects.isError ? projects.error : null}
             />
           )}
-          <WarningsSection adopted={adopted} />
+          {!problems.pending && (
+            <>
+              <ProblemsSection problems={problems} />
+              <WarningsSection adopted={adopted} />
+            </>
+          )}
         </>
       )}
     </PageColumn>
@@ -233,7 +237,11 @@ function useProblems(adopted: ProjectItem[]): Problems {
       ? "fail"
       : "warn"
   return {
-    pending: documents.some((d) => d.isPending) || incidentList.isPending || attention.pending,
+    pending:
+      documents.some((d) => d.isPending) ||
+      incidentList.isPending ||
+      attention.pending ||
+      attention.updatePending,
     incidents: groups,
     nodes,
     notices: open.length - nodes.length,
@@ -265,9 +273,33 @@ function StateLine({
   problems: Problems
 }) {
   const t = useT()
-  if (pending) return <Skeleton className="h-5 w-72" />
+  const cluster = useQuery(clusterQuery)
   // The projects section says why the list could not be read.
   if (failed) return null
+  return (
+    <section aria-label={t("home.status")} className="flex flex-col gap-x-4 lg:flex-row">
+      {pending || cluster.isPending ? (
+        <>
+          <Skeleton className="h-(--type-body-leading) w-72 max-w-full" />
+          <Skeleton className="h-(--type-body-leading) w-56 max-w-full lg:hidden" />
+        </>
+      ) : (
+        <StateSummary adopted={adopted} problems={problems} cluster={cluster.data} />
+      )}
+    </section>
+  )
+}
+
+function StateSummary({
+  adopted,
+  problems,
+  cluster,
+}: {
+  adopted: ProjectItem[]
+  problems: Problems
+  cluster?: Schemas.Cluster
+}) {
+  const t = useT()
   const services = adopted.reduce((n, p) => n + (p.health?.services ?? 0), 0)
   const only = problems.nodes.length === 1 && problems.count === 1 ? problems.nodes[0] : undefined
   const parts: string[] = []
@@ -287,60 +319,61 @@ function StateLine({
     parts.push(t("home.state.rolling", problems.rolling.length))
     if (health === "ok") health = "progress"
   }
+  const sentence = t("common.sentences", parts)
   return (
-    <section aria-label={t("home.status")} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <p className="flex items-center gap-2 font-medium">
+    <>
+      <p className="flex h-(--type-body-leading) min-w-0 items-center gap-2 type-body font-medium">
         <StatusDot health={health} />
-        {t("common.sentences", parts)}
+        <span className="truncate" title={sentence}>
+          {sentence}
+        </span>
       </p>
-      <ClusterFacts />
-    </section>
+      <ClusterFacts cluster={cluster} />
+    </>
   )
 }
 
-function ClusterFacts() {
+function ClusterFacts({ cluster }: { cluster?: Schemas.Cluster }) {
   const t = useT()
-  const cluster = useQuery(clusterQuery)
   const nodes = useQuery(nodesQuery)
   const upgrades = useQuery(upgradesQuery)
   const badge = useUpgradeBadge(upgrades.data)
-  const version = cluster.data?.kubernetesVersion.split("+")[0]
+  const version = cluster?.kubernetesVersion.split("+")[0]
   const items = nodes.data?.items
   const ready = items?.filter((node) => node.ready === "True").length
-  if (!version && !items && !badge) return null
+  const name = cluster?.name ?? t("shell.cluster")
+  const release = version && [cluster?.distribution, version].filter(Boolean).join(" ")
+  const nodeCount = items?.length ? t("home.nodesReady", ready ?? 0, items.length) : undefined
   return (
-    <span className="flex flex-wrap items-center gap-2 type-meta text-muted-foreground">
-      <Link
-        to="/cluster"
-        className="font-medium text-foreground hover:underline"
-        translate={cluster.data ? "no" : undefined}
-      >
-        {cluster.data?.name ?? t("shell.cluster")}
-      </Link>
-      {version ? (
-        <span className="type-mono" translate="no">
-          {`${cluster.data?.distribution ? `${cluster.data.distribution} ` : ""}${version}`}
+    <span className="flex h-(--type-body-leading) min-w-0 items-center gap-2 type-meta text-muted-foreground lg:empty:hidden">
+      {version || items || badge ? (
+        <Link
+          to="/cluster"
+          className="truncate font-medium text-foreground hover:underline"
+          title={name}
+          translate={cluster ? "no" : undefined}
+        >
+          {name}
+        </Link>
+      ) : null}
+      {release ? (
+        <span className="truncate type-mono" title={release} translate="no">
+          {release}
         </span>
       ) : null}
-      {items && items.length > 0 ? (
-        <span>{t("home.nodesReady", ready ?? 0, items.length)}</span>
+      {nodeCount ? (
+        <span className="truncate" title={nodeCount}>
+          {nodeCount}
+        </span>
       ) : null}
       {badge ? (
-        <StatusPill health={badge.health} size="sm">
-          {badge.text}
+        <StatusPill health={badge.health} size="sm" className="min-w-0 shrink justify-start">
+          <span className="truncate" title={badge.text}>
+            {badge.text}
+          </span>
         </StatusPill>
       ) : null}
     </span>
-  )
-}
-
-/** The problems, or loading rows in their place while they are read. */
-function ProblemsPlace({ problems }: { problems: Problems }) {
-  const t = useT()
-  return problems.pending ? (
-    <LoadingRows label={t("common.loading")} rows={2} />
-  ) : (
-    <ProblemsSection problems={problems} />
   )
 }
 
