@@ -307,6 +307,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_jobs_get_the_status_of_their_own_controller_uid() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "k8up.io", "v1", "backups", "Backup", true,
+            ));
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "k8up.io/v1", "kind": "Backup",
+                    "metadata": {"name": "nightly", "namespace": "shop", "uid": "backup-2"},
+                    "status": {"conditions": [{"type": "Completed", "status": "True",
+                        "reason": "Failed", "message": "repository is locked"}]}
+                }))
+                .unwrap(),
+            );
+            let jobs = &mut s.objects.get_mut("shop").unwrap().jobs;
+            for (name, owner_uid) in [("old-run", "backup-1"), ("new-run", "backup-2")] {
+                jobs.push(
+                    serde_json::from_value(json!({
+                        "metadata": {"name": name, "namespace": "shop", "uid": name,
+                            "ownerReferences": [{"apiVersion": "k8up.io/v1", "kind": "Backup",
+                                "name": "nightly", "uid": owner_uid, "controller": true}]},
+                        "status": {"conditions": [{"type": "Failed", "status": "True"}]}
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+
+        let document: zeabur_api::views::ProjectDocument =
+            serde_json::from_value(get(&cluster, "/api/v1/projects/shop").await).unwrap();
+        let owner_message = |job| {
+            let service = document
+                .project
+                .services
+                .iter()
+                .find(|service| service.workload.name == job)
+                .unwrap();
+            let diagnosis = service
+                .diagnoses
+                .iter()
+                .find(|diagnosis| diagnosis.why.key == "diagnosis.unexplained.why.jobFailed")
+                .unwrap();
+            diagnosis.why.params.get("ownerMessage").map(String::as_str)
+        };
+        assert_eq!(owner_message("new-run"), Some("repository is locked"));
+        assert_eq!(owner_message("old-run"), None);
+    }
+
+    #[tokio::test]
     async fn the_project_document_is_the_project_itself() {
         let project = get(&cluster(), "/api/v1/projects/shop").await;
         assert_eq!(project["id"], "projects/shop");

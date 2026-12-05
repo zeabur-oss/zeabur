@@ -43,6 +43,7 @@ kind: Prune
 metadata:
   name: weekly
   namespace: demo
+  uid: p1
 status:
   conditions:
     - type: Completed

@@ -2,4 +2,4 @@
 "zeabur": patch
 ---
 
-A project page opens sooner: the server asks kube-apiserver fewer questions one after another when it reads a project.
+A project page waits on fewer kube-apiserver requests one after another, so it opens faster when Zeabur runs far from the cluster.

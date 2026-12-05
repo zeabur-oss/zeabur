@@ -329,11 +329,13 @@ fn job_owners(snapshot: &Snapshot) -> Vec<zeabur_gaps::Owner> {
                 zeabur_model::adapters::api_group(&o.api_version) == group
                     && o.kind == owner.kind
                     && o.metadata.name.as_deref() == Some(owner.name.as_str())
+                    && o.metadata.uid.as_deref() == Some(owner.uid.as_str())
             })?;
             Some(zeabur_gaps::Owner {
                 group: group.to_owned(),
                 kind: owner.kind.clone(),
                 name: owner.name.clone(),
+                uid: owner.uid.clone(),
                 status: found.status.clone()?,
             })
         })
@@ -512,6 +514,7 @@ mod tests {
             resource: "backups".to_owned(),
             metadata: ObjectMeta {
                 name: Some(name.to_owned()),
+                uid: Some(format!("{name}-uid")),
                 ..ObjectMeta::default()
             },
             status,
