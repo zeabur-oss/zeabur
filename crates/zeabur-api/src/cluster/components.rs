@@ -1865,7 +1865,7 @@ fn refusal(refusal: &Refusal) -> ApiError {
             let major = catalog.split('.').next().unwrap_or(catalog);
             (
                 format!(
-                    "Upgrade the cluster to a release that packages chart {major}.x, or turn off its packaged {component} so Zeabur installs the catalog's."
+                    "Upgrade the cluster to a release whose packaged {component} uses chart {major}.x, or turn off the packaged {component} so Zeabur installs it from Zeabur Catalog."
                 ),
                 Message::new("problem.invalid.fix.componentPackagedChart")
                     .with("major", major)

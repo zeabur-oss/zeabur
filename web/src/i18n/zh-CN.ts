@@ -3620,7 +3620,7 @@ export const zhCN: Messages = {
     "改用 Helm、Flux 或 Argo CD 安装。zeaburctl components export 会打印出要应用的内容。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 后，再检查一次变更。`,
   "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
-    `把集群升级到内置 chart ${p.major}.x 的版本，或停用集群内置的 ${p.component}，改由 Zeabur 安装。`,
+    `升级集群，让内置的 ${p.component} 用 ${p.major}.x 版 chart，或停用内置的 ${p.component}，改由 Zeabur 从 Zeabur Catalog 安装。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "请从这个集群可用的组件中挑选。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `请集群管理员让节点能拉取 ${p.image}，或在 Zeabur 的 chart 里把 ${p.setting} 设为节点能拉取的镜像。`,
