@@ -97,11 +97,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793455789,
-        "narHash": "sha256-E9NBwcMeAn8r1QFGzsY6hmMpR/Jmjg17cgLys9H0/8U=",
+        "lastModified": 1795792267,
+        "narHash": "sha256-mXEjcF9eokJ9gKZ+jnz8cKhX8ogGR5pktXR1BQ4+uN0=",
         "owner": "zeabur-oss",
         "repo": "nix-bun",
-        "rev": "8cc67ab1d93ab5c5ccd8a04c1dcaad205e93e180",
+        "rev": "965f350c9b7db13f3cba23db0ec4621222167714",
         "type": "github"
       },
       "original": {
@@ -134,17 +134,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1796268589,
-        "narHash": "sha256-c+q5kWIO2O8TmR6MizMXeDZKBPzmQe1V9cF7LzCFTnU=",
+        "lastModified": 1796485801,
+        "narHash": "sha256-Xu52oq/L5nYSzede/iy1vURSGcmal3Rf26iB4ui/5C0=",
         "owner": "zeabur-oss",
         "repo": ".github",
-        "rev": "1bdb22ba01423490b6faec5f029c18c7c4e979d7",
+        "rev": "eed14791ec2f21f1a2fc40e8258f3a4b89f7e349",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
         "repo": ".github",
-        "rev": "1bdb22ba01423490b6faec5f029c18c7c4e979d7",
+        "rev": "eed14791ec2f21f1a2fc40e8258f3a4b89f7e349",
         "type": "github"
       }
     },
