@@ -573,4 +573,69 @@ mod tests {
             "{problem}"
         );
     }
+
+    fn node(name: &str, arch: &str) -> zeabur_kube::k8s_openapi::api::core::v1::Node {
+        serde_json::from_value(json!({"metadata": {"name": name,
+            "labels": {"kubernetes.io/arch": arch}}}))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_template_for_other_architectures_is_refused_and_for_some_is_a_warning() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        cluster.update(|s| s.nodes = vec![node("vps-1", "arm64")]);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&mattermost()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap()
+                .contains("runs on amd64 nodes only"),
+            "{problem}"
+        );
+
+        cluster.update(|s| s.nodes.push(node("vps-2", "amd64")));
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&mattermost()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let warnings = planned["warnings"].as_array().unwrap();
+        let warning = warnings
+            .iter()
+            .find(|w| w["code"] == "someNodes")
+            .unwrap_or_else(|| panic!("{warnings:?}"));
+        assert_eq!(warning["template"], "mattermost");
+        assert_eq!(warning["others"], json!(["arm64"]));
+        assert_eq!(warning["selected"], true, "{warning}");
+
+        cluster.update(|s| s.nodes = vec![node("vps-2", "amd64")]);
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&mattermost()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert!(
+            !planned["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|w| w["code"] == "someNodes"),
+            "{planned}"
+        );
+    }
 }

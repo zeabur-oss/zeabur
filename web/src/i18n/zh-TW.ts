@@ -1227,6 +1227,10 @@ export const zhTW: Messages = {
   "components.removed": "已移除。",
   "components.untested": (name) => `Zeabur Catalog 還沒在這類叢集上測試過 ${name}。`,
   "components.privileged": (name, level) => `${name} 的 Pod 需要 ${level} 等級的 Pod Security。`,
+  "components.someNodes": (name, others, selected) =>
+    selected
+      ? `${name} 無法在這個叢集的 ${others} 節點上執行，它的 Pod 只會排到其他節點。`
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且它的 chart 沒有依架構選擇節點。它的 Pod 可能排到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自己把下面這幾行加進 ${name} 的 Helm values。`,
   "components.steps": "步驟",
@@ -1640,6 +1644,10 @@ export const zhTW: Messages = {
   "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `若這個叢集有執行 Reloader，會重新啟動 ${names}`,
+  "warn.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} 無法在這個叢集的 ${others} 節點上執行，它的 Pod 只會排到其他節點`
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且不是每個 Pod 都依架構選擇節點；這些 Pod 可能排到這些節點而無法啟動`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} 的 HTTPS 設定仍是舊網域，${host} 需要新的憑證`,
   "warn.httpsCertificate": (host: string, issuer: string) =>

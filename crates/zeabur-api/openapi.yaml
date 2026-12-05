@@ -9276,6 +9276,31 @@ components:
           values:
             type: string
             description: The values to add to it, YAML.
+      - type: object
+        description: The component runs on some of the nodes' architectures only.
+        required:
+        - component
+        - others
+        - selected
+        - kind
+        properties:
+          component:
+            type: string
+            description: The component.
+          kind:
+            type: string
+            enum:
+            - someNodes
+          others:
+            type: array
+            items:
+              type: string
+            description: The architectures of nodes it does not run on.
+          selected:
+            type: boolean
+            description: |-
+              Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
+              it does not run on.
       description: What to know before installing.
     ComposeRequest:
       type: object
@@ -16250,6 +16275,31 @@ components:
           issuer:
             type: string
             description: The `ClusterIssuer` or `Issuer` the Ingress names.
+      - type: object
+        description: The template runs on some of the nodes' architectures only.
+        required:
+        - template
+        - others
+        - selected
+        - code
+        properties:
+          code:
+            type: string
+            enum:
+            - someNodes
+          others:
+            type: array
+            items:
+              type: string
+            description: The architectures of nodes it does not run on.
+          selected:
+            type: boolean
+            description: |-
+              Every pod spec of it selects nodes by `kubernetes.io/arch`. When false, its pods can
+              go to nodes it does not run on.
+          template:
+            type: string
+            description: The template's id.
       - type: object
         description: The hostname is served with the person's own certificate, which nothing renews.
         required:

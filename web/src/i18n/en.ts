@@ -1332,6 +1332,10 @@ export const en = {
     `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
   "components.privileged": (name: string, level: string) =>
     `${name} runs pods that need the ${level} Pod Security level.`,
+  "components.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} doesn't run on the ${others} nodes of this cluster. Its pods go to the other nodes only.`
+      : `${name} doesn't run on the ${others} nodes of this cluster, and its chart doesn't select nodes by architecture. Its pods can go to those nodes and fail.`,
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.steps": "Steps",
@@ -1785,6 +1789,10 @@ export const en = {
   "warn.reloaderRestarts": (names: string) => `Reloader restarts ${names}`,
   "warn.reloaderMayRestart": (names: string) =>
     `Reloader restarts ${names}, if it runs in this cluster`,
+  "warn.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} doesn't run on the ${others} nodes of this cluster; its pods go to the other nodes only`
+      : `${name} doesn't run on the ${others} nodes of this cluster, and not all of its pods select nodes by architecture; those pods can go to these nodes and fail`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} lists the old host for HTTPS; ${host} needs a new certificate`,
   "warn.httpsCertificate": (host: string, issuer: string) =>

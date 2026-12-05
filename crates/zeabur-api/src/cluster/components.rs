@@ -263,6 +263,17 @@ pub enum ComponentWarning {
         /// The values to add to it, YAML.
         values: String,
     },
+    /// The component runs on some of the nodes' architectures only.
+    #[serde(rename_all = "camelCase")]
+    SomeNodes {
+        /// The component.
+        component: String,
+        /// The architectures of nodes it does not run on.
+        others: Vec<String>,
+        /// Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
+        /// it does not run on.
+        selected: bool,
+    },
 }
 
 impl From<engine::Warning> for ComponentWarning {
@@ -275,6 +286,15 @@ impl From<engine::Warning> for ComponentWarning {
             engine::Warning::Unchanged { component, values } => {
                 Self::Unchanged { component, values }
             }
+            engine::Warning::SomeNodes {
+                component,
+                others,
+                selected,
+            } => Self::SomeNodes {
+                component,
+                others,
+                selected,
+            },
         }
     }
 }

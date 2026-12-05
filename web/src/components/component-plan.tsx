@@ -479,6 +479,14 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
             {warning.kind === "privileged"
               ? t("components.privileged", warning.component, warning.level)
               : null}
+            {warning.kind === "someNodes"
+              ? t(
+                  "components.someNodes",
+                  warning.component,
+                  warning.others.join(", "),
+                  warning.selected,
+                )
+              : null}
             {warning.kind === "unchanged" ? (
               <>
                 {t("components.unchanged", warning.component)}

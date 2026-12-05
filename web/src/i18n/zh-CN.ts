@@ -1224,6 +1224,10 @@ export const zhCN: Messages = {
   "components.removed": "已移除。",
   "components.untested": (name) => `Zeabur Catalog 还没在这类集群上测试过 ${name}。`,
   "components.privileged": (name, level) => `${name} 的 Pod 需要 ${level} 级别的 Pod Security。`,
+  "components.someNodes": (name, others, selected) =>
+    selected
+      ? `${name} 无法在这个集群的 ${others} 节点上运行，它的 Pod 只会调度到其他节点。`
+      : `${name} 无法在这个集群的 ${others} 节点上运行，而且它的 chart 没有按架构选择节点。它的 Pod 可能被调度到这些节点而无法启动。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自己把下面这几行加到 ${name} 的 Helm values。`,
   "components.steps": "步骤",
@@ -1637,6 +1641,10 @@ export const zhCN: Messages = {
   "warn.restartNeeded": (names: string) => `重启后才会生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 会重启 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `如果这个集群运行着 Reloader，会重启 ${names}`,
+  "warn.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} 无法在这个集群的 ${others} 节点上运行，它的 Pod 只会调度到其他节点`
+      : `${name} 无法在这个集群的 ${others} 节点上运行，而且不是每个 Pod 都按架构选择节点；这些 Pod 可能被调度到这些节点而无法启动`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} 的 HTTPS 配置仍是旧域名，${host} 需要新的证书`,
   "warn.httpsCertificate": (host: string, issuer: string) =>

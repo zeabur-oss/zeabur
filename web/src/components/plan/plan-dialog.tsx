@@ -771,6 +771,8 @@ function warningSentence(
       return warning.confirmed
         ? t("warn.reloaderRestarts", names(t, warning.workloads))
         : t("warn.reloaderMayRestart", names(t, warning.workloads))
+    case "someNodes":
+      return t("warn.someNodes", warning.template, warning.others.join(", "), warning.selected)
     case "tlsHostChanged":
       return t("warn.tlsHostChanged", warning.hostname, warning.route)
     case "httpsCertificate":

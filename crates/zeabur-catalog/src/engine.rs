@@ -361,6 +361,16 @@ pub enum Warning {
         /// Every value Zeabur's components add to it, as YAML, for the person to add.
         values: String,
     },
+    /// The component runs on some of the nodes' architectures only.
+    SomeNodes {
+        /// The component.
+        component: String,
+        /// The architectures of nodes it does not run on.
+        others: Vec<String>,
+        /// Every chart release of it selects nodes by `kubernetes.io/arch`. When false, its pods
+        /// can go to nodes it does not run on.
+        selected: bool,
+    },
 }
 
 /// An install.
@@ -622,6 +632,7 @@ pub fn install(
             });
         }
         let own = resolve(file, inputs, &mut picked)?;
+        warnings.extend(some_nodes(component, file, &own, target.architectures));
         // Only the components before it add values: a contributor's objects are not there yet.
         steps.extend(steps_of(
             file,
@@ -909,6 +920,86 @@ pub fn runs_on(listed: &[Architecture], architectures: &BTreeSet<String>) -> boo
             .any(|a| architectures.contains(a.as_str()))
 }
 
+/// The architectures of `nodes` that are not in `listed`, sorted; empty when `listed` is empty
+/// (each architecture) or the nodes are not known.
+#[must_use]
+pub fn other_architectures<'a>(
+    listed: impl IntoIterator<Item = &'a str>,
+    nodes: &BTreeSet<String>,
+) -> Vec<String> {
+    let listed: BTreeSet<&str> = listed.into_iter().filter(|a| *a != "unknown").collect();
+    if listed.is_empty() {
+        return Vec::new();
+    }
+    nodes
+        .iter()
+        .filter(|a| !listed.contains(a.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// The warning for `component` when it runs on some of `nodes` only.
+fn some_nodes(
+    component: &str,
+    file: &ComponentFile,
+    own: &Resolved,
+    nodes: &BTreeSet<String>,
+) -> Option<Warning> {
+    let listed = file
+        .declaration
+        .architectures
+        .iter()
+        .copied()
+        .map(Architecture::as_str);
+    let others = other_architectures(listed, nodes);
+    (!others.is_empty()).then(|| Warning::SomeNodes {
+        component: component.to_owned(),
+        others,
+        selected: !own.releases.is_empty()
+            && own.releases.iter().all(|r| {
+                selects_architecture(&Value::Object(r.catalog.clone()))
+                    || selects_architecture(&Value::Object(r.layer.clone()))
+            }),
+    })
+}
+
+/// Whether every pod spec in `value` selects nodes by `kubernetes.io/arch`.
+///
+/// `value` is Helm values or an object with pod specs. A pod spec selects in a `nodeSelector` or
+/// a node affinity. Values without a pod spec select when a `nodeSelector` anywhere in them names
+/// the label.
+#[must_use]
+pub fn selects_architecture(value: &Value) -> bool {
+    fn names_label(value: Option<&Value>) -> bool {
+        value.is_some_and(|v| v.to_string().contains("\"kubernetes.io/arch\""))
+    }
+    fn pod_specs<'a>(value: &'a Value, found: &mut Vec<&'a Map<String, Value>>) {
+        match value {
+            Value::Object(map) if map.contains_key("containers") => found.push(map),
+            Value::Object(map) => map.values().for_each(|v| pod_specs(v, found)),
+            Value::Array(items) => items.iter().for_each(|v| pod_specs(v, found)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    fn selectors(value: &Value) -> bool {
+        match value {
+            Value::Object(map) => map
+                .iter()
+                .any(|(key, v)| (key == "nodeSelector" && names_label(Some(v))) || selectors(v)),
+            Value::Array(items) => items.iter().any(selectors),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+        }
+    }
+    let mut specs = Vec::new();
+    pod_specs(value, &mut specs);
+    if specs.is_empty() {
+        return selectors(value);
+    }
+    specs
+        .iter()
+        .all(|spec| names_label(spec.get("nodeSelector")) || names_label(spec.get("affinity")))
+}
+
 /// Refuses what the catalog does not offer here and what Zeabur cannot install yet.
 fn check(file: &ComponentFile, target: &Target<'_>) -> Result<(), Refusal> {
     let d = &file.declaration;
@@ -924,11 +1015,16 @@ fn check(file: &ComponentFile, target: &Target<'_>) -> Result<(), Refusal> {
         return Err(Refusal::NotHere {
             component: file.id.clone(),
             place: format!(
-                "nodes of {}",
+                "nodes of {}: it runs on {} nodes only",
                 target
                     .architectures
                     .iter()
                     .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                d.architectures
+                    .iter()
+                    .map(|a| a.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -3794,5 +3890,82 @@ mod tests {
         let values = values_of(&steps[0]);
         assert_eq!(values["a"], "http");
         assert!(values.get("b").is_none());
+    }
+
+    /// Installs cert-manager, listed for amd64 only, on nodes of `nodes`.
+    fn on_nodes(nodes: &[&str]) -> Result<Install, Refusal> {
+        let mut snapshot = snapshot();
+        if let Some(file) = snapshot.components.get_mut("cert-manager") {
+            file.declaration.architectures = vec![Architecture::Amd64];
+        }
+        let (empty, packaged) = (BTreeSet::new(), BTreeMap::new());
+        let nodes: BTreeSet<String> = nodes.iter().map(|&n| n.to_owned()).collect();
+        let target = Target {
+            architectures: &nodes,
+            ..bare(&empty, &packaged)
+        };
+        install(&snapshot, "cert-manager", &target, &manifests(), none())
+    }
+
+    #[test]
+    fn a_component_for_other_architectures_is_refused_and_for_some_is_a_warning() {
+        let refused = on_nodes(&["arm64"]).unwrap_err();
+        assert!(
+            matches!(&refused, Refusal::NotHere { place, .. } if place == "nodes of arm64: it runs on amd64 nodes only"),
+            "{refused:?}"
+        );
+        let install = on_nodes(&["amd64", "arm64"]).unwrap();
+        assert!(install.warnings.contains(&Warning::SomeNodes {
+            component: "cert-manager".to_owned(),
+            others: vec!["arm64".to_owned()],
+            selected: false,
+        }));
+        let install = on_nodes(&["amd64"]).unwrap();
+        assert!(
+            !install
+                .warnings
+                .iter()
+                .any(|w| matches!(w, Warning::SomeNodes { .. })),
+            "{:?}",
+            install.warnings
+        );
+    }
+
+    #[test]
+    fn values_select_an_architecture_when_every_pod_spec_names_the_label() {
+        let selector = json!({"kubernetes.io/arch": "amd64"});
+        assert!(selects_architecture(&json!({"nodeSelector": selector})));
+        assert!(selects_architecture(
+            &json!({"webhook": {"nodeSelector": selector}})
+        ));
+        assert!(!selects_architecture(
+            &json!({"nodeSelector": {"kubernetes.io/os": "linux"}})
+        ));
+        let pod = |spec: Value| json!({"spec": {"template": {"spec": spec}}});
+        let affinity = json!({"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution":
+            {"nodeSelectorTerms": [{"matchExpressions": [{"key": "kubernetes.io/arch",
+                "operator": "In", "values": ["amd64"]}]}]}}});
+        assert!(selects_architecture(&pod(
+            json!({"containers": [], "nodeSelector": selector})
+        )));
+        assert!(selects_architecture(&pod(
+            json!({"containers": [], "affinity": affinity})
+        )));
+        let both = json!([
+            pod(json!({"containers": [], "nodeSelector": selector})),
+            pod(json!({"containers": []})),
+        ]);
+        assert!(!selects_architecture(&both));
+        assert_eq!(
+            other_architectures(
+                ["amd64"],
+                &BTreeSet::from(["amd64".to_owned(), "arm64".to_owned()])
+            ),
+            ["arm64"]
+        );
+        assert_eq!(
+            other_architectures([], &BTreeSet::from(["arm64".to_owned()])),
+            Vec::<String>::new()
+        );
     }
 }

@@ -31,7 +31,7 @@ use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, created_object};
+use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, Warning, created_object};
 
 use crate::error::{ApiError, read_problem};
 
@@ -59,6 +59,57 @@ pub(crate) struct Opened {
     pub(crate) request: PlanRequest,
     /// SHA-256 of the rendered objects, in hex; `None` when the request has no template.
     pub(crate) digest: Option<String>,
+    /// Each template that runs on some architectures only.
+    pub(crate) placements: Vec<Placement>,
+}
+
+/// The architectures a template runs on, and whether its pods select them.
+#[derive(Debug)]
+pub(crate) struct Placement {
+    /// The template's id.
+    pub(crate) template: String,
+    /// The architectures it lists, as the node label `kubernetes.io/arch` names them.
+    pub(crate) architectures: Vec<String>,
+    /// Every pod spec of its objects selects nodes by `kubernetes.io/arch`.
+    pub(crate) selected: bool,
+}
+
+/// Refuses the templates of `placements` that no node of `nodes` runs, and gives a warning for
+/// each that only some nodes run. Nodes that are not known pass.
+///
+/// # Errors
+///
+/// `422` for a template that no node runs.
+pub(crate) fn place(
+    placements: &[Placement],
+    nodes: &BTreeSet<String>,
+) -> Result<Vec<Warning>, ApiError> {
+    let mut warnings = Vec::new();
+    for placement in placements {
+        let listed = placement.architectures.iter().map(String::as_str);
+        let others = zeabur_catalog::engine::other_architectures(listed, nodes);
+        if others.is_empty() {
+            continue;
+        }
+        if others.len() == nodes.len() {
+            return Err(ApiError::from(Problem::new(
+                Kind::Invalid,
+                format!(
+                    "Template {} runs on {} nodes only, and this cluster has none: its nodes are \
+                     {}.",
+                    placement.template,
+                    placement.architectures.join(", "),
+                    others.join(", ")
+                ),
+            )));
+        }
+        warnings.push(Warning::SomeNodes {
+            template: placement.template.clone(),
+            others,
+            selected: placement.selected,
+        });
+    }
+    Ok(warnings)
 }
 
 /// `request` with each `template` and `pageServer` change opened into the `create` of each object
@@ -85,9 +136,11 @@ pub(crate) fn open(
         return Ok(Opened {
             request,
             digest: None,
+            placements: Vec::new(),
         });
     }
     let mut changes = Vec::with_capacity(request.changes.len());
+    let mut placements = Vec::new();
     let mut digest = Sha256::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         let objects = if let Change::Template(template) = &change {
@@ -101,6 +154,18 @@ pub(crate) fn open(
                 inputs,
             )
             .map_err(|e| problem(&e, index, &template.template))?;
+            let architectures = catalog
+                .template(&template.template)
+                .map_or_default(|t| t.architectures);
+            if !architectures.is_empty() {
+                placements.push(Placement {
+                    template: template.template.clone(),
+                    architectures,
+                    selected: zeabur_catalog::engine::selects_architecture(&Value::Array(
+                        objects.clone(),
+                    )),
+                });
+            }
             hold_gates(catalog, &template.template, objects)?
         } else if let Change::OpenGates(open) = &change {
             gates.get(&open.job).cloned().ok_or_else(|| {
@@ -147,6 +212,7 @@ pub(crate) fn open(
     Ok(Opened {
         request: PlanRequest { changes },
         digest: Some(hex::encode(digest.finalize())),
+        placements,
     })
 }
 

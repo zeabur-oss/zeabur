@@ -4142,6 +4142,18 @@ export type PlanWarning =
       issuer: string
     }
   | {
+      code: "someNodes"
+      /** The architectures of nodes it does not run on. */
+      others: string[]
+      /**
+       * Every pod spec of it selects nodes by `kubernetes.io/arch`. When false, its pods can
+       * go to nodes it does not run on.
+       */
+      selected: boolean
+      /** The template's id. */
+      template: string
+    }
+  | {
       code: "ownCertificate"
       /** The hostname. */
       hostname: string
@@ -4784,6 +4796,18 @@ export type ComponentWarning =
       kind: "unchanged"
       /** The values to add to it, YAML. */
       values: string
+    }
+  | {
+      /** The component. */
+      component: string
+      kind: "someNodes"
+      /** The architectures of nodes it does not run on. */
+      others: string[]
+      /**
+       * Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
+       * it does not run on.
+       */
+      selected: boolean
     }
 
 /**
