@@ -3707,7 +3707,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.6.6#46864eb080567784367fb13c4b8a850b3110f141"
+source = "git+https://github.com/zeabur-oss/catalog?rev=f53dad53c71bb650be5d18c18f4b4b3ea026051a#f53dad53c71bb650be5d18c18f4b4b3ea026051a"
 dependencies = [
  "serde",
  "serde-saphyr",

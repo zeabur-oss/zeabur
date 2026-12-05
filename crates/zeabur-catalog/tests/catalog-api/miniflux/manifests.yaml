@@ -3,6 +3,8 @@ kind: Deployment
 metadata:
   name: miniflux
   namespace: '{{ .Namespace }}'
+  annotations:
+    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/miniflux/
 spec:
   replicas: 1
   selector:

@@ -8,7 +8,6 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Environment, MeasuredDistribution, RunResult};
-use zeabur_catalog_format::common::Profile;
 use zeabur_kube::k8s_openapi::jiff::civil::Date;
 use zeabur_model::kernel::quantity;
 
@@ -47,11 +46,12 @@ fn environment(run: &Environment) -> String {
         MeasuredDistribution::Kind(_) => "kind",
         MeasuredDistribution::Host(d) => d.as_str(),
     };
-    let mut name = format!(
-        "{distribution}-{}-{}",
-        run.profile.as_str(),
-        run.platform.architecture
-    );
+    let shape = if run.nodes > 1 {
+        "multi-node"
+    } else {
+        "single-node"
+    };
+    let mut name = format!("{distribution}-{shape}-{}", run.platform.architecture);
     if let Some(version) = &run.kubernetes_version {
         name.push('-');
         name.push_str(version);
@@ -118,15 +118,15 @@ pub fn idle(measurements: &[Environment]) -> Option<IdleUse> {
         .filter(|e| e.result == RunResult::Passed);
     let preferred = |e: &&Environment| {
         matches!(e.distribution, MeasuredDistribution::Kind(_))
-            && e.profile == Profile::SingleNode
+            && e.nodes == 1
             && e.platform.os == "linux"
             && e.platform.architecture == "amd64"
     };
     let measured = passed
         .clone()
         .filter(preferred)
-        .max_by(|a, b| a.measured_at.cmp(&b.measured_at))
-        .or_else(|| passed.max_by(|a, b| a.measured_at.cmp(&b.measured_at)))?;
+        .max_by(|a, b| a.measured_on.cmp(&b.measured_on))
+        .or_else(|| passed.max_by(|a, b| a.measured_on.cmp(&b.measured_on)))?;
     let pods = measured
         .pods
         .iter()
@@ -142,7 +142,7 @@ pub fn idle(measurements: &[Environment]) -> Option<IdleUse> {
         memory_bytes: pods.iter().map(|p| p.memory_bytes).sum(),
         cpu_millicores: pods.iter().map(|p| p.cpu_millicores).sum(),
         environment: environment(measured),
-        measured_at: measured.measured_at.parse().ok()?,
+        measured_at: measured.measured_on.parse().ok()?,
         pods,
     })
 }
@@ -157,7 +157,7 @@ mod tests {
     fn run(distribution: &str, arch: &str, memory: &str, result: &str, at: &str) -> Value {
         json!({
             "distribution": distribution,
-            "profile": "single-node",
+            "nodes": 1,
             "platform": {"os": "linux", "architecture": arch},
             "kubernetesVersion": "v1.36.4",
             "pods": [
@@ -165,7 +165,7 @@ mod tests {
                 {"workload": "app-db", "kind": "Cluster", "memory": "10Mi", "cpu": "1m"},
             ],
             "result": result,
-            "measuredAt": at,
+            "measuredOn": at,
         })
     }
 
@@ -266,7 +266,14 @@ mod tests {
                     let count = count
                         .strip_prefix("{{ .Inputs.")
                         .and_then(|rest| rest.strip_suffix(" }}"))
-                        .and_then(|name| template.template.inputs.iter().find(|i| i.name == name))
+                        .and_then(|name| {
+                            template
+                                .template
+                                .template
+                                .inputs
+                                .iter()
+                                .find(|i| i.name == name)
+                        })
                         .and_then(|input| input.default.as_deref())
                         .unwrap_or(count);
                     assert_eq!(count, "1", "{}: {line}", template.id);

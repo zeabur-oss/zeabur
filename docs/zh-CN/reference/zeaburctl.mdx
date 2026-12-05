@@ -175,7 +175,7 @@ zeaburctl connect [<project>/]<name>[:<port>] [--project <project>] [--port <por
 ## `components export`
 
 ```sh
-zeaburctl components export <id>... [--format helmchart|helm|flux|argocd] [--profile single-node|multi-node]
+zeaburctl components export <id>... [--format helmchart|helm|flux|argocd]
 ```
 
 输出安装 Catalog 组件所需的内容。可以一次写多个组件，内容依次接在一起。内容来自 zeaburctl 内置的 Catalog，版本和配置值均已固定。命令不连接集群，因此无需 `--context`。
@@ -183,7 +183,6 @@ zeaburctl components export <id>... [--format helmchart|helm|flux|argocd] [--pro
 | 选项 | 默认值与用途 |
 |---|---|
 | `--format` | `helmchart`：K3s/RKE2 的 `HelmChart`，由 helm-controller 安装。`helm`：`helm upgrade --install` 命令。`flux`：Flux 的源和 `HelmRelease`。`argocd`：Argo CD 的 `Application` |
-| `--profile` | `single-node`。`multi-node` 改用 Catalog 提供的多节点配置值 |
 
 组件需要填写的值会保留为 `<名称>`，先替换成实际值。如果组件需要访问主机，导出的内容会先将其 Namespace 设为 `privileged`。如果 K3s 或 RKE2 内置了同类组件，内容开头会说明如何先禁用内置版本。
 

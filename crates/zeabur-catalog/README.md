@@ -27,7 +27,7 @@ Level 3: may depend on `zeabur-core`, `zeabur-model` and `zeabur-kube` (for the 
   (`scripts/ci/patterns.sh`) fails if it comes back. `Catalog::new` drops a template that does not
   read or requires a component the snapshot does not have.
 - **Tests read a fixture.** `ZEABUR_CATALOG_API` is the API of the Zeabur Catalog release in
-  `flake.lock`, and `ZEABUR_CATALOG_BUNDLE` its bundle, whose `crosscheck.json` is the
+  `flake.lock` (until catalog v0.7.0 is tagged, the catalog's flake builds it from the pinned commit), and `ZEABUR_CATALOG_BUNDLE` its bundle, whose `crosscheck.json` is the
   catalogue's own render of each template. `api::fixture` reads the API; the `fixture` feature
   gives it to the tests of other crates.
   A test checks that Cargo.lock pins `zeabur-catalog-format` to the fixture's commit.

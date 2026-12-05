@@ -394,12 +394,18 @@ pub(crate) async fn plan(
     let templates::Opened {
         request: opened,
         digest: rendered,
+        placements,
     } = templates::open(
         &catalog,
         &project,
         state.settings.domains.cluster_issuer.as_deref(),
         request.clone(),
     )?;
+    let placed = if placements.is_empty() {
+        Vec::new()
+    } else {
+        templates::place(&placements, &node_architectures(cluster.as_ref()).await)?
+    };
     let (mut plan, ready) = compute_any(
         &planner,
         cluster.as_ref(),
@@ -418,6 +424,7 @@ pub(crate) async fn plan(
             object.warnings.extend(warnings);
         }
     }
+    plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), &project, &plan, &opened).await?;
@@ -452,6 +459,26 @@ pub(crate) async fn plan(
         risk,
         gaps,
     }))
+}
+
+/// The `kubernetes.io/arch` labels of the cluster's nodes, read as the person; empty when the
+/// person may not list nodes.
+async fn node_architectures(cluster: &dyn Cluster) -> std::collections::BTreeSet<String> {
+    cluster
+        .list::<zeabur_kube::k8s_openapi::api::core::v1::Node>(None)
+        .await
+        .map_or_default(|nodes| {
+            nodes
+                .iter()
+                .filter_map(|n| {
+                    n.metadata
+                        .labels
+                        .as_ref()?
+                        .get("kubernetes.io/arch")
+                        .cloned()
+                })
+                .collect()
+        })
 }
 
 /// The problem for a plan token that does not open.

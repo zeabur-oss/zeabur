@@ -15,22 +15,13 @@
       url = "github:sysprog21/zhtw-mcp/37995816d042b58b3670a63fdd673cd556a2ce20";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Zeabur Catalog's source at a release tag, the same tag as zeabur-catalog-format in
-    # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
-    # the catalog only from its API.
+    # Zeabur Catalog's source at the commit of zeabur-catalog-format in Cargo.toml, for the tests
+    # that read its conformance cases and the chart corpus, and for its bundle (crosscheck.json).
+    # Zeabur reads the catalog only from its API. A commit until catalog v0.7.0 is tagged.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.6.6";
+      url = "github:zeabur-oss/catalog/f53dad53c71bb650be5d18c18f4b4b3ea026051a";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
-    };
-    # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
-    catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/api-v1.tar.gz";
-      flake = false;
-    };
-    catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/bundle.tar.gz";
-      flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
@@ -130,8 +121,14 @@
               # Zeabur Catalog's source at the commit in flake.lock (scripts/render-chart-corpus.sh,
               # the conformance tests).
               ZEABUR_CATALOG = "${inputs.catalog}";
-              ZEABUR_CATALOG_API = "${inputs.catalog-api}";
-              ZEABUR_CATALOG_BUNDLE = "${inputs.catalog-bundle}";
+              # Its static API, the catalog the tests read (`env!`), built offline by the
+              # catalog's own flake.
+              ZEABUR_CATALOG_API = "${inputs.catalog.packages.${system}.api}/v2";
+              # The bundle of that commit (its crosscheck.json), built by the catalog's own flake.
+              ZEABUR_CATALOG_BUNDLE = "${pkgs.runCommand "catalog-bundle" { } ''
+                mkdir $out
+                tar -xzf ${inputs.catalog.packages.${system}.release}/bundle.tar.gz -C $out
+              ''}";
               # Browser tests (scripts/e2e-ui.sh) and screenshots (scripts/docs-shots.sh): Chromium
               # from nixpkgs, matching the @playwright/test version pinned in web/package.json
               # (playwright-driver.version).

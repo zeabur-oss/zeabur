@@ -344,7 +344,8 @@ paths:
       summary: |-
         Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
         each write's result and the plan after it. `409` when Zeabur has read another catalog release
-        than the plan's; `422` while a required input has no value.
+        than the plan's; `422` while a required Secret key has no value or a release's values fail its
+        schema.
       operationId: applyComponent
       parameters:
       - name: id
@@ -392,8 +393,9 @@ paths:
         What installing or removing component `id` writes, and how far each step has come; writes
         nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
         read the catalog; `409` when the component was installed by someone else, or another
-        component needs it; `422` when Zeabur cannot install it on this cluster, or a value is not of
-        its input's kind. A required input without a value is `missing` in the plan.
+        component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
+        without a value is `missing` in the plan, and values that fail a release's schema are its
+        `problems`.
       operationId: planComponent
       parameters:
       - name: id
@@ -6907,7 +6909,7 @@ components:
           type:
           - string
           - "null"
-          description: The release, `0.6.1`; absent when Zeabur has never read one.
+          description: The release, `0.7.0`; absent when Zeabur has never read one.
     CertificateChange:
       type: object
       description: A [`Change::Certificate`].
@@ -8864,8 +8866,8 @@ components:
         defaults:
           type: object
           description: |-
-            Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
-            `recommended` or `optional`.
+            Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
+            `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
           additionalProperties:
             type: string
           propertyNames:
@@ -8964,49 +8966,6 @@ components:
           type: integer
           format: int64
           description: How long it may take once every step is ready, in seconds.
-    ComponentInput:
-      type: object
-      description: An input of a component in the plan, with the value the plan writes.
-      required:
-      - component
-      - name
-      - description
-      - kind
-      - required
-      - generated
-      - state
-      properties:
-        component:
-          type: string
-          description: The component.
-        default:
-          oneOf:
-          - $ref: "#/components/schemas/InputValue"
-            description: The catalog's value when none is given.
-          - type: "null"
-        description:
-          type: string
-          description: What it is, in English, from the catalog.
-        generated:
-          type: boolean
-          description: Zeabur makes a random value when none is given or kept.
-        kind:
-          $ref: "#/components/schemas/InputKind"
-          description: How to ask for it.
-        name:
-          type: string
-          description: The input's name, the key in `values`.
-        required:
-          type: boolean
-          description: An install needs a value.
-        state:
-          $ref: "#/components/schemas/InputState"
-          description: Where the plan's value comes from.
-        value:
-          oneOf:
-          - $ref: "#/components/schemas/InputValue"
-            description: The value the plan writes; never for a Secret.
-          - type: "null"
     ComponentMemory:
       type: object
       description: "The memory a component uses: its measured idle use plus one unit of its heaviest work."
@@ -9039,7 +8998,8 @@ components:
       - steps
       - checks
       - warnings
-      - inputs
+      - releases
+      - secrets
       - leftovers
       - done
       properties:
@@ -9062,13 +9022,6 @@ components:
         done:
           type: boolean
           description: Every step and check is ready.
-        inputs:
-          type: array
-          items:
-            $ref: "#/components/schemas/ComponentInput"
-          description: |-
-            The inputs of the components it installs, in order; none for a removal. `apply` refuses
-            while one is `missing`.
         leftovers:
           type: array
           items:
@@ -9076,6 +9029,18 @@ components:
           description: |-
             What a removal leaves, as the catalog lists it (`customresourcedefinitions`,
             `secrets/<name>`).
+        releases:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentRelease"
+          description: The chart releases of the components it installs, in order; none for a removal.
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentSecret"
+          description: |-
+            The Secret keys of the components it installs, in order; none for a removal. `apply`
+            refuses while one is `missing`.
         steps:
           type: array
           items:
@@ -9101,6 +9066,53 @@ components:
         name:
           type: string
           description: Its human-readable name (`K8up`).
+    ComponentRelease:
+      type: object
+      description: >-
+        A chart release of a component in the plan, with the person's layer the plan
+        writes.
+      required:
+      - component
+      - release
+      - schema
+      - catalog
+      - layer
+      - generated
+      - problems
+      - write
+      properties:
+        catalog:
+          type: object
+          description: The catalog's values, which the layer goes over.
+        component:
+          type: string
+          description: The component.
+        generated:
+          type: array
+          items:
+            type: string
+          description: The dotted paths of the values this plan generates.
+        layer:
+          type: object
+          description: |-
+            The person's layer: the given one, else the one on the cluster, with the values Zeabur
+            generates.
+        problems:
+          type: array
+          items:
+            type: string
+          description: |-
+            How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
+            is here.
+        release:
+          type: string
+          description: The release, the key in `values.<component>.releases`.
+        schema:
+          type: object
+          description: The JSON Schema of the values a person may set, from the catalog's `settings`.
+        write:
+          type: boolean
+          description: The plan writes the layer.
     ComponentRequest:
       type: object
       description: What to plan.
@@ -9120,17 +9132,41 @@ components:
         values:
           type: object
           description: |-
-            For an install: the values of inputs, by component and then by input name. Send the same
-            to `plan` and to every `apply`; an input left out keeps the value an earlier install
-            wrote, and an empty text is no value.
+            For an install: what the person sets, by component. Send the same to `plan` and to every
+            `apply`. A release or Secret key left out keeps what is on the cluster.
           additionalProperties:
-            type: object
-            additionalProperties:
-              $ref: "#/components/schemas/InputValue"
-            propertyNames:
-              type: string
+            $ref: "#/components/schemas/Settings"
           propertyNames:
             type: string
+    ComponentSecret:
+      type: object
+      description: A Secret key of a component in the plan. Its value stays on the server.
+      required:
+      - component
+      - key
+      - description
+      - required
+      - generated
+      - state
+      properties:
+        component:
+          type: string
+          description: The component.
+        description:
+          type: string
+          description: What it is, in English, from the catalog.
+        generated:
+          type: boolean
+          description: Zeabur makes a random value when none is given or kept.
+        key:
+          type: string
+          description: The key, `namespace/name/key`, the key in `values.<component>.secrets`.
+        required:
+          type: boolean
+          description: An install needs a value.
+        state:
+          $ref: "#/components/schemas/InputState"
+          description: Where the plan's value comes from.
     ComponentStep:
       type: object
       description: "One step: a release's objects."
@@ -9224,6 +9260,31 @@ components:
           values:
             type: string
             description: The values to add to it, YAML.
+      - type: object
+        description: The component runs on some of the nodes' architectures only.
+        required:
+        - component
+        - others
+        - selected
+        - kind
+        properties:
+          component:
+            type: string
+            description: The component.
+          kind:
+            type: string
+            enum:
+            - someNodes
+          others:
+            type: array
+            items:
+              type: string
+            description: The architectures of nodes it does not run on.
+          selected:
+            type: boolean
+            description: |-
+              Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
+              it does not run on.
       description: What to know before installing.
     ComposeRequest:
       type: object
@@ -12854,15 +12915,6 @@ components:
       - appProtocol
       - name
       - protocol
-    InputKind:
-      type: string
-      description: How a form asks for an input.
-      enum:
-      - text
-      - flag
-      - integer
-      - secret
-      - map
     InputLocale:
       type: object
       description: An input's words in one language.
@@ -12878,30 +12930,13 @@ components:
           description: A short name for the field.
     InputState:
       type: string
-      description: Where an input's value comes from.
+      description: Where the value of a Secret key comes from.
       enum:
       - given
       - kept
-      - default
       - generated
       - empty
       - missing
-    InputValue:
-      oneOf:
-      - type: boolean
-        description: "`true` or `false`."
-      - type: integer
-        format: int64
-        description: A whole number.
-      - type: string
-        description: Text.
-      - type: object
-        description: Values by key, set at the input's `path` as one object.
-        additionalProperties:
-          $ref: "#/components/schemas/InputValue"
-        propertyNames:
-          type: string
-      description: The value of an input.
     InspectRequest:
       type: object
       description: The image to read.
@@ -16202,6 +16237,31 @@ components:
           issuer:
             type: string
             description: The `ClusterIssuer` or `Issuer` the Ingress names.
+      - type: object
+        description: The template runs on some of the nodes' architectures only.
+        required:
+        - template
+        - others
+        - selected
+        - code
+        properties:
+          code:
+            type: string
+            enum:
+            - someNodes
+          others:
+            type: array
+            items:
+              type: string
+            description: The architectures of nodes it does not run on.
+          selected:
+            type: boolean
+            description: |-
+              Every pod spec of it selects nodes by `kubernetes.io/arch`. When false, its pods can
+              go to nodes it does not run on.
+          template:
+            type: string
+            description: The template's id.
       - type: object
         description: The hostname is served with the person's own certificate, which nothing renews.
         required:
@@ -20741,6 +20801,31 @@ components:
       enum:
       - default
       - setting
+    Settings:
+      type: object
+      description: |-
+        What a person sets for one component: the person's layer of each chart release, and the value
+        of each Secret key.
+      properties:
+        releases:
+          type: object
+          description: |-
+            The person's layer of each chart release, by release name: Helm values that
+            helm-controller merges over the catalog's. A release given here replaces the layer on the
+            cluster; a release left out keeps it.
+          additionalProperties:
+            type: object
+          propertyNames:
+            type: string
+        secrets:
+          type: object
+          description: >-
+            The value of each Secret key, by `namespace/name/key`. An empty text is no
+            value.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     SetupLinkRequest:
       type: object
       description: A member's setup link.

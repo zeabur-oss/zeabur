@@ -455,12 +455,13 @@ pub(crate) async fn published_ca(
         .values()
         .filter_map(|file| file.declaration.provides.as_ref()?.registry.as_ref())
         .find(|provided| registry_name(&provided.host) == registry)?
-        .ca
+        .ca_secret_ref
         .clone();
-    match cluster.reveal_secret(&ca.namespace, &ca.name).await {
+    let namespace = ca.namespace.unwrap_or_default();
+    match cluster.reveal_secret(&namespace, &ca.name).await {
         Ok(mut values) => values.remove(&ca.key),
         Err(error) => {
-            tracing::debug!(%error, namespace = %ca.namespace, secret = %ca.name, "the registry CA is unreadable");
+            tracing::debug!(%error, %namespace, secret = %ca.name, "the registry CA is unreadable");
             None
         }
     }

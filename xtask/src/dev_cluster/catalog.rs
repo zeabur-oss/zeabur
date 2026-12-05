@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::DevCluster;
 
 /// Zeabur Catalog's API, which `ZEABUR_CATALOG_URL` replaces.
-const API: &str = "https://oss-catalog.zeabur.com/v1/";
+const API: &str = "https://oss-catalog.zeabur.com/v2/";
 
 /// `CATALOG_STOP_AT`: the release from which on the catalog's commands are left out.
 pub(crate) fn stop_at_from_env() -> Option<String> {
@@ -23,7 +23,9 @@ pub(crate) struct Script {
     work: tempfile::TempDir,
 }
 
-/// Writes the catalog's commands for `component` (its id) with `inputs` (`<input>=<value>`),
+/// Writes the catalog's commands for `component` (its id) with `inputs`
+/// (`<release>:<path>=<value>` or `<key>=<value>`, as the `install` example of zeabur-catalog
+/// reads them),
 /// leaving out the releases from `stop_at` on, and pulls their charts, so that `install` needs no
 /// download.
 pub(crate) fn prepare(
@@ -49,7 +51,6 @@ pub(crate) fn prepare(
         .args(["run", "-q", "--locked", "-p", "zeabur-catalog", "--example"])
         .args(["install", "--"])
         .arg(&file)
-        .arg("single-node")
         .args(inputs)
         .read()
         .map_err(context)?;

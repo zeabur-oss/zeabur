@@ -599,6 +599,7 @@ pub(crate) mod store {
             WriteBody::JsonPatch(_)
             | WriteBody::MergePatch(_)
             | WriteBody::Apply(_)
+            | WriteBody::ApplyAs { .. }
             | WriteBody::Delete(_)
             | WriteBody::EphemeralContainers(_) => "patch",
         };

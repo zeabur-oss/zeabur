@@ -8,7 +8,7 @@
 //! releases. It is the only catalog Zeabur reads: the binary carries none. Nothing here does I/O:
 //! `zeabur-api` fetches the files and keeps the snapshot.
 //!
-//! The path names the API's major version (`v1`). Every catalog release on `v1` only adds to it
+//! The path names the API's major version (`v2`). Every catalog release on `v2` only adds to it
 //! [catalog-api], so Zeabur reads any of them and leaves out the fields it does not know. A file
 //! that does not decode is kept as a problem with its id ([`Snapshot::problems`],
 //! [`Snapshot::template_problems`]), not left out.
@@ -20,12 +20,12 @@ use std::io::{Read as _, Write as _};
 
 use serde::{Deserialize, Serialize};
 pub use zeabur_catalog_format::api::{ComponentFile, Entry, Index, TemplateFile};
-use zeabur_catalog_format::common::{Mode, Profile, Reference};
+use zeabur_catalog_format::common::Reference;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::dns::is_dns_label;
 
 /// Where the API is when no mirror is set.
-pub const DEFAULT_URL: &str = "https://oss-catalog.zeabur.com/v1/";
+pub const DEFAULT_URL: &str = "https://oss-catalog.zeabur.com/v2/";
 
 /// The largest file Zeabur reads from the API.
 pub const MAX_FILE: usize = 1 << 20;
@@ -115,12 +115,6 @@ fn listed_file<T: serde::de::DeserializeOwned>(
         return Err(ApiError::Mismatch(file.to_owned()));
     }
     Ok(serde_json::from_slice(bytes).map_err(|e| e.to_string()))
-}
-
-/// The profile named `name` (`single-node`).
-#[must_use]
-pub fn profile(name: &str) -> Option<Profile> {
-    Profile::ALL.into_iter().find(|p| p.as_str() == name)
 }
 
 /// One catalog release as Zeabur read it: `catalog.json` and every file it lists.
@@ -263,19 +257,15 @@ impl Snapshot {
         })
     }
 
-    /// The component that provides `capability` and an install would choose on `profile`
-    /// [installers]: the first in id order that is `recommended`, else the first `optional`.
+    /// The component that provides `capability` and an install would choose [installers]: the
+    /// first in id order.
     ///
     /// [installers]: https://github.com/zeabur-oss/catalog/blob/main/docs/reference/installers.mdx#install-order
     #[must_use]
-    pub fn provider(&self, capability: &str, profile: Profile) -> Option<&ComponentFile> {
-        let offering = |mode: Mode| {
-            self.components.values().find(|c| {
-                c.declaration.capability() == Some(capability)
-                    && c.declaration.mode(profile) == mode
-            })
-        };
-        offering(Mode::Recommended).or_else(|| offering(Mode::Optional))
+    pub fn provider(&self, capability: &str) -> Option<&ComponentFile> {
+        self.components
+            .values()
+            .find(|c| c.declaration.capability() == Some(capability))
     }
 
     /// The ids of the components whose `requires` names `id` or its capability.
@@ -325,8 +315,8 @@ impl Snapshot {
     }
 }
 
-/// The API of the Zeabur Catalog release in `flake.lock` (`ZEABUR_CATALOG_API`, set by the dev
-/// shell): the catalog the tests read. It is read when called, so no build embeds it.
+/// The API of the Zeabur Catalog commit in `flake.lock` (`ZEABUR_CATALOG_API`, built by the
+/// catalog's flake): the catalog the tests read. It is read when called, so no build embeds it.
 ///
 /// # Errors
 ///
@@ -369,11 +359,16 @@ mod tests {
         Timestamp::from_second(n).unwrap()
     }
 
-    const INDEX: &[u8] = include_bytes!("../tests/api/catalog.json");
-    const CERT_MANAGER: &[u8] = include_bytes!("../tests/api/cert-manager.json");
+    fn index_file() -> Vec<u8> {
+        fixture_file("catalog.json").unwrap()
+    }
+
+    fn cert_manager() -> Vec<u8> {
+        fixture_file("components/cert-manager.json").unwrap()
+    }
 
     fn only_cert_manager() -> Index {
-        let mut index = index(INDEX).unwrap();
+        let mut index = index(&index_file()).unwrap();
         index.components.retain(|c| c.id == "cert-manager");
         index.templates.clear();
         index
@@ -383,24 +378,24 @@ mod tests {
     fn a_component_file_of_another_release_is_a_mismatch() {
         let mut listed = only_cert_manager();
         assert!(matches!(
-            component(&listed, "cert-manager", CERT_MANAGER),
+            component(&listed, "cert-manager", &cert_manager()),
             Ok(Ok(_))
         ));
         listed.components[0].source_digest = "sha256:0".to_owned();
         assert_eq!(
-            component(&listed, "cert-manager", CERT_MANAGER),
+            component(&listed, "cert-manager", &cert_manager()),
             Err(ApiError::Mismatch(
                 "components/cert-manager.json".to_owned()
             ))
         );
         // A file served under another id.
-        assert!(component(&only_cert_manager(), "traefik", CERT_MANAGER).is_err());
+        assert!(component(&only_cert_manager(), "traefik", &cert_manager()).is_err());
     }
 
     #[test]
     fn a_refresh_fetches_only_changed_files_and_keeps_the_rest() {
         let listed = only_cert_manager();
-        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let file = component(&listed, "cert-manager", &cert_manager()).unwrap();
         let fetched = Fetched {
             components: BTreeMap::from([("cert-manager".to_owned(), file)]),
             ..Fetched::default()
@@ -425,7 +420,7 @@ mod tests {
     #[test]
     fn a_new_release_fetches_every_file_again_for_its_measurements() {
         let listed = only_cert_manager();
-        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let file = component(&listed, "cert-manager", &cert_manager()).unwrap();
         let fetched = Fetched {
             components: BTreeMap::from([("cert-manager".to_owned(), file)]),
             ..Fetched::default()
@@ -455,7 +450,7 @@ mod tests {
     #[test]
     fn a_snapshot_survives_the_cache() {
         let listed = only_cert_manager();
-        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let file = component(&listed, "cert-manager", &cert_manager()).unwrap();
         let fetched = Fetched {
             components: BTreeMap::from([("cert-manager".to_owned(), file)]),
             ..Fetched::default()
@@ -472,7 +467,7 @@ mod tests {
     #[test]
     fn a_listed_file_that_does_not_decode_is_a_problem_with_its_id() {
         let listed = only_cert_manager();
-        let mut file: serde_json::Value = serde_json::from_slice(CERT_MANAGER).unwrap();
+        let mut file: serde_json::Value = serde_json::from_slice(&cert_manager()).unwrap();
         file["declaration"]["releases"] = "not a list".into();
         let bytes = serde_json::to_vec(&file).unwrap();
         let read = component(&listed, "cert-manager", &bytes).unwrap();
@@ -520,11 +515,10 @@ mod tests {
 
     #[test]
     fn an_id_that_is_not_a_dns_label_is_refused() {
-        let text = String::from_utf8(INDEX.to_vec()).unwrap().replacen(
-            "\"cert-manager\"",
-            "\"../etc\"",
-            1,
-        );
+        let text =
+            String::from_utf8(index_file())
+                .unwrap()
+                .replacen("\"cert-manager\"", "\"../etc\"", 1);
         assert!(matches!(index(text.as_bytes()), Err(ApiError::BadId(_))));
     }
 }

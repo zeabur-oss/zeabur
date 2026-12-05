@@ -1,4 +1,4 @@
-apiVersion: catalog.zeabur.com/v1
+apiVersion: catalog.zeabur.com/v2
 kind: Template
 metadata:
   name: Miniflux
@@ -20,24 +20,13 @@ requires:
   - {component: cert-manager}
   - {component: cloudnative-pg}
 
-services:
-  - name: miniflux
-    podSecurity: restricted
-    ports: [{name: http, port: 8080}]
-    resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 512Mi}}
-    domains: ['{{ .Domain }}']
-  - name: miniflux-db
-    podSecurity: restricted
-    ports: [{name: postgresql, port: 5432}]
-    resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
-
 inputs:
   - name: adminPassword
     description: >-
       Password of the admin user, created at the first start. Change it in
       Miniflux after you sign in; the Secret is not applied again.
     generate: {type: random, bytes: 32, encoding: base64url}
-    secret: {name: miniflux-secrets, key: admin-password}
+    secretRef: {name: miniflux-secrets, key: admin-password}
     validation: {pattern: '^[A-Za-z0-9_-]{43}$'}
 
 security:
@@ -76,26 +65,3 @@ security:
         zh-CN:
           risk: "数据库 Pod（CloudNativePG）会用数据库 operator 创建的身份去调用 Kubernetes API。"
           mitigation: "cloudnative-pg 组件会为每个数据库集群各建一组权限。Miniflux 的 Pod 没有令牌。"
-
-smoke:
-  - name: postgresql-ready
-    resource: cluster/miniflux-db
-    condition: condition=Ready
-    timeout: 900s
-  - name: miniflux-ready
-    resource: deployment/miniflux
-    timeout: 600s
-    http: {service: miniflux, port: 8080, path: /healthcheck, status: 200, contains: OK}
-  - name: authentication-required
-    resource: deployment/miniflux
-    timeout: 120s
-    http: {service: miniflux, port: 8080, path: /v1/me, status: 401}
-  - name: administrator-created
-    resource: cluster/miniflux-db
-    condition: condition=Ready
-    timeout: 120s
-    sql:
-      cluster: miniflux-db
-      database: miniflux
-      query: SELECT count(*) FROM users WHERE is_admin
-      expect: "1"

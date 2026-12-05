@@ -16,8 +16,8 @@
 //! computes them, so upgrading a release keeps what others add to it. Installing a contributor
 //! adds a step that writes its target again: the `HelmChart` Zeabur wrote, or, for a chart the
 //! distribution packages, a `HelmChartConfig` of the same name [k3s-config]. If the upstream
-//! chart major matches the catalog chart major, the config merges the target's values, profile
-//! and contributions in that order. Otherwise Zeabur refuses the change. Removing the last
+//! chart major matches the catalog chart major, the config merges the target's values and
+//! contributions in that order. Otherwise Zeabur refuses the change. Removing the last
 //! contribution writes an empty config to restore the distribution's defaults. Zeabur waits for
 //! helm-controller to apply it before removing the contributor's objects, then deletes the config.
 //! A contribution to a component that is not installed waits until Zeabur installs it.
@@ -38,12 +38,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
-use zeabur_catalog_format::common::{Encoding, Generate, Mode, PodSecurity, Reference};
+use zeabur_catalog_format::common::{Architecture, Encoding, Generate, PodSecurity, Reference};
 use zeabur_catalog_format::component::{
-    Component, Health, HealthKind, HelmRelease, Input, InputValue, Release,
+    Component, Health, HealthResource, HelmRelease, Release, Secret as CatalogSecret,
 };
+use zeabur_catalog_format::values::{merge as merge_values, set_path};
 use zeabur_kube::helm_controller::helmchartconfigs::{HelmChartConfig, HelmChartConfigSpec};
 use zeabur_kube::helm_controller::helmcharts::{HelmChart, HelmChartFailurePolicy, HelmChartSpec};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
@@ -58,7 +59,7 @@ use zeabur_model::kernel::names::is_system_namespace;
 use zeabur_model::readiness::{self, Explained, GenericStatus, Reason, Status};
 
 use crate::api::{ComponentFile, Snapshot};
-use crate::install::{merge, parse_values, set_path};
+use crate::install::merge;
 use crate::installed::semver;
 
 /// The label that marks what Zeabur installed, with [`MANAGED_BY_ZEABUR`].
@@ -77,24 +78,46 @@ pub const CATALOG_VERSION: &str = "catalog.zeabur.com/version";
 pub const CHART_NAMESPACE: &str = "kube-system";
 /// The field manager Zeabur writes as.
 pub const FIELD_MANAGER: &str = "zeabur";
-/// The annotation on a `HelmChart` that keeps the given and generated values of its release's
-/// `path` inputs, as a JSON object of input name to value, for the next install to reuse.
-pub const INPUTS: &str = "catalog.zeabur.com/inputs";
+/// The field manager of the person's layer: the `spec.values` of a release's `HelmChartConfig`.
+///
+/// It is not [`FIELD_MANAGER`], so a write of Zeabur's own fields, which never names
+/// `spec.values`, keeps the person's keys there [ssa].
+///
+/// [ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+pub const SETTINGS_FIELD_MANAGER: &str = "zeabur-settings";
+/// What a person sets for one component: the person's layer of each chart release, and the value
+/// of each Secret key.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    /// The person's layer of each chart release, by release name: Helm values that
+    /// helm-controller merges over the catalog's. A release given here replaces the layer on the
+    /// cluster; a release left out keeps it.
+    #[serde(default)]
+    #[schema(value_type = BTreeMap<String, Object>)]
+    pub releases: BTreeMap<String, Map<String, Value>>,
+    /// The value of each Secret key, by `namespace/name/key`. An empty text is no value.
+    #[serde(default)]
+    pub secrets: BTreeMap<String, String>,
+}
 
-/// Values of inputs, by component and then by input name.
-pub type Values = BTreeMap<String, BTreeMap<String, InputValue>>;
+/// What a person sets, by component.
+pub type Values = BTreeMap<String, Settings>;
 
 /// The values an install starts from.
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs<'a> {
-    /// What the person gives; an empty text is no value.
+    /// What the person gives.
     pub given: &'a Values,
-    /// What an earlier install wrote: the `INPUTS` annotation and the keys of the Secrets Zeabur
-    /// wrote.
+    /// What is on the cluster: the `HelmChartConfig` of each release Zeabur wrote, and the keys of
+    /// the Secrets of each component.
     pub kept: &'a Values,
-    /// The cluster's Service addresses, for an input that `generate: {type: clusterIP}`; `None`
-    /// leaves such an input empty.
+    /// The cluster's Service addresses, for a value that `generate: {type: clusterIP}`; `None`
+    /// leaves such a value empty.
     pub addresses: Option<&'a ServiceAddresses>,
+    /// The releases, as `component/release`, whose `HelmChart` still has the annotation of
+    /// [`crate::migrate`]. Their kept layer holds the moved values, and a plan writes it.
+    pub unmigrated: &'a BTreeSet<String>,
 }
 
 /// The cluster's Service CIDRs and the addresses Services hold in them.
@@ -149,77 +172,76 @@ fn plus(base: IpAddr, offset: u128) -> Option<IpAddr> {
     })
 }
 
-/// Where an input's value comes from.
+/// Where the value of a Secret key comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum InputState {
     /// The person gives it.
     Given,
-    /// An earlier install wrote it.
+    /// The Secret on the cluster has it.
     Kept,
-    /// The catalog's default.
-    Default,
-    /// Zeabur makes it: random bytes, or a free Service address.
+    /// Zeabur makes it: random bytes.
     Generated,
-    /// None, and none is needed.
+    /// None, and none is needed: the key is created empty.
     Empty,
     /// None, and the install needs one.
     Missing,
 }
 
-/// How a form asks for an input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum InputKind {
-    /// Text.
-    Text,
-    /// `true` or `false`.
-    Flag,
-    /// A whole number.
-    Integer,
-    /// Text stored in a Secret, never shown back.
-    Secret,
-    /// A map, set at the input's `path` as one object.
-    Map,
+/// The name of a Secret key in [`Settings::secrets`]: `namespace/name/key`.
+#[must_use]
+pub fn secret_key(secret: &CatalogSecret) -> String {
+    let at = &secret.secret_ref;
+    format!(
+        "{}/{}/{}",
+        at.namespace.as_deref().unwrap_or_default(),
+        at.name,
+        at.key
+    )
 }
 
-impl InputKind {
-    /// The kind of `input`: a Secret's, else its default's, else its test value's.
-    #[must_use]
-    pub fn of(input: &Input) -> Self {
-        if input.secret.is_some() {
-            return Self::Secret;
-        }
-        match input.default.as_ref().or(input.test_value.as_ref()) {
-            Some(InputValue::Flag(_)) => Self::Flag,
-            Some(InputValue::Integer(_)) => Self::Integer,
-            Some(InputValue::Map(_)) => Self::Map,
-            Some(InputValue::Text(_)) | None => Self::Text,
-        }
-    }
-
-    const fn admits(self, value: &InputValue) -> bool {
-        matches!(
-            (self, value),
-            (Self::Text | Self::Secret, InputValue::Text(_))
-                | (Self::Flag, InputValue::Flag(_))
-                | (Self::Integer, InputValue::Integer(_))
-                | (Self::Map, InputValue::Map(_))
-        )
-    }
-}
-
-/// One input of an install, with the value it writes.
+/// The person's layer of one chart release, as the plan writes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolved {
+pub struct ReleaseSettings {
     /// The component.
     pub component: String,
-    /// The input, as the catalog declares it.
-    pub input: Input,
+    /// The release.
+    pub release: String,
+    /// The release's `settings`: the JSON Schema of the values a person may set.
+    pub schema: Map<String, Value>,
+    /// The catalog's layer: the release's values.
+    pub catalog: Map<String, Value>,
+    /// The person's layer the plan writes.
+    pub layer: Map<String, Value>,
+    /// The paths of the values Zeabur made in this plan.
+    pub generated: Vec<String>,
+    /// Where the values fail `schema`; the install is refused until there is none.
+    pub problems: Vec<String>,
+    /// The plan writes `layer`: the person gave it, Zeabur made a value in it, or it holds values
+    /// that [`crate::migrate`] moved. Otherwise the plan does not write the person's layer.
+    pub write: bool,
+}
+
+/// One Secret key of a component, with the value the plan writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretValue {
+    /// The component.
+    pub component: String,
+    /// The key, as the catalog declares it.
+    pub secret: CatalogSecret,
     /// Where the value comes from.
     pub state: InputState,
-    /// The value; `None` when [`InputState::Empty`] or [`InputState::Missing`].
-    pub value: Option<InputValue>,
+    /// The value; `None` when [`InputState::Missing`].
+    pub value: Option<String>,
+}
+
+/// What a component's install writes from the person's settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Resolved {
+    /// The person's layer of each chart release.
+    pub releases: Vec<ReleaseSettings>,
+    /// The Secret keys.
+    pub secrets: Vec<SecretValue>,
 }
 
 /// A chart the distribution installs in `kube-system`.
@@ -257,12 +279,12 @@ impl PackagedChart {
 /// The cluster an install is for.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
-    /// `single-node` or `multi-node`.
-    pub profile: &'a str,
     /// `k3s`, `rke2` or `kubesolo`; `None` for any other cluster.
     pub distribution: Option<&'a str>,
     /// The nodes' platform, `linux/amd64`.
     pub platform: &'a str,
+    /// The CPU architectures of the nodes, such as `amd64`; empty when the nodes are not known.
+    pub architectures: &'a BTreeSet<String>,
     /// kube-apiserver's `gitVersion`, `v1.36.5+k3s1`.
     pub kube_version: &'a str,
     /// The capabilities the cluster has.
@@ -311,6 +333,9 @@ pub struct Desired {
     pub object: DynamicObject,
     /// The namespace it goes in when its kind is namespaced and it names none.
     pub namespace: String,
+    /// The field manager that writes it: [`FIELD_MANAGER`], or [`SETTINGS_FIELD_MANAGER`] for
+    /// the person's layer.
+    pub field_manager: &'static str,
 }
 
 /// What to know before installing.
@@ -336,6 +361,16 @@ pub enum Warning {
         /// Every value Zeabur's components add to it, as YAML, for the person to add.
         values: String,
     },
+    /// The component runs on some of the nodes' architectures only.
+    SomeNodes {
+        /// The component.
+        component: String,
+        /// The architectures of nodes it does not run on.
+        others: Vec<String>,
+        /// Every chart release of it selects nodes by `kubernetes.io/arch`. When false, its pods
+        /// can go to nodes it does not run on.
+        selected: bool,
+    },
 }
 
 /// An install.
@@ -347,21 +382,34 @@ pub struct Install {
     pub steps: Vec<Step>,
     /// What to know.
     pub warnings: Vec<Warning>,
-    /// The inputs of its components, in order.
-    pub inputs: Vec<Resolved>,
+    /// The person's layer of each chart release of its components, in order.
+    pub settings: Vec<ReleaseSettings>,
+    /// The Secret keys of its components, in order.
+    pub secrets: Vec<SecretValue>,
 }
 
 impl Install {
-    /// The refusal of the first required input without a value.
+    /// The refusal of the first required Secret key without a value, else of the first release
+    /// whose values fail its `settings`.
     #[must_use]
     pub fn missing(&self) -> Option<Refusal> {
-        self.inputs
+        let secret = self
+            .secrets
             .iter()
-            .find(|r| r.state == InputState::Missing)
-            .map(|r| Refusal::Missing {
-                component: r.component.clone(),
-                input: r.input.name.clone(),
+            .find(|s| s.state == InputState::Missing)
+            .map(|s| Refusal::Missing {
+                component: s.component.clone(),
+                input: secret_key(&s.secret),
+            });
+        secret.or_else(|| {
+            self.settings.iter().find_map(|r| {
+                r.problems.first().map(|problem| Refusal::Invalid {
+                    component: r.component.clone(),
+                    release: r.release.clone(),
+                    problem: problem.clone(),
+                })
             })
+        })
     }
 }
 
@@ -460,30 +508,30 @@ pub enum Refusal {
         /// Why.
         message: String,
     },
-    /// A required input has no value.
-    #[error("{component} needs a value for {input}.")]
+    /// A required Secret key has no value.
+    #[error("{component} needs a value for the Secret key {input}.")]
     Missing {
         /// The component.
         component: String,
-        /// The input.
+        /// The key, `namespace/name/key`.
         input: String,
     },
-    /// A given value is not of the input's kind.
-    #[error("{input} of {component} takes {expected}.")]
-    WrongValue {
+    /// The values of a release fail its `settings`.
+    #[error("the {release} release of {component}: {problem}.")]
+    Invalid {
         /// The component.
         component: String,
-        /// The input.
-        input: String,
-        /// What it takes, in words.
-        expected: &'static str,
+        /// The release.
+        release: String,
+        /// The first problem, `<path>: <what is wrong>`.
+        problem: String,
     },
     /// The catalog does not offer it here.
     #[error("Zeabur Catalog does not offer {component} on {place}")]
     NotHere {
         /// The component.
         component: String,
-        /// The profile or distribution.
+        /// The distribution, Kubernetes version or architectures.
         place: String,
     },
     /// No component provides a capability it needs.
@@ -527,13 +575,14 @@ pub fn components(
 
 /// How to install `id` on `target` with `inputs` and the files of its manifest releases.
 ///
-/// A required input without a value is [`InputState::Missing`], and [`Install::missing`] refuses
-/// it, so a plan can still show the form.
+/// A required Secret key without a value is [`InputState::Missing`], and values that fail a
+/// release's `settings` are its `problems`. [`Install::missing`] refuses both, so a plan can
+/// still show the form.
 ///
 /// # Errors
 ///
-/// What [`components`] refuses, a given value of the wrong kind, or a catalog file that does
-/// not read, a file of `manifests` is missing, or a packaged chart's major does not match.
+/// What [`components`] refuses, a catalog file that does not read, a file of `manifests` is
+/// missing, or a packaged chart's major does not match.
 pub fn install(
     snapshot: &Snapshot,
     id: &str,
@@ -544,7 +593,7 @@ pub fn install(
     let order = components(snapshot, id, target)?;
     let version = &snapshot.index.catalog.version;
     let installed: BTreeSet<String> = target.written.iter().chain(&order).cloned().collect();
-    let contributions = Contributions::of(snapshot, &installed)?;
+    let contributions = Contributions::of(snapshot, &installed);
     // A component installed in this plan is written again like one Zeabur wrote before.
     let after = Target {
         written: &installed,
@@ -557,7 +606,8 @@ pub fn install(
         .collect();
     let mut steps = Vec::new();
     let mut warnings = Vec::new();
-    let mut resolved = Vec::new();
+    let mut settings = Vec::new();
+    let mut secrets = Vec::new();
     let mut picked = fixed_addresses(snapshot, &order, inputs);
     for (i, component) in order.iter().enumerate() {
         let file = file_of(snapshot, component)?;
@@ -582,14 +632,14 @@ pub fn install(
             });
         }
         let own = resolve(file, inputs, &mut picked)?;
+        warnings.extend(some_nodes(component, file, &own, target.architectures));
         // Only the components before it add values: a contributor's objects are not there yet.
         steps.extend(steps_of(
             file,
             version,
-            target.profile,
             manifests,
             &own,
-            &Contributions::of(snapshot, &earlier)?,
+            &Contributions::of(snapshot, &earlier),
             target.zeabur_namespace,
         )?);
         earlier.insert(component.clone());
@@ -615,8 +665,8 @@ pub fn install(
                 to,
                 release,
                 manifests,
-                inputs,
                 &contributions,
+                inputs,
             )?;
             if rewritten.is_empty()
                 && (target.components.contains(to) || target.packaged.contains_key(to))
@@ -628,32 +678,38 @@ pub fn install(
             }
             steps.extend(rewritten);
         }
-        resolved.extend(own);
+        settings.extend(own.releases);
+        secrets.extend(own.secrets);
     }
     Ok(Install {
         components: order,
         steps,
         warnings,
-        inputs: resolved,
+        settings,
+        secrets,
     })
 }
 
-/// The addresses that the `clusterIP` inputs of `order` already have, given, kept or by
-/// default, so that no generated address is the same.
+/// The addresses that the generated `clusterIP` values of `order` already have, given or kept,
+/// so that no generated address is the same.
 fn fixed_addresses(snapshot: &Snapshot, order: &[String], inputs: Inputs<'_>) -> BTreeSet<IpAddr> {
     let mut fixed = BTreeSet::new();
     for file in order.iter().filter_map(|id| snapshot.components.get(id)) {
-        for input in &file.declaration.inputs {
-            if input.generate != Some(Generate::ClusterIp) {
-                continue;
-            }
-            let set = [inputs.given, inputs.kept]
-                .map(|values| values.get(&file.id).and_then(|m| m.get(&input.name)));
-            for value in set.into_iter().chain([input.default.as_ref()]).flatten() {
-                if let InputValue::Text(text) = value
-                    && let Ok(address) = text.parse()
-                {
-                    fixed.insert(address);
+        for release in file.declaration.releases.iter().filter_map(Release::helm) {
+            for generated in &release.generated {
+                if generated.generate != Generate::ClusterIp {
+                    continue;
+                }
+                let set = [inputs.given, inputs.kept].map(|values| {
+                    values
+                        .get(&file.id)
+                        .and_then(|s| s.releases.get(&release.name))
+                        .and_then(|layer| lookup(layer, &generated.path))
+                });
+                for value in set.into_iter().flatten() {
+                    if let Some(address) = value.as_str().and_then(|t| t.parse().ok()) {
+                        fixed.insert(address);
+                    }
                 }
             }
         }
@@ -661,51 +717,85 @@ fn fixed_addresses(snapshot: &Snapshot, order: &[String], inputs: Inputs<'_>) ->
     fixed
 }
 
-/// The value of each input of `file`: given, else kept, else the default, else generated. An
-/// address it generates goes into `picked`, so no other input takes it.
+/// The person's layer of each chart release of `file` and the value of each Secret key.
+///
+/// A release's layer is the given one, else the kept one; each `generated` value it does not
+/// hold is made and goes in. A Secret key is given, else kept, else generated. An address it
+/// generates goes into `picked`, so no other value takes it.
 fn resolve(
     file: &ComponentFile,
     inputs: Inputs<'_>,
     picked: &mut BTreeSet<IpAddr>,
-) -> Result<Vec<Resolved>, Refusal> {
-    let of = |values: &Values, name: &str| {
-        values
-            .get(&file.id)
-            .and_then(|m| m.get(name))
-            .filter(|v| !matches!(v, InputValue::Text(t) if t.is_empty()))
+) -> Result<Resolved, Refusal> {
+    let given = inputs.given.get(&file.id);
+    let kept = inputs.kept.get(&file.id);
+    let mut resolved = Resolved::default();
+    for release in file.declaration.releases.iter().filter_map(Release::helm) {
+        let given_layer = given.and_then(|s| s.releases.get(&release.name));
+        let mut layer = given_layer
+            .or_else(|| kept.and_then(|s| s.releases.get(&release.name)))
             .cloned()
-    };
-    let mut resolved = Vec::new();
-    for input in &file.declaration.inputs {
-        let kind = InputKind::of(input);
-        let (state, value) = if let Some(given) = of(inputs.given, &input.name) {
-            if !kind.admits(&given) {
-                return Err(Refusal::WrongValue {
-                    component: file.id.clone(),
-                    input: input.name.clone(),
-                    expected: match kind {
-                        InputKind::Flag => "true or false",
-                        InputKind::Integer => "a whole number",
-                        InputKind::Text | InputKind::Secret => "text",
-                        InputKind::Map => "a map",
-                    },
-                });
+            .unwrap_or_default();
+        let mut made = Vec::new();
+        for generated in &release.generated {
+            let held = lookup(&layer, &generated.path)
+                .is_some_and(|v| !v.is_null() && v.as_str() != Some(""));
+            if held {
+                continue;
             }
-            (InputState::Given, Some(given))
-        } else if let Some(kept) = of(inputs.kept, &input.name) {
-            (InputState::Kept, Some(kept))
-        } else if let Some(default) = &input.default {
-            (InputState::Default, Some(default.clone()))
-        } else if let Some(value) = generated(file, input, inputs.addresses, picked)? {
-            (InputState::Generated, Some(InputValue::Text(value)))
-        } else if input.required {
+            let Some(value) = generate(file, generated.generate, inputs.addresses, picked)? else {
+                continue;
+            };
+            set_path(&mut layer, &generated.path, Value::String(value)).map_err(|e| {
+                Refusal::Broken {
+                    component: file.id.clone(),
+                    message: format!("{}: {e}", generated.path),
+                }
+            })?;
+            made.push(generated.path.clone());
+        }
+        let mut values = release.values.clone();
+        merge_values(&mut values, layer.clone());
+        resolved.releases.push(ReleaseSettings {
+            component: file.id.clone(),
+            release: release.name.clone(),
+            schema: release.settings.clone(),
+            catalog: release.values.clone(),
+            problems: crate::settings::problems(&release.settings, &values),
+            write: given_layer.is_some()
+                || !made.is_empty()
+                || inputs
+                    .unmigrated
+                    .contains(&format!("{}/{}", file.id, release.name)),
+            layer,
+            generated: made,
+        });
+    }
+    for secret in &file.declaration.secrets {
+        let key = secret_key(secret);
+        let of = |settings: Option<&Settings>| {
+            settings
+                .and_then(|s| s.secrets.get(&key))
+                .filter(|v| !v.is_empty())
+                .cloned()
+        };
+        let (state, value) = if let Some(value) = of(given) {
+            (InputState::Given, Some(value))
+        } else if let Some(value) = of(kept) {
+            (InputState::Kept, Some(value))
+        } else if let Some(value) = match secret.generate {
+            Some(how) => generate(file, how, None, picked)?,
+            None => None,
+        } {
+            (InputState::Generated, Some(value))
+        } else if secret.required {
             (InputState::Missing, None)
         } else {
-            (InputState::Empty, None)
+            (InputState::Empty, Some(String::new()))
         };
-        resolved.push(Resolved {
+        resolved.secrets.push(SecretValue {
             component: file.id.clone(),
-            input: input.clone(),
+            secret: secret.clone(),
             state,
             value,
         });
@@ -713,30 +803,45 @@ fn resolve(
     Ok(resolved)
 }
 
-/// The value Zeabur makes for `input`, if it makes one: random bytes, or a free Service address
-/// that goes into `picked`.
-fn generated(
+/// The value Zeabur makes, if it makes one: random bytes, or a free Service address that goes
+/// into `picked`.
+fn generate(
     file: &ComponentFile,
-    input: &Input,
+    how: Generate,
     addresses: Option<&ServiceAddresses>,
     picked: &mut BTreeSet<IpAddr>,
 ) -> Result<Option<String>, Refusal> {
-    match &input.generate {
-        Some(Generate::Random { bytes, encoding }) => {
-            random(*bytes, *encoding)
+    match how {
+        Generate::Random { bytes, encoding } => {
+            random(bytes, encoding)
                 .map(Some)
                 .map_err(|message| Refusal::Broken {
                     component: file.id.clone(),
                     message,
                 })
         }
-        Some(Generate::ClusterIp) => {
+        Generate::ClusterIp => {
             let free = addresses.and_then(|a| a.free(picked));
             picked.extend(free);
             Ok(free.map(|a| a.to_string()))
         }
-        Some(Generate::Unknown) | None => Ok(None),
+        Generate::Unknown => Ok(None),
     }
+}
+
+/// The value at a dotted `path` of `values`, where a number indexes a list.
+#[must_use]
+pub fn lookup<'a>(values: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
+    let mut keys = path.split('.');
+    let mut node = values.get(keys.next()?)?;
+    for key in keys {
+        node = match node {
+            Value::Object(map) => map.get(key)?,
+            Value::Array(list) => list.get(key.parse::<usize>().ok()?)?,
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => return None,
+        };
+    }
+    Some(node)
 }
 
 /// `bytes` random bytes in `encoding`.
@@ -776,8 +881,8 @@ fn install_order(
                 match written_provider(snapshot, target, capability) {
                     Some(id) => id,
                     None if target.capabilities.contains(capability) => continue,
-                    None => crate::api::profile(target.profile)
-                        .and_then(|profile| snapshot.provider(capability, profile))
+                    None => snapshot
+                        .provider(capability)
                         .map(|c| c.id.clone())
                         .ok_or_else(|| Refusal::NoProvider(capability.clone()))?,
                 }
@@ -803,24 +908,126 @@ fn written_provider(snapshot: &Snapshot, target: &Target<'_>, capability: &str) 
         .cloned()
 }
 
+/// Whether nodes of `architectures` can run something that lists `listed`: an empty list runs
+/// on each architecture, and nodes that are not known pass.
+#[must_use]
+pub fn runs_on(listed: &[Architecture], architectures: &BTreeSet<String>) -> bool {
+    listed.is_empty()
+        || architectures.is_empty()
+        || listed
+            .iter()
+            .filter(|a| **a != Architecture::Unknown)
+            .any(|a| architectures.contains(a.as_str()))
+}
+
+/// The architectures of `nodes` that are not in `listed`, sorted; empty when `listed` is empty
+/// (each architecture) or the nodes are not known.
+#[must_use]
+pub fn other_architectures<'a>(
+    listed: impl IntoIterator<Item = &'a str>,
+    nodes: &BTreeSet<String>,
+) -> Vec<String> {
+    let listed: BTreeSet<&str> = listed.into_iter().filter(|a| *a != "unknown").collect();
+    if listed.is_empty() {
+        return Vec::new();
+    }
+    nodes
+        .iter()
+        .filter(|a| !listed.contains(a.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// The warning for `component` when it runs on some of `nodes` only.
+fn some_nodes(
+    component: &str,
+    file: &ComponentFile,
+    own: &Resolved,
+    nodes: &BTreeSet<String>,
+) -> Option<Warning> {
+    let listed = file
+        .declaration
+        .architectures
+        .iter()
+        .copied()
+        .map(Architecture::as_str);
+    let others = other_architectures(listed, nodes);
+    (!others.is_empty()).then(|| Warning::SomeNodes {
+        component: component.to_owned(),
+        others,
+        selected: !own.releases.is_empty()
+            && own.releases.iter().all(|r| {
+                selects_architecture(&Value::Object(r.catalog.clone()))
+                    || selects_architecture(&Value::Object(r.layer.clone()))
+            }),
+    })
+}
+
+/// Whether every pod spec in `value` selects nodes by `kubernetes.io/arch`.
+///
+/// `value` is Helm values or an object with pod specs. A pod spec selects in a `nodeSelector` or
+/// a node affinity. Values without a pod spec select when a `nodeSelector` anywhere in them names
+/// the label.
+#[must_use]
+pub fn selects_architecture(value: &Value) -> bool {
+    fn names_label(value: Option<&Value>) -> bool {
+        value.is_some_and(|v| v.to_string().contains("\"kubernetes.io/arch\""))
+    }
+    fn pod_specs<'a>(value: &'a Value, found: &mut Vec<&'a Map<String, Value>>) {
+        match value {
+            Value::Object(map) if map.contains_key("containers") => found.push(map),
+            Value::Object(map) => map.values().for_each(|v| pod_specs(v, found)),
+            Value::Array(items) => items.iter().for_each(|v| pod_specs(v, found)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    fn selectors(value: &Value) -> bool {
+        match value {
+            Value::Object(map) => map
+                .iter()
+                .any(|(key, v)| (key == "nodeSelector" && names_label(Some(v))) || selectors(v)),
+            Value::Array(items) => items.iter().any(selectors),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+        }
+    }
+    let mut specs = Vec::new();
+    pod_specs(value, &mut specs);
+    if specs.is_empty() {
+        return selectors(value);
+    }
+    specs
+        .iter()
+        .all(|spec| names_label(spec.get("nodeSelector")) || names_label(spec.get("affinity")))
+}
+
 /// Refuses what the catalog does not offer here and what Zeabur cannot install yet.
 fn check(file: &ComponentFile, target: &Target<'_>) -> Result<(), Refusal> {
     let d = &file.declaration;
-    match crate::api::profile(target.profile).map(|p| d.mode(p)) {
-        Some(Mode::Recommended | Mode::Optional) => {}
-        _ => {
-            return Err(Refusal::NotHere {
-                component: file.id.clone(),
-                place: format!("a {} cluster", target.profile),
-            });
-        }
-    }
     if let Some(distribution) = target.distribution
         && !d.distributions.iter().any(|x| x.as_str() == distribution)
     {
         return Err(Refusal::NotHere {
             component: file.id.clone(),
             place: distribution.to_owned(),
+        });
+    }
+    if !runs_on(&d.architectures, target.architectures) {
+        return Err(Refusal::NotHere {
+            component: file.id.clone(),
+            place: format!(
+                "nodes of {}: it runs on {} nodes only",
+                target
+                    .architectures
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                d.architectures
+                    .iter()
+                    .map(|a| a.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         });
     }
     if !crate::kube_version::admits(&d.kube_version, target.kube_version).unwrap_or(false) {
@@ -845,28 +1052,25 @@ pub struct Contributions(BTreeMap<(String, String), Value>);
 impl Contributions {
     /// What `contributors` add, each release's merged in id order, so the later id wins a key
     /// both set.
-    ///
-    /// # Errors
-    ///
-    /// A contribution does not read.
-    pub fn of(snapshot: &Snapshot, contributors: &BTreeSet<String>) -> Result<Self, Refusal> {
+    #[must_use]
+    pub fn of(snapshot: &Snapshot, contributors: &BTreeSet<String>) -> Self {
         let mut added = BTreeMap::new();
         for id in contributors {
             let Some(file) = snapshot.components.get(id) else {
                 continue;
             };
             for c in &file.declaration.contributes {
-                let values = parse_values(Some(&c.values)).map_err(broken(id))?;
+                let values = Value::Object(c.values.clone());
                 let key = (c.target.component.clone(), c.target.release.clone());
                 merge(
                     added
                         .entry(key)
-                        .or_insert_with(|| Value::Object(serde_json::Map::new())),
+                        .or_insert_with(|| Value::Object(Map::new())),
                     values,
                 );
             }
         }
-        Ok(Self(added))
+        Self(added)
     }
 
     /// What is added to `component`'s `release`; an empty map when nothing is.
@@ -875,7 +1079,7 @@ impl Contributions {
         self.0
             .get(&(component.to_owned(), release.to_owned()))
             .cloned()
-            .unwrap_or_else(|| Value::Object(serde_json::Map::new()))
+            .unwrap_or_else(|| Value::Object(Map::new()))
     }
 }
 
@@ -893,7 +1097,7 @@ pub fn without(
     id: &str,
     target: &Target<'_>,
     manifests: &Manifests,
-    kept: &Values,
+    inputs: Inputs<'_>,
 ) -> Result<Vec<Step>, Refusal> {
     let Some(file) = snapshot.components.get(id) else {
         return Ok(Vec::new());
@@ -904,7 +1108,7 @@ pub fn without(
         .filter(|c| *c != id)
         .cloned()
         .collect();
-    let contributions = Contributions::of(snapshot, &rest)?;
+    let contributions = Contributions::of(snapshot, &rest);
     let mut steps: Vec<Step> = Vec::new();
     for c in &file.declaration.contributes {
         let (to, release) = (&c.target.component, &c.target.release);
@@ -914,55 +1118,37 @@ pub fn without(
         {
             continue;
         }
-        let inputs = Inputs {
-            given: &Values::new(),
-            kept,
-            addresses: None,
-        };
         steps.extend(rewrite(
             snapshot,
             target,
             to,
             release,
             manifests,
-            inputs,
             &contributions,
+            inputs,
         )?);
     }
     Ok(steps)
 }
 
-/// Rewrite a managed chart, or write a packaged chart's config after its prerequisites.
+/// Rewrite a managed chart, or write a packaged chart's config after its prerequisites. Neither
+/// write names `spec.values`, the person's layer. A release in `inputs.unmigrated` also gets its
+/// kept layer, before the `HelmChart` loses the annotation of [`crate::migrate`].
 fn rewrite(
     snapshot: &Snapshot,
     target: &Target<'_>,
     component: &str,
     release: &str,
     manifests: &Manifests,
-    inputs: Inputs<'_>,
     contributions: &Contributions,
+    inputs: Inputs<'_>,
 ) -> Result<Vec<Step>, Refusal> {
     let version = &snapshot.index.catalog.version;
     let Some(file) = snapshot.components.get(component) else {
         return Ok(Vec::new());
     };
     if target.written.contains(component) {
-        let Some(r) = file.declaration.release(release).and_then(Release::helm) else {
-            return Ok(Vec::new());
-        };
-        let own = resolve(file, inputs, &mut BTreeSet::new())?;
-        let mut object =
-            chart_of(file, r, target.profile, contributions, &own).map_err(broken(component))?;
-        mark(&mut object.metadata, file, &r.name, version);
-        return Ok(vec![Step {
-            component: component.to_owned(),
-            release: release.to_owned(),
-            objects: vec![Desired {
-                object,
-                namespace: r.namespace.clone(),
-            }],
-            skip_if_present: Vec::new(),
-        }]);
+        return rewrite_chart(file, version, release, contributions, inputs);
     }
     let Some(chart) = target.packaged.get(component) else {
         return Ok(Vec::new());
@@ -971,7 +1157,7 @@ fn rewrite(
         return Ok(Vec::new());
     }
     let added = contributions.to(component, release);
-    let values_content = if added.as_object().is_some_and(serde_json::Map::is_empty) {
+    let values_content = if added.as_object().is_some_and(Map::is_empty) {
         String::new()
     } else {
         let r = file
@@ -992,7 +1178,8 @@ fn rewrite(
                 catalog: r.version.clone(),
             });
         }
-        let values = contributed_values(r, target.profile, added).map_err(broken(component))?;
+        let mut values = Value::Object(r.values.clone());
+        merge(&mut values, added);
         values_content(&values)
             .map_err(broken(component))?
             .unwrap_or_default()
@@ -1006,9 +1193,14 @@ fn rewrite(
             .iter()
             .take_while(|r| r.name() != Some(release))
             .filter(|r| matches!(r, Release::Manifest(_) | Release::Inline(_)));
-        release_steps(file, version, prerequisites, manifests, &[], |_| {
-            Ok(Vec::new())
-        })?
+        release_steps(
+            file,
+            version,
+            prerequisites,
+            manifests,
+            &Resolved::default(),
+            |_| Ok(Vec::new()),
+        )?
     };
     let mut config = HelmChartConfig {
         metadata: ObjectMeta {
@@ -1033,10 +1225,56 @@ fn rewrite(
         objects: vec![Desired {
             object: dynamic(&config).map_err(broken(component))?,
             namespace: CHART_NAMESPACE.to_owned(),
+            field_manager: FIELD_MANAGER,
         }],
         skip_if_present: Vec::new(),
     });
     Ok(steps)
+}
+
+/// The step that writes again the `HelmChart` of `release`, which Zeabur wrote.
+fn rewrite_chart(
+    file: &ComponentFile,
+    version: &str,
+    release: &str,
+    contributions: &Contributions,
+    inputs: Inputs<'_>,
+) -> Result<Vec<Step>, Refusal> {
+    let Some(r) = file.declaration.release(release).and_then(Release::helm) else {
+        return Ok(Vec::new());
+    };
+    let mut objects = Vec::new();
+    if inputs
+        .unmigrated
+        .contains(&format!("{}/{release}", file.id))
+    {
+        let layer = inputs
+            .kept
+            .get(&file.id)
+            .and_then(|s| s.releases.get(release))
+            .cloned()
+            .unwrap_or_default();
+        let mut config = config_of(r, &layer).map_err(broken(&file.id))?;
+        mark(&mut config.metadata, file, &r.name, version);
+        objects.push(Desired {
+            object: config,
+            namespace: r.namespace.clone(),
+            field_manager: SETTINGS_FIELD_MANAGER,
+        });
+    }
+    let mut object = chart_of(file, r, contributions).map_err(broken(&file.id))?;
+    mark(&mut object.metadata, file, &r.name, version);
+    objects.push(Desired {
+        object,
+        namespace: r.namespace.clone(),
+        field_manager: FIELD_MANAGER,
+    });
+    Ok(vec![Step {
+        component: file.id.clone(),
+        release: release.to_owned(),
+        objects,
+        skip_if_present: Vec::new(),
+    }])
 }
 
 fn broken(component: &str) -> impl Fn(String) -> Refusal + Copy {
@@ -1093,10 +1331,12 @@ pub fn verify(download: &Download, bytes: Vec<u8>) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_e| format!("{} is not UTF-8 text", download.url))
 }
 
-/// The steps of one component alone, with the files of its manifest releases and its `inputs`.
+/// The steps of one component alone, with the files of its manifest releases and the person's
+/// settings in `inputs`.
 ///
-/// A removal passes no inputs, and deletes the steps' objects in reverse; the Secrets of inputs
-/// stay.
+/// A chart release writes the person's layer as a `HelmChartConfig` with the name of its
+/// `HelmChart`, before the chart, so the first install has it. A removal passes
+/// [`Resolved::default`], and deletes the steps' objects in reverse; the Secrets stay.
 ///
 /// The last step holds the objects Zeabur adds to the component ([`crate::zeabur`]) for a Zeabur
 /// in `zeabur_namespace`.
@@ -1110,9 +1350,8 @@ pub fn verify(download: &Download, bytes: Vec<u8>) -> Result<String, String> {
 pub fn steps_of(
     file: &ComponentFile,
     catalog_version: &str,
-    profile: &str,
     manifests: &Manifests,
-    inputs: &[Resolved],
+    inputs: &Resolved,
     contributions: &Contributions,
     zeabur_namespace: &str,
 ) -> Result<Vec<Step>, Refusal> {
@@ -1122,26 +1361,38 @@ pub fn steps_of(
         file.declaration.releases.iter(),
         manifests,
         inputs,
-        |chart| chart_of(file, chart, profile, contributions, inputs).map(|object| vec![object]),
+        |chart| {
+            let mut objects = Vec::new();
+            if let Some(own) = inputs
+                .releases
+                .iter()
+                .find(|r| r.release == chart.name && r.write)
+            {
+                objects.push((config_of(chart, &own.layer)?, SETTINGS_FIELD_MANAGER));
+            }
+            objects.push((chart_of(file, chart, contributions)?, FIELD_MANAGER));
+            Ok(objects)
+        },
     )?;
     steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken(&file.id))?);
     Ok(steps)
 }
 
-/// Build steps for the selected releases in declaration order.
+/// The steps of the given releases, in declaration order. `chart_objects` gives the objects of a
+/// Helm release, each with its field manager.
 fn release_steps<'a>(
     file: &ComponentFile,
     catalog_version: &str,
     releases: impl Iterator<Item = &'a Release> + Clone,
     manifests: &Manifests,
-    inputs: &[Resolved],
-    chart_objects: impl Fn(&HelmRelease) -> Result<Vec<DynamicObject>, String>,
+    inputs: &Resolved,
+    chart_objects: impl Fn(&HelmRelease) -> Result<Vec<(DynamicObject, &'static str)>, String>,
 ) -> Result<Vec<Step>, Refusal> {
     let broken = broken(&file.id);
     let level = pod_security(&file.declaration)
         .ok_or_else(|| broken("its Pod Security level is unknown".to_owned()))?;
     let release_namespaces: Vec<&str> = releases.clone().filter_map(Release::namespace).collect();
-    let mut secrets = secrets(inputs);
+    let mut secrets = secrets(&inputs.secrets);
     let mut namespaces = BTreeSet::new();
     let mut steps = Vec::new();
     for (index, release) in releases.enumerate() {
@@ -1157,6 +1408,7 @@ fn release_steps<'a>(
             objects.push(Desired {
                 object: dynamic(&namespace).map_err(broken)?,
                 namespace: String::new(),
+                field_manager: FIELD_MANAGER,
             });
         }
         let here: Vec<Secret> = if index == 0 {
@@ -1179,23 +1431,31 @@ fn release_steps<'a>(
         };
         let mut made = here
             .iter()
-            .map(dynamic)
+            .map(|s| dynamic(s).map(|o| (o, FIELD_MANAGER)))
             .collect::<Result<Vec<_>, _>>()
             .map_err(broken)?;
-        made.extend(match release {
-            Release::Helm(chart) => chart_objects(chart).map_err(broken)?,
-            Release::Inline(inline) => objects_of(&inline.manifests).map_err(broken)?,
-            Release::Manifest(manifest) => {
+        match release {
+            Release::Helm(chart) => made.extend(chart_objects(chart).map_err(broken)?),
+            Release::Inline(inline) => made.extend(
+                objects_of(&inline.manifests)
+                    .map_err(broken)?
+                    .into_iter()
+                    .map(|o| (o, FIELD_MANAGER)),
+            ),
+            Release::Manifest(manifest) => made.extend(
                 manifest_objects(&release_namespaces, &manifest.resolved_urls(), manifests)
                     .map_err(broken)?
-            }
-            Release::Unknown => Vec::new(),
-        });
-        objects.extend(made.into_iter().map(|mut object| {
+                    .into_iter()
+                    .map(|o| (o, FIELD_MANAGER)),
+            ),
+            Release::Unknown => {}
+        }
+        objects.extend(made.into_iter().map(|(mut object, field_manager)| {
             mark(&mut object.metadata, file, name, catalog_version);
             Desired {
                 object,
                 namespace: release_namespace.to_owned(),
+                field_manager,
             }
         }));
         steps.push(Step {
@@ -1219,6 +1479,7 @@ fn zeabur_step(file: &ComponentFile, zeabur_namespace: &str) -> Result<Option<St
             .map(|object| Desired {
                 namespace: object.metadata.namespace.clone().unwrap_or_default(),
                 object,
+                field_manager: FIELD_MANAGER,
             })
             .collect(),
         skip_if_present: Vec::new(),
@@ -1248,25 +1509,25 @@ fn manifest_objects(
     Ok(objects)
 }
 
-/// The Secrets of the `secret` inputs that have a value: the inputs that share a Secret are its
-/// keys.
-fn secrets(inputs: &[Resolved]) -> Vec<Secret> {
+/// The Secrets of the keys that have a value: the keys that share a Secret are its keys.
+fn secrets(keys: &[SecretValue]) -> Vec<Secret> {
     let mut secrets: Vec<Secret> = Vec::new();
-    for r in inputs {
-        let (Some(at), Some(value)) = (&r.input.secret, &r.value) else {
+    for r in keys {
+        let (at, Some(value)) = (&r.secret.secret_ref, &r.value) else {
             continue;
         };
+        let namespace = at.namespace.clone().unwrap_or_default();
         let index = secrets
             .iter()
             .position(|s| {
                 s.metadata.name.as_ref() == Some(&at.name)
-                    && s.metadata.namespace.as_ref() == Some(&at.namespace)
+                    && s.metadata.namespace.as_ref() == Some(&namespace)
             })
             .unwrap_or_else(|| {
                 secrets.push(Secret {
                     metadata: ObjectMeta {
                         name: Some(at.name.clone()),
-                        namespace: Some(at.namespace.clone()),
+                        namespace: Some(namespace.clone()),
                         ..ObjectMeta::default()
                     },
                     ..Secret::default()
@@ -1277,22 +1538,28 @@ fn secrets(inputs: &[Resolved]) -> Vec<Secret> {
             secret
                 .data
                 .get_or_insert_default()
-                .insert(at.key.clone(), ByteString(value.text().into_bytes()));
+                .insert(at.key.clone(), ByteString(value.clone().into_bytes()));
         }
     }
     secrets
 }
 
-/// The Secrets a component's inputs are kept in, as `namespace/name`; a removal leaves them,
-/// since a new install reads their keys back.
+/// The Secrets of a component's `secrets`, as `namespace/name`; a removal leaves them, since a
+/// new install reads their keys back.
 #[must_use]
 pub fn input_secrets(file: &ComponentFile) -> Vec<String> {
     let mut names: Vec<String> = file
         .declaration
-        .inputs
+        .secrets
         .iter()
-        .filter_map(|i| i.secret.as_ref())
-        .map(|s| format!("{}/{}", s.namespace, s.name))
+        .map(|s| {
+            let at = &s.secret_ref;
+            format!(
+                "{}/{}",
+                at.namespace.as_deref().unwrap_or_default(),
+                at.name
+            )
+        })
         .collect();
     names.dedup();
     names
@@ -1300,15 +1567,33 @@ pub fn input_secrets(file: &ComponentFile) -> Vec<String> {
 
 /// Whether `found` already holds what `desired` writes.
 ///
-/// The kinds whose content an input or a catalog release changes are compared: a `HelmChart`'s
-/// `spec` and `INPUTS` annotation, a `HelmChartConfig`'s `spec`, and a Secret's `data`. Other
+/// The kinds whose content a setting or a catalog release changes are compared: the `spec` of a
+/// `HelmChart` or `HelmChartConfig`, and a Secret's `data`. A `HelmChart` that still has the
+/// annotation of [`crate::migrate`] is written again. Other
 /// kinds hold it once they exist with the [`SOURCE_DIGEST`] `desired` has, so an object from
 /// another catalog file or another Zeabur version is written again. A step with an object that
 /// does not hold it is written again.
 #[must_use]
 pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
     let field = match desired.types.as_ref().map(|t| t.kind.as_str()) {
-        Some(HelmChart::KIND) if kept_inputs(desired) != kept_inputs(found) => return false,
+        Some(HelmChart::KIND) if old_inputs(found).is_some() => return false,
+        // The person's layer: a key that the layer leaves out is removed.
+        Some(HelmChartConfig::KIND)
+            if desired
+                .data
+                .get("spec")
+                .and_then(|s| s.get("values"))
+                .is_some() =>
+        {
+            let values = |o: &DynamicObject| {
+                o.data
+                    .get("spec")
+                    .and_then(|s| s.get("values"))
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Map::new()))
+            };
+            return values(found) == values(desired);
+        }
         Some(HelmChart::KIND | HelmChartConfig::KIND) => "spec",
         Some(Secret::KIND) => "data",
         _ => return source_digest(desired).is_none_or(|d| source_digest(found) == Some(d)),
@@ -1320,8 +1605,12 @@ pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
     )
 }
 
-fn kept_inputs(chart: &DynamicObject) -> Option<&String> {
-    chart.metadata.annotations.as_ref()?.get(INPUTS)
+fn old_inputs(chart: &DynamicObject) -> Option<&String> {
+    chart
+        .metadata
+        .annotations
+        .as_ref()?
+        .get(crate::migrate::INPUTS)
 }
 
 fn source_digest(object: &DynamicObject) -> Option<&String> {
@@ -1340,49 +1629,34 @@ fn covers(found: &Value, desired: &Value) -> bool {
     }
 }
 
-/// The `HelmChart` of a Helm release: its values with the profile's, then the contributions,
-/// then the values of `inputs` at their paths. The inputs given, kept or generated go in its
-/// `INPUTS` annotation, so a later install keeps them.
+/// The `HelmChart` of a Helm release: the catalog's layer, its values with the contributions.
 fn chart_of(
     file: &ComponentFile,
     release: &HelmRelease,
-    profile: &str,
     contributions: &Contributions,
-    inputs: &[Resolved],
 ) -> Result<DynamicObject, String> {
-    let first_chart = file
-        .declaration
-        .releases
-        .iter()
-        .find_map(Release::helm)
-        .map(|r| r.name.as_str());
-    let mut values =
-        contributed_values(release, profile, contributions.to(&file.id, &release.name))?;
-    let mut kept = serde_json::Map::new();
-    for r in inputs {
-        let (Some(path), Some(value)) = (&r.input.path, &r.value) else {
-            continue;
-        };
-        if r.input.release.as_deref().or(first_chart) != Some(release.name.as_str()) {
-            continue;
-        }
-        set_path(&mut values, path, value.to_json());
-        if matches!(
-            r.state,
-            InputState::Given | InputState::Kept | InputState::Generated
-        ) {
-            kept.insert(r.input.name.clone(), value.to_json());
-        }
-    }
-    let mut chart = helm_chart(release, &values)?;
-    if !kept.is_empty() {
-        chart
-            .metadata
-            .annotations
-            .get_or_insert_default()
-            .insert(INPUTS.to_owned(), Value::Object(kept).to_string());
-    }
-    dynamic(&chart)
+    let mut values = Value::Object(release.values.clone());
+    merge(&mut values, contributions.to(&file.id, &release.name));
+    dynamic(&helm_chart(release, &values)?)
+}
+
+/// The person's layer of a Helm release: the `spec.values` of a `HelmChartConfig` with the name
+/// of its `HelmChart`, which helm-controller applies over the chart's values [k3s-config]. Only
+/// [`SETTINGS_FIELD_MANAGER`] writes it.
+///
+/// [k3s-config]: https://docs.k3s.io/add-ons/helm#customizing-packaged-components-with-helmchartconfig
+fn config_of(release: &HelmRelease, layer: &Map<String, Value>) -> Result<DynamicObject, String> {
+    dynamic(&HelmChartConfig {
+        metadata: ObjectMeta {
+            name: Some(release.helm_name().to_owned()),
+            namespace: Some(CHART_NAMESPACE.to_owned()),
+            ..ObjectMeta::default()
+        },
+        spec: HelmChartConfigSpec {
+            values: Some(Value::Object(layer.clone())),
+            ..HelmChartConfigSpec::default()
+        },
+    })
 }
 
 /// `object` as a [`DynamicObject`], with its `apiVersion` and `kind`: the plan's working object,
@@ -1432,22 +1706,6 @@ pub(crate) fn namespace(name: &str, level: PodSecurityLevel) -> Option<Namespace
     })
 }
 
-/// A release's values with the profile's merged over them: Helm values, an untyped edge.
-fn profile_values(release: &HelmRelease, profile: &str) -> Result<Value, String> {
-    let mut values = parse_values(release.values.as_deref())?;
-    if let Some(over) = crate::api::profile(profile).and_then(|p| release.profiles.get(p)) {
-        merge(&mut values, parse_values(Some(over))?);
-    }
-    Ok(values)
-}
-
-/// A release's values with the profile and contributions merged over them.
-fn contributed_values(release: &HelmRelease, profile: &str, added: Value) -> Result<Value, String> {
-    let mut values = profile_values(release, profile)?;
-    merge(&mut values, added);
-    Ok(values)
-}
-
 /// What a chart release installs.
 pub(crate) struct ChartRelease<'a> {
     /// The Helm release name.
@@ -1488,7 +1746,7 @@ pub(crate) fn chart_object(chart: &ChartRelease<'_>, values: &Value) -> Result<H
 
 /// `values` as YAML; `None` for no values.
 fn values_content(values: &Value) -> Result<Option<String>, String> {
-    if values.as_object().is_some_and(serde_json::Map::is_empty) {
+    if values.as_object().is_some_and(Map::is_empty) {
         return Ok(None);
     }
     yaml_values(values).map(Some)
@@ -1620,13 +1878,18 @@ pub enum Progress {
     Failed(String),
 }
 
-/// When Zeabur last wrote the object.
+/// When Zeabur last wrote the object, as [`FIELD_MANAGER`] or [`SETTINGS_FIELD_MANAGER`].
 fn written_at(metadata: &ObjectMeta) -> Option<Timestamp> {
     metadata
         .managed_fields
         .iter()
         .flatten()
-        .filter(|m| m.manager.as_deref() == Some(FIELD_MANAGER))
+        .filter(|m| {
+            matches!(
+                m.manager.as_deref(),
+                Some(FIELD_MANAGER | SETTINGS_FIELD_MANAGER)
+            )
+        })
         .filter_map(|m| m.time.as_ref().map(|t| t.0))
         .max()
 }
@@ -1710,16 +1973,6 @@ pub fn object_progress(
     kstatus(group, kind, object, now).unwrap_or(Progress::Waiting)
 }
 
-/// The kinds with a rule of their own in `zeabur_model::readiness`, as `(group, kind)`.
-const OWN_RULE: &[(&str, &str)] = &[
-    ("apps", "Deployment"),
-    ("apps", "StatefulSet"),
-    ("apps", "DaemonSet"),
-    ("", "Pod"),
-    ("batch", "Job"),
-    ("apiextensions.k8s.io", "CustomResourceDefinition"),
-];
-
 /// The kstatus answer for `object`; `None` when it does not parse as its kind.
 fn kstatus(group: &str, kind: &str, object: &DynamicObject, now: Timestamp) -> Option<Progress> {
     let name = object.metadata.name.as_deref().unwrap_or_default();
@@ -1768,22 +2021,23 @@ fn status_of(object: &DynamicObject) -> Option<GenericStatus> {
         .map(|body| body.status)
 }
 
-/// The served resource of a health check's kind: the one named by its `plural.group`.
+/// The served resource of a health check's objects: the one of its `apiVersion` and `kind`.
 #[must_use]
-pub fn health_resource(kind: HealthKind, served: &[ServedResource]) -> Option<&ServedResource> {
-    let resource = kind.resource();
-    let (plural, group) = resource.split_once('.').unwrap_or((resource, ""));
-    served
-        .iter()
-        .find(|r| r.resource == plural && r.group == group)
+pub fn health_resource<'a>(
+    resource: &HealthResource,
+    served: &'a [ServedResource],
+) -> Option<&'a ServedResource> {
+    served.iter().find(|r| {
+        r.group == resource.group() && r.version == resource.version() && r.kind == resource.kind
+    })
 }
 
 /// Whether a health check passes on `objects` of `resource`, the objects it names.
 ///
-/// Each object of a kind with a rule of its own is Current by kstatus. Each other object passes
-/// the generic rule's checks of deletion, generation, `Reconciling` and `Stalled`, and has the
-/// check's condition `True`. No object yet is waiting. A failure names the object and its reason
-/// or condition.
+/// Without a `condition`, each object is `Current` by kstatus. With one, each object passes the
+/// generic rule's checks of deletion, generation, `Reconciling` and `Stalled`, and has the
+/// condition `True`. No object yet is waiting. A failure names the object and its reason or
+/// condition.
 #[must_use]
 pub fn check_progress(
     check: &Health,
@@ -1795,14 +2049,12 @@ pub fn check_progress(
         return Progress::Waiting;
     }
     let (group, kind) = (resource.group.as_str(), resource.kind.as_str());
-    let own_rule = OWN_RULE.contains(&(group, kind));
     let mut waiting = false;
     for object in objects {
-        let progress = if own_rule {
-            kstatus(group, kind, object, now).unwrap_or(Progress::Waiting)
-        } else {
-            condition_progress(kind, object, check.condition.as_deref().unwrap_or_default())
-        };
+        let progress = check.condition.as_deref().map_or_else(
+            || kstatus(group, kind, object, now).unwrap_or(Progress::Waiting),
+            |condition| condition_progress(kind, object, condition),
+        );
         match progress {
             Progress::Ready => {}
             Progress::Failed(why) => return Progress::Failed(why),
@@ -1860,60 +2112,29 @@ pub fn timeout_seconds(text: &str) -> i64 {
     }
 }
 
-/// The selector of a check as `key=value,…`, for a label-selected list.
-#[must_use]
-pub fn selector(labels: &BTreeMap<String, String>) -> String {
-    labels
-        .iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
     use serde_json::json;
-    use zeabur_catalog_format::component::{Contribution, HealthResource, ReleaseRef};
+    use zeabur_catalog_format::component::{self, Contribution, HealthResource, ReleaseRef};
 
     use super::*;
     use crate::api;
 
-    const FILES: &[(&str, &str)] = &[
-        (
-            "cert-manager",
-            include_str!("../tests/api/cert-manager.json"),
-        ),
-        (
-            "cloudnative-pg",
-            include_str!("../tests/api/cloudnative-pg.json"),
-        ),
-        ("crowdsec", include_str!("../tests/api/crowdsec.json")),
-        ("falco", include_str!("../tests/api/falco.json")),
-        ("keda", include_str!("../tests/api/keda.json")),
-        (
-            "keda-http-add-on",
-            include_str!("../tests/api/keda-http-add-on.json"),
-        ),
-        (
-            "system-upgrade-controller",
-            include_str!("../tests/api/system-upgrade-controller.json"),
-        ),
-        (
-            "tailscale-operator",
-            include_str!("../tests/api/tailscale-operator.json"),
-        ),
-        ("traefik", include_str!("../tests/api/traefik.json")),
-        ("velero", include_str!("../tests/api/velero.json")),
-        (
-            "victoria-logs",
-            include_str!("../tests/api/victoria-logs.json"),
-        ),
-        (
-            "victoria-metrics-operator",
-            include_str!("../tests/api/victoria-metrics-operator.json"),
-        ),
+    const FILES: &[&str] = &[
+        "cert-manager",
+        "cloudnative-pg",
+        "crowdsec",
+        "falco",
+        "keda",
+        "keda-http-add-on",
+        "system-upgrade-controller",
+        "tailscale-operator",
+        "traefik",
+        "velero",
+        "victoria-logs",
+        "victoria-metrics-operator",
     ];
 
     const SUC: &str =
@@ -1947,19 +2168,15 @@ mod tests {
 
     /// Zeabur Catalog v0.6.1 with the components of `FILES` only.
     fn snapshot() -> Snapshot {
-        let mut index = api::index(include_bytes!("../tests/api/catalog.json")).unwrap();
-        index
-            .components
-            .retain(|c| FILES.iter().any(|(id, _)| *id == c.id));
+        let mut index = api::index(&api::fixture_file("catalog.json").unwrap()).unwrap();
+        index.components.retain(|c| FILES.contains(&c.id.as_str()));
         index.templates.clear();
         let fetched = api::Fetched {
             components: FILES
                 .iter()
-                .map(|(id, text)| {
-                    (
-                        (*id).to_owned(),
-                        api::component(&index, id, text.as_bytes()).unwrap(),
-                    )
+                .map(|id| {
+                    let file = api::fixture_file(&format!("components/{id}.json")).unwrap();
+                    ((*id).to_owned(), api::component(&index, id, &file).unwrap())
                 })
                 .collect(),
             ..api::Fetched::default()
@@ -1969,11 +2186,14 @@ mod tests {
 
     static NO_VALUES: Values = BTreeMap::new();
 
+    static NO_RELEASES: BTreeSet<String> = BTreeSet::new();
+
     const fn none() -> Inputs<'static> {
         Inputs {
             given: &NO_VALUES,
             kept: &NO_VALUES,
             addresses: None,
+            unmigrated: &NO_RELEASES,
         }
     }
 
@@ -1994,57 +2214,91 @@ mod tests {
             .map(String::as_str)
     }
 
-    fn values(items: &[(&str, &str, InputValue)]) -> Values {
-        let mut values = Values::new();
-        for (component, input, value) in items {
-            values
-                .entry((*component).to_owned())
-                .or_default()
-                .insert((*input).to_owned(), value.clone());
-        }
-        values
+    fn map(value: Value) -> Map<String, Value> {
+        let Value::Object(m) = value else {
+            unreachable!()
+        };
+        m
     }
 
-    fn text(s: &str) -> InputValue {
-        InputValue::Text(s.to_owned())
+    /// What a person sets for `component`: the layer of each release and the Secret keys.
+    fn settings_of(
+        component: &str,
+        releases: &[(&str, Value)],
+        secrets: &[(&str, &str)],
+    ) -> Values {
+        Values::from([(
+            component.to_owned(),
+            Settings {
+                releases: releases
+                    .iter()
+                    .map(|(r, v)| ((*r).to_owned(), map(v.clone())))
+                    .collect(),
+                secrets: secrets
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+            },
+        )])
+    }
+
+    fn bare<'a>(
+        empty: &'a BTreeSet<String>,
+        packaged: &'a BTreeMap<String, PackagedChart>,
+    ) -> Target<'a> {
+        Target {
+            distribution: Some("k3s"),
+            platform: "linux/amd64",
+            architectures: empty,
+            kube_version: "v1.36.5+k3s1",
+            capabilities: empty,
+            components: empty,
+            written: empty,
+            packaged,
+            zeabur_namespace: "zeabur",
+        }
     }
 
     fn with_inputs(id: &str, given: &Values, kept: &Values) -> Result<Install, Refusal> {
-        let empty = BTreeSet::new();
-        let target = Target {
-            profile: "single-node",
-            distribution: Some("k3s"),
-            platform: "linux/amd64",
-            kube_version: "v1.36.5+k3s1",
-            capabilities: &empty,
-            components: &empty,
-            written: &empty,
-            packaged: &BTreeMap::new(),
-            zeabur_namespace: "zeabur",
+        let (empty, packaged) = (BTreeSet::new(), BTreeMap::new());
+        let inputs = Inputs {
+            given,
+            kept,
+            ..none()
         };
         install(
             &snapshot(),
             id,
-            &target,
+            &bare(&empty, &packaged),
             &manifests(),
-            Inputs {
-                given,
-                kept,
-                addresses: None,
-            },
+            inputs,
         )
     }
 
+    /// Velero's layer with a store: the catalog's list item with a bucket and an S3 URL, since
+    /// Helm replaces a list as a whole.
+    fn velero_layer(bucket: &str) -> Value {
+        let velero = &snapshot().components["velero"];
+        let release = velero
+            .declaration
+            .release("velero")
+            .unwrap()
+            .helm()
+            .unwrap();
+        let mut item = release.values["configuration"]["backupStorageLocation"][0].clone();
+        item["bucket"] = json!(bucket);
+        item["config"]["s3Url"] = json!("http://minio.minio:9000");
+        json!({"configuration": {"backupStorageLocation": [item]}})
+    }
+
+    const CLOUD: &str = "velero/velero-credentials/cloud";
+
     fn velero_given() -> Values {
-        values(&[
-            ("velero", "bucket", text("backups")),
-            ("velero", "s3Url", text("http://minio.minio:9000")),
-            (
-                "velero",
-                "credentials",
-                text("[default]\naws_access_key_id=a\n"),
-            ),
-        ])
+        settings_of(
+            "velero",
+            &[("velero", velero_layer("backups"))],
+            &[(CLOUD, "[default]\naws_access_key_id=a\n")],
+        )
     }
 
     /// The objects of an install, by `kind/name`.
@@ -2081,12 +2335,16 @@ mod tests {
             .collect()
     }
 
-    fn chart_of(install: &Install) -> HelmChart {
+    fn desired_of<'a>(install: &'a Install, kind_name: &str) -> Option<&'a Desired> {
         install
             .steps
             .iter()
             .flat_map(|s| &s.objects)
-            .find(|d| kind(&d.object) == HelmChart::KIND)
+            .find(|d| kind(&d.object) == kind_name)
+    }
+
+    fn chart_of(install: &Install) -> HelmChart {
+        desired_of(install, HelmChart::KIND)
             .unwrap()
             .object
             .clone()
@@ -2094,11 +2352,23 @@ mod tests {
             .unwrap()
     }
 
-    fn state(install: &Install, input: &str) -> InputState {
+    fn chart_values(install: &Install) -> Value {
+        serde_saphyr::from_str(chart_of(install).spec.values_content.as_deref().unwrap()).unwrap()
+    }
+
+    /// The `spec.values` of the install's `HelmChartConfig`, the person's layer, and its field
+    /// manager.
+    fn layer_written(install: &Install) -> Option<(Value, &'static str)> {
+        let d = desired_of(install, HelmChartConfig::KIND)?;
+        let config: HelmChartConfig = d.object.clone().try_parse().ok()?;
+        Some((config.spec.values?, d.field_manager))
+    }
+
+    fn state(install: &Install, key: &str) -> InputState {
         install
-            .inputs
+            .secrets
             .iter()
-            .find(|r| r.input.name == input)
+            .find(|s| secret_key(&s.secret) == key)
             .unwrap()
             .state
     }
@@ -2133,118 +2403,99 @@ mod tests {
         assert_eq!(ServiceAddresses::default().free(&BTreeSet::new()), None);
     }
 
-    /// velero with two inputs that take a fixed ClusterIP, as Zeabur Builder's `clusterIp` does.
+    /// Velero with two values that `generate: {type: clusterIP}`, as Zeabur Builder's zot does.
     fn with_cluster_ips(given: &Values, kept: &Values, at: Option<&ServiceAddresses>) -> Install {
         let mut snapshot = snapshot();
         let velero = snapshot.components.get_mut("velero").unwrap();
-        for (name, path) in [
-            ("clusterIp", "service.clusterIP"),
-            ("otherIp", "other.clusterIP"),
-        ] {
-            velero.declaration.inputs.push(Input {
-                name: name.to_owned(),
-                description: String::new(),
-                release: None,
-                path: Some(path.to_owned()),
-                secret: None,
-                generate: Some(Generate::ClusterIp),
-                required: false,
-                default: None,
-                test_value: None,
+        let Some(Release::Helm(release)) = velero.declaration.releases.first_mut() else {
+            unreachable!()
+        };
+        for path in ["service.clusterIP", "other.clusterIP"] {
+            release.generated.push(component::Generated {
+                path: path.to_owned(),
+                generate: Generate::ClusterIp,
             });
         }
-        let empty = BTreeSet::new();
-        let cluster = Target {
-            profile: "single-node",
-            distribution: Some("k3s"),
-            platform: "linux/amd64",
-            kube_version: "v1.36.5+k3s1",
-            capabilities: &empty,
-            components: &empty,
-            written: &empty,
-            packaged: &BTreeMap::new(),
-            zeabur_namespace: "zeabur",
-        };
-        let given = velero_given().into_iter().chain(given.clone()).fold(
-            Values::new(),
-            |mut all, (component, values)| {
-                all.entry(component).or_default().extend(values);
-                all
-            },
-        );
+        let (empty, packaged) = (BTreeSet::new(), BTreeMap::new());
         let inputs = Inputs {
-            given: &given,
+            given,
             kept,
             addresses: at,
+            ..none()
         };
-        install(&snapshot, "velero", &cluster, &manifests(), inputs).unwrap()
+        install(
+            &snapshot,
+            "velero",
+            &bare(&empty, &packaged),
+            &manifests(),
+            inputs,
+        )
+        .unwrap()
     }
 
-    fn written_value(install: &Install, input: &str) -> Option<InputValue> {
+    fn velero_settings(install: &Install) -> &ReleaseSettings {
         install
-            .inputs
+            .settings
             .iter()
-            .find(|r| r.input.name == input)
-            .and_then(|r| r.value.clone())
+            .find(|r| r.release == "velero")
+            .unwrap()
     }
 
     #[test]
-    fn a_cluster_ip_input_takes_a_free_address_that_the_next_install_keeps() {
+    fn a_generated_cluster_ip_goes_into_the_layer_once_and_the_next_install_keeps_it() {
         let k3s = addresses("10.43.0.0/16", &["10.43.0.1", "10.43.0.10"]);
-        let install = with_cluster_ips(&Values::new(), &Values::new(), Some(&k3s));
-        assert_eq!(state(&install, "clusterIp"), InputState::Generated);
-        assert_eq!(
-            written_value(&install, "clusterIp"),
-            Some(text("10.43.0.2"))
-        );
-        // Two inputs never take the same address.
-        assert_eq!(written_value(&install, "otherIp"), Some(text("10.43.0.3")));
-        let chart = chart_of(&install);
-        let chart_values: Value =
-            serde_saphyr::from_str(chart.spec.values_content.as_deref().unwrap()).unwrap();
-        assert_eq!(chart_values["service"]["clusterIP"], "10.43.0.2");
-        let kept: Value =
-            serde_json::from_str(&chart.metadata.annotations.unwrap_or_default()[INPUTS]).unwrap();
-        assert_eq!(kept["clusterIp"], "10.43.0.2");
+        let install = with_cluster_ips(&velero_given(), &Values::new(), Some(&k3s));
+        let own = velero_settings(&install);
+        assert_eq!(own.generated, ["service.clusterIP", "other.clusterIP"]);
+        assert_eq!(own.layer["service"]["clusterIP"], "10.43.0.2");
+        // Two values never take the same address.
+        assert_eq!(own.layer["other"]["clusterIP"], "10.43.0.3");
+        let (layer, manager) = layer_written(&install).unwrap();
+        assert_eq!(layer["service"]["clusterIP"], "10.43.0.2");
+        assert_eq!(manager, SETTINGS_FIELD_MANAGER);
+        // The catalog's layer does not have it.
+        assert!(chart_values(&install).get("service").is_none());
 
-        // Once the Service holds it, the kept address stays; a given one wins over both.
+        // Once on the cluster, the address stays, and the plan does not write the layer.
         let held = addresses("10.43.0.0/16", &["10.43.0.1", "10.43.0.2", "10.43.0.10"]);
-        let kept = values(&[("velero", "clusterIp", text("10.43.0.2"))]);
+        let mut kept = velero_layer("backups");
+        kept["service"] = json!({"clusterIP": "10.43.0.2"});
+        kept["other"] = json!({"clusterIP": "10.43.0.3"});
+        let kept = settings_of("velero", &[("velero", kept)], &[(CLOUD, "c")]);
         let again = with_cluster_ips(&Values::new(), &kept, Some(&held));
-        assert_eq!(state(&again, "clusterIp"), InputState::Kept);
-        assert_eq!(written_value(&again, "clusterIp"), Some(text("10.43.0.2")));
-        let given = values(&[("velero", "clusterIp", text("10.43.0.50"))]);
-        let chosen = with_cluster_ips(&given, &kept, Some(&held));
-        assert_eq!(
-            written_value(&chosen, "clusterIp"),
-            Some(text("10.43.0.50"))
-        );
+        let own = velero_settings(&again);
+        assert_eq!(own.generated, Vec::<String>::new());
+        assert_eq!(own.layer["service"]["clusterIP"], "10.43.0.2");
+        assert!(!own.write);
+        assert_eq!(layer_written(&again), None);
 
-        // A given address that no Service holds yet is not generated for another input.
-        let given = values(&[("velero", "otherIp", text("10.43.0.2"))]);
+        // A given address that no Service holds yet is not generated for another value.
+        let mut layer = velero_layer("backups");
+        layer["other"] = json!({"clusterIP": "10.43.0.2"});
+        let given = settings_of("velero", &[("velero", layer)], &[(CLOUD, "c")]);
         let install = with_cluster_ips(&given, &Values::new(), Some(&k3s));
         assert_eq!(
-            written_value(&install, "clusterIp"),
-            Some(text("10.43.0.3"))
+            velero_settings(&install).layer["service"]["clusterIP"],
+            "10.43.0.3"
         );
     }
 
     #[test]
-    fn a_cluster_ip_input_stays_empty_without_the_clusters_addresses() {
-        let install = with_cluster_ips(&Values::new(), &Values::new(), None);
-        assert_eq!(state(&install, "clusterIp"), InputState::Empty);
-        let full = addresses("10.96.0.0/28", &[]);
-        let taken: Vec<String> = (1..=14).map(|i| format!("10.96.0.{i}")).collect();
+    fn a_cluster_ip_stays_unset_without_the_clusters_addresses() {
+        let install = with_cluster_ips(&velero_given(), &Values::new(), None);
+        assert_eq!(velero_settings(&install).generated, Vec::<String>::new());
         let full = ServiceAddresses {
-            taken: taken.iter().map(|a| a.parse().unwrap()).collect(),
-            ..full
+            taken: (1..=14)
+                .map(|i| format!("10.96.0.{i}").parse().unwrap())
+                .collect(),
+            ..addresses("10.96.0.0/28", &[])
         };
-        let install = with_cluster_ips(&Values::new(), &Values::new(), Some(&full));
-        assert_eq!(state(&install, "clusterIp"), InputState::Empty);
+        let install = with_cluster_ips(&velero_given(), &Values::new(), Some(&full));
+        assert_eq!(velero_settings(&install).generated, Vec::<String>::new());
     }
 
     #[test]
-    fn path_inputs_go_into_the_chart_and_secret_inputs_into_secrets_before_it() {
+    fn the_layer_goes_into_a_helm_chart_config_and_the_secrets_before_the_chart() {
         let install = with_inputs("velero", &velero_given(), &Values::new()).unwrap();
         assert_eq!(install.missing(), None);
         assert_eq!(
@@ -2255,98 +2506,121 @@ mod tests {
                 "Secret/velero-ca",
                 "Secret/velero-repo-credentials",
                 "Secret/velero-backup-key",
+                "HelmChartConfig/velero",
                 "HelmChart/velero",
             ]
         );
-
-        let chart = chart_of(&install);
-        let values: Value =
-            serde_saphyr::from_str(chart.spec.values_content.as_deref().unwrap()).unwrap();
-        let location = &values["configuration"]["backupStorageLocation"][0];
-        assert_eq!(location["bucket"], "backups");
-        assert_eq!(location["config"]["s3Url"], "http://minio.minio:9000");
-        // The rest of the list item stays as the catalog wrote it.
-        assert_eq!(location["provider"], "aws");
-        assert_eq!(location["config"]["region"], "us-east-1");
-        assert_eq!(values["deployNodeAgent"], false);
-        assert_eq!(state(&install, "region"), InputState::Default);
-
-        // Only given and generated values are kept for the next install, not defaults.
-        let kept: Value =
-            serde_json::from_str(&chart.metadata.annotations.unwrap_or_default()[INPUTS]).unwrap();
+        let (layer, manager) = layer_written(&install).unwrap();
+        assert_eq!(manager, SETTINGS_FIELD_MANAGER);
+        assert_eq!(layer, velero_layer("backups"));
+        // The chart has the catalog's layer only.
+        let values = chart_values(&install);
         assert_eq!(
-            kept,
-            json!({"bucket": "backups", "s3Url": "http://minio.minio:9000"})
+            values["configuration"]["backupStorageLocation"][0].get("bucket"),
+            None
+        );
+        assert_eq!(values["deployNodeAgent"], false);
+        let chart = desired_of(&install, HelmChart::KIND).unwrap();
+        assert_eq!(chart.field_manager, FIELD_MANAGER);
+        assert!(
+            !chart
+                .object
+                .metadata
+                .annotations
+                .clone()
+                .unwrap_or_default()
+                .contains_key(crate::migrate::INPUTS)
         );
 
+        assert_eq!(state(&install, CLOUD), InputState::Given);
         assert_eq!(
             secret(&install, "velero-credentials")["cloud"],
             "[default]\naws_access_key_id=a\n"
         );
+        // A key that is neither required nor generated is created empty.
+        assert_eq!(
+            state(&install, "velero/velero-ca/ca.crt"),
+            InputState::Empty
+        );
+        assert_eq!(secret(&install, "velero-ca")["ca.crt"], "");
         let password = &secret(&install, "velero-repo-credentials")["repository-password"];
         assert_eq!(password.len(), 128);
         assert!(password.chars().all(|c| c.is_ascii_hexdigit()));
         let key = &secret(&install, "velero-backup-key")["key"];
         assert_eq!(key.len(), 32);
-        assert!(
-            key.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        assert_eq!(
+            state(&install, "velero/velero-backup-key/key"),
+            InputState::Generated
         );
-        assert_eq!(state(&install, "backupKey"), InputState::Generated);
     }
 
     #[test]
-    fn a_required_input_without_a_value_is_missing_and_refused() {
+    fn a_required_key_without_a_value_or_a_layer_that_fails_settings_is_refused() {
         let install = with_inputs("velero", &Values::new(), &Values::new()).unwrap();
-        assert_eq!(state(&install, "bucket"), InputState::Missing);
-        assert_eq!(state(&install, "credentials"), InputState::Missing);
+        assert_eq!(state(&install, CLOUD), InputState::Missing);
         assert_eq!(
             install.missing(),
             Some(Refusal::Missing {
                 component: "velero".to_owned(),
-                input: "bucket".to_owned(),
+                input: CLOUD.to_owned(),
             })
         );
         // An empty text is no value.
-        let given = values(&[("velero", "bucket", text(""))]);
+        let given = settings_of("velero", &[], &[(CLOUD, "")]);
         let install = with_inputs("velero", &given, &Values::new()).unwrap();
-        assert_eq!(state(&install, "bucket"), InputState::Missing);
+        assert_eq!(state(&install, CLOUD), InputState::Missing);
+
+        let given = settings_of("velero", &[], &[(CLOUD, "c")]);
+        let install = with_inputs("velero", &given, &Values::new()).unwrap();
+        let Some(Refusal::Invalid {
+            component, release, ..
+        }) = install.missing()
+        else {
+            panic!("{:?}", install.missing());
+        };
+        assert_eq!((component.as_str(), release.as_str()), ("velero", "velero"));
     }
 
     #[test]
-    fn kept_values_are_reused_and_a_kept_secret_is_never_generated_again() {
-        let kept = values(&[
-            ("velero", "bucket", text("old")),
-            ("velero", "s3Url", text("http://old:9000")),
-            ("velero", "credentials", text("old credentials")),
-            ("velero", "repositoryPassword", text("kept password")),
-        ]);
-        let given = values(&[("velero", "bucket", text("new"))]);
-        let install = with_inputs("velero", &given, &kept).unwrap();
+    fn a_kept_layer_and_kept_keys_are_reused_and_never_generated_again() {
+        let kept = settings_of(
+            "velero",
+            &[("velero", velero_layer("old"))],
+            &[
+                (CLOUD, "old credentials"),
+                (
+                    "velero/velero-repo-credentials/repository-password",
+                    "kept password",
+                ),
+            ],
+        );
+        let install = with_inputs("velero", &Values::new(), &kept).unwrap();
         assert_eq!(install.missing(), None);
-        assert_eq!(state(&install, "bucket"), InputState::Given);
-        assert_eq!(state(&install, "s3Url"), InputState::Kept);
-        assert_eq!(state(&install, "repositoryPassword"), InputState::Kept);
+        assert_eq!(state(&install, CLOUD), InputState::Kept);
         assert_eq!(
             secret(&install, "velero-repo-credentials")["repository-password"],
             "kept password"
         );
-        assert_eq!(
-            secret(&install, "velero-credentials")["cloud"],
-            "old credentials"
-        );
-        let chart = chart_of(&install);
-        let kept: Value =
-            serde_json::from_str(&chart.metadata.annotations.unwrap_or_default()[INPUTS]).unwrap();
-        assert_eq!(kept, json!({"bucket": "new", "s3Url": "http://old:9000"}));
+        assert_eq!(velero_settings(&install).layer, map(velero_layer("old")));
+        assert_eq!(layer_written(&install), None);
+
+        // A given layer replaces the kept one; a key left out is kept.
+        let given = settings_of("velero", &[("velero", velero_layer("new"))], &[]);
+        let install = with_inputs("velero", &given, &kept).unwrap();
+        assert_eq!(layer_written(&install).unwrap().0, velero_layer("new"));
+        assert_eq!(state(&install, CLOUD), InputState::Kept);
     }
 
     #[test]
-    fn inputs_that_share_a_secret_are_its_keys() {
-        let given = values(&[
-            ("tailscale-operator", "oauthClientId", text("id")),
-            ("tailscale-operator", "oauthClientSecret", text("secret")),
-        ]);
+    fn keys_that_share_a_secret_are_its_keys() {
+        let given = settings_of(
+            "tailscale-operator",
+            &[],
+            &[
+                ("tailscale/operator-oauth/client_id", "id"),
+                ("tailscale/operator-oauth/client_secret", "secret"),
+            ],
+        );
         let install = with_inputs("tailscale-operator", &given, &Values::new()).unwrap();
         assert_eq!(
             objects(&install),
@@ -2363,40 +2637,6 @@ mod tests {
                 ("client_secret".to_owned(), "secret".to_owned()),
             ])
         );
-        // A chart without path inputs keeps nothing.
-        assert!(
-            !chart_of(&install)
-                .metadata
-                .annotations
-                .unwrap_or_default()
-                .contains_key(INPUTS)
-        );
-    }
-
-    #[test]
-    fn a_value_of_another_kind_is_refused() {
-        let mut given = velero_given();
-        given
-            .get_mut("velero")
-            .unwrap()
-            .insert("fileBackup".to_owned(), text("yes"));
-        assert_eq!(
-            with_inputs("velero", &given, &Values::new()),
-            Err(Refusal::WrongValue {
-                component: "velero".to_owned(),
-                input: "fileBackup".to_owned(),
-                expected: "true or false",
-            })
-        );
-        given
-            .get_mut("velero")
-            .unwrap()
-            .insert("fileBackup".to_owned(), InputValue::Flag(true));
-        let install = with_inputs("velero", &given, &Values::new()).unwrap();
-        let values: Value =
-            serde_saphyr::from_str(chart_of(&install).spec.values_content.as_deref().unwrap())
-                .unwrap();
-        assert_eq!(values["deployNodeAgent"], true);
     }
 
     #[test]
@@ -2404,10 +2644,9 @@ mod tests {
         let velero = &snapshot().components["velero"];
         let steps = steps_of(
             velero,
-            "0.6.1",
-            "single-node",
+            "0.7.0",
             &Manifests::new(),
-            &[],
+            &Resolved::default(),
             &Contributions::default(),
             "zeabur",
         )
@@ -2438,7 +2677,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chart_or_secret_with_other_content_is_written_again() {
+    fn an_object_with_other_content_is_written_again() {
         let install = with_inputs("velero", &velero_given(), &Values::new()).unwrap();
         let desired: Vec<&DynamicObject> = install
             .steps
@@ -2452,24 +2691,23 @@ mod tests {
         found.data["spec"]["bootstrap"] = json!(false);
         found.data["status"] = json!({"jobName": "helm-install-velero"});
         assert!(holds(chart, &found));
-
-        let mut other_bucket = velero_given();
-        other_bucket
-            .get_mut("velero")
-            .unwrap()
-            .insert("bucket".to_owned(), text("other"));
-        let changed = with_inputs("velero", &other_bucket, &Values::new()).unwrap();
-        let changed = dynamic(&chart_of(&changed)).unwrap();
-        assert!(!holds(&changed, &found));
-
-        // The same spec, with a value that was a default and is now given.
-        let mut defaulted = found.clone();
-        defaulted
-            .metadata
+        // A chart with the annotation of Zeabur v0.3.x is written again.
+        let mut old = found.clone();
+        old.metadata
             .annotations
             .get_or_insert_default()
-            .insert(INPUTS.to_owned(), "{}".to_owned());
-        assert!(!holds(chart, &defaulted));
+            .insert(crate::migrate::INPUTS.to_owned(), "{}".to_owned());
+        assert!(!holds(chart, &old));
+
+        // The person's layer holds only when it is the same: a key it leaves out is removed.
+        let config = desired
+            .iter()
+            .find(|o| kind(o) == HelmChartConfig::KIND)
+            .unwrap();
+        let mut more = (*config).clone();
+        more.data["spec"]["values"]["extra"] = json!(1);
+        assert!(!holds(config, &more));
+        assert!(holds(config, config));
 
         let credentials = desired
             .iter()
@@ -2502,9 +2740,9 @@ mod tests {
         let components = set(components);
         let written = set(written);
         let target = Target {
-            profile: "single-node",
             distribution: Some("k3s"),
             platform: "linux/amd64",
+            architectures: &NO_RELEASES,
             kube_version: "v1.36.5+k3s1",
             capabilities: &capabilities,
             components: &components,
@@ -2546,10 +2784,10 @@ mod tests {
         assert_eq!(label(&chart[1].object, MANAGED_BY), Some(MANAGED_BY_ZEABUR));
         assert_eq!(
             helm.metadata.annotations.unwrap_or_default()[CATALOG_VERSION],
-            "0.6.1"
+            "0.7.0"
         );
 
-        // The single-node values merge over the release's: both are in the chart's values.
+        // The release's values are the chart's values.
         let values: Value =
             serde_saphyr::from_str(helm.spec.values_content.as_deref().unwrap()).unwrap();
         assert_eq!(values["crds"]["keep"], true);
@@ -2621,9 +2859,9 @@ mod tests {
         let capabilities = set(&["ingress"]);
         let components = set(&[]);
         let target = Target {
-            profile: "single-node",
             distribution: Some("minikube"),
             platform: "linux/amd64",
+            architectures: &NO_RELEASES,
             kube_version: "v1.36.5+k3s1",
             capabilities: &capabilities,
             components: &components,
@@ -2641,9 +2879,9 @@ mod tests {
         let capabilities = set(&["ingress"]);
         let components = set(&[]);
         let target = Target {
-            profile: "single-node",
             distribution: Some("k3s"),
             platform: "linux/amd64",
+            architectures: &NO_RELEASES,
             kube_version: "v1.33.4+k3s1",
             capabilities: &capabilities,
             components: &components,
@@ -2664,10 +2902,9 @@ mod tests {
         let traefik = &snapshot().components["traefik"];
         let namespaces: Vec<String> = steps_of(
             traefik,
-            "0.6.1",
-            "single-node",
+            "0.7.0",
             &manifests(),
-            &[],
+            &Resolved::default(),
             &Contributions::default(),
             "zeabur",
         )
@@ -2726,10 +2963,9 @@ mod tests {
         let file = &snapshot().components["system-upgrade-controller"];
         let refusal = steps_of(
             file,
-            "0.5.5",
-            "single-node",
+            "0.7.0",
             &Manifests::new(),
-            &[],
+            &Resolved::default(),
             &Contributions::default(),
             "zeabur",
         )
@@ -3016,7 +3252,12 @@ mod tests {
         let lower = kind.to_ascii_lowercase();
         ServedResource {
             group: group.to_owned(),
-            version: "v1".to_owned(),
+            version: if group == "longhorn.io" {
+                "v1beta2"
+            } else {
+                "v1"
+            }
+            .to_owned(),
             resource: if lower.ends_with('s') {
                 format!("{lower}es")
             } else {
@@ -3037,15 +3278,26 @@ mod tests {
             served("longhorn.io", "Node"),
             served("gateway.networking.k8s.io", "GatewayClass"),
         ];
-        let found = |kind| health_resource(kind, &all).map(|r| r.group.as_str());
-        assert_eq!(found(HealthKind::Deployment), Some("apps"));
-        assert_eq!(found(HealthKind::Pod), Some(""));
-        assert_eq!(found(HealthKind::LonghornNode), Some("longhorn.io"));
+        let found = |api_version: &str, kind: &str| {
+            let resource = HealthResource {
+                api_version: api_version.to_owned(),
+                kind: kind.to_owned(),
+                namespace: None,
+                name: None,
+                selector: None,
+            };
+            health_resource(&resource, &all).map(|r| r.group.clone())
+        };
+        assert_eq!(found("apps/v1", "Deployment").as_deref(), Some("apps"));
+        assert_eq!(found("v1", "Pod").as_deref(), Some(""));
         assert_eq!(
-            found(HealthKind::GatewayClass),
-            Some("gateway.networking.k8s.io")
+            found("longhorn.io/v1beta2", "Node").as_deref(),
+            Some("longhorn.io")
         );
-        assert_eq!(found(HealthKind::ApiService), None);
+        assert_eq!(found("v1", "Node").as_deref(), Some(""));
+        // The version must be served too.
+        assert_eq!(found("apps/v2", "Deployment"), None);
+        assert_eq!(found("apiregistration.k8s.io/v1", "APIService"), None);
     }
 
     #[test]
@@ -3090,11 +3342,11 @@ mod tests {
         let check = Health {
             name: "nodes-ready".to_owned(),
             resource: HealthResource {
-                kind: HealthKind::LonghornNode,
+                api_version: "longhorn.io/v1beta2".to_owned(),
+                kind: "Node".to_owned(),
                 namespace: Some("longhorn-system".to_owned()),
                 name: None,
                 selector: None,
-                all: true,
             },
             condition: Some("Ready".to_owned()),
             timeout: "60s".to_owned(),
@@ -3132,7 +3384,7 @@ mod tests {
                 component: "keda".to_owned(),
                 release: "keda".to_owned(),
             },
-            values: values.to_owned(),
+            values: serde_saphyr::from_str(values).unwrap(),
         });
     }
 
@@ -3155,9 +3407,9 @@ mod tests {
 
         fn target(&self) -> Target<'_> {
             Target {
-                profile: "single-node",
                 distribution: Some("k3s"),
                 platform: "linux/amd64",
+                architectures: &NO_RELEASES,
                 kube_version: "v1.36.5+k3s1",
                 capabilities: &self.capabilities,
                 components: &self.components,
@@ -3210,10 +3462,9 @@ mod tests {
         let own = values_of(
             &steps_of(
                 &snapshot.components["keda"],
-                "0.6.1",
-                "single-node",
+                "0.7.0",
                 &manifests(),
-                &[],
+                &Resolved::default(),
                 &Contributions::default(),
                 "zeabur",
             )
@@ -3225,7 +3476,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rewritten_target_keeps_its_input_values() {
+    fn a_rewrite_never_names_the_persons_layer_but_moves_an_old_annotation_first() {
         let mut snapshot = snapshot();
         snapshot
             .components
@@ -3238,36 +3489,57 @@ mod tests {
                     component: "velero".to_owned(),
                     release: "velero".to_owned(),
                 },
-                values: "added: keda".to_owned(),
+                values: map(json!({"added": "keda"})),
             });
         let cluster = Cluster::new(&["velero"], &["velero"]);
-        let kept = values(&[
-            ("velero", "bucket", text("old")),
-            ("velero", "credentials", text("old credentials")),
-        ]);
+        let kept = settings_of(
+            "velero",
+            &[("velero", velero_layer("old"))],
+            &[(CLOUD, "old credentials")],
+        );
         let inputs = Inputs {
-            given: &NO_VALUES,
             kept: &kept,
-            addresses: None,
+            ..none()
         };
         let install = install(&snapshot, "keda", &cluster.target(), &manifests(), inputs).unwrap();
         let velero = install.steps.last().unwrap();
         assert_eq!(velero.component, "velero");
-        assert_eq!(
-            velero
-                .objects
+        let kinds = |step: &Step| {
+            step.objects
                 .iter()
-                .map(|d| kind(&d.object))
-                .collect::<Vec<_>>(),
-            ["HelmChart"]
-        );
+                .map(|d| (kind(&d.object).to_owned(), d.field_manager))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kinds(velero), [("HelmChart".to_owned(), FIELD_MANAGER)]);
         let values = values_of(velero);
         assert_eq!(values["added"], "keda");
         assert_eq!(
-            values["configuration"]["backupStorageLocation"][0]["bucket"],
-            "old"
+            values["configuration"]["backupStorageLocation"][0].get("bucket"),
+            None
         );
-        assert!(install.inputs.iter().all(|r| r.component != "velero"));
+        assert!(install.settings.iter().all(|r| r.component != "velero"));
+
+        // A chart that still has the annotation gets its moved layer before the chart.
+        let unmigrated = set(&["velero/velero"]);
+        let inputs = Inputs {
+            kept: &kept,
+            unmigrated: &unmigrated,
+            ..none()
+        };
+        let install =
+            super::install(&snapshot, "keda", &cluster.target(), &manifests(), inputs).unwrap();
+        let velero = install.steps.last().unwrap();
+        assert_eq!(
+            kinds(velero),
+            [
+                ("HelmChartConfig".to_owned(), SETTINGS_FIELD_MANAGER),
+                ("HelmChart".to_owned(), FIELD_MANAGER)
+            ]
+        );
+        assert_eq!(
+            velero.objects[0].object.data["spec"]["values"],
+            velero_layer("old")
+        );
     }
 
     #[test]
@@ -3361,7 +3633,7 @@ mod tests {
         let mut cluster = Cluster::new(&["keda"], &[]);
         cluster.packaged.insert(
             "keda".to_owned(),
-            PackagedChart::new("rke2-keda".to_owned(), Some("100.20.101+up2.20.1")),
+            PackagedChart::new("rke2-keda".to_owned(), Some("100.21.101+up2.21.1")),
         );
         let install = install(
             &snapshot,
@@ -3388,6 +3660,9 @@ mod tests {
         let requests = &values["resources"]["operator"]["requests"];
         assert_eq!(requests["memory"], "64Mi");
         assert_eq!(requests["cpu"], "30m");
+        // Zeabur's write never names the person's layer.
+        assert_eq!(config.spec.values, None);
+        assert_eq!(last.objects[0].field_manager, FIELD_MANAGER);
     }
 
     #[test]
@@ -3404,7 +3679,7 @@ mod tests {
                     component: "traefik".to_owned(),
                     release: "traefik".to_owned(),
                 },
-                values: "accessLog: {enabled: true}".to_owned(),
+                values: serde_saphyr::from_str("accessLog: {enabled: true}").unwrap(),
             });
         let mut cluster = Cluster::new(&["traefik", "cert-manager"], &["cert-manager"]);
         cluster.packaged.insert(
@@ -3443,7 +3718,7 @@ mod tests {
             "cert-manager",
             &cluster.target(),
             &Manifests::new(),
-            &Values::new(),
+            none(),
         )
         .unwrap();
         let [config] = steps.as_slice() else {
@@ -3477,7 +3752,7 @@ mod tests {
             .unwrap_err();
             assert!(
                 matches!(&refusal, Refusal::PackagedChartVersion { component, packaged, catalog }
-                    if component == "keda" && packaged == expected && catalog == "2.21.0"),
+                    if component == "keda" && packaged == expected && catalog == "2.21.1"),
                 "{refusal}"
             );
         }
@@ -3497,7 +3772,7 @@ mod tests {
             "cloudnative-pg",
             &cluster.target(),
             &Manifests::new(),
-            &Values::new(),
+            none(),
         )
         .unwrap();
         let config: HelmChartConfig = without[0].objects[0].object.clone().try_parse().unwrap();
@@ -3567,7 +3842,7 @@ mod tests {
             "cloudnative-pg",
             &cluster.target(),
             &Manifests::new(),
-            &Values::new(),
+            none(),
         )
         .unwrap();
         assert_eq!(steps.len(), 1);
@@ -3575,5 +3850,82 @@ mod tests {
         let values = values_of(&steps[0]);
         assert_eq!(values["a"], "http");
         assert!(values.get("b").is_none());
+    }
+
+    /// Installs cert-manager, listed for amd64 only, on nodes of `nodes`.
+    fn on_nodes(nodes: &[&str]) -> Result<Install, Refusal> {
+        let mut snapshot = snapshot();
+        if let Some(file) = snapshot.components.get_mut("cert-manager") {
+            file.declaration.architectures = vec![Architecture::Amd64];
+        }
+        let (empty, packaged) = (BTreeSet::new(), BTreeMap::new());
+        let nodes: BTreeSet<String> = nodes.iter().map(|&n| n.to_owned()).collect();
+        let target = Target {
+            architectures: &nodes,
+            ..bare(&empty, &packaged)
+        };
+        install(&snapshot, "cert-manager", &target, &manifests(), none())
+    }
+
+    #[test]
+    fn a_component_for_other_architectures_is_refused_and_for_some_is_a_warning() {
+        let refused = on_nodes(&["arm64"]).unwrap_err();
+        assert!(
+            matches!(&refused, Refusal::NotHere { place, .. } if place == "nodes of arm64: it runs on amd64 nodes only"),
+            "{refused:?}"
+        );
+        let install = on_nodes(&["amd64", "arm64"]).unwrap();
+        assert!(install.warnings.contains(&Warning::SomeNodes {
+            component: "cert-manager".to_owned(),
+            others: vec!["arm64".to_owned()],
+            selected: false,
+        }));
+        let install = on_nodes(&["amd64"]).unwrap();
+        assert!(
+            !install
+                .warnings
+                .iter()
+                .any(|w| matches!(w, Warning::SomeNodes { .. })),
+            "{:?}",
+            install.warnings
+        );
+    }
+
+    #[test]
+    fn values_select_an_architecture_when_every_pod_spec_names_the_label() {
+        let selector = json!({"kubernetes.io/arch": "amd64"});
+        assert!(selects_architecture(&json!({"nodeSelector": selector})));
+        assert!(selects_architecture(
+            &json!({"webhook": {"nodeSelector": selector}})
+        ));
+        assert!(!selects_architecture(
+            &json!({"nodeSelector": {"kubernetes.io/os": "linux"}})
+        ));
+        let pod = |spec: Value| json!({"spec": {"template": {"spec": spec}}});
+        let affinity = json!({"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution":
+            {"nodeSelectorTerms": [{"matchExpressions": [{"key": "kubernetes.io/arch",
+                "operator": "In", "values": ["amd64"]}]}]}}});
+        assert!(selects_architecture(&pod(
+            json!({"containers": [], "nodeSelector": selector})
+        )));
+        assert!(selects_architecture(&pod(
+            json!({"containers": [], "affinity": affinity})
+        )));
+        let both = json!([
+            pod(json!({"containers": [], "nodeSelector": selector})),
+            pod(json!({"containers": []})),
+        ]);
+        assert!(!selects_architecture(&both));
+        assert_eq!(
+            other_architectures(
+                ["amd64"],
+                &BTreeSet::from(["amd64".to_owned(), "arm64".to_owned()])
+            ),
+            ["arm64"]
+        );
+        assert_eq!(
+            other_architectures([], &BTreeSet::from(["arm64".to_owned()])),
+            Vec::<String>::new()
+        );
     }
 }

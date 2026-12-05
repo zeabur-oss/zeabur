@@ -1227,6 +1227,10 @@ export const zhTW: Messages = {
   "components.removed": "已移除。",
   "components.untested": (name) => `Zeabur Catalog 還沒在這類叢集上測試過 ${name}。`,
   "components.privileged": (name, level) => `${name} 的 Pod 需要 ${level} 等級的 Pod Security。`,
+  "components.someNodes": (name, others, selected) =>
+    selected
+      ? `${name} 無法在這個叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且它的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自己把下面這幾行加進 ${name} 的 Helm values。`,
   "components.steps": "步驟",
@@ -1262,14 +1266,13 @@ export const zhTW: Messages = {
   "components.generatedSecret": "留空的話，Zeabur 會產生隨機值。",
   "components.check": "檢查變更",
   "components.changeValues": "修改設定值",
+  "components.releaseHint":
+    "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+  "components.value.catalog": "Catalog 的設定值",
   "components.value.set": "已設定",
   "components.value.kept": "沿用上次安裝的值",
   "components.value.generated": "由 Zeabur 隨機產生",
-  "components.value.picked": (value) => `${value}（由 Zeabur 選定）`,
-  "components.value.default": (value) => `${value}（預設）`,
   "components.value.empty": "未設定",
-  "components.value.on": "開啟",
-  "components.value.off": "關閉",
   "components.unsupported.contributesWithoutChart":
     "這個元件會修改其他元件的設定，本身卻沒有 Helm chart，所以 Zeabur 無法安裝。",
   "components.unsupported.newerRelease": "這個版本的 Zeabur 無法安裝這個元件，請先更新 Zeabur。",
@@ -1641,6 +1644,10 @@ export const zhTW: Messages = {
   "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `若這個叢集有執行 Reloader，會重新啟動 ${names}`,
+  "warn.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} 無法在這個叢集的 ${others} 節點上執行，副本只會排程到其他節點`
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且有些副本沒有依架構挑選節點，可能排程到這些節點而無法啟動`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} 的 HTTPS 設定仍是舊網域，${host} 需要新的憑證`,
   "warn.httpsCertificate": (host: string, issuer: string) =>

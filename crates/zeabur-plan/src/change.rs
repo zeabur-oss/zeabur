@@ -1322,6 +1322,17 @@ pub enum Warning {
         /// The `ClusterIssuer` or `Issuer` the Ingress names.
         issuer: String,
     },
+    /// The template runs on some of the nodes' architectures only.
+    #[serde(rename_all = "camelCase")]
+    SomeNodes {
+        /// The template's id.
+        template: String,
+        /// The architectures of nodes it does not run on.
+        others: Vec<String>,
+        /// Every pod spec of it selects nodes by `kubernetes.io/arch`. When false, its pods can
+        /// go to nodes it does not run on.
+        selected: bool,
+    },
     /// The hostname is served with the person's own certificate, which nothing renews.
     #[serde(rename_all = "camelCase")]
     OwnCertificate {

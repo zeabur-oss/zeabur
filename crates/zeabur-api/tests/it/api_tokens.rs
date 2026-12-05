@@ -133,6 +133,7 @@ mod tests {
                 WriteBody::JsonPatch(_)
                 | WriteBody::MergePatch(_)
                 | WriteBody::Apply(_)
+                | WriteBody::ApplyAs { .. }
                 | WriteBody::EphemeralContainers(_) => "patch",
             };
             out.push(format!(

@@ -1332,6 +1332,10 @@ export const en = {
     `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
   "components.privileged": (name: string, level: string) =>
     `${name} runs pods that need the ${level} Pod Security level.`,
+  "components.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
+      : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.steps": "Steps",
@@ -1373,14 +1377,13 @@ export const en = {
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
   "components.check": "Review changes",
   "components.changeValues": "Change values",
+  "components.releaseHint":
+    "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
+  "components.value.catalog": "The catalog's values",
   "components.value.set": "Set",
   "components.value.kept": "Kept from the last install",
   "components.value.generated": "Random, made by Zeabur",
-  "components.value.picked": (value: string) => `${value} (picked by Zeabur)`,
-  "components.value.default": (value: string) => `${value} (default)`,
   "components.value.empty": "Not set",
-  "components.value.on": "On",
-  "components.value.off": "Off",
   "components.unsupported.contributesWithoutChart":
     "Zeabur can't install this because it changes other components' settings but has no Helm chart of its own.",
   "components.unsupported.newerRelease":
@@ -1786,6 +1789,10 @@ export const en = {
   "warn.reloaderRestarts": (names: string) => `Reloader restarts ${names}`,
   "warn.reloaderMayRestart": (names: string) =>
     `Reloader restarts ${names}, if it runs in this cluster`,
+  "warn.someNodes": (name: string, others: string, selected: boolean) =>
+    selected
+      ? `${name} doesn't run on this cluster's ${others} nodes; its replicas run on the other nodes only`
+      : `${name} doesn't run on this cluster's ${others} nodes, and some of its replicas don't pick nodes by architecture; they can land on those nodes and fail to start`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} lists the old host for HTTPS; ${host} needs a new certificate`,
   "warn.httpsCertificate": (host: string, issuer: string) =>

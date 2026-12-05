@@ -3,6 +3,7 @@ kind: Node
 metadata:
   creationTimestamp: now-210d
   labels:
+    kubernetes.io/arch: arm64
     kubernetes.io/hostname: vps-1
     node-role.kubernetes.io/control-plane: "true"
     node-role.kubernetes.io/etcd: "true"
@@ -53,6 +54,7 @@ kind: Node
 metadata:
   creationTimestamp: now-96d
   labels:
+    kubernetes.io/arch: arm64
     kubernetes.io/hostname: vps-2
   name: vps-2
 spec:
@@ -103,6 +105,7 @@ kind: Node
 metadata:
   creationTimestamp: now-31d
   labels:
+    kubernetes.io/arch: amd64
     kubernetes.io/hostname: vps-3
   name: vps-3
 spec:
@@ -135,7 +138,7 @@ status:
     - status: "False"
       type: PIDPressure
   nodeInfo:
-    architecture: arm64
+    architecture: amd64
     bootID: ""
     containerRuntimeVersion: containerd://2.1.4-k3s1
     kernelVersion: 6.12.48+deb13-arm64

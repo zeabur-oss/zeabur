@@ -700,6 +700,7 @@ mod tests {
                 WriteBody::Create(_)
                 | WriteBody::MergePatch(_)
                 | WriteBody::Apply(_)
+                | WriteBody::ApplyAs { .. }
                 | WriteBody::EphemeralContainers(_)
                 | WriteBody::Delete(_) => None,
             })
@@ -718,6 +719,7 @@ mod tests {
                 | WriteBody::JsonPatch(_)
                 | WriteBody::MergePatch(_)
                 | WriteBody::Apply(_)
+                | WriteBody::ApplyAs { .. }
                 | WriteBody::EphemeralContainers(_)
                 | WriteBody::Delete(_) => None,
             })

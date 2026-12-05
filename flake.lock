@@ -12,42 +12,18 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796338631,
-        "narHash": "sha256-IFCrwj8CYL4ei0SSWpb/ZPiZvVGSFg+B3swMD7r02FQ=",
+        "lastModified": 1796497638,
+        "narHash": "sha256-mcByPgDnspedWqVV34Knm9pV0vwoqJBxj25JH6V5MwY=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "46864eb080567784367fb13c4b8a850b3110f141",
+        "rev": "f53dad53c71bb650be5d18c18f4b4b3ea026051a",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.6.6",
         "repo": "catalog",
+        "rev": "f53dad53c71bb650be5d18c18f4b4b3ea026051a",
         "type": "github"
-      }
-    },
-    "catalog-api": {
-      "flake": false,
-      "locked": {
-        "narHash": "sha256-JZ2Da9o7nDwKXuLRxpxCBcMTloEJAZtnFWBvcFfrRjc=",
-        "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/api-v1.tar.gz"
-      },
-      "original": {
-        "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/api-v1.tar.gz"
-      }
-    },
-    "catalog-bundle": {
-      "flake": false,
-      "locked": {
-        "narHash": "sha256-/1MezsEyYXR4mqiX57bsiqPWiGcoUtTOYj7iLwn2aUo=",
-        "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/bundle.tar.gz"
-      },
-      "original": {
-        "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/bundle.tar.gz"
       }
     },
     "fenix": {
@@ -151,8 +127,6 @@
     "root": {
       "inputs": {
         "catalog": "catalog",
-        "catalog-api": "catalog-api",
-        "catalog-bundle": "catalog-bundle",
         "nixpkgs": "nixpkgs",
         "oss": "oss",
         "rust-overlay": "rust-overlay_2",
@@ -184,11 +158,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796151532,
-        "narHash": "sha256-63hPYv/hYH04y0RhFwlmJSgnT9QKLQ26Uza3GWH0x5U=",
+        "lastModified": 1796466421,
+        "narHash": "sha256-INKS/ZtvjXLYYer6IiYuZWTOlThOO5mYU5YprZkA4jc=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "5543c39be2dcdd4e126736a764789e7ed7af4f74",
+        "rev": "3c1261f35bbe790053bfd44c4878ff968f70842e",
         "type": "github"
       },
       "original": {

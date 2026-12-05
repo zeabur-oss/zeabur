@@ -3,14 +3,13 @@
 //!
 //! Each is a text to copy, or to commit to a Git repository a GitOps tool watches
 //! (`zeaburctl components export`). Each renders the component's releases in order, with the
-//! catalogue's pinned versions and its values for the chosen profile (`single-node` or
-//! `multi-node`): the release's values, with the profile's merged over them as Helm merges values
-//! files, maps merged and lists replaced [helm-values].
+//! catalogue's pinned versions and the release's values. A person sets the values of its
+//! `settings` over them, as Helm merges values files: maps merged and lists replaced
+//! [helm-values].
 //!
-//! - **Helm** keeps the catalogue's two values files apart, comments and all, and passes both
-//!   (`--values base --values profile`), so the reasons for each value stay readable. `helm upgrade
-//!   --install` installs or upgrades in one command [helm-upgrade]; a chart from an HTTP repository
-//!   is named with `--repo`.
+//! - **Helm** writes the values to a file and passes it (`--values`). `helm upgrade --install`
+//!   installs or upgrades in one command [helm-upgrade]; a chart from an HTTP repository is named
+//!   with `--repo`.
 //! - **K3s/RKE2** writes a `HelmChart` for the Helm controller both run, which installs it; the
 //!   file can go in the server's auto-deploying manifests directory [k3s-helm] [rke2-helm]. Values
 //!   are merged into `valuesContent`.
@@ -33,9 +32,10 @@
 //!
 //! Releases that are manifests (by URL or inline) are applied with `kubectl apply
 //! --server-side` in the Helm form, and listed in the others for the person's own repository.
-//! Inputs the catalogue asks for appear as `<name>` placeholders; generated ones are produced by
-//! `openssl rand` in the Helm form and marked in the others. Secrets an input is stored
-//! in are created before the releases.
+//! The Secret keys of the component are created before the releases: a key a person gives
+//! appears as a `<key>` placeholder, and a generated one is produced by `openssl rand` in the
+//! Helm form and marked in the others. Each release that needs a setting before install says so
+//! in a comment.
 //!
 //! [helm-values]: https://helm.sh/docs/chart_template_guide/values_files/
 //! [helm-upgrade]: https://helm.sh/docs/helm/helm_upgrade/
@@ -51,8 +51,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
-use zeabur_catalog_format::common::{Distribution, Encoding, Generate, Profile, Reference};
-use zeabur_catalog_format::component::{self, Component, Input, InputValue, ProfileValues};
+use zeabur_catalog_format::common::{Distribution, Encoding, Generate, Reference};
+use zeabur_catalog_format::component::{self, Component, Secret as CatalogSecret};
 use zeabur_kube::k8s_openapi::Resource;
 use zeabur_model::PodSecurityLevel;
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
@@ -61,9 +61,6 @@ use zeabur_model::kernel::names::is_system_namespace;
 use crate::api::ComponentFile;
 use crate::engine::{self, ChartRelease};
 use crate::zeabur;
-
-/// The profiles the catalogue sizes components for.
-pub const PROFILES: [&str; 2] = ["single-node", "multi-node"];
 
 /// One way to install a component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -97,11 +94,11 @@ pub struct Security {
     pub pod_security: String,
 }
 
-/// A value the install needs from the person, or generates.
+/// A Secret key the install needs from the person, or generates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallInput {
-    /// Its name, the `<name>` placeholder in the texts.
+    /// The key, `namespace/name/key`; its key is the `<key>` placeholder in the texts.
     pub name: String,
     /// What it is.
     pub description: String,
@@ -111,23 +108,22 @@ pub struct InstallInput {
     pub generated: bool,
 }
 
-/// How to install one catalogue component, for one profile.
+/// How to install one catalogue component.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallGuide {
     /// Its id (`traefik`).
     pub component: String,
-    /// The profile the texts are for.
-    pub profile: String,
-    /// Every profile the catalogue sizes it for.
-    pub profiles: Vec<String>,
     /// What it needs installed first: a component id, or a capability that any of its
     /// components provides.
     pub requires: Vec<String>,
     /// Its RBAC and network access.
     pub security: Security,
-    /// Values asked for or generated.
+    /// Secret keys asked for or generated.
     pub inputs: Vec<InstallInput>,
+    /// The values a person sets before install, as `<release>: <path>: <what is wrong>` with the
+    /// catalog's values alone.
+    pub settings: Vec<String>,
     /// Other components whose releases it adds values to, by id; those values
     /// are not in these texts.
     pub contributes_to: Vec<String>,
@@ -149,17 +145,14 @@ pub enum InstallError {
     /// level or a way to generate an input.
     #[error("Zeabur Catalog, {0}: this build cannot install it ({1})")]
     Unknown(String, String),
-    /// No such profile.
-    #[error("unknown profile {0}; use single-node or multi-node")]
-    UnknownProfile(String),
     /// The catalogue file or its values do not parse; a test renders them all.
     #[error("Zeabur Catalog, {0}: {1}")]
     Catalogue(String, String),
 }
 
 /// The shell command that makes a random value like the one Zeabur generates.
-fn random(input: &Input) -> Option<String> {
-    let Some(Generate::Random { bytes, encoding }) = &input.generate else {
+fn random(secret: &CatalogSecret) -> Option<String> {
+    let Some(Generate::Random { bytes, encoding }) = &secret.generate else {
         return None;
     };
     Some(if *encoding == Encoding::Base64url {
@@ -183,8 +176,8 @@ struct Release<'a> {
     helm_name: &'a str,
     skip_if_present: &'a [String],
     source: Source<'a>,
-    values: Option<&'a str>,
-    profiles: Option<&'a ProfileValues>,
+    values: Option<&'a Map<String, Value>>,
+    settings: Option<&'a Map<String, Value>>,
 }
 
 /// What one release installs.
@@ -229,8 +222,8 @@ impl<'a> Release<'a> {
                     },
                     None => return Err(format!("release {}: chart has no repository", r.name)),
                 },
-                values: r.values.as_deref(),
-                profiles: Some(&r.profiles),
+                values: Some(&r.values),
+                settings: Some(&r.settings),
             },
             component::Release::Manifest(r) => Self {
                 name: &r.name,
@@ -239,7 +232,7 @@ impl<'a> Release<'a> {
                 skip_if_present: &r.skip_if_present,
                 source: Source::Urls(r.resolved_urls()),
                 values: None,
-                profiles: None,
+                settings: None,
             },
             component::Release::Inline(r) => Self {
                 name: &r.name,
@@ -248,14 +241,10 @@ impl<'a> Release<'a> {
                 skip_if_present: &r.skip_if_present,
                 source: Source::Manifests(&r.manifests),
                 values: None,
-                profiles: None,
+                settings: None,
             },
             component::Release::Unknown => return Err("a release type it does not know".to_owned()),
         })
-    }
-
-    const fn is_chart(&self) -> bool {
-        matches!(self.source, Source::Oci { .. } | Source::Repo { .. })
     }
 }
 
@@ -272,40 +261,28 @@ fn unknown(file: &Component) -> Option<String> {
     if engine::pod_security(file).is_none() {
         return Some("a Pod Security level".to_owned());
     }
-    file.inputs
-        .iter()
-        .find(|i| matches!(i.generate, Some(Generate::Unknown)))
-        .map(|i| format!("how to generate {}", i.name))
+    (!file.known()).then(|| "a way to generate a value".to_owned())
 }
 
-/// How to install the component of `file` for `profile`.
+/// How to install the component of `file`.
 ///
 /// Each text ends with the objects Zeabur adds to the component ([`zeabur::objects`]) for a
 /// Zeabur that runs in `zeabur_namespace`. Apply them once the component is installed.
 ///
 /// # Errors
 ///
-/// An unknown profile, or a component Zeabur cannot install.
-pub fn guide(
-    file: &ComponentFile,
-    profile: &str,
-    zeabur_namespace: &str,
-) -> Result<InstallGuide, InstallError> {
-    let Some(profile) = crate::api::profile(profile) else {
-        return Err(InstallError::UnknownProfile(profile.to_owned()));
-    };
+/// A component Zeabur cannot install.
+pub fn guide(file: &ComponentFile, zeabur_namespace: &str) -> Result<InstallGuide, InstallError> {
     let component = file.id.as_str();
     let file = &file.declaration;
     let catalogue = |message: String| InstallError::Catalogue(component.to_owned(), message);
     if let Some(unknown) = unknown(file) {
         return Err(InstallError::Unknown(component.to_owned(), unknown));
     }
-    let rendered = Rendered::new(component, file, profile).map_err(catalogue)?;
+    let rendered = Rendered::new(component, file).map_err(catalogue)?;
     let zeaburs = zeabur::yaml(component, zeabur_namespace).map_err(catalogue)?;
     Ok(InstallGuide {
         component: component.to_owned(),
-        profile: profile.as_str().to_owned(),
-        profiles: Profile::ALL.iter().map(|p| p.as_str().to_owned()).collect(),
         requires: file
             .requires
             .iter()
@@ -318,15 +295,16 @@ pub fn guide(
                 .map_or_else(String::new, |level| level.as_str().to_owned()),
         },
         inputs: file
-            .inputs
+            .secrets
             .iter()
-            .map(|i| InstallInput {
-                name: i.name.clone(),
-                description: i.description.trim().to_owned(),
-                required: i.required,
-                generated: random(i).is_some(),
+            .map(|s| InstallInput {
+                name: engine::secret_key(s),
+                description: s.description.trim().to_owned(),
+                required: s.required,
+                generated: random(s).is_some(),
             })
             .collect(),
+        settings: rendered.settings(),
         contributes_to: file
             .contributes
             .iter()
@@ -367,15 +345,14 @@ fn zeaburs_text(component: &str, format: InstallFormat, yaml: &str) -> String {
     }
 }
 
-/// A Secret inputs are stored in: `(namespace, name)`, and each input with its key.
-type SecretInputs<'a> = ((&'a str, &'a str), Vec<(&'a Input, &'a str)>);
+/// A Secret of the component: `(namespace, name)`, and each of its keys.
+type SecretInputs<'a> = ((&'a str, &'a str), Vec<(&'a CatalogSecret, &'a str)>);
 
-/// The releases of a file, with their values worked out for one profile.
+/// The releases of a file, with their values.
 struct Rendered<'a> {
     file: &'a Component,
     releases: Vec<Release<'a>>,
-    profile: Profile,
-    /// Per release: the merged values (inputs set at their paths), as YAML; empty when none.
+    /// Per release: its values, as YAML; empty when none.
     merged: Vec<String>,
     /// The Namespace of each release, as Zeabur's installer writes it, as YAML documents.
     namespaces: String,
@@ -387,7 +364,7 @@ struct Rendered<'a> {
 }
 
 impl<'a> Rendered<'a> {
-    fn new(id: &str, file: &'a Component, profile: Profile) -> Result<Self, String> {
+    fn new(id: &str, file: &'a Component) -> Result<Self, String> {
         let level = engine::pod_security(file).ok_or_else(|| "a Pod Security level".to_owned())?;
         let releases = file
             .releases
@@ -413,22 +390,10 @@ impl<'a> Rendered<'a> {
                 flux_namespaces.push_str("---\n");
             }
         }
-        let first_chart = releases.iter().find(|r| r.is_chart()).map(|r| r.name);
         let mut merged = Vec::new();
         let mut charts = Vec::new();
         for release in &releases {
-            let mut values = parse_values(release.values)?;
-            if let Some(profile_values) = release.profiles.and_then(|p| p.get(profile)) {
-                merge(&mut values, parse_values(Some(profile_values))?);
-            }
-            for input in &file.inputs {
-                let target = input.release.as_deref().or(first_chart);
-                if let (Some(path), Some(target)) = (&input.path, target)
-                    && target == release.name
-                {
-                    set_path(&mut values, path, placeholder(input));
-                }
-            }
+            let values = Value::Object(release.values.cloned().unwrap_or_default());
             charts.push(Self::chart(id, release, &values)?);
             merged.push(if values.as_object().is_some_and(Map::is_empty) {
                 String::new()
@@ -439,7 +404,6 @@ impl<'a> Rendered<'a> {
         Ok(Self {
             file,
             releases,
-            profile,
             merged,
             namespaces,
             flux_namespaces,
@@ -472,15 +436,29 @@ impl<'a> Rendered<'a> {
         yaml(&object).map(Some)
     }
 
-    /// The Secrets inputs are stored in, each with its inputs: several inputs may share one
-    /// Secret under different keys, so each Secret is written once with every key.
+    /// What each release needs a person to set before install, as `<release>: <problem>`.
+    fn settings(&self) -> Vec<String> {
+        self.releases
+            .iter()
+            .filter_map(|r| Some((r, r.settings?, r.values?)))
+            .flat_map(|(release, schema, values)| {
+                crate::settings::problems(schema, values)
+                    .into_iter()
+                    .map(move |problem| format!("{}: {problem}", release.name))
+            })
+            .collect()
+    }
+
+    /// The component's Secrets, each with its keys: several keys may share one Secret, so each
+    /// Secret is written once with every key.
     fn secrets(&self) -> Vec<SecretInputs<'_>> {
         let mut secrets: Vec<SecretInputs<'_>> = Vec::new();
-        for input in &self.file.inputs {
-            let Some(secret) = &input.secret else {
-                continue;
-            };
-            let id = (secret.namespace.as_str(), secret.name.as_str());
+        for input in &self.file.secrets {
+            let secret = &input.secret_ref;
+            let id = (
+                secret.namespace.as_deref().unwrap_or_default(),
+                secret.name.as_str(),
+            );
             let entry = (input, secret.key.as_str());
             match secrets.iter_mut().find(|(s, _)| *s == id) {
                 Some((_, inputs)) => inputs.push(entry),
@@ -546,7 +524,6 @@ impl<'a> Rendered<'a> {
     /// Shell commands for `kubectl` and Helm.
     fn helm(&self) -> String {
         let mut out = self.k3s_packaged();
-        push(&mut out, format!("# Profile: {}\n", self.profile.as_str()));
         let secrets = self.secrets();
         out.push_str(&self.namespace_commands(&secrets));
         for ((ns, name), inputs) in &secrets {
@@ -556,10 +533,8 @@ impl<'a> Rendered<'a> {
             let literals: Vec<String> = inputs
                 .iter()
                 .map(|(input, key)| {
-                    let value = random(input).map_or_else(
-                        || format!("'<{}>'", input.name),
-                        |random| format!("\"$({random})\""),
-                    );
+                    let value = random(input)
+                        .map_or_else(|| format!("'<{key}>'"), |random| format!("\"$({random})\""));
                     format!("--from-literal={key}={value}")
                 })
                 .collect();
@@ -574,6 +549,7 @@ impl<'a> Rendered<'a> {
         for release in &self.releases {
             out.push('\n');
             push(&mut out, format!("# {}\n", release.name));
+            out.push_str(&Self::settings_comment(release));
             let indent = if release.skip_if_present.is_empty() {
                 ""
             } else {
@@ -633,34 +609,18 @@ impl<'a> Rendered<'a> {
         repo: Option<&str>,
         version: &str,
     ) {
-        let profile_values = release.profiles.and_then(|p| p.get(self.profile));
+        let index = self.releases.iter().position(|r| std::ptr::eq(r, release));
+        let values = index
+            .and_then(|i| self.merged.get(i))
+            .filter(|v| !v.is_empty());
         let mut files = Vec::new();
-        for (values, file) in [
-            (release.values, format!("{}-values.yaml", release.name)),
-            (
-                profile_values,
-                format!("{}-{}.yaml", release.name, self.profile.as_str()),
-            ),
-        ] {
-            if let Some(values) = values.filter(|v| !v.trim().is_empty()) {
-                push(
-                    out,
-                    format!(
-                        "{indent}cat > {file} <<'ZEABUR_VALUES'\n{}ZEABUR_VALUES\n",
-                        ensure_newline(values)
-                    ),
-                );
-                files.push(file);
-            }
-        }
-        if let Some(lists) = self.input_lists(release) {
-            let file = format!("{}-inputs.yaml", release.name);
+        if let Some(values) = values {
+            let file = format!("{}-values.yaml", release.name);
             push(
                 out,
                 format!(
-                    "{indent}# Helm replaces a list as a whole, so this file repeats each list an input is in.\n\
-                     {indent}cat > {file} <<'ZEABUR_VALUES'\n{}ZEABUR_VALUES\n",
-                    ensure_newline(&lists)
+                    "{indent}cat > {file} <<'ZEABUR_VALUES'\n{}ZEABUR_VALUES\n",
+                    ensure_newline(values)
                 ),
             );
             files.push(file);
@@ -678,60 +638,25 @@ impl<'a> Rendered<'a> {
             release.namespace
         ));
         args.extend(files.iter().map(|file| format!("--values {file}")));
-        let first_chart = self.first_chart();
-        for input in &self.file.inputs {
-            let Some(path) = input.path.as_deref() else {
-                continue;
-            };
-            if input.release.as_deref().unwrap_or(first_chart) != release.name
-                || list_of(path).is_some()
-            {
-                continue;
-            }
-            let value = random(input).map_or_else(
-                || format!("'<{}>'", input.name),
-                |random| format!("\"$({random})\""),
-            );
-            args.push(format!("--set {path}={value}"));
-        }
         out.push_str(&args.join(&format!(" \\\n{indent}  ")));
         out.push('\n');
     }
 
-    /// The lists of `release`'s merged values that hold an input, as YAML: `helm --set` with an
-    /// index replaces the whole list item, so these inputs go in a values file. `None` when no
-    /// input of the release is in a list.
-    fn input_lists(&self, release: &Release<'_>) -> Option<String> {
-        let first_chart = self.first_chart();
-        let index = self
-            .releases
-            .iter()
-            .position(|r| std::ptr::eq(r, release))?;
-        let merged = parse_values(self.merged.get(index).map(String::as_str)).ok()?;
-        let mut lists = Value::Object(Map::new());
-        for input in &self.file.inputs {
-            if input.release.as_deref().unwrap_or(first_chart) != release.name {
-                continue;
-            }
-            let Some(list) = input.path.as_deref().and_then(list_of) else {
-                continue;
-            };
-            let pointer = format!("/{}", list.replace('.', "/"));
-            if let Some(value) = merged.pointer(&pointer) {
-                set_path(&mut lists, &list, value.clone());
-            }
+    /// A comment on the values `release` needs a person to set before install; empty when none.
+    fn settings_comment(release: &Release<'_>) -> String {
+        let (Some(schema), Some(values)) = (release.settings, release.values) else {
+            return String::new();
+        };
+        let problems = crate::settings::problems(schema, values);
+        if problems.is_empty() {
+            return String::new();
         }
-        if lists.as_object().is_some_and(Map::is_empty) {
-            return None;
+        let mut out =
+            "# Set these values before install (Helm replaces a list as a whole):\n".to_owned();
+        for problem in problems {
+            push(&mut out, format!("#   {problem}\n"));
         }
-        serde_saphyr::to_string(&lists).ok()
-    }
-
-    fn first_chart(&self) -> &str {
-        self.releases
-            .iter()
-            .find(|r| r.is_chart())
-            .map_or("", |r| r.name)
+        out
     }
 
     /// For each k3s packaged component this one replaces, a comment on disabling it first and
@@ -825,7 +750,7 @@ impl<'a> Rendered<'a> {
             out.push_str("stringData:\n");
             out.extend(inputs.iter().map(|(input, key)| {
                 let value = random(input).map_or_else(
-                    || format!("<{}>", input.name),
+                    || format!("<{key}>"),
                     |random| format!("<random: {random}>"),
                 );
                 format!("  {key}: \"{value}\"\n")
@@ -863,10 +788,7 @@ impl<'a> Rendered<'a> {
         let mut out = self.k3s_packaged();
         push(
             &mut out,
-            format!(
-                "# Profile: {}. Apply with kubectl, or save in /var/lib/rancher/k3s/server/manifests/\n# (K3s) or /var/lib/rancher/rke2/server/manifests/ (RKE2).\n",
-                self.profile.as_str()
-            ),
+            "# Apply with kubectl, or save in /var/lib/rancher/k3s/server/manifests/\n# (K3s) or /var/lib/rancher/rke2/server/manifests/ (RKE2).\n",
         );
         self.append_releases(&mut out, InstallFormat::K3s);
         trim_separator(out)
@@ -886,6 +808,7 @@ impl<'a> Rendered<'a> {
                 out.push_str(&text);
                 continue;
             }
+            out.push_str(&Self::settings_comment(release));
             for object in Self::release_objects(format, release, merged, chart.as_deref(), after) {
                 out.push_str(&object);
                 out.push_str("---\n");
@@ -923,13 +846,7 @@ impl<'a> Rendered<'a> {
     /// Flux sources and `HelmRelease`s.
     fn flux(&self) -> String {
         let mut out = self.k3s_packaged();
-        push(
-            &mut out,
-            format!(
-                "# Profile: {}. Commit to the repository Flux reconciles.\n",
-                self.profile.as_str()
-            ),
-        );
+        push(&mut out, "# Commit to the repository Flux reconciles.\n");
         self.append_releases(&mut out, InstallFormat::Flux);
         trim_separator(out)
     }
@@ -985,10 +902,7 @@ impl<'a> Rendered<'a> {
         let mut out = self.k3s_packaged();
         push(
             &mut out,
-            format!(
-                "# Profile: {}. Apply in the namespace Argo CD runs in (argocd).\n",
-                self.profile.as_str()
-            ),
+            "# Apply in the namespace Argo CD runs in (argocd).\n",
         );
         self.append_releases(&mut out, InstallFormat::ArgoCd);
         trim_separator(out)
@@ -1034,34 +948,6 @@ impl<'a> Rendered<'a> {
     }
 }
 
-/// An input's stand-in as a Helm value, for the form that has no input given.
-fn placeholder(input: &Input) -> Value {
-    random(input).map_or_else(
-        || {
-            input.default.as_ref().map_or_else(
-                || Value::String(format!("<{}>", input.name)),
-                InputValue::to_json,
-            )
-        },
-        |random| Value::String(format!("<random: {random}>")),
-    )
-}
-
-/// A release's `values` text as a value. Untyped: Helm values are any chart's own shape, an edge.
-pub(crate) fn parse_values(text: Option<&str>) -> Result<Value, String> {
-    match text.map(str::trim).filter(|t| !t.is_empty()) {
-        None => Ok(Value::Object(Map::new())),
-        Some(text) => {
-            let value: Value = serde_saphyr::from_str(text).map_err(|e| e.to_string())?;
-            Ok(if value.is_null() {
-                Value::Object(Map::new())
-            } else {
-                value
-            })
-        }
-    }
-}
-
 /// Merges `over` into `base` as Helm merges values files: maps merge key by key, anything else
 /// (lists included) replaces. Both are Helm values, an untyped edge.
 pub(crate) fn merge(base: &mut Value, over: Value) {
@@ -1077,52 +963,6 @@ pub(crate) fn merge(base: &mut Value, over: Value) {
             }
         }
         (base, over) => *base = over,
-    }
-}
-
-/// The path of the list a dotted path indexes into (`a.b` for `a.b.0.c`); `None` when it has no
-/// index.
-fn list_of(path: &str) -> Option<String> {
-    let segments: Vec<&str> = path.split('.').collect();
-    let at = segments.iter().position(|s| s.parse::<usize>().is_ok())?;
-    Some(segments.get(..at)?.join("."))
-}
-
-/// Sets `value` at a dotted path; numeric segments index lists, which grow as needed.
-pub(crate) fn set_path(root: &mut Value, path: &str, value: Value) {
-    let mut node = root;
-    let segments: Vec<&str> = path.split('.').collect();
-    for (i, segment) in segments.iter().enumerate() {
-        let last = i == segments.len() - 1;
-        if let Ok(index) = segment.parse::<usize>() {
-            if !node.is_array() {
-                *node = Value::Array(Vec::new());
-            }
-            let Value::Array(items) = node else { return };
-            while items.len() <= index {
-                items.push(Value::Null);
-            }
-            let Some(slot) = items.get_mut(index) else {
-                return;
-            };
-            if last {
-                *slot = value;
-                return;
-            }
-            node = slot;
-        } else {
-            if !node.is_object() {
-                *node = Value::Object(Map::new());
-            }
-            let Value::Object(map) = node else { return };
-            if last {
-                map.insert((*segment).to_owned(), value);
-                return;
-            }
-            node = map
-                .entry((*segment).to_owned())
-                .or_insert_with(|| Value::Object(Map::new()));
-        }
     }
 }
 
@@ -1188,12 +1028,8 @@ mod tests {
         snapshot().components.remove(id).unwrap().declaration
     }
 
-    fn guide(
-        component: &str,
-        profile: &str,
-        zeabur_namespace: &str,
-    ) -> Result<InstallGuide, InstallError> {
-        super::guide(&snapshot().components[component], profile, zeabur_namespace)
+    fn guide(component: &str, zeabur_namespace: &str) -> Result<InstallGuide, InstallError> {
+        super::guide(&snapshot().components[component], zeabur_namespace)
     }
 
     /// The values written for a chart read back the same, whatever the strings look like.
@@ -1241,38 +1077,24 @@ mod tests {
     }
 
     #[test]
-    fn a_dotted_path_with_an_index_builds_maps_and_lists() {
-        let mut root = json!({});
-        set_path(&mut root, "provider.name", json!("<provider>"));
-        set_path(&mut root, "extraArgs.1", json!("x"));
-        assert_eq!(
-            root,
-            json!({"provider": {"name": "<provider>"}, "extraArgs": [null, "x"]})
-        );
-    }
-
-    #[test]
-    fn every_component_renders_in_every_form_and_profile_as_valid_yaml() {
+    fn every_component_renders_in_every_form_as_valid_yaml() {
         for (component, _) in &files() {
-            for profile in PROFILES {
-                let guide = guide(component, profile, "zeabur")
-                    .unwrap_or_else(|e| panic!("{component} {profile}: {e}"));
-                for text in &guide.formats {
-                    assert!(
-                        !text.text.trim().is_empty(),
-                        "{component} {:?}",
-                        text.format
-                    );
-                    if text.format != InstallFormat::Helm {
-                        for document in text.text.split("\n---\n") {
-                            let parsed: Result<Value, _> = serde_saphyr::from_str(document);
-                            assert!(
-                                parsed.is_ok(),
-                                "{component} {profile} {:?} does not parse: {:?}\n{document}",
-                                text.format,
-                                parsed.err()
-                            );
-                        }
+            let guide = guide(component, "zeabur").unwrap_or_else(|e| panic!("{component}: {e}"));
+            for text in &guide.formats {
+                assert!(
+                    !text.text.trim().is_empty(),
+                    "{component} {:?}",
+                    text.format
+                );
+                if text.format != InstallFormat::Helm {
+                    for document in text.text.split("\n---\n") {
+                        let parsed: Result<Value, _> = serde_saphyr::from_str(document);
+                        assert!(
+                            parsed.is_ok(),
+                            "{component} {:?} does not parse: {:?}\n{document}",
+                            text.format,
+                            parsed.err()
+                        );
                     }
                 }
             }
@@ -1284,63 +1106,50 @@ mod tests {
     #[test]
     fn the_k3s_form_holds_the_objects_the_installer_writes() {
         let key = |o: &Value| format!("{}/{}", o["kind"], o["metadata"]["name"]);
-        for (id, declaration) in files() {
-            if !declaration.inputs.is_empty() {
+        for component in snapshot().components.into_values() {
+            if !component.declaration.secrets.is_empty() {
                 continue;
             }
-            let component = ComponentFile {
-                id: id.clone(),
-                source_digest: String::new(),
-                declaration,
-                render: zeabur_catalog_format::api::Render {
-                    kubernetes_version: String::new(),
-                    profiles: std::collections::BTreeMap::new(),
-                },
-                measurements: Vec::new(),
-                readmes: Vec::new(),
-            };
+            let id = component.id.clone();
             // The files of manifest releases hold neither kind.
             let manifests: engine::Manifests = engine::downloads(&component)
                 .unwrap()
                 .into_iter()
                 .map(|d| (d.url, "".into()))
                 .collect();
-            for profile in PROFILES {
-                let mut written: Vec<Value> = engine::steps_of(
-                    &component,
-                    "",
-                    profile,
-                    &manifests,
-                    &[],
-                    &engine::Contributions::default(),
-                    "zeabur",
-                )
+            let mut written: Vec<Value> = engine::steps_of(
+                &component,
+                "",
+                &manifests,
+                &engine::Resolved::default(),
+                &engine::Contributions::default(),
+                "zeabur",
+            )
+            .unwrap()
+            .into_iter()
+            .flat_map(|step| step.objects)
+            .map(|desired| {
+                let mut object = desired.object;
+                object.metadata.annotations = None;
+                serde_json::to_value(object).unwrap()
+            })
+            .filter(|o| o["kind"] == "HelmChart" || o["kind"] == "Namespace")
+            .collect();
+            let k3s = guide(&id, "zeabur")
+                .unwrap()
+                .formats
+                .into_iter()
+                .find(|f| f.format == InstallFormat::K3s)
+                .unwrap()
+                .text;
+            let mut exported: Vec<Value> = serde_saphyr::from_multiple::<Value>(&k3s)
                 .unwrap()
                 .into_iter()
-                .flat_map(|step| step.objects)
-                .map(|desired| {
-                    let mut object = desired.object;
-                    object.metadata.annotations = None;
-                    serde_json::to_value(object).unwrap()
-                })
                 .filter(|o| o["kind"] == "HelmChart" || o["kind"] == "Namespace")
                 .collect();
-                let k3s = guide(&id, profile, "zeabur")
-                    .unwrap()
-                    .formats
-                    .into_iter()
-                    .find(|f| f.format == InstallFormat::K3s)
-                    .unwrap()
-                    .text;
-                let mut exported: Vec<Value> = serde_saphyr::from_multiple::<Value>(&k3s)
-                    .unwrap()
-                    .into_iter()
-                    .filter(|o| o["kind"] == "HelmChart" || o["kind"] == "Namespace")
-                    .collect();
-                written.sort_by_key(key);
-                exported.sort_by_key(key);
-                assert_eq!(exported, written, "{id} {profile}");
-            }
+            written.sort_by_key(key);
+            exported.sort_by_key(key);
+            assert_eq!(exported, written, "{id}");
         }
     }
 
@@ -1348,12 +1157,12 @@ mod tests {
     fn a_privileged_component_gets_a_privileged_namespace() {
         let mut file = file("cloudnative-pg");
         file.security.pod_security = zeabur_catalog_format::common::PodSecurity::Privileged;
-        let rendered = Rendered::new("x", &file, Profile::SingleNode).unwrap();
+        let rendered = Rendered::new("x", &file).unwrap();
         let k3s = rendered.k3s();
         let namespace = k3s.find("kind: Namespace").unwrap();
         assert!(namespace < k3s.find("kind: HelmChart").unwrap());
         for (id, _) in &files() {
-            let guide = guide(id, "multi-node", "zeabur").unwrap();
+            let guide = guide(id, "zeabur").unwrap();
             if guide.security.pod_security != "privileged" {
                 continue;
             }
@@ -1370,7 +1179,7 @@ mod tests {
 
     #[test]
     fn a_baseline_component_gets_a_baseline_namespace_in_every_form() {
-        let guide = guide("k8up", "single-node", "zeabur").unwrap();
+        let guide = guide("k8up", "zeabur").unwrap();
         assert_eq!(guide.security.pod_security, "baseline");
         for text in &guide.formats {
             let label = if text.format == InstallFormat::Helm {
@@ -1384,7 +1193,7 @@ mod tests {
 
     /// The Flux form's objects of `component`, parsed.
     fn flux_documents(component: &str) -> Vec<Value> {
-        let text = guide(component, "single-node", "zeabur")
+        let text = guide(component, "zeabur")
             .unwrap()
             .formats
             .into_iter()
@@ -1496,7 +1305,7 @@ mod tests {
     #[test]
     fn components_k3s_also_packages_say_to_disable_its_copy_first() {
         for (component, _) in &files() {
-            let guide = guide(component, "single-node", "zeabur").unwrap();
+            let guide = guide(component, "zeabur").unwrap();
             let expected: &[&str] = match component.as_str() {
                 "traefik" => &["traefik"],
                 "metrics-server" => &["metrics-server"],
@@ -1515,17 +1324,16 @@ mod tests {
         }
     }
 
-    /// Representative cases: an OCI chart with a profile (cert-manager), an HTTP repository with
-    /// asked inputs (velero), generated inputs stored in Secrets (crowdsec), a manifest
+    /// Representative cases: an OCI chart (cert-manager), an HTTP repository with settings that
+    /// need a value and Secret keys (velero), generated Secret keys (crowdsec), a manifest
     /// release before a chart (traefik), and the k3s packaged notes (traefik, metrics-server).
-    const GOLDEN: [(&str, &str); 7] = [
-        ("cert-manager", "single-node"),
-        ("cert-manager", "multi-node"),
-        ("velero", "single-node"),
-        ("crowdsec", "single-node"),
-        ("traefik", "multi-node"),
-        ("metrics-server", "single-node"),
-        ("victoria-logs", "single-node"),
+    const GOLDEN: [&str; 6] = [
+        "cert-manager",
+        "velero",
+        "crowdsec",
+        "traefik",
+        "metrics-server",
+        "victoria-logs",
     ];
 
     #[test]
@@ -1533,15 +1341,15 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
         let update = std::env::var_os("ZEABUR_UPDATE_GOLDEN").is_some();
         let mut stale = Vec::new();
-        for (component, profile) in GOLDEN {
-            for text in guide(component, profile, "zeabur").unwrap().formats {
+        for component in GOLDEN {
+            for text in guide(component, "zeabur").unwrap().formats {
                 let format = match text.format {
                     InstallFormat::Helm => "helm.sh",
                     InstallFormat::K3s => "k3s.yaml",
                     InstallFormat::Flux => "flux.yaml",
                     InstallFormat::ArgoCd => "argocd.yaml",
                 };
-                let path = dir.join(format!("{component}-{profile}-{format}"));
+                let path = dir.join(format!("{component}-{format}"));
                 if update {
                     std::fs::create_dir_all(&dir).unwrap();
                     std::fs::write(&path, &text.text).unwrap();

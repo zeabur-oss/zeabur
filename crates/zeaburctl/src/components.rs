@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Subcommand, ValueEnum};
 use zeabur_catalog::api::Snapshot;
-use zeabur_catalog::install::{InstallError, InstallFormat, PROFILES, guide};
+use zeabur_catalog::install::{InstallError, InstallFormat, guide};
 
 use crate::output;
 
@@ -39,9 +39,6 @@ struct ExportArgs {
     /// `argocd`: Argo CD `Application` objects.
     #[arg(long, value_enum, default_value_t = Format::Helmchart)]
     format: Format,
-    /// The sizing: `single-node` or `multi-node`.
-    #[arg(long, default_value = PROFILES[0], value_parser = PROFILES)]
-    profile: String,
     /// The namespace Zeabur runs in, which Zeabur's objects admit.
     #[arg(long, default_value = "zeabur")]
     zeabur_namespace: String,
@@ -96,7 +93,7 @@ fn text(args: &ExportArgs, snapshot: &Snapshot) -> Result<String, InstallError> 
             .components
             .get(component)
             .ok_or_else(|| InstallError::UnknownComponent(component.clone()))?;
-        let text = guide(file, &args.profile, &args.zeabur_namespace)?
+        let text = guide(file, &args.zeabur_namespace)?
             .formats
             .into_iter()
             .find(|f| f.format == format)
@@ -180,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn export_refuses_an_unknown_component_or_profile() {
+    fn export_refuses_an_unknown_component_and_the_old_profile_flag() {
         assert!(matches!(
             text_of(&export(&["nope"])),
             Err(InstallError::UnknownComponent(_))
