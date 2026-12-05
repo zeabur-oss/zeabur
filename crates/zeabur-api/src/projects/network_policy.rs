@@ -19,7 +19,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::http_route::HttpRoute;
-use zeabur_model::{HttpRouteExt, Project, WorkloadKind, id};
+use zeabur_model::{Connection, HttpRouteExt, Project, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{
     self, ContainerPort, PortRef, Preset, Reachability, ServiceTarget, Workload,
@@ -114,10 +114,10 @@ impl Facts {
 pub(crate) async fn extension(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
-    project: &Project,
+    connections: &[Connection],
     unreadable: &mut Vec<UnreadableView>,
 ) -> Result<Option<Reachability>, ApiError> {
-    Ok(read(cluster, snapshot, project, unreadable)
+    Ok(read(cluster, snapshot, connections, unreadable)
         .await?
         .map(|facts| network_policy::reachability(facts.input())))
 }
@@ -131,16 +131,19 @@ pub(crate) async fn extension(
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
-    project: &Project,
+    connections: &[Connection],
     unreadable: &mut Vec<UnreadableView>,
 ) -> Result<Option<Facts>, ApiError> {
-    let reading = crate::cluster::modules::read_in(
-        cluster,
-        &network_policy::NETWORK_POLICIES,
-        Some(&snapshot.namespace),
-    )
-    .await
-    .map_err(|e| ApiError::from(e.into_problem("network policies")))?;
+    // A namespace the person cannot list stays unread, and a selector on its labels stays Limited.
+    let (reading, namespaces) = futures_util::join!(
+        crate::cluster::modules::read_in(
+            cluster,
+            &network_policy::NETWORK_POLICIES,
+            Some(&snapshot.namespace),
+        ),
+        cluster.namespaces(),
+    );
+    let reading = reading.map_err(|e| ApiError::from(e.into_problem("network policies")))?;
     let objects = match reading {
         Reading::Objects(objects) => objects,
         Reading::NotInstalled => return Ok(None),
@@ -150,8 +153,7 @@ pub(crate) async fn read(
         }
     };
     let workloads = services(snapshot);
-    let connections: Vec<(String, String)> = project
-        .connections
+    let connections: Vec<(String, String)> = connections
         .iter()
         .map(|c| {
             (
@@ -160,11 +162,9 @@ pub(crate) async fn read(
             )
         })
         .collect();
-    // A namespace the person cannot list stays unread, and a selector on its labels stays Limited.
-    let namespaces = cluster.namespaces().await.unwrap_or_default();
     Ok(Some(Facts {
         namespace: snapshot.namespace.clone(),
-        namespaces,
+        namespaces: namespaces.unwrap_or_default(),
         policies: objects
             .into_iter()
             .filter_map(|object| object.try_parse().ok())

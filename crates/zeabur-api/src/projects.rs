@@ -345,41 +345,28 @@ pub(crate) struct ProjectRead {
     pub(crate) events: Vec<zeabur_gaps::Event>,
 }
 
-/// What the controllers of the failed Jobs record in `status.conditions`. A controller that is
-/// gone, not served or not readable says nothing; the Job's own conditions still do.
-async fn job_owners(cluster: &dyn Cluster, snapshot: &Snapshot) -> Vec<zeabur_gaps::Owner> {
-    let wanted = zeabur_gaps::failed_job_owners(snapshot);
-    if wanted.is_empty() {
-        return Vec::new();
-    }
-    let Ok(served) = cluster.served_resources().await else {
-        return Vec::new();
-    };
-    let reads = wanted.into_iter().filter_map(|owner| {
-        let group = zeabur_model::adapters::api_group(&owner.api_version);
-        let resource = served
-            .iter()
-            .find(|s| s.namespaced && s.group == group && s.kind == owner.kind)?
-            .as_ref();
-        Some(async move {
-            let found = cluster
-                .find_object(&resource, Some(&snapshot.namespace), &owner.name)
-                .await
-                .ok()??;
-            let status: zeabur_model::readiness::GenericStatus =
-                serde_json::from_value(found.data.get("status")?.clone()).ok()?;
+/// What the controllers of the failed Jobs record in `status.conditions`, from the owners
+/// [`owners::read`] found. A controller that is gone, not served or not readable says nothing;
+/// the Job's own conditions still do.
+fn job_owners(snapshot: &Snapshot) -> Vec<zeabur_gaps::Owner> {
+    zeabur_gaps::failed_job_owners(snapshot)
+        .into_iter()
+        .filter_map(|owner| {
+            let group = zeabur_model::adapters::api_group(&owner.api_version);
+            let found = snapshot.owners.iter().find(|o| {
+                zeabur_model::adapters::api_group(&o.api_version) == group
+                    && o.kind == owner.kind
+                    && o.metadata.name.as_deref() == Some(owner.name.as_str())
+                    && o.metadata.uid.as_deref() == Some(owner.uid.as_str())
+            })?;
             Some(zeabur_gaps::Owner {
                 group: group.to_owned(),
                 kind: owner.kind.clone(),
                 name: owner.name.clone(),
-                status,
+                uid: owner.uid.clone(),
+                status: found.status.clone()?,
             })
         })
-    });
-    futures_util::future::join_all(reads)
-        .await
-        .into_iter()
-        .flatten()
         .collect()
 }
 
@@ -400,7 +387,6 @@ pub(crate) async fn read(
     owners::read(cluster, &mut snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
     zeabur_graph::with_http_routes(&mut projection, &http_routes);
-    node_addresses(cluster, &snapshot, &mut projection, &mut unreadable).await;
     // Diagnoses read the namespace's events too. Without them (refused, or the read failed) the
     // pods' status still tells most of it, so the document is served and the refusal is named.
     let events: Vec<zeabur_gaps::Event> = match events {
@@ -416,14 +402,26 @@ pub(crate) async fn read(
     };
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource == "services");
-    let owners = job_owners(cluster, &snapshot).await;
+    let owners = job_owners(&snapshot);
     let namespace = zeabur_gaps::Namespace::new(&snapshot, &events, &http_routes)
         .services_readable(services_readable)
         .owners(&owners);
     for service in &mut projection.services {
         service.diagnoses = namespace.diagnose(service);
     }
-    builds::built_images(cluster, project, &mut projection.services, now).await;
+    let mut policy_unreadable = Vec::new();
+    let (nodes_unreadable, (), network_policy) = futures_util::join!(
+        node_addresses(cluster, &snapshot, &mut projection.endpoints),
+        builds::built_images(cluster, project, &mut projection.services, now),
+        network_policy::extension(
+            cluster,
+            &snapshot,
+            &projection.connections,
+            &mut policy_unreadable
+        ),
+    );
+    unreadable.extend(nodes_unreadable);
+    unreadable.extend(policy_unreadable);
     for service in &mut projection.services {
         service.verdict = Some(crate::services::verdict::of(service, now));
     }
@@ -435,8 +433,7 @@ pub(crate) async fn read(
             .map(|s| s.status.health),
     );
     let extensions = ProjectExtensions {
-        network_policy: network_policy::extension(cluster, &snapshot, &projection, &mut unreadable)
-            .await?,
+        network_policy: network_policy?,
     };
     Ok(ProjectRead {
         document: ProjectDocument {
@@ -454,28 +451,29 @@ pub(crate) async fn read(
 
 /// Adds the node addresses of every node port, read with the person's own credential. Members may
 /// list nodes (`zeabur-member`), so this asks for no new right. Without a node port nothing is
-/// read. A refused list is named, and the node ports stay without addresses.
+/// read. A refused list is returned, and the node ports stay without addresses.
 async fn node_addresses(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
-    projection: &mut zeabur_model::Project,
-    unreadable: &mut Vec<UnreadableView>,
-) {
-    let has_node_port = projection
-        .endpoints
+    endpoints: &mut [zeabur_model::Endpoint],
+) -> Option<UnreadableView> {
+    let has_node_port = endpoints
         .iter()
         .flat_map(|e| &e.ports)
         .any(|p| p.node_port.is_some());
     if !has_node_port {
-        return;
+        return None;
     }
     match cluster.list::<Node>(None).await {
-        Ok(nodes) => zeabur_graph::with_node_addresses(&mut projection.endpoints, &nodes, snapshot),
-        Err(zeabur_kube::ClusterError::Status(status)) => unreadable.push(UnreadableView {
+        Ok(nodes) => {
+            zeabur_graph::with_node_addresses(endpoints, &nodes, snapshot);
+            None
+        }
+        Err(zeabur_kube::ClusterError::Status(status)) => Some(UnreadableView {
             resource: "nodes".to_owned(),
             kubernetes: status,
         }),
-        Err(_) => {}
+        Err(_) => None,
     }
 }
 
@@ -500,4 +498,94 @@ pub(crate) fn not_found(project: &str, kind: &str, name: &str) -> ApiError {
         Kind::NotFound,
         format!("Project {project} has no {kind} named {name}, or you cannot see it."),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use zeabur_graph::OwnerObject;
+    use zeabur_kube::k8s_openapi::api::batch::v1::{Job, JobCondition, JobStatus};
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
+    use zeabur_model::readiness::{Condition, GenericStatus};
+
+    use super::*;
+
+    fn failed_job(name: &str, backup: &str) -> Job {
+        Job {
+            metadata: ObjectMeta {
+                name: Some(name.to_owned()),
+                owner_references: Some(vec![OwnerReference {
+                    api_version: "k8up.io/v1".to_owned(),
+                    kind: "Backup".to_owned(),
+                    name: backup.to_owned(),
+                    uid: format!("{backup}-uid"),
+                    controller: Some(true),
+                    ..OwnerReference::default()
+                }]),
+                ..ObjectMeta::default()
+            },
+            status: Some(JobStatus {
+                conditions: Some(vec![JobCondition {
+                    type_: "Failed".to_owned(),
+                    status: "True".to_owned(),
+                    ..JobCondition::default()
+                }]),
+                ..JobStatus::default()
+            }),
+            ..Job::default()
+        }
+    }
+
+    fn backup(name: &str, status: Option<GenericStatus>) -> OwnerObject {
+        OwnerObject {
+            api_version: "k8up.io/v1".to_owned(),
+            kind: "Backup".to_owned(),
+            resource: "backups".to_owned(),
+            metadata: ObjectMeta {
+                name: Some(name.to_owned()),
+                uid: Some(format!("{name}-uid")),
+                ..ObjectMeta::default()
+            },
+            status,
+        }
+    }
+
+    #[test]
+    fn a_failed_job_gets_its_controllers_status_from_the_owners_read() {
+        let says = GenericStatus {
+            conditions: vec![Condition {
+                type_: "Completed".to_owned(),
+                status: "False".to_owned(),
+                reason: Some("Failed".to_owned()),
+                message: Some("repository is locked".to_owned()),
+            }],
+            ..GenericStatus::default()
+        };
+        let snapshot = Snapshot {
+            jobs: vec![
+                failed_job("nightly-1", "nightly"),
+                failed_job("hourly-1", "hourly"),
+            ],
+            owners: vec![
+                backup("nightly", Some(says.clone())),
+                backup("hourly", None),
+            ],
+            ..Snapshot::default()
+        };
+
+        let owners = job_owners(&snapshot);
+
+        let read: Vec<(&str, &GenericStatus)> = owners
+            .iter()
+            .map(|o| (o.name.as_str(), &o.status))
+            .collect();
+        assert_eq!(
+            read,
+            [("nightly", &says)],
+            "an unreadable owner says nothing"
+        );
+        assert_eq!(
+            (owners[0].group.as_str(), owners[0].kind.as_str()),
+            ("k8up.io", "Backup")
+        );
+    }
 }

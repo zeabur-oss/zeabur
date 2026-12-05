@@ -71,6 +71,11 @@ fn read(input: &[Value], namespace: &str, now: Option<Timestamp>) -> Result<Read
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned(),
+                    uid: object
+                        .pointer("/metadata/uid")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
                     status,
                 });
             }

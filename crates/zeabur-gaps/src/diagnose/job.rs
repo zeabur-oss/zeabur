@@ -27,12 +27,14 @@ pub struct Owner {
     pub kind: String,
     /// Its name.
     pub name: String,
+    /// Its UID.
+    pub uid: String,
     /// Its `status`, as [`readiness::generic`] reads it.
     pub status: GenericStatus,
 }
 
-/// The owners by API group, kind and name.
-pub(super) type Owners<'a> = BTreeMap<(&'a str, &'a str, &'a str), &'a Owner>;
+/// The owners by API group, kind, name and UID.
+pub(super) type Owners<'a> = BTreeMap<(&'a str, &'a str, &'a str, &'a str), &'a Owner>;
 
 /// What a failed Job and its owner say about the failure.
 pub(super) struct JobFailure<'a> {
@@ -71,8 +73,8 @@ pub fn failed_job_owners(snapshot: &Snapshot) -> Vec<&OwnerReference> {
         .filter_map(|job| controller_of(&job.metadata))
         .filter(|owner| owner.kind != "CronJob")
         .collect();
-    owners.sort_by_key(|o| (&o.api_version, &o.kind, &o.name));
-    owners.dedup_by_key(|o| (&o.api_version, &o.kind, &o.name));
+    owners.sort_by_key(|o| (&o.api_version, &o.kind, &o.name, &o.uid));
+    owners.dedup_by_key(|o| (&o.api_version, &o.kind, &o.name, &o.uid));
     owners
 }
 
@@ -83,7 +85,7 @@ impl<'a> JobFailure<'a> {
         let owner = controller_of(&job.metadata)
             .and_then(|r| {
                 let group = api_group(&r.api_version);
-                owners.get(&(group, r.kind.as_str(), r.name.as_str()))
+                owners.get(&(group, r.kind.as_str(), r.name.as_str(), r.uid.as_str()))
             })
             .and_then(|owner| {
                 let explained = readiness::generic(&ObjectMeta::default(), &owner.status);

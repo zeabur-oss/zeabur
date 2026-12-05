@@ -45,7 +45,8 @@
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::{Api, DynamicObject, GetParams, ListParams};
-use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _};
+use kube::core::discovery::v2::APIGroupDiscovery;
+use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _, Version};
 use kube::discovery::{Discovery, Scope};
 
 use crate::port::{ClusterError, ObjectTarget, RawList};
@@ -206,6 +207,8 @@ pub(crate) fn hide_metadata(resource: &ResourceRef, metadata: &mut ObjectMeta) {
 
 /// Every resource the cluster serves, from discovery: the aggregated form (two requests, served
 /// since Kubernetes 1.30 [aggregated-discovery]) and, when that fails, one request per group.
+/// The two aggregated requests, `/apis` and `/api`, are sent together: kube-rs's
+/// `Discovery::run_aggregated` sends them one after the other.
 ///
 /// A resource is served when any version of its group serves it, not only the group's preferred
 /// version: an operator can move some kinds of a group to a new version and keep the others at
@@ -215,13 +218,67 @@ pub(crate) fn hide_metadata(resource: &ResourceRef, metadata: &mut ObjectMeta) {
 pub(crate) async fn served_resources(
     client: &kube::Client,
 ) -> Result<Vec<ServedResource>, ClusterError> {
-    let discovery = match Discovery::new(client.clone()).run_aggregated().await {
-        Ok(discovery) => discovery,
-        Err(_) => Discovery::new(client.clone()).run().await?,
+    let groups = match futures_util::try_join!(
+        client.list_api_groups_aggregated(),
+        client.list_core_api_versions_aggregated(),
+    ) {
+        Ok((groups, core)) => groups
+            .items
+            .into_iter()
+            .chain(core.items)
+            .filter_map(aggregated_group)
+            .collect(),
+        Err(_) => per_group(client).await?,
     };
-    let mut served: Vec<ServedResource> = discovery
+    let mut served: Vec<ServedResource> = groups
+        .into_iter()
+        .flat_map(|(preferred, every)| one_version(&preferred, every))
+        .collect();
+    served.sort();
+    Ok(served)
+}
+
+/// A group's preferred version and its resources at each version, highest priority first.
+type Group = (String, Vec<ServedResource>);
+
+/// A group of aggregated discovery, which lists its versions by preference [aggregated-discovery].
+fn aggregated_group(group: APIGroupDiscovery) -> Option<Group> {
+    let name = group.metadata.and_then(|m| m.name).unwrap_or_default();
+    let preferred = group.versions.first()?.version.clone()?;
+    let mut versions = group.versions;
+    versions.sort_by_cached_key(|v| {
+        std::cmp::Reverse(Version::parse(v.version.as_deref().unwrap_or_default()).priority())
+    });
+    let every = versions
+        .into_iter()
+        .flat_map(|version| {
+            let name = name.clone();
+            let v = version.version.unwrap_or_default();
+            version
+                .resources
+                .into_iter()
+                .map(move |resource| ServedResource {
+                    group: name.clone(),
+                    version: v.clone(),
+                    resource: resource.resource.unwrap_or_default(),
+                    kind: resource
+                        .response_kind
+                        .and_then(|kind| kind.kind)
+                        .unwrap_or_default(),
+                    namespaced: resource.scope.as_deref() == Some("Namespaced"),
+                    verbs: resource.verbs,
+                })
+        })
+        .collect();
+    Some((preferred, every))
+}
+
+/// The groups from one discovery request per group, for a cluster without aggregated discovery.
+async fn per_group(client: &kube::Client) -> Result<Vec<Group>, ClusterError> {
+    let discovery = Discovery::new(client.clone()).run().await?;
+    Ok(discovery
         .groups()
-        .flat_map(|group| {
+        .map(|group| {
             let every = group
                 .versions()
                 .flat_map(|version| group.versioned_resources(version))
@@ -234,11 +291,9 @@ pub(crate) async fn served_resources(
                     verbs: capabilities.operations,
                 })
                 .collect();
-            one_version(group.preferred_version_or_latest(), every)
+            (group.preferred_version_or_latest().to_owned(), every)
         })
-        .collect();
-    served.sort();
-    Ok(served)
+        .collect())
 }
 
 /// One entry per resource of a group, as kubectl picks it [server-preferred]: the group's

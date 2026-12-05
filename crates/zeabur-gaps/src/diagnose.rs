@@ -180,6 +180,7 @@ impl<'a> Namespace<'a> {
                     owner.group.as_str(),
                     owner.kind.as_str(),
                     owner.name.as_str(),
+                    owner.uid.as_str(),
                 ))
                 .or_insert(owner);
         }

@@ -61,6 +61,7 @@ kind: Backup
 metadata:
   name: nightly
   namespace: demo
+  uid: b1
 status:
   conditions:
     - type: Completed
