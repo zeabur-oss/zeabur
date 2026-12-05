@@ -183,9 +183,9 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
     {
         Box::pin(async move {
             let bytes = if url.ends_with("/catalog.json") {
-                let mut index: serde_json::Value = serde_json::from_slice(include_bytes!(
-                    "../../../zeabur-catalog/tests/catalog-api/v2/catalog.json"
-                ))
+                let mut index: serde_json::Value = serde_json::from_slice(
+                    &zeabur_catalog::api::fixture_file("catalog.json").unwrap(),
+                )
                 .unwrap();
                 index["components"]
                     .as_array_mut()
@@ -194,9 +194,9 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
                 index["templates"] = serde_json::json!([]);
                 serde_json::to_vec(&index).unwrap()
             } else {
-                let mut file: serde_json::Value = serde_json::from_slice(include_bytes!(
-                    "../../../zeabur-catalog/tests/catalog-api/v2/components/velero.json"
-                ))
+                let mut file: serde_json::Value = serde_json::from_slice(
+                    &zeabur_catalog::api::fixture_file("components/velero.json").unwrap(),
+                )
                 .unwrap();
                 file["declaration"]["provides"]["registry"] = serde_json::json!({
                     "host": self.host,

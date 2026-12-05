@@ -19,7 +19,7 @@
     # that read its conformance cases and the chart corpus, and for its bundle (crosscheck.json).
     # Zeabur reads the catalog only from its API. A commit until catalog v0.7.0 is tagged.
     catalog = {
-      url = "github:zeabur-oss/catalog/5cf51098881b9eefcbc957af9c34a6c419fbcaef";
+      url = "github:zeabur-oss/catalog/f53dad53c71bb650be5d18c18f4b4b3ea026051a";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
@@ -121,6 +121,9 @@
               # Zeabur Catalog's source at the commit in flake.lock (scripts/render-chart-corpus.sh,
               # the conformance tests).
               ZEABUR_CATALOG = "${inputs.catalog}";
+              # Its static API, the catalog the tests read (`env!`), built offline by the
+              # catalog's own flake.
+              ZEABUR_CATALOG_API = "${inputs.catalog.packages.${system}.api}/v2";
               # The bundle of that commit (its crosscheck.json), built by the catalog's own flake.
               ZEABUR_CATALOG_BUNDLE = "${pkgs.runCommand "catalog-bundle" { } ''
                 mkdir $out

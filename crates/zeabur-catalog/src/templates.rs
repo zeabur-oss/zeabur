@@ -1407,12 +1407,15 @@ metadata:
 
     /// A template file of the fixture API, and the two files of Miniflux it was made
     /// from, at the same commit.
-    const MINIFLUX: &str = include_str!("../tests/catalog-api/v2/templates/miniflux.json");
+    fn miniflux() -> TemplateFile {
+        serde_json::from_slice(&crate::api::fixture_file("templates/miniflux.json").unwrap())
+            .unwrap()
+    }
 
     /// Miniflux's `template.yaml`, with the services that the API derives from its
     /// `manifests.yaml`.
     fn miniflux_files() -> template::Published {
-        let fetched: TemplateFile = serde_json::from_str(MINIFLUX).unwrap();
+        let fetched = miniflux();
         template::Published {
             template: serde_saphyr::from_str(include_str!(
                 "../tests/catalog-api/miniflux/template.yaml"
@@ -1424,7 +1427,7 @@ metadata:
 
     #[test]
     fn a_template_from_the_api_reads_and_renders_as_its_files_do() {
-        let fetched = Source::from(serde_json::from_str::<TemplateFile>(MINIFLUX).unwrap());
+        let fetched = Source::from(miniflux());
         let written = Source {
             file: Ok(miniflux_files()),
             manifests: include_str!("../tests/catalog-api/miniflux/manifests.yaml").to_owned(),
