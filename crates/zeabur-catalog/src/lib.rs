@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_catalog_format::common::{Distribution, Mode, Profile, WorkloadKind};
+use zeabur_catalog_format::common::{Distribution, WorkloadKind};
 use zeabur_catalog_format::component::Release;
 pub use zeabur_catalog_format::component::{Addon, DetectedWorkload, Detection};
 use zeabur_kube::ClusterFacts;
@@ -15,7 +15,9 @@ pub mod install;
 pub mod installed;
 mod kube_version;
 pub mod measured;
+pub mod migrate;
 pub mod readme;
+pub mod settings;
 pub mod templates;
 pub mod versions;
 pub mod zeabur;
@@ -43,8 +45,8 @@ pub struct Component {
     /// What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
     /// `en` is always there.
     pub summary: BTreeMap<String, String>,
-    /// Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
-    /// `recommended` or `optional`.
+    /// Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
+    /// `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
     pub defaults: BTreeMap<String, String>,
     /// The distributions it supports (`k3s`, …).
     pub distributions: Vec<String>,
@@ -87,14 +89,33 @@ fn tested_version(releases: &[Release], detection: &Detection) -> Option<String>
         })
 }
 
-/// The name the catalogue gives `mode`; a mode Zeabur does not know counts as unsupported.
-const fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Recommended => "recommended",
-        Mode::Optional => "optional",
-        Mode::Unsupported | Mode::Unknown => "unsupported",
-    }
-}
+/// The components Zeabur suggests, by cluster shape. Each other component is `optional`.
+pub const RECOMMENDED: [(&str, &[&str]); 2] = [
+    (
+        "single-node",
+        &[
+            "cert-manager",
+            "metrics-server",
+            "traefik",
+            "victoria-logs",
+            "victoria-metrics",
+        ],
+    ),
+    (
+        "multi-node",
+        &[
+            "blackbox-exporter",
+            "cert-manager",
+            "keda",
+            "longhorn",
+            "metrics-server",
+            "traefik",
+            "victoria-logs",
+            "victoria-metrics",
+            "victoria-metrics-operator",
+        ],
+    ),
+];
 
 /// The Kubernetes kind of a workload the catalogue detects a component by.
 const fn workload_kind(kind: WorkloadKind) -> Option<&'static str> {
@@ -130,13 +151,15 @@ pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
                     summary.insert("en".to_owned(), metadata.summary.trim().to_owned());
                     summary
                 },
-                defaults: Profile::ALL
+                defaults: RECOMMENDED
                     .into_iter()
-                    .map(|p| {
-                        (
-                            p.as_str().to_owned(),
-                            mode_name(declaration.defaults.mode(p)).to_owned(),
-                        )
+                    .map(|(shape, ids)| {
+                        let mode = if ids.contains(&file.id.as_str()) {
+                            "recommended"
+                        } else {
+                            "optional"
+                        };
+                        (shape.to_owned(), mode.to_owned())
                     })
                     .collect(),
                 distributions: declaration
@@ -222,8 +245,8 @@ pub enum Suggestion {
     Unsupported,
 }
 
-/// The catalogue profile of a cluster: `single-node` for one node (or when nodes cannot be
-/// counted), `multi-node` otherwise.
+/// The shape of a cluster: `single-node` for one node (or when nodes cannot be counted),
+/// `multi-node` otherwise.
 #[must_use]
 pub const fn profile(facts: &ClusterFacts) -> &'static str {
     match facts.nodes {

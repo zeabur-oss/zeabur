@@ -8,7 +8,7 @@
 //! releases. It is the only catalog Zeabur reads: the binary carries none. Nothing here does I/O:
 //! `zeabur-api` fetches the files and keeps the snapshot.
 //!
-//! The path names the API's major version (`v1`). Every catalog release on `v1` only adds to it
+//! The path names the API's major version (`v2`). Every catalog release on `v2` only adds to it
 //! [catalog-api], so Zeabur reads any of them and leaves out the fields it does not know. A file
 //! that does not decode is kept as a problem with its id ([`Snapshot::problems`],
 //! [`Snapshot::template_problems`]), not left out.
@@ -20,12 +20,12 @@ use std::io::{Read as _, Write as _};
 
 use serde::{Deserialize, Serialize};
 pub use zeabur_catalog_format::api::{ComponentFile, Entry, Index, TemplateFile};
-use zeabur_catalog_format::common::{Mode, Profile, Reference};
+use zeabur_catalog_format::common::Reference;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::dns::is_dns_label;
 
 /// Where the API is when no mirror is set.
-pub const DEFAULT_URL: &str = "https://oss-catalog.zeabur.com/v1/";
+pub const DEFAULT_URL: &str = "https://oss-catalog.zeabur.com/v2/";
 
 /// The largest file Zeabur reads from the API.
 pub const MAX_FILE: usize = 1 << 20;
@@ -115,12 +115,6 @@ fn listed_file<T: serde::de::DeserializeOwned>(
         return Err(ApiError::Mismatch(file.to_owned()));
     }
     Ok(serde_json::from_slice(bytes).map_err(|e| e.to_string()))
-}
-
-/// The profile named `name` (`single-node`).
-#[must_use]
-pub fn profile(name: &str) -> Option<Profile> {
-    Profile::ALL.into_iter().find(|p| p.as_str() == name)
 }
 
 /// One catalog release as Zeabur read it: `catalog.json` and every file it lists.
@@ -263,19 +257,15 @@ impl Snapshot {
         })
     }
 
-    /// The component that provides `capability` and an install would choose on `profile`
-    /// [installers]: the first in id order that is `recommended`, else the first `optional`.
+    /// The component that provides `capability` and an install would choose [installers]: the
+    /// first in id order.
     ///
     /// [installers]: https://github.com/zeabur-oss/catalog/blob/main/docs/reference/installers.mdx#install-order
     #[must_use]
-    pub fn provider(&self, capability: &str, profile: Profile) -> Option<&ComponentFile> {
-        let offering = |mode: Mode| {
-            self.components.values().find(|c| {
-                c.declaration.capability() == Some(capability)
-                    && c.declaration.mode(profile) == mode
-            })
-        };
-        offering(Mode::Recommended).or_else(|| offering(Mode::Optional))
+    pub fn provider(&self, capability: &str) -> Option<&ComponentFile> {
+        self.components
+            .values()
+            .find(|c| c.declaration.capability() == Some(capability))
     }
 
     /// The ids of the components whose `requires` names `id` or its capability.
@@ -325,8 +315,8 @@ impl Snapshot {
     }
 }
 
-/// The API of the Zeabur Catalog release in `flake.lock` (`ZEABUR_CATALOG_API`, set by the dev
-/// shell): the catalog the tests read. It is read when called, so no build embeds it.
+/// The API of the Zeabur Catalog commit in `flake.lock`, kept in `tests/catalog-api/v2`: the
+/// catalog the tests read. It is read when called, so no build embeds it.
 ///
 /// # Errors
 ///
@@ -357,7 +347,7 @@ pub fn fixture() -> Result<Snapshot, String> {
 /// There is no such file.
 #[cfg(any(test, feature = "fixture"))]
 pub fn fixture_file(name: &str) -> Result<Vec<u8>, String> {
-    let dir = std::path::Path::new(env!("ZEABUR_CATALOG_API"));
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/catalog-api/v2"));
     std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))
 }
 
@@ -369,8 +359,9 @@ mod tests {
         Timestamp::from_second(n).unwrap()
     }
 
-    const INDEX: &[u8] = include_bytes!("../tests/api/catalog.json");
-    const CERT_MANAGER: &[u8] = include_bytes!("../tests/api/cert-manager.json");
+    const INDEX: &[u8] = include_bytes!("../tests/catalog-api/v2/catalog.json");
+    const CERT_MANAGER: &[u8] =
+        include_bytes!("../tests/catalog-api/v2/components/cert-manager.json");
 
     fn only_cert_manager() -> Index {
         let mut index = index(INDEX).unwrap();

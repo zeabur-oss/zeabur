@@ -682,6 +682,17 @@ pub enum WriteBody {
     ///
     /// [k8s-ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/
     Apply(serde_json::Value),
+    /// A server-side apply as [`WriteBody::Apply`], as another field manager. A later apply by
+    /// one manager removes only the fields it owns, so an apply as Zeabur that leaves out a field
+    /// keeps the field this manager wrote [k8s-ssa-managers].
+    ///
+    /// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+    ApplyAs {
+        /// The field manager.
+        field_manager: &'static str,
+        /// The object.
+        object: serde_json::Value,
+    },
     /// An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource
     /// [k8s-ephemeral]: kube-apiserver keeps only the change to `spec.ephemeralContainers` and
     /// refuses one that changes or removes a container already there. RBAC sees a `patch` of

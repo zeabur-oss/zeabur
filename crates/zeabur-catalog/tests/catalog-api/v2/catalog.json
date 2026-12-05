@@ -1,0 +1,310 @@
+{
+  "catalog": {
+    "version": "0.7.0",
+    "commit": "5cf51098881b9eefcbc957af9c34a6c419fbcaef"
+  },
+  "kubernetes": [
+    "1.34.0",
+    "1.35.0",
+    "1.36.0",
+    "1.37.0"
+  ],
+  "distributions": [
+    {
+      "name": "k3s",
+      "version": "v1.37.2+k3s1"
+    },
+    {
+      "name": "rke2",
+      "version": "v1.37.2+rke2r1"
+    },
+    {
+      "name": "kubesolo",
+      "version": "v1.3.1"
+    }
+  ],
+  "components": [
+    {
+      "id": "blackbox-exporter",
+      "sourceDigest": "h1:bHjmTd+vo6r4UINbcBmDi8kgqyzkLibNbY4tbyOHGAU="
+    },
+    {
+      "id": "cert-manager",
+      "sourceDigest": "h1:RkCnoeQfNlTySj71Fz1lUtFeUcYnR7XCArO/u/qGC4Y="
+    },
+    {
+      "id": "cloudnative-pg",
+      "sourceDigest": "h1:R6bt+5iRQFqs/68NE4wwgHmE7VIppI4WWJKvYPM9Q20="
+    },
+    {
+      "id": "crowdsec",
+      "sourceDigest": "h1:l47BLKrACA2dfVl9oD5Bt+95vYIBxO15n47Df8S6aJg="
+    },
+    {
+      "id": "dragonfly-operator",
+      "sourceDigest": "h1:PKPGiTXkHSF7xzOBiiSVEINqOPPmGQGvjiHQDR1Nw28="
+    },
+    {
+      "id": "external-secrets",
+      "sourceDigest": "h1:DoxmnjL4I6jMtf1I0bYXVX9RyIgq2RgRiMbCO3MBYnE="
+    },
+    {
+      "id": "falco",
+      "sourceDigest": "h1:EG+uWxquE8ACRSxY41dA1hlWTBM2fWtCDMsUjsB0/Kw="
+    },
+    {
+      "id": "k8up",
+      "sourceDigest": "h1:nqp6dbib0lzGyZQk8IpOA9+hdte/kgB8L+aEkvAb6ig="
+    },
+    {
+      "id": "keda",
+      "sourceDigest": "h1:q92mX85Os4u3ox9Hg8uarj3kUMjgRNeB+rOeDuR6vTc="
+    },
+    {
+      "id": "keda-http-add-on",
+      "sourceDigest": "h1:OA+6qxNH2pAxcVo9O1cRiXEmJKlprvDsqNKTk6bg23M="
+    },
+    {
+      "id": "keel",
+      "sourceDigest": "h1:GFQgMwj/3n7WxOAYnfo5eWOX5sWwNo9Ni8J6lOG9OmQ="
+    },
+    {
+      "id": "local-path-provisioner",
+      "sourceDigest": "h1:94SB/goN3R6inzPK0AnaEAzP/QJ/9cVfFZgcsT+/xAA="
+    },
+    {
+      "id": "longhorn",
+      "sourceDigest": "h1:xQQpYxBv0Hrf7ULugjht96UKZ2oCdiPQLauBU3CQ9p0="
+    },
+    {
+      "id": "mariadb-operator",
+      "sourceDigest": "h1:Y4JfOY5lwJPnK3JATc12ffwiPJfu990FiqRESbCzjo0="
+    },
+    {
+      "id": "metrics-server",
+      "sourceDigest": "h1:dZZ29ruRmBRy/A6obRy8L1e7QqgMqbF588aT4bmQTC0="
+    },
+    {
+      "id": "moco",
+      "sourceDigest": "h1:Zv+JcQRm4cS8RWaZg85UBFtqQNWevd4xI39eBhrUnRA="
+    },
+    {
+      "id": "percona-mongodb",
+      "sourceDigest": "h1:Mssq9xFcj5pwoeZiZYrOqwJGmfIxc+62ThPegXy9xRw="
+    },
+    {
+      "id": "reloader",
+      "sourceDigest": "h1:4p66puK24C0pB94+zGaXKt293b7hU4zGAzRp7wglPY4="
+    },
+    {
+      "id": "seaweedfs-operator",
+      "sourceDigest": "h1:S41/jvQygEYmj5KistF33S92TPsS8Qxtq1CzCgzgeoU="
+    },
+    {
+      "id": "system-upgrade-controller",
+      "sourceDigest": "h1:51jJvWkpoNxv/THy8ie7R16nPWeOaSDKMjaN9VSdOCI="
+    },
+    {
+      "id": "tailscale-operator",
+      "sourceDigest": "h1:DQRnKnOyEWrrN+akQFarlsKkfPmud3oi4KBTI2p5tKI="
+    },
+    {
+      "id": "traefik",
+      "sourceDigest": "h1:zDFEhWkswFlUsjIXNbrMShnAmn7tQAS/L7vlVeY6BHU="
+    },
+    {
+      "id": "trivy-operator",
+      "sourceDigest": "h1:cxwCl3WFgphzmwWINPm7uLfHEhiQwRiae1h7gdSrrrQ="
+    },
+    {
+      "id": "velero",
+      "sourceDigest": "h1:Ql0CAiOObOshaaiKauqxG3X4JrqfNRwDTUe+KVN4hq0="
+    },
+    {
+      "id": "vertical-pod-autoscaler",
+      "sourceDigest": "h1:ypUUYhZ0uhOHUCq3Rm0kTEGHOKqdriFRzJPNaxaeGvc="
+    },
+    {
+      "id": "victoria-logs",
+      "sourceDigest": "h1:8s8zi3veWlyCWyU7//RQkVVhZ4Mw5rzsKFxYYBOw0ow="
+    },
+    {
+      "id": "victoria-metrics",
+      "sourceDigest": "h1:9mPPY8eEpF3uz3k6vbQErwzop4F02BS/rx8BAGQdmLU="
+    },
+    {
+      "id": "victoria-metrics-operator",
+      "sourceDigest": "h1:30N+MJd2+TP5YGEsk3OqusWf+DwD76vL8zJEC6MqI9A="
+    },
+    {
+      "id": "zeabur-builder",
+      "sourceDigest": "h1:K0f7YZhyW5zHMd77xsbl1BDIUWGzZsy7KO5KYDe413I="
+    }
+  ],
+  "templates": [
+    {
+      "id": "anythingllm",
+      "sourceDigest": "h1:gWOojtp0ZZXku8HywEQNX2EfAWkFGQA8tVNgqgJZ4cM="
+    },
+    {
+      "id": "browserless",
+      "sourceDigest": "h1:AytpzNaGsbi0dGYIwm89Qen2onx/r/19RoC2C8XyzfU="
+    },
+    {
+      "id": "cliproxyapi",
+      "sourceDigest": "h1:hAxj0Obczbw+jWZKph6lb1OdUUwQmXJTauxB1Ry0/+o="
+    },
+    {
+      "id": "dify",
+      "sourceDigest": "h1:/4TE04/QgA4+HTBV4PEPB4kNK5AGUoh7Ibk6+Xst2U0="
+    },
+    {
+      "id": "error-pages",
+      "sourceDigest": "h1:NUGv3l/A4RykImXx+NafDlipjPWwB5EEsZKuQpwrYYA="
+    },
+    {
+      "id": "excalidraw",
+      "sourceDigest": "h1:y3txd3DgsAP4z3SHbb11md9y7a00EvsriHudZ1cHHMQ="
+    },
+    {
+      "id": "ghost",
+      "sourceDigest": "h1:Y32J6t8j9yUBqvM1k6TZOQfpYeY8h/7fakAdv82BJTE="
+    },
+    {
+      "id": "gitea",
+      "sourceDigest": "h1:WF0e2iKNS4DeNX7wXpb1InSCL6PzX9nB6FwoToLKxqs="
+    },
+    {
+      "id": "grafana",
+      "sourceDigest": "h1:5o3QT+l0okpng6GQBM3UJOQSodSt/XjtY/7vgn9j9K8="
+    },
+    {
+      "id": "halo",
+      "sourceDigest": "h1:MvTLg8fdd1Q1hi+9Nx0jYaP0rTIDz4IKXVik/cvaVSo="
+    },
+    {
+      "id": "hermes-agent",
+      "sourceDigest": "h1:rEt/R6DhQ7LugPE1Ylc+uf94IRgfOs6+DzUy77SDFwg="
+    },
+    {
+      "id": "librechat",
+      "sourceDigest": "h1:Ow0VrMSB/trsGjPYuju8QUC6o7bss3eYL5nGhEEcF50="
+    },
+    {
+      "id": "listmonk",
+      "sourceDigest": "h1:K0v3ALjUcDKaaOnWE7olEhrULXl9/hY8QsCL5Wr0WwM="
+    },
+    {
+      "id": "litellm",
+      "sourceDigest": "h1:DTFQKwwti89uxgdFf9GxFNO1SLowaCREvDi2bKLQk00="
+    },
+    {
+      "id": "lobechat",
+      "sourceDigest": "h1:N9uh833KRDXXc2Wz6LucSQDEaw7IgFNRr+rtAvFrd9M="
+    },
+    {
+      "id": "mattermost",
+      "sourceDigest": "h1:TdU533jftGHvImWJsvykERhMJunDt110vxn7g1hSE8U="
+    },
+    {
+      "id": "meilisearch",
+      "sourceDigest": "h1:jRyTI1yXK0HlK4t14prIwRSrkv7e9ekde9YHIKN2F94="
+    },
+    {
+      "id": "memos",
+      "sourceDigest": "h1:NnuRRUNxipW94mJPVznGdZ4vFvDuPtoqeyatBf1NRdk="
+    },
+    {
+      "id": "metabase",
+      "sourceDigest": "h1:K0j4uzAZTqf+BrpneWZJNTmhh811dWFnKii+tGS3nIU="
+    },
+    {
+      "id": "miniflux",
+      "sourceDigest": "h1:ZX8moJlUhx553sP3zkFZt07LPfF5DWBoe286W9DeRRU="
+    },
+    {
+      "id": "n8n",
+      "sourceDigest": "h1:I1e2y9XH43hY/spjuqN40N9ozaXyIkdI12CgjmQNeBg="
+    },
+    {
+      "id": "n8n-ai-brain",
+      "sourceDigest": "h1:RlhYjGUZf/bGKjJp/AeBrNtBjZQ59L+aVjXnx209WBU="
+    },
+    {
+      "id": "n8n-sqlite",
+      "sourceDigest": "h1:b3gYk8xwe7UqgdVuMZTDYTpGi7bO1MjF0o7wnNmqNNY="
+    },
+    {
+      "id": "new-api",
+      "sourceDigest": "h1:GFraWvjYX6hxJXYYFtcQDCuO2sR/mWzaglER6gx+tQY="
+    },
+    {
+      "id": "nginx",
+      "sourceDigest": "h1:XqBQlc9jJo+drbgdtyeTb1kEMKjWU+jaa19PFItxEKw="
+    },
+    {
+      "id": "ntfy",
+      "sourceDigest": "h1:qZILSGi6UgMvxR5geAj+mcHqvq/BBcviNTw/WLKpBOE="
+    },
+    {
+      "id": "ollama",
+      "sourceDigest": "h1:TT6p2QiHy1vlINVHVQNarjfPIrSVeWwbRSPMltzw8OY="
+    },
+    {
+      "id": "open-webui",
+      "sourceDigest": "h1:Rj+s7JOUBUXgA/MrmqmVbgvLKHZ/apX1wv2hJ9jN3LQ="
+    },
+    {
+      "id": "openclaw",
+      "sourceDigest": "h1:D6CF553r1w3N9HsbyiheCF2l/eJcs1liHXCe0KHFdSA="
+    },
+    {
+      "id": "openclaw-browser-sandbox",
+      "sourceDigest": "h1:fw4qzdaD0HiGNFZqst8yMhczCmdOR/VynGt5wbCOV24="
+    },
+    {
+      "id": "openlist",
+      "sourceDigest": "h1:AYznv6dIyG+jKY5ifMHEZSJeAmyzDQhC8BNobOcT7JA="
+    },
+    {
+      "id": "paperless-ngx",
+      "sourceDigest": "h1:XYvVGA8DRJHMz7+3EHiAF0OOxwcycMi4BizyshuEwcs="
+    },
+    {
+      "id": "postgresql",
+      "sourceDigest": "h1:LEHD/ALS7pq5HqVKpUrDWh0/mAaaoUUI6eBCtKVc2Uw="
+    },
+    {
+      "id": "postgresql-pgvector",
+      "sourceDigest": "h1:6kYfAb115U6lz8WONsuhq+rnzGrtIwRV3SlRtUaionk="
+    },
+    {
+      "id": "qdrant",
+      "sourceDigest": "h1:bkq94Q1U53LciypMDTXSedoYfBdxsketn1HRiTGsS8E="
+    },
+    {
+      "id": "searxng",
+      "sourceDigest": "h1:yewsyI8ebTaYfXFamhKrkJZemhlR9Cjfog5O15mgO9o="
+    },
+    {
+      "id": "sillytavern",
+      "sourceDigest": "h1:H7/OlhGZXywJAGmLnDFnzENUqzfM7kzx0yOiEeHAwtI="
+    },
+    {
+      "id": "umami",
+      "sourceDigest": "h1:yVf9FeuATITcGfzE9Uz8CXky0HQouEGZxqm/Xq5p4T4="
+    },
+    {
+      "id": "uptime-kuma",
+      "sourceDigest": "h1:B4DcoA1doSO2ELlWPceIYLWGpAlFfRoxQPCV2jrgXok="
+    },
+    {
+      "id": "vaultwarden",
+      "sourceDigest": "h1:3g66Oq5B/qyOKlLgfWqg3vFjtBdVsPCISwf+Xd+jBpo="
+    },
+    {
+      "id": "wordpress",
+      "sourceDigest": "h1:0vLYGe40UupZRdltKd2A8ORPXdVcRMvDFUDOgwsIITY="
+    }
+  ]
+}

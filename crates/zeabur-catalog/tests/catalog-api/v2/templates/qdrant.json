@@ -1,0 +1,173 @@
+{
+  "id": "qdrant",
+  "sourceDigest": "h1:bkq94Q1U53LciypMDTXSedoYfBdxsketn1HRiTGsS8E=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "API key for every REST and gRPC request, sent in the api-key header. Generated at installation.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "apiKey",
+        "secretRef": {
+          "key": "api-key",
+          "name": "qdrant-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://qdrant.tech/documentation/quickstart/",
+      "homepage": "https://qdrant.tech/",
+      "license": "Apache-2.0",
+      "locales": {
+        "zh-CN": {
+          "summary": "向量数据库，用 API 密钥保护，数据存在卷上。"
+        },
+        "zh-TW": {
+          "summary": "向量資料庫，用 API 金鑰保護，資料存在磁碟區。"
+        }
+      },
+      "name": "Qdrant",
+      "summary": "A vector database with an API key and data on a volume.",
+      "version": "v1.20.2-unprivileged"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "官方镜像以普通用户（UID 1000）运行，根文件系统只读，没有服务账号令牌，也没有额外的 Linux 权限。每个 Qdrant 请求都要带 API 密钥。"
+        },
+        "zh-TW": {
+          "summary": "官方映像檔以一般使用者（UID 1000）執行，根檔案系統唯讀，沒有服務帳號權杖，也沒有額外的 Linux 權限。每個 Qdrant 請求都要帶 API 金鑰。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "除了健康检查端点，每个请求都要带自动生成的 API 密钥。密钥只放在你的服务器上，要给其他客户端使用时，另外创建 JWT 或只读密钥。",
+              "risk": "REST API 和网页管理界面都通过 Ingress 对外公开。"
+            },
+            "zh-TW": {
+              "mitigation": "除了健康檢查端點，每個請求都要帶自動產生的 API 金鑰。金鑰只放在你的伺服器上，要給其他用戶端使用時，另外建立 JWT 或唯讀金鑰。",
+              "risk": "REST API 和網頁管理介面都透過 Ingress 對外公開。"
+            }
+          },
+          "mitigation": "Every request needs the generated API key, except the health endpoints. Keep the key on your servers, and create JWT or read-only keys for other clients.",
+          "risk": "The REST API and the web dashboard are public through the Ingress."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "同一个命名空间里的 Pod 可以带 API 密钥连 6333 的 REST 和 6334 的 gRPC。从集群外面连接时，请通过 Ingress 使用 REST。",
+              "risk": "gRPC 端口不会通过 Ingress 对外开放。"
+            },
+            "zh-TW": {
+              "mitigation": "同一個命名空間裡的 Pod 可以帶 API 金鑰連 6333 的 REST 和 6334 的 gRPC。從叢集外面連線時，請經由 Ingress 使用 REST。",
+              "risk": "gRPC 連接埠不會透過 Ingress 對外開放。"
+            }
+          },
+          "mitigation": "Pods in the same namespace can reach REST on port 6333 and gRPC on port 6334, with the API key. From outside the cluster, use REST over the Ingress.",
+          "risk": "The gRPC port is not exposed through the Ingress."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "用 API 上传快照，或者加上 egress NetworkPolicy，限制 Qdrant 能从哪里下载。",
+              "risk": "向外的网络流量没有限制，所以快照网址可以指向内网地址。"
+            },
+            "zh-TW": {
+              "mitigation": "用 API 上傳快照，或是加上 egress NetworkPolicy，限制 Qdrant 能從哪裡下載。",
+              "risk": "往外的網路流量沒有限制，所以快照網址可以指向內網位址。"
+            }
+          },
+          "mitigation": "Upload snapshots through the API, or add an egress NetworkPolicy that limits where Qdrant can fetch from.",
+          "risk": "Outbound traffic is not limited, so a snapshot URL can point at private addresses."
+        }
+      ],
+      "summary": "The official image runs as an unprivileged user (UID 1000) with a read-only root filesystem, no service-account token and no extra Linux capabilities. Every Qdrant request needs the API key."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "qdrant",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 6333
+          },
+          {
+            "name": "grpc",
+            "port": 6334
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "2Gi"
+          },
+          "requests": {
+            "cpu": "200m",
+            "memory": "512Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: qdrant-data\n  namespace: '{{ .Namespace }}'\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 20Gi\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: qdrant\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/qdrant/\nspec:\n  serviceName: qdrant\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: qdrant\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: qdrant\n        app.kubernetes.io/name: qdrant\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n        runAsGroup: 1000\n        fsGroup: 1000\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: qdrant\n        image: qdrant/qdrant:v1.20.2-unprivileged@sha256:f60765106f26981dabc593d88fe4d0c8138893442c7c59d62257390891b65277\n        ports:\n        - name: http\n          containerPort: 6333\n        - name: grpc\n          containerPort: 6334\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 200m\n            memory: 512Mi\n          limits:\n            cpu: '2'\n            memory: 2Gi\n        env:\n        - name: QDRANT__SERVICE__API_KEY\n          valueFrom:\n            secretKeyRef:\n              name: qdrant-secrets\n              key: api-key\n        - name: QDRANT__STORAGE__STORAGE_PATH\n          value: /qdrant/data/storage\n        - name: QDRANT__STORAGE__SNAPSHOTS_PATH\n          value: /qdrant/data/snapshots\n        - name: QDRANT__STORAGE__TEMP_PATH\n          value: /qdrant/data/tmp\n        - name: QDRANT_INIT_FILE_PATH\n          value: /qdrant/data/.qdrant-initialized\n        - name: QDRANT__TELEMETRY_DISABLED\n          value: 'true'\n        volumeMounts:\n        - name: data\n          mountPath: /qdrant/data\n        - name: tmp\n          mountPath: /tmp\n        startupProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 5\n          failureThreshold: 120\n        readinessProbe:\n          httpGet:\n            path: /readyz\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /livez\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: data\n        persistentVolumeClaim:\n          claimName: qdrant-data\n      - name: tmp\n        emptyDir:\n          sizeLimit: 256Mi\n      terminationGracePeriodSeconds: 60\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: qdrant\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: qdrant\n  ports:\n  - name: http\n    port: 6333\n    targetPort: http\n  - name: grpc\n    port: 6334\n    targetPort: grpc\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: qdrant\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: qdrant-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: qdrant\n            port:\n              number: 6333\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "qdrant",
+          "kind": "StatefulSet",
+          "memory": "16Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "image": "qdrant/qdrant",
+          "version": "v1.20.2-unprivileged",
+          "digest": "sha256:f60765106f26981dabc593d88fe4d0c8138893442c7c59d62257390891b65277"
+        }
+      ],
+      "sourceDigest": "h1:dulzeCDUYK9WcCH2bwLcELnSTv4rH+ynsYwseWCB0v4=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-11-30"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

@@ -168,7 +168,7 @@ pub(crate) fn fixture_templates() -> zeabur_catalog::Catalog {
     zeabur_catalog::Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
 }
 
-/// Zeabur Catalog v0.6.1 with one component and no templates: Velero's file, that provides the
+/// Zeabur Catalog v0.7.0 with one component and no templates: Velero's file, that provides the
 /// registry `host` with its CA in the `ca.crt` of the Secret `zot/zot-tls`.
 pub(crate) struct RegistryCatalog {
     pub(crate) host: String,
@@ -184,7 +184,7 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
         Box::pin(async move {
             let bytes = if url.ends_with("/catalog.json") {
                 let mut index: serde_json::Value = serde_json::from_slice(include_bytes!(
-                    "../../../zeabur-catalog/tests/api/catalog.json"
+                    "../../../zeabur-catalog/tests/catalog-api/v2/catalog.json"
                 ))
                 .unwrap();
                 index["components"]
@@ -195,12 +195,12 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
                 serde_json::to_vec(&index).unwrap()
             } else {
                 let mut file: serde_json::Value = serde_json::from_slice(include_bytes!(
-                    "../../../zeabur-catalog/tests/api/velero.json"
+                    "../../../zeabur-catalog/tests/catalog-api/v2/components/velero.json"
                 ))
                 .unwrap();
                 file["declaration"]["provides"]["registry"] = serde_json::json!({
                     "host": self.host,
-                    "ca": {"name": "zot-tls", "key": "ca.crt", "namespace": "zot"},
+                    "caSecretRef": {"name": "zot-tls", "key": "ca.crt", "namespace": "zot"},
                 });
                 serde_json::to_vec(&file).unwrap()
             };

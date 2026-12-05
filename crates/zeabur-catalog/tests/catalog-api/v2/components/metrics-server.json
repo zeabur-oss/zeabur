@@ -1,0 +1,425 @@
+{
+  "id": "metrics-server",
+  "sourceDigest": "h1:dZZ29ruRmBRy/A6obRy8L1e7QqgMqbF588aT4bmQTC0=",
+  "declaration": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "detection": {
+      "addons": [
+        {
+          "distribution": "k3s",
+          "name": "metrics-server"
+        },
+        {
+          "distribution": "rke2",
+          "name": "rke2-metrics-server"
+        }
+      ],
+      "apiServices": [
+        "v1beta1.metrics.k8s.io"
+      ],
+      "helmCharts": [
+        "metrics-server"
+      ],
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "labels": {
+            "app.kubernetes.io/name": "metrics-server"
+          }
+        },
+        {
+          "kind": "Deployment",
+          "labels": {
+            "k8s-app": "metrics-server"
+          }
+        }
+      ]
+    },
+    "distributions": [
+      "k3s",
+      "rke2",
+      "kubesolo"
+    ],
+    "health": [
+      {
+        "advice": "The metrics API doesn't answer, so kubectl top and autoscaling have no data. Check the metrics-server pod with kubectl -n kube-system get pods.",
+        "condition": "Available",
+        "name": "metrics-api",
+        "resource": {
+          "apiVersion": "apiregistration.k8s.io/v1",
+          "kind": "APIService",
+          "name": "v1beta1.metrics.k8s.io"
+        },
+        "timeout": "60s"
+      }
+    ],
+    "kind": "Component",
+    "kubeVersion": ">=1.34.0-0",
+    "metadata": {
+      "homepage": "https://github.com/kubernetes-sigs/metrics-server",
+      "license": "Apache-2.0",
+      "locales": {
+        "zh-CN": {
+          "summary": "显示每个 Pod 当前用了多少 CPU 和内存。"
+        },
+        "zh-TW": {
+          "summary": "顯示每個 Pod 目前用了多少 CPU 與記憶體。"
+        }
+      },
+      "name": "Kubernetes Metrics Server",
+      "summary": "Shows the CPU and memory each pod uses right now."
+    },
+    "provides": {
+      "capability": "metrics"
+    },
+    "releases": [
+      {
+        "manifests": "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: metrics-server-apiserver\n  namespace: kube-system\nspec:\n  podSelector:\n    matchLabels: {app.kubernetes.io/name: metrics-server}\n  policyTypes: [Ingress]\n  ingress:\n    - ports: [{protocol: TCP, port: 10250}]\n",
+        "name": "network-policies",
+        "namespace": "kube-system",
+        "type": "inline"
+      },
+      {
+        "chart": "metrics-server",
+        "chartDigest": "sha256:c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1",
+        "name": "metrics-server",
+        "namespace": "kube-system",
+        "repo": "https://kubernetes-sigs.github.io/metrics-server",
+        "type": "helm",
+        "values": {
+          "args": [
+            "--metric-resolution=15s"
+          ],
+          "image": {
+            "repository": "registry.k8s.io/metrics-server/metrics-server",
+            "tag": "v0.9.0@sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0"
+          },
+          "resources": {
+            "limits": {
+              "memory": "128Mi"
+            },
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "version": "3.14.0"
+      }
+    ],
+    "security": {
+      "podSecurity": "restricted",
+      "summary": "Reads kubelet metrics; registers an aggregated API."
+    }
+  },
+  "render": {
+    "kubernetesVersion": "1.37.0",
+    "workloads": [
+      {
+        "release": "metrics-server",
+        "namespace": "kube-system",
+        "name": "metrics-server",
+        "kind": "Deployment",
+        "replicas": 1,
+        "containers": [
+          {
+            "name": "metrics-server",
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            },
+            "limits": {
+              "memory": "128Mi"
+            }
+          }
+        ]
+      }
+    ],
+    "persistentVolumeClaims": []
+  },
+  "measurements": [
+    {
+      "distribution": "k3s",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+k3s1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "k3s",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+k3s1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "kind",
+      "nodes": 3,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "kind",
+      "nodes": 3,
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "kubesolo",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.36.6",
+      "distributionVersion": "v1.3.1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "addOns": {
+        "helm-controller": "v0.17.11"
+      },
+      "measuredOn": "2026-12-03"
+    },
+    {
+      "distribution": "kubesolo",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.36.6",
+      "distributionVersion": "v1.3.1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "addOns": {
+        "helm-controller": "v0.17.11"
+      },
+      "measuredOn": "2026-12-03"
+    },
+    {
+      "distribution": "rke2",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+rke2r1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "2m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "addOns": {
+        "local-path-provisioner": "v0.0.37"
+      },
+      "measuredOn": "2026-11-20"
+    },
+    {
+      "distribution": "rke2",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "arm64"
+      },
+      "kubernetesVersion": "v1.37.2",
+      "distributionVersion": "v1.37.2+rke2r1",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metrics-server",
+          "kind": "Deployment",
+          "memory": "17Mi",
+          "cpu": "1m"
+        }
+      ],
+      "versions": [
+        {
+          "release": "metrics-server",
+          "version": "3.14.0"
+        }
+      ],
+      "sourceDigest": "h1:qGMjFQRcP8N+snXs4qsYJfXorwVlRLrnEZcQwssGwTo=",
+      "addOns": {
+        "local-path-provisioner": "v0.0.37"
+      },
+      "measuredOn": "2026-11-20"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

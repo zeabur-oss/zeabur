@@ -1,0 +1,345 @@
+{
+  "id": "ghost",
+  "sourceDigest": "h1:Y32J6t8j9yUBqvM1k6TZOQfpYeY8h/7fakAdv82BJTE=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Email of the site owner, created at deploy time. The password is generated in ghost-secrets/admin-password.",
+        "label": "Owner email",
+        "locales": {
+          "zh-CN": {
+            "description": "Ghost 网站所有者的邮箱，部署时就会创建好。密码会自动生成，放在机密 ghost-secrets 的 admin-password。",
+            "label": "所有者邮箱"
+          },
+          "zh-TW": {
+            "description": "Ghost 網站擁有者的 Email，部署時就會建立好。密碼會自動產生，放在機密 ghost-secrets 的 admin-password。",
+            "label": "擁有者 Email"
+          }
+        },
+        "name": "ownerEmail",
+        "required": true,
+        "validation": {
+          "pattern": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+        }
+      },
+      {
+        "description": "Generated password of the Ghost site owner.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "adminPassword",
+        "secretRef": {
+          "key": "admin-password",
+          "name": "ghost-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "Password for the least-privilege ghost MySQL application user.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "databasePassword",
+        "secretRef": {
+          "key": "password",
+          "name": "ghost-mysql-app"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "External SMTP hostname for transactional email.",
+        "label": "SMTP host",
+        "locales": {
+          "zh-CN": {
+            "description": "发送系统邮件用的外部 SMTP 主机名。",
+            "label": "SMTP 主机"
+          },
+          "zh-TW": {
+            "description": "寄送系統信件用的外部 SMTP 主機名稱。",
+            "label": "SMTP 主機"
+          }
+        },
+        "name": "smtpHost",
+        "required": true,
+        "validation": {
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$"
+        }
+      },
+      {
+        "description": "SMTP TLS port: 465 for implicit TLS or 587 for STARTTLS.",
+        "label": "SMTP port",
+        "locales": {
+          "zh-CN": {
+            "description": "465（直接 TLS）或 587（STARTTLS）。",
+            "label": "SMTP 端口"
+          },
+          "zh-TW": {
+            "description": "465（直接 TLS）或 587（STARTTLS）。",
+            "label": "SMTP 連接埠"
+          }
+        },
+        "name": "smtpPort",
+        "required": true,
+        "validation": {
+          "pattern": "^(465|587)$"
+        }
+      },
+      {
+        "default": "false",
+        "description": "true for implicit TLS on port 465. Leave empty for STARTTLS on port 587.",
+        "label": "SMTP encryption",
+        "locales": {
+          "zh-CN": {
+            "description": "端口 465 填 true（直接 TLS），587 不用填（STARTTLS）。",
+            "label": "SMTP 加密方式"
+          },
+          "zh-TW": {
+            "description": "連接埠 465 填 true（直接 TLS），587 不用填（STARTTLS）。",
+            "label": "SMTP 加密方式"
+          }
+        },
+        "name": "smtpSecure",
+        "required": false,
+        "validation": {
+          "pattern": "^(true|false)$"
+        }
+      },
+      {
+        "description": "Transactional mail From address.",
+        "label": "Sender address",
+        "locales": {
+          "zh-CN": {
+            "description": "系统邮件的发件人邮箱。",
+            "label": "发件人地址"
+          },
+          "zh-TW": {
+            "description": "系統信件的寄件人 Email。",
+            "label": "寄件人地址"
+          }
+        },
+        "name": "smtpFrom",
+        "required": true,
+        "validation": {
+          "pattern": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+        }
+      },
+      {
+        "description": "Existing namespace Secret containing username and password for your SMTP provider. Create it before deploying.",
+        "label": "SMTP credentials secret",
+        "locales": {
+          "zh-CN": {
+            "description": "这个项目里现有的机密，含 SMTP 服务的 username 和 password。部署前先创建。",
+            "label": "SMTP 凭证的机密"
+          },
+          "zh-TW": {
+            "description": "這個專案裡現有的機密，含 SMTP 服務的 username 和 password。部署前先建立。",
+            "label": "SMTP 認證資訊的機密"
+          }
+        },
+        "name": "smtpSecret",
+        "required": true,
+        "validation": {
+          "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://docs.ghost.org/install/docker",
+      "homepage": "https://github.com/TryGhost/Ghost",
+      "license": "MIT AND GPL-2.0-only",
+      "locales": {
+        "zh-CN": {
+          "summary": "Ghost 6 博客与邮件通讯，搭配 MySQL 和你自己的 SMTP 服务器。"
+        },
+        "zh-TW": {
+          "summary": "Ghost 6 部落格與電子報，搭配 MySQL 和你自己的 SMTP 伺服器。"
+        }
+      },
+      "name": "Ghost",
+      "summary": "Ghost 6 for blogs and newsletters, with MySQL and your own SMTP server.",
+      "version": "6-alpine"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      },
+      {
+        "component": "moco"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "Ghost 的工作负载在自己的命名空间里运行，镜像以 digest 固定版本，以非 root 身份运行，根文件系统只读，没有 API 令牌，多余的权限也都去掉了。对外连接没有限制。"
+        },
+        "zh-TW": {
+          "summary": "Ghost 的工作負載在自己的命名空間裡執行，映像檔以 digest 固定版本，以非 root 身分執行，根檔案系統唯讀，沒有 API 權杖，多餘的權限也都拿掉了。對外連線沒有限制。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "Ghost 本身有登录机制，ghost-setup Job 也会在域名有路由之前就创建所有者。想限制谁能访问 /ghost，请在服务的网络设置里添加 IP 限制。",
+              "risk": "任何能访问该域名的人都能打开 /ghost 和它的 API。"
+            },
+            "zh-TW": {
+              "mitigation": "Ghost 本身有登入機制，ghost-setup Job 也會在網域有路由之前就建立擁有者。想限制誰能連到 /ghost，請在服務的網路設定裡加上 IP 限制。",
+              "risk": "任何連得到網域的人都能打開 /ghost 和它的 API。"
+            }
+          },
+          "mitigation": "Ghost has its own sign-in, and the ghost-setup Job creates the owner before the domain has a route. To limit who can reach /ghost, add an IP limit in the service's network settings.",
+          "risk": "/ghost and its APIs are open to anyone who can reach the domain."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "moco 组件会为每个集群创建权限。Ghost 以 ghost 用户连接，这个用户只有 ghost 数据库的权限。Ghost 的 Pod 没有令牌。",
+              "risk": "MOCO 的数据库 Pod 会运行 MOCO 的 agent，由 moco 组件配置。MOCO 把 MySQL 管理员密码放在机密 moco-ghost-mysql。"
+            },
+            "zh-TW": {
+              "mitigation": "moco 元件會替每個叢集建立權限。Ghost 以 ghost 使用者連線，這個使用者只有 ghost 資料庫的權限。Ghost 的 Pod 沒有權杖。",
+              "risk": "MOCO 的資料庫 Pod 會執行 MOCO 的 agent，由 moco 元件設定。MOCO 把 MySQL 管理員密碼放在機密 moco-ghost-mysql。"
+            }
+          },
+          "mitigation": "The moco component creates the permissions for each cluster. Ghost connects as the ghost user, which has rights on the ghost database only. The Ghost Pod has no token.",
+          "risk": "The MOCO database Pods run MOCO's agent, which the moco component configures, and MOCO keeps the MySQL administrator passwords in the Secret moco-ghost-mysql."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "提供现成的 SMTP 机密。大量发送电子报时，在 Ghost 里设置 Mailgun。备份里的服务商凭证要妥善保护。模板不含自托管的 ActivityPub 和 Tinybird 分析。",
+              "risk": "Ghost 发送事务邮件和电子报，要依赖外部服务。"
+            },
+            "zh-TW": {
+              "mitigation": "提供現成的 SMTP 機密。大量寄送電子報時，在 Ghost 裡設定 Mailgun。備份裡的服務商認證資訊要妥善保護。範本不含自架的 ActivityPub 和 Tinybird 分析。",
+              "risk": "Ghost 寄交易通知信和電子報，要靠外部服務。"
+            }
+          },
+          "mitigation": "Provide an existing SMTP Secret. Set up Mailgun in Ghost for bulk newsletters. Protect the provider credentials in your backups. Self-hosted ActivityPub and Tinybird analytics are not included.",
+          "risk": "Ghost depends on outside services to send transactional email and newsletters."
+        }
+      ],
+      "summary": "Ghost's workloads run in their own namespace, pinned by image digest, as non-root with a read-only root filesystem, no API token and extra capabilities dropped. Outbound traffic is not limited."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "ghost",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 2368
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      },
+      {
+        "name": "ghost-mysql",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "mysql",
+            "port": 3306
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      }
+    ],
+    "setup": {
+      "gates": [
+        {
+          "apiVersion": "networking.k8s.io/v1",
+          "kind": "Ingress",
+          "name": "ghost"
+        }
+      ],
+      "job": "ghost-setup"
+    }
+  },
+  "manifests": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: ghost-data\n  namespace: '{{ .Namespace }}'\nspec:\n  accessModes:\n  - ReadWriteOnce\n  resources:\n    requests:\n      storage: 10Gi\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: ghost\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/ghost/\nspec:\n  serviceName: ghost\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: ghost\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: ghost\n        app.kubernetes.io/name: ghost\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n        runAsGroup: 1000\n        fsGroup: 1000\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: ghost\n        image: ghost:6-alpine@sha256:4195f6c405e40230cd10c0770425cf500c1f542a96e9f6584c11649c150e5a89\n        ports:\n        - name: http\n          containerPort: 2368\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop:\n            - ALL\n        resources:\n          requests:\n            cpu: 100m\n            memory: 256Mi\n          limits:\n            cpu: '2'\n            memory: 1Gi\n        env:\n        - name: url\n          value: https://{{ .Domain }}\n        - name: database__client\n          value: mysql\n        - name: database__connection__host\n          value: moco-ghost-mysql-primary\n        - name: database__connection__database\n          value: ghost\n        - name: database__connection__user\n          value: ghost\n        - name: database__connection__port\n          value: '3306'\n        - name: database__connection__password\n          valueFrom:\n            secretKeyRef:\n              name: ghost-mysql-app\n              key: password\n        - name: mail__transport\n          value: SMTP\n        - name: mail__from\n          value: '{{ .Inputs.smtpFrom }}'\n        - name: mail__options__host\n          value: '{{ .Inputs.smtpHost }}'\n        - name: mail__options__port\n          value: '{{ .Inputs.smtpPort }}'\n        - name: mail__options__secure\n          value: '{{ .Inputs.smtpSecure }}'\n        - name: mail__options__requireTLS\n          value: 'true'\n        - name: mail__options__auth__user\n          valueFrom:\n            secretKeyRef:\n              name: '{{ .Inputs.smtpSecret }}'\n              key: username\n        - name: mail__options__auth__pass\n          valueFrom:\n            secretKeyRef:\n              name: '{{ .Inputs.smtpSecret }}'\n              key: password\n        - name: logging__transports\n          value: '[\"stdout\"]'\n        volumeMounts:\n        - name: data\n          mountPath: /var/lib/ghost/content\n        - name: tmp\n          mountPath: /tmp\n        startupProbe:\n          tcpSocket:\n            port: http\n          failureThreshold: 120\n          periodSeconds: 5\n        readinessProbe:\n          httpGet:\n            path: /ghost/api/admin/site/\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          tcpSocket:\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: data\n        persistentVolumeClaim:\n          claimName: ghost-data\n      - name: tmp\n        emptyDir:\n          sizeLimit: 512Mi\n      terminationGracePeriodSeconds: 60\n---\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: ghost-setup\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/ghost/\nspec:\n  backoffLimit: 6\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: ghost\n        app.kubernetes.io/name: ghost-setup\n    spec:\n      automountServiceAccountToken: false\n      restartPolicy: OnFailure\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n        runAsGroup: 1000\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: setup\n        image: ghost:6-alpine@sha256:4195f6c405e40230cd10c0770425cf500c1f542a96e9f6584c11649c150e5a89\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop:\n            - ALL\n        resources:\n          requests:\n            cpu: 10m\n            memory: 64Mi\n          limits:\n            cpu: 200m\n            memory: 128Mi\n        env:\n        - name: DOMAIN\n          value: '{{ .Domain }}'\n        - name: OWNER_EMAIL\n          value: '{{ .Inputs.ownerEmail }}'\n        - name: OWNER_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: ghost-secrets\n              key: admin-password\n        command:\n        - node\n        - -e\n        - |\n          const http = require('http');\n          const call = (method, body) => new Promise((ok, fail) => {\n            const r = http.request({host: 'ghost', port: 2368, path: '/ghost/api/admin/authentication/setup/', method,\n              headers: {Host: process.env.DOMAIN, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json'}},\n              (res) => { let d = ''; res.on('data', (c) => d += c); res.on('end', () => ok({status: res.statusCode, body: d})); });\n            r.on('error', fail);\n            r.end(body);\n          });\n          (async () => {\n            for (let i = 0; i < 300; i++) {\n              try {\n                const g = await call('GET');\n                if (g.status === 200) {\n                  if (JSON.parse(g.body).setup[0].status) return;\n                  const p = await call('POST', JSON.stringify({setup: [{name: 'Owner', email: process.env.OWNER_EMAIL,\n                    password: process.env.OWNER_PASSWORD, blogTitle: process.env.DOMAIN}]}));\n                  if (p.status === 200 || p.status === 201) return;\n                  console.error('setup answered', p.status);\n                }\n              } catch (e) {}\n              await new Promise((r) => setTimeout(r, 2000));\n            }\n            process.exit(1);\n          })();\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: ghost\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: ghost\n  ports:\n  - name: http\n    port: 2368\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: ghost\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts:\n    - '{{ .Domain }}'\n    secretName: ghost-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: ghost\n            port:\n              number: 2368\n---\n# The annotations name the database and the Secret of its user, so Zeabur OSS\n# connects services as that user. MOCO's pods run as 10000.\napiVersion: moco.cybozu.com/v1beta2\nkind: MySQLCluster\nmetadata:\n  name: ghost-mysql\n  namespace: '{{ .Namespace }}'\n  annotations:\n    zeabur.com/app-database: ghost\n    zeabur.com/app-secret: ghost-mysql-app\nspec:\n  replicas: 1\n  podTemplate:\n    metadata:\n      labels:\n        templates.zeabur.com/template: ghost\n    spec:\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 10000\n        runAsGroup: 10000\n        fsGroup: 10000\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: mysqld\n        image: ghcr.io/cybozu-go/moco/mysql:8.4.10.1@sha256:bdb88ae2023dcba0218bf900c7f39117c7a6e4101de6b5c8f62774c1d897b68a\n        resources:\n          requests:\n            cpu: 100m\n            memory: 256Mi\n          limits:\n            cpu: '2'\n            memory: 1Gi\n        securityContext: &system\n          allowPrivilegeEscalation: false\n          capabilities:\n            drop:\n            - ALL\n    overwriteContainers:\n    - name: agent\n      securityContext: *system\n    - name: moco-init\n      securityContext: *system\n    - name: copy-moco-init\n      securityContext: *system\n    - name: slow-log\n      securityContext: *system\n  volumeClaimTemplates:\n  - metadata:\n      name: mysql-data\n    spec:\n      accessModes:\n      - ReadWriteOnce\n      resources:\n        requests:\n          storage: 10Gi\n---\n# MOCO makes no database. This Job waits for the primary, then makes the ghost\n# database and user as moco-writable. The passwords go in through a file\n# descriptor and standard input, so no process's arguments hold them.\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: ghost-mysql-app-setup\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/ghost/\nspec:\n  backoffLimit: 6\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: ghost\n        app.kubernetes.io/name: ghost-mysql-app-setup\n    spec:\n      automountServiceAccountToken: false\n      restartPolicy: OnFailure\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 10000\n        runAsGroup: 10000\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: setup\n        image: ghcr.io/cybozu-go/moco/mysql:8.4.10.1@sha256:bdb88ae2023dcba0218bf900c7f39117c7a6e4101de6b5c8f62774c1d897b68a\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop:\n            - ALL\n        resources:\n          requests:\n            cpu: 10m\n            memory: 32Mi\n          limits:\n            cpu: 200m\n            memory: 128Mi\n        env:\n        - name: HOST\n          value: moco-ghost-mysql-primary\n        - name: WRITABLE_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: moco-ghost-mysql\n              key: WRITABLE_PASSWORD\n        - name: APP_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: ghost-mysql-app\n              key: password\n        command:\n        - bash\n        - -c\n        - |\n          set -eu\n          sql() { mysql --defaults-extra-file=<(printf '[client]\\npassword=%s\\n' \"$WRITABLE_PASSWORD\") -h \"$HOST\" -u moco-writable \"$@\"; }\n          for _ in $(seq 120); do sql -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 5; done\n          sql <<SQL\n          CREATE DATABASE IF NOT EXISTS ghost;\n          CREATE USER IF NOT EXISTS 'ghost'@'%' IDENTIFIED BY '$APP_PASSWORD';\n          GRANT ALL ON ghost.* TO 'ghost'@'%';\n          SQL\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "ghost",
+          "kind": "StatefulSet",
+          "memory": "163Mi",
+          "cpu": "0"
+        },
+        {
+          "workload": "moco-ghost-mysql",
+          "kind": "StatefulSet",
+          "memory": "537Mi",
+          "cpu": "3m"
+        }
+      ],
+      "versions": [
+        {
+          "image": "ghcr.io/cybozu-go/moco/mysql",
+          "version": "8.4.10.1",
+          "digest": "sha256:bdb88ae2023dcba0218bf900c7f39117c7a6e4101de6b5c8f62774c1d897b68a"
+        },
+        {
+          "image": "ghost",
+          "version": "6-alpine",
+          "digest": "sha256:4195f6c405e40230cd10c0770425cf500c1f542a96e9f6584c11649c150e5a89"
+        }
+      ],
+      "sourceDigest": "h1:7S+Jt1GGu9+/KCVGClh1Zf/LyB18YZ7zKPWd0FGSK+c=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "moco": "h1:uMfQzaFOAK3aOtqfubudU+UkO0ewNrBTT+ZVf6Kb/RI=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-03"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

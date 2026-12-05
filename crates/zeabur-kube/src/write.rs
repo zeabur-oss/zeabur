@@ -31,7 +31,7 @@
 //! [k8s-ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/
 //! [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#background-deletion
 
-use kube::api::{DynamicObject, Patch};
+use kube::api::{DynamicObject, Patch, PatchParams};
 use kube::core::Request;
 
 use crate::port::{ClusterError, ObjectTarget, WriteBody, WriteRequest, Written};
@@ -125,6 +125,17 @@ pub(crate) async fn write(
         WriteBody::Apply(object) => path
             .patch(name, &patch_params, &Patch::Apply(object))
             .map_err(|e| built_wrong(&e)),
+        WriteBody::ApplyAs {
+            field_manager,
+            object,
+        } => {
+            let params = PatchParams {
+                field_manager: Some((*field_manager).to_owned()),
+                ..patch_params.clone()
+            };
+            path.patch(name, &params, &Patch::Apply(object))
+                .map_err(|e| built_wrong(&e))
+        }
         WriteBody::EphemeralContainers(operations) => path
             .patch_subresource(
                 "ephemeralcontainers",

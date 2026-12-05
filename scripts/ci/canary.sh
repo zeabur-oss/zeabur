@@ -11,8 +11,8 @@ source scripts/lib.sh
 install() {
   local work
   work=$(mktemp -d)
-  curl -fsSL -o "$work/component.json" "${ZEABUR_CATALOG_URL:-https://oss-catalog.zeabur.com/v1/}components/$1.json"
-  cargo run -q --locked -p zeabur-catalog --example install -- "$work/component.json" single-node >"$work/install.sh"
+  curl -fsSL -o "$work/component.json" "${ZEABUR_CATALOG_URL:-https://oss-catalog.zeabur.com/v2/}components/$1.json"
+  cargo run -q --locked -p zeabur-catalog --example install -- "$work/component.json" >"$work/install.sh"
   (cd "$work" && bash -euo pipefail install.sh)
   kubectl label namespace "$2" zeabur.com/platform=true --overwrite
   kubectl -n "$2" wait deployment --all --for=condition=Available --timeout=300s

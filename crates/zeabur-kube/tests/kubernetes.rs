@@ -277,6 +277,89 @@ mod tests {
         );
     }
 
+    /// The person's layer of a chart is the `spec.values` of its `HelmChartConfig`, which Zeabur
+    /// writes as `zeabur-settings`; Zeabur's own write of `spec.valuesContent` as `zeabur` leaves
+    /// it out. kube-apiserver tracks each key of `spec.values` (the CRD marks it
+    /// `x-kubernetes-preserve-unknown-fields`), so neither write removes a key that kubectl set.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn zeaburs_write_keeps_the_keys_another_manager_set_in_spec_values() {
+        use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
+
+        let rules = json!([{"apiGroups": ["helm.cattle.io"], "resources": ["helmchartconfigs"],
+            "verbs": ["get", "create", "patch"]}]);
+        let sandbox = Sandbox::new("zeabur-values", rules).await;
+        let target = ObjectTarget {
+            api_version: "helm.cattle.io/v1".to_owned(),
+            kind: "HelmChartConfig".to_owned(),
+            plural: "helmchartconfigs".to_owned(),
+            namespace: sandbox.namespace().to_owned(),
+            name: "traefik".to_owned(),
+        };
+        let object = |spec: serde_json::Value| {
+            json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChartConfig",
+                "metadata": {"name": "traefik", "namespace": sandbox.namespace()}, "spec": spec})
+        };
+        let write = |body| WriteRequest {
+            target: target.clone(),
+            body,
+            dry_run: false,
+        };
+        let settings = |values: serde_json::Value| {
+            write(WriteBody::ApplyAs {
+                field_manager: "zeabur-settings",
+                object: object(json!({"values": values})),
+            })
+        };
+        sandbox
+            .user()
+            .write(&settings(json!({"a": 1, "nested": {"x": 1}})))
+            .await
+            .expect("the person's layer");
+        // kubectl edit: a merge patch by another manager.
+        sandbox
+            .admin_api::<HelmChartConfig>()
+            .patch(
+                "traefik",
+                &PatchParams {
+                    field_manager: Some("kubectl-edit".to_owned()),
+                    ..PatchParams::default()
+                },
+                &Patch::Merge(json!({"spec": {"values": {"b": 2, "nested": {"y": 2}}}})),
+            )
+            .await
+            .expect("kubectl's keys");
+        let zeabur = write(WriteBody::Apply(object(json!({"valuesContent": "z: 1\n"}))));
+        sandbox.user().write(&zeabur).await.expect("Zeabur's part");
+        let values = |config: HelmChartConfig| config.spec.values.unwrap_or_default();
+        let read = sandbox.user_api::<HelmChartConfig>();
+        let got = read.get("traefik").await.expect("read");
+        assert_eq!(got.spec.values_content.as_deref(), Some("z: 1\n"));
+        assert_eq!(
+            values(got),
+            json!({"a": 1, "b": 2, "nested": {"x": 1, "y": 2}})
+        );
+
+        // The person's layer without `a`: only its own key goes.
+        sandbox
+            .user()
+            .write(&settings(json!({"nested": {"x": 1}})))
+            .await
+            .expect("the person's layer again");
+        let got = read.get("traefik").await.expect("read again");
+        assert_eq!(values(got), json!({"b": 2, "nested": {"x": 1, "y": 2}}));
+        // A key kubectl set is kubectl's: another value is a conflict, not an overwrite.
+        let error = sandbox
+            .user()
+            .write(&settings(json!({"b": 3, "nested": {"x": 1}})))
+            .await
+            .unwrap_err();
+        let ClusterError::Status(status) = error else {
+            panic!("a status answer: {error:?}");
+        };
+        assert_eq!(status.code, 409, "{status:?}");
+    }
+
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn a_json_patch_writes_as_zeabur_and_its_tests_refuse_a_stale_plan() {

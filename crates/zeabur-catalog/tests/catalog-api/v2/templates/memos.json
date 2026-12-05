@@ -1,0 +1,169 @@
+{
+  "id": "memos",
+  "sourceDigest": "h1:NnuRRUNxipW94mJPVznGdZ4vFvDuPtoqeyatBf1NRdk=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Password of the administrator account admin, created at the first start. Change it in Memos after you sign in; the Secret is not applied again.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "adminPassword",
+        "secretRef": {
+          "key": "admin-password",
+          "name": "memos-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://usememos.com/docs/configuration/declarative-configuration",
+      "homepage": "https://usememos.com/",
+      "license": "MIT",
+      "locales": {
+        "zh-CN": {
+          "summary": "笔记服务，数据用 SQLite 存在卷上，并预先建好管理员账号。"
+        },
+        "zh-TW": {
+          "summary": "筆記服務，資料用 SQLite 存在磁碟區，並先建好管理員帳號。"
+        }
+      },
+      "name": "Memos",
+      "summary": "A note-taking app with SQLite on a volume and an admin account ready.",
+      "version": "26.11.2"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "以 UID 10001 运行，文件系统只读，没有 Kubernetes 令牌，也去掉了所有额外的系统权限。对外连接没有限制。公开注册已关闭。"
+        },
+        "zh-TW": {
+          "summary": "以 UID 10001 執行，檔案系統唯讀，沒有 Kubernetes 權杖，也拿掉了所有額外的系統權限。對外連線沒有限制。公開註冊已關閉。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "ConfigMap memos-config 声明了 admin 账号和自动生成的密码，Memos 在启动时、开始处理请求之前就会建好账号。如果配置应用失败，Memos 会退出，Pod 也不会收到任何流量。",
+              "risk": "全新的实例上，第一个创建的账号会变成管理员。"
+            },
+            "zh-TW": {
+              "mitigation": "ConfigMap memos-config 宣告了 admin 帳號和自動產生的密碼，Memos 在啟動時、開始處理請求之前就會建好帳號。如果設定套用失敗，Memos 會結束，Pod 也不會收到任何流量。",
+              "risk": "全新的實例上，第一個建立的帳號會變成管理員。"
+            }
+          },
+          "mitigation": "The memos-config ConfigMap declares the account admin with the generated password, and Memos creates it at startup before it serves any request. If the configuration cannot be applied, Memos exits and the Pod receives no traffic.",
+          "risk": "On an empty instance, the first account created becomes the administrator."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "ConfigMap memos-config 已开启 disallowUserRegistration。账号由管理员在设置里创建。常规设置由这个 ConfigMap 管理，要修改就编辑这个 ConfigMap，再重启 Pod。",
+              "risk": "任何人都可能自己注册账号。"
+            },
+            "zh-TW": {
+              "mitigation": "ConfigMap memos-config 已開啟 disallowUserRegistration。帳號由管理員在設定裡建立。一般設定由這個 ConfigMap 管理，要修改就編輯這個 ConfigMap，再重新啟動 Pod。",
+              "risk": "任何人都可能自己註冊帳號。"
+            }
+          },
+          "mitigation": "The memos-config ConfigMap turns on disallowUserRegistration. The administrator creates accounts in Settings. This ConfigMap controls the general settings, so to change them, edit the ConfigMap and restart the Pod.",
+          "risk": "Anyone could register an account."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "Memos 默认会拦掉指向私有地址的 webhook。模板没有限制对外连接，需要限制时，请加一条 egress NetworkPolicy（限制对外连接的规则）。",
+              "risk": "Webhook 和链接预览会让服务器去访问用户指定的地址。"
+            },
+            "zh-TW": {
+              "mitigation": "Memos 預設會擋掉指向私有位址的 webhook。範本沒有限制對外連線，需要限制時，請加一條 egress NetworkPolicy（限制對外連線的規則）。",
+              "risk": "Webhook 和連結預覽會讓伺服器去連使用者指定的位址。"
+            }
+          },
+          "mitigation": "Memos blocks private webhook targets by default. The template does not limit outbound traffic. To limit it, add an egress NetworkPolicy (a rule that limits outbound traffic).",
+          "risk": "Webhooks and link previews make the server request addresses that users choose."
+        }
+      ],
+      "summary": "The container runs as UID 10001 with a read-only filesystem, no Kubernetes token and all extra system privileges removed. Outbound traffic is not limited. Public sign-up is off."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "memos",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 5230
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "512Mi"
+          },
+          "requests": {
+            "cpu": "50m",
+            "memory": "128Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: memos-data\n  namespace: '{{ .Namespace }}'\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 10Gi\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: memos-config\n  namespace: '{{ .Namespace }}'\ndata:\n  instance.json: |\n    {\n      \"instanceSettings\": [\n        {\"name\": \"instance/settings/GENERAL\", \"generalSetting\": {\"disallowUserRegistration\": true}}\n      ],\n      \"users\": [\n        {\"name\": \"users/admin\", \"username\": \"admin\", \"role\": \"ADMIN\", \"password\": \"${env:ADMIN_PASSWORD}\"}\n      ]\n    }\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: memos\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/memos/\nspec:\n  serviceName: memos\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: memos\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: memos\n        app.kubernetes.io/name: memos\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 10001\n        runAsGroup: 10001\n        fsGroup: 10001\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: memos\n        image: neosmemo/memos:26.11.2@sha256:3c7bd779510403350465ecabb7e6fbc0887206f9d55b8decf51a205613fa5616\n        ports:\n        - name: http\n          containerPort: 5230\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 50m\n            memory: 128Mi\n          limits:\n            cpu: '1'\n            memory: 512Mi\n        env:\n        - name: MEMOS_PORT\n          value: '5230'\n        - name: MEMOS_DATA\n          value: /var/opt/memos\n        - name: MEMOS_DRIVER\n          value: sqlite\n        - name: MEMOS_INSTANCE_URL\n          value: https://{{ .Domain }}\n        - name: ADMIN_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: memos-secrets\n              key: admin-password\n        volumeMounts:\n        - name: data\n          mountPath: /var/opt/memos\n        - name: config\n          mountPath: /etc/memos/config\n          readOnly: true\n        - name: tmp\n          mountPath: /tmp\n        startupProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 5\n          failureThreshold: 60\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: data\n        persistentVolumeClaim:\n          claimName: memos-data\n      - name: config\n        configMap:\n          name: memos-config\n      - name: tmp\n        emptyDir:\n          sizeLimit: 512Mi\n      terminationGracePeriodSeconds: 30\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: memos\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: memos\n  ports:\n  - name: http\n    port: 5230\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: memos\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: memos-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: memos\n            port:\n              number: 5230\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "memos",
+          "kind": "StatefulSet",
+          "memory": "16Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "image": "neosmemo/memos",
+          "version": "26.11.2",
+          "digest": "sha256:3c7bd779510403350465ecabb7e6fbc0887206f9d55b8decf51a205613fa5616"
+        }
+      ],
+      "sourceDigest": "h1:ZOiJ6VFY90JxWuoMZoonF4PzOpNnaDtl+bD3n01lCso=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-03"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

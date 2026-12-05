@@ -1,0 +1,197 @@
+{
+  "id": "vaultwarden",
+  "sourceDigest": "h1:3g66Oq5B/qyOKlLgfWqg3vFjtBdVsPCISwf+Xd+jBpo=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Token for the admin page at /admin, where you invite users. Generated at installation.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "adminToken",
+        "secretRef": {
+          "key": "admin-token",
+          "name": "vaultwarden-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://github.com/dani-garcia/vaultwarden/wiki/Enabling-admin-page",
+      "homepage": "https://github.com/dani-garcia/vaultwarden",
+      "license": "AGPL-3.0-only AND GPL-3.0-only",
+      "locales": {
+        "zh-CN": {
+          "summary": "兼容 Bitwarden 的密码管理器，不开放注册，由管理员邀请用户。"
+        },
+        "zh-TW": {
+          "summary": "相容 Bitwarden 的密碼管理器，不開放註冊，由管理員邀請使用者。"
+        }
+      },
+      "name": "Vaultwarden",
+      "summary": "A Bitwarden-compatible password manager; sign-up is closed and the admin invites people.",
+      "version": "1.37.5"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "Vaultwarden 以普通用户（UID 1000）运行，根文件系统只读，没有服务账号令牌，也没有额外的 Linux 权限。向外的网络流量没有限制。注册功能是关闭的。"
+        },
+        "zh-TW": {
+          "summary": "Vaultwarden 以一般使用者（UID 1000）執行，根檔案系統唯讀，沒有服務帳號權杖，也沒有額外的 Linux 權限。往外的網路流量沒有限制。註冊功能是關閉的。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "SIGNUPS_ALLOWED 设为 false。用 vaultwarden-secrets 里的令牌登录 /admin，再用邮箱邀请用户。没有配置 SMTP 时，受邀的邮箱可以直接注册。",
+              "risk": "任何连得到服务器的人都可能创建账号。"
+            },
+            "zh-TW": {
+              "mitigation": "SIGNUPS_ALLOWED 設為 false。用 vaultwarden-secrets 裡的權杖登入 /admin，再用 Email 邀請使用者。沒有設定 SMTP 時，受邀的 Email 可以直接註冊。",
+              "risk": "任何連得到伺服器的人都可能建立帳號。"
+            }
+          },
+          "mitigation": "SIGNUPS_ALLOWED is false. Sign in to /admin with the token in vaultwarden-secrets, and invite users by email. Without SMTP, an invited address can register directly.",
+          "risk": "Anyone who can reach the server could create an account."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "限制谁能读取这个机密。想改用哈希值，就在终端执行 vaultwarden hash，再把生成的 PHC 字符串存进机密。",
+              "risk": "管理员令牌以纯文本放在机密里。Vaultwarden 会在日志里提醒你改用 Argon2 哈希值。"
+            },
+            "zh-TW": {
+              "mitigation": "限制誰能讀取這個機密。想改用雜湊值，就在終端機執行 vaultwarden hash，再把產生的 PHC 字串存進機密。",
+              "risk": "管理員權杖以純文字放在機密裡。Vaultwarden 會在日誌裡提醒你改用 Argon2 雜湊值。"
+            }
+          },
+          "mitigation": "Limit who can read the Secret. To use a hash, run vaultwarden hash in a terminal and store the resulting PHC string in the Secret.",
+          "risk": "The admin token is stored as plain text in a Secret. Vaultwarden logs a notice that recommends an Argon2 hash instead."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "进去需要 43 个字符的管理员令牌。邀请完用户之后，删掉 ADMIN_TOKEN 变量，就能把这个页面关掉。",
+              "risk": "管理页面通过 Ingress 对外公开。"
+            },
+            "zh-TW": {
+              "mitigation": "進去需要 43 個字元的管理員權杖。邀請完使用者之後，刪掉 ADMIN_TOKEN 變數，就能把這個頁面關掉。",
+              "risk": "管理頁面透過 Ingress 對外公開。"
+            }
+          },
+          "mitigation": "It needs the 43-character admin token. To remove the page, delete the ADMIN_TOKEN variable after you have invited your users.",
+          "risk": "The admin page is public through the Ingress."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "设置 SMTP_ 开头的变量。",
+              "risk": "没有配置 SMTP 服务器，所以邀请邮件、两步验证邮件和紧急访问邮件都发不出去。"
+            },
+            "zh-TW": {
+              "mitigation": "設定 SMTP_ 開頭的變數。",
+              "risk": "沒有設定 SMTP 伺服器，所以邀請信、兩步驟驗證信和緊急存取信都寄不出去。"
+            }
+          },
+          "mitigation": "Set the SMTP_ variables.",
+          "risk": "No SMTP server is set up, so invitation emails, two-factor emails and emergency access emails are not sent."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "Vaultwarden 默认会拒绝非公网（内网）的地址。想关掉图标服务，就设置 ICON_SERVICE=none。",
+              "risk": "图标服务会从用户保存的网站下载网站图标。"
+            },
+            "zh-TW": {
+              "mitigation": "Vaultwarden 預設會拒絕非公開網路（內網）的位址。想關掉圖示服務，就設定 ICON_SERVICE=none。",
+              "risk": "圖示服務會從使用者儲存的網站下載網站圖示。"
+            }
+          },
+          "mitigation": "Vaultwarden refuses non-global (private) addresses by default. Set ICON_SERVICE=none to turn the icon service off.",
+          "risk": "The icon service downloads favicons from the websites your users save."
+        }
+      ],
+      "summary": "Vaultwarden runs as an unprivileged user (UID 1000) with a read-only root filesystem, no service-account token and no extra Linux capabilities. Outbound traffic is not limited. Sign-up is closed."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "vaultwarden",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "512Mi"
+          },
+          "requests": {
+            "cpu": "50m",
+            "memory": "64Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: vaultwarden-data\n  namespace: '{{ .Namespace }}'\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 10Gi\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: vaultwarden\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/vaultwarden/\nspec:\n  serviceName: vaultwarden\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: vaultwarden\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: vaultwarden\n        app.kubernetes.io/name: vaultwarden\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n        runAsGroup: 1000\n        fsGroup: 1000\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: vaultwarden\n        image: vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f\n        ports:\n        - name: http\n          containerPort: 8080\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 50m\n            memory: 64Mi\n          limits:\n            cpu: '1'\n            memory: 512Mi\n        env:\n        - name: ROCKET_PORT\n          value: '8080'\n        - name: DOMAIN\n          value: https://{{ .Domain }}\n        - name: DATA_FOLDER\n          value: /data\n        - name: SIGNUPS_ALLOWED\n          value: 'false'\n        - name: INVITATIONS_ALLOWED\n          value: 'true'\n        - name: SHOW_PASSWORD_HINT\n          value: 'false'\n        - name: IP_HEADER\n          value: X-Forwarded-For\n        - name: ADMIN_TOKEN\n          valueFrom:\n            secretKeyRef:\n              name: vaultwarden-secrets\n              key: admin-token\n        volumeMounts:\n        - name: data\n          mountPath: /data\n        - name: tmp\n          mountPath: /tmp\n        startupProbe:\n          httpGet:\n            path: /alive\n            port: http\n          periodSeconds: 5\n          failureThreshold: 60\n        readinessProbe:\n          httpGet:\n            path: /alive\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /alive\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: data\n        persistentVolumeClaim:\n          claimName: vaultwarden-data\n      - name: tmp\n        emptyDir:\n          sizeLimit: 256Mi\n      terminationGracePeriodSeconds: 30\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: vaultwarden\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: vaultwarden\n  ports:\n  - name: http\n    port: 8080\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: vaultwarden\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: vaultwarden-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: vaultwarden\n            port:\n              number: 8080\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "vaultwarden",
+          "kind": "StatefulSet",
+          "memory": "7Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "image": "vaultwarden/server",
+          "version": "1.37.5",
+          "digest": "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"
+        }
+      ],
+      "sourceDigest": "h1:2xJncfKsali0aqZlb4ZY00xZPqDLkm55hyc+I+JYD3g=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-11-30"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

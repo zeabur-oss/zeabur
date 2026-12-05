@@ -313,7 +313,7 @@ mod tests {
             .collect();
         serde_json::from_value(json!({
             "action": "install", "catalogVersion": "0.6.1", "components": ["cert-manager"],
-            "steps": steps, "checks": checks, "warnings": [], "inputs": [], "leftovers": [], "done": done,
+            "steps": steps, "checks": checks, "warnings": [], "releases": [], "secrets": [], "leftovers": [], "done": done,
         }))
         .unwrap()
     }

@@ -78,6 +78,35 @@ pub struct Template {
     pub needs_domain: bool,
     /// It asks cert-manager for certificates: a deploy needs the cluster's issuer.
     pub needs_cluster_issuer: bool,
+    /// The CPU architectures of the nodes it runs on, as the node label `kubernetes.io/arch`
+    /// names them. Empty means every architecture.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub architectures: Vec<String>,
+    /// The Job that sets the application up, and the objects that a deploy applies only after
+    /// the Job is complete.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<TemplateSetup>,
+}
+
+/// The setup Job of a template and the objects that wait until it is complete.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TemplateSetup {
+    /// The `metadata.name` of the Job.
+    pub job: String,
+    /// The objects to apply after the Job has the condition `Complete` with status `True`.
+    pub gates: Vec<GateRef>,
+}
+
+/// An object of a template's manifests, by its `apiVersion`, `kind` and `metadata.name`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GateRef {
+    /// Its API version (`networking.k8s.io/v1`).
+    pub api_version: String,
+    /// Its kind (`Ingress`).
+    pub kind: String,
+    /// Its `metadata.name`.
+    pub name: String,
 }
 
 /// A service of a template.
@@ -284,7 +313,7 @@ pub struct Catalog {
 /// its measured runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Source {
-    file: Result<template::Template, String>,
+    file: Result<template::Published, String>,
     manifests: String,
     revision: String,
     measurements: Vec<Environment>,
@@ -482,7 +511,7 @@ fn has(snapshot: &Snapshot, wanted: &Reference) -> bool {
 #[expect(clippy::too_many_lines, reason = "one pass over the file's parts")]
 fn read(
     id: &str,
-    file: &Result<template::Template, String>,
+    file: &Result<template::Published, String>,
     manifests: &str,
     revision: &str,
 ) -> Result<Template, RenderError> {
@@ -490,7 +519,10 @@ fn read(
         template: id.to_owned(),
         detail,
     };
-    let file = file.as_ref().map_err(|e| broken(e.clone()))?.clone();
+    let template::Published {
+        template: file,
+        services,
+    } = file.as_ref().map_err(|e| broken(e.clone()))?.clone();
     let documentation = documentation(&parse(manifests).map_err(broken)?);
     let inputs = file
         .inputs
@@ -528,7 +560,7 @@ fn read(
                 default: input.default,
                 pattern: input.validation.pattern,
                 generate,
-                secret: input.secret.map(|s| SecretKey {
+                secret: input.secret_ref.map(|s| SecretKey {
                     name: s.name,
                     key: s.key,
                 }),
@@ -550,7 +582,7 @@ fn read(
             )));
         }
     }
-    let routes_domain = file.services.iter().any(|s| !s.domains.is_empty());
+    let routes_domain = services.iter().any(|s| !s.domains.is_empty());
     let labels = [
         (INSTANCE_LABEL, id),
         (TEMPLATE_LABEL, id),
@@ -583,8 +615,7 @@ fn read(
                 format::Reference::Component(name) => Reference::Component(name),
             })
             .collect(),
-        services: file
-            .services
+        services: services
             .into_iter()
             .map(|s| TemplateService {
                 name: s.name,
@@ -624,6 +655,23 @@ fn read(
             .collect(),
         needs_domain: routes_domain,
         needs_cluster_issuer: routes_domain,
+        architectures: file
+            .architectures
+            .iter()
+            .map(|a| a.as_str().to_owned())
+            .collect(),
+        setup: file.setup.map(|s| TemplateSetup {
+            job: s.job,
+            gates: s
+                .gates
+                .into_iter()
+                .map(|g| GateRef {
+                    api_version: g.api_version,
+                    kind: g.kind,
+                    name: g.name,
+                })
+                .collect(),
+        }),
     })
 }
 
@@ -1008,11 +1056,11 @@ mod tests {
 
     /// `file`, a template with only the fields a test reads, with the others a template file
     /// must have.
-    fn complete(mut file: Value) -> template::Template {
+    fn complete(mut file: Value) -> template::Published {
         fill(
             &mut file,
             &json!({
-                "apiVersion": "catalog.zeabur.com/v1",
+                "apiVersion": "catalog.zeabur.com/v2",
                 "kind": "Template",
                 "metadata": {
                     "name": "A",
@@ -1025,7 +1073,6 @@ mod tests {
                 },
                 "services": [],
                 "security": {"summary": "s", "risks": []},
-                "smoke": [],
             }),
         );
         let quantities = json!({"cpu": "10m", "memory": "16Mi"});
@@ -1072,7 +1119,7 @@ mod tests {
                     json!({
                         "name": name,
                         "generate": {"type": "random", "bytes": 32, "encoding": "base64url"},
-                        "secret": {"name": secret, "key": key},
+                        "secretRef": {"name": secret, "key": key},
                         "validation": {"pattern": "x"},
                     })
                 })
@@ -1305,13 +1352,25 @@ mod tests {
     }
 
     #[test]
-    fn a_template_carries_the_risks_its_catalogue_names() {
+    fn a_template_carries_the_risks_and_the_setup_its_catalogue_names() {
         let ghost = template("ghost").unwrap();
         assert!(
             ghost
                 .risks
                 .iter()
-                .any(|r| r.risk.contains("first visitor") && !r.mitigation.is_empty())
+                .any(|r| r.risk.contains("open to anyone") && !r.mitigation.is_empty())
+        );
+        // The Ingress waits for the Job that creates the owner.
+        assert_eq!(
+            ghost.setup,
+            Some(TemplateSetup {
+                job: "ghost-setup".to_owned(),
+                gates: vec![GateRef {
+                    api_version: "networking.k8s.io/v1".to_owned(),
+                    kind: "Ingress".to_owned(),
+                    name: "ghost".to_owned(),
+                }],
+            })
         );
     }
 
@@ -1341,10 +1400,9 @@ mod tests {
 
     #[test]
     fn a_template_links_the_first_https_documentation_of_its_objects() {
-        let file = include_str!("../tests/catalog-api/miniflux/template.yaml");
         let read = |manifests: &'static str| {
             Source {
-                file: serde_saphyr::from_str(file).map_err(|e| e.to_string()),
+                file: Ok(miniflux_files()),
                 manifests: manifests.to_owned(),
                 revision: String::new(),
                 measurements: Vec::new(),
@@ -1396,18 +1454,28 @@ metadata:
         assert!(objects.iter().any(|o| o["kind"] == "Deployment"));
     }
 
-    /// A template file of Zeabur Catalog v0.6.1's API, and the two files of Miniflux it was made
+    /// A template file of the fixture API, and the two files of Miniflux it was made
     /// from, at the same commit.
-    const MINIFLUX: &str = include_str!("../tests/catalog-api/v1/templates/miniflux.json");
+    const MINIFLUX: &str = include_str!("../tests/catalog-api/v2/templates/miniflux.json");
+
+    /// Miniflux's `template.yaml`, with the services that the API derives from its
+    /// `manifests.yaml`.
+    fn miniflux_files() -> template::Published {
+        let fetched: TemplateFile = serde_json::from_str(MINIFLUX).unwrap();
+        template::Published {
+            template: serde_saphyr::from_str(include_str!(
+                "../tests/catalog-api/miniflux/template.yaml"
+            ))
+            .unwrap(),
+            services: fetched.template.services,
+        }
+    }
 
     #[test]
     fn a_template_from_the_api_reads_and_renders_as_its_files_do() {
         let fetched = Source::from(serde_json::from_str::<TemplateFile>(MINIFLUX).unwrap());
         let written = Source {
-            file: serde_saphyr::from_str(include_str!(
-                "../tests/catalog-api/miniflux/template.yaml"
-            ))
-            .map_err(|e| e.to_string()),
+            file: Ok(miniflux_files()),
             manifests: include_str!("../tests/catalog-api/miniflux/manifests.yaml").to_owned(),
             revision: fetched.revision.clone(),
             measurements: Vec::new(),

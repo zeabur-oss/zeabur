@@ -1,0 +1,231 @@
+{
+  "id": "new-api",
+  "sourceDigest": "h1:GFraWvjYX6hxJXYYFtcQDCuO2sR/mWzaglER6gx+tQY=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Deploy-time random secret; preserve it across upgrades.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "initialAdminPassword",
+        "secretRef": {
+          "key": "admin-password",
+          "name": "newapi-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "Deploy-time random secret; preserve it across upgrades.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "sessionSecret",
+        "secretRef": {
+          "key": "session-secret",
+          "name": "newapi-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "Deploy-time random secret; preserve it across upgrades.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "cryptoSecret",
+        "secretRef": {
+          "key": "crypto-secret",
+          "name": "newapi-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://docs.newapi.ai/en/docs/installation/deployment-methods/docker-compose-installation",
+      "homepage": "https://github.com/QuantumNous/new-api",
+      "license": "AGPL-3.0-only AND PostgreSQL AND Apache-2.0",
+      "locales": {
+        "zh-CN": {
+          "summary": "兼容 OpenAI 的模型网关，搭配 PostgreSQL，并预先建好所有者账号。"
+        },
+        "zh-TW": {
+          "summary": "相容 OpenAI 的模型閘道，搭配 PostgreSQL，並先建好擁有者帳號。"
+        }
+      },
+      "name": "New API",
+      "summary": "An OpenAI-compatible model gateway with PostgreSQL and an owner account ready.",
+      "version": "v1.0.0-rc.46"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      },
+      {
+        "component": "cloudnative-pg"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "所有东西都在自己的命名空间里运行。镜像以 digest 固定版本，工作负载都用非 root 用户运行，网络访问压到最低，也没有默认密码。"
+        },
+        "zh-TW": {
+          "summary": "所有東西都在自己的命名空間裡執行。映像檔以 digest 固定版本，工作負載都用非 root 使用者執行，網路存取壓到最低，也沒有預設密碼。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "Pod 就绪可以接收流量之前，PostStart hook 会先用自动生成的密码调用官方支持的 /api/setup。这个设置流程不会留下任何已知的 root 凭据。",
+              "risk": "公开网站如果还没完成初始设置，第一个来的访客就能接管管理员账号。"
+            },
+            "zh-TW": {
+              "mitigation": "Pod 準備好接收流量之前，PostStart hook 會先用自動產生的密碼呼叫官方支援的 /api/setup。這個設定流程不會留下任何已知的 root 認證資訊。",
+              "risk": "公開網站如果還沒完成初始設定，第一個來的訪客就能接管管理員帳號。"
+            }
+          },
+          "mitigation": "A PostStart hook calls the supported /api/setup endpoint with a generated password before the Pod is ready to receive traffic. The setup creates no known root credential.",
+          "risk": "If the public site is not set up yet, the first visitor could take over the administrator account."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "管理员和服务商的配置权限要严格控制。应用以非 root 运行，文件系统只读，也没有 Kubernetes 令牌。会话和加密用的机密都是自动生成，PostgreSQL 连接使用经过验证的 TLS。如果你改过代码又让别人通过网络使用，请确认 AGPL 要求你提供源码的义务。",
+              "risk": "网关会处理服务商的 API 密钥、账号和计费数据。你配置的服务商可能把敏感的提示词发到外部。"
+            },
+            "zh-TW": {
+              "mitigation": "管理員和服務商的設定權限要嚴格控管。應用程式用非 root 執行，檔案系統唯讀，也沒有 Kubernetes 權杖。登入工作階段和加密用的機密都是自動產生，PostgreSQL 連線使用經過驗證的 TLS。如果你改過程式碼又讓別人透過網路使用，請確認 AGPL 要求你提供原始碼的義務。",
+              "risk": "閘道會處理服務商的 API 金鑰、帳號和計費資料。你設定的服務商可能把敏感的提示詞傳到外部。"
+            }
+          },
+          "mitigation": "Limit who can be an administrator and who can define providers. The app runs as non-root with a read-only filesystem and no Kubernetes token. Session and encryption secrets are generated, and PostgreSQL uses verified TLS. Check the AGPL obligation to offer your source code if you let others use a modified version over the network.",
+          "risk": "The gateway handles provider API keys, accounts and billing data. The providers you configure can send sensitive prompts to outside services."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "只有 operator 创建的数据库 Pod 拿得到令牌。New API 的 Pod 已关闭自动挂载令牌。",
+              "risk": "数据库 Pod（CloudNativePG）需要令牌才能调用 Kubernetes API。"
+            },
+            "zh-TW": {
+              "mitigation": "只有 operator 建立的資料庫 Pod 拿得到權杖。New API 的 Pod 已關閉自動掛載權杖。",
+              "risk": "資料庫 Pod（CloudNativePG）需要權杖才能呼叫 Kubernetes API。"
+            }
+          },
+          "mitigation": "Only the database pods created by the operator get a token. The New API Pod has token mounting turned off.",
+          "risk": "The database pods (CloudNativePG) need a token to call the Kubernetes API."
+        }
+      ],
+      "summary": "Everything runs in its own namespace. Images are pinned by digest and workloads run as non-root users. Network access is kept to the minimum. There are no default passwords."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "new-api",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 3000
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2000m",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      },
+      {
+        "name": "newapi-db",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "postgresql",
+            "port": 5432
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1000m",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: new-api\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/new-api/\nspec:\n  replicas: 1\n  strategy:\n    type: Recreate\n  selector:\n    matchLabels:\n      app: new-api\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: new-api\n        app: new-api\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 10001\n        runAsGroup: 10001\n        fsGroup: 10001\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: new-api\n        image: docker.io/calciumion/new-api:v1.0.0-rc.46@sha256:abf1f675efa1847b90c049c03766e2daaf62a78998aae3625cf34b6a045b1b97\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop:\n            - ALL\n          seccompProfile:\n            type: RuntimeDefault\n        resources:\n          requests:\n            cpu: 100m\n            memory: 256Mi\n          limits:\n            cpu: 2000m\n            memory: 1Gi\n        volumeMounts:\n        - name: data\n          mountPath: /data\n        - name: tmp\n          mountPath: /tmp\n        - name: db-ca\n          mountPath: /db-ca\n          readOnly: true\n        ports:\n        - name: http\n          containerPort: 3000\n        startupProbe:\n          tcpSocket:\n            port: 3000\n          periodSeconds: 5\n          failureThreshold: 120\n        readinessProbe:\n          exec:\n            command:\n            - /bin/sh\n            - -ec\n            - test -f /tmp/setup-complete && wget -q -O /dev/null http://127.0.0.1:3000/api/status\n          periodSeconds: 5\n          timeoutSeconds: 5\n        livenessProbe:\n          httpGet:\n            path: /api/status\n            port: 3000\n          periodSeconds: 20\n          timeoutSeconds: 5\n          failureThreshold: 6\n        env:\n        - name: DATABASE_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: newapi-db-app\n              key: password\n        - name: SQL_DSN\n          value: postgres://newapi:$(DATABASE_PASSWORD)@newapi-db-rw:5432/newapi?sslmode=verify-full&sslrootcert=/db-ca/ca.crt\n        - name: SESSION_SECRET\n          valueFrom:\n            secretKeyRef:\n              name: newapi-secrets\n              key: session-secret\n        - name: CRYPTO_SECRET\n          valueFrom:\n            secretKeyRef:\n              name: newapi-secrets\n              key: crypto-secret\n        - name: INITIAL_ADMIN_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: newapi-secrets\n              key: admin-password\n        - name: TZ\n          value: Asia/Taipei\n        args:\n        - --log-dir\n        - /data/logs\n        lifecycle:\n          postStart:\n            exec:\n              command:\n              - /bin/sh\n              - -ec\n              - \"set -eu\\nn=0\\nuntil wget -q -O /tmp/setup-state.json http://127.0.0.1:3000/api/setup; do\\n  n=$((n+1));\\\n                \\ [ \\\"$n\\\" -lt 120 ] || exit 1; sleep 2\\ndone\\nif ! grep -Eq '\\\"status\\\"[[:space:]]*:[[:space:]]*true'\\\n                \\ /tmp/setup-state.json; then\\n  payload=$(printf '{\\\"username\\\":\\\"admin\\\",\\\"password\\\":\\\"Aa1-%s\\\"\\\n                ,\\\"confirmPassword\\\":\\\"Aa1-%s\\\",\\\"SelfUseModeEnabled\\\":true,\\\"DemoSiteEnabled\\\":false}' \\\"$INITIAL_ADMIN_PASSWORD\\\"\\\n                \\ \\\"$INITIAL_ADMIN_PASSWORD\\\")\\n  wget -q -O /tmp/setup-result.json --header='Content-Type: application/json'\\\n                \\ --post-data=\\\"$payload\\\" http://127.0.0.1:3000/api/setup\\n  grep -Eq '\\\"success\\\"[[:space:]]*:[[:space:]]*true'\\\n                \\ /tmp/setup-result.json\\nfi\\nrm -f /tmp/setup-state.json /tmp/setup-result.json\\ntouch /tmp/setup-complete\\n\"\n      volumes:\n      - name: data\n        emptyDir:\n          sizeLimit: 512Mi\n      - name: tmp\n        emptyDir:\n          sizeLimit: 256Mi\n      - name: db-ca\n        secret:\n          secretName: newapi-db-ca\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: new-api\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app: new-api\n  ports:\n  - name: http\n    port: 3000\n    targetPort: 3000\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: new-api\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: 'true'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts:\n    - '{{ .Domain }}'\n    secretName: new-api-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: new-api\n            port:\n              number: 3000\n---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: newapi-db\n  namespace: '{{ .Namespace }}'\nspec:\n  inheritedMetadata:\n    labels:\n      templates.zeabur.com/template: new-api\n  instances: 1\n  imageName: ghcr.io/cloudnative-pg/postgresql:17@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e\n  enableSuperuserAccess: false\n  enablePDB: true\n  postgresUID: 26\n  postgresGID: 26\n  seccompProfile:\n    type: RuntimeDefault\n  bootstrap:\n    initdb:\n      database: newapi\n      owner: newapi\n      encoding: UTF8\n  storage:\n    size: 10Gi\n  resources:\n    requests:\n      cpu: 100m\n      memory: 256Mi\n    limits:\n      cpu: 1000m\n      memory: 1Gi\n  postgresql:\n    parameters:\n      shared_buffers: 128MB\n      max_connections: '100'\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "newapi-db",
+          "kind": "Cluster",
+          "memory": "57Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "new-api",
+          "kind": "Deployment",
+          "memory": "39Mi",
+          "cpu": "5m"
+        }
+      ],
+      "versions": [
+        {
+          "image": "docker.io/calciumion/new-api",
+          "version": "v1.0.0-rc.46",
+          "digest": "sha256:abf1f675efa1847b90c049c03766e2daaf62a78998aae3625cf34b6a045b1b97"
+        }
+      ],
+      "sourceDigest": "h1:TYhdn9pICkJ3xJYLraSLHWuFJffuyP0L/qRC8e1xY6Q=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "cloudnative-pg": "h1:Nr88HxCu0lopJhL3BDYSml/n24rmvjWRllBtx4kMoRE=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-03"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}
