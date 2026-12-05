@@ -235,20 +235,18 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     let mut projection = zeabur_graph::project(&snapshot);
     builds::built_images(cluster.as_ref(), &project, &mut projection.services, now).await;
     let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
-    // A database's own workloads, such as an operator's StatefulSet, count as the database.
-    let services: Vec<ServiceSummary> = projection
+    let services = projection
         .services
         .iter()
-        .filter(|s| !s.workload.is_owned_job() && !part_of_database(s, &databases))
-        .map(service_summary)
-        .collect();
+        .filter(|s| !s.workload.is_owned_job());
     let counts = ProjectHealth::count(
         services
-            .iter()
-            .map(|s| s.health)
+            .clone()
+            .filter(|s| !part_of_database(s, &databases))
+            .map(|s| s.status.health)
             .chain(databases.iter().map(|d| d.state.health())),
     );
-    Health::Read(counts, services)
+    Health::Read(counts, services.map(service_summary).collect())
 }
 
 /// Whether a database controls the service's workload.

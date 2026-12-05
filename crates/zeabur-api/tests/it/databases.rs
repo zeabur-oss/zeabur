@@ -13,6 +13,7 @@ mod tests {
     use http_body_util::BodyExt as _;
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
+    use zeabur_api::views::ProjectList;
     use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -218,7 +219,7 @@ mod tests {
             .unwrap()
     }
 
-    /// A project with one ready Dragonfly in the `shop` application and no workloads.
+    /// A project with one ready Dragonfly in the `shop` application.
     fn database_only() -> MemoryCluster {
         MemoryCluster::new(State {
             namespaces: vec![
@@ -251,6 +252,21 @@ mod tests {
                         }))
                         .unwrap(),
                     ],
+                    pods: vec![
+                        serde_json::from_value(json!({
+                            "metadata": {"name": "cache-0", "namespace": "shop",
+                                "labels": {"app": "cache"},
+                                "ownerReferences": [{"apiVersion": "apps/v1",
+                                    "kind": "StatefulSet", "name": "cache", "uid": "sts-cache",
+                                    "controller": true}]},
+                            "spec": {"containers": [{"name": "dragonfly", "image": "dragonfly"}]},
+                            "status": {"phase": "Running", "containerStatuses": [{
+                                "name": "dragonfly", "image": "dragonfly", "imageID": "",
+                                "ready": true, "restartCount": 3, "state": {"running": {}}
+                            }]}
+                        }))
+                        .unwrap(),
+                    ],
                     ..NamespaceObjects::default()
                 },
             )]),
@@ -268,6 +284,23 @@ mod tests {
             list["items"][0]["health"],
             json!({"services": 1, "healthy": 1, "progressing": 0, "warning": 0, "failing": 0, "worst": "ok"})
         );
+    }
+
+    #[tokio::test]
+    async fn the_projects_list_preserves_database_pod_restarts() {
+        let app = app(&database_only());
+        let (status, list) = send(&app, "GET", "/api/v1/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let list: ProjectList = serde_json::from_value(list).unwrap();
+        let shop = list.items.iter().find(|item| item.name == "shop").unwrap();
+        let restarts: i32 = shop
+            .services
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|s| s.restarts)
+            .sum();
+        assert_eq!(restarts, 3);
     }
 
     #[tokio::test]
