@@ -136,7 +136,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         await drawer.getByRole("combobox", { name: "Version" }).click()
         await developer.getByRole("option", { name: `PostgreSQL ${pgVersion}` }).click()
       }
-      await drawer.getByRole("textbox", { name: "Storage per instance" }).fill("1Gi")
+      await drawer.getByRole("textbox", { name: "Storage per replica" }).fill("1Gi")
       await expect(drawer.getByRole("note")).toContainText("nothing takes over")
       await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
       await apply(developer, `Create database ${db.name}`)
