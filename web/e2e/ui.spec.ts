@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import { expect, test } from "./fixtures.ts"
+import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
 // playwright.config.ts.
@@ -62,6 +63,10 @@ test("Home names the failing service across projects and lists the project", asy
   await expect(attention).toContainText("Errors in the app")
   await expect(row).not.toContainText("cluster administrator")
   if (!namespace.startsWith("kube-")) {
+    const projectSection = page.getByRole("region", { name: "Projects", exact: true })
+    const projectsTop = present(await projectSection.boundingBox(), "Projects section").y
+    const problemsTop = present(await attention.boundingBox(), "Problems section").y
+    expect(projectsTop).toBeLessThan(problemsTop)
     // Failing projects sort first.
     const projects = page.getByRole("list", { name: "Projects" })
     await expect(

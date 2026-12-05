@@ -25,11 +25,15 @@ export function useNewer(): {
   newer?: Newer
   checked?: boolean
 } {
-  const zeabur = useQuery(zeaburQuery).data
+  const { data: zeabur } = useQuery(zeaburQuery)
   const on = zeabur?.updateCheck === true
-  const update = useQuery(updateQuery(on)).data
+  const { data: update } = useQuery(updateQuery(on))
   // A cached answer says nothing once the check is turned off.
-  return { zeabur, newer: (on && update?.newer) || undefined, checked: on && update !== undefined }
+  return {
+    zeabur,
+    newer: (on && update?.newer) || undefined,
+    checked: on && update !== undefined,
+  }
 }
 
 /** "Zeabur v0.1.1", and a pill when a newer release is out. */
