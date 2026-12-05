@@ -49,7 +49,8 @@ use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::engine::{
     self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, INPUTS, InputKind, InputState,
-    Inputs, MANAGED_BY, MANAGED_BY_ZEABUR, Manifests, Progress, Refusal, Target, Values,
+    Inputs, MANAGED_BY, MANAGED_BY_ZEABUR, Manifests, PackagedChart, Progress, Refusal, Target,
+    Values,
 };
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, InputValue, Release};
@@ -610,7 +611,7 @@ struct World {
     /// The components Zeabur wrote.
     written: BTreeSet<String>,
     /// The components the distribution packages, with their `HelmChart` in `kube-system`.
-    packaged: BTreeMap<String, String>,
+    packaged: BTreeMap<String, PackagedChart>,
     helm_releases: BTreeSet<String>,
     /// The namespace Zeabur runs in.
     zeabur_namespace: String,
@@ -657,7 +658,12 @@ impl World {
         let packaged = detected
             .iter()
             .flat_map(|c| &c.installations)
-            .filter_map(|i| Some((i.component.clone(), i.packaged_chart.clone()?)))
+            .filter_map(|i| {
+                Some((
+                    i.component.clone(),
+                    PackagedChart::new(i.packaged_chart.clone()?, i.version.as_deref()),
+                ))
+            })
             .collect();
         let written = engine::written(&facts).into_values().collect();
         let served = cluster
@@ -1853,6 +1859,7 @@ fn refusal(refusal: &Refusal) -> ApiError {
         Refusal::Broken { .. } => {
             return ApiError::from(Problem::new(Kind::Internal, refusal.to_string()));
         }
+        Refusal::PackagedChartVersion { .. } => return ApiError::from(problem),
     };
     problem.fix_for_occasion(fix, key);
     ApiError::from(problem)
