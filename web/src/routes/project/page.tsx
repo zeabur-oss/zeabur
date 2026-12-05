@@ -41,7 +41,7 @@ import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
 import { projectTitle } from "@/model/project"
 import { needsAttention, statusOf, type Project, type Service } from "@/model/service"
-import { healthWithDatabases } from "@/model/service-rows"
+import { projectHealth } from "@/model/service-rows"
 import { mapLayout, ProjectMap } from "@/routes/project/architecture"
 import { ProjectData, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import { NextStep } from "@/routes/project/next-step"
@@ -164,7 +164,7 @@ function Header({ project, data, view }: { project: string; data: Project; view?
                   {project}
                 </span>
               ) : null}
-              <HealthPill project={project} />
+              <HealthPill project={project} data={data} />
             </>
           }
           description={
@@ -217,21 +217,14 @@ function Header({ project, data, view }: { project: string; data: Project; view?
   )
 }
 
-/** The project's health with its databases counted, as the projects list counts them. */
-function useProjectHealth(project: string) {
-  const read = useQuery(projectQuery(project)).data?.health
-  const databases = useProjectDatabases(project)
-  return read && healthWithDatabases(read, databases)
-}
-
 function useProjectDatabases(project: string) {
   return useDatabases(project).data?.items ?? []
 }
 
-function HealthPill({ project }: { project: string }) {
+function HealthPill({ project, data }: { project: string; data: Project }) {
   const t = useT()
-  const health = useProjectHealth(project)
-  if (!health || health.services === 0) return null
+  const health = projectHealth(data.services, useProjectDatabases(project))
+  if (health.services === 0) return null
   if (health.worst === "fail")
     return (
       <StatusPill health="fail">

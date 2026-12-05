@@ -61,22 +61,29 @@ export function compareRows(key: RowSort, a: Row, b: Row): number {
   }
 }
 
-/** The project's health counts with its databases counted as services, as the projects list
- * counts them. */
-export function healthWithDatabases(
-  health: Schemas.ProjectHealth,
+/** A Job another object controls, such as a CronJob's run; the projects list leaves it out. */
+const ownedJob = (service: Service) =>
+  service.kind === "Job" && (service.ownerReferences ?? []).some((owner) => owner.controller)
+
+/** The project's health as the projects list counts it: its services but owned Job runs, and its
+ * databases. `services` is without the databases' own workloads (`withoutDatabases`). */
+export function projectHealth(
+  services: readonly Service[],
   databases: readonly Database[],
 ): Schemas.ProjectHealth {
-  const out = { ...health }
-  for (const database of databases) {
-    out.services += 1
-    const each = stateHealth[database.state]
-    if (each === "fail") out.failing += 1
-    else if (each === "warn") out.warning += 1
-    else if (each === "progress") out.progressing += 1
-    else out.healthy += 1
+  const healths = [
+    ...services.filter((service) => !ownedJob(service)).map((service) => service.status.health),
+    ...databases.map((database) => stateHealth[database.state]),
+  ]
+  const count = (wanted: Health[]) => healths.filter((health) => wanted.includes(health)).length
+  const out = {
+    services: healths.length,
+    healthy: count(["ok", "idle"]),
+    progressing: count(["progress"]),
+    warning: count(["warn"]),
+    failing: count(["fail"]),
   }
-  out.worst =
+  const worst: Health =
     out.failing > 0 ? "fail" : out.warning > 0 ? "warn" : out.progressing > 0 ? "progress" : "ok"
-  return out
+  return { ...out, worst }
 }
