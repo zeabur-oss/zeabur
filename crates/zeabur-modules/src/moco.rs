@@ -473,6 +473,7 @@ pub fn database(
         password_key: WRITABLE_KEY.to_owned(),
     });
     Ok(Database {
+        group: None,
         origin: zeabur_model::Origin::complete(
             "moco.cybozu.com/v1beta2",
             "MySQLCluster",

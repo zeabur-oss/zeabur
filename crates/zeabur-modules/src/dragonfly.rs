@@ -93,6 +93,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         .and_then(databases::quantity);
     let storage_class = claim.and_then(|c| filled(c.storage_class_name.as_ref()));
     Ok(Database {
+        group: None,
         origin: zeabur_model::Origin::complete(
             "dragonflydb.io/v1alpha1",
             "Dragonfly",

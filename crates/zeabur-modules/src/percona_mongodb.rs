@@ -316,6 +316,7 @@ pub fn database(
         .and_then(|v| v.persistent_volume_claim.as_ref());
     let backups = backups_of(namespace, cluster, &parsed, &name, backups);
     Ok(Database {
+        group: None,
         origin: zeabur_model::Origin::complete(
             "psmdb.percona.com/v1",
             "PerconaServerMongoDB",

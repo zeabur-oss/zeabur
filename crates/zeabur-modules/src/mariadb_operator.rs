@@ -440,6 +440,7 @@ pub fn database(
         (blank, None)
     };
     Ok(Database {
+        group: None,
         origin: zeabur_model::Origin::complete(
             "k8s.mariadb.com/v1alpha1",
             "MariaDB",

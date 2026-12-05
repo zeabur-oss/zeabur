@@ -138,26 +138,41 @@ export function projectRoots(services: Service[], owners: readonly Owner[]): Roo
   return [...plain, ...owned]
 }
 
-export interface RootGroup {
+/** A row of the services list: a root, or a database an operator runs. */
+export type Listed = { root: Root; database?: never } | { database: Schemas.Database; root?: never }
+
+export interface ListedGroup {
   key: string
-  /** The group label, or absent for the roots in no group. */
+  /** The group label, or absent for the rows in no group. */
   name?: string
-  roots: Root[]
+  items: Listed[]
 }
 
 /** A root's group: its lead's, else the first of its workloads that has one. */
 const groupOf = (root: Root): string =>
   root.lead.group ?? root.entries.find((entry) => entry.service.group)?.service.group ?? ""
 
-/** By group (`zeabur.com/group`, else `app.kubernetes.io/part-of`), the roots in no group last. */
-export function groupRoots(roots: Root[]): RootGroup[] {
-  const groups = new Map<string, Root[]>()
-  for (const root of roots) groups.set(groupOf(root), [...(groups.get(groupOf(root)) ?? []), root])
+const listedGroup = (item: Listed) => (item.root ? groupOf(item.root) : (item.database.group ?? ""))
+
+const listedName = (item: Listed) => (item.root ? rootName(item.root) : item.database.name)
+
+/** The roots and databases by group (`zeabur.com/group`, else `app.kubernetes.io/part-of`), by
+ * name in each, the rows in no group last. */
+export function groupListed(
+  roots: Root[],
+  databases: readonly Schemas.Database[] = [],
+): ListedGroup[] {
+  const groups = new Map<string, Listed[]>()
+  for (const item of [
+    ...roots.map((root) => ({ root })),
+    ...databases.map((database) => ({ database })),
+  ])
+    groups.set(listedGroup(item), [...(groups.get(listedGroup(item)) ?? []), item])
   return [...groups.entries()]
     .toSorted(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
     .map(([key, list]) => ({
       key,
       ...(key ? { name: key } : {}),
-      roots: list.toSorted((a, b) => rootName(a).localeCompare(rootName(b))),
+      items: list.toSorted((a, b) => listedName(a).localeCompare(listedName(b))),
     }))
 }

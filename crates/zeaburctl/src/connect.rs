@@ -432,6 +432,7 @@ mod tests {
             kind: "Cluster".to_owned(),
             resource: "clusters".to_owned(),
             name: name.to_owned(),
+            group: None,
             state: DatabaseState::Ready,
             phase: None,
             message: None,

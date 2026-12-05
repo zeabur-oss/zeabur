@@ -219,10 +219,14 @@ enum Health {
     Failed,
 }
 
-/// The service health counts of `project` and each service's health, from its workloads and
-/// pods.
+/// The health counts of `project`'s services and databases, and each service's health, from
+/// its workloads, pods and database objects. Databases that cannot be read are left out.
 async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -> Health {
-    let objects = match cluster.namespace_workloads(&project).await {
+    let (objects, databases) = futures_util::join!(
+        cluster.namespace_workloads(&project),
+        databases::read_found(cluster.as_ref(), &[], &project, |_| true),
+    );
+    let objects = match objects {
         Ok(objects) => objects,
         Err(e) if e.is_refused() => return Health::Refused,
         Err(_) => return Health::Failed,
@@ -230,14 +234,38 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     let (snapshot, _) = snapshot(objects, now);
     let mut projection = zeabur_graph::project(&snapshot);
     builds::built_images(cluster.as_ref(), &project, &mut projection.services, now).await;
-    let services: Vec<ServiceSummary> = projection
+    let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
+    let services = projection
         .services
         .iter()
-        .filter(|s| !s.workload.is_owned_job())
-        .map(service_summary)
-        .collect();
-    let counts = ProjectHealth::count(services.iter().map(|s| s.health));
-    Health::Read(counts, services)
+        .filter(|s| !s.workload.is_owned_job());
+    let counts = ProjectHealth::count(
+        services
+            .clone()
+            .filter(|s| !part_of_database(s, &databases))
+            .map(|s| s.status.health)
+            .chain(databases.iter().map(|d| d.state.health())),
+    );
+    Health::Read(counts, services.map(service_summary).collect())
+}
+
+/// Whether a database controls the service's workload.
+fn part_of_database(
+    service: &zeabur_model::Service,
+    databases: &[zeabur_modules::databases::Database],
+) -> bool {
+    service
+        .workload
+        .owner_references
+        .iter()
+        .filter(|r| r.controller == Some(true))
+        .any(|r| {
+            databases.iter().any(|d| {
+                d.kind == r.kind
+                    && d.name == r.name
+                    && d.api_group == zeabur_model::adapters::api_group(&r.api_version)
+            })
+        })
 }
 
 /// A service as the project list shows it.
