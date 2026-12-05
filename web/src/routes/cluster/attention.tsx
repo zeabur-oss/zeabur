@@ -43,7 +43,6 @@ export interface ClusterItem {
 export interface Attention {
   items: ClusterItem[]
   pending: boolean
-  updatePending: boolean
   /** Every read the list comes from answered (the components' refusal counts as an answer). */
   checked: boolean
   /** No read got an answer because the cluster does not answer. */
@@ -54,46 +53,43 @@ export interface Attention {
 export function useIssueText() {
   const t = useT()
   const { percent } = useQuantityFormat()
-  return (group: Schemas.NodeIssueGroup): { text: string; detail: string } => {
+  return (group: Schemas.NodeIssueGroup) => {
     const first = group.issues[0]
-    const n = group.issues.length
     const node = first?.node ?? ""
     const share = first?.share != null ? percent(first.share) : ""
-    const severe = group.health === "fail"
-    switch (group.kind) {
-      case "memoryFull":
-        return {
-          text: t("node.memoryFull", n, node, share),
-          detail: t("common.sentences", [
-            severe ? t("node.memoryFull.fail") : t("node.memoryFull.warn"),
-            t("node.memoryFull.fix"),
-          ]),
-        }
-      case "diskFull":
-        return {
-          text: t("node.diskFull", n, node, share),
-          detail: t("common.sentences", [
-            severe ? t("node.diskFull.fail") : t("node.diskFull.warn"),
-            t("node.diskFull.fix"),
-          ]),
-        }
-      case "cordoned":
-        return {
-          text: t("node.cordoned", n, node),
-          detail: t("common.sentences", [t("node.cordoned.why"), t("node.cordoned.fix", n, node)]),
-        }
-      case "reservedMemory":
-      case "reservedCpu":
-        return {
-          text: t(`node.${group.kind}`, n, node, share),
-          detail: t("common.sentences", [t(`node.${group.kind}.why`), t(`node.${group.kind}.fix`)]),
-        }
-      default:
-        return {
-          text: t(`node.${group.kind}`, n, node),
-          detail: t("common.sentences", [t(`node.${group.kind}.why`), t(`node.${group.kind}.fix`)]),
-        }
-    }
+    return nodeIssueText(t, group, node, share)
+  }
+}
+
+function nodeIssueText(t: Translate, group: Schemas.NodeIssueGroup, node: string, share: string) {
+  const n = group.issues.length
+  const { kind } = group
+  switch (kind) {
+    case "memoryFull":
+    case "diskFull":
+      return {
+        text: t(`node.${kind}`, n, node, share),
+        detail: t("common.sentences", [
+          t(`node.${kind}.${group.health === "fail" ? "fail" : "warn"}`),
+          t(`node.${kind}.fix`),
+        ]),
+      }
+    case "cordoned":
+      return {
+        text: t("node.cordoned", n, node),
+        detail: t("common.sentences", [t("node.cordoned.why"), t("node.cordoned.fix", n, node)]),
+      }
+    case "reservedMemory":
+    case "reservedCpu":
+      return {
+        text: t(`node.${kind}`, n, node, share),
+        detail: t("common.sentences", [t(`node.${kind}.why`), t(`node.${kind}.fix`)]),
+      }
+    default:
+      return {
+        text: t(`node.${kind}`, n, node),
+        detail: t("common.sentences", [t(`node.${kind}.why`), t(`node.${kind}.fix`)]),
+      }
   }
 }
 
@@ -280,6 +276,22 @@ function nodeItems(
 }
 
 export function useAttention(): Attention {
+  const attention = useClusterAttention()
+  const update = useReleaseAttention()
+  const items = update ? [update, ...attention.items] : attention.items
+  return {
+    ...attention,
+    items: items.toSorted((a, b) => healthRank[a.health] - healthRank[b.health]),
+  }
+}
+
+function useReleaseAttention(): ClusterItem | undefined {
+  const t = useT()
+  const { zeabur, newer } = useNewer()
+  return zeabur && newer ? updateItem(t, zeabur, newer) : undefined
+}
+
+function useClusterAttention(): Attention {
   const t = useT()
   const date = useDate()
   const { percent } = useQuantityFormat()
@@ -288,27 +300,20 @@ export function useAttention(): Attention {
   const nodesRead = useQuery(nodesQuery)
   const capabilitiesRead = useQuery(capabilitiesQuery)
   const upgrades = upgradesRead.data
-  const nodes = nodesRead.data
-  const capabilities = capabilitiesRead.data
-  const { zeabur, newer, pending: updatePending } = useNewer()
-  const update = zeabur && newer ? updateItem(t, zeabur, newer) : undefined
   const items = [
-    ...[eolItem(t, date, upgrades), skewItem(t, upgrades)].filter((i) => i !== undefined),
-    ...nodeItems(t, percent, issueText, nodes),
+    eolItem(t, date, upgrades),
+    skewItem(t, upgrades),
+    ...nodeItems(t, percent, issueText, nodesRead.data),
+    componentsBehind(capabilitiesRead.data, t),
   ]
-  const behind = componentsBehind(capabilities, t)
-  if (behind) items.push(behind)
-  if (update) items.unshift(update)
-  const answered = (read: { isSuccess: boolean }) => read.isSuccess
   const reads = [upgradesRead, nodesRead, capabilitiesRead]
   return {
-    items: items.toSorted((a, b) => healthRank[a.health] - healthRank[b.health]),
+    items: items.filter((i) => i !== undefined),
     pending: reads.some((r) => r.isPending),
-    updatePending,
     checked:
-      answered(upgradesRead) &&
-      answered(nodesRead) &&
-      (answered(capabilitiesRead) || isStatus(capabilitiesRead.error, 403)),
+      upgradesRead.isSuccess &&
+      nodesRead.isSuccess &&
+      (capabilitiesRead.isSuccess || isStatus(capabilitiesRead.error, 403)),
     unreachable: reads.every((r) => r.isError && isUnreachable(r.error)),
   }
 }
