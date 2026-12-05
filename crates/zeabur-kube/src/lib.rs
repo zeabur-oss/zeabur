@@ -43,6 +43,7 @@ pub mod port;
 pub mod recording;
 mod request;
 mod secrets;
+pub mod timing;
 mod watch;
 mod wide;
 mod write;
@@ -472,6 +473,13 @@ fn client(
                 ),
         )
         .map_err(tower::BoxError::from)
+        .map_future(|response| {
+            let start = std::time::Instant::now();
+            async move {
+                let _request = timing::Request(start);
+                response.await
+            }
+        })
         .service(pool);
     Ok(kube::Client::new(service, config.default_namespace))
 }
@@ -794,7 +802,7 @@ contexts:
     }
 
     #[tokio::test]
-    async fn a_cluster_call_past_its_deadline_answers_as_an_unreachable_api_server() {
+    async fn a_cluster_call_past_its_deadline_reports_the_error_and_wait() {
         use crate::port::Cluster as _;
         let (listener, url) = listen().await;
         let server = tokio::spawn(async move {
@@ -804,11 +812,10 @@ contexts:
         });
         let mut client = own_pool(kube::Config::new(url), POOL_IDLE);
         client.deadline = std::time::Duration::from_millis(100);
-        let error = tokio::time::timeout(PATIENCE, client.version())
+        let (result, calls) = tokio::time::timeout(PATIENCE, timing::measured(client.version()))
             .await
-            .expect("the call outlived its deadline")
-            .unwrap_err();
-        let problem = error.into_problem("the cluster");
+            .expect("the call outlived its deadline");
+        let problem = result.unwrap_err().into_problem("the cluster");
         assert_eq!(problem.kind, zeabur_core::problem::Kind::Unavailable);
         assert!(
             problem
@@ -816,6 +823,11 @@ contexts:
                 .contains("kube-apiserver did not answer within 100ms")
         );
         server.abort();
+        assert!(
+            calls.open >= client.deadline / 2,
+            "the cancelled request reported only {:?} of the wait",
+            calls.open
+        );
     }
 
     #[tokio::test]
