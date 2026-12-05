@@ -44,11 +44,7 @@ import {
 } from "@/model/service"
 import { severity } from "@/model/severity"
 import { ProjectCollection, ProjectViewSwitch } from "@/components/project-card"
-import {
-  AttentionRow,
-  useAttention,
-  type ClusterItem,
-} from "@/routes/cluster/attention"
+import { AttentionRow, useAttention, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
 import { OtherNamespaces } from "@/routes/projects"
