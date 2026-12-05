@@ -1,0 +1,250 @@
+{
+  "id": "mattermost",
+  "sourceDigest": "h1:TdU533jftGHvImWJsvykERhMJunDt110vxn7g1hSE8U=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "architectures": [
+      "amd64"
+    ],
+    "inputs": [
+      {
+        "description": "Email of the administrator account admin, created at deploy time. The password is generated in mattermost-secrets/admin-password.",
+        "label": "Administrator email",
+        "locales": {
+          "zh-CN": {
+            "description": "管理员账号 admin 的邮箱，部署时就会创建好。密码会自动生成，放在机密 mattermost-secrets 的 admin-password。",
+            "label": "管理员邮箱"
+          },
+          "zh-TW": {
+            "description": "管理員帳號 admin 的 Email，部署時就會建立好。密碼會自動產生，放在機密 mattermost-secrets 的 admin-password。",
+            "label": "管理員 Email"
+          }
+        },
+        "name": "adminEmail",
+        "required": true,
+        "validation": {
+          "pattern": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+        }
+      },
+      {
+        "description": "Password of the administrator account admin, set at the first start. Change it in Mattermost after you sign in; the Secret is not applied again.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "adminPassword",
+        "secretRef": {
+          "key": "admin-password",
+          "name": "mattermost-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://docs.mattermost.com/deployment-guide/server/containers/install-docker",
+      "homepage": "https://mattermost.com/",
+      "license": "MIT AND PostgreSQL AND Apache-2.0",
+      "locales": {
+        "zh-CN": {
+          "summary": "团队聊天工具（Team Edition），有频道和文件分享，搭配 PostgreSQL，并预先建好管理员账号。"
+        },
+        "zh-TW": {
+          "summary": "團隊聊天工具（Team Edition），有頻道和檔案分享，搭配 PostgreSQL，並先建好管理員帳號。"
+        }
+      },
+      "name": "Mattermost",
+      "summary": "Team chat with channels and file sharing (Team Edition), with PostgreSQL and an admin account ready.",
+      "version": "12.1.1"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      },
+      {
+        "component": "cloudnative-pg"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "容器以 UID 2000 运行，文件系统只读，没有 Kubernetes 令牌，也去掉了所有额外的系统权限。对外连接没有限制。注册需要邀请，插件已关闭。"
+        },
+        "zh-TW": {
+          "summary": "容器以 UID 2000 執行，檔案系統唯讀，沒有 Kubernetes 權杖，也拿掉了所有額外的系統權限。對外連線沒有限制。註冊需要邀請，外掛已關閉。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "安装后请确认能用 admin 和自动生成的密码登录。",
+              "risk": "mattermost-setup Job 不会改动现有账号的密码，例如之前安装留下的数据里已有的 admin 账号。"
+            },
+            "zh-TW": {
+              "mitigation": "安裝後請確認能用 admin 和自動產生的密碼登入。",
+              "risk": "mattermost-setup Job 不會改動既有帳號的密碼，例如先前安裝留下的資料裡已有的 admin 帳號。"
+            }
+          },
+          "mitigation": "After you install, check that you can sign in as admin with the generated password.",
+          "risk": "The mattermost-setup Job never changes the password of an account that already exists, such as an admin account in data from an earlier install."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "除非管理员允许，Mattermost 会拒绝内部网络的地址。模板没有限制对外连接，需要限制时，请加一条 egress NetworkPolicy（限制对外连接的规则）。",
+              "risk": "Webhook、斜杠命令和链接预览会让服务器去访问用户和管理员指定的地址。"
+            },
+            "zh-TW": {
+              "mitigation": "除非管理員允許，Mattermost 會拒絕內部網路的位址。範本沒有限制對外連線，需要限制時，請加一條 egress NetworkPolicy（限制對外連線的規則）。",
+              "risk": "Webhook、斜線指令和連結預覽會讓伺服器去連使用者和管理員指定的位址。"
+            }
+          },
+          "mitigation": "Mattermost refuses addresses on internal networks unless an administrator allows them. The template does not limit outbound traffic. To limit it, add an egress NetworkPolicy (a rule that limits outbound traffic).",
+          "risk": "Webhooks, slash commands and link previews make the server request addresses that users and administrators choose."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "模板关闭了插件系统，所以没有人能上传或安装插件。模板也关闭了回报给 Mattermost, Inc. 的使用情况和安全警示。",
+              "risk": "插件是在服务器上运行的代码。"
+            },
+            "zh-TW": {
+              "mitigation": "範本關閉了外掛系統，所以沒有人能上傳或安裝外掛。範本也關閉了回報給 Mattermost, Inc. 的使用情況和安全警示。",
+              "risk": "外掛是在伺服器上執行的程式碼。"
+            }
+          },
+          "mitigation": "The template turns the plugin system off, so nobody can upload or install one. It also turns off usage reports and security alerts that go to Mattermost, Inc.",
+          "risk": "A plugin is code that runs on the server."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "cloudnative-pg 组件会为每个数据库集群各建一组权限。Mattermost 的 Pod 没有令牌。",
+              "risk": "数据库 Pod（CloudNativePG）会用数据库 operator 创建的身份去调用 Kubernetes API。"
+            },
+            "zh-TW": {
+              "mitigation": "cloudnative-pg 元件會為每個資料庫叢集各建一組權限。Mattermost 的 Pod 沒有權杖。",
+              "risk": "資料庫 Pod（CloudNativePG）會用資料庫 operator 建立的身分去呼叫 Kubernetes API。"
+            }
+          },
+          "mitigation": "The cloudnative-pg component creates separate permissions for each database cluster. The Mattermost Pod has no token.",
+          "risk": "The database pods (CloudNativePG) call the Kubernetes API with an identity that the database operator creates."
+        }
+      ],
+      "summary": "The containers run as UID 2000 with a read-only filesystem, no Kubernetes token and all extra system privileges removed. Outbound traffic is not limited. Sign-up needs an invitation, and plugins are off."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "mattermost",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 8065
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "1536Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "384Mi"
+          }
+        }
+      },
+      {
+        "name": "mattermost-db",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "postgresql",
+            "port": 5432
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      }
+    ],
+    "setup": {
+      "gates": [
+        {
+          "apiVersion": "networking.k8s.io/v1",
+          "kind": "Ingress",
+          "name": "mattermost"
+        }
+      ],
+      "job": "mattermost-setup"
+    }
+  },
+  "manifests": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: mattermost-data\n  namespace: '{{ .Namespace }}'\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 10Gi\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: mattermost\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/mattermost/\nspec:\n  replicas: 1\n  strategy:\n    type: Recreate\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: mattermost\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: mattermost\n        app.kubernetes.io/name: mattermost\n    spec:\n      automountServiceAccountToken: false\n      # The image has no arm64 manifest.\n      nodeSelector:\n        kubernetes.io/arch: amd64\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 2000\n        runAsGroup: 2000\n        fsGroup: 2000\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: mattermost\n        image: docker.io/mattermost/mattermost-team-edition:12.1.1@sha256:f27a03a3a2ef808fb9c82b95ee22a4b9fc6466b423812202f6831307e6336434\n        ports:\n        - name: http\n          containerPort: 8065\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 100m\n            memory: 384Mi\n          limits:\n            cpu: '2'\n            memory: 1536Mi\n        env:\n        - name: DATABASE_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: mattermost-db-app\n              key: password\n        - name: MM_SQLSETTINGS_DRIVERNAME\n          value: postgres\n        - name: MM_SQLSETTINGS_DATASOURCE\n          value: postgres://mattermost:$(DATABASE_PASSWORD)@mattermost-db-rw:5432/mattermost?sslmode=verify-full&sslrootcert=/db-ca/ca.crt\n        - name: MM_CONFIG\n          value: postgres://mattermost:$(DATABASE_PASSWORD)@mattermost-db-rw:5432/mattermost?sslmode=verify-full&sslrootcert=/db-ca/ca.crt\n        - name: MM_SERVICESETTINGS_SITEURL\n          value: https://{{ .Domain }}\n        - name: MM_LOGSETTINGS_ENABLEFILE\n          value: 'false'\n        - name: MM_LOGSETTINGS_ENABLEDIAGNOSTICS\n          value: 'false'\n        - name: MM_SERVICESETTINGS_ENABLESECURITYFIXALERT\n          value: 'false'\n        - name: MM_TEAMSETTINGS_ENABLEOPENSERVER\n          value: 'false'\n        - name: MM_PLUGINSETTINGS_ENABLE\n          value: 'false'\n        volumeMounts:\n        - name: db-ca\n          mountPath: /db-ca\n          readOnly: true\n        - name: data\n          mountPath: /mattermost/data\n        - name: plugins\n          mountPath: /mattermost/plugins\n        - name: client-plugins\n          mountPath: /mattermost/client/plugins\n        - name: tmp\n          mountPath: /tmp\n        - name: tmp\n          mountPath: /var/tmp\n          subPath: var-tmp\n        startupProbe:\n          httpGet:\n            path: /api/v4/system/ping\n            port: http\n          periodSeconds: 5\n          failureThreshold: 60\n        readinessProbe:\n          httpGet:\n            path: /api/v4/system/ping\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /api/v4/system/ping\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: db-ca\n        secret:\n          secretName: mattermost-db-ca\n          items:\n          - {key: ca.crt, path: ca.crt}\n      - name: data\n        persistentVolumeClaim:\n          claimName: mattermost-data\n      - name: plugins\n        emptyDir:\n          sizeLimit: 64Mi\n      - name: client-plugins\n        emptyDir:\n          sizeLimit: 64Mi\n      - name: tmp\n        emptyDir:\n          sizeLimit: 512Mi\n      terminationGracePeriodSeconds: 30\n---\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: mattermost-setup\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/mattermost/\nspec:\n  backoffLimit: 6\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: mattermost\n        app.kubernetes.io/name: mattermost-setup\n    spec:\n      automountServiceAccountToken: false\n      restartPolicy: OnFailure\n      # The template lists only amd64, so every workload selects it.\n      nodeSelector:\n        kubernetes.io/arch: amd64\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 2000\n        runAsGroup: 2000\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: setup\n        image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 10m\n            memory: 16Mi\n          limits:\n            cpu: 100m\n            memory: 32Mi\n        env:\n        - name: ADMIN_EMAIL\n          value: '{{ .Inputs.adminEmail }}'\n        - name: ADMIN_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: mattermost-secrets\n              key: admin-password\n        command:\n        - /bin/sh\n        - -ec\n        - |\n          url=http://mattermost:8065/api/v4\n          until wget -q -O /dev/null \"$url/system/ping\"; do sleep 2; done\n          body=$(printf '{\"username\":\"admin\",\"email\":\"%s\",\"password\":\"%s\"}' \"$ADMIN_EMAIL\" \"$ADMIN_PASSWORD\")\n          code=$(wget -S -q -O /dev/null --header 'Content-Type: application/json' --post-data \"$body\" \"$url/users\" 2>&1 | sed -n 's|^ *HTTP/[0-9.]* \\([0-9]*\\).*|\\1|p' | tail -n 1)\n          # 403: Mattermost accepts the first account only, so an account exists already.\n          case \"$code\" in 201|403) ;; *) echo \"sign-up answered $code\" >&2; exit 1 ;; esac\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: mattermost\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: mattermost\n  ports:\n  - name: http\n    port: 8065\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: mattermost\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: mattermost-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: mattermost\n            port:\n              number: 8065\n---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: mattermost-db\n  namespace: '{{ .Namespace }}'\nspec:\n  inheritedMetadata:\n    labels:\n      templates.zeabur.com/template: mattermost\n  instances: 1\n  imageName: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:0675340b02be838319b9b6f323c206693e519dcd62ec729d539be9f46bb7a2f9\n  enableSuperuserAccess: false\n  enablePDB: true\n  postgresUID: 26\n  postgresGID: 26\n  seccompProfile:\n    type: RuntimeDefault\n  bootstrap:\n    initdb:\n      database: mattermost\n      owner: mattermost\n      encoding: UTF8\n  storage:\n    size: 10Gi\n  resources:\n    requests:\n      cpu: 100m\n      memory: 256Mi\n    limits:\n      cpu: '1'\n      memory: 1Gi\n  postgresql:\n    parameters:\n      shared_buffers: 128MB\n      max_connections: '100'\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "mattermost-db",
+          "kind": "Cluster",
+          "memory": "75Mi",
+          "cpu": "5m"
+        },
+        {
+          "workload": "mattermost",
+          "kind": "Deployment",
+          "memory": "148Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "image": "docker.io/library/busybox",
+          "version": "1.37.0",
+          "digest": "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+        },
+        {
+          "image": "docker.io/mattermost/mattermost-team-edition",
+          "version": "12.1.1",
+          "digest": "sha256:f27a03a3a2ef808fb9c82b95ee22a4b9fc6466b423812202f6831307e6336434"
+        }
+      ],
+      "sourceDigest": "h1:+1DJui6Q3qYJ+aOhMatBc6PPwDOr4OPoHxKfh0jgM8g=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "cloudnative-pg": "h1:Nr88HxCu0lopJhL3BDYSml/n24rmvjWRllBtx4kMoRE=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-03"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

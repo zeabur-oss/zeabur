@@ -35,21 +35,50 @@ mod tests {
     use crate::support::{TestApi, recorder, taken};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-alice.sig";
-    const FIXTURES: &[&str] = &[
-        "cert-manager",
-        "cloudnative-pg",
-        "falco",
-        "system-upgrade-controller",
-        "traefik",
-        "velero",
-        "victoria-logs",
-        "victoria-metrics-operator",
+    const FIXTURES: &[(&str, &[u8])] = &[
+        (
+            "cert-manager",
+            include_bytes!(
+                "../../../zeabur-catalog/tests/catalog-api/v2/components/cert-manager.json"
+            ),
+        ),
+        (
+            "cloudnative-pg",
+            include_bytes!(
+                "../../../zeabur-catalog/tests/catalog-api/v2/components/cloudnative-pg.json"
+            ),
+        ),
+        (
+            "falco",
+            include_bytes!("../../../zeabur-catalog/tests/catalog-api/v2/components/falco.json"),
+        ),
+        (
+            "system-upgrade-controller",
+            include_bytes!(
+                "../../../zeabur-catalog/tests/catalog-api/v2/components/system-upgrade-controller.json"
+            ),
+        ),
+        (
+            "traefik",
+            include_bytes!("../../../zeabur-catalog/tests/catalog-api/v2/components/traefik.json"),
+        ),
+        (
+            "velero",
+            include_bytes!("../../../zeabur-catalog/tests/catalog-api/v2/components/velero.json"),
+        ),
+        (
+            "victoria-logs",
+            include_bytes!(
+                "../../../zeabur-catalog/tests/catalog-api/v2/components/victoria-logs.json"
+            ),
+        ),
+        (
+            "victoria-metrics-operator",
+            include_bytes!(
+                "../../../zeabur-catalog/tests/catalog-api/v2/components/victoria-metrics-operator.json"
+            ),
+        ),
     ];
-
-    /// The file of the component `id` in the catalog the tests read.
-    fn fixture(id: &str) -> Vec<u8> {
-        zeabur_catalog::api::fixture_file(&format!("components/{id}.json")).unwrap()
-    }
 
     const SUC: &str =
         "https://github.com/rancher/system-upgrade-controller/releases/download/v0.21.1";
@@ -145,20 +174,20 @@ mod tests {
                     return Ok(Fetched::Body { bytes, etag: None });
                 }
                 let bytes = if url.ends_with("/catalog.json") {
-                    let mut index: Value = serde_json::from_slice(
-                        &zeabur_catalog::api::fixture_file("catalog.json").unwrap(),
-                    )
+                    let mut index: Value = serde_json::from_slice(include_bytes!(
+                        "../../../zeabur-catalog/tests/catalog-api/v2/catalog.json"
+                    ))
                     .unwrap();
                     index["components"]
                         .as_array_mut()
                         .unwrap()
-                        .retain(|c| FIXTURES.iter().any(|id| c["id"] == *id));
+                        .retain(|c| FIXTURES.iter().any(|(id, _)| c["id"] == *id));
                     index["templates"] = json!([]);
                     serde_json::to_vec(&index).unwrap()
                 } else {
                     let id = url.rsplit('/').next().unwrap().trim_end_matches(".json");
-                    assert!(FIXTURES.contains(&id), "{id}");
-                    let mut file: Value = serde_json::from_slice(&fixture(id)).unwrap();
+                    let bytes = FIXTURES.iter().find(|(f, _)| *f == id).unwrap().1;
+                    let mut file: Value = serde_json::from_slice(bytes).unwrap();
                     for release in file["declaration"]["releases"].as_array_mut().unwrap() {
                         let version = release["version"].as_str().unwrap_or_default().to_owned();
                         let Some(urls) = release["urls"].as_array() else {
@@ -318,7 +347,9 @@ mod tests {
     /// What a person sets for Velero: the store, as the whole list item of the catalog with
     /// `bucket` and `s3Url`, and the credentials.
     fn velero_values(bucket: &Value, credentials: &str) -> Value {
-        let file: Value = serde_json::from_slice(&fixture("velero")).unwrap();
+        let file: Value =
+            serde_json::from_slice(FIXTURES.iter().find(|(id, _)| *id == "velero").unwrap().1)
+                .unwrap();
         let mut item =
             file["declaration"]["releases"][0]["values"]["configuration"]["backupStorageLocation"]
                 [0]

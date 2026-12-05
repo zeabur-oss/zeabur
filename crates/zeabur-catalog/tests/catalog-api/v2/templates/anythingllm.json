@@ -1,0 +1,203 @@
+{
+  "id": "anythingllm",
+  "sourceDigest": "h1:gWOojtp0ZZXku8HywEQNX2EfAWkFGQA8tVNgqgJZ4cM=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Password for the web interface, in single-user mode. Change it by changing this Secret and restarting the Pod. Turning on multi-user mode in AnythingLLM replaces it with accounts.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "authToken",
+        "secretRef": {
+          "key": "auth-token",
+          "name": "anythingllm-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "Signs sign-in sessions. Rotating it signs everyone out.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "jwtSecret",
+        "secretRef": {
+          "key": "jwt-secret",
+          "name": "anythingllm-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "Encrypts the keys and settings that AnythingLLM stores. If you lose it, AnythingLLM cannot read them again.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "hex",
+          "type": "random"
+        },
+        "name": "sigKey",
+        "secretRef": {
+          "key": "sig-key",
+          "name": "anythingllm-secrets"
+        },
+        "validation": {
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      {
+        "description": "The salt used together with the encryption key.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "hex",
+          "type": "random"
+        },
+        "name": "sigSalt",
+        "secretRef": {
+          "key": "sig-salt",
+          "name": "anythingllm-secrets"
+        },
+        "validation": {
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://github.com/Mintplex-Labs/anything-llm/blob/v1.20.0/docker/HOW_TO_USE_DOCKER.md",
+      "homepage": "https://anythingllm.com/",
+      "license": "MIT",
+      "locales": {
+        "zh-CN": {
+          "summary": "和你的文档对话、运行 AI 智能体，数据存在卷上，并预先生成好登录密码。"
+        },
+        "zh-TW": {
+          "summary": "和你的文件對話、執行 AI 代理程式，資料存在磁碟區，並先產生好登入密碼。"
+        }
+      },
+      "name": "AnythingLLM",
+      "summary": "Chat with your documents and run AI agents, with data on a volume and a generated sign-in password.",
+      "version": "1.20.0"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "以 UID 1000 运行，没有 Kubernetes 令牌，也去掉了所有额外的系统权限。根文件系统可写，因为入口脚本每次启动都会写入应用目录。对外连接没有限制。遥测、API 文档页和指标端点都已关闭。"
+        },
+        "zh-TW": {
+          "summary": "以 UID 1000 執行，沒有 Kubernetes 權杖，也拿掉了所有額外的系統權限。根檔案系統可寫入，因為進入點每次啟動都會寫入應用程式目錄。對外連線沒有限制。遙測、API 文件頁和指標端點都已關閉。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "模板设置了自动生成的密码和会话密钥，所以从第一次启动起就会显示登录页。两者都放在机密变量 anythingllm-secrets。",
+              "risk": "全新的 AnythingLLM 没有密码，任何能访问域名的人都能使用。"
+            },
+            "zh-TW": {
+              "mitigation": "範本設定了自動產生的密碼和工作階段密鑰，所以從第一次啟動起就會顯示登入頁。兩者都放在機密變數 anythingllm-secrets。",
+              "risk": "全新的 AnythingLLM 沒有密碼，任何連得到網域的人都能使用。"
+            }
+          },
+          "mitigation": "The template sets a generated password and a session secret, so the sign-in page shows from the first start. Both are in the anythingllm-secrets Secret.",
+          "risk": "A fresh AnythingLLM has no password, so anyone who reaches the domain can use it."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "只有登录的用户能触发。模板没有限制对外连接，需要限制时，请加一条 egress NetworkPolicy（限制对外连接的规则）。",
+              "risk": "服务器会去抓取用户给的网页和链接，也会用你输入的服务商密钥运行智能体的工具。"
+            },
+            "zh-TW": {
+              "mitigation": "只有登入的使用者能觸發。範本沒有限制對外連線，需要限制時，請加一條 egress NetworkPolicy（限制對外連線的規則）。",
+              "risk": "伺服器會去抓使用者給的網頁和連結，也會用你輸入的服務商金鑰執行代理程式的工具。"
+            }
+          },
+          "mitigation": "Only signed-in users can start these. The template does not limit outbound traffic. To limit it, add an egress NetworkPolicy (a rule that limits outbound traffic).",
+          "risk": "The server fetches web pages and links that users give it, and runs agent tools with the provider keys you enter."
+        }
+      ],
+      "summary": "The container runs as UID 1000 with no Kubernetes token and all extra system privileges removed. Its root filesystem is writable, because the entrypoint writes to the application directory at every start. Outbound traffic is not limited. Telemetry, the API documentation page and the metrics endpoint are off."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "anythingllm",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 3001
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "2Gi"
+          },
+          "requests": {
+            "cpu": "200m",
+            "memory": "512Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: anythingllm-data\n  namespace: '{{ .Namespace }}'\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 10Gi\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: anythingllm\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/anythingllm/\nspec:\n  replicas: 1\n  strategy:\n    type: Recreate\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: anythingllm\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: anythingllm\n        app.kubernetes.io/name: anythingllm\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n        runAsGroup: 1000\n        fsGroup: 1000\n        fsGroupChangePolicy: OnRootMismatch\n        seccompProfile:\n          type: RuntimeDefault\n      initContainers:\n      # AnythingLLM saves the settings that you change in its web interface to\n      # /app/server/.env. The file lives on the volume, as the upstream Docker\n      # docs do, and a mounted file has to exist first.\n      - name: settings-file\n        image: mintplexlabs/anythingllm:1.20.0@sha256:3e2b7bc8eb0f73a130fc575f1372bd4e7189e399a63c037497fc183c141fc0ae\n        command: [/bin/sh, -ec, 'touch /storage/.env']\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 10m\n            memory: 16Mi\n          limits:\n            cpu: 100m\n            memory: 64Mi\n        volumeMounts:\n        - name: data\n          mountPath: /storage\n      containers:\n      - name: anythingllm\n        image: mintplexlabs/anythingllm:1.20.0@sha256:3e2b7bc8eb0f73a130fc575f1372bd4e7189e399a63c037497fc183c141fc0ae\n        ports:\n        - name: http\n          containerPort: 3001\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          # The entrypoint runs prisma generate and migrate in /app at every start.\n          readOnlyRootFilesystem: false\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 200m\n            memory: 512Mi\n          limits:\n            cpu: '2'\n            memory: 2Gi\n        env:\n        - name: SERVER_PORT\n          value: '3001'\n        - name: STORAGE_DIR\n          value: /app/server/storage\n        - name: AUTH_TOKEN\n          valueFrom:\n            secretKeyRef:\n              name: anythingllm-secrets\n              key: auth-token\n        - name: JWT_SECRET\n          valueFrom:\n            secretKeyRef:\n              name: anythingllm-secrets\n              key: jwt-secret\n        - name: SIG_KEY\n          valueFrom:\n            secretKeyRef:\n              name: anythingllm-secrets\n              key: sig-key\n        - name: SIG_SALT\n          valueFrom:\n            secretKeyRef:\n              name: anythingllm-secrets\n              key: sig-salt\n        # The upstream replacement for the SYS_ADMIN capability, which a\n        # restricted pod cannot have.\n        - name: ANYTHINGLLM_CHROMIUM_ARGS\n          value: --no-sandbox,--disable-setuid-sandbox\n        - name: DISABLE_TELEMETRY\n          value: 'true'\n        - name: DISABLE_SWAGGER_DOCS\n          value: 'true'\n        - name: DISABLE_METRICS_ENDPOINT\n          value: 'true'\n        volumeMounts:\n        - name: data\n          mountPath: /app/server/storage\n        - name: data\n          mountPath: /app/server/.env\n          subPath: .env\n        startupProbe:\n          httpGet:\n            path: /api/ping\n            port: http\n          periodSeconds: 5\n          failureThreshold: 120\n        readinessProbe:\n          httpGet:\n            path: /api/ping\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /api/ping\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: data\n        persistentVolumeClaim:\n          claimName: anythingllm-data\n      terminationGracePeriodSeconds: 30\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: anythingllm\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: anythingllm\n  ports:\n  - name: http\n    port: 3001\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: anythingllm\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: anythingllm-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: anythingllm\n            port:\n              number: 3001\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "anythingllm",
+          "kind": "Deployment",
+          "memory": "405Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "image": "mintplexlabs/anythingllm",
+          "version": "1.20.0",
+          "digest": "sha256:3e2b7bc8eb0f73a130fc575f1372bd4e7189e399a63c037497fc183c141fc0ae"
+        }
+      ],
+      "sourceDigest": "h1:nafCZEycFBRGSElucFxzEGkhPMlX/b4KvYZB9JN4m/8=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-02"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

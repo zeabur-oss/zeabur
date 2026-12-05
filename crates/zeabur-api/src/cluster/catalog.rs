@@ -633,13 +633,10 @@ mod tests {
         Timestamp::from_second(n).unwrap()
     }
 
-    fn index_file() -> Vec<u8> {
-        api::fixture_file("catalog.json").unwrap()
-    }
-
-    fn cert_manager() -> Vec<u8> {
-        api::fixture_file("components/cert-manager.json").unwrap()
-    }
+    const INDEX: &[u8] =
+        include_bytes!("../../../zeabur-catalog/tests/catalog-api/v2/catalog.json");
+    const CERT_MANAGER: &[u8] =
+        include_bytes!("../../../zeabur-catalog/tests/catalog-api/v2/components/cert-manager.json");
 
     /// The API with cert-manager only; counts the reads.
     struct Fake {
@@ -650,7 +647,7 @@ mod tests {
 
     impl Fake {
         fn new() -> Arc<Self> {
-            let mut index: serde_json::Value = serde_json::from_slice(&index_file()).unwrap();
+            let mut index: serde_json::Value = serde_json::from_slice(INDEX).unwrap();
             index["components"]
                 .as_array_mut()
                 .unwrap()
@@ -680,7 +677,7 @@ mod tests {
                     });
                 }
                 Ok(Fetched::Body {
-                    bytes: cert_manager(),
+                    bytes: CERT_MANAGER.to_vec(),
                     etag: None,
                 })
             })

@@ -1,0 +1,229 @@
+{
+  "id": "grafana",
+  "sourceDigest": "h1:5o3QT+l0okpng6GQBM3UJOQSodSt/XjtY/7vgn9j9K8=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Password of the administrator account admin, created at the first start. Change it in Grafana after you sign in; the Secret is not applied again.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "adminPassword",
+        "secretRef": {
+          "key": "admin-password",
+          "name": "grafana-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      {
+        "description": "Encrypts the passwords and tokens that data sources and alert contact points store. If you lose it, Grafana cannot read them again.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "base64url",
+          "type": "random"
+        },
+        "name": "secretKey",
+        "secretRef": {
+          "key": "secret-key",
+          "name": "grafana-secrets"
+        },
+        "validation": {
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://grafana.com/docs/grafana/v13.3/setup-grafana/installation/docker/",
+      "homepage": "https://grafana.com/oss/grafana/",
+      "license": "AGPL-3.0-only AND Apache-2.0 AND PostgreSQL",
+      "locales": {
+        "zh-CN": {
+          "summary": "把指标和日志做成仪表盘与告警，搭配 PostgreSQL，并预先建好管理员账号。"
+        },
+        "zh-TW": {
+          "summary": "把指標和日誌做成儀表板與告警，搭配 PostgreSQL，並先建好管理員帳號。"
+        }
+      },
+      "name": "Grafana",
+      "summary": "Dashboards and alerts for your metrics and logs, with PostgreSQL and an admin account ready.",
+      "version": "13.3.2"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      },
+      {
+        "component": "cloudnative-pg"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "以 UID 472 运行，文件系统只读，没有 Kubernetes 令牌，也去掉了所有额外的系统权限。对外连接没有限制。公开注册和匿名访问都已关闭。"
+        },
+        "zh-TW": {
+          "summary": "以 UID 472 執行，檔案系統唯讀，沒有 Kubernetes 權杖，也拿掉了所有額外的系統權限。對外連線沒有限制。公開註冊和匿名存取都已關閉。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "模板通过机密变量 grafana-secrets 给 Grafana 一个自动生成的密码，所以账号从来不会用默认密码。Grafana 只在创建账号时读取这个机密。",
+              "risk": "Grafana 会用公开的密码 admin 创建管理员账号 admin。"
+            },
+            "zh-TW": {
+              "mitigation": "範本透過機密變數 grafana-secrets 給 Grafana 一組自動產生的密碼，所以帳號從來不會用預設密碼。Grafana 只在建立帳號時讀取這個機密。",
+              "risk": "Grafana 會用公開的密碼 admin 建立管理員帳號 admin。"
+            }
+          },
+          "mitigation": "The template gives Grafana a generated password through the grafana-secrets Secret, so the account never has the default password. Grafana reads the Secret only when it creates the account.",
+          "risk": "Grafana creates the administrator admin with the published password admin."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "只有能添加数据源或联系点的用户才能指定地址。模板没有限制对外连接，需要限制时，请加一条 egress NetworkPolicy（限制对外连接的规则）。",
+              "risk": "数据源和告警 webhook 会让服务器去访问编辑者和管理员指定的地址。"
+            },
+            "zh-TW": {
+              "mitigation": "只有能新增資料來源或聯絡點的使用者才能指定位址。範本沒有限制對外連線，需要限制時，請加一條 egress NetworkPolicy（限制對外連線的規則）。",
+              "risk": "資料來源和告警 webhook 會讓伺服器去連編輯者和管理員指定的位址。"
+            }
+          },
+          "mitigation": "Only users with the right to add data sources or contact points can choose an address. The template does not limit outbound traffic. To limit it, add an egress NetworkPolicy (a rule that limits outbound traffic).",
+          "risk": "Data sources and alert webhooks make the server request addresses that editors and administrators choose."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "cloudnative-pg 组件会为每个数据库集群各建一组权限。Grafana 的 Pod 没有令牌。",
+              "risk": "数据库 Pod（CloudNativePG）会用数据库 operator 创建的身份去调用 Kubernetes API。"
+            },
+            "zh-TW": {
+              "mitigation": "cloudnative-pg 元件會為每個資料庫叢集各建一組權限。Grafana 的 Pod 沒有權杖。",
+              "risk": "資料庫 Pod（CloudNativePG）會用資料庫 operator 建立的身分去呼叫 Kubernetes API。"
+            }
+          },
+          "mitigation": "The cloudnative-pg component creates separate permissions for each database cluster. The Grafana Pod has no token.",
+          "risk": "The database pods (CloudNativePG) call the Kubernetes API with an identity that the database operator creates."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "模板关闭了插件下载，启动时和从网页界面都不能下载，也不会上报使用情况。",
+              "risk": "插件是在 Grafana 容器里运行的代码。"
+            },
+            "zh-TW": {
+              "mitigation": "範本關閉了外掛下載，啟動時和從網頁介面都不能下載，也不會回報使用情況。",
+              "risk": "外掛是在 Grafana 容器裡執行的程式碼。"
+            }
+          },
+          "mitigation": "The template turns off plugin downloads, at start and from the web interface, and sends no usage reports.",
+          "risk": "A plugin is code that runs inside the Grafana container."
+        }
+      ],
+      "summary": "The container runs as UID 472 with a read-only filesystem, no Kubernetes token and all extra system privileges removed. Outbound traffic is not limited. Public sign-up is off, and so is anonymous access."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "grafana",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 3000
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "512Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "192Mi"
+          }
+        }
+      },
+      {
+        "name": "grafana-db",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "postgresql",
+            "port": 5432
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: grafana\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/grafana/\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: grafana\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: grafana\n        app.kubernetes.io/name: grafana\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 472\n        runAsGroup: 472\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: grafana\n        image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101\n        ports:\n        - name: http\n          containerPort: 3000\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 100m\n            memory: 192Mi\n          limits:\n            cpu: '1'\n            memory: 512Mi\n        env:\n        - name: GF_SERVER_ROOT_URL\n          value: https://{{ .Domain }}/\n        - name: GF_SECURITY_ADMIN_USER\n          value: admin\n        - name: GF_SECURITY_ADMIN_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: grafana-secrets\n              key: admin-password\n        - name: GF_SECURITY_SECRET_KEY\n          valueFrom:\n            secretKeyRef:\n              name: grafana-secrets\n              key: secret-key\n        - name: GF_DATABASE_TYPE\n          value: postgres\n        - name: GF_DATABASE_HOST\n          value: grafana-db-rw:5432\n        - name: GF_DATABASE_NAME\n          value: grafana\n        - name: GF_DATABASE_USER\n          value: grafana\n        - name: GF_DATABASE_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: grafana-db-app\n              key: password\n        - name: GF_DATABASE_SSL_MODE\n          value: verify-full\n        - name: GF_DATABASE_CA_CERT_PATH\n          value: /db-ca/ca.crt\n        - name: GF_USERS_ALLOW_SIGN_UP\n          value: 'false'\n        - name: GF_LOG_MODE\n          value: console\n        - name: GF_ANALYTICS_REPORTING_ENABLED\n          value: 'false'\n        - name: GF_ANALYTICS_CHECK_FOR_UPDATES\n          value: 'false'\n        - name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES\n          value: 'false'\n        # No plugin downloads at start or from the web interface.\n        - name: GF_PLUGINS_PREINSTALL_DISABLED\n          value: 'true'\n        - name: GF_PLUGINS_PLUGIN_ADMIN_ENABLED\n          value: 'false'\n        volumeMounts:\n        - name: db-ca\n          mountPath: /db-ca\n          readOnly: true\n        - name: data\n          mountPath: /var/lib/grafana\n        - name: tmp\n          mountPath: /tmp\n        startupProbe:\n          httpGet:\n            path: /api/health\n            port: http\n          periodSeconds: 5\n          failureThreshold: 60\n        readinessProbe:\n          httpGet:\n            path: /api/health\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: db-ca\n        secret:\n          secretName: grafana-db-ca\n          items:\n          - {key: ca.crt, path: ca.crt}\n      # Plugin and render caches only; the data is in the database.\n      - name: data\n        emptyDir:\n          sizeLimit: 1Gi\n      - name: tmp\n        emptyDir:\n          sizeLimit: 256Mi\n      terminationGracePeriodSeconds: 30\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: grafana\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: grafana\n  ports:\n  - name: http\n    port: 3000\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: grafana\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: grafana-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: grafana\n            port:\n              number: 3000\n---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: grafana-db\n  namespace: '{{ .Namespace }}'\nspec:\n  inheritedMetadata:\n    labels:\n      templates.zeabur.com/template: grafana\n  instances: 1\n  imageName: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:0675340b02be838319b9b6f323c206693e519dcd62ec729d539be9f46bb7a2f9\n  enableSuperuserAccess: false\n  enablePDB: true\n  postgresUID: 26\n  postgresGID: 26\n  seccompProfile:\n    type: RuntimeDefault\n  bootstrap:\n    initdb:\n      database: grafana\n      owner: grafana\n      encoding: UTF8\n  storage:\n    size: 5Gi\n  resources:\n    requests:\n      cpu: 100m\n      memory: 256Mi\n    limits:\n      cpu: '1'\n      memory: 1Gi\n  postgresql:\n    parameters:\n      shared_buffers: 128MB\n      max_connections: '100'\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "grafana-db",
+          "kind": "Cluster",
+          "memory": "74Mi",
+          "cpu": "33m"
+        },
+        {
+          "workload": "grafana",
+          "kind": "Deployment",
+          "memory": "272Mi",
+          "cpu": "47m"
+        }
+      ],
+      "versions": [
+        {
+          "image": "grafana/grafana",
+          "version": "13.3.2",
+          "digest": "sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101"
+        }
+      ],
+      "sourceDigest": "h1:p+kfrGTzOje2gyBz7H0KHHIOT6X/YKIl8Q6Vq4qBmQ8=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "cloudnative-pg": "h1:Nr88HxCu0lopJhL3BDYSml/n24rmvjWRllBtx4kMoRE=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-03"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "id": "excalidraw",
+  "sourceDigest": "h1:y3txd3DgsAP4z3SHbb11md9y7a00EvsriHudZ1cHHMQ=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://github.com/excalidraw/excalidraw/blob/master/README.md",
+      "homepage": "https://excalidraw.com/",
+      "license": "MIT",
+      "locales": {
+        "zh-CN": {
+          "summary": "在浏览器里画手绘风格图表的白板，以静态文件提供。"
+        },
+        "zh-TW": {
+          "summary": "在瀏覽器裡畫手繪風格圖表的白板，以靜態檔案提供。"
+        }
+      },
+      "name": "Excalidraw",
+      "summary": "A whiteboard in the browser for hand-drawn diagrams, served as static files.",
+      "version": "latest"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "容器以 UID 101 运行 nginx，文件系统只读，没有 Kubernetes 令牌，也去掉了所有额外的系统权限。它只提供静态文件、不存储任何东西，所以服务没有登录，也没有数据。图都留在访客自己的浏览器里。"
+        },
+        "zh-TW": {
+          "summary": "容器以 UID 101 執行 nginx，檔案系統唯讀，沒有 Kubernetes 權杖，也拿掉了所有額外的系統權限。它只提供靜態檔案、不儲存任何東西，所以服務沒有登入，也沒有資料。圖都留在訪客自己的瀏覽器裡。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "服务里没有存任何图，所以没有东西可读。想限制谁能连进来，请在域名前面加一层身份验证。",
+              "risk": "任何打开域名的人都能使用这个白板。"
+            },
+            "zh-TW": {
+              "mitigation": "服務裡沒有存任何圖，所以沒有東西可讀。想限制誰能連進來，請在網域前面加一層身分驗證。",
+              "risk": "任何打開網域的人都能使用這個白板。"
+            }
+          },
+          "mitigation": "The service holds no drawings, so there is nothing to read. To limit who can reach it, put an authentication layer in front of the domain.",
+          "risk": "Anyone who opens the domain can use the whiteboard."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "绘图、保存为文件和导出都不需要那些服务器。如果图不能离开你的网络，请不要用协作、分享链接和图形库浏览。镜像没有设置可以更改这些地址。",
+              "risk": "发布的镜像是用 excalidraw.com 的配置构建的。实时协作、分享链接和图形库，会让访客的浏览器连到 Excalidraw 自己托管的服务器。"
+            },
+            "zh-TW": {
+              "mitigation": "繪圖、存成檔案和匯出都不需要那些伺服器。如果圖不能離開你的網路，請不要用協作、分享連結和圖形庫瀏覽。映像檔沒有設定可以更改這些位址。",
+              "risk": "發佈的映像檔是用 excalidraw.com 的設定建置的。即時協作、分享連結和圖形庫，會讓訪客的瀏覽器連到 Excalidraw 自己代管的伺服器。"
+            }
+          },
+          "mitigation": "Drawing, saving to a file and exporting work without those servers. Skip collaboration, shareable links and the library browser if the drawings must not leave your network. The image has no setting to change these addresses.",
+          "risk": "The published image is built with the settings of excalidraw.com. Live collaboration, shareable links and the shape libraries connect the visitor's browser to Excalidraw's own hosted servers."
+        }
+      ],
+      "summary": "The container runs nginx as UID 101 with a read-only filesystem, no Kubernetes token and all extra system privileges removed. It serves static files only and stores nothing, so the service has no login and no data. Drawings stay in the visitor's browser."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "excalidraw",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "200m",
+            "memory": "64Mi"
+          },
+          "requests": {
+            "cpu": "10m",
+            "memory": "16Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: excalidraw-nginx\n  namespace: '{{ .Namespace }}'\ndata:\n  nginx.conf: |\n    worker_processes 1;\n    pid /tmp/nginx.pid;\n    error_log /dev/stderr warn;\n    events {\n        worker_connections 256;\n    }\n    http {\n        include /etc/nginx/mime.types;\n        default_type application/octet-stream;\n        server_tokens off;\n        access_log off;\n        gzip on;\n        gzip_types text/css application/javascript application/json image/svg+xml font/woff2;\n        client_body_temp_path /tmp/client_temp;\n        proxy_temp_path /tmp/proxy_temp;\n        fastcgi_temp_path /tmp/fastcgi_temp;\n        uwsgi_temp_path /tmp/uwsgi_temp;\n        scgi_temp_path /tmp/scgi_temp;\n        root /usr/share/nginx/html;\n        server {\n            listen 8080;\n            location = /healthz {\n                default_type text/plain;\n                return 200 \"ok\\n\";\n            }\n            location = /index.html {\n                add_header Cache-Control \"no-cache\";\n            }\n        }\n    }\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: excalidraw\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/excalidraw/\nspec:\n  replicas: 1\n  revisionHistoryLimit: 3\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: excalidraw\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: excalidraw\n        app.kubernetes.io/name: excalidraw\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n        runAsGroup: 101\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: excalidraw\n        image: excalidraw/excalidraw:latest@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9\n        # The image runs nginx as root on port 80. Start it with a config that\n        # listens on 8080 and writes only to /tmp.\n        command: [nginx]\n        args: [-g, 'daemon off;']\n        ports:\n        - name: http\n          containerPort: 8080\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 10m\n            memory: 16Mi\n          limits:\n            cpu: 200m\n            memory: 64Mi\n        volumeMounts:\n        - name: config\n          mountPath: /etc/nginx/nginx.conf\n          subPath: nginx.conf\n          readOnly: true\n        - name: tmp\n          mountPath: /tmp\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 5\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: http\n          periodSeconds: 10\n      volumes:\n      - name: config\n        configMap:\n          name: excalidraw-nginx\n      - name: tmp\n        emptyDir:\n          sizeLimit: 64Mi\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: excalidraw\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: excalidraw\n  ports:\n  - name: http\n    port: 8080\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: excalidraw\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: excalidraw-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: excalidraw\n            port:\n              number: 8080\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "excalidraw",
+          "kind": "Deployment",
+          "memory": "2Mi",
+          "cpu": "0"
+        }
+      ],
+      "versions": [
+        {
+          "image": "excalidraw/excalidraw",
+          "version": "latest",
+          "digest": "sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9"
+        }
+      ],
+      "sourceDigest": "h1:AWK9SN3Cc12NZoxSGk0V+UhOQpYp+ATqnAXScdvqqUM=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-02"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

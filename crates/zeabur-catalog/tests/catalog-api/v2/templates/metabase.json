@@ -1,0 +1,234 @@
+{
+  "id": "metabase",
+  "sourceDigest": "h1:K0j4uzAZTqf+BrpneWZJNTmhh811dWFnKii+tGS3nIU=",
+  "template": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "inputs": [
+      {
+        "description": "Email of the first administrator, created at deploy time. The password is generated in metabase-secrets/admin-password.",
+        "label": "Administrator email",
+        "locales": {
+          "zh-CN": {
+            "description": "第一个管理员的邮箱，部署时就会创建好。密码会自动生成，放在机密 metabase-secrets 的 admin-password。",
+            "label": "管理员邮箱"
+          },
+          "zh-TW": {
+            "description": "第一個管理員的 Email，部署時就會建立好。密碼會自動產生，放在機密 metabase-secrets 的 admin-password。",
+            "label": "管理員 Email"
+          }
+        },
+        "name": "adminEmail",
+        "required": true,
+        "validation": {
+          "pattern": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+        }
+      },
+      {
+        "description": "Generated password of the first administrator. It is 64 hexadecimal characters, so it meets the digit and length rules of Metabase.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "hex",
+          "type": "random"
+        },
+        "name": "adminPassword",
+        "secretRef": {
+          "key": "admin-password",
+          "name": "metabase-secrets"
+        },
+        "validation": {
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      {
+        "description": "Encrypts the connection details of the databases you add to Metabase. If you lose it, Metabase cannot read them again.",
+        "generate": {
+          "bytes": 32,
+          "encoding": "hex",
+          "type": "random"
+        },
+        "name": "encryptionKey",
+        "secretRef": {
+          "key": "encryption-key",
+          "name": "metabase-secrets"
+        },
+        "validation": {
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    ],
+    "kind": "Template",
+    "metadata": {
+      "docs": "https://www.metabase.com/docs/v0.65/installation-and-operation/running-metabase-on-docker",
+      "homepage": "https://www.metabase.com/",
+      "license": "AGPL-3.0-only AND PostgreSQL AND Apache-2.0",
+      "locales": {
+        "zh-CN": {
+          "summary": "用你自己的数据库做仪表盘和查询，搭配 PostgreSQL，并预先建好管理员账号。"
+        },
+        "zh-TW": {
+          "summary": "用你自己的資料庫做儀表板和查詢，搭配 PostgreSQL，並先建好管理員帳號。"
+        }
+      },
+      "name": "Metabase",
+      "summary": "Dashboards and questions on your own databases, with PostgreSQL and an admin account ready.",
+      "version": "v0.65.7"
+    },
+    "requires": [
+      {
+        "component": "traefik"
+      },
+      {
+        "component": "cert-manager"
+      },
+      {
+        "component": "cloudnative-pg"
+      }
+    ],
+    "security": {
+      "locales": {
+        "zh-CN": {
+          "summary": "以 UID 2000 运行，文件系统只读，没有 Kubernetes 令牌，也去掉了所有额外的系统权限。对外连接没有限制。使用情况上报和更新检查都已关闭。"
+        },
+        "zh-TW": {
+          "summary": "以 UID 2000 執行，檔案系統唯讀，沒有 Kubernetes 權杖，也拿掉了所有額外的系統權限。對外連線沒有限制。使用情況回報和更新檢查都已關閉。"
+        }
+      },
+      "risks": [
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "Metabase 一能响应，metabase-setup Job 就会用 adminEmail 和 metabase-secrets/admin-password 里生成的密码创建管理员。它每两秒检查一次，所以空窗期很短。Metabase 已经有用户的话，Job 什么都不会改。",
+              "risk": "全新的实例上，第一个连进来的人可以创建管理员。"
+            },
+            "zh-TW": {
+              "mitigation": "Metabase 一能回應，metabase-setup Job 就會用 adminEmail 和 metabase-secrets/admin-password 裡產生的密碼建立管理員。它每兩秒檢查一次，所以空窗期很短。Metabase 已經有使用者的話，Job 什麼都不會改。",
+              "risk": "全新的實例上，第一個連進來的人可以建立管理員。"
+            }
+          },
+          "mitigation": "As soon as Metabase answers, the metabase-setup Job creates the administrator from adminEmail and the generated password in metabase-secrets/admin-password. It checks every two seconds, so the window before it runs is short. If Metabase already has a user, the Job changes nothing.",
+          "risk": "On an empty instance, the first visitor can create the administrator."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "请给 Metabase 一个只读的数据库用户。模板没有限制对外连接，需要限制时，请加一条 egress NetworkPolicy（限制对外连接的规则）。",
+              "risk": "Metabase 会连到管理员添加的数据库，用户会在上面执行查询。"
+            },
+            "zh-TW": {
+              "mitigation": "請給 Metabase 一個唯讀的資料庫使用者。範本沒有限制對外連線，需要限制時，請加一條 egress NetworkPolicy（限制對外連線的規則）。",
+              "risk": "Metabase 會連到管理員加入的資料庫，使用者會在上面執行查詢。"
+            }
+          },
+          "mitigation": "Give Metabase a read-only database user. The template does not limit outbound traffic. To limit it, add an egress NetworkPolicy (a rule that limits outbound traffic).",
+          "risk": "Metabase connects to the databases that administrators add, and its users run queries on them."
+        },
+        {
+          "locales": {
+            "zh-CN": {
+              "mitigation": "cloudnative-pg 组件会为每个数据库集群各建一组权限。Metabase 的 Pod 没有令牌。",
+              "risk": "数据库 Pod（CloudNativePG）会用数据库 operator 创建的身份去调用 Kubernetes API。"
+            },
+            "zh-TW": {
+              "mitigation": "cloudnative-pg 元件會為每個資料庫叢集各建一組權限。Metabase 的 Pod 沒有權杖。",
+              "risk": "資料庫 Pod（CloudNativePG）會用資料庫 operator 建立的身分去呼叫 Kubernetes API。"
+            }
+          },
+          "mitigation": "The cloudnative-pg component creates separate permissions for each database cluster. The Metabase Pod has no token.",
+          "risk": "The database pods (CloudNativePG) call the Kubernetes API with an identity that the database operator creates."
+        }
+      ],
+      "summary": "The container runs as UID 2000 with a read-only filesystem, no Kubernetes token and all extra system privileges removed. Outbound traffic is not limited. Usage reports and update checks are off."
+    },
+    "services": [
+      {
+        "domains": [
+          "{{ .Domain }}"
+        ],
+        "name": "metabase",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "http",
+            "port": 3000
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "1536Mi"
+          },
+          "requests": {
+            "cpu": "200m",
+            "memory": "768Mi"
+          }
+        }
+      },
+      {
+        "name": "metabase-db",
+        "podSecurity": "restricted",
+        "ports": [
+          {
+            "name": "postgresql",
+            "port": 5432
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "1",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          }
+        }
+      }
+    ]
+  },
+  "manifests": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: metabase\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/metabase/\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: metabase\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: metabase\n        app.kubernetes.io/name: metabase\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 2000\n        runAsGroup: 2000\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: metabase\n        image: metabase/metabase:v0.65.7@sha256:f8dbde1aa67b525ed64637f1903a79c9320319360a9d7a3b995d68b8c0f3c2bb\n        ports:\n        - name: http\n          containerPort: 3000\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 200m\n            memory: 768Mi\n          limits:\n            cpu: '2'\n            memory: 1536Mi\n        env:\n        - name: DB_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: metabase-db-app\n              key: password\n        - name: MB_DB_TYPE\n          value: postgres\n        - name: MB_DB_CONNECTION_URI\n          value: jdbc:postgresql://metabase-db-rw:5432/metabase?user=metabase&password=$(DB_PASSWORD)&sslmode=verify-full&sslrootcert=/db-ca/ca.crt\n        - name: MB_ENCRYPTION_SECRET_KEY\n          valueFrom:\n            secretKeyRef:\n              name: metabase-secrets\n              key: encryption-key\n        - name: MB_SITE_URL\n          value: https://{{ .Domain }}\n        - name: MB_ANON_TRACKING_ENABLED\n          value: 'false'\n        - name: MB_CHECK_FOR_UPDATES\n          value: 'false'\n        # The JVM heap defaults to a quarter of the memory limit.\n        - name: JAVA_OPTS\n          value: -XX:MaxRAMPercentage=65\n        volumeMounts:\n        - name: db-ca\n          mountPath: /db-ca\n          readOnly: true\n        # Database drivers that Metabase unpacks at start.\n        - name: plugins\n          mountPath: /plugins\n        # The log4j2 file appender writes to target/log under the working directory.\n        - name: target\n          mountPath: /target\n        - name: tmp\n          mountPath: /tmp\n        startupProbe:\n          httpGet:\n            path: /api/health\n            port: http\n          periodSeconds: 5\n          failureThreshold: 120\n        readinessProbe:\n          httpGet:\n            path: /api/health\n            port: http\n          periodSeconds: 10\n        livenessProbe:\n          httpGet:\n            path: /api/health\n            port: http\n          periodSeconds: 20\n          failureThreshold: 6\n      volumes:\n      - name: db-ca\n        secret:\n          secretName: metabase-db-ca\n          items:\n          - {key: ca.crt, path: ca.crt}\n      - name: plugins\n        emptyDir:\n          sizeLimit: 512Mi\n      - name: target\n        emptyDir:\n          sizeLimit: 256Mi\n      - name: tmp\n        emptyDir:\n          sizeLimit: 512Mi\n      terminationGracePeriodSeconds: 30\n---\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: metabase-setup\n  namespace: '{{ .Namespace }}'\n  annotations:\n    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/metabase/\nspec:\n  backoffLimit: 6\n  template:\n    metadata:\n      labels:\n        templates.zeabur.com/template: metabase\n        app.kubernetes.io/name: metabase-setup\n    spec:\n      automountServiceAccountToken: false\n      restartPolicy: OnFailure\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 2000\n        runAsGroup: 2000\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: setup\n        image: metabase/metabase:v0.65.7@sha256:f8dbde1aa67b525ed64637f1903a79c9320319360a9d7a3b995d68b8c0f3c2bb\n        securityContext:\n          runAsNonRoot: true\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [ALL]\n        resources:\n          requests:\n            cpu: 10m\n            memory: 32Mi\n          limits:\n            cpu: 200m\n            memory: 128Mi\n        env:\n        - name: ADMIN_EMAIL\n          value: '{{ .Inputs.adminEmail }}'\n        - name: ADMIN_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: metabase-secrets\n              key: admin-password\n        command:\n        - /bin/bash\n        - -ec\n        - |\n          base=http://metabase:3000\n          until curl -fsS \"$base/api/health\" | grep -q '\"ok\"'; do sleep 2; done\n          token=$(curl -fsS \"$base/api/session/properties\" | sed -n 's/.*\"setup-token\":\"\\([^\"]*\\)\".*/\\1/p')\n          if [ -z \"$token\" ]; then\n            echo 'Metabase already has a user.'\n            exit 0\n          fi\n          printf '{\"token\":\"%s\",\"user\":{\"email\":\"%s\",\"password\":\"%s\",\"first_name\":\"Admin\"},\"prefs\":{\"site_name\":\"Metabase\"}}' \\\n            \"$token\" \"$ADMIN_EMAIL\" \"$ADMIN_PASSWORD\" |\n            curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- \"$base/api/setup\" > /dev/null\n          echo 'Administrator created.'\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: metabase\n  namespace: '{{ .Namespace }}'\nspec:\n  selector:\n    app.kubernetes.io/name: metabase\n  ports:\n  - name: http\n    port: 3000\n    targetPort: http\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: metabase\n  namespace: '{{ .Namespace }}'\n  annotations:\n    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'\nspec:\n  ingressClassName: traefik\n  tls:\n  - hosts: ['{{ .Domain }}']\n    secretName: metabase-tls\n  rules:\n  - host: '{{ .Domain }}'\n    http:\n      paths:\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: metabase\n            port:\n              number: 3000\n---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: metabase-db\n  namespace: '{{ .Namespace }}'\nspec:\n  inheritedMetadata:\n    labels:\n      templates.zeabur.com/template: metabase\n  instances: 1\n  imageName: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:0675340b02be838319b9b6f323c206693e519dcd62ec729d539be9f46bb7a2f9\n  enableSuperuserAccess: false\n  enablePDB: true\n  postgresUID: 26\n  postgresGID: 26\n  seccompProfile:\n    type: RuntimeDefault\n  bootstrap:\n    initdb:\n      database: metabase\n      owner: metabase\n      encoding: UTF8\n  storage:\n    size: 5Gi\n  resources:\n    requests:\n      cpu: 100m\n      memory: 256Mi\n    limits:\n      cpu: '1'\n      memory: 1Gi\n  postgresql:\n    parameters:\n      shared_buffers: 128MB\n      max_connections: '100'\n",
+  "measurements": [
+    {
+      "distribution": "kind",
+      "nodes": 1,
+      "platform": {
+        "os": "linux",
+        "architecture": "amd64"
+      },
+      "kubernetesVersion": "v1.37.0",
+      "result": "passed",
+      "pods": [
+        {
+          "workload": "metabase-db",
+          "kind": "Cluster",
+          "memory": "121Mi",
+          "cpu": "4m"
+        },
+        {
+          "workload": "metabase",
+          "kind": "Deployment",
+          "memory": "1321Mi",
+          "cpu": "9m"
+        }
+      ],
+      "versions": [
+        {
+          "image": "metabase/metabase",
+          "version": "v0.65.7",
+          "digest": "sha256:f8dbde1aa67b525ed64637f1903a79c9320319360a9d7a3b995d68b8c0f3c2bb"
+        }
+      ],
+      "sourceDigest": "h1:UVOEvgzQCWIlMfuSyAPTdkvyTamqkgnm9OzOH20U8f0=",
+      "dependencies": {
+        "cert-manager": "h1:cl4GHwtZdGGz+1g9mNZ6jr2QOnZ0yXbXubQuKvteies=",
+        "cloudnative-pg": "h1:Nr88HxCu0lopJhL3BDYSml/n24rmvjWRllBtx4kMoRE=",
+        "traefik": "h1:p9mLhoLAXmvzWiLK+O8Q4enZFw9Z9Dy7hMvfPLSluBU="
+      },
+      "measuredOn": "2026-12-03"
+    }
+  ],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}

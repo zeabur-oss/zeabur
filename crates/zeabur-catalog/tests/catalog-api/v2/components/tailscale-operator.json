@@ -1,0 +1,141 @@
+{
+  "id": "tailscale-operator",
+  "sourceDigest": "h1:DQRnKnOyEWrrN+akQFarlsKkfPmud3oi4KBTI2p5tKI=",
+  "declaration": {
+    "apiVersion": "catalog.zeabur.com/v2",
+    "detection": {
+      "crds": [
+        "proxyclasses.tailscale.com",
+        "connectors.tailscale.com"
+      ],
+      "helmCharts": [
+        "tailscale-operator"
+      ],
+      "ingressControllers": [
+        "tailscale.com/ts-ingress"
+      ]
+    },
+    "distributions": [
+      "k3s",
+      "rke2",
+      "kubesolo"
+    ],
+    "kind": "Component",
+    "kubeVersion": ">=1.34.0-0",
+    "metadata": {
+      "homepage": "https://tailscale.com/kb/1236/kubernetes-operator",
+      "license": "BSD-3-Clause",
+      "locales": {
+        "zh-CN": {
+          "summary": "把服务放到你的 tailnet 上，提供受信任的 HTTPS，无需对互联网开放端口。"
+        },
+        "zh-TW": {
+          "summary": "把服務放上你的 tailnet，提供受信任的 HTTPS，不必對網際網路開放連接埠。"
+        }
+      },
+      "name": "Tailscale Kubernetes operator",
+      "summary": "Puts services on your tailnet with trusted HTTPS and no port open to the internet."
+    },
+    "provides": {
+      "capability": "remote-access"
+    },
+    "releases": [
+      {
+        "chart": "tailscale-operator",
+        "chartDigest": "sha256:55d1df3c16b2ac1871908b78f37b4c341b963b3bb626ab1c18ed48b69620ef8b",
+        "name": "tailscale-operator",
+        "namespace": "tailscale",
+        "repo": "https://pkgs.tailscale.com/helmcharts",
+        "type": "helm",
+        "values": {
+          "apiServerProxyConfig": {
+            "allowImpersonation": "false",
+            "mode": "false"
+          },
+          "oauth": {
+            "clientId": "",
+            "clientSecret": ""
+          },
+          "operatorConfig": {
+            "image": {
+              "pullPolicy": "IfNotPresent",
+              "repository": "tailscale/k8s-operator",
+              "tag": "v1.104.7@sha256:51ba104ff02afcc39f93189415c8b2f44fb6037e8592d626bfa52c3c8afc02f6"
+            },
+            "resources": {
+              "limits": {
+                "memory": "256Mi"
+              },
+              "requests": {
+                "cpu": "20m",
+                "memory": "64Mi"
+              }
+            }
+          },
+          "proxyConfig": {
+            "image": {
+              "repository": "tailscale/tailscale",
+              "tag": "v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4"
+            }
+          }
+        },
+        "version": "1.104.7"
+      }
+    ],
+    "secrets": [
+      {
+        "description": "The operator uses the Tailscale OAuth client with this ID. The client needs write scope for Services, Devices Core and Auth Keys, and the tag tag:k8s-operator. The tailnet policy must make tag:k8s-operator an owner of tag:k8s, the proxies' default tag.\n",
+        "required": true,
+        "secretRef": {
+          "key": "client_id",
+          "name": "operator-oauth",
+          "namespace": "tailscale"
+        }
+      },
+      {
+        "description": "The operator authenticates with this OAuth client secret.",
+        "required": true,
+        "secretRef": {
+          "key": "client_secret",
+          "name": "operator-oauth",
+          "namespace": "tailscale"
+        }
+      }
+    ],
+    "security": {
+      "podSecurity": "privileged",
+      "summary": "Creates, updates and deletes Services and Ingresses (and their status) in every namespace; reads nodes and EndpointSlices; manages ValidatingAdmissionPolicies and their bindings. In its own namespace it manages Secrets, ConfigMaps, ServiceAccounts, StatefulSets, Deployments, Roles and RoleBindings. Installs eight CRDs (connectors, dnsconfigs, peerrelays, proxyclasses, proxygrouppolicies, proxygroups, recorders, tailnets) and the IngressClass tailscale.\n"
+    }
+  },
+  "render": {
+    "kubernetesVersion": "1.37.0",
+    "workloads": [
+      {
+        "release": "tailscale-operator",
+        "namespace": "tailscale",
+        "name": "operator",
+        "kind": "Deployment",
+        "replicas": 1,
+        "containers": [
+          {
+            "name": "operator",
+            "requests": {
+              "cpu": "20m",
+              "memory": "64Mi"
+            },
+            "limits": {
+              "memory": "256Mi"
+            }
+          }
+        ]
+      }
+    ],
+    "persistentVolumeClaims": []
+  },
+  "measurements": [],
+  "readmes": [
+    "en",
+    "zh-CN",
+    "zh-TW"
+  ]
+}
