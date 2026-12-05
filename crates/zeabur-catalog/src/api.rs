@@ -315,8 +315,8 @@ impl Snapshot {
     }
 }
 
-/// The API of the Zeabur Catalog commit in `flake.lock`, kept in `tests/catalog-api/v2`: the
-/// catalog the tests read. It is read when called, so no build embeds it.
+/// The API of the Zeabur Catalog commit in `flake.lock` (`ZEABUR_CATALOG_API`, built by the dev
+/// shell): the catalog the tests read. It is read when called, so no build embeds it.
 ///
 /// # Errors
 ///
@@ -347,7 +347,7 @@ pub fn fixture() -> Result<Snapshot, String> {
 /// There is no such file.
 #[cfg(any(test, feature = "fixture"))]
 pub fn fixture_file(name: &str) -> Result<Vec<u8>, String> {
-    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/catalog-api/v2"));
+    let dir = std::path::Path::new(env!("ZEABUR_CATALOG_API"));
     std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))
 }
 
@@ -359,12 +359,16 @@ mod tests {
         Timestamp::from_second(n).unwrap()
     }
 
-    const INDEX: &[u8] = include_bytes!("../tests/catalog-api/v2/catalog.json");
-    const CERT_MANAGER: &[u8] =
-        include_bytes!("../tests/catalog-api/v2/components/cert-manager.json");
+    fn index_file() -> Vec<u8> {
+        fixture_file("catalog.json").unwrap()
+    }
+
+    fn cert_manager() -> Vec<u8> {
+        fixture_file("components/cert-manager.json").unwrap()
+    }
 
     fn only_cert_manager() -> Index {
-        let mut index = index(INDEX).unwrap();
+        let mut index = index(&index_file()).unwrap();
         index.components.retain(|c| c.id == "cert-manager");
         index.templates.clear();
         index
@@ -374,24 +378,24 @@ mod tests {
     fn a_component_file_of_another_release_is_a_mismatch() {
         let mut listed = only_cert_manager();
         assert!(matches!(
-            component(&listed, "cert-manager", CERT_MANAGER),
+            component(&listed, "cert-manager", &cert_manager()),
             Ok(Ok(_))
         ));
         listed.components[0].source_digest = "sha256:0".to_owned();
         assert_eq!(
-            component(&listed, "cert-manager", CERT_MANAGER),
+            component(&listed, "cert-manager", &cert_manager()),
             Err(ApiError::Mismatch(
                 "components/cert-manager.json".to_owned()
             ))
         );
         // A file served under another id.
-        assert!(component(&only_cert_manager(), "traefik", CERT_MANAGER).is_err());
+        assert!(component(&only_cert_manager(), "traefik", &cert_manager()).is_err());
     }
 
     #[test]
     fn a_refresh_fetches_only_changed_files_and_keeps_the_rest() {
         let listed = only_cert_manager();
-        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let file = component(&listed, "cert-manager", &cert_manager()).unwrap();
         let fetched = Fetched {
             components: BTreeMap::from([("cert-manager".to_owned(), file)]),
             ..Fetched::default()
@@ -416,7 +420,7 @@ mod tests {
     #[test]
     fn a_new_release_fetches_every_file_again_for_its_measurements() {
         let listed = only_cert_manager();
-        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let file = component(&listed, "cert-manager", &cert_manager()).unwrap();
         let fetched = Fetched {
             components: BTreeMap::from([("cert-manager".to_owned(), file)]),
             ..Fetched::default()
@@ -446,7 +450,7 @@ mod tests {
     #[test]
     fn a_snapshot_survives_the_cache() {
         let listed = only_cert_manager();
-        let file = component(&listed, "cert-manager", CERT_MANAGER).unwrap();
+        let file = component(&listed, "cert-manager", &cert_manager()).unwrap();
         let fetched = Fetched {
             components: BTreeMap::from([("cert-manager".to_owned(), file)]),
             ..Fetched::default()
@@ -463,7 +467,7 @@ mod tests {
     #[test]
     fn a_listed_file_that_does_not_decode_is_a_problem_with_its_id() {
         let listed = only_cert_manager();
-        let mut file: serde_json::Value = serde_json::from_slice(CERT_MANAGER).unwrap();
+        let mut file: serde_json::Value = serde_json::from_slice(&cert_manager()).unwrap();
         file["declaration"]["releases"] = "not a list".into();
         let bytes = serde_json::to_vec(&file).unwrap();
         let read = component(&listed, "cert-manager", &bytes).unwrap();
@@ -511,11 +515,10 @@ mod tests {
 
     #[test]
     fn an_id_that_is_not_a_dns_label_is_refused() {
-        let text = String::from_utf8(INDEX.to_vec()).unwrap().replacen(
-            "\"cert-manager\"",
-            "\"../etc\"",
-            1,
-        );
+        let text =
+            String::from_utf8(index_file())
+                .unwrap()
+                .replacen("\"cert-manager\"", "\"../etc\"", 1);
         assert!(matches!(index(text.as_bytes()), Err(ApiError::BadId(_))));
     }
 }

@@ -80,9 +80,54 @@
 
       devShells = forEachSupportedSystem (
         { pkgs, system }:
+        let
+          # The static API of the catalog input (`ZEABUR_CATALOG_API`), the catalog the tests read.
+          # `zeabur-catalog api` renders charts that helm fetches, so it cannot run in the nix
+          # sandbox: the shell builds it once per catalog commit into the user's cache, the same
+          # way as the catalog's scripts/ci/release.sh. It runs in a git checkout of the commit,
+          # because the API records `git rev-parse HEAD`. Version 0.7.0 is the release it stands
+          # for.
+          # TODO: replace with the `api-v2.tar.gz` release input once catalog v0.7.0 is tagged.
+          catalogApi = pkgs.writeShellApplication {
+            name = "zeabur-catalog-api";
+            runtimeInputs = [
+              inputs.catalog.packages.${system}.zeabur-catalog
+              pkgs.kubernetes-helm
+              pkgs.git
+              pkgs.coreutils
+            ];
+            text = ''
+              rev=${inputs.catalog.rev}
+              cache=''${XDG_CACHE_HOME:-$HOME/.cache}/zeabur/catalog-api
+              dir=$cache/$rev
+              if [[ ! -d $dir/v2 ]]; then
+                echo "Building the API of Zeabur Catalog $rev into $dir" >&2
+                mkdir -p "$cache"
+                tmp=$(mktemp -d "$cache/.build.XXXXXX")
+                trap 'rm -rf "$tmp"' EXIT
+                git init -q "$tmp/src"
+                git -C "$tmp/src" fetch -q --depth 1 https://github.com/zeabur-oss/catalog "$rev"
+                git -C "$tmp/src" -c advice.detachedHead=false checkout -q FETCH_HEAD
+                (cd "$tmp/src" && zeabur-catalog api --version 0.7.0 --out "$tmp/api") >&2
+                rm -rf "$dir"
+                mv "$tmp/api" "$dir"
+              fi
+              echo "$dir/v2"
+            '';
+          };
+        in
         {
           default = pkgs.mkShell {
             inputsFrom = [ inputs.oss.devShells.${system}.base ];
+            # The tests read the catalog API at compile time (`env!`). Without network on the
+            # first run, the variable stays unset and the tests do not compile.
+            shellHook = ''
+              if api=$(${pkgs.lib.getExe catalogApi}); then
+                export ZEABUR_CATALOG_API=$api
+              else
+                echo "zeabur: could not build the Zeabur Catalog API; ZEABUR_CATALOG_API is not set" >&2
+              fi
+            '';
             packages = with pkgs; [
               rustToolchain
 

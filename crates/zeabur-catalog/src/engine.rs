@@ -2122,55 +2122,19 @@ mod tests {
     use super::*;
     use crate::api;
 
-    const FILES: &[(&str, &str)] = &[
-        (
-            "cert-manager",
-            include_str!("../tests/catalog-api/v2/components/cert-manager.json"),
-        ),
-        (
-            "cloudnative-pg",
-            include_str!("../tests/catalog-api/v2/components/cloudnative-pg.json"),
-        ),
-        (
-            "crowdsec",
-            include_str!("../tests/catalog-api/v2/components/crowdsec.json"),
-        ),
-        (
-            "falco",
-            include_str!("../tests/catalog-api/v2/components/falco.json"),
-        ),
-        (
-            "keda",
-            include_str!("../tests/catalog-api/v2/components/keda.json"),
-        ),
-        (
-            "keda-http-add-on",
-            include_str!("../tests/catalog-api/v2/components/keda-http-add-on.json"),
-        ),
-        (
-            "system-upgrade-controller",
-            include_str!("../tests/catalog-api/v2/components/system-upgrade-controller.json"),
-        ),
-        (
-            "tailscale-operator",
-            include_str!("../tests/catalog-api/v2/components/tailscale-operator.json"),
-        ),
-        (
-            "traefik",
-            include_str!("../tests/catalog-api/v2/components/traefik.json"),
-        ),
-        (
-            "velero",
-            include_str!("../tests/catalog-api/v2/components/velero.json"),
-        ),
-        (
-            "victoria-logs",
-            include_str!("../tests/catalog-api/v2/components/victoria-logs.json"),
-        ),
-        (
-            "victoria-metrics-operator",
-            include_str!("../tests/catalog-api/v2/components/victoria-metrics-operator.json"),
-        ),
+    const FILES: &[&str] = &[
+        "cert-manager",
+        "cloudnative-pg",
+        "crowdsec",
+        "falco",
+        "keda",
+        "keda-http-add-on",
+        "system-upgrade-controller",
+        "tailscale-operator",
+        "traefik",
+        "velero",
+        "victoria-logs",
+        "victoria-metrics-operator",
     ];
 
     const SUC: &str =
@@ -2204,19 +2168,15 @@ mod tests {
 
     /// Zeabur Catalog v0.6.1 with the components of `FILES` only.
     fn snapshot() -> Snapshot {
-        let mut index = api::index(include_bytes!("../tests/catalog-api/v2/catalog.json")).unwrap();
-        index
-            .components
-            .retain(|c| FILES.iter().any(|(id, _)| *id == c.id));
+        let mut index = api::index(&api::fixture_file("catalog.json").unwrap()).unwrap();
+        index.components.retain(|c| FILES.contains(&c.id.as_str()));
         index.templates.clear();
         let fetched = api::Fetched {
             components: FILES
                 .iter()
-                .map(|(id, text)| {
-                    (
-                        (*id).to_owned(),
-                        api::component(&index, id, text.as_bytes()).unwrap(),
-                    )
+                .map(|id| {
+                    let file = api::fixture_file(&format!("components/{id}.json")).unwrap();
+                    ((*id).to_owned(), api::component(&index, id, &file).unwrap())
                 })
                 .collect(),
             ..api::Fetched::default()
