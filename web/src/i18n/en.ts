@@ -1334,8 +1334,8 @@ export const en = {
     `${name} runs pods that need the ${level} Pod Security level.`,
   "components.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} doesn't run on the ${others} nodes of this cluster. Its pods go to the other nodes only.`
-      : `${name} doesn't run on the ${others} nodes of this cluster, and its chart doesn't select nodes by architecture. Its pods can go to those nodes and fail.`,
+      ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
+      : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.steps": "Steps",
@@ -1378,7 +1378,7 @@ export const en = {
   "components.check": "Review changes",
   "components.changeValues": "Change values",
   "components.releaseHint":
-    "Helm values over the catalog's, in YAML. Zeabur writes them to the spec.values of the release's HelmChartConfig, where kubectl can change them too.",
+    "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
   "components.value.catalog": "The catalog's values",
   "components.value.set": "Set",
   "components.value.kept": "Kept from the last install",
@@ -1791,8 +1791,8 @@ export const en = {
     `Reloader restarts ${names}, if it runs in this cluster`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} doesn't run on the ${others} nodes of this cluster; its pods go to the other nodes only`
-      : `${name} doesn't run on the ${others} nodes of this cluster, and not all of its pods select nodes by architecture; those pods can go to these nodes and fail`,
+      ? `${name} doesn't run on this cluster's ${others} nodes; its replicas run on the other nodes only`
+      : `${name} doesn't run on this cluster's ${others} nodes, and some of its replicas don't pick nodes by architecture; they can land on those nodes and fail to start`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} lists the old host for HTTPS; ${host} needs a new certificate`,
   "warn.httpsCertificate": (host: string, issuer: string) =>

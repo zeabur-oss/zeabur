@@ -1229,8 +1229,8 @@ export const zhTW: Messages = {
   "components.privileged": (name, level) => `${name} 的 Pod 需要 ${level} 等級的 Pod Security。`,
   "components.someNodes": (name, others, selected) =>
     selected
-      ? `${name} 無法在這個叢集的 ${others} 節點上執行，它的 Pod 只會排到其他節點。`
-      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且它的 chart 沒有依架構選擇節點。它的 Pod 可能排到這些節點而無法啟動。`,
+      ? `${name} 無法在這個叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且它的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自己把下面這幾行加進 ${name} 的 Helm values。`,
   "components.steps": "步驟",
@@ -1267,7 +1267,7 @@ export const zhTW: Messages = {
   "components.check": "檢查變更",
   "components.changeValues": "修改設定值",
   "components.releaseHint":
-    "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進這個 release 的 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+    "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
   "components.value.catalog": "Catalog 的設定值",
   "components.value.set": "已設定",
   "components.value.kept": "沿用上次安裝的值",
@@ -1646,8 +1646,8 @@ export const zhTW: Messages = {
   "warn.reloaderMayRestart": (names: string) => `若這個叢集有執行 Reloader，會重新啟動 ${names}`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} 無法在這個叢集的 ${others} 節點上執行，它的 Pod 只會排到其他節點`
-      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且不是每個 Pod 都依架構選擇節點；這些 Pod 可能排到這些節點而無法啟動`,
+      ? `${name} 無法在這個叢集的 ${others} 節點上執行，副本只會排程到其他節點`
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且有些副本沒有依架構挑選節點，可能排程到這些節點而無法啟動`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} 的 HTTPS 設定仍是舊網域，${host} 需要新的憑證`,
   "warn.httpsCertificate": (host: string, issuer: string) =>
