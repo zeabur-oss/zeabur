@@ -82,31 +82,6 @@ pub struct Template {
     /// names them. Empty means every architecture.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub architectures: Vec<String>,
-    /// The Job that sets the application up, and the objects that a deploy applies only after
-    /// the Job is complete.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub setup: Option<TemplateSetup>,
-}
-
-/// The setup Job of a template and the objects that wait until it is complete.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct TemplateSetup {
-    /// The `metadata.name` of the Job.
-    pub job: String,
-    /// The objects to apply after the Job has the condition `Complete` with status `True`.
-    pub gates: Vec<GateRef>,
-}
-
-/// An object of a template's manifests, by its `apiVersion`, `kind` and `metadata.name`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GateRef {
-    /// Its API version (`networking.k8s.io/v1`).
-    pub api_version: String,
-    /// Its kind (`Ingress`).
-    pub kind: String,
-    /// Its `metadata.name`.
-    pub name: String,
 }
 
 /// A service of a template.
@@ -660,18 +635,6 @@ fn read(
             .iter()
             .map(|a| a.as_str().to_owned())
             .collect(),
-        setup: file.setup.map(|s| TemplateSetup {
-            job: s.job,
-            gates: s
-                .gates
-                .into_iter()
-                .map(|g| GateRef {
-                    api_version: g.api_version,
-                    kind: g.kind,
-                    name: g.name,
-                })
-                .collect(),
-        }),
     })
 }
 
@@ -1352,25 +1315,13 @@ mod tests {
     }
 
     #[test]
-    fn a_template_carries_the_risks_and_the_setup_its_catalogue_names() {
+    fn a_template_carries_the_risks_its_catalogue_names() {
         let ghost = template("ghost").unwrap();
         assert!(
             ghost
                 .risks
                 .iter()
                 .any(|r| r.risk.contains("open to anyone") && !r.mitigation.is_empty())
-        );
-        // The Ingress waits for the Job that creates the owner.
-        assert_eq!(
-            ghost.setup,
-            Some(TemplateSetup {
-                job: "ghost-setup".to_owned(),
-                gates: vec![GateRef {
-                    api_version: "networking.k8s.io/v1".to_owned(),
-                    kind: "Ingress".to_owned(),
-                    name: "ghost".to_owned(),
-                }],
-            })
         );
     }
 
