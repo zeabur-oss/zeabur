@@ -6,8 +6,7 @@
 //! one round trip is about the number of round trips the work waited for in turn.
 //!
 //! Only requests sent from the task that runs [`measured`] are counted: a spawned task has its
-//! own. A request is open until its response headers arrive, so the time to read a long list
-//! body is not in it.
+//! own. A request is open until it receives response headers, fails, or is cancelled.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -37,8 +36,16 @@ pub async fn measured<F: Future>(work: F) -> (F::Output, Calls) {
     (output, calls(spans))
 }
 
+pub(crate) struct Request(pub(crate) Instant);
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        record(self.0);
+    }
+}
+
 /// Notes one request, open from `start` until now, for the work [`measured`] runs, if any.
-pub(crate) fn record(start: Instant) {
+fn record(start: Instant) {
     let end = Instant::now();
     // Outside `measured`, there is nothing to note it in.
     if OPEN
