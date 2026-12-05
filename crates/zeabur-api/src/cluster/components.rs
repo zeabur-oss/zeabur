@@ -49,7 +49,8 @@ use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::engine::{
     self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, INPUTS, InputKind, InputState,
-    Inputs, MANAGED_BY, MANAGED_BY_ZEABUR, Manifests, Progress, Refusal, Target, Values,
+    Inputs, MANAGED_BY, MANAGED_BY_ZEABUR, Manifests, PackagedChart, Progress, Refusal, Target,
+    Values,
 };
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, InputValue, Release};
@@ -610,7 +611,7 @@ struct World {
     /// The components Zeabur wrote.
     written: BTreeSet<String>,
     /// The components the distribution packages, with their `HelmChart` in `kube-system`.
-    packaged: BTreeMap<String, String>,
+    packaged: BTreeMap<String, PackagedChart>,
     helm_releases: BTreeSet<String>,
     /// The namespace Zeabur runs in.
     zeabur_namespace: String,
@@ -657,7 +658,12 @@ impl World {
         let packaged = detected
             .iter()
             .flat_map(|c| &c.installations)
-            .filter_map(|i| Some((i.component.clone(), i.packaged_chart.clone()?)))
+            .filter_map(|i| {
+                Some((
+                    i.component.clone(),
+                    PackagedChart::new(i.packaged_chart.clone()?, i.version.as_deref()),
+                ))
+            })
             .collect();
         let written = engine::written(&facts).into_values().collect();
         let served = cluster
@@ -1163,22 +1169,33 @@ impl World {
         let target = self.target();
         let order = engine::components(&self.snapshot, id, &target).map_err(|r| refusal(&r))?;
         // A contribution writes its target's chart again, with the target's kept values.
+        let targets = self.targets(&order);
         let written: Vec<String> = order
             .iter()
+            .chain(&targets)
             .cloned()
-            .chain(self.targets(&order))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
         let kept = self.kept(cluster, &written).await?;
+        let packaged = self.packaged_targets(cluster, &targets).await?;
         let manifests = self
-            .manifests(order.iter().filter_map(|c| self.snapshot.components.get(c)))
+            .manifests(
+                order
+                    .iter()
+                    .chain(targets.iter().filter(|c| packaged.contains_key(*c)))
+                    .filter_map(|c| self.snapshot.components.get(c)),
+            )
             .await?;
         let addresses = self.addresses(cluster, &order, given, &kept).await?;
         let inputs = Inputs {
             given,
             kept: &kept,
             addresses: addresses.as_ref(),
+        };
+        let target = Target {
+            packaged: &packaged,
+            ..target
         };
         let mut install = engine::install(&self.snapshot, id, &target, &manifests, inputs)
             .map_err(|r| refusal(&r))?;
@@ -1252,11 +1269,50 @@ impl World {
 
     /// The components that `ids` add values to.
     fn targets(&self, ids: &[String]) -> Vec<String> {
-        ids.iter()
+        let mut targets: Vec<_> = ids
+            .iter()
             .filter_map(|id| self.snapshot.components.get(id))
             .flat_map(|f| &f.declaration.contributes)
             .map(|c| c.target.component.clone())
-            .collect()
+            .collect();
+        targets.sort_unstable();
+        targets.dedup();
+        targets
+    }
+
+    /// Check ownership before the engine validates the version of a config it would write.
+    async fn packaged_targets(
+        &self,
+        cluster: &dyn Cluster,
+        targets: &[String],
+    ) -> Result<BTreeMap<String, PackagedChart>, ApiError> {
+        let mut packaged = self.packaged.clone();
+        if self
+            .served
+            .iter()
+            .any(|r| r.group == HelmChartConfig::GROUP && r.kind == HelmChartConfig::KIND)
+        {
+            for component in targets {
+                let Some(chart) = packaged.get_mut(component) else {
+                    continue;
+                };
+                let name = chart.name();
+                let config = cluster
+                    .find_object(
+                        &ResourceRef::of::<HelmChartConfig>(),
+                        Some(CHART_NAMESPACE),
+                        name,
+                    )
+                    .await
+                    .map_err(|e| {
+                        ApiError::from(e.into_problem(&format!("HelmChartConfig {name}")))
+                    })?;
+                if config.is_some_and(|o| !ours(&o.metadata, component)) {
+                    chart.keep_config();
+                }
+            }
+        }
+        Ok(packaged)
     }
 
     /// The steps that write the targets of `id`'s contributions again without them, and the ones
@@ -1269,22 +1325,52 @@ impl World {
         cluster: &dyn Cluster,
         id: &str,
     ) -> Result<(Vec<PlannedStep>, Vec<engine::Step>), ApiError> {
-        let kept = self.kept(cluster, &self.targets(&[id.to_owned()])).await?;
-        let rewrites =
-            engine::without(&self.snapshot, id, &self.target(), &kept).map_err(|r| refusal(&r))?;
+        let targets = self.targets(&[id.to_owned()]);
+        let kept = self.kept(cluster, &targets).await?;
+        let packaged = self.packaged_targets(cluster, &targets).await?;
+        let remaining: Vec<_> = self.written.iter().filter(|c| *c != id).cloned().collect();
+        let remaining_targets = self.targets(&remaining);
+        let manifests = self
+            .manifests(
+                targets
+                    .iter()
+                    .filter(|c| packaged.contains_key(*c) && remaining_targets.contains(c))
+                    .filter_map(|c| self.snapshot.components.get(c)),
+            )
+            .await?;
+        let target = Target {
+            packaged: &packaged,
+            ..self.target()
+        };
+        let rewrites = engine::without(&self.snapshot, id, &target, &manifests, &kept)
+            .map_err(|r| refusal(&r))?;
         let mut planned_steps: Vec<PlannedStep> = Vec::new();
         let mut emptied = Vec::new();
-        for step in rewrites {
-            if config_values(&step).is_some_and(|v| v.is_empty()) {
+        for mut step in rewrites {
+            if skipped(cluster, &step).await? {
+                step.objects.retain(|d| kind(&d.object) == Namespace::KIND);
+                if step.objects.is_empty() {
+                    continue;
+                }
+            }
+            let keep = if config_values(&step).is_some_and(|v| v.is_empty()) {
                 let found = match step.objects.first().and_then(|d| self.place(d)) {
                     Some(target) => read(cluster, &target).await?,
                     None => None,
                 };
                 // A config already deleted has no values to clear.
-                if found.is_none() {
+                let Some(found) = found else {
                     continue;
-                }
-            }
+                };
+                // The person's own values in `spec.values` keep the config.
+                found
+                    .data
+                    .pointer("/spec/values")
+                    .and_then(serde_json::Value::as_object)
+                    .is_some_and(|m| !m.is_empty())
+            } else {
+                false
+            };
             let earlier_ready = planned_steps
                 .iter()
                 .all(|s| s.view.state == StepState::Ready);
@@ -1294,7 +1380,7 @@ impl World {
             if planned.foreign.is_some() {
                 continue;
             }
-            if config_values(&step).is_some_and(|v| v.is_empty()) {
+            if !keep && config_values(&step).is_some_and(|v| v.is_empty()) {
                 emptied.push(step);
             }
             planned_steps.push(planned);
@@ -1852,6 +1938,19 @@ fn refusal(refusal: &Refusal) -> ApiError {
         ),
         Refusal::Broken { .. } => {
             return ApiError::from(Problem::new(Kind::Internal, refusal.to_string()));
+        }
+        Refusal::PackagedChartVersion {
+            component, catalog, ..
+        } => {
+            let major = catalog.split('.').next().unwrap_or(catalog);
+            (
+                format!(
+                    "Upgrade the cluster to a release whose packaged {component} uses chart {major}.x, or turn off the packaged {component} so Zeabur installs it from Zeabur Catalog."
+                ),
+                Message::new("problem.invalid.fix.componentPackagedChart")
+                    .with("major", major)
+                    .with("component", component),
+            )
         }
     };
     problem.fix_for_occasion(fix, key);

@@ -124,7 +124,7 @@ pub struct Installation {
 const K3S_PACKAGED: &[&str] = &["traefik", "metrics-server"];
 
 /// `major.minor.patch` of a chart version (`v1.21.2`, `41.7.1`, `41.6.101+up41.6.1`).
-fn semver(text: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn semver(text: &str) -> Option<(u64, u64, u64)> {
     let text = text.trim();
     let text = text.strip_prefix('v').unwrap_or(text);
     let core = text.split(['-', '+']).next()?;
