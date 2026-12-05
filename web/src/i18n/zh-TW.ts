@@ -2901,10 +2901,7 @@ export const zhTW: Messages = {
     `${name} 會套用新設定（GLIBC_TUNABLES=glibc.pthread.rseq=1），一次重新啟動一個副本。`,
   "db.onOneNode": "這個叢集只有一個節點，所以預設一個副本。",
   "db.planCreate": (name) => `建立資料庫 ${name}`,
-  "db.noOperator": "要建立資料庫，請先安裝資料庫元件。",
-  "db.refused": (engine) => `你沒有權限讀取 ${engine} 資料庫。`,
   "db.notInstalled": (engine) => `這個叢集沒有安裝 ${engine}。`,
-  "db.empty": "還沒有資料庫。",
   "db.notFound": "這個專案裡沒有這個資料庫。",
   "db.state.ready": "就緒",
   "db.state.progressing": "正在啟動",
@@ -3036,7 +3033,6 @@ export const zhTW: Messages = {
   "db.backup.unmanaged":
     "這個資料庫由 MongoDB Controllers for Kubernetes 執行，而它不提供 MongoDBCommunity 資料庫的備份。Zeabur 無法備份或還原這個資料庫。",
   "db.backup.none": "沒有備份",
-  "db.backup.unreadable": "有備份物件讀不懂",
   "db.gap.unset": (field, version) => `${field} 沒有設定（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 讀不懂（${version}）：${error}`,
   "db.backup.unknown": "Zeabur 無法判斷備份怎麼設定的，所以不會更動。讀不懂的欄位列在上面。",

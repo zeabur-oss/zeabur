@@ -14,11 +14,10 @@ import { objectStorageQuery } from "@/api/queries"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
 import { useOpenComponent } from "@/components/component-installs"
 import { CopyText } from "@/components/copy-text"
-import { useDatabases } from "@/components/databases"
 import { useT } from "@/i18n"
 import { openAdd, type AddWhat } from "@/lib/adding"
 import { cn } from "@/lib/utils"
-import { Databases, ObjectStorageSection } from "@/routes/project/side"
+import { ObjectStorageSection } from "@/routes/project/side"
 import { ActionTile } from "@zeabur-oss/design-system/components/action-tile"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import {
@@ -51,7 +50,6 @@ export function NextStep({ project }: { project: string }) {
   const t = useT()
   const choices = useAddChoices(project)
   const onInstall = useOpenComponent()
-  const databases = useDatabases(project).data?.items.length ?? 0
   const stores = useQuery(objectStorageQuery(project)).data?.items.length ?? 0
   const entries = choices && !choices.none ? addEntries(choices, t).filter((e) => e.gate.open) : []
   const services = entries.filter((e) => e.group === "service")
@@ -91,7 +89,6 @@ export function NextStep({ project }: { project: string }) {
           </div>
         </EmptyContent>
       </Empty>
-      {databases ? <Databases project={project} /> : null}
       {stores ? <ObjectStorageSection project={project} /> : null}
     </PageColumn>
   )

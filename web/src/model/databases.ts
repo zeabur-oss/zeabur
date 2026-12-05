@@ -1475,15 +1475,6 @@ export const lastRun = (database: Database) => database.backups.runs.find((r) =>
 export const backupFieldsUnknown = (database: Database) =>
   (database.backups.unread?.length ?? 0) > 0
 
-/**
- * Whether a schedule, a run or a field of the database or its store does not read, so what it last
- * backed up is unknown.
- */
-export const backupUnreadable = (database: Database) =>
-  backupFieldsUnknown(database) ||
-  database.backups.runs.some((r) => r.unreadable) ||
-  database.backups.schedules.some((s) => s.unreadable)
-
 const SCHEMES: Record<Engine, string> = {
   postgresql: "postgresql",
   mongodb: "mongodb",

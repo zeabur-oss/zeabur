@@ -41,6 +41,7 @@ import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
 import { projectTitle } from "@/model/project"
 import { needsAttention, statusOf, type Project, type Service } from "@/model/service"
+import { projectHealth } from "@/model/service-rows"
 import { mapLayout, ProjectMap } from "@/routes/project/architecture"
 import { ProjectData, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import { NextStep } from "@/routes/project/next-step"
@@ -49,7 +50,6 @@ import {
   Activity,
   Alerts,
   Backups,
-  Databases,
   ObjectStorageSection,
   Domains,
   SectionChips,
@@ -121,7 +121,8 @@ function ProjectBody({
 }) {
   const view = useView(project, data)
   const refused = refusedAmong(unreadable, refusedPlaces.services)
-  const empty = data.services.length === 0 && refused.length === 0
+  const databases = useProjectDatabases(project)
+  const empty = [data.services, databases, refused].every((list) => list.length === 0)
   const deleting = useProjectSummary(project)?.deleting ?? false
   return (
     <>
@@ -163,7 +164,7 @@ function Header({ project, data, view }: { project: string; data: Project; view?
                   {project}
                 </span>
               ) : null}
-              <HealthPill project={project} />
+              <HealthPill project={project} data={data} />
             </>
           }
           description={
@@ -216,10 +217,14 @@ function Header({ project, data, view }: { project: string; data: Project; view?
   )
 }
 
-function HealthPill({ project }: { project: string }) {
+function useProjectDatabases(project: string) {
+  return useDatabases(project).data?.items ?? []
+}
+
+function HealthPill({ project, data }: { project: string; data: Project }) {
   const t = useT()
-  const health = useQuery(projectQuery(project)).data?.health
-  if (!health || health.services === 0) return null
+  const health = projectHealth(data.services, useProjectDatabases(project))
+  if (health.services === 0) return null
   if (health.worst === "fail")
     return (
       <StatusPill health="fail">
@@ -436,6 +441,7 @@ function ListView({
   const typed = useLocationText((search) => projectSearch.parse(search).q ?? "")
   const events = useProjectEvents(project)
   const phone = useMedia(PHONE)
+  const databases = useProjectDatabases(project)
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
   const activity = (
     <Activity
@@ -449,7 +455,13 @@ function ListView({
   const services = (
     <div className="flex flex-col gap-3">
       <RefusedKinds unreadable={refused(refusedPlaces.services)} />
-      <ServicesTable key={entry} project={project} data={data} typed={typed} />
+      <ServicesTable
+        key={entry}
+        project={project}
+        data={data}
+        databases={databases}
+        typed={typed}
+      />
     </div>
   )
   const side = (
@@ -457,7 +469,6 @@ function ListView({
       <Alerts project={project} services={data.services} />
       <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
       <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} />
-      <Databases project={project} />
       <ObjectStorageSection project={project} />
       <Backups project={project} />
     </>
@@ -467,7 +478,7 @@ function ListView({
       <PageColumn gap="md" className="mb-12">
         <Problems project={project} services={data.services} />
         {services}
-        {data.services.length > FEW ? (
+        {data.services.length + databases.length > FEW ? (
           <SectionChips project={project} data={data} events={events} unreadable={unreadable} />
         ) : (
           <>

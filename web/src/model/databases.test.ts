@@ -12,7 +12,6 @@ import {
   backupKeys,
   backupName,
   backupFieldsUnknown,
-  backupUnreadable,
   backupsNotes,
   backupsSummary,
   currentTarget,
@@ -1443,27 +1442,7 @@ describe("changing backups", () => {
   })
 })
 
-describe("backupUnreadable", () => {
-  test("a field of the database that does not read means its backups cannot be told", () => {
-    const base = postgres
-    expect(backupUnreadable(base)).toBe(false)
-    expect(
-      backupUnreadable({
-        ...base,
-        backups: {
-          ...base.backups,
-          unread: [
-            {
-              path: "spec.plugins",
-              version: "postgresql.cnpg.io/v1",
-              reason: { type: "unread", error: "invalid type" },
-            },
-          ],
-        },
-      }),
-    ).toBe(true)
-  })
-
+describe("backup fields that do not read", () => {
   test("no backup change is written while the backup fields are unknown", () => {
     const unknown = {
       ...postgres,
@@ -1504,7 +1483,6 @@ describe("backupUnreadable", () => {
       },
     } as Database
     expect(backupFieldsUnknown(odd)).toBe(false)
-    expect(backupUnreadable(odd)).toBe(true)
     expect(writeBackups(odd, newBackupTarget()).length).toBeGreaterThan(0)
   })
 })
