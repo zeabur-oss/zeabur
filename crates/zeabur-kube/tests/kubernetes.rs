@@ -280,7 +280,9 @@ mod tests {
     /// The person's layer of a chart is the `spec.values` of its `HelmChartConfig`, which Zeabur
     /// writes as `zeabur-settings`; Zeabur's own write of `spec.valuesContent` as `zeabur` leaves
     /// it out. kube-apiserver tracks each key of `spec.values` (the CRD marks it
-    /// `x-kubernetes-preserve-unknown-fields`), so neither write removes a key that kubectl set.
+    /// `x-kubernetes-preserve-unknown-fields`), so neither write removes a key that kubectl set,
+    /// and a key the person removes from a map goes without the other keys of the map. A forced
+    /// write of the person's layer takes a key that kubectl set.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn zeaburs_write_keeps_the_keys_another_manager_set_in_spec_values() {
@@ -305,15 +307,17 @@ mod tests {
             body,
             dry_run: false,
         };
-        let settings = |values: serde_json::Value| {
+        let settings_as = |values: serde_json::Value, force: bool| {
             write(WriteBody::ApplyAs {
                 field_manager: "zeabur-settings",
                 object: object(json!({"values": values})),
+                force,
             })
         };
+        let settings = |values: serde_json::Value| settings_as(values, false);
         sandbox
             .user()
-            .write(&settings(json!({"a": 1, "nested": {"x": 1}})))
+            .write(&settings(json!({"a": 1, "nested": {"x": 1, "w": 1}})))
             .await
             .expect("the person's layer");
         // kubectl edit: a merge patch by another manager.
@@ -337,10 +341,10 @@ mod tests {
         assert_eq!(got.spec.values_content.as_deref(), Some("z: 1\n"));
         assert_eq!(
             values(got),
-            json!({"a": 1, "b": 2, "nested": {"x": 1, "y": 2}})
+            json!({"a": 1, "b": 2, "nested": {"w": 1, "x": 1, "y": 2}})
         );
 
-        // The person's layer without `a`: only its own key goes.
+        // The person's layer without `a` and `nested.w`: only those keys go.
         sandbox
             .user()
             .write(&settings(json!({"nested": {"x": 1}})))
@@ -358,6 +362,24 @@ mod tests {
             panic!("a status answer: {error:?}");
         };
         assert_eq!(status.code, 409, "{status:?}");
+        // Forced, the person's value wins, and the key becomes the person's.
+        sandbox
+            .user()
+            .write(&settings_as(json!({"b": 3, "nested": {"x": 1}}), true))
+            .await
+            .expect("the forced layer");
+        let got = read
+            .get("traefik")
+            .await
+            .expect("read after the forced write");
+        assert_eq!(values(got), json!({"b": 3, "nested": {"x": 1, "y": 2}}));
+        sandbox
+            .user()
+            .write(&settings_as(json!({"nested": {"x": 1}}), true))
+            .await
+            .expect("the layer without b");
+        let got = read.get("traefik").await.expect("read after the removal");
+        assert_eq!(values(got), json!({"nested": {"x": 1, "y": 2}}));
     }
 
     #[tokio::test]

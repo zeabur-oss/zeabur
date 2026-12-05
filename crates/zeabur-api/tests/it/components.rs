@@ -700,9 +700,11 @@ mod tests {
                 WriteBody::ApplyAs {
                     field_manager,
                     object,
+                    force,
                 } => {
                     assert_eq!(write.target.kind, "HelmChartConfig");
                     assert_eq!(*field_manager, "zeabur-settings");
+                    assert!(*force, "the person's layer wins");
                     assert_eq!(object["spec"]["values"], layer);
                 }
                 WriteBody::Apply(object) => {

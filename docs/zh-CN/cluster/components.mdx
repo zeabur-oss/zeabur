@@ -34,7 +34,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 在组件卡片上点击**安装**，弹窗会列出每个步骤和它要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-**设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把它写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
+**设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把它写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在**设置值**中保存了同一个键，会以**设置值**中的值为准。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
 
 </Step>
 <Step>

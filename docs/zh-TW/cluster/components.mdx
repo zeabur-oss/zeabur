@@ -34,7 +34,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 在元件卡片按**安裝**，視窗會列出每個步驟和它要寫入的物件，按物件可以看 YAML。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
 
-**設定值**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把它寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。元件需要的每個 Secret 值各有一欄，下方有 Zeabur Catalog 的說明。
+**設定值**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把它寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在**設定值**裡存了同一個鍵，會以**設定值**裡的值為準。元件需要的每個 Secret 值各有一欄，下方有 Zeabur Catalog 的說明。
 
 </Step>
 <Step>

@@ -33,13 +33,16 @@
 //! helm-controller merges over the `HelmChart`'s values (the catalog's layer) [helm-controller].
 //! Zeabur applies the layer with its own field manager, `zeabur-settings`, and the `HelmChart`
 //! with `zeabur`; no write of `zeabur` names `spec.values`, so a value set with `kubectl` stays
-//! [ssa]. The layer is written only when the plan changes it: a given layer, a generated value,
-//! or the move of the old `catalog.zeabur.com/inputs` annotation ([`zeabur_catalog::migrate`]).
-//! Secret keys go into Secrets written before the release. A later plan reads both back, so an
-//! upgrade keeps them, and a generated value is never made again. A removal leaves the Secrets.
-//! A `HelmChart`, `HelmChartConfig` or Secret that holds other content than the plan's is written
-//! again. Zeabur refuses to write the layer when the cluster's `HelmChartConfig` has no
-//! `spec.values`: helm-controller has it from v0.16.27.
+//! [ssa]. The apply of the layer is forced: when the person saves a value at a key that `kubectl`
+//! set, the person's value replaces it. kube-apiserver tracks each key of `spec.values`, so a key
+//! that the person removes from the layer goes, and the other keys of its map stay. A key that
+//! `kubectl` also set stays. The layer is written only when the plan changes it: a given layer, a
+//! generated value, or the move of the old `catalog.zeabur.com/inputs` annotation
+//! ([`zeabur_catalog::migrate`]). Secret keys go into Secrets written before the release. A later
+//! plan reads both back, so an upgrade keeps them, and a generated value is never made again. A
+//! removal leaves the Secrets. A `HelmChart`, `HelmChartConfig` or Secret that holds other content
+//! than the plan's is written again. Zeabur refuses to write the layer when the cluster's
+//! `HelmChartConfig` has no `spec.values`: helm-controller has it from v0.16.27.
 //!
 //! Every route is refused unless the person may do everything everywhere: writing a `HelmChart`
 //! makes helm-controller run Helm as a cluster administrator.
@@ -1940,7 +1943,8 @@ async fn config_has_values(cluster: &dyn Cluster) -> Result<bool, ApiError> {
     }))
 }
 
-/// The body of an apply as `field_manager`.
+/// The body of an apply as `field_manager`. The apply of the person's layer is forced: the
+/// person's values replace a value that another manager set at the same key.
 fn apply_body(field_manager: &'static str, body: Value) -> WriteBody {
     if field_manager == FIELD_MANAGER {
         WriteBody::Apply(body)
@@ -1948,6 +1952,7 @@ fn apply_body(field_manager: &'static str, body: Value) -> WriteBody {
         WriteBody::ApplyAs {
             field_manager,
             object: body,
+            force: true,
         }
     }
 }

@@ -128,9 +128,11 @@ pub(crate) async fn write(
         WriteBody::ApplyAs {
             field_manager,
             object,
+            force,
         } => {
             let params = PatchParams {
                 field_manager: Some((*field_manager).to_owned()),
+                force: *force,
                 ..patch_params.clone()
             };
             path.patch(name, &params, &Patch::Apply(object))

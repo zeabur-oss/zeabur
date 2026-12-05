@@ -692,6 +692,11 @@ pub enum WriteBody {
         field_manager: &'static str,
         /// The object.
         object: serde_json::Value,
+        /// Send `force=true`: a field that another manager owns with another value becomes this
+        /// manager's, and the write does not fail with `409 Conflict` [k8s-ssa-conflicts].
+        ///
+        /// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+        force: bool,
     },
     /// An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource
     /// [k8s-ephemeral]: kube-apiserver keeps only the change to `spec.ephemeralContainers` and
