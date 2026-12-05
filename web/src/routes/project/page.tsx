@@ -25,7 +25,6 @@ import { IncidentRow, isTakenDown, takenDown } from "@/components/incident"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
-import { TemplateSetups } from "@/components/template-setups"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@zeabur-oss/design-system/components/card"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
@@ -398,7 +397,6 @@ function MapView({
   const broken = data.services.some((s) => needsAttention(statusOf(s)))
   const activity = (
     <div className="flex flex-col gap-7">
-      <TemplateSetups project={project} />
       <Alerts project={project} services={data.services} />
       <Activity
         project={project}
@@ -468,7 +466,6 @@ function ListView({
   )
   const side = (
     <>
-      <TemplateSetups project={project} />
       <Alerts project={project} services={data.services} />
       <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
       <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} />

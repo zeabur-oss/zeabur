@@ -48,8 +48,8 @@ pub use change::{
     CertificateSource, Change, ConnectionRef, CopyS3KeysChange, DataEdit, DataKind,
     EgressLimitChange, EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldOwners, Fill,
     GatewayParent, HttpOnlyReason, IpAllowChange, KeptReason, LabelVolumeChange, NameValue,
-    ObjectName, OpenGatesChange, Plan, PlanRequest, PlannedObject, ProbeKind, PublicPortChange,
-    RouteKind, RouteRef, S3Keys, ServiceSize, Target, TemplateChange, Update, Warning, Write,
+    ObjectName, Plan, PlanRequest, PlannedObject, ProbeKind, PublicPortChange, RouteKind, RouteRef,
+    S3Keys, ServiceSize, Target, TemplateChange, Update, Warning, Write,
 };
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
 pub use create::{ServedKind, create_order, created_object, resolve};

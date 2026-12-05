@@ -47,8 +47,8 @@ pub enum Update {
     },
 }
 
-// `zeabur-api` resolves `PageServer`, `Template` and `OpenGates` into other changes before the
-// planner sees them. The planner rejects them.
+// `zeabur-api` resolves `PageServer` and `Template` into other changes before the planner sees
+// them. The planner rejects them.
 /// One change a person asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -117,9 +117,6 @@ pub enum Change {
     /// the `create` of each object. The values of its generated inputs are Secrets that the same
     /// request creates.
     Template(TemplateChange),
-    /// Create the objects that a template's setup Job holds back (its gates), when the Job has
-    /// the condition `Complete`. The API opens it into the `create` of each object.
-    OpenGates(OpenGatesChange),
     /// Show the project's error pages on every hostname of an Ingress, or stop.
     ErrorPages(ErrorPagesChange),
     /// Show the maintenance page on a hostname instead of its workload, or stop.
@@ -869,15 +866,6 @@ pub struct TemplateChange {
     /// The values of the inputs that are not generated, by name.
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
-}
-
-/// A [`Change::OpenGates`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct OpenGatesChange {
-    /// The `metadata.name` of the setup Job.
-    pub job: String,
 }
 
 /// A [`Change::IpAllow`].

@@ -7236,22 +7236,6 @@ components:
           the `create` of each object. The values of its generated inputs are Secrets that the same
           request creates.
       - allOf:
-        - $ref: "#/components/schemas/OpenGatesChange"
-          description: |-
-            Create the objects that a template's setup Job holds back (its gates), when the Job has
-            the condition `Complete`. The API opens it into the `create` of each object.
-        - type: object
-          required:
-          - op
-          properties:
-            op:
-              type: string
-              enum:
-              - openGates
-        description: |-
-          Create the objects that a template's setup Job holds back (its gates), when the Job has
-          the condition `Complete`. The API opens it into the `create` of each object.
-      - allOf:
         - $ref: "#/components/schemas/ErrorPagesChange"
           description: Show the project's error pages on every hostname of an Ingress, or stop.
         - type: object
@@ -11969,19 +11953,6 @@ components:
       enum:
       - warning
       - advice
-    GateView:
-      type: object
-      description: One gate, by its `kind` and `metadata.name`.
-      required:
-      - kind
-      - name
-      properties:
-        kind:
-          type: string
-          description: Its kind (`Ingress`).
-        name:
-          type: string
-          description: Its `metadata.name`.
     GatewayParent:
       type: object
       description: A Gateway, or one of its listeners, that a new `HTTPRoute` attaches to.
@@ -15603,15 +15574,6 @@ components:
           - string
           - "null"
           description: "`metadata.uid` after the write; absent for a deletion."
-    OpenGatesChange:
-      type: object
-      description: A [`Change::OpenGates`].
-      required:
-      - job
-      properties:
-        job:
-          type: string
-          description: The `metadata.name` of the setup Job.
     OpenedPort:
       type: object
       description: The Service port that a public port opens.
@@ -18041,7 +18003,6 @@ components:
         - health
         - unreadable
         - extensions
-        - setups
         properties:
           extensions:
             $ref: "#/components/schemas/ProjectExtensions"
@@ -18054,11 +18015,6 @@ components:
           id:
             type: string
             description: "`projects/<name>`."
-          setups:
-            type: array
-            items:
-              $ref: "#/components/schemas/SetupView"
-            description: Each setup Job of a template that holds gates back.
           unreadable:
             type: array
             items:
@@ -20928,36 +20884,6 @@ components:
           description: |-
             The address links open at; `None` when neither the server's configuration nor the
             Identity Deployment (where it can be read) names it.
-    SetupState:
-      type: string
-      description: Where a setup Job is.
-      enum:
-      - running
-      - failed
-      - complete
-    SetupView:
-      type: object
-      description: A setup Job of a template that holds gates back.
-      required:
-      - template
-      - job
-      - state
-      - closed
-      properties:
-        closed:
-          type: array
-          items:
-            $ref: "#/components/schemas/GateView"
-          description: The gates the project does not have yet.
-        job:
-          type: string
-          description: The Job's `metadata.name`.
-        state:
-          $ref: "#/components/schemas/SetupState"
-          description: Where the Job is.
-        template:
-          type: string
-          description: The template's id.
     ShellPhase:
       type: string
       description: How a node shell pod is doing.

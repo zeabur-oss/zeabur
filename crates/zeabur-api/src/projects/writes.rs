@@ -391,7 +391,6 @@ pub(crate) async fn plan(
     let catalog = crate::cluster::catalog::current(&state).await.templates;
     templates::check_forms(&catalog, &request)?;
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
-    let gates = templates::read_gates(cluster.as_ref(), &catalog, &project, &request).await?;
     let templates::Opened {
         request: opened,
         digest: rendered,
@@ -401,7 +400,6 @@ pub(crate) async fn plan(
         &project,
         state.settings.domains.cluster_issuer.as_deref(),
         request.clone(),
-        &gates,
     )?;
     let placed = if placements.is_empty() {
         Vec::new()
@@ -571,14 +569,11 @@ async fn apply_claims(
         handoff: handoff.as_ref(),
         zeabur: state.terminals.as_deref(),
     };
-    let catalog = crate::cluster::catalog::current(state).await.templates;
-    let gates = templates::read_gates(cluster.as_ref(), &catalog, project, &claims.request).await?;
     let opened = templates::open_as_planned(
-        &catalog,
+        &crate::cluster::catalog::current(state).await.templates,
         project,
         state.settings.domains.cluster_issuer.as_deref(),
         claims.request.clone(),
-        &gates,
         claims.templates.as_deref(),
     )?;
     let (mut plan, _) = compute_any(

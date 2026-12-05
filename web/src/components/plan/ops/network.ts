@@ -26,7 +26,6 @@ export const networkOps: OpsOf<
   | "errorPageHtml"
   | "pageServer"
   | "template"
-  | "openGates"
   | "errorPages"
   | "maintenance"
 > = {
@@ -76,10 +75,6 @@ export const networkOps: OpsOf<
   template: {
     sentence: (t, c) => t("confirm.template", c.template),
     action: (t) => t("action.deploy"),
-  },
-  openGates: {
-    sentence: (t, c) => t("confirm.openGates", c.job),
-    action: (t) => t("setup.open"),
   },
   errorPages: {
     sentence: (t, c) =>

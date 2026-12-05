@@ -1823,7 +1823,6 @@ export const zhCN: Messages = {
   "confirm.basicAuthOff": (route) => `Ingress ${route} 不再要求输入密码。`,
   "confirm.errorPageHtml": "把项目的错误页面写入页面服务器的配置文件。",
   "confirm.pageServer": "部署 Error pages 模板作为页面服务器，并放入这些页面。",
-  "confirm.openGates": (job) => `创建 Job ${job} 留到设置完成后的对象。`,
   "confirm.template": (template) => `部署 ${template} 模板。`,
   "confirm.errorPages": (route) => `让 Ingress ${route} 下所有域名显示项目错误页面。`,
   "confirm.errorPagesOff": (route) => `Ingress ${route} 不再显示错误页面。`,
@@ -2973,16 +2972,6 @@ export const zhCN: Messages = {
   "connect.noKey": (store) =>
     `${store} 没有 Zeabur 生成的访问密钥，无法在这里连接服务。在 Zeabur 创建的对象存储都有。`,
   "s3.title": "对象存储",
-  "setup.running": (template) => `${template} 还在设置中`,
-  "setup.runningBody": (job, gates) =>
-    `Job ${job} 正在设置应用。完成前 ${gates} 不会开放，因此管理员账号创建之前，没有人能访问应用。`,
-  "setup.failed": (template) => `${template} 设置失败`,
-  "setup.failedBody": (job, gates) =>
-    `Job ${job} 失败了，因此 ${gates} 不会开放。先查看 Job 的日志，修正原因后再运行一次 Job。`,
-  "setup.complete": (template) => `${template} 已设置好`,
-  "setup.completeBody": (job, gates) => `Job ${job} 已完成。开放 ${gates}，大家就能访问应用。`,
-  "setup.open": "开放",
-  "setup.planOpen": (template) => `开放 ${template} 的路由`,
   "s3.engine": "SeaweedFS",
   "s3.tabs": "对象存储的标签页",
   "s3.new": "新建对象存储",

@@ -656,7 +656,7 @@ impl<'a> Planner<'a> {
                 keep_failed: *keep_failed,
                 paused: *paused,
             }),
-            Change::PageServer(_) | Change::Template(_) | Change::OpenGates(_) => Err(error(
+            Change::PageServer(_) | Change::Template(_) => Err(error(
                 ErrorKind::BadRequest,
                 "unopened_template",
                 "A template is planned by the server that carries it.",
