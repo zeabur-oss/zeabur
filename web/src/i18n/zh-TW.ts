@@ -1262,14 +1262,13 @@ export const zhTW: Messages = {
   "components.generatedSecret": "留空的話，Zeabur 會產生隨機值。",
   "components.check": "檢查變更",
   "components.changeValues": "修改設定值",
+  "components.releaseHint":
+    "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進這個 release 的 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+  "components.value.catalog": "Catalog 的設定值",
   "components.value.set": "已設定",
   "components.value.kept": "沿用上次安裝的值",
   "components.value.generated": "由 Zeabur 隨機產生",
-  "components.value.picked": (value) => `${value}（由 Zeabur 選定）`,
-  "components.value.default": (value) => `${value}（預設）`,
   "components.value.empty": "未設定",
-  "components.value.on": "開啟",
-  "components.value.off": "關閉",
   "components.unsupported.contributesWithoutChart":
     "這個元件會修改其他元件的設定，本身卻沒有 Helm chart，所以 Zeabur 無法安裝。",
   "components.unsupported.newerRelease": "這個版本的 Zeabur 無法安裝這個元件，請先更新 Zeabur。",

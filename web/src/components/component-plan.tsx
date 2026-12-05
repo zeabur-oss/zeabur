@@ -7,7 +7,15 @@ import type { Schemas } from "@/api/client"
 import { planComponent } from "@/api/zeabur"
 import { reviewOnce } from "@/api/queries"
 import { Command } from "@/components/bits"
-import { InputsForm, InputsReview, isMissing, type Values } from "@/components/component-inputs"
+import {
+  fieldsOf,
+  InputsForm,
+  InputsReview,
+  isEmpty,
+  isMissing,
+  type Fields,
+  type Values,
+} from "@/components/component-inputs"
 import { Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { KubeWarnings } from "@/components/plan/kube-warnings"
@@ -78,7 +86,11 @@ export function ComponentPlan({
         editing={editing}
         onClose={close}
         onRemove={action === "install" ? () => setAction("remove") : undefined}
-        onEdit={action === "remove" && install.data?.inputs.length ? changeValues : undefined}
+        onEdit={
+          action === "remove" && install.data && !isEmpty(fieldsOf(install.data))
+            ? changeValues
+            : undefined
+        }
       />
     )
   return (
@@ -217,7 +229,7 @@ function PlanDialog({
     >
       {form.asking ? (
         <InputsForm
-          inputs={form.inputs}
+          fields={form.fields}
           values={form.draft}
           checked={form.checked}
           onChange={form.setDraft}
@@ -273,24 +285,25 @@ function useInputs(
   const [draft, setDraft] = useState<Values>({})
   const [checked, setChecked] = useState(false)
   const [editing, setEditing] = useState(editFirst)
-  const inputs = useLastInputs(shown)
-  const wanted = editing || (isMissing(inputs) && !shown?.done)
-  const asking = !running && wanted && inputs.length > 0
+  const fields = useLastFields(shown)
+  const wanted = editing || (isMissing(fields) && !shown?.done)
+  const asking = !running && wanted && !isEmpty(fields)
   const check = () => {
     onCheck(draft)
     setChecked(true)
     setEditing(false)
   }
-  const edit = asking || inputs.length === 0 ? undefined : () => setEditing(true)
-  return { inputs, draft, setDraft, checked, asking, check, edit }
+  const edit = asking || isEmpty(fields) ? undefined : () => setEditing(true)
+  return { fields, draft, setDraft, checked, asking, check, edit }
 }
 
-/** The inputs of the last plan, kept while a new plan loads. */
-function useLastInputs(shown: Schemas.ComponentPlan | undefined) {
-  const [inputs, setInputs] = useState<Schemas.ComponentInput[]>([])
-  const next = shown?.inputs
-  if (next && next !== inputs && next.length + inputs.length > 0) setInputs(next)
-  return inputs
+/** The releases and Secret keys of the last plan, kept while a new plan loads. */
+function useLastFields(shown: Schemas.ComponentPlan | undefined) {
+  const [fields, setFields] = useState<Fields>({ releases: [], secrets: [] })
+  const next = shown && fieldsOf(shown)
+  const changed = next && (next.releases !== fields.releases || next.secrets !== fields.secrets)
+  if (changed && !(isEmpty(next) && isEmpty(fields))) setFields(next)
+  return fields
 }
 
 /** A plan this tab applied wins over the dialog's own query, which the server can refuse once a
@@ -458,7 +471,7 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
           </AlertDescription>
         </Alert>
       ) : null}
-      {plan.inputs.length > 0 ? <InputsReview inputs={plan.inputs} /> : null}
+      {isEmpty(fieldsOf(plan)) ? null : <InputsReview fields={fieldsOf(plan)} />}
       {plan.warnings.map((warning) => (
         <Alert key={`${warning.kind}/${warning.component}`} variant="warn" role="note">
           <AlertDescription>

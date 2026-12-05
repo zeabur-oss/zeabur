@@ -35,7 +35,7 @@ const job = {
   id: "velero",
   name: "Velero",
   action: "install" as const,
-  values: { velero: { region: "x" } },
+  values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
 }
 
 describe("installs", () => {
@@ -49,7 +49,11 @@ describe("installs", () => {
     startInstall(job, "v1")
     await settled()
     expect(applied).toEqual([
-      { action: "install", catalogVersion: "v1", values: { velero: { region: "x" } } },
+      {
+        action: "install",
+        catalogVersion: "v1",
+        values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+      },
     ])
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
   })

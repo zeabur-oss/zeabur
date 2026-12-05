@@ -1,55 +1,77 @@
-// The values a catalog component asks for before Zeabur installs it.
+// The values a catalog component asks for before Zeabur installs it: the person's layer of each
+// chart release, and the value of each Secret key.
 import { lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { useT, type Translate } from "@/i18n"
 import { toYaml } from "@/lib/yaml-out"
-import { Input } from "@zeabur-oss/design-system/components/input"
-import { Label } from "@zeabur-oss/design-system/components/label"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
-import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 const MapInput = lazy(() => import("@/components/map-input").then((m) => ({ default: m.MapInput })))
 
 export type Values = Schemas.ComponentRequestValues
 
-const given = (values: Values, input: Schemas.ComponentInput) =>
-  values[input.component]?.[input.name]
+/** What a plan asks for. */
+export type Fields = {
+  releases: Schemas.ComponentRelease[]
+  secrets: Schemas.ComponentSecret[]
+}
 
-const withValue = (values: Values, input: Schemas.ComponentInput, value: Schemas.InputValue) => ({
-  ...values,
-  [input.component]: { ...values[input.component], [input.name]: value },
+export const fieldsOf = (plan: Schemas.ComponentPlan): Fields => ({
+  releases: plan.releases,
+  secrets: plan.secrets,
 })
 
-/** What a field shows: what the person typed, else the value the plan keeps. A secret is never
- * shown again. */
-const shownOf = (values: Values, input: Schemas.ComponentInput) =>
-  given(values, input) ??
-  (input.kind !== "secret" && (input.state === "given" || input.state === "kept")
-    ? input.value
-    : undefined)
+export const isEmpty = (fields: Fields) =>
+  fields.releases.length === 0 && fields.secrets.length === 0
 
-const keyOf = (input: Schemas.ComponentInput) => `${input.component}/${input.name}`
+export const isMissing = (fields: Fields) =>
+  fields.secrets.some((s) => s.state === "missing") ||
+  fields.releases.some((r) => r.problems.length > 0)
 
-export const isMissing = (inputs: Schemas.ComponentInput[]) =>
-  inputs.some((i) => i.state === "missing")
+const givenLayer = (values: Values, release: Schemas.ComponentRelease) =>
+  values[release.component]?.releases?.[release.release]
 
-/** A field for each input, grouped by component when more than one asks for values. */
+const givenSecret = (values: Values, secret: Schemas.ComponentSecret) =>
+  values[secret.component]?.secrets?.[secret.key]
+
+const withLayer = (values: Values, release: Schemas.ComponentRelease, layer: unknown): Values => ({
+  ...values,
+  [release.component]: {
+    ...values[release.component],
+    // A text that is no map goes as it is, for the server to refuse.
+    releases: {
+      ...values[release.component]?.releases,
+      [release.release]: layer as Record<string, unknown>,
+    },
+  },
+})
+
+const withSecret = (values: Values, secret: Schemas.ComponentSecret, value: string): Values => ({
+  ...values,
+  [secret.component]: {
+    ...values[secret.component],
+    secrets: { ...values[secret.component]?.secrets, [secret.key]: value },
+  },
+})
+
+/** A YAML editor for each chart release and a field for each Secret key, grouped by component
+ * when more than one asks for values. */
 export function InputsForm({
-  inputs,
+  fields,
   values,
   checked,
   onChange,
 }: {
-  inputs: Schemas.ComponentInput[]
+  fields: Fields
   values: Values
   checked: boolean
   onChange: (values: Values) => void
 }) {
   const t = useT()
-  const components = [...new Set(inputs.map((i) => i.component))]
+  const components = [...new Set([...fields.releases, ...fields.secrets].map((f) => f.component))]
   return (
     <section className="flex flex-col gap-4">
       <h3 className="type-meta font-medium text-muted-foreground">{t("components.values")}</h3>
@@ -60,18 +82,61 @@ export function InputsForm({
               {component}
             </h4>
           ) : null}
-          {inputs
-            .filter((i) => i.component === component)
-            .map((input) => (
-              <InputField
-                key={keyOf(input)}
-                input={input}
-                value={shownOf(values, input)}
-                invalid={
-                  checked && input.state === "missing" && !shownOf(values, input)?.toString()
+          {fields.releases
+            .filter((r) => r.component === component)
+            .map((release) => (
+              <FormField
+                key={`${release.component}/${release.release}`}
+                label={
+                  <span className="font-mono" translate="no">
+                    {release.release}
+                  </span>
                 }
-                onValue={(value) => onChange(withValue(values, input, value))}
-              />
+                hint={t("components.releaseHint")}
+                errors={checked ? release.problems : []}
+              >
+                <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
+                  <MapInput
+                    label={release.release}
+                    value={givenLayer(values, release) ?? release.layer}
+                    onValue={(layer) => onChange(withLayer(values, release, layer))}
+                  />
+                </Suspense>
+              </FormField>
+            ))}
+          {fields.secrets
+            .filter((s) => s.component === component)
+            .map((secret) => (
+              <FormField
+                key={`${secret.component}/${secret.key}`}
+                label={
+                  <>
+                    <span className="font-mono" translate="no">
+                      {secret.key}
+                    </span>
+                    {secret.required ? (
+                      <span className="ml-2 type-meta text-muted-foreground">
+                        {t("components.required")}
+                      </span>
+                    ) : null}
+                  </>
+                }
+                hint={hintOf(t, secret)}
+                errors={
+                  checked && secret.state === "missing" && !givenSecret(values, secret)
+                    ? [t("components.needsValue")]
+                    : []
+                }
+              >
+                <Textarea
+                  rows={3}
+                  value={givenSecret(values, secret) ?? ""}
+                  autoComplete="off"
+                  spellCheck={false}
+                  translate="no"
+                  onChange={(event) => onChange(withSecret(values, secret, event.target.value))}
+                />
+              </FormField>
             ))}
         </div>
       ))}
@@ -79,130 +144,12 @@ export function InputsForm({
   )
 }
 
-function InputField({
-  input,
-  value,
-  invalid,
-  onValue,
-}: {
-  input: Schemas.ComponentInput
-  value: Schemas.InputValue | null | undefined
-  invalid: boolean
-  onValue: (value: Schemas.InputValue) => void
-}) {
-  const t = useT()
-  const id = `input-${input.component}-${input.name}`
-  if (input.kind === "flag")
-    return <FlagField id={id} input={input} on={value === true} onValue={onValue} />
-  const label = (
-    <>
-      <span className="font-mono" translate="no">
-        {input.name}
-      </span>
-      {input.required ? (
-        <span className="ml-2 type-meta text-muted-foreground">{t("components.required")}</span>
-      ) : null}
-    </>
-  )
-  return (
-    <FormField
-      label={label}
-      hint={hintOf(t, input)}
-      errors={invalid ? [t("components.needsValue")] : []}
-    >
-      {input.kind === "map" ? (
-        <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
-          <MapInput label={input.name} value={value} onValue={onValue} />
-        </Suspense>
-      ) : (
-        <TextField input={input} text={textOf(value)} onValue={onValue} />
-      )}
-    </FormField>
-  )
-}
-
-function FlagField({
-  id,
-  input,
-  on,
-  onValue,
-}: {
-  id: string
-  input: Schemas.ComponentInput
-  on: boolean
-  onValue: (value: boolean) => void
-}) {
-  return (
-    <div className="flex items-start gap-2.5">
-      <Switch id={id} size="sm" checked={on} onCheckedChange={onValue} />
-      <div className="flex flex-col gap-0.5">
-        <Label htmlFor={id}>
-          <span className="font-mono" translate="no">
-            {input.name}
-          </span>
-        </Label>
-        <p className="type-meta text-pretty text-muted-foreground">{input.description}</p>
-      </div>
-    </div>
-  )
-}
-
-function TextField({
-  input,
-  text,
-  onValue,
-}: {
-  input: Schemas.ComponentInput
-  text: string
-  onValue: (value: Schemas.InputValue) => void
-}) {
-  if (input.kind === "secret")
-    return (
-      <Textarea
-        rows={3}
-        value={text}
-        autoComplete="off"
-        spellCheck={false}
-        translate="no"
-        onChange={(event) => onValue(event.target.value)}
-      />
-    )
-  const integer = input.kind === "integer"
-  return (
-    <Input
-      type={integer ? "number" : "text"}
-      inputMode={integer ? "numeric" : undefined}
-      value={text}
-      placeholder={textOf(input.default ?? pickedOf(input)) || undefined}
-      autoComplete="off"
-      spellCheck={false}
-      translate="no"
-      onChange={(event) => onValue(integer ? integerOf(event.target.value) : event.target.value)}
-    />
-  )
-}
-
-/** The value Zeabur picked when the field is left empty; never a secret's. */
-const pickedOf = (input: Schemas.ComponentInput) =>
-  input.state === "generated" && input.kind !== "secret" ? input.value : undefined
-
-const textOf = (value: Schemas.InputValue | null | undefined) => {
-  if (value === undefined || value === null) return ""
-  return typeof value === "object" ? toYaml([value]).trimEnd() : String(value)
-}
-
-/** A whole number as a number; anything else as typed, for the server to refuse. */
-function integerOf(typed: string): Schemas.InputValue {
-  const number = Number(typed)
-  return typed.trim() !== "" && Number.isInteger(number) ? number : typed
-}
-
-/** The catalog's description, then where a secret's value comes from when the field is empty. */
-function hintOf(t: Translate, input: Schemas.ComponentInput) {
-  const kept = input.kind === "secret" && input.state === "kept"
-  const generated = input.generated && input.state !== "kept"
+/** The catalog's description, then where the value comes from when the field is empty. */
+function hintOf(t: Translate, secret: Schemas.ComponentSecret) {
+  const kept = secret.state === "kept"
+  const generated = secret.generated && !kept
   return [
-    input.description,
+    secret.description,
     kept ? t("components.keptSecret") : "",
     generated ? t("components.generatedSecret") : "",
   ]
@@ -210,19 +157,31 @@ function hintOf(t: Translate, input: Schemas.ComponentInput) {
     .join(" ")
 }
 
-/** What the plan writes for each input; a secret only says where its value comes from. */
-export function InputsReview({ inputs }: { inputs: Schemas.ComponentInput[] }) {
+/** What the plan writes: each release's layer, and where each Secret key's value comes from. */
+export function InputsReview({ fields }: { fields: Fields }) {
   const t = useT()
   return (
     <section className="flex flex-col gap-2">
       <h3 className="type-meta font-medium text-muted-foreground">{t("components.values")}</h3>
       <dl className="flex flex-col gap-1 text-sm">
-        {inputs.map((input) => (
-          <div key={keyOf(input)} className="flex flex-wrap gap-x-4">
+        {fields.releases.map((release) => (
+          <div key={`${release.component}/${release.release}`} className="flex flex-wrap gap-x-4">
             <dt className="font-mono break-all text-muted-foreground" translate="no">
-              {input.name}
+              {release.release}
             </dt>
-            <dd className="min-w-0 break-all whitespace-pre-wrap">{reviewOf(t, input)}</dd>
+            <dd className="min-w-0 break-all whitespace-pre-wrap" translate="no">
+              {Object.keys(release.layer).length > 0
+                ? toYaml([release.layer]).trimEnd()
+                : t("components.value.catalog")}
+            </dd>
+          </div>
+        ))}
+        {fields.secrets.map((secret) => (
+          <div key={`${secret.component}/${secret.key}`} className="flex flex-wrap gap-x-4">
+            <dt className="font-mono break-all text-muted-foreground" translate="no">
+              {secret.key}
+            </dt>
+            <dd className="min-w-0 break-all whitespace-pre-wrap">{reviewOf(t, secret)}</dd>
           </div>
         ))}
       </dl>
@@ -230,23 +189,12 @@ export function InputsReview({ inputs }: { inputs: Schemas.ComponentInput[] }) {
   )
 }
 
-/** The states whose review says the same for every kind of input. */
-const fixedReview: Partial<Record<Schemas.InputState, (t: Translate) => string>> = {
+const reviews: Record<Schemas.InputState, (t: Translate) => string> = {
+  given: (t) => t("components.value.set"),
+  kept: (t) => t("components.value.kept"),
+  generated: (t) => t("components.value.generated"),
   empty: (t) => t("components.value.empty"),
   missing: (t) => t("components.value.empty"),
-  generated: (t) => t("components.value.generated"),
 }
 
-function reviewOf(t: Translate, input: Schemas.ComponentInput) {
-  const picked = pickedOf(input)
-  if (picked != null) return t("components.value.picked", textOf(picked))
-  const fixed = fixedReview[input.state]
-  if (fixed) return fixed(t)
-  if (input.kind === "secret")
-    return t(input.state === "kept" ? "components.value.kept" : "components.value.set")
-  const value = input.kind === "flag" ? flagOf(t, input.value) : textOf(input.value)
-  return input.state === "default" ? t("components.value.default", value) : value
-}
-
-const flagOf = (t: Translate, value: Schemas.InputValue | null | undefined) =>
-  t(value === true ? "components.value.on" : "components.value.off")
+const reviewOf = (t: Translate, secret: Schemas.ComponentSecret) => reviews[secret.state](t)

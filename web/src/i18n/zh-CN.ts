@@ -1259,14 +1259,13 @@ export const zhCN: Messages = {
   "components.generatedSecret": "留空的话，Zeabur 会生成随机值。",
   "components.check": "检查变更",
   "components.changeValues": "修改设置值",
+  "components.releaseHint":
+    "叠加在 Catalog 设置值之上的 Helm 设置值，用 YAML 编写。Zeabur 会写入这个 release 的 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+  "components.value.catalog": "Catalog 的设置值",
   "components.value.set": "已设置",
   "components.value.kept": "沿用上次安装的值",
   "components.value.generated": "由 Zeabur 随机生成",
-  "components.value.picked": (value) => `${value}（由 Zeabur 选定）`,
-  "components.value.default": (value) => `${value}（默认）`,
   "components.value.empty": "未设置",
-  "components.value.on": "开启",
-  "components.value.off": "关闭",
   "components.unsupported.contributesWithoutChart":
     "这个组件会修改其他组件的设置，本身却没有 Helm chart，所以 Zeabur 无法安装。",
   "components.unsupported.newerRelease": "这个版本的 Zeabur 无法安装这个组件，请先更新 Zeabur。",

@@ -1373,14 +1373,13 @@ export const en = {
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
   "components.check": "Review changes",
   "components.changeValues": "Change values",
+  "components.releaseHint":
+    "Helm values over the catalog's, in YAML. Zeabur writes them to the spec.values of the release's HelmChartConfig, where kubectl can change them too.",
+  "components.value.catalog": "The catalog's values",
   "components.value.set": "Set",
   "components.value.kept": "Kept from the last install",
   "components.value.generated": "Random, made by Zeabur",
-  "components.value.picked": (value: string) => `${value} (picked by Zeabur)`,
-  "components.value.default": (value: string) => `${value} (default)`,
   "components.value.empty": "Not set",
-  "components.value.on": "On",
-  "components.value.off": "Off",
   "components.unsupported.contributesWithoutChart":
     "Zeabur can't install this because it changes other components' settings but has no Helm chart of its own.",
   "components.unsupported.newerRelease":
