@@ -136,7 +136,7 @@ The server needs:
 - A public IP address, with ports 80 and 443 open to the internet. Let's Encrypt connects on port 80 to check the addresses.
 - Memory for what the services use on Zeabur, plus about 1900 MiB for K3s, and room for Zeabur OSS and its components. At least 30 GiB of free disk, plus the size of the data you move, with room to spare.
 
-Create the server only through the provider's own MCP server or CLI, such as Hetzner (`hcloud`), DigitalOcean (`doctl`), Vultr (`vultr-cli`), Alibaba Cloud (`aliyun`) or Tencent Cloud (`tccli`). The user sets up the account and payment method on the provider's own site. Billing starts when you create the server, so first show the plan, region and monthly price, and wait for the user to agree.
+Create the server only through the provider's own MCP server or CLI, such as Hetzner (`hcloud`), DigitalOcean (`doctl`), Vultr (`vultr-cli`), Alibaba Cloud (`aliyun`), Tencent Cloud (`tccli`), Linode (`linode-cli`) or AWS (`aws`). The user sets up the account and payment method on the provider's own site. Billing starts when you create the server, so first show the plan, region and monthly price, and wait for the user to agree.
 
 When you create the server, add an SSH public key that the user agrees to, such as the migration key from "Server access" in the Zeabur guide.
 
