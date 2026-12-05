@@ -57,10 +57,7 @@ Zeabur reads Zeabur Catalog only from its API at run time; the binaries carry no
 and `scripts/ci/patterns.sh` fails if an embedded copy comes back. Three flake inputs bring in
 one Zeabur Catalog release, the tag of `zeabur-catalog-format` in `Cargo.toml`: its source
 (`catalog`, for the conformance tests and the chart corpus), its API (`catalog-api`, the catalog
-the tests read) and its bundle (`catalog-bundle`, for `crosscheck.json`). Until catalog v0.7.0 is
-tagged, only `catalog` is an input, pinned to a commit: the catalog's flake builds the bundle
-and the API (`packages.api`, offline from its fixed-output chart cache), and the dev shell sets
-`ZEABUR_CATALOG_API` to that API. To move the pin, change
+the tests read) and its bundle (`catalog-bundle`, for `crosscheck.json`). To move the pin, change
 the tag in all three in `flake.nix` and run `nix flake lock`; to try an unpushed catalog, add
 `--override-input catalog git+file://$PWD/../catalog` to `nix develop`. Moving it goes in a pull
 request of its own, with no change in behaviour: `flake.nix`, `flake.lock`, the format crate's

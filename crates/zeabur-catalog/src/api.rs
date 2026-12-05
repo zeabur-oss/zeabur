@@ -315,8 +315,8 @@ impl Snapshot {
     }
 }
 
-/// The API of the Zeabur Catalog commit in `flake.lock` (`ZEABUR_CATALOG_API`, built by the
-/// catalog's flake): the catalog the tests read. It is read when called, so no build embeds it.
+/// The API of the Zeabur Catalog release in `flake.lock` (`ZEABUR_CATALOG_API`): the catalog the
+/// tests read. It is read when called, so no build embeds it.
 ///
 /// # Errors
 ///
