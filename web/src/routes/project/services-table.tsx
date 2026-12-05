@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpIcon from "~icons/ph/caret-up"
 import CaretUpDownIcon from "~icons/ph/caret-up-down"
@@ -275,8 +275,6 @@ function ServiceLine({
   measuring: boolean
   usage?: Schemas.ProjectUsage
 }) {
-  const t = useT()
-  const f = useQuantityFormat()
   const status = statusOf(service)
   const domain = domainsOf(data, service)[0]
   const used = live ? serviceUsage(service, usage) : undefined
@@ -315,49 +313,71 @@ function ServiceLine({
         />
       </td>
       <Restarts count={rowRestarts({ service })} health={status.health} />
-      {live ? (
-        <>
-          <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-            {measuring ? (
-              <Skeleton className="ml-auto h-4 w-10" />
-            ) : used?.cpu !== undefined ? (
-              f.cpu(used.cpu)
-            ) : (
-              dash
-            )}
-          </td>
-          <td
-            className={cn(
-              "px-3 py-2 text-right whitespace-nowrap tabular-nums",
-              used?.outOfMemory && "font-medium text-fail-strong",
-            )}
-          >
-            {measuring ? (
-              <Skeleton className="ml-auto h-4 w-10" />
-            ) : used?.memory !== undefined ? (
-              f.memory(used.memory)
-            ) : (
-              dash
-            )}
-            {used?.outOfMemory ? (
-              <span className="sr-only">{` ${t("usage.note.oom")}`}</span>
-            ) : null}
-          </td>
-        </>
-      ) : null}
-      <td className="max-w-40 py-2 pr-4 pl-3">
-        {domain ? (
-          <span className="flex items-center gap-1.5 text-xs">
-            <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="truncate font-mono" translate="no">
-              {domain.host}
-            </span>
-          </span>
-        ) : (
-          dash
-        )}
-      </td>
+      {live ? <UsageCells used={used} measuring={measuring} /> : null}
+      <DomainCell host={domain?.host} />
     </tr>
+  )
+}
+
+function UsageCells({
+  used,
+  measuring,
+}: {
+  used: ReturnType<typeof serviceUsage>
+  measuring: boolean
+}) {
+  const t = useT()
+  const f = useQuantityFormat()
+  const cpu = used?.cpu
+  const memory = used?.memory
+  const oom = used?.outOfMemory ?? false
+  return (
+    <>
+      <MeasuredCell measuring={measuring} text={cpu === undefined ? undefined : f.cpu(cpu)} />
+      <MeasuredCell
+        measuring={measuring}
+        text={memory === undefined ? undefined : f.memory(memory)}
+        className={oom ? "font-medium text-fail-strong" : undefined}
+      >
+        {oom ? <span className="sr-only">{` ${t("usage.note.oom")}`}</span> : null}
+      </MeasuredCell>
+    </>
+  )
+}
+
+function MeasuredCell({
+  measuring,
+  text,
+  className,
+  children,
+}: {
+  measuring: boolean
+  text?: string
+  className?: string
+  children?: ReactNode
+}) {
+  return (
+    <td className={cn("px-3 py-2 text-right whitespace-nowrap tabular-nums", className)}>
+      {measuring ? <Skeleton className="ml-auto h-4 w-10" /> : (text ?? dash)}
+      {children}
+    </td>
+  )
+}
+
+function DomainCell({ host }: { host?: string }) {
+  return (
+    <td className="max-w-40 py-2 pr-4 pl-3">
+      {host ? (
+        <span className="flex items-center gap-1.5 text-xs">
+          <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate font-mono" translate="no">
+            {host}
+          </span>
+        </span>
+      ) : (
+        dash
+      )}
+    </td>
   )
 }
 

@@ -121,8 +121,8 @@ function ProjectBody({
 }) {
   const view = useView(project, data)
   const refused = refusedAmong(unreadable, refusedPlaces.services)
-  const databases = useDatabases(project).data?.items ?? []
-  const empty = data.services.length === 0 && databases.length === 0 && refused.length === 0
+  const databases = useProjectDatabases(project)
+  const empty = [data.services, databases, refused].every((list) => list.length === 0)
   const deleting = useProjectSummary(project)?.deleting ?? false
   return (
     <>
@@ -217,11 +217,20 @@ function Header({ project, data, view }: { project: string; data: Project; view?
   )
 }
 
+/** The project's health with its databases counted, as the projects list counts them. */
+function useProjectHealth(project: string) {
+  const read = useQuery(projectQuery(project)).data?.health
+  const databases = useProjectDatabases(project)
+  return read && healthWithDatabases(read, databases)
+}
+
+function useProjectDatabases(project: string) {
+  return useDatabases(project).data?.items ?? []
+}
+
 function HealthPill({ project }: { project: string }) {
   const t = useT()
-  const read = useQuery(projectQuery(project)).data?.health
-  const databases = useDatabases(project).data?.items ?? []
-  const health = read && healthWithDatabases(read, databases)
+  const health = useProjectHealth(project)
   if (!health || health.services === 0) return null
   if (health.worst === "fail")
     return (
@@ -439,7 +448,7 @@ function ListView({
   const typed = useLocationText((search) => projectSearch.parse(search).q ?? "")
   const events = useProjectEvents(project)
   const phone = useMedia(PHONE)
-  const databases = useDatabases(project).data?.items ?? []
+  const databases = useProjectDatabases(project)
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
   const activity = (
     <Activity
