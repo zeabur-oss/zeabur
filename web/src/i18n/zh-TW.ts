@@ -1818,6 +1818,7 @@ export const zhTW: Messages = {
   "confirm.basicAuthOff": (route) => `Ingress ${route} 不再要求輸入密碼。`,
   "confirm.errorPageHtml": "把專案錯誤頁面寫入頁面伺服器設定檔。",
   "confirm.pageServer": "部署 Error pages 範本當作頁面伺服器，並放入這些頁面。",
+  "confirm.openGates": (job) => `建立 Job ${job} 留到設定完成後的物件。`,
   "confirm.template": (template) => `部署 ${template} 範本。`,
   "confirm.errorPages": (route) => `讓 Ingress ${route} 底下所有網域顯示專案錯誤頁面。`,
   "confirm.errorPagesOff": (route) => `Ingress ${route} 不再顯示錯誤頁面。`,
@@ -2972,6 +2973,16 @@ export const zhTW: Messages = {
   "connect.noKey": (store) =>
     `${store} 沒有 Zeabur 產生的存取金鑰，無法在這裡接到服務。在 Zeabur 建立的物件儲存都有。`,
   "s3.title": "物件儲存",
+  "setup.running": (template) => `${template} 還在設定中`,
+  "setup.runningBody": (job, gates) =>
+    `Job ${job} 正在設定應用程式。完成前 ${gates} 不會開放，所以管理員帳號建好之前，沒有人連得到應用程式。`,
+  "setup.failed": (template) => `${template} 設定失敗`,
+  "setup.failedBody": (job, gates) =>
+    `Job ${job} 失敗了，所以 ${gates} 不會開放。先看 Job 的紀錄，修正原因後再執行一次 Job。`,
+  "setup.complete": (template) => `${template} 設定好了`,
+  "setup.completeBody": (job, gates) => `Job ${job} 已完成。開放 ${gates}，大家就連得到應用程式。`,
+  "setup.open": "開放",
+  "setup.planOpen": (template) => `開放 ${template} 的路由`,
   "s3.engine": "SeaweedFS",
   "s3.tabs": "物件儲存的分頁",
   "s3.new": "新增物件儲存",

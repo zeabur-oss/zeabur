@@ -442,11 +442,40 @@ pub(crate) async fn read(
             project: projection,
             unreadable,
             extensions,
+            setups: templates::setups(&snapshot.jobs, |kind, name| {
+                has_object(&snapshot, &http_routes, kind, name)
+            }),
         },
         snapshot,
         http_routes,
         events,
     })
+}
+
+/// Whether the project has an object of `kind` named `name`, among the kinds it lists. A kind it
+/// does not list is not found.
+fn has_object(
+    snapshot: &Snapshot,
+    http_routes: &[zeabur_model::http_route::HttpRoute],
+    kind: &str,
+    name: &str,
+) -> bool {
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+    fn named<'a>(mut metas: impl Iterator<Item = &'a ObjectMeta>, name: &str) -> bool {
+        metas.any(|m| m.name.as_deref() == Some(name))
+    }
+    match kind {
+        "Ingress" => named(snapshot.ingresses.iter().map(|o| &o.metadata), name),
+        "HTTPRoute" => named(http_routes.iter().map(|o| &o.metadata), name),
+        "Service" => named(snapshot.services.iter().map(|o| &o.metadata), name),
+        "ConfigMap" => named(snapshot.config_maps.iter().map(|o| &o.metadata), name),
+        "Deployment" => named(snapshot.deployments.iter().map(|o| &o.metadata), name),
+        "StatefulSet" => named(snapshot.stateful_sets.iter().map(|o| &o.metadata), name),
+        "DaemonSet" => named(snapshot.daemon_sets.iter().map(|o| &o.metadata), name),
+        "Job" => named(snapshot.jobs.iter().map(|o| &o.metadata), name),
+        "CronJob" => named(snapshot.cron_jobs.iter().map(|o| &o.metadata), name),
+        _ => false,
+    }
 }
 
 /// Adds the node addresses of every node port, read with the person's own credential. Members may

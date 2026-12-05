@@ -358,6 +358,8 @@ pub struct ProjectDocument {
     pub unreadable: Vec<UnreadableView>,
     /// What the integrations add, by module; a module whose API is not served adds nothing.
     pub extensions: ProjectExtensions,
+    /// Each setup Job of a template that holds gates back.
+    pub setups: Vec<crate::projects::templates::SetupView>,
 }
 
 /// What integrations add to a project document, one member per module.

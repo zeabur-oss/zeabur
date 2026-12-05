@@ -2002,6 +2002,7 @@ export const en = {
   "confirm.basicAuthOff": (route: string) => `Stop asking for a password on Ingress ${route}.`,
   "confirm.errorPageHtml": "Write the project's error pages to the page server's config file.",
   "confirm.pageServer": "Deploy the Error pages template as the page server, with these pages.",
+  "confirm.openGates": (job: string) => `Create the objects that Job ${job} held back.`,
   "confirm.template": (template: string) => `Deploy the ${template} template.`,
   "confirm.errorPages": (route: string) =>
     `Show the project's error pages on every domain of Ingress ${route}.`,
@@ -3262,6 +3263,17 @@ export const en = {
   "connect.noKey": (store: string) =>
     `${store} has no access key that Zeabur made, so it cannot be connected here. Object storage created in Zeabur has one.`,
   "s3.title": "Object storage",
+  "setup.running": (template: string) => `${template} is still being set up`,
+  "setup.runningBody": (job: string, gates: string) =>
+    `Job ${job} sets the app up. Until it completes, ${gates} stays closed, so nobody can reach the app before its admin account exists.`,
+  "setup.failed": (template: string) => `The setup of ${template} failed`,
+  "setup.failedBody": (job: string, gates: string) =>
+    `Job ${job} failed, so ${gates} stays closed. Read the Job's logs, correct the cause, then run the Job again.`,
+  "setup.complete": (template: string) => `${template} is set up`,
+  "setup.completeBody": (job: string, gates: string) =>
+    `Job ${job} completed. Open ${gates} to let people reach the app.`,
+  "setup.open": "Open",
+  "setup.planOpen": (template: string) => `Open the routes of ${template}`,
   "s3.engine": "SeaweedFS",
   "s3.tabs": "Object storage sections",
   "s3.new": "New object storage",

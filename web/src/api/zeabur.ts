@@ -1583,6 +1583,14 @@ export type TemplateChange = {
 }
 
 /**
+ * A [`Change::OpenGates`].
+ */
+export type OpenGatesChange = {
+  /** The `metadata.name` of the setup Job. */
+  job: string
+}
+
+/**
  * A [`Change::ErrorPages`].
  */
 export type ErrorPagesChange = {
@@ -2171,6 +2179,9 @@ export type Change =
     })
   | (TemplateChange & {
       op: "template"
+    })
+  | (OpenGatesChange & {
+      op: "openGates"
     })
   | (ErrorPagesChange & {
       op: "errorPages"
@@ -7276,6 +7287,16 @@ export type GapList = {
 }
 
 /**
+ * One gate, by its `kind` and `metadata.name`.
+ */
+export type GateView = {
+  /** Its kind (`Ingress`). */
+  kind: string
+  /** Its `metadata.name`. */
+  name: string
+}
+
+/**
  * A listener of a Gateway.
  */
 export type ListenerView = {
@@ -10839,6 +10860,31 @@ export type ProjectHealth = {
 }
 
 /**
+ * Where a setup Job is.
+ */
+export type SetupState = (typeof SetupState)[keyof typeof SetupState]
+
+export const SetupState = {
+  running: "running",
+  failed: "failed",
+  complete: "complete",
+} as const
+
+/**
+ * A setup Job of a template that holds gates back.
+ */
+export type SetupView = {
+  /** The gates the project does not have yet. */
+  closed: GateView[]
+  /** The Job's `metadata.name`. */
+  job: string
+  /** Where the Job is. */
+  state: SetupState
+  /** The template's id. */
+  template: string
+}
+
+/**
  * A project: its services, the resources they use and how they relate, read as the person.
  *
  * The one document a client needs for a project: the service, variables and objects views are
@@ -10851,6 +10897,8 @@ export type ProjectDocument = Project & {
   health: ProjectHealth
   /** `projects/<name>`. */
   id: string
+  /** Each setup Job of a template that holds gates back. */
+  setups: SetupView[]
   /** Kinds the person could not list; the projection is missing what they hide. */
   unreadable: UnreadableView[]
 }

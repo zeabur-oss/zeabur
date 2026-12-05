@@ -10,6 +10,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::settings::{DomainSettings, Settings};
+    use zeabur_kube::k8s_openapi::api::batch::v1::{JobCondition, JobStatus};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
@@ -393,5 +394,183 @@ mod tests {
             .router();
         let (status, body) = send(&older, "GET", path, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+
+    /// What the browser sends for Mattermost, whose setup Job holds its Ingress back.
+    fn mattermost() -> Value {
+        json!({"changes": [
+            {"op": "create", "object": {"apiVersion": "v1", "kind": "Secret",
+                "metadata": {"name": "mattermost-secrets"}, "type": "Opaque",
+                "stringData": {"admin-password": "a".repeat(43)}}},
+            {"op": "template", "template": "mattermost", "revision": revision("mattermost"),
+                "domain": "chat.example.com", "inputs": {"adminEmail": "admin@example.com"}},
+        ]})
+    }
+
+    fn open_gates() -> Value {
+        json!({"changes": [{"op": "openGates", "job": "mattermost-setup"}]})
+    }
+
+    /// Plans and applies `request`, and gives the objects the apply created.
+    async fn deploy(app: &axum::Router, cluster: &MemoryCluster, request: &Value) -> Vec<Value> {
+        let before = cluster.inspect(|s| s.writes.len()).unwrap();
+        let (status, planned) =
+            send(app, "POST", "/api/v1/projects/shop/plan", Some(request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let token = json!({"token": planned["token"]});
+        let (status, applied) =
+            send(app, "POST", "/api/v1/projects/shop/apply", Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        cluster
+            .inspect(|s| {
+                s.writes[before..]
+                    .iter()
+                    .filter_map(|w| {
+                        if let WriteBody::Create(body) = &w.body {
+                            Some(body.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap()
+    }
+
+    /// Sets the condition `kind` of the Job `mattermost-setup` to `True`.
+    fn job_is(cluster: &MemoryCluster, kind: &str) {
+        cluster.update(|s| {
+            let jobs = &mut s.objects.get_mut("shop").unwrap().jobs;
+            let job = jobs
+                .iter_mut()
+                .find(|j| j.metadata.name.as_deref() == Some("mattermost-setup"))
+                .unwrap();
+            job.status = Some(JobStatus {
+                conditions: Some(vec![JobCondition {
+                    type_: kind.to_owned(),
+                    status: "True".to_owned(),
+                    ..JobCondition::default()
+                }]),
+                ..JobStatus::default()
+            });
+        });
+    }
+
+    async fn setups(app: &axum::Router) -> Value {
+        let (status, project) = send(app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{project}");
+        project["setups"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_setup_job_holds_its_gates_until_it_is_complete() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+
+        let created = deploy(&app, &cluster, &mattermost()).await;
+        assert!(
+            !created.iter().any(|o| o["kind"] == "Ingress"),
+            "the deploy creates no gate: {created:?}"
+        );
+        let job = created
+            .iter()
+            .find(|o| o["kind"] == "Job" && o["metadata"]["name"] == "mattermost-setup")
+            .unwrap();
+        let held: Value = serde_json::from_str(
+            job["metadata"]["annotations"]["zeabur.com/setup-gates"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(held["template"], "mattermost");
+        assert_eq!(held["objects"][0]["kind"], "Ingress");
+        let closed = json!([{"kind": "Ingress", "name": "mattermost"}]);
+        assert_eq!(
+            setups(&app).await,
+            json!([{"template": "mattermost", "job": "mattermost-setup", "state": "running",
+                "closed": closed}])
+        );
+
+        // While the Job runs, and after it fails, the gates stay closed.
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&open_gates()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains("not complete"),
+            "{problem}"
+        );
+        job_is(&cluster, "Failed");
+        assert_eq!(setups(&app).await[0]["state"], "failed");
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&open_gates()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains("failed"),
+            "{problem}"
+        );
+
+        // A deploy again does not open them either.
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&mattermost()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            !problem.to_string().contains("Ingress mattermost"),
+            "{problem}"
+        );
+
+        job_is(&cluster, "Complete");
+        assert_eq!(setups(&app).await[0]["state"], "complete");
+        let created = deploy(&app, &cluster, &open_gates()).await;
+        assert_eq!(created.len(), 1, "{created:?}");
+        assert_eq!(created[0]["kind"], "Ingress");
+        assert_eq!(created[0]["spec"]["rules"][0]["host"], "chat.example.com");
+        assert_eq!(setups(&app).await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_job_cannot_open_objects_that_are_not_its_templates_gates() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        deploy(&app, &cluster, &mattermost()).await;
+        job_is(&cluster, "Complete");
+        cluster.update(|s| {
+            let jobs = &mut s.objects.get_mut("shop").unwrap().jobs;
+            let annotations = jobs[0].metadata.annotations.get_or_insert_default();
+            annotations.insert(
+                "zeabur.com/setup-gates".to_owned(),
+                json!({"template": "mattermost", "objects": [{"apiVersion": "rbac.authorization.k8s.io/v1",
+                    "kind": "RoleBinding", "metadata": {"name": "mattermost"}}]})
+                .to_string(),
+            );
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&open_gates()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains("not a gate"),
+            "{problem}"
+        );
     }
 }
