@@ -136,7 +136,7 @@ Coding Agent 会按下面的步骤做，你也可以自己按着做。自己迁�
 - 有公网 IP，端口 80 和 443 对互联网开放，Let's Encrypt 会从 80 端口连进来验证。
 - 内存要满足服务在 Zeabur 上的用量，另外 K3s 约需 1900 MiB，也要给 Zeabur 开源版和它的组件留出余量。磁盘至少空出 30 GiB，再加上要迁移的数据大小，并留些余量。
 
-只通过服务商自己的 MCP 服务器或 CLI 创建服务器，例如 Hetzner（`hcloud`）、DigitalOcean（`doctl`）、Vultr（`vultr-cli`）、阿里云（`aliyun`）或腾讯云（`tccli`）。账号和付款方式由用户在服务商自己的网站设置。创建服务器就会开始计费，所以先写明套餐、地区和每月价格，等用户同意。
+只通过服务商自己的 MCP 服务器或 CLI 创建服务器，例如 Hetzner（`hcloud`）、DigitalOcean（`doctl`）、Vultr（`vultr-cli`）、阿里云（`aliyun`）、腾讯云（`tccli`）、Linode（`linode-cli`）、AWS（`aws`）或 Google Cloud（`gcloud`）。账号和付款方式由用户在服务商自己的网站设置。创建服务器就会开始计费，所以先写明套餐、地区和每月价格，等用户同意。
 
 创建服务器时加上用户同意的 SSH 公钥，例如 Zeabur 指南“Server access”里那把迁移专用的公钥。
 
