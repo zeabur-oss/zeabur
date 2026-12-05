@@ -1169,10 +1169,11 @@ impl World {
         let target = self.target();
         let order = engine::components(&self.snapshot, id, &target).map_err(|r| refusal(&r))?;
         // A contribution writes its target's chart again, with the target's kept values.
+        let targets = self.targets(&order);
         let written: Vec<String> = order
             .iter()
+            .chain(&targets)
             .cloned()
-            .chain(self.targets(&order))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -1185,6 +1186,11 @@ impl World {
             given,
             kept: &kept,
             addresses: addresses.as_ref(),
+        };
+        let packaged = self.packaged_targets(cluster, &targets).await?;
+        let target = Target {
+            packaged: &packaged,
+            ..target
         };
         let mut install = engine::install(&self.snapshot, id, &target, &manifests, inputs)
             .map_err(|r| refusal(&r))?;
@@ -1258,11 +1264,50 @@ impl World {
 
     /// The components that `ids` add values to.
     fn targets(&self, ids: &[String]) -> Vec<String> {
-        ids.iter()
+        let mut targets: Vec<_> = ids
+            .iter()
             .filter_map(|id| self.snapshot.components.get(id))
             .flat_map(|f| &f.declaration.contributes)
             .map(|c| c.target.component.clone())
-            .collect()
+            .collect();
+        targets.sort_unstable();
+        targets.dedup();
+        targets
+    }
+
+    /// Check ownership before the engine validates the version of a config it would write.
+    async fn packaged_targets(
+        &self,
+        cluster: &dyn Cluster,
+        targets: &[String],
+    ) -> Result<BTreeMap<String, PackagedChart>, ApiError> {
+        let mut packaged = self.packaged.clone();
+        if self
+            .served
+            .iter()
+            .any(|r| r.group == HelmChartConfig::GROUP && r.kind == HelmChartConfig::KIND)
+        {
+            for component in targets {
+                let Some(chart) = packaged.get_mut(component) else {
+                    continue;
+                };
+                let name = chart.name();
+                let config = cluster
+                    .find_object(
+                        &ResourceRef::of::<HelmChartConfig>(),
+                        Some(CHART_NAMESPACE),
+                        name,
+                    )
+                    .await
+                    .map_err(|e| {
+                        ApiError::from(e.into_problem(&format!("HelmChartConfig {name}")))
+                    })?;
+                if config.is_some_and(|o| !ours(&o.metadata, component)) {
+                    chart.keep_config();
+                }
+            }
+        }
+        Ok(packaged)
     }
 
     /// The steps that write the targets of `id`'s contributions again without them, and the ones
@@ -1275,9 +1320,15 @@ impl World {
         cluster: &dyn Cluster,
         id: &str,
     ) -> Result<(Vec<PlannedStep>, Vec<engine::Step>), ApiError> {
-        let kept = self.kept(cluster, &self.targets(&[id.to_owned()])).await?;
+        let targets = self.targets(&[id.to_owned()]);
+        let kept = self.kept(cluster, &targets).await?;
+        let packaged = self.packaged_targets(cluster, &targets).await?;
+        let target = Target {
+            packaged: &packaged,
+            ..self.target()
+        };
         let rewrites =
-            engine::without(&self.snapshot, id, &self.target(), &kept).map_err(|r| refusal(&r))?;
+            engine::without(&self.snapshot, id, &target, &kept).map_err(|r| refusal(&r))?;
         let mut planned_steps: Vec<PlannedStep> = Vec::new();
         let mut emptied = Vec::new();
         for step in rewrites {

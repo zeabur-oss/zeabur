@@ -132,6 +132,8 @@ mod tests {
     }
 
     const BOUNCER: &str = "ports:\n  web:\n    middlewares:\n    - bouncer\n";
+    const PACKAGED_TRAEFIK: &str = "42.4.101+up42.4.1";
+    const OLDER_PACKAGED_TRAEFIK: &str = "41.6.101+up41.6.1";
 
     impl Fetch for Api {
         #[expect(
@@ -1308,12 +1310,12 @@ mod tests {
 
     /// The cluster with Traefik that K3s packages, which takes a `HelmChartConfig`, and an app
     /// whose cert-manager adds values to it.
-    fn packaged() -> (MemoryCluster, Router) {
+    fn packaged(version: &str) -> (MemoryCluster, Router) {
         let cluster = cluster();
         cluster.update(|s| {
             s.facts.k3s_helm_charts.insert(
                 "kube-system/traefik".to_owned(),
-                "https://%{KUBERNETES_API}%/static/charts/traefik-41.6.101+up41.6.1.tgz".to_owned(),
+                format!("https://%{{KUBERNETES_API}}%/static/charts/traefik-{version}.tgz"),
             );
             s.served.push(served(
                 "helm.cattle.io",
@@ -1330,6 +1332,15 @@ mod tests {
             }))
             .router();
         (cluster, app)
+    }
+
+    fn assert_packaged_traefik_values(config: &Value) {
+        let content = config["spec"]["valuesContent"].as_str().unwrap();
+        let values: Value = serde_saphyr::from_str(content).unwrap();
+        // The release values, the single-node profile, and cert-manager's contribution.
+        assert_eq!(values["service"]["spec"]["externalTrafficPolicy"], "Local");
+        assert_eq!(values["deployment"]["replicas"], 1);
+        assert_eq!(values["ports"]["web"]["middlewares"], json!(["bouncer"]));
     }
 
     /// helm-controller installs the packaged Traefik with its config, after Zeabur's writes.
@@ -1468,7 +1479,7 @@ mod tests {
 
     #[tokio::test]
     async fn values_for_packaged_traefik_go_in_its_config_and_leave_with_the_component() {
-        let (cluster, app) = packaged();
+        let (cluster, app) = packaged(PACKAGED_TRAEFIK);
         let (status, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(
@@ -1487,7 +1498,7 @@ mod tests {
         );
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
         assert_eq!(config["metadata"]["namespace"], "kube-system");
-        assert_eq!(config["spec"]["valuesContent"], BOUNCER);
+        assert_packaged_traefik_values(&config);
         assert_eq!(
             config["metadata"]["labels"]["app.kubernetes.io/managed-by"],
             "zeabur"
@@ -1561,7 +1572,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_removal_plan_tells_a_rewrite_of_another_component_from_a_delete() {
-        let (cluster, app) = packaged();
+        let (cluster, app) = packaged(PACKAGED_TRAEFIK);
         call(&app, "apply", "install", "0.6.1").await;
         chart_installed(&cluster);
         call(&app, "apply", "install", "0.6.1").await;
@@ -1591,7 +1602,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_installed_config_with_other_values_is_written_again() {
-        let (cluster, app) = packaged();
+        let (cluster, app) = packaged(PACKAGED_TRAEFIK);
         call(&app, "apply", "install", "0.6.1").await;
         chart_installed(&cluster);
         call(&app, "apply", "install", "0.6.1").await;
@@ -1615,12 +1626,24 @@ mod tests {
         );
         call(&app, "apply", "install", "0.6.1").await;
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
-        assert_eq!(config["spec"]["valuesContent"], BOUNCER);
+        assert_packaged_traefik_values(&config);
+    }
+
+    #[tokio::test]
+    async fn a_packaged_traefik_of_a_different_major_refuses_contributions() {
+        let (cluster, app) = packaged(OLDER_PACKAGED_TRAEFIK);
+        let (status, problem) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["fixKey"]["key"],
+            "problem.invalid.fix.componentPackagedChart"
+        );
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
     #[tokio::test]
     async fn a_helm_chart_config_the_person_wrote_is_left_as_it_is() {
-        let (cluster, app) = packaged();
+        let (cluster, app) = packaged(OLDER_PACKAGED_TRAEFIK);
         let theirs = json!({
             "apiVersion": "helm.cattle.io/v1",
             "kind": "HelmChartConfig",

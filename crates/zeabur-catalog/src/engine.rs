@@ -226,6 +226,7 @@ pub struct Resolved {
 #[derive(Debug, Clone)]
 pub struct PackagedChart {
     name: String,
+    config_owned_elsewhere: bool,
     upstream_version: Option<String>,
 }
 
@@ -235,9 +236,21 @@ impl PackagedChart {
     pub fn new(name: String, version: Option<&str>) -> Self {
         Self {
             name,
+            config_owned_elsewhere: false,
             upstream_version: version
                 .map(|v| v.split_once("+up").map_or(v, |(_, up)| up).to_owned()),
         }
+    }
+
+    /// The name of the packaged chart and its corresponding config.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Leave the existing `HelmChartConfig` in place because someone else wrote it.
+    pub const fn keep_config(&mut self) {
+        self.config_owned_elsewhere = true;
     }
 }
 
@@ -598,10 +611,12 @@ pub fn install(
             let values = contributions.to(to, release);
             match rewrite(snapshot, &after, to, release, inputs, &contributions)? {
                 Some(step) => steps.push(step),
-                None if target.components.contains(to) => warnings.push(Warning::Unchanged {
-                    component: to.clone(),
-                    values: yaml_values(&values).map_err(broken(&file.id))?,
-                }),
+                None if target.components.contains(to) || target.packaged.contains_key(to) => {
+                    warnings.push(Warning::Unchanged {
+                        component: to.clone(),
+                        values: yaml_values(&values).map_err(broken(&file.id))?,
+                    });
+                }
                 None => {}
             }
         }
@@ -942,6 +957,9 @@ fn rewrite(
     let Some(chart) = target.packaged.get(component) else {
         return Ok(None);
     };
+    if chart.config_owned_elsewhere {
+        return Ok(None);
+    }
     let added = contributions.to(component, release);
     let values_content = if added.as_object().is_some_and(serde_json::Map::is_empty) {
         String::new()
