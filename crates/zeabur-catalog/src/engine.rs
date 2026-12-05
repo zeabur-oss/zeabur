@@ -478,9 +478,8 @@ pub enum Refusal {
     NoProvider(String),
     /// The packaged chart has a different or unknown major version.
     #[error(
-        "Zeabur cannot apply values to {component}: the packaged chart version is {packaged}, and \
-         the catalog chart version is {catalog}. Upgrade the distribution or disable its packaged \
-         chart so Zeabur can install the catalog chart."
+        "The cluster packages {component} as chart {packaged}, and Zeabur Catalog writes its \
+         values for chart {catalog}."
     )]
     PackagedChartVersion {
         /// The target component.
@@ -3359,8 +3358,6 @@ mod tests {
                     if component == "keda" && packaged == expected && catalog == "2.21.0"),
                 "{refusal}"
             );
-            let message = refusal.to_string();
-            assert!(message.contains("Upgrade the distribution or disable its packaged chart"));
         }
     }
 

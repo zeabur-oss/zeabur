@@ -3629,6 +3629,8 @@ export const zhTW: Messages = {
   "sentence.problem.invalid.fix.componentUnsupported": () =>
     "改用 Helm、Flux 或 Argo CD 安裝。zeaburctl components export 會印出要套用的內容。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 後，再檢查一次變更。`,
+  "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
+    `把叢集升級到內建 chart ${p.major}.x 的版本，或停用叢集內建的 ${p.component}，改由 Zeabur 安裝。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "請從這個叢集可用的元件中挑選。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `請叢集管理員讓節點能拉取 ${p.image}，或在 Zeabur chart 設定 ${p.setting}，改用節點拉得到的映像檔。`,

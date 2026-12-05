@@ -3987,6 +3987,8 @@ export const en = {
     "Install it with Helm, Flux or Argo CD. zeaburctl components export prints what to apply.",
   "sentence.problem.invalid.fix.componentValue": (p: P) =>
     `Fill in ${p.input}, then check the changes again.`,
+  "sentence.problem.invalid.fix.componentPackagedChart": (p: P) =>
+    `Upgrade the cluster to a release that packages chart ${p.major}.x, or turn off its packaged ${p.component} so Zeabur installs the catalog's.`,
   "sentence.problem.invalid.fix.componentElsewhere": () =>
     "Choose a component the catalog offers on this cluster.",
   "sentence.problem.conflict.fix.terminalImage": (p: P) =>

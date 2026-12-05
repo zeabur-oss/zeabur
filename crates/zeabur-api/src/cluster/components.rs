@@ -1859,7 +1859,19 @@ fn refusal(refusal: &Refusal) -> ApiError {
         Refusal::Broken { .. } => {
             return ApiError::from(Problem::new(Kind::Internal, refusal.to_string()));
         }
-        Refusal::PackagedChartVersion { .. } => return ApiError::from(problem),
+        Refusal::PackagedChartVersion {
+            component, catalog, ..
+        } => {
+            let major = catalog.split('.').next().unwrap_or(catalog);
+            (
+                format!(
+                    "Upgrade the cluster to a release that packages chart {major}.x, or turn off its packaged {component} so Zeabur installs the catalog's."
+                ),
+                Message::new("problem.invalid.fix.componentPackagedChart")
+                    .with("major", major)
+                    .with("component", component),
+            )
+        }
     };
     problem.fix_for_occasion(fix, key);
     ApiError::from(problem)
