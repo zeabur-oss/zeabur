@@ -1178,8 +1178,14 @@ impl World {
             .into_iter()
             .collect();
         let kept = self.kept(cluster, &written).await?;
+        let packaged = self.packaged_targets(cluster, &targets).await?;
         let manifests = self
-            .manifests(order.iter().filter_map(|c| self.snapshot.components.get(c)))
+            .manifests(
+                order
+                    .iter()
+                    .chain(targets.iter().filter(|c| packaged.contains_key(*c)))
+                    .filter_map(|c| self.snapshot.components.get(c)),
+            )
             .await?;
         let addresses = self.addresses(cluster, &order, given, &kept).await?;
         let inputs = Inputs {
@@ -1187,7 +1193,6 @@ impl World {
             kept: &kept,
             addresses: addresses.as_ref(),
         };
-        let packaged = self.packaged_targets(cluster, &targets).await?;
         let target = Target {
             packaged: &packaged,
             ..target
@@ -1323,15 +1328,31 @@ impl World {
         let targets = self.targets(&[id.to_owned()]);
         let kept = self.kept(cluster, &targets).await?;
         let packaged = self.packaged_targets(cluster, &targets).await?;
+        let remaining: Vec<_> = self.written.iter().filter(|c| *c != id).cloned().collect();
+        let remaining_targets = self.targets(&remaining);
+        let manifests = self
+            .manifests(
+                targets
+                    .iter()
+                    .filter(|c| packaged.contains_key(*c) && remaining_targets.contains(c))
+                    .filter_map(|c| self.snapshot.components.get(c)),
+            )
+            .await?;
         let target = Target {
             packaged: &packaged,
             ..self.target()
         };
-        let rewrites =
-            engine::without(&self.snapshot, id, &target, &kept).map_err(|r| refusal(&r))?;
+        let rewrites = engine::without(&self.snapshot, id, &target, &manifests, &kept)
+            .map_err(|r| refusal(&r))?;
         let mut planned_steps: Vec<PlannedStep> = Vec::new();
         let mut emptied = Vec::new();
-        for step in rewrites {
+        for mut step in rewrites {
+            if skipped(cluster, &step).await? {
+                step.objects.retain(|d| kind(&d.object) == Namespace::KIND);
+                if step.objects.is_empty() {
+                    continue;
+                }
+            }
             if config_values(&step).is_some_and(|v| v.is_empty()) {
                 let found = match step.objects.first().and_then(|d| self.place(d)) {
                     Some(target) => read(cluster, &target).await?,

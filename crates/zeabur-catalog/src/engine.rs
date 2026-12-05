@@ -609,16 +609,24 @@ pub fn install(
                 continue;
             }
             let values = contributions.to(to, release);
-            match rewrite(snapshot, &after, to, release, inputs, &contributions)? {
-                Some(step) => steps.push(step),
-                None if target.components.contains(to) || target.packaged.contains_key(to) => {
-                    warnings.push(Warning::Unchanged {
-                        component: to.clone(),
-                        values: yaml_values(&values).map_err(broken(&file.id))?,
-                    });
-                }
-                None => {}
+            let rewritten = rewrite(
+                snapshot,
+                &after,
+                to,
+                release,
+                manifests,
+                inputs,
+                &contributions,
+            )?;
+            if rewritten.is_empty()
+                && (target.components.contains(to) || target.packaged.contains_key(to))
+            {
+                warnings.push(Warning::Unchanged {
+                    component: to.clone(),
+                    values: yaml_values(&values).map_err(broken(&file.id))?,
+                });
             }
+            steps.extend(rewritten);
         }
         resolved.extend(own);
     }
@@ -873,16 +881,18 @@ impl Contributions {
 
 /// The steps that write again what removing `id` takes its values out of.
 ///
-/// Each writes a `HelmChart` Zeabur wrote, or a `HelmChartConfig` of a packaged chart. A
-/// `HelmChartConfig` left with no values has an empty `valuesContent`.
+/// Rewrite each managed chart or packaged chart config. Write a packaged chart's prerequisites
+/// before a config that still has values.
 ///
 /// # Errors
 ///
-/// A release or contribution does not read, or a packaged chart's major does not match.
+/// A release or contribution does not read, a manifest file is missing, or a packaged chart's
+/// major does not match.
 pub fn without(
     snapshot: &Snapshot,
     id: &str,
     target: &Target<'_>,
+    manifests: &Manifests,
     kept: &Values,
 ) -> Result<Vec<Step>, Refusal> {
     let Some(file) = snapshot.components.get(id) else {
@@ -914,6 +924,7 @@ pub fn without(
             target,
             to,
             release,
+            manifests,
             inputs,
             &contributions,
         )?);
@@ -921,30 +932,29 @@ pub fn without(
     Ok(steps)
 }
 
-/// The step that writes `component`'s `release` again with `contributions`: its `HelmChart`
-/// when Zeabur wrote it, else the `HelmChartConfig` of the chart the distribution packages;
-/// `None` for any other component.
+/// Rewrite a managed chart, or write a packaged chart's config after its prerequisites.
 fn rewrite(
     snapshot: &Snapshot,
     target: &Target<'_>,
     component: &str,
     release: &str,
+    manifests: &Manifests,
     inputs: Inputs<'_>,
     contributions: &Contributions,
-) -> Result<Option<Step>, Refusal> {
+) -> Result<Vec<Step>, Refusal> {
     let version = &snapshot.index.catalog.version;
     let Some(file) = snapshot.components.get(component) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     if target.written.contains(component) {
         let Some(r) = file.declaration.release(release).and_then(Release::helm) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let own = resolve(file, inputs, &mut BTreeSet::new())?;
         let mut object =
             chart_of(file, r, target.profile, contributions, &own).map_err(broken(component))?;
         mark(&mut object.metadata, file, &r.name, version);
-        return Ok(Some(Step {
+        return Ok(vec![Step {
             component: component.to_owned(),
             release: release.to_owned(),
             objects: vec![Desired {
@@ -952,13 +962,13 @@ fn rewrite(
                 namespace: r.namespace.clone(),
             }],
             skip_if_present: Vec::new(),
-        }));
+        }]);
     }
     let Some(chart) = target.packaged.get(component) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     if chart.config_owned_elsewhere {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let added = contributions.to(component, release);
     let values_content = if added.as_object().is_some_and(serde_json::Map::is_empty) {
@@ -987,6 +997,19 @@ fn rewrite(
             .map_err(broken(component))?
             .unwrap_or_default()
     };
+    let mut steps = if values_content.is_empty() {
+        Vec::new()
+    } else {
+        let prerequisites = file
+            .declaration
+            .releases
+            .iter()
+            .take_while(|r| r.name() != Some(release))
+            .filter(|r| matches!(r, Release::Manifest(_) | Release::Inline(_)));
+        release_steps(file, version, prerequisites, manifests, &[], |_| {
+            Ok(Vec::new())
+        })?
+    };
     let mut config = HelmChartConfig {
         metadata: ObjectMeta {
             name: Some(chart.name.clone()),
@@ -1004,7 +1027,7 @@ fn rewrite(
         .annotations
         .get_or_insert_default()
         .insert(CATALOG_VERSION.to_owned(), version.clone());
-    Ok(Some(Step {
+    steps.push(Step {
         component: component.to_owned(),
         release: release.to_owned(),
         objects: vec![Desired {
@@ -1012,7 +1035,8 @@ fn rewrite(
             namespace: CHART_NAMESPACE.to_owned(),
         }],
         skip_if_present: Vec::new(),
-    }))
+    });
+    Ok(steps)
 }
 
 fn broken(component: &str) -> impl Fn(String) -> Refusal + Copy {
@@ -1092,15 +1116,35 @@ pub fn steps_of(
     contributions: &Contributions,
     zeabur_namespace: &str,
 ) -> Result<Vec<Step>, Refusal> {
+    let mut steps = release_steps(
+        file,
+        catalog_version,
+        file.declaration.releases.iter(),
+        manifests,
+        inputs,
+        |chart| chart_of(file, chart, profile, contributions, inputs).map(|object| vec![object]),
+    )?;
+    steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken(&file.id))?);
+    Ok(steps)
+}
+
+/// Build steps for the selected releases in declaration order.
+fn release_steps<'a>(
+    file: &ComponentFile,
+    catalog_version: &str,
+    releases: impl Iterator<Item = &'a Release> + Clone,
+    manifests: &Manifests,
+    inputs: &[Resolved],
+    chart_objects: impl Fn(&HelmRelease) -> Result<Vec<DynamicObject>, String>,
+) -> Result<Vec<Step>, Refusal> {
     let broken = broken(&file.id);
     let level = pod_security(&file.declaration)
         .ok_or_else(|| broken("its Pod Security level is unknown".to_owned()))?;
-    let releases = &file.declaration.releases;
-    let release_namespaces: Vec<&str> = releases.iter().filter_map(Release::namespace).collect();
+    let release_namespaces: Vec<&str> = releases.clone().filter_map(Release::namespace).collect();
     let mut secrets = secrets(inputs);
     let mut namespaces = BTreeSet::new();
     let mut steps = Vec::new();
-    for (index, release) in releases.iter().enumerate() {
+    for (index, release) in releases.enumerate() {
         let (Some(name), Some(release_namespace)) = (release.name(), release.namespace()) else {
             return Err(broken(
                 "it has a release of a type this version does not know".to_owned(),
@@ -1139,9 +1183,7 @@ pub fn steps_of(
             .collect::<Result<Vec<_>, _>>()
             .map_err(broken)?;
         made.extend(match release {
-            Release::Helm(chart) => {
-                vec![chart_of(file, chart, profile, contributions, inputs).map_err(broken)?]
-            }
+            Release::Helm(chart) => chart_objects(chart).map_err(broken)?,
             Release::Inline(inline) => objects_of(&inline.manifests).map_err(broken)?,
             Release::Manifest(manifest) => {
                 manifest_objects(&release_namespaces, &manifest.resolved_urls(), manifests)
@@ -1163,7 +1205,6 @@ pub fn steps_of(
             skip_if_present: release.skip_if_present().to_vec(),
         });
     }
-    steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken)?);
     Ok(steps)
 }
 
@@ -3350,6 +3391,69 @@ mod tests {
     }
 
     #[test]
+    fn a_packaged_target_gets_its_prerequisites_before_its_config() {
+        let mut snapshot = snapshot();
+        snapshot
+            .components
+            .get_mut("cert-manager")
+            .unwrap()
+            .declaration
+            .contributes
+            .push(Contribution {
+                target: ReleaseRef {
+                    component: "traefik".to_owned(),
+                    release: "traefik".to_owned(),
+                },
+                values: "accessLog: {enabled: true}".to_owned(),
+            });
+        let mut cluster = Cluster::new(&["traefik", "cert-manager"], &["cert-manager"]);
+        cluster.packaged.insert(
+            "traefik".to_owned(),
+            PackagedChart::new("traefik".to_owned(), Some("42.4.1")),
+        );
+        let install = install(
+            &snapshot,
+            "cert-manager",
+            &cluster.target(),
+            &manifests(),
+            none(),
+        )
+        .unwrap();
+        let steps: Vec<_> = install
+            .steps
+            .iter()
+            .filter(|s| s.component == "traefik")
+            .collect();
+        let [prerequisite, config] = steps.as_slice() else {
+            panic!("expected Traefik's prerequisite and config");
+        };
+        assert_eq!(prerequisite.release, "gateway-api-crds");
+        assert_eq!(
+            prerequisite.skip_if_present,
+            ["httproutes.gateway.networking.k8s.io"]
+        );
+        let crd = &prerequisite.objects[0].object;
+        assert_eq!(kind(crd), "CustomResourceDefinition");
+        assert_eq!(label(crd, COMPONENT), Some("traefik"));
+        assert_eq!(kind(&config.objects[0].object), HelmChartConfig::KIND);
+        assert_eq!(values_of(config)["gatewayClass"]["enabled"], true);
+
+        let steps = without(
+            &snapshot,
+            "cert-manager",
+            &cluster.target(),
+            &Manifests::new(),
+            &Values::new(),
+        )
+        .unwrap();
+        let [config] = steps.as_slice() else {
+            panic!("expected only Traefik's empty config");
+        };
+        let config: HelmChartConfig = config.objects[0].object.clone().try_parse().unwrap();
+        assert_eq!(config.spec.values_content.as_deref(), Some(""));
+    }
+
+    #[test]
     fn a_packaged_target_with_a_different_or_unknown_major_refuses_contributions() {
         let mut snapshot = snapshot();
         contributing(&mut snapshot, "cloudnative-pg", "b: cnpg");
@@ -3392,6 +3496,7 @@ mod tests {
             &snapshot,
             "cloudnative-pg",
             &cluster.target(),
+            &Manifests::new(),
             &Values::new(),
         )
         .unwrap();
@@ -3461,6 +3566,7 @@ mod tests {
             &snapshot,
             "cloudnative-pg",
             &cluster.target(),
+            &Manifests::new(),
             &Values::new(),
         )
         .unwrap();

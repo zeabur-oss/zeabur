@@ -70,6 +70,7 @@ mod tests {
 
     const SUC: &str =
         "https://github.com/rancher/system-upgrade-controller/releases/download/v0.21.1";
+    const HTTP_ROUTE_CRD: &str = "httproutes.gateway.networking.k8s.io";
     const POLICY_REPORTS: &str = "https://raw.githubusercontent.com/kubernetes-retired/\
         wg-policy-prototypes/ed0ca5a1c7788055074c7500915b76fc4518ed33/policy-report/crd/\
         wgpolicyk8s.io/v1alpha2/wgpolicyk8s.io_";
@@ -105,7 +106,7 @@ mod tests {
                 "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/\
                  standard-install.yaml"
                     .to_owned(),
-                crd("httproutes.gateway.networking.k8s.io"),
+                crd(HTTP_ROUTE_CRD),
             ),
         ]
     }
@@ -1311,7 +1312,7 @@ mod tests {
     /// The cluster with Traefik that K3s packages, which takes a `HelmChartConfig`, and an app
     /// whose cert-manager adds values to it.
     fn packaged(version: &str) -> (MemoryCluster, Router) {
-        let cluster = cluster();
+        let cluster = cluster_with_crds();
         cluster.update(|s| {
             s.facts.k3s_helm_charts.insert(
                 "kube-system/traefik".to_owned(),
@@ -1482,20 +1483,30 @@ mod tests {
         let (cluster, app) = packaged(PACKAGED_TRAEFIK);
         let (status, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        assert_eq!(
-            states(&plan),
-            ["cert-manager pending", "issuers pending", "traefik pending"]
-        );
-        assert_eq!(plan["steps"][2]["writes"][0]["kind"], "HelmChartConfig");
+        let steps = plan["steps"].as_array().unwrap();
+        let crds = steps
+            .iter()
+            .position(|s| s["release"] == "gateway-api-crds")
+            .unwrap();
+        let config = steps
+            .iter()
+            .position(|s| s["release"] == "traefik")
+            .unwrap();
+        assert!(crds < config);
+        assert_eq!(steps[crds]["writes"][0]["name"], HTTP_ROUTE_CRD);
+        assert_eq!(steps[config]["writes"][0]["kind"], "HelmChartConfig");
 
         call(&app, "apply", "install", "0.6.1").await;
         chart_installed(&cluster);
         call(&app, "apply", "install", "0.6.1").await;
+        call(&app, "apply", "install", "0.6.1").await;
+        assert!(dynamic(&cluster, "HelmChartConfig", "traefik").is_none());
+        established(&cluster, HTTP_ROUTE_CRD);
         let (_, applied) = call(&app, "apply", "install", "0.6.1").await;
-        assert_eq!(
-            states(&applied["plan"]),
-            ["cert-manager ready", "issuers ready", "traefik waiting"]
-        );
+        assert!(states(&applied["plan"]).ends_with(&[
+            "gateway-api-crds ready".to_owned(),
+            "traefik waiting".to_owned(),
+        ]));
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
         assert_eq!(config["metadata"]["namespace"], "kube-system");
         assert_packaged_traefik_values(&config);
@@ -1577,6 +1588,8 @@ mod tests {
         chart_installed(&cluster);
         call(&app, "apply", "install", "0.6.1").await;
         call(&app, "apply", "install", "0.6.1").await;
+        established(&cluster, HTTP_ROUTE_CRD);
+        call(&app, "apply", "install", "0.6.1").await;
 
         let (status, plan) = call(&app, "plan", "remove", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
@@ -1607,12 +1620,14 @@ mod tests {
         chart_installed(&cluster);
         call(&app, "apply", "install", "0.6.1").await;
         call(&app, "apply", "install", "0.6.1").await;
+        established(&cluster, HTTP_ROUTE_CRD);
+        call(&app, "apply", "install", "0.6.1").await;
         // helm-controller installs Traefik with the config.
         traefik_installed(&cluster);
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(
-            states(&plan),
-            ["cert-manager ready", "issuers ready", "traefik ready"]
+            states(&plan).last().map(String::as_str),
+            Some("traefik ready")
         );
 
         // An earlier catalog release added other values.
@@ -1621,8 +1636,8 @@ mod tests {
         put(&cluster, config);
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(
-            states(&plan),
-            ["cert-manager ready", "issuers ready", "traefik pending"]
+            states(&plan).last().map(String::as_str),
+            Some("traefik pending")
         );
         call(&app, "apply", "install", "0.6.1").await;
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
