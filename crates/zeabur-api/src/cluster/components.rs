@@ -1802,7 +1802,8 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
 /// The warning for a `HelmChart` whose `spec.valuesContent` another field manager than Zeabur's
 /// owns, such as `kubectl edit`: Zeabur's apply is not forced, so it fails with a conflict that
 /// names them [ssa-conflicts]. The `HelmChartConfig` it shows keeps the change in `spec.values`,
-/// which helm-controller merges over the `HelmChart`'s values [helm-controller]. `None` when no
+/// which helm-controller merges over the `HelmChart`'s values [helm-controller]. `None` when the
+/// field holds the value Zeabur writes, as a shared owner does not stop the apply then, or when no
 /// other manager owns the field.
 ///
 /// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
@@ -1813,6 +1814,16 @@ fn edited_values(
     desired: &DynamicObject,
     found: &DynamicObject,
 ) -> Option<ComponentWarning> {
+    let text = |object: &DynamicObject| {
+        object
+            .data
+            .get("spec")
+            .and_then(|s| s.get("valuesContent"))
+            .cloned()
+    };
+    if text(desired) == text(found) {
+        return None;
+    }
     let managers: Vec<String> = found
         .metadata
         .managed_fields

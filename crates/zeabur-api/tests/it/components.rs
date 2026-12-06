@@ -783,6 +783,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_chart_that_shares_its_values_unchanged_is_not_edited() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.0").await;
+        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
+        chart["spec"]["version"] = json!("0.0.1");
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
+        put(&cluster, chart);
+
+        let (status, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(plan["steps"][0]["state"], "pending", "{plan}");
+        assert!(
+            plan["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|w| w["kind"] != "edited"),
+            "{plan}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_removal_deletes_the_settings_config_and_one_without_a_layer_has_none() {
         let cluster = cluster();
         let app = app(&cluster, false);
