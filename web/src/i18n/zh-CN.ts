@@ -1555,7 +1555,7 @@ export const zhCN: Messages = {
   "create.cleanupTitle": (n) => `删除刚创建的 ${n} 个对象`,
   "objects.unpin": (kind: string) => `取消固定 ${kind}`,
   "object.conditions": "状况",
-  "object.controls": "它创建的对象",
+  "object.controls": "此对象创建的对象",
   "object.status": "状态",
   "object.noStatus": "此对象没有报告状态。",
   "object.moreStatus": (fields: string) => `其他字段：${fields}`,
@@ -1605,9 +1605,9 @@ export const zhCN: Messages = {
   "plan.filter": "筛选变更",
   "plan.noMatch": "没有匹配的变更。",
   "plan.showAll": (n) => `显示全部 ${n} 个`,
-  "plan.ownedChoice": "和服务一起删除",
+  "plan.ownedChoice": "与服务一起删除",
   "plan.ownedChoiceHint":
-    "只有这个服务在用这些对象。Zeabur 已勾选它创建的对象，其他对象没有勾选：可能还有 Zeabur 看不到的程序在用，例如用 Kubernetes API 读取它们的应用。",
+    "只有此服务使用这些对象。Zeabur 已勾选自己创建的对象，其他对象没有勾选：Zeabur 看不到的程序可能仍在使用这些对象，例如通过 Kubernetes API 读取对象的应用。",
   "plan.ownedChoiceData": "存有数据",
   "plan.alsoRestart": () => "一并重启",
   "plan.restartByItself": "下次自动重启",
@@ -1694,7 +1694,7 @@ export const zhCN: Messages = {
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
   "warn.staysRouteUses": (object: string, route: string) =>
-    `保留 ${object}：保留的 ${route} 在使用`,
+    `保留 ${object}：${route} 会保留，并且仍在使用此对象`,
   "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留 ${object}：数据库 ${database} 仍在使用`,
@@ -1993,8 +1993,8 @@ export const zhCN: Messages = {
   "form.suggestion": (cpu, memory) =>
     `根据实际用量，建议预留 ${[cpu, memory].filter(Boolean).join("、")}。`,
   "form.useSuggestion": "采用建议",
-  "form.measuring": "Zeabur 正在测量这个服务的用量，服务运行一段时间后，这里会显示建议的预留量。",
-  "form.notMeasured": "Zeabur 测量这个服务的用量后，可以建议预留量。",
+  "form.measuring": "Zeabur 正在测量此服务的用量。服务运行一段时间后，这里会显示建议的预留量。",
+  "form.notMeasured": "Zeabur 测量此服务的用量后，才能建议预留量。",
   "form.startMeasuring": "开始测量",
   "form.largestNode": (cores: string, memory: string) => `最大的节点：${cores} 核心、${memory}`,
   "form.outOfMemory": "容器上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。",

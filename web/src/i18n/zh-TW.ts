@@ -1562,7 +1562,7 @@ export const zhTW: Messages = {
   "create.cleanupTitle": (n) => `刪除剛建立的 ${n} 個物件`,
   "objects.unpin": (kind: string) => `取消釘選 ${kind}`,
   "object.conditions": "狀況",
-  "object.controls": "它建立的物件",
+  "object.controls": "此物件建立的物件",
   "object.status": "狀態",
   "object.noStatus": "此物件沒有回報狀態。",
   "object.moreStatus": (fields: string) => `其他欄位：${fields}`,
@@ -1612,9 +1612,9 @@ export const zhTW: Messages = {
   "plan.filter": "篩選變更",
   "plan.noMatch": "沒有符合的變更。",
   "plan.showAll": (n) => `顯示全部 ${n} 個`,
-  "plan.ownedChoice": "跟服務一起刪除",
+  "plan.ownedChoice": "與服務一起刪除",
   "plan.ownedChoiceHint":
-    "只有這個服務在用這些物件。Zeabur 已勾選它建立的物件，其他物件沒有勾選：可能還有 Zeabur 看不到的程式在用，例如用 Kubernetes API 讀取它們的應用程式。",
+    "只有此服務使用這些物件。Zeabur 已勾選自己建立的物件，其他物件沒有勾選：Zeabur 看不到的程式可能仍在使用這些物件，例如透過 Kubernetes API 讀取物件的應用程式。",
   "plan.ownedChoiceData": "存有資料",
   "plan.alsoRestart": () => "一併重新啟動",
   "plan.restartByItself": "下次自動重新啟動",
@@ -1701,7 +1701,7 @@ export const zhTW: Messages = {
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
   "warn.staysRouteUses": (object: string, route: string) =>
-    `保留 ${object}：保留的 ${route} 在使用`,
+    `保留 ${object}：${route} 會保留，且仍在使用此物件`,
   "warn.staysNotSelected": (object: string) => `保留 ${object}：沒有勾選`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留 ${object}：資料庫 ${database} 仍在使用`,
@@ -2003,8 +2003,8 @@ export const zhTW: Messages = {
   "form.suggestion": (cpu, memory) =>
     `依實際用量，建議保留 ${[cpu, memory].filter(Boolean).join("、")}。`,
   "form.useSuggestion": "套用建議",
-  "form.measuring": "Zeabur 正在測量這個服務的用量，服務執行一段時間後，這裡會顯示建議的保留量。",
-  "form.notMeasured": "Zeabur 測量這個服務的用量後，可以建議保留量。",
+  "form.measuring": "Zeabur 正在測量此服務的用量。服務執行一段時間後，這裡會顯示建議的保留量。",
+  "form.notMeasured": "Zeabur 測量此服務的用量後，才能建議保留量。",
   "form.startMeasuring": "開始測量",
   "form.largestNode": (cores: string, memory: string) => `最大的節點：${cores} 核心、${memory}`,
   "form.outOfMemory": "容器上次停止是因為記憶體用量超過上限。如果再次發生，請調高記憶體上限。",
