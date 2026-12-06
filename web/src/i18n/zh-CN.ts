@@ -370,7 +370,7 @@ export const zhCN: Messages = {
   "node.memory.free": (bytes) => `空闲 ${bytes}`,
   "node.memory.requests": (requested, allocatable) =>
     `副本预留 ${requested}，可分配 ${allocatable}`,
-  "node.memory.pressure": "内存不足：kubelet 正在停掉副本来释放内存。",
+  "node.memory.pressure": "内存不足：kubelet 正在停止副本以释放内存。",
   "node.word.memoryPressure": "内存不足",
   "node.word.diskPressure": "磁盘不足",
   "node.word.pidPressure": "进程数不足",
@@ -1242,7 +1242,7 @@ export const zhCN: Messages = {
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
-    `${managers} 改了 HelmChart ${chart} 的设置值，所以 Zeabur 无法再写入它。第一个命令把这项修改保留在同名的 HelmChartConfig，第二个命令把 HelmChart 交还给 Zeabur。两个都运行后，再重新检查计划。`,
+    `${managers} 修改了 HelmChart ${chart} 的设置值，因此 Zeabur 无法再写入。第一个命令会将此修改保留在同名的 HelmChartConfig，第二个命令会将 HelmChart 交还给 Zeabur。运行这两个命令后，请重新检查变更。`,
   "components.steps": "步骤",
   "components.rewrite": (name) => `会继续运行，只移除 ${name} 添加的设置。`,
   "components.op.apply": "更新",
@@ -1265,7 +1265,7 @@ export const zhCN: Messages = {
     `这是 ${by} 的内置组件。要修改设置，请创建名为 ${chart} 的 HelmChartConfig。`,
   "components.packagedHow": "示例",
   "components.valuesWhere":
-    "要修改设置值，请点击“管理”，或修改它的 HelmChartConfig 的 spec.values。它的 HelmChart 会由 Zeabur 重新写入。",
+    "如需修改设置值，请点击“管理”，或修改其 HelmChartConfig 的 spec.values。Zeabur 会重新写入其 HelmChart。",
   "components.valuesHow": "做法",
   "components.valuesAnchor": "修改组件的设置值",
   "components.memoryIdle": (idle) => `空闲时约用 ${idle} 内存。`,
@@ -2965,7 +2965,7 @@ export const zhCN: Messages = {
   "db.inCluster": "这些信息只能在集群内部使用。",
   "db.outside.title": "从集群外连接",
   "db.outside.steps":
-    "在你的电脑上用 kubectl 和这个集群的 kubeconfig 运行这些命令。让 port-forward 保持运行，再用连接字符串连接。",
+    "请在你的电脑上使用 kubectl 和此集群的 kubeconfig 运行这些命令。让 port-forward 保持运行，再用连接字符串连接。",
   "db.outside.forward": "转发端口",
   "db.outside.username": "读取用户名",
   "db.outside.password": "读取密码",
@@ -4068,7 +4068,7 @@ export const zhCN: Messages = {
   "ports.open": "开放端口",
   "ports.waiting": (port) => `端口 ${port} 正在等待负载均衡器分配地址。`,
   "ports.waitingNodePort": (port) =>
-    `端口 ${port} 正在等负载均衡器分配地址。在那之前，客户端可以连到节点地址，端口由集群指定。有负载均衡器才会用端口 ${port}。`,
+    `端口 ${port} 正在等待负载均衡器分配地址。在此之前，客户端可连接到节点地址上由集群指定的端口。有了负载均衡器，才会使用端口 ${port}。`,
   "ports.databaseOpen": "数据库对外开放",
   "ports.close": (port) => `关闭端口 ${port}`,
   "ports.closeShort": "关闭",

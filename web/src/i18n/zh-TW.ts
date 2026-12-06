@@ -371,7 +371,7 @@ export const zhTW: Messages = {
   "node.memory.free": (bytes) => `可用 ${bytes}`,
   "node.memory.requests": (requested, allocatable) =>
     `副本保留 ${requested}，可分配 ${allocatable}`,
-  "node.memory.pressure": "記憶體不足：kubelet 正在停掉副本來釋放記憶體。",
+  "node.memory.pressure": "記憶體不足：kubelet 正在停止副本以釋放記憶體。",
   "node.word.memoryPressure": "記憶體不足",
   "node.word.diskPressure": "磁碟不足",
   "node.word.pidPressure": "行程數不足",
@@ -1248,7 +1248,7 @@ export const zhTW: Messages = {
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
-    `${managers} 改了 HelmChart ${chart} 的設定值，所以 Zeabur 無法再寫入它。第一個指令把這項修改保留在同名的 HelmChartConfig，第二個指令把 HelmChart 交還給 Zeabur。兩個都執行後，再重新檢查計畫。`,
+    `${managers} 修改了 HelmChart ${chart} 的設定值，因此 Zeabur 無法再寫入。第一個指令會將此修改保留在同名的 HelmChartConfig，第二個指令會將 HelmChart 交還給 Zeabur。執行這兩個指令後，請重新檢查變更。`,
   "components.steps": "步驟",
   "components.rewrite": (name) => `會繼續執行，只移除 ${name} 加入的設定。`,
   "components.op.apply": "更新",
@@ -1271,7 +1271,7 @@ export const zhTW: Messages = {
     `這是 ${by} 的內建元件。要修改設定，請建立名為 ${chart} 的 HelmChartConfig。`,
   "components.packagedHow": "範例",
   "components.valuesWhere":
-    "要改設定值，請按「管理」，或改它的 HelmChartConfig 的 spec.values。它的 HelmChart 會由 Zeabur 重新寫入。",
+    "若要修改設定值，請按「管理」，或修改其 HelmChartConfig 的 spec.values。Zeabur 會重新寫入其 HelmChart。",
   "components.valuesHow": "做法",
   "components.valuesAnchor": "修改元件的設定值",
   "components.memoryIdle": (idle) => `閒置時約用 ${idle} 記憶體。`,
@@ -2980,7 +2980,7 @@ export const zhTW: Messages = {
   "db.inCluster": "這些資訊只能在叢集內部使用。",
   "db.outside.title": "從叢集外連線",
   "db.outside.steps":
-    "在你的電腦上用 kubectl 和這個叢集的 kubeconfig 執行這些指令。讓 port-forward 保持執行，再用連線字串連線。",
+    "請在你的電腦上使用 kubectl 與此叢集的 kubeconfig 執行這些指令。讓 port-forward 持續執行，再用連線字串連線。",
   "db.outside.forward": "轉送連接埠",
   "db.outside.username": "讀取使用者名稱",
   "db.outside.password": "讀取密碼",
@@ -4088,7 +4088,7 @@ export const zhTW: Messages = {
   "ports.open": "開放連接埠",
   "ports.waiting": (port) => `連接埠 ${port} 正在等待負載平衡器分配位址。`,
   "ports.waitingNodePort": (port) =>
-    `連接埠 ${port} 正在等負載平衡器分配位址。在那之前，用戶端可以連到節點位址，連接埠由叢集指定。有負載平衡器才會用連接埠 ${port}。`,
+    `連接埠 ${port} 正在等待負載平衡器分配位址。在此之前，用戶端可連線到節點位址上由叢集指定的連接埠。有了負載平衡器，才會使用連接埠 ${port}。`,
   "ports.databaseOpen": "資料庫對外開放",
   "ports.close": (port) => `關閉連接埠 ${port}`,
   "ports.closeShort": "關閉",
