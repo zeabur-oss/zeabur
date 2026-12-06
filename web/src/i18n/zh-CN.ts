@@ -823,7 +823,7 @@ export const zhCN: Messages = {
   "builds.reason.SourceFailed": "无法获取源代码。请确认仓库地址、分支和访问权限，然后重新构建。",
   "builds.reason.RegistryCredentialsMissing":
     "构建器无法登录镜像仓库。请集群管理员补上仓库的凭证。",
-  "builds.reason.Timeout": "构建超时，已中止。请重新构建；如果仍然超时，请减少需要构建的内容。",
+  "builds.reason.Timeout": "构建超时，已中止。请重新构建。如果仍然超时，请减少需要构建的内容。",
   "builds.reason.BuildFailed": "构建过程中出错。展开详细信息，查看出错的步骤。",
   "builds.reason.InfraError": "构建中途中断，请重新构建。",
   "builds.reason.BuildkitdNotStarted":
@@ -951,7 +951,7 @@ export const zhCN: Messages = {
   "logs.historyLatest": (n) => `最新 ${n} 行`,
   "logs.historyNotInstalled": "还没有开启日志历史记录",
   "logs.historyNotInstalledBody":
-    "目前只能查看运行中副本的日志。要保留历史记录，请在“设置”的“组件”中安装 VictoriaLogs。日志存储服务在其他位置运行时，用 --logs-service 或 Helm chart 的 logsStore.service 指定它的 Service。",
+    "目前只能查看运行中副本的日志。要保留历史记录，请在“设置”的“组件”中安装 VictoriaLogs。日志存储服务在其他位置运行时，用 --logs-service 或 Helm chart 的 logsStore.service 指定存储服务的 Service。",
   "logs.whatHistory": "读取此项目的日志历史记录",
   "logs.historyRoles":
     "项目的开发者有此权限，在 Namespace 中有 Kubernetes view 角色的人也有。查看者无法读取日志。",
@@ -1238,7 +1238,7 @@ export const zhCN: Messages = {
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点。`
-      : `${name} 无法在此集群的 ${others} 节点上运行，而且它的 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
+      : `${name} 无法在此集群的 ${others} 节点上运行，而且其 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
@@ -2102,7 +2102,7 @@ export const zhCN: Messages = {
     "更改此服务的变量、镜像或资源，会立即重新部署。服务使用的配置文件或机密变量变更后，需要重启才会生效；打开此选项即可自动重启。",
   "reload.on": "已开启：服务使用的配置文件或机密变量变更时，无论由谁更改，服务都会重启。",
   "restart.rule":
-    "变量、镜像或资源的变更会立即重新部署。配置文件或机密变量变更后，服务要重启才会生效；开启自动重启的服务会自动重启。",
+    "变量、镜像或资源的变更会立即重新部署。配置文件或机密变量变更后，服务要重启才会生效，但开启自动重启的服务会自动重启。",
   "reload.notInstalled":
     "此集群未安装 Reloader，目前不会自动重启。请集群管理员安装 Stakater Reloader。",
   "reload.stopped": "Reloader 已安装但没有运行，恢复运行前不会重启。",
@@ -2693,7 +2693,7 @@ export const zhCN: Messages = {
   "add.templateMissingBody": (many) =>
     `此应用需要${many ? "这些组件" : "此组件"}才能运行。请先安装到集群，再回来部署。`,
   "add.templateUnknown": (names) =>
-    `Zeabur 无法确认 ${names} 是否已安装；若未安装，检查变更时会提醒你。`,
+    `Zeabur 无法确认 ${names} 是否已安装。若未安装，检查变更时会提醒你。`,
   "add.templateNoIssuer":
     "此应用需要 HTTPS，但 Zeabur 尚未指定证书签发者。管理员可以在启动 Zeabur 时用 --cluster-issuer 指定。",
   "add.templateGenerated": (secrets) => `密码和密钥会在你的浏览器生成，存进机密变量 ${secrets}。`,
@@ -2781,7 +2781,7 @@ export const zhCN: Messages = {
     "自动识别语言，不需要 Dockerfile。仓库里有 Dockerfile 时，请改选 Dockerfile。",
   "add.methodHint.dockerfile": "用根目录里的 Dockerfile 构建。其他文件可在“更多设置”指定。",
   "add.methodHint.agent":
-    "由模型读取仓库并写出 Dockerfile。之后的构建沿用这个 Dockerfile，只有第一次构建会用到模型的 token。",
+    "由模型读取仓库并写出 Dockerfile。之后的构建沿用此 Dockerfile，只有第一次构建会用到模型的 token。",
   "add.dockerfilePortHint": "应用程序监听的端口。留空表示不接受连接，例如后台服务。",
   "add.agentPortHint":
     "应用程序监听的端口，构建页会显示模型找到的端口。留空表示不接受连接，例如后台服务。",
@@ -2880,7 +2880,7 @@ export const zhCN: Messages = {
     "自动识别语言，不需要 Dockerfile。文件夹里有 Dockerfile 时，请改选 Dockerfile。",
   "upload.methodHint.dockerfile": "用文件夹最上层的 Dockerfile 构建。其他文件可在“更多设置”指定。",
   "upload.methodHint.agent":
-    "由模型读取文件夹并写出 Dockerfile。之后的构建沿用它，只有第一次构建会用到模型的 token。",
+    "由模型读取文件夹并写出 Dockerfile。之后的构建沿用此 Dockerfile，只有第一次构建会用到模型的 token。",
   "upload.problem.directory": "上传内容里的文件夹，例如 apps/web。",
   "upload.problem.dockerfile": "上传内容里的文件，例如 docker/Dockerfile.prod。",
   "upload.after":
@@ -3069,7 +3069,7 @@ export const zhCN: Messages = {
   "db.command.describe": "数据库对象",
   "db.command.shell": "进入数据库的 Shell",
   "db.backup.unmanaged":
-    "此数据库由 MongoDB Controllers for Kubernetes 运行，但它不提供 MongoDBCommunity 数据库的备份，Zeabur 无法备份或还原此数据库。",
+    "此数据库由 MongoDB Controllers for Kubernetes 运行，但这套控制器不提供 MongoDBCommunity 数据库的备份，Zeabur 无法备份或还原此数据库。",
   "db.backup.none": "没有备份",
   "db.gap.unset": (field, version) => `${field} 没有设置（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 无法解析（${version}）：${error}`,
@@ -3327,7 +3327,7 @@ export const zhCN: Messages = {
   "usage.installVm": "安装 VictoriaMetrics",
   "usage.chooseStore": "改用其他存储服务",
   "usage.needsStoreHint": (service) =>
-    `Zeabur 查找的是 ${service}。兼容 Prometheus 的存储服务都可以使用，例如 Prometheus 或 VictoriaMetrics；在设置里指定存储服务的 Kubernetes Service。`,
+    `Zeabur 查找的是 ${service}。兼容 Prometheus 的存储服务都可以使用，例如 Prometheus 或 VictoriaMetrics。请在设置中指定存储服务的 Kubernetes Service。`,
   "usage.whatHistory": "查看用量历史",
   "usage.proxyHint":
     "Zeabur 以你的身份通过 Kubernetes API 读取指标存储服务。能这样读取的人可以看到所有项目的指标，所以通常只有管理员有这项权限。",
@@ -4369,7 +4369,7 @@ export const zhCN: Messages = {
   "files.stoppedTitle": (c) => `容器 ${c} 未在运行`,
   "files.stoppedTitleWhy": (c, why) => `容器 ${c} 未在运行（${why}）`,
   "files.stoppedBody":
-    "容器运行后才能浏览文件。下列挂载来自副本的配置；如果是配置文件或机密变量让容器无法启动，可以在这里修改。",
+    "容器运行后才能浏览文件。下列挂载来自副本的配置。如果是配置文件或机密变量让容器无法启动，可以在这里修改。",
   "files.refusedWhat": "浏览文件",
   "files.refusedRbac":
     "文件通过 pods/exec 读写，和终端需要的权限相同。集群管理员可以只在此项目中授予：",

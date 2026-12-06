@@ -827,7 +827,7 @@ export const zhTW: Messages = {
     "無法取得原始程式碼。請確認儲存庫位址、分支和存取權限，再重新建置。",
   "builds.reason.RegistryCredentialsMissing":
     "建置器無法登入映像檔倉庫。請叢集管理員補上倉庫的認證資訊。",
-  "builds.reason.Timeout": "建置逾時，已中止。請重新建置；如果仍然逾時，請減少需要建置的內容。",
+  "builds.reason.Timeout": "建置逾時，已中止。請重新建置。如果仍然逾時，請減少需要建置的內容。",
   "builds.reason.BuildFailed": "建置過程中發生錯誤。展開詳細資料，檢視出錯的步驟。",
   "builds.reason.InfraError": "建置中途中斷，請重新建置。",
   "builds.reason.BuildkitdNotStarted":
@@ -956,7 +956,7 @@ export const zhTW: Messages = {
   "logs.historyLatest": (n) => `最新 ${n} 行`,
   "logs.historyNotInstalled": "還沒有開啟日誌歷史紀錄",
   "logs.historyNotInstalledBody":
-    "目前只能檢視執行中副本的日誌。要保留歷史紀錄，請在「設定」的「元件」中安裝 VictoriaLogs。日誌儲存服務在其他位置執行時，用 --logs-service 或 Helm chart 的 logsStore.service 指定它的 Service。",
+    "目前只能檢視執行中副本的日誌。要保留歷史紀錄，請在「設定」的「元件」中安裝 VictoriaLogs。日誌儲存服務在其他位置執行時，用 --logs-service 或 Helm chart 的 logsStore.service 指定儲存服務的 Service。",
   "logs.whatHistory": "讀取此專案的日誌歷史紀錄",
   "logs.historyRoles":
     "專案的開發者有此權限，在 Namespace 中有 Kubernetes view 角色的人也有。檢視者無法讀取日誌。",
@@ -1244,7 +1244,7 @@ export const zhTW: Messages = {
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
-      : `${name} 無法在此叢集的 ${others} 節點上執行，而且它的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
+      : `${name} 無法在此叢集的 ${others} 節點上執行，而且其 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
@@ -2112,7 +2112,7 @@ export const zhTW: Messages = {
     "變更此服務的環境變數、映像檔或資源，會立即重新部署。服務使用的設定檔或機密變數變更後，要重新啟動才會生效；開啟此選項即可自動重新啟動。",
   "reload.on": "已開啟：服務使用的設定檔或機密變數變更時，無論由誰變更，服務都會重新啟動。",
   "restart.rule":
-    "變數、映像檔或資源的變更會立即重新部署。設定檔或機密變數變更後，服務要重新啟動才會生效；開啟自動重新啟動的服務會自動重新啟動。",
+    "變數、映像檔或資源的變更會立即重新部署。設定檔或機密變數變更後，服務要重新啟動才會生效，但開啟自動重新啟動的服務會自動重新啟動。",
   "reload.notInstalled":
     "此叢集未安裝 Reloader，目前不會自動重新啟動。請叢集管理員安裝 Stakater Reloader。",
   "reload.stopped": "Reloader 已安裝但未執行，恢復執行前不會重新啟動。",
@@ -2704,7 +2704,7 @@ export const zhTW: Messages = {
   "add.templateMissingBody": (many) =>
     `此應用程式需要${many ? "這些元件" : "此元件"}才能執行。請先安裝到叢集，再回來部署。`,
   "add.templateUnknown": (names) =>
-    `Zeabur 無法確認 ${names} 是否已安裝；若未安裝，檢查變更時會提醒你。`,
+    `Zeabur 無法確認 ${names} 是否已安裝。若未安裝，檢查變更時會提醒你。`,
   "add.templateNoIssuer":
     "此應用程式需要 HTTPS，但 Zeabur 尚未指定憑證簽發者。管理員可以在啟動 Zeabur 時用 --cluster-issuer 指定。",
   "add.templateGenerated": (secrets) => `密碼和金鑰會在你的瀏覽器產生，存進機密變數 ${secrets}。`,
@@ -2793,7 +2793,7 @@ export const zhTW: Messages = {
     "自動判斷語言，不需要 Dockerfile。儲存庫裡有 Dockerfile 時，請改選 Dockerfile。",
   "add.methodHint.dockerfile": "用根目錄裡的 Dockerfile 建置。其他檔案可在「更多設定」指定。",
   "add.methodHint.agent":
-    "由模型讀取儲存庫並寫出 Dockerfile。之後的建置沿用這個 Dockerfile，只有第一次建置會用到模型的 token。",
+    "由模型讀取儲存庫並寫出 Dockerfile。之後的建置沿用此 Dockerfile，只有第一次建置會用到模型的 token。",
   "add.dockerfilePortHint": "應用程式監聽的連接埠。留空表示不接受連線，例如背景服務。",
   "add.agentPortHint":
     "應用程式監聽的連接埠，建置頁會顯示模型找到的連接埠。留空表示不接受連線，例如背景服務。",
@@ -2895,7 +2895,7 @@ export const zhTW: Messages = {
   "upload.methodHint.dockerfile":
     "用資料夾最上層的 Dockerfile 建置。其他檔案可在「更多設定」指定。",
   "upload.methodHint.agent":
-    "由模型讀取資料夾並寫出 Dockerfile。之後的建置沿用它，只有第一次建置會用到模型的 token。",
+    "由模型讀取資料夾並寫出 Dockerfile。之後的建置沿用此 Dockerfile，只有第一次建置會用到模型的 token。",
   "upload.problem.directory": "上傳內容裡的資料夾，例如 apps/web。",
   "upload.problem.dockerfile": "上傳內容裡的檔案，例如 docker/Dockerfile.prod。",
   "upload.after":
@@ -3083,7 +3083,7 @@ export const zhTW: Messages = {
   "db.command.describe": "資料庫物件",
   "db.command.shell": "進入資料庫的 Shell",
   "db.backup.unmanaged":
-    "此資料庫由 MongoDB Controllers for Kubernetes 執行，但它不提供 MongoDBCommunity 資料庫的備份，Zeabur 無法備份或還原此資料庫。",
+    "此資料庫由 MongoDB Controllers for Kubernetes 執行，但這套控制器不提供 MongoDBCommunity 資料庫的備份，Zeabur 無法備份或還原此資料庫。",
   "db.backup.none": "沒有備份",
   "db.gap.unset": (field, version) => `${field} 沒有設定（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 無法解析（${version}）：${error}`,
@@ -3343,7 +3343,7 @@ export const zhTW: Messages = {
   "usage.installVm": "安裝 VictoriaMetrics",
   "usage.chooseStore": "改用其他儲存服務",
   "usage.needsStoreHint": (service) =>
-    `Zeabur 尋找的是 ${service}。相容 Prometheus 的儲存服務都可以使用，例如 Prometheus 或 VictoriaMetrics；在設定裡指定儲存服務的 Kubernetes Service。`,
+    `Zeabur 尋找的是 ${service}。相容 Prometheus 的儲存服務都可以使用，例如 Prometheus 或 VictoriaMetrics。請在設定中指定儲存服務的 Kubernetes Service。`,
   "usage.whatHistory": "檢視用量歷史紀錄",
   "usage.proxyHint":
     "Zeabur 以你的身分透過 Kubernetes API 讀取指標儲存服務。能這樣讀取的人可以看到所有專案的指標，所以通常只有管理員有這項權限。",
@@ -4390,7 +4390,7 @@ export const zhTW: Messages = {
   "files.stoppedTitle": (c) => `容器 ${c} 未在執行`,
   "files.stoppedTitleWhy": (c, why) => `容器 ${c} 未在執行（${why}）`,
   "files.stoppedBody":
-    "容器執行後才能瀏覽檔案。下列掛載來自副本的設定；若是設定檔或機密變數讓容器無法啟動，可以在這裡修改。",
+    "容器執行後才能瀏覽檔案。下列掛載來自副本的設定。若是設定檔或機密變數讓容器無法啟動，可以在這裡修改。",
   "files.refusedWhat": "瀏覽檔案",
   "files.refusedRbac":
     "檔案透過 pods/exec 讀寫，和終端機需要的權限相同。叢集管理員可以只在此專案中授予：",
