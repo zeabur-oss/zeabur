@@ -135,7 +135,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | 瀏覽器打不開 Zeabur 開源版 | 先確認 `kubectl -n zeabur rollout status deployment/zeabur` 成功，再核對 DNS、Ingress class，以及 80 和 443 埠是否開放。 |
 | 瀏覽器警告憑證有問題，好幾分鐘都沒消失 | 執行 `kubectl get certificate -A`。憑證一直沒就緒，通常是 Let's Encrypt 連不到 80 埠，或 sslip.io 網域裡的 IP 不是公開 IP。 |
 | `kubectl -n zeabur get job zeabur-components` 顯示 `Failed` | Zeabur 開源版已經裝好，但 cert-manager 沒裝上。`kubectl -n zeabur logs job/zeabur-components --all-containers` 會顯示原因。排除後，執行 `helm uninstall zeabur -n zeabur`，再執行一次 `helm install` 指令。 |
-| `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也沒有 `helm-install-cert-manager` | 叢集沒有在跑 helm-controller。照下一節的 `helm upgrade` 指令執行，把網域那個值換成 `--set helmController.enabled=true`。 |
+| `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也沒有 `helm-install-cert-manager` | 叢集沒有在跑 helm-controller。執行 `helm uninstall zeabur -n zeabur`，再加上 `--set helmController.enabled=true` 執行一次 `helm install` 指令。只升級不夠，因為只有安裝會執行 `zeabur-components`。 |
 | 在 KubeSolo 上，`kubectl -n kube-system get jobs` 的 `helm-install-` Job 一直是 `Suspended` | KubeSolo 的 admission webhook 會改動每個新的 Job，helm-controller 就把它暫停。用 zeatend 設定的主機已經處理好。其他主機每次啟動 KubeSolo 後，從 MutatingWebhookConfiguration `webhook.kubesolo.io` 的規則拿掉 `jobs`，再刪掉暫停的 Job。 |
 | 叢集已經有 cert-manager | 安裝不會動它。確認它有名為 `letsencrypt` 的 ClusterIssuer，或把 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改成你的 ClusterIssuer。 |
 | 每一頁都說你沒有登入叢集 | kube-apiserver 還不接受權杖。照[讓叢集信任登入](#讓叢集信任登入)的步驟檢查。 |
