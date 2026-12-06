@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Cargo crates, the Bun workspace's packages and its catalog (bun.lock), action digests, the pins of zeabur-oss/.github (one pull request, no wait) and the Zeabur Identity release tag; the schedule, sign-off, no publish delay for zeabur-oss's own releases, and the github actions, cargo (non-major) and kubernetes crates groups come from the shared preset github>zeabur-oss/.github, and the k3s test version and documented release, which follow K3s's stable channel, from github>zeabur-oss/.github:k3s. Zeabur Catalog's release tag moves in flake.nix and in Cargo.toml (zeabur-catalog-format) in one pull request; lock file maintenance updates flake.lock; the Rust nightly date in rust-toolchain.toml moves with the rust-toolchain manager, after the preset's seven-day wait.",
+  "description": "Cargo crates, the Bun workspace's packages and its catalog (bun.lock), action digests, the pins of zeabur-oss/.github (one pull request, no wait) and the Zeabur Identity release tag; the schedule, sign-off, no publish delay for zeabur-oss's own releases, and the github actions, cargo (non-major) and kubernetes crates groups come from the shared preset github>zeabur-oss/.github, and the k3s test version and documented release, which follow K3s's stable channel, from github>zeabur-oss/.github:k3s. Zeabur Catalog's release tag moves in flake.nix and in Cargo.toml (zeabur-catalog-format) in one pull request, Zeabur Builder's in xtask/pins/zeabur-builder and Cargo.toml (zeabur-builder-api), and Zeabur Identity's in the chart and Cargo.toml (zeabur-identity-api); lock file maintenance updates flake.lock; the Rust nightly date in rust-toolchain.toml moves with the rust-toolchain manager, after the preset's seven-day wait.",
   "extends": [
     "github>zeabur-oss/.github",
     "github>zeabur-oss/.github:k3s"
@@ -45,6 +45,22 @@
         "zeabur-catalog-format"
       ],
       "groupName": "Zeabur Catalog"
+    },
+    {
+      "description": "Zeabur Builder's release tag: the API crate in Cargo.toml and xtask/pins/zeabur-builder move together, which the builder_api_matches_the_pin test checks.",
+      "matchPackageNames": [
+        "zeabur-oss/builder",
+        "zeabur-builder-api"
+      ],
+      "groupName": "Zeabur Builder"
+    },
+    {
+      "description": "Zeabur Identity's release: the API crate in Cargo.toml and the chart's identity dependency move together.",
+      "matchPackageNames": [
+        "zeabur-oss/identity",
+        "zeabur-identity-api"
+      ],
+      "groupName": "Zeabur Identity"
     }
   ],
   "customManagers": [
