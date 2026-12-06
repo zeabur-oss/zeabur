@@ -238,6 +238,31 @@ mod tests {
         );
     }
 
+    /// Given an autoscaler for `web` that Helm manages, when `web` is deleted with what it made,
+    /// then the plan deletes the Deployment and leaves the autoscaler to Helm.
+    #[tokio::test]
+    async fn an_autoscaler_a_tool_manages_stays_when_the_service_is_deleted() {
+        let cluster = cluster();
+        serve_autoscalers(&cluster);
+        let mut managed = autoscaler("web", "web", true, None);
+        managed["metadata"]["labels"]["app.kubernetes.io/managed-by"] = json!("Helm");
+        add(&cluster, vec![managed]);
+        let app = app(&cluster);
+        let request = json!({"changes": [{"op": "delete", "name": "web", "owned": true,
+            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]});
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert!(
+            planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|o| o["target"]["kind"] != "VerticalPodAutoscaler"),
+            "{planned}"
+        );
+    }
+
     /// Given no `VerticalPodAutoscaler` kind, the recommendations say the component is not
     /// installed.
     #[tokio::test]

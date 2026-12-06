@@ -7,6 +7,8 @@ use std::borrow::Cow;
 
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_model::adapters::controller_of;
+use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
 use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
@@ -148,6 +150,12 @@ async fn deleted(
     Ok(objects
         .iter()
         .filter_map(|object| zeabur_modules::try_parsed::<VerticalPodAutoscaler>(object).ok())
+        // An autoscaler Helm, Argo CD or Flux manages, or another controller owns, is theirs to
+        // delete, as `zeabur_plan::owned` leaves such objects; it stays, and the service goes.
+        .filter(|autoscaler| {
+            detect_tool(&autoscaler.metadata).is_none()
+                && controller_of(&autoscaler.metadata).is_none()
+        })
         .filter(|autoscaler| {
             target(autoscaler).is_some_and(|workload| {
                 workloads.contains(&workload)
