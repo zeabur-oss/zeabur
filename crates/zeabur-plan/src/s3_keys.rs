@@ -100,6 +100,17 @@ impl Planner<'_> {
                 &format!("data.{key}"),
             )?;
         }
+        for key in labels.keys().filter(|key| *key != LABEL) {
+            self.claim(
+                at,
+                &[
+                    Step::field("metadata"),
+                    Step::field("labels"),
+                    Step::field(key),
+                ],
+                &format!("metadata.labels.{key}"),
+            )?;
+        }
         self.claim_marks(at)?;
         if let Some(working) = self.objects.get_mut(at) {
             for (key, value) in &values {
@@ -360,6 +371,19 @@ mod tests {
             "apiVersion": "v1", "fieldsType": "FieldsV1",
             "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/s3-destination": {}}}}}]);
         let refused = copy_into(&secret, backups()).unwrap_err();
+        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
+    }
+
+    /// A label the copy gives that Helm owns on the Secret is refused: Helm would put it back.
+    #[test]
+    fn a_given_label_a_tool_owns_is_refused() {
+        let mut secret = existing();
+        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
+            "apiVersion": "v1", "fieldsType": "FieldsV1",
+            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/database": {}}}}}]);
+        let mut object = backups();
+        object["metadata"]["labels"] = json!({"zeabur.com/database": "pg"});
+        let refused = copy_into(&secret, object).unwrap_err();
         assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
     }
 
