@@ -17,9 +17,9 @@ workspace = true
 openapi = ["dep:utoipa"]
 
 [dependencies]
-gateway-api.workspace = true
-k8s-openapi.workspace = true
-# `JsonSchema` of the `HTTPRoute` fields, which a test checks against the CRD.
+# `schemars`: the JSON Schema of `LabelSelector` in a Gateway listener.
+k8s-openapi = { workspace = true, features = ["schemars"] }
+# `JsonSchema` of the Gateway API fields, which a test checks against the CRDs.
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

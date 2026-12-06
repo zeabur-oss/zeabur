@@ -8,6 +8,7 @@ mod container;
 mod details;
 mod diagnosis;
 mod gap;
+pub mod gateway;
 mod health;
 pub mod http_route;
 pub mod id;

@@ -103,7 +103,7 @@ crd_names() {
   mariadb-operator) echo "backups.k8s.mariadb.com mariadbs.k8s.mariadb.com restores.k8s.mariadb.com" ;;
   moco) echo "backuppolicies.moco.cybozu.com mysqlclusters.moco.cybozu.com" ;;
   cert-manager) echo "clusterissuers.cert-manager.io" ;;
-  traefik) echo "httproutes.gateway.networking.k8s.io" ;;
+  traefik) echo "gatewayclasses.gateway.networking.k8s.io gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io" ;;
   esac
 }
 

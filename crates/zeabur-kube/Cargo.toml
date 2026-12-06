@@ -19,7 +19,6 @@ memory = []
 zeabur-core.workspace = true
 zeabur-model.workspace = true
 futures-util.workspace = true
-gateway-api.workspace = true
 http.workspace = true
 # kube-rs's default client with a pool that closes idle connections (see `client` in lib.rs);
 # all already under kube.
@@ -31,6 +30,8 @@ json-patch.workspace = true
 k8s-openapi.workspace = true
 # The `CustomResource` derive of the kopium-generated `helm_controller` types.
 kube = { workspace = true, features = ["derive"] }
+# The JSON Schema of the `GatewayClass` derive, which a test checks against the CRD.
+schemars.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -45,5 +46,6 @@ tokio.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+serde-saphyr.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }
 zeabur-test-support = { workspace = true, features = ["sandbox", "allocations"] }

@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 mod adapter;
 pub mod files;
 pub mod forward;
+pub mod gateway_class;
 pub mod helm_controller;
 mod logs;
 #[cfg(feature = "memory")]

@@ -131,6 +131,20 @@ mod tests {
         );
     }
 
+    /// `Gateway` is read through its spec.
+    #[test]
+    fn the_gateway_fields_are_in_its_crd() {
+        let ours = json!({"type": "object", "properties": {
+            "spec": schema_of::<zeabur_model::gateway::GatewaySpec>(),
+        }});
+        aligned_to("traefik", "gateways.gateway.networking.k8s.io", "v1", &ours);
+    }
+
+    #[test]
+    fn the_gateway_class_is_in_its_crd() {
+        aligned::<zeabur_kube::gateway_class::GatewayClass>("traefik");
+    }
+
     #[test]
     fn the_builder_kinds_are_in_its_crds() {
         aligned::<Build>("zeabur-builder");
