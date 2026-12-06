@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { groupListed, ownerChain, projectRoots, type Owner } from "@/model/owners"
+import { controlledBy, groupListed, ownerChain, projectRoots, type Owner } from "@/model/owners"
 import type { Role, Service } from "@/model/service"
 import { owner as ownerOf, service as serviceOf } from "@/test/fixtures"
 
@@ -59,8 +59,9 @@ const k8upJobs = [
   service("Job", "backup-db-data-backup-a", "job", oldBackup),
   service("Job", "prune-db-data-prune-drhxr", "job", prune),
 ]
+const backups = (owner: Owner): Owner => ({ ...owner, capability: "backups" })
 
-test("a schedule's runs fold under it, newest first, older runs of a kind marked", () => {
+test("an owner's runs fold under it, newest first, older runs of a kind marked", () => {
   const [root] = projectRoots(k8upJobs, [schedule, newBackup, oldBackup, prune])
   expect(root?.owner).toBe(schedule)
   expect(root?.entries.map((e) => [e.run?.metadata.name, e.older])).toEqual([
@@ -68,6 +69,13 @@ test("a schedule's runs fold under it, newest first, older runs of a kind marked
     ["db-data-backup-b", false],
     ["db-data-backup-a", true],
   ])
+})
+
+test("a backup schedule and its runs are not services: they go with what they back up", () => {
+  const api = service("Deployment", "api", "web")
+  const owners = [schedule, newBackup, oldBackup, prune].map(backups)
+  const roots = projectRoots([api, ...k8upJobs], owners)
+  expect(roots.map((r) => r.lead.name)).toEqual(["api"])
 })
 
 test("a CronJob looks as it does today: its runs fold into it", () => {
@@ -153,4 +161,13 @@ test("the chain names each owner up to the root", () => {
     "Prune db-data-prune-drhxr",
     "Schedule db-data",
   ])
+})
+
+test("a backup run names the Job it controls", () => {
+  const owners = [schedule, newBackup, oldBackup, prune]
+  expect(controlledBy(k8upJobs, owners, newBackup.id).map((s) => s.name)).toEqual([
+    "backup-db-data-backup-b",
+  ])
+  expect(controlledBy(k8upJobs, owners, schedule.id)).toEqual([])
+  expect(controlledBy(k8upJobs, owners, "projects/p/objects/x")).toEqual([])
 })

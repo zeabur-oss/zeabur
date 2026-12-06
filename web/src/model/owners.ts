@@ -45,6 +45,14 @@ function chains(owners: readonly Owner[]): Chain {
 export const ownerChain = (service: Service, owners: readonly Owner[]): Owner[] =>
   chains(owners)(service.ownerReferences)
 
+/** The workloads that the owner with document id `id` controls, such as the Job a K8up
+ * `Backup` runs; none when the document names no such owner. */
+export function controlledBy(services: Service[], owners: readonly Owner[], id: string): Service[] {
+  const uid = owners.find((owner) => owner.id === id)?.metadata.uid as string | undefined
+  if (!uid) return []
+  return services.filter((service) => controllerOf(service.ownerReferences)?.uid === uid)
+}
+
 export interface Entry {
   service: Service
   /** The owner whose only workload this is: they share one row. */
@@ -100,9 +108,14 @@ function entriesOf(listed: Entry[]): Entry[] {
     )
 }
 
+/** An owner the server puts on a tab of what it serves, such as a backup schedule and its runs:
+ * not a root of its own. */
+const onTab = (owner: Owner) => owner.capability != null
+
 /**
  * The objects at the top of the project's controller chains that hold a workload. A workload
- * another workload controls (a CronJob's run) folds into it, and builds are left out.
+ * another workload controls (a CronJob's run) folds into it; builds, and owners that belong on a
+ * tab such as backups, are left out.
  */
 export function projectRoots(services: Service[], owners: readonly Owner[]): Root[] {
   const chainOf = chains(owners)
@@ -122,7 +135,7 @@ export function projectRoots(services: Service[], owners: readonly Owner[]): Roo
   const under = new Map<Owner, Entry[]>()
   for (const service of services) {
     const chain = chainOf(service.ownerReferences)
-    if (chain.some((owner) => isWorkload(owner) || isBuild(owner))) continue
+    if (chain.some((owner) => isWorkload(owner) || isBuild(owner) || onTab(owner))) continue
     const top = chain.at(-1)
     if (!top) {
       plain.push({ lead: service, entries: [] })

@@ -387,6 +387,14 @@ pub(crate) async fn read(
     owners::read(cluster, &mut snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
     zeabur_graph::with_http_routes(&mut projection, &http_routes);
+    for owner in &mut projection.owners {
+        if zeabur_modules::backups::is_backup_kind(
+            zeabur_model::adapters::api_group(&owner.api_version),
+            &owner.kind,
+        ) {
+            owner.capability = Some(zeabur_model::placement::Capability::Backups);
+        }
+    }
     // Diagnoses read the namespace's events too. Without them (refused, or the read failed) the
     // pods' status still tells most of it, so the document is served and the refusal is named.
     let events: Vec<zeabur_gaps::Event> = match events {

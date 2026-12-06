@@ -190,10 +190,12 @@ function ProjectNav({ project }: { project: string }) {
               ))}
             </div>
           ) : (
-            <Services project={project} data={data} />
+            <>
+              <Services project={project} data={data} />
+              <ObjectStores project={project} />
+            </>
           )}
         </SidebarSection>
-        <ObjectStorageSection project={project} />
         <SidebarSection
           title={t("column.advanced")}
           open={advancedOpen || advancedHolds}
@@ -539,25 +541,20 @@ function ServiceRow({
   )
 }
 
-function ObjectStorageSection({ project }: { project: string }) {
-  const t = useT()
+/** The object stores, after the services and databases under the same heading. */
+function ObjectStores({ project }: { project: string }) {
   const place = usePlace()
   const items = useQuery(objectStorageQuery(project)).data?.items ?? []
-  if (items.length === 0) return null
-  return (
-    <SidebarSection title={t("s3.title")}>
-      {items.map((store) => (
-        <StoreItem
-          key={store.name}
-          link={objectStorageLink(project, store)}
-          icon={HardDrivesIcon}
-          current={place.objectStorage === store.name}
-          state={store.state}
-          name={store.name}
-        />
-      ))}
-    </SidebarSection>
-  )
+  return items.map((store) => (
+    <StoreItem
+      key={store.name}
+      link={objectStorageLink(project, store)}
+      icon={HardDrivesIcon}
+      current={place.objectStorage === store.name}
+      state={store.state}
+      name={store.name}
+    />
+  ))
 }
 
 function StoreItem({

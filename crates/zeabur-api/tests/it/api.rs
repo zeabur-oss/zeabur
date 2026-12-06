@@ -354,6 +354,17 @@ mod tests {
         };
         assert_eq!(owner_message("new-run"), Some("repository is locked"));
         assert_eq!(owner_message("old-run"), None);
+        // A backup run belongs with what it backs up, not in the list of services.
+        let backup = document
+            .project
+            .owners
+            .iter()
+            .find(|owner| owner.kind == "Backup")
+            .unwrap();
+        assert_eq!(
+            backup.capability,
+            Some(zeabur_model::placement::Capability::Backups)
+        );
     }
 
     #[tokio::test]
