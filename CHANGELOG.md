@@ -24,9 +24,9 @@ When Zeabur Builder fails a run because buildkitd never started (reason `Buildki
 
 Clusters other than K3s and RKE2, such as KubeSolo, EKS, GKE, AKS and kind, run no helm-controller, so Zeabur could not install components there. Install the chart with `--set helmController.enabled=true` on such a cluster, and the chart installs helm-controller in its namespace. It watches `kube-system`, as K3s's own does. The install docs say which clusters set the value.
 
-#### The chart installs Zeabur Identity v0.3.6
+#### The chart installs Zeabur Identity v0.3.8
 
-The chart installed Zeabur Identity v0.3.3, an older release than the one Zeabur was tested with. It now installs v0.3.6. Run `helm upgrade` to move Zeabur Identity to it.
+The chart installed Zeabur Identity v0.3.3, an older release than the one Zeabur was tested with. It now installs v0.3.8. Run `helm upgrade` to move Zeabur Identity to it.
 
 #### A PostgreSQL database with no status yet shows as starting
 
