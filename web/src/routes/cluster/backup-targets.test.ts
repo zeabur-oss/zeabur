@@ -57,12 +57,12 @@ describe("BackupTargets", () => {
         }),
       ),
     )
-    expect(markup).toMatch(/Backups that need a look/)
+    expect(markup).toMatch(/Backups that need attention/)
     expect(markup).toMatch(/Checking every project&#x27;s backups/)
   })
 
   test("a summary with nothing to show is hidden", async () => {
     const markup = await summary(() => Promise.resolve({ projects: [], read: 2, unread: [] }))
-    expect(markup).not.toMatch(/Backups that need a look/)
+    expect(markup).not.toMatch(/Backups that need attention/)
   })
 })

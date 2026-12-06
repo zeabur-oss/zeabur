@@ -213,7 +213,7 @@ export const serverEn = {
   "sentence.diagnosis.imagePull.cause.unauthorized": (p: P) =>
     `${p.container ?? ""} can't download its image: the registry refused the login.`,
   "sentence.diagnosis.imagePull.cause.rateLimited": (p: P) =>
-    `${p.container ?? ""} can't download its image: the registry limits how often it may.`,
+    `${p.container ?? ""} can't download its image: the registry's rate limit has been reached.`,
   "sentence.diagnosis.imagePull.cause.unreachable": (p: P) =>
     `${p.container ?? ""} can't download its image: the registry can't be reached.`,
   "sentence.diagnosis.imagePull.cause.invalidName": (p: P) =>

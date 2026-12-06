@@ -588,7 +588,7 @@ group("failureOf", () => {
       "zh-TW",
       problem("changed", { detail: "Already written: x" }),
     )
-    expect(f.title).toBe("這個物件在你檢查之後又有變更。")
+    expect(f.title).toBe("此物件在你檢查之後又有變更。")
   })
 
   test("a refusal for a managing tool says where to change it, whatever the status and wording", () => {

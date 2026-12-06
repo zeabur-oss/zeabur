@@ -56,10 +56,10 @@ describe("weekday and wait wording", () => {
     const waits = (messages: object) =>
       [30, 90, 3600, 7200].map((s) => say(messages, "problem.retryAfter", s))
     expect(waits(zhTW)).toEqual([
-      "叢集要求等 30 秒。",
-      "叢集要求等 2 分鐘。",
-      "叢集要求等 1 小時。",
-      "叢集要求等 2 小時。",
+      "叢集要求等待 30 秒。",
+      "叢集要求等待 2 分鐘。",
+      "叢集要求等待 1 小時。",
+      "叢集要求等待 2 小時。",
     ])
     expect(waits(zhCN)).toEqual([
       "集群要求等待 30 秒。",
@@ -94,9 +94,9 @@ describe("weekday and wait wording", () => {
       say(zhTW, key, { service: "api", container: "proxy" }),
       say(zhCN, key, { service: "api", container: "proxy" }),
     ]).toEqual([
-      "api 用完了記憶體，被系統終止了。",
-      "api 的 proxy 用完了記憶體，被系統終止了。",
-      "api 的 proxy 用完了内存，被系统终止了。",
+      "api 記憶體用盡，已被系統終止。",
+      "api 的 proxy 記憶體用盡，已被系統終止。",
+      "api 的 proxy 内存耗尽，已被系统终止。",
     ])
   })
 })
