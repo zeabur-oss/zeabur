@@ -9,9 +9,19 @@ description: 在一台全新的 Linux 服务器上，先用 Zeatend 装好 Kuber
 
 ## 开始之前
 
-- **一台 Linux 服务器**，有公网 IP 地址，80 和 443 端口可以从互联网访问。Let's Encrypt 会通过 80 端口检查网址。K3s 需要多少内存和磁盘，见 Zeatend 的[支持的服务器与文件](https://oss.zeabur.com/zh-CN/docs/zeatend/reference/hosts/)。Zeabur 开源版跑在 K3s 之上。实测 1 个 vCPU、2 GiB 内存的服务器，装好 Zeabur 开源版、Zeabur Identity 和 cert-manager 后，还剩约 850 MiB 内存，能再跑一个用现成镜像部署的小型应用。Zeabur Builder 没有在这么小的服务器上试过。
+- **一台 Linux 服务器**，有公网 IP 地址，80 和 443 端口可以从互联网访问。Let's Encrypt 会通过 80 端口检查网址。K3s 需要多少内存和磁盘，见 Zeatend 的[支持的服务器与文件](https://oss.zeabur.com/zh-CN/docs/zeatend/reference/hosts/)。Zeabur 开源版跑在 K3s 之上。实测 1 个 vCPU、2 GiB 内存的服务器，装好 Zeabur 开源版、Zeabur Identity 和 cert-manager 后，还剩约 850 MiB 内存，能再跑一个用现成镜像部署的小型应用。另一次实测 2 GiB 内存的服务器运行着 Zeabur 开源版、Zeabur Builder 和一次小型构建时，还剩约 600 到 700 MiB，见[从 Git 构建并部署服务](../deploy/git.mdx)。
 - **服务器的 root 权限**，通过 SSH 登录。下面的命令都以 root 运行，用普通账号登录时先运行 `sudo -i`。
 - **服务器上的 Zeatend、Helm 4 和 `zeabur-identityctl`**。Zeatend 的下载方法见[下载 Zeatend](https://oss.zeabur.com/zh-CN/docs/zeatend/get-started/install/#下载-zeatend)；另外两个在下面第一步安装。
+
+每台服务器要多少内存，看你要做什么：
+
+| 要做的事 | 每台服务器的内存 |
+|---|---|
+| 只部署现成镜像、模板和数据库 | 至少 2 GiB |
+| 从 Git 构建 | 至少 4 GiB |
+| 经常构建，或运行 CI/CD | 8 GiB 更宽裕 |
+
+每台服务器另外需要至少 30 GiB 磁盘空间。
 
 <Steps>
 <Step>
