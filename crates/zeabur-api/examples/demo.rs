@@ -1785,8 +1785,14 @@ fn velero() -> Vec<DynamicObject> {
                 "s3Url": "https://4f1c.r2.cloudflarestorage.com"}},
         "status": {"phase": "Available", "lastValidationTime": minutes_ago(1)}
     }));
+    let server = from(json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": "velero", "namespace": "velero",
+            "labels": {"app.kubernetes.io/name": "velero"}},
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+    }));
     if mode == "location" {
-        return vec![location];
+        return vec![server, location];
     }
     let schedule = from(json!({
         "apiVersion": "velero.io/v1", "kind": "Schedule",
@@ -1827,6 +1833,7 @@ fn velero() -> Vec<DynamicObject> {
         }))
     };
     let mut objects = vec![
+        server,
         location,
         schedule,
         backup(
