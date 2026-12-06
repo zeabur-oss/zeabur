@@ -287,6 +287,30 @@ catalog:
 components:
   install: [cert-manager]
 
+# helm-controller (https://github.com/k3s-io/helm-controller), which installs Zeabur Catalog's
+# components from the HelmCharts Zeabur writes to kube-system. K3s and RKE2 run their own: leave
+# this off there. Other clusters, such as KubeSolo, EKS, GKE, AKS and kind, have none: turn it on
+# when installing, and an upgrade keeps it. The controller makes the CRDs HelmChart and
+# HelmChartConfig when it starts; removing the chart keeps them, and the components they
+# installed. The controller and the Jobs that run Helm for it are cluster administrators, as
+# K3s's own controller is.
+helmController:
+  enabled: false
+  # The release K3s uses.
+  image:
+    repository: docker.io/rancher/helm-controller
+    tag: v0.17.11
+    digest: sha256:02d950b37148627100fe233580bc99fb0fe9d25754d37f0ffcc66444a69c68dd
+    pullPolicy: IfNotPresent
+  # The image of the Jobs that run Helm, which K3s uses with this release.
+  jobImage: docker.io/rancher/klipper-helm:v0.14.0-build20261106@sha256:e2289066485f0bd74730401d3fbd91f6918c5e5bd100943aa743b6f39dfc3019
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
 # Template updates (docs/reference/telemetry.mdx): Zeabur reads Zeabur Catalog's templates from
 # catalog.url with its components. It trusts the address it reads from. false: Zeabur offers no
 # templates. DO_NOT_TRACK does not turn it off.

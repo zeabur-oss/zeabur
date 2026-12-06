@@ -286,6 +286,38 @@
         }
       }
     },
+    "helmController": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "image", "jobImage"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "tag"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "minLength": 1 },
+            "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+            "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "jobImage": {
+          "description": "The klipper-helm image of the Jobs that run Helm. helm-controller's own default is a moving tag.",
+          "type": "string",
+          "minLength": 1
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": { "$ref": "#/definitions/quantities" },
+            "limits": { "$ref": "#/definitions/quantities" }
+          }
+        }
+      }
+    },
     "proxy": {
       "type": "object",
       "additionalProperties": false,

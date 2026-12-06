@@ -73,6 +73,8 @@ helm install zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
   --set global.domain="$DOMAIN"
 ```
 
+Zeabur 開源版用 helm-controller 安裝元件，K3s 和 RKE2 都內建。其他叢集，例如 KubeSolo、EKS、GKE、AKS 和 kind，要再加上 `--set helmController.enabled=true`，Chart 就會在 `zeabur` Namespace 裝一個 helm-controller。升級時會保留這個設定。K3s 和 RKE2 不要設定，否則會有兩個 helm-controller。
+
 這一個指令會做完這些事：
 
 - 把 Zeabur 開源版裝進 `zeabur` Namespace，Zeabur Identity 裝進 `zeabur-identity`。
@@ -133,6 +135,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | 瀏覽器打不開 Zeabur 開源版 | 先確認 `kubectl -n zeabur rollout status deployment/zeabur` 成功，再核對 DNS、Ingress class，以及 80 和 443 埠是否開放。 |
 | 瀏覽器警告憑證有問題，好幾分鐘都沒消失 | 執行 `kubectl get certificate -A`。憑證一直沒就緒，通常是 Let's Encrypt 連不到 80 埠，或 sslip.io 網域裡的 IP 不是公開 IP。 |
 | `kubectl -n zeabur get job zeabur-components` 顯示 `Failed` | Zeabur 開源版已經裝好，但 cert-manager 沒裝上。`kubectl -n zeabur logs job/zeabur-components --all-containers` 會顯示原因。排除後，執行 `helm uninstall zeabur -n zeabur`，再執行一次 `helm install` 指令。 |
+| `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也沒有 `helm-install-cert-manager` | 叢集沒有在跑 helm-controller。照下一節的 `helm upgrade` 指令執行，把網域那個值換成 `--set helmController.enabled=true`。 |
 | 叢集已經有 cert-manager | 安裝不會動它。確認它有名為 `letsencrypt` 的 ClusterIssuer，或把 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改成你的 ClusterIssuer。 |
 | 每一頁都說你沒有登入叢集 | kube-apiserver 還不接受權杖。照[讓叢集信任登入](#讓叢集信任登入)的步驟檢查。 |
 | 能登入，卻看不到服務 | Zeabur 開源版用登入者自己的權限讀取叢集。管理員在[成員](../cluster/members.mdx)給他專案角色。 |

@@ -142,6 +142,23 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
+{{/* helm-controller's objects (templates/helm-controller.yaml). */}}
+{{- define "zeabur.helmControllerName" -}}
+{{- printf "%s-helm-controller" (include "zeabur.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "zeabur.helmControllerSelectorLabels" -}}
+app.kubernetes.io/name: helm-controller
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{- define "zeabur.helmControllerLabels" -}}
+{{ include "zeabur.helmControllerSelectorLabels" . }}
+app.kubernetes.io/version: {{ .Values.helmController.image.tag | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
+{{- end -}}
+
 {{- define "zeabur.proxyTlsSecret" -}}
 {{- .Values.proxy.tls.existingSecret | default (printf "%s-tls" (include "zeabur.proxyName" .)) -}}
 {{- end -}}

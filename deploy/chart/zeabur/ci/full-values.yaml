@@ -62,3 +62,5 @@ httpRoute:
   parentRefs:
     - name: public
       namespace: gateway
+helmController:
+  enabled: true
