@@ -2051,7 +2051,8 @@ export type ImageServiceChange = {
 }
 
 /**
- * The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else.
+ * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other keys,
+ * nothing else.
  */
 export type CopyS3KeysChangeObject = { [key: string]: unknown }
 
@@ -2063,7 +2064,10 @@ export type CopyS3KeysChange = {
   accessKeyId: string
   /** The destination's name. */
   destination: string
-  /** The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else. */
+  /**
+   * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other keys,
+   * nothing else.
+   */
   object: CopyS3KeysChangeObject
   /** The key the secret access key goes under. */
   secretAccessKey: string
