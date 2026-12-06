@@ -505,7 +505,8 @@ function OutOfMemory() {
 /** Why a run failed in a sentence, with the builder's own message behind Details. */
 function FailedRun({ run }: { run: BuildRun }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  // The sentence for a build engine that did not start points at the message for the cause.
+  const [open, setOpen] = useState(run.reason === "BuildkitdNotStarted")
   return (
     <div className="mt-1 flex max-w-prose flex-col items-start gap-1">
       {run.reason === "OutOfMemory" ? (

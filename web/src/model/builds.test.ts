@@ -156,6 +156,7 @@ describe("failureText", () => {
 describe("reasonKey", () => {
   test("a reason the builder reports gets its own sentence", () => {
     expect(reasonKey("PlanFailed")).toBe("builds.reason.PlanFailed")
+    expect(reasonKey("BuildkitdNotStarted")).toBe("builds.reason.BuildkitdNotStarted")
   })
 
   test("a reason Zeabur does not know shares one sentence", () => {

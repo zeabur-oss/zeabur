@@ -180,6 +180,7 @@ const REASON_KEYS = {
   Timeout: "builds.reason.Timeout",
   BuildFailed: "builds.reason.BuildFailed",
   InfraError: "builds.reason.InfraError",
+  BuildkitdNotStarted: "builds.reason.BuildkitdNotStarted",
   QuotaExceeded: "builds.reason.QuotaExceeded",
   BuildkitdStarting: "builds.reason.BuildkitdStarting",
   Cancelled: "builds.reason.Cancelled",
