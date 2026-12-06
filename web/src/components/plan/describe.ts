@@ -431,7 +431,6 @@ const opOf = (change: Change): Change["op"] =>
     ? "create"
     : change.op
 
-/** The confirm button, the same whether a form, YAML or a drawer asked (`docs/internal/wording.md`). */
 /** The button's words; `risk` is the plan's, which tells an isolating policy from one that
  * lets traffic in. */
 export function actionOf(t: Translate, ask: Asked, risk?: Schemas.Risk): string {

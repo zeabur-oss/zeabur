@@ -5,7 +5,6 @@ export type Build = Schemas.ProjectBuild
 export type BuildRun = Schemas.ProjectBuildRun
 export type Builds = Schemas.ProjectBuilds
 
-/** Where Zeabur tells Keel of new images: the catalog's Keel, by its Service. */
 /**
  * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
  * `library/` spelt out, lower case.
