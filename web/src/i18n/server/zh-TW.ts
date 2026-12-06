@@ -173,7 +173,7 @@ export const serverZhTw = {
   "sentence.diagnosis.crashLoop.cause.terminated": (p: P) =>
     `${p.container ?? ""} 反覆收到停止要求後重新啟動。`,
   "sentence.diagnosis.crashLoop.fix.exitsZero": () =>
-    "服務必須持續執行。只需執行一次的程式改用批次工作（Job）。",
+    "服務必須持續執行。只需要執行一次的程式，請改用批次工作（Job）。",
   "sentence.diagnosis.crashLoop.fix.command": () => "檢查映像檔的 entrypoint、command 與 args。",
   "sentence.diagnosis.crashLoop.fix.killed": () => "容器是被強制終止的：檢查記憶體用量與存活檢查。",
   "sentence.diagnosis.crashLoop.fix.terminated": () => "檢查存活檢查，以及是什麼讓程式停止。",
@@ -291,7 +291,7 @@ export const serverZhTw = {
     `從叢集內無法解析 ${p.host ?? ""}。叢集外的 DNS 仍可能有回應，所以 Zeabur 無法確定。`,
   "sentence.trace.dns.unknown": (p: P) => `沒有查詢 ${p.host ?? ""}，或查詢沒有及時回應。`,
   "sentence.trace.address.noStatus": (p: P) =>
-    `${p.route ?? ""} 的狀態中尚無位址，無法和網域的位址比對。`,
+    `${p.route ?? ""} 的狀態中還沒有位址，無法和網域的位址比對。`,
   "sentence.trace.address.unresolved": (p: P) =>
     `網域沒有解析出位址，無法和 ${p.route ?? ""} 的位址比對。`,
   "sentence.trace.address.ok": (p: P) => `網域指向 ${p.route ?? ""} 提供服務的位址。`,
@@ -352,7 +352,7 @@ export const serverZhTw = {
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} 的副本數設為 0。`,
   "sentence.trace.ready.ok": (p: P) =>
     `${p.service ?? ""} 有 ${p.ready ?? ""}/${p.pods ?? ""} 個副本就緒。`,
-  "sentence.trace.ready.starting": (p: P) => `${p.service ?? ""} 正在啟動，尚無就緒的副本。`,
+  "sentence.trace.ready.starting": (p: P) => `${p.service ?? ""} 正在啟動，還沒有就緒的副本。`,
   "sentence.trace.ready.noneReady": (p: P) => `${p.service ?? ""} 沒有任何就緒的副本。`,
   "sentence.diagnosis.unreachable.cause.ingressClassMissing": (p: P) =>
     `送到 ${p.route ?? ""} 網域的請求無法到達 ${p.service ?? ""}：路由指定的 IngressClass ${p.class ?? ""} 在叢集中不存在。`,

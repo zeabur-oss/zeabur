@@ -172,7 +172,7 @@ export const serverZhCn = {
   "sentence.diagnosis.crashLoop.cause.terminated": (p: P) =>
     `${p.container ?? ""} 反复收到停止请求后重启。`,
   "sentence.diagnosis.crashLoop.fix.exitsZero": () =>
-    "服务必须持续运行。只需运行一次的程序改用批处理任务（Job）。",
+    "服务必须持续运行。只需要运行一次的程序，请改用批处理任务（Job）。",
   "sentence.diagnosis.crashLoop.fix.command": () => "检查镜像的 entrypoint、command 与 args。",
   "sentence.diagnosis.crashLoop.fix.killed": () => "容器是被强制终止的：检查内存用量与存活检查。",
   "sentence.diagnosis.crashLoop.fix.terminated": () => "检查存活检查，以及是什么让程序停止。",
@@ -290,7 +290,7 @@ export const serverZhCn = {
     `从集群内无法解析 ${p.host ?? ""}。集群外的 DNS 仍可能有响应，所以 Zeabur 无法确定。`,
   "sentence.trace.dns.unknown": (p: P) => `没有查询 ${p.host ?? ""}，或查询没有及时响应。`,
   "sentence.trace.address.noStatus": (p: P) =>
-    `${p.route ?? ""} 的状态中尚无地址，无法和域名的地址比对。`,
+    `${p.route ?? ""} 的状态中还没有地址，无法和域名的地址比对。`,
   "sentence.trace.address.unresolved": (p: P) =>
     `域名没有解析出地址，无法和 ${p.route ?? ""} 的地址比对。`,
   "sentence.trace.address.ok": (p: P) => `域名指向 ${p.route ?? ""} 提供服务的地址。`,
@@ -351,7 +351,7 @@ export const serverZhCn = {
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} 的副本数设为 0。`,
   "sentence.trace.ready.ok": (p: P) =>
     `${p.service ?? ""} 有 ${p.ready ?? ""}/${p.pods ?? ""} 个副本就绪。`,
-  "sentence.trace.ready.starting": (p: P) => `${p.service ?? ""} 正在启动，尚无就绪的副本。`,
+  "sentence.trace.ready.starting": (p: P) => `${p.service ?? ""} 正在启动，还没有就绪的副本。`,
   "sentence.trace.ready.noneReady": (p: P) => `${p.service ?? ""} 没有任何就绪的副本。`,
   "sentence.diagnosis.unreachable.cause.ingressClassMissing": (p: P) =>
     `发往 ${p.route ?? ""} 域名的请求无法到达 ${p.service ?? ""}：路由指定的 IngressClass ${p.class ?? ""} 在集群中不存在。`,
