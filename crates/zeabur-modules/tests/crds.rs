@@ -12,8 +12,8 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, dragonfly, falco, k8up, mongodb_kubernetes, percona_mongodb, seaweedfs,
-        system_upgrade_controller, velero,
+        alertmanager, cloudnative_pg, dragonfly, falco, k8up, mongodb_kubernetes, percona_mongodb,
+        seaweedfs, system_upgrade_controller, velero,
     };
 
     #[test]
@@ -48,6 +48,14 @@ mod tests {
     fn the_percona_mongodb_kinds_are_in_its_crds() {
         aligned::<percona_mongodb::crd::PerconaServerMongoDB>("percona-mongodb");
         aligned::<percona_mongodb::crd::PerconaServerMongoDBBackup>("percona-mongodb");
+    }
+
+    #[test]
+    fn the_cloudnative_pg_kinds_are_in_its_crds() {
+        aligned::<cloudnative_pg::crd::Cluster>("cloudnative-pg");
+        aligned::<cloudnative_pg::crd::ScheduledBackup>("cloudnative-pg");
+        aligned::<cloudnative_pg::crd::Backup>("cloudnative-pg");
+        aligned::<cloudnative_pg::crd::ObjectStore>("cloudnative-pg");
     }
 
     #[test]

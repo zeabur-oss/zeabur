@@ -18,6 +18,7 @@ nix develop -c scripts/render-chart-corpus.sh
 
 | Component | File | Releases (name@version) | CRDs | Licence |
 | --- | --- | --- | --- | --- |
+| cloudnative-pg | `cloudnative-pg.yaml` | cloudnative-pg@0.29.1, plugin-barman-cloud@0.9.0 | `backups.postgresql.cnpg.io`, `clusters.postgresql.cnpg.io`, `scheduledbackups.postgresql.cnpg.io`, `objectstores.barmancloud.cnpg.io` | [Apache-2.0](https://github.com/cloudnative-pg/charts/blob/main/LICENSE) |
 | dragonfly-operator | `dragonfly-operator.yaml` | dragonfly-operator@v1.7.1 | `dragonflies.dragonflydb.io` | [Apache-2.0](https://github.com/dragonflydb/dragonfly-operator/blob/main/LICENSE) |
 | falco | `falco.yaml` | policy-report-crds@ed0ca5a1c7788055074c7500915b76fc4518ed33, alert-readers@inline, falco@9.2.1 | `policyreports.wgpolicyk8s.io`, `clusterpolicyreports.wgpolicyk8s.io` | [Apache-2.0](https://github.com/falcosecurity/charts/blob/master/LICENSE) |
 | k8up | `k8up.yaml` | k8up@4.10.1 | `backups.k8up.io`, `restores.k8up.io`, `schedules.k8up.io`, `snapshots.k8up.io` | [Apache-2.0](https://github.com/k8up-io/k8up/blob/master/LICENSE) |
