@@ -100,6 +100,8 @@ crd_names() {
   percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
   dragonfly-operator) echo "dragonflies.dragonflydb.io" ;;
   cloudnative-pg) echo "backups.postgresql.cnpg.io clusters.postgresql.cnpg.io scheduledbackups.postgresql.cnpg.io objectstores.barmancloud.cnpg.io" ;;
+  mariadb-operator) echo "backups.k8s.mariadb.com mariadbs.k8s.mariadb.com restores.k8s.mariadb.com" ;;
+  moco) echo "backuppolicies.moco.cybozu.com mysqlclusters.moco.cybozu.com" ;;
   esac
 }
 
