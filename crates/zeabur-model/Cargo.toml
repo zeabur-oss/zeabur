@@ -19,6 +19,8 @@ openapi = ["dep:utoipa"]
 [dependencies]
 gateway-api.workspace = true
 k8s-openapi.workspace = true
+# `JsonSchema` of the `HTTPRoute` fields, which a test checks against the CRD.
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -26,3 +28,4 @@ utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
 regex.workspace = true
+serde-saphyr.workspace = true

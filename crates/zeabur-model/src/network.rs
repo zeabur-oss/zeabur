@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::field::ViewGap;
 use crate::provenance::Provenance;
 use crate::source::Origin;
+use crate::view_gap::ViewGap;
 
 /// The application protocol a Service port speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

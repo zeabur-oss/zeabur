@@ -333,7 +333,7 @@ fn refused_route(
             "routeNotAccepted",
             &[
                 ("route", route_name.to_owned()),
-                ("condition", condition.r#type.clone().unwrap_or_default()),
+                ("condition", condition.r#type.clone()),
                 ("reason", condition.reason.clone().unwrap_or_default()),
             ],
             vec![if message.is_empty() {

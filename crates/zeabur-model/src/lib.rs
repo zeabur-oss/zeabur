@@ -7,7 +7,6 @@ mod build_limits;
 mod container;
 mod details;
 mod diagnosis;
-mod field;
 mod gap;
 mod health;
 pub mod http_route;
@@ -26,6 +25,7 @@ mod reload;
 mod source;
 mod trace;
 mod verdict;
+mod view_gap;
 mod workload;
 
 pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownership, WorkloadRef};
@@ -39,7 +39,6 @@ pub use diagnosis::{
     AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident,
     IncidentKind, Message,
 };
-pub use field::{Field, ViewGap, ViewGapReason};
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
 pub use health::{Health, ProjectHealth, ServiceStatus, StatusCause, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
@@ -64,6 +63,7 @@ pub use trace::{
     HopStatus, HopStep, RouteTrace, is_sslip, reads_as_address,
 };
 pub use verdict::{Headline, ServiceVerdict, Trouble};
+pub use view_gap::{ViewGap, ViewGapReason};
 pub use workload::{
     Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, Phase,
     PodSummary, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind, WorkloadSummary,

@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_route_that_does_not_read_is_still_a_row_with_the_fields_it_lacks() {
+    fn a_route_whose_spec_does_not_read_is_still_a_row_with_the_gap() {
         let route: zeabur_model::http_route::HttpRoute = from_value(json!({
             "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
             "metadata": {"name": "odd", "namespace": "demo"},
@@ -123,7 +123,7 @@ mod tests {
         with_http_routes(&mut project, &[route]);
         let odd = project.route("odd").unwrap();
         assert_eq!(odd.unread.len(), 1);
-        assert_eq!(odd.unread[0].path, "spec.hostnames");
+        assert_eq!(odd.unread[0].path, "spec");
     }
 
     #[test]
