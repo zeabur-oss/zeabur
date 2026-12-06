@@ -1,0 +1,110 @@
+{
+  "impact": [
+    {
+      "kind": "Deployment",
+      "name": "blog"
+    }
+  ],
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "blog"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "d-blog",
+        "resourceVersion": "20"
+      }
+    },
+    {
+      "target": {
+        "kind": "Service",
+        "name": "frontend"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "s-frontend",
+        "resourceVersion": "21"
+      }
+    },
+    {
+      "target": {
+        "kind": "ConfigMap",
+        "name": "settings"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "cm-settings",
+        "resourceVersion": "26"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "code": "deletesOwned",
+      "objects": [
+        {
+          "kind": "Service",
+          "name": "frontend"
+        },
+        {
+          "kind": "ConfigMap",
+          "name": "settings"
+        }
+      ],
+      "target": {
+        "kind": "Deployment",
+        "name": "blog"
+      }
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Ingress",
+        "name": "public"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "keys"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "posts"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "blog-cert"
+      },
+      "owner": {
+        "kind": "Ingress",
+        "name": "public"
+      },
+      "reason": "usedByRoute"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "sealed"
+      },
+      "owner": {
+        "kind": "SealedSecret",
+        "name": "sealed"
+      },
+      "reason": "controlled"
+    }
+  ]
+}

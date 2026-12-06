@@ -1693,6 +1693,8 @@ export const zhTW: Messages = {
   "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
+  "warn.staysRouteUses": (object: string, route: string) =>
+    `保留 ${object}：保留的 ${route} 在使用`,
   "warn.staysNotSelected": (object: string) => `保留 ${object}：沒有勾選`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留 ${object}：資料庫 ${database} 還在使用`,

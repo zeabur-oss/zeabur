@@ -3968,6 +3968,7 @@ export const KeptReason = {
   managed: "managed",
   notSelected: "notSelected",
   usedByDatabase: "usedByDatabase",
+  usedByRoute: "usedByRoute",
 } as const
 
 /**

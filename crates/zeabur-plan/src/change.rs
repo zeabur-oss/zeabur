@@ -1454,7 +1454,8 @@ pub enum Warning {
         /// The other workloads that use it, for `shared`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         workloads: Vec<WorkloadRef>,
-        /// Its controller, or the object its `ownerReference` names, for `controlled`.
+        /// Its controller, or the object its `ownerReference` names, for `controlled`; the
+        /// Ingress that stays, for `usedByRoute`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner: Option<ObjectName>,
         /// The tool that manages it, for `managed`.
@@ -1714,6 +1715,9 @@ pub enum KeptReason {
     NotSelected,
     /// Another database, or what Zeabur made for one, names it.
     UsedByDatabase,
+    /// It is the certificate Secret of an Ingress that stays (`owner`), though the person chose
+    /// to delete it.
+    UsedByRoute,
 }
 
 /// Why a new hostname gets no HTTPS.

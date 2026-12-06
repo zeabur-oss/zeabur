@@ -13261,6 +13261,7 @@ components:
       - managed
       - notSelected
       - usedByDatabase
+      - usedByRoute
     Kind:
       type: string
       description: |-
@@ -16600,7 +16601,9 @@ components:
           owner:
             oneOf:
             - $ref: "#/components/schemas/ObjectName"
-              description: Its controller, or the object its `ownerReference` names, for `controlled`.
+              description: |-
+                Its controller, or the object its `ownerReference` names, for `controlled`; the
+                Ingress that stays, for `usedByRoute`.
             - type: "null"
           pods:
             type: array

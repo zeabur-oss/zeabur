@@ -1841,6 +1841,8 @@ export const en = {
   "warn.staysControlled": (object: string, owner: string) =>
     `${object} stays: it belongs to ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it`,
+  "warn.staysRouteUses": (object: string, route: string) =>
+    `${object} stays: ${route} stays and uses it`,
   "warn.staysNotSelected": (object: string) => `${object} stays: not selected`,
   "warn.staysDatabase": (object: string, database: string) =>
     `${object} stays: database ${database} uses it`,

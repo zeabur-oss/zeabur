@@ -54,7 +54,8 @@ export function offeredOf(
   const offered: Offered[] = plan.warnings.flatMap((w): Offered[] => {
     if (w.code === "deletesOwned" && w.target.name === deletion.name)
       return w.objects.map((object) => ({ object, selected: true }))
-    if (w.code === "stays" && w.reason === "notSelected")
+    // A chosen certificate Secret stays while its Ingress does; it is still the person's choice.
+    if (w.code === "stays" && (w.reason === "notSelected" || w.reason === "usedByRoute"))
       return [{ object: w.object, selected: false }]
     return []
   })

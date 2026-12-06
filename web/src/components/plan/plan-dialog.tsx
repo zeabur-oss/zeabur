@@ -757,6 +757,7 @@ function staysSentence(
     managed: () => t("warn.staysManaged", object, warning.tool ?? ""),
     notSelected: () => t("warn.staysNotSelected", object),
     usedByDatabase: () => t("warn.staysDatabase", object, warning.database ?? ""),
+    usedByRoute: () => t("warn.staysRouteUses", object, owner),
   }
   return sentences[warning.reason]()
 }

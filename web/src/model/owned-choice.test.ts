@@ -41,6 +41,18 @@ describe("offeredOf", () => {
     ])
   })
 
+  it("keeps a chosen certificate Secret on the list while its Ingress stays", () => {
+    const kept: Schemas.PlanWarning = {
+      code: "stays",
+      object: { kind: "Secret", name: "web-tls" },
+      reason: "usedByRoute",
+      owner: { kind: "Ingress", name: "web" },
+    }
+    const offered = offeredOf([deletion], { warnings: [kept] })
+    expect(asChosen(offered, [kept.object])).toEqual([{ object: kept.object, selected: true }])
+    expect(withoutOffered([kept])).toEqual([kept])
+  })
+
   it("offers nothing for a deletion without owned", () => {
     expect(offeredOf([{ ...deletion, owned: false }], { warnings })).toBeUndefined()
   })

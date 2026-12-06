@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -11,6 +12,57 @@ use zeabur_plan::json::read_at;
 use zeabur_plan::{Change, Fetched, PlanRequest};
 
 use crate::error::ApiError;
+use crate::views::UnreadableView;
+
+/// The lists that say what uses an object: the pods and the workloads, whose templates and own
+/// specs read ConfigMaps, Secrets and claims and whose pods Services select.
+const USERS: [&str; 6] = [
+    "pods",
+    "deployments.apps",
+    "statefulsets.apps",
+    "daemonsets.apps",
+    "jobs.batch",
+    "cronjobs.batch",
+];
+
+/// Refuses deleting a workload with what only it uses (`owned`) when the person may not list
+/// what could use those objects (`unreadable`): an object a pod or workload they cannot see
+/// uses would look as if only the workload used it.
+pub(super) fn refuse_unread_users(
+    request: &PlanRequest,
+    unreadable: &[UnreadableView],
+) -> Result<(), ApiError> {
+    let unread: Vec<&str> = unreadable
+        .iter()
+        .map(|u| u.resource.as_str())
+        .filter(|r| USERS.contains(r))
+        .collect();
+    if unread.is_empty() {
+        return Ok(());
+    }
+    let Some(at) = request.changes.iter().position(|c| {
+        matches!(c, Change::Delete { resource, name, owned: true, .. }
+            if zeabur_plan::workload_of(resource, name).is_some())
+    }) else {
+        return Ok(());
+    };
+    Err(ApiError::from(Problem {
+        at: Some(ProblemAt {
+            change: at,
+            line: None,
+            field: None,
+        }),
+        ..Problem::new(
+            Kind::Forbidden,
+            format!(
+                "You may not list {} in this project, so Zeabur cannot tell what else uses the \
+                 objects this service uses. Delete the service without them, or ask for the \
+                 right to list them.",
+                unread.join(", ")
+            ),
+        )
+    }))
+}
 
 /// The objects `request` deletes, as `(resource, name)`.
 pub(super) fn deleted(
@@ -241,4 +293,39 @@ pub(super) async fn public_ports_blocked(
             })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn unreadable(resource: &str) -> UnreadableView {
+        serde_json::from_value(json!({
+            "resource": resource,
+            "kubernetes": {"code": 403, "reason": "Forbidden", "message": "forbidden"}
+        }))
+        .unwrap()
+    }
+
+    fn delete(owned: bool) -> PlanRequest {
+        serde_json::from_value(json!({"changes": [{
+            "op": "delete",
+            "resource": {"group": "apps", "version": "v1", "resource": "deployments"},
+            "name": "web",
+            "owned": owned
+        }]}))
+        .unwrap()
+    }
+
+    /// A pod the person cannot see may use what only the service seems to use.
+    #[test]
+    fn an_owned_deletion_needs_the_pods_and_workloads_listed() {
+        let pods = [unreadable("pods")];
+        assert!(refuse_unread_users(&delete(true), &pods).is_err());
+        assert!(refuse_unread_users(&delete(false), &pods).is_ok());
+        assert!(refuse_unread_users(&delete(true), &[unreadable("secrets")]).is_ok());
+        assert!(refuse_unread_users(&delete(true), &[]).is_ok());
+    }
 }

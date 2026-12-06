@@ -44,7 +44,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use creations::{refuse_existing, served_kinds};
 use deletions::{
-    deleted, network_policies_opened, public_ports_blocked, reclaim_policies,
+    deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
     replica_sets_of_deleted,
 };
 use edits::edited_objects;
@@ -210,6 +210,7 @@ async fn compute(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let routes = objects.http_routes.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
+    refuse_unread_users(request, &unreadable)?;
     let wants_gateways = request
         .changes
         .iter()

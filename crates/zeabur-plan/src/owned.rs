@@ -56,15 +56,18 @@ pub struct Owned {
     pub offered: Vec<(ResourceRef, String)>,
     /// The offered objects Zeabur made, which are chosen by default.
     pub made: BTreeSet<ObjectName>,
+    /// The certificate Secret of each offered Ingress, as `(secret, ingress)`.
+    pub certificates: BTreeSet<(String, String)>,
     /// A [`Warning::Stays`] for each object it uses that stays whatever the person chooses.
     pub stays: Vec<Warning>,
 }
 
 impl Owned {
     /// The offered objects `with` chooses, and what stays: a [`KeptReason::NotSelected`]
-    /// warning for each other offered object, then [`Owned::stays`] but an object a chosen one
-    /// owns, which goes with it. Without `with`, the objects Zeabur made ([`Owned::made`]) but a
-    /// PersistentVolumeClaim are chosen.
+    /// warning for each other offered object, a [`KeptReason::UsedByRoute`] warning for a chosen
+    /// certificate Secret of an Ingress that is not chosen, then [`Owned::stays`] but an object a
+    /// chosen one owns, which goes with it. Without `with`, the objects Zeabur made
+    /// ([`Owned::made`]) but a PersistentVolumeClaim are chosen.
     #[must_use]
     pub fn choose(
         &self,
@@ -81,6 +84,28 @@ impl Owned {
                 stays.push(Stay::new(kind, name).because(KeptReason::NotSelected));
             }
         }
+        let chosen_ingress = |name: &str| {
+            chosen
+                .iter()
+                .any(|(r, n)| kind_of(r) == "Ingress" && n == name)
+        };
+        // A certificate Secret goes only with every offered Ingress that serves it.
+        let kept: Vec<(&str, &str)> = self
+            .certificates
+            .iter()
+            .filter(|(_, ingress)| !chosen_ingress(ingress))
+            .map(|(secret, ingress)| (secret.as_str(), ingress.as_str()))
+            .collect();
+        chosen.retain(|(r, n)| {
+            let Some((_, ingress)) = kept
+                .iter()
+                .find(|(secret, _)| kind_of(r) == "Secret" && secret == n)
+            else {
+                return true;
+            };
+            stays.push(Stay::new("Secret", n).used_by_route(ingress));
+            false
+        });
         let goes = |owner: &ObjectName| {
             chosen
                 .iter()
@@ -321,6 +346,8 @@ pub fn owned(
                 out.made.insert(ObjectName::of("Ingress", object));
                 made_certificates.insert(format!("{object}-tls"));
             }
+            out.certificates
+                .extend(tls.clone().map(|secret| (secret, object.to_owned())));
             certificates.extend(tls);
         } else {
             kept_certificates.extend(tls);
@@ -474,6 +501,12 @@ impl Stay {
             *at = pods;
         }
         warning
+    }
+
+    /// Stays as `usedByRoute`: Ingress `route`, which stays, serves it.
+    fn used_by_route(self, route: &str) -> Warning {
+        let route = ObjectName::of("Ingress", route);
+        self.warning(KeptReason::UsedByRoute, Vec::new(), Some(route), None)
     }
 
     fn managed(self, tool: Tool) -> Warning {
