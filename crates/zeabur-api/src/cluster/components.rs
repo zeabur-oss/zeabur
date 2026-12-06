@@ -1108,12 +1108,12 @@ impl World {
                 .flat_map(|s| &s.objects)
                 .rev()
                 .find(|d| self.place(d).as_ref() == Some(&target));
+            // A later step writes the chart Zeabur leaves, so an edit is measured against it.
+            let last = again.map_or(&body, |d| &d.object);
             let changed = found.as_ref().and_then(|found| {
-                (target.kind == HelmChart::KIND
-                    && !engine::holds(&body, found)
-                    && !again.is_some_and(|d| engine::holds(&d.object, found)))
-                .then(|| edited_values(&step.component, &target.name, &body, found))
-                .flatten()
+                (target.kind == HelmChart::KIND && !engine::holds(last, found))
+                    .then(|| edited_values(&step.component, &target.name, last, found))
+                    .flatten()
             });
             if let Some(warning) = changed {
                 progress.push(Progress::Failed(edited_message(&warning)));

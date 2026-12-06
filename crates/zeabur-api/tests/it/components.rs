@@ -1660,6 +1660,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_edit_of_a_chart_written_twice_leaves_the_later_value_out_of_the_config() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api {
+                contributes: Some(Contributes::ToNeeded),
+                ..Api::default()
+            }))
+            .router();
+        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.0").await;
+        chart_installed(&cluster);
+        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
+        let values = chart["spec"]["valuesContent"].as_str().unwrap().to_owned();
+        chart["spec"]["valuesContent"] = json!(format!("added: cnpg\nreplicaCount: 9\n{values}"));
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
+        put(&cluster, chart);
+        let (_, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
+        let edited = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == "edited")
+            .expect("an edited warning");
+        let config: Value = serde_saphyr::from_str(edited["config"].as_str().unwrap()).unwrap();
+        // Only the person's edit moves into the config: cloudnative-pg's value stays the catalog's.
+        assert_eq!(
+            config["spec"]["values"],
+            json!({"replicaCount": 9}),
+            "{config}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_component_waits_for_the_health_checks_of_the_one_it_needs() {
         let cluster = cluster();
         let app = app(&cluster, false);
