@@ -85,9 +85,9 @@ export const en = {
   "desktop.update.close": "Close",
   "desktop.language": "Language",
   "desktop.shellFailed": (shell: string) =>
-    `Couldn't read the environment variables of ${shell}, so programs that your shell startup files add to PATH may not be found`,
+    `Couldn't read the environment variables of ${shell}, so programs in directories that your shell startup files add to PATH may not be found`,
   "desktop.shellTimeout": (shell: string) =>
-    `Reading the environment variables of ${shell} took more than 10 seconds, so programs that your shell startup files add to PATH may not be found`,
+    `Reading the environment variables of ${shell} took more than 10 seconds, so programs in directories that your shell startup files add to PATH may not be found`,
   "desktop.shellFix":
     "If Zeabur can't find an exec plugin, set exec.command in the kubeconfig to the plugin's full path, such as /opt/homebrew/bin/aws.",
   "desktop.clusterOpening": (name: string) => `Opening ${name}…`,
