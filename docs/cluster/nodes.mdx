@@ -7,6 +7,8 @@ Go to **Cluster** → **Overview** → **Nodes** to check each host's status. To
 
 ![Node list in the cluster overview](../images/shots/cluster-nodes.avif)
 
+With metrics-server installed, each node shows its memory in four parts: **System** (the operating system, the kubelet, and the container runtime), **Zeabur components** (replicas outside projects), **Services** (replicas in projects), and **Free**. They add up to the machine's memory. Below them, the node shows how much memory its replicas reserve of what replicas can get. When the kubelet reports memory pressure, the node shows **Out of memory**, and the kubelet stops replicas to free memory.
+
 ## Before you begin
 
 - Prepare a new VM with root access. On K3s you can add workers only. On RKE2 you can add workers and servers, and three servers keep the control plane running when one goes down.

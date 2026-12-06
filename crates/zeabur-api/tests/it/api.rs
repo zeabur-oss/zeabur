@@ -1723,6 +1723,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_nodes_memory_splits_into_system_components_services_and_free() {
+        let cluster = with_nodes();
+        let mut pod = String::new();
+        cluster.update(|s| {
+            for (resource, kind, namespaced) in [
+                ("nodes", "NodeMetrics", false),
+                ("pods", "PodMetrics", true),
+            ] {
+                s.served.push(ServedResource::readable(
+                    "metrics.k8s.io",
+                    "v1beta1",
+                    resource,
+                    kind,
+                    namespaced,
+                ));
+            }
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
+                    "metadata": {"name": "vps-1"},
+                    "usage": {"cpu": "480m", "memory": "1Gi"}
+                }))
+                .unwrap(),
+            );
+            pod = s.objects["shop"].pods[0].metadata.name.clone().unwrap();
+        });
+        let list = get(&cluster, "/api/v1/cluster/nodes").await;
+        assert!(
+            list["items"][0].get("memory").is_some(),
+            "a node without pod samples still splits: {list}"
+        );
+        cluster.update(|s| {
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
+                    "metadata": {"name": pod, "namespace": "shop"},
+                    "timestamp": "2026-10-16T08:00:00Z", "window": "15s",
+                    "containers": [{"name": "web", "usage": {"cpu": "2m", "memory": "256Mi"}}]
+                }))
+                .unwrap(),
+            );
+        });
+        let list = get(&cluster, "/api/v1/cluster/nodes").await;
+        assert_eq!(
+            list["items"][0]["memory"],
+            json!({
+                "systemBytes": 768 << 20,
+                "componentsBytes": 0,
+                "servicesBytes": 256 << 20,
+                "freeBytes": 1 << 30,
+            })
+        );
+
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("pods.metrics.k8s.io".to_owned());
+        });
+        let list = get(&cluster, "/api/v1/cluster/nodes").await;
+        assert!(list["items"][0].get("memory").is_none(), "{list}");
+        assert_eq!(list["items"][0]["usage"]["memoryBytes"], 1 << 30);
+        assert_eq!(list["unreadable"][0]["resource"], "pods.metrics.k8s.io");
+    }
+
+    #[tokio::test]
     async fn health_names_only_the_failing_checks_and_a_refusal_is_its_own_403() {
         let cluster = with_nodes();
         let health = get(&cluster, "/api/v1/cluster/health").await;

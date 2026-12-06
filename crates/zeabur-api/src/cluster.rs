@@ -12,7 +12,7 @@
 //! | `GET /cluster/zeabur` | Zeabur's Deployment | nothing; without them, how Zeabur was installed is not known |
 //! | `GET /cluster/zeabur/update` | nothing in the cluster: GitHub's releases, at most once an hour (see [`update`]) | nothing: every signed-in person |
 //! | `GET /cluster/upgrades` | `/version`; nodes and Plans when allowed | nothing; nodes and Plans add skew and progress |
-//! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `get` on the metrics store's `services/proxy` for disks |
+//! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `list pods.metrics.k8s.io` and `list namespaces` for the memory split; `get` on the metrics store's `services/proxy` for disks |
 //! | `GET /cluster/usage` | pods, all namespaces; pod metrics and namespaces when allowed | `list pods` (all namespaces); `list pods.metrics.k8s.io` for usage; `list namespaces` to tell projects apart (see [`usage`]) |
 //! | `GET /cluster/health` | `/readyz?verbose`; the scheduler's and controller manager's leases when allowed | nothing: every signed-in person (`system:public-info-viewer`); `get leases.coordination.k8s.io` in `kube-system` adds the leases |
 //! | `GET /cluster/events` | `events.k8s.io` events, all namespaces (`scope=cluster` keeps those about the cluster) | `list events.events.k8s.io` |
@@ -64,6 +64,7 @@ pub mod github_app;
 pub(crate) mod health;
 pub mod issuers;
 pub mod maintenance;
+pub(crate) mod memory_split;
 pub mod modules;
 pub mod node_health;
 pub mod node_shells;
@@ -397,6 +398,7 @@ fn node_view(node: &Node) -> NodeView {
         leaving_pods: None,
         pinned_pods: None,
         usage: None,
+        memory: None,
         disk: None,
         created_at: node.metadata.creation_timestamp.as_ref().map(|t| t.0),
         issues: Vec::new(),
@@ -465,6 +467,61 @@ fn node_usage(objects: &[DynamicObject]) -> Result<Vec<(String, String, String)>
     )
 }
 
+/// Each node's usage, and whether it could be read; a refusal goes into `unreadable`.
+fn node_usage_read(
+    usage: Result<Reading<UnreadableView>, ClusterError>,
+    unreadable: &mut Vec<UnreadableView>,
+) -> (Option<BTreeMap<String, Resources>>, MetricsState) {
+    match usage {
+        Ok(Reading::Objects(objects)) => node_usage(&objects)
+            .map_or((None, MetricsState::Unavailable), |usage| {
+                (Some(usage_by_node(usage)), MetricsState::Available)
+            }),
+        Ok(Reading::NotInstalled) => (None, MetricsState::NotInstalled),
+        Ok(Reading::Refused(refusal)) => {
+            unreadable.push(refusal);
+            (None, MetricsState::Unreadable)
+        }
+        Err(_) => (None, MetricsState::Unavailable),
+    }
+}
+
+/// Each node's pod memory for the split, when pods, their metrics and the namespaces were all
+/// read. A refusal of the pods' metrics or of namespaces goes into `unreadable`.
+fn pod_memory(
+    pods: Option<&zeabur_kube::ClusterPods>,
+    metrics: Result<Reading<UnreadableView>, ClusterError>,
+    namespaces: Result<Vec<zeabur_kube::k8s_openapi::api::core::v1::Namespace>, ClusterError>,
+    unreadable: &mut Vec<UnreadableView>,
+) -> Result<Option<BTreeMap<String, memory_split::PodMemory>>, ApiError> {
+    let namespaces = optional(namespaces, "namespaces", unreadable)
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?;
+    let samples = match metrics {
+        Ok(Reading::Objects(objects)) => zeabur_modules::try_parsed_all(&objects)
+            .ok()
+            .map(|parsed| zeabur_modules::metrics_server::pod_usage(&parsed)),
+        Ok(Reading::Refused(refusal)) => {
+            unreadable.push(refusal);
+            None
+        }
+        Ok(Reading::NotInstalled) | Err(_) => None,
+    };
+    let (Some(pods), Some(samples), Some(namespaces)) = (pods, samples, namespaces) else {
+        return Ok(None);
+    };
+    let projects: std::collections::BTreeSet<String> = namespaces
+        .into_iter()
+        .filter(|n| {
+            n.metadata
+                .labels
+                .as_ref()
+                .is_some_and(|l| l.contains_key(zeabur_core::names::LABEL_PROJECT))
+        })
+        .filter_map(|n| n.metadata.name)
+        .collect();
+    Ok(Some(memory_split::by_node(&pods.pods, &samples, &projects)))
+}
+
 /// The read of `GET /cluster/nodes` that decides whether the Cluster overview opens.
 fn nodes_reads() -> Vec<Denied> {
     vec![list_read("", "nodes", None)]
@@ -482,7 +539,9 @@ pub(crate) async fn nodes_head(Person(cluster): Person) -> axum::http::StatusCod
 /// Requests and limits are summed per node from every unfinished pod, the way
 /// `kubectl describe node` sums them (see `capacity`); usage is added only when metrics-server
 /// is installed and readable, and is approximate ("meant only for autoscaling purposes"
-/// [metrics-server]). Each node's disk comes from the metrics store (see `disks`), and `disk`
+/// [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
+/// into the system, Zeabur's components, the services and what is free (see `memory_split`).
+/// Each node's disk comes from the metrics store (see `disks`), and `disk`
 /// says when it could not. `403` when nodes cannot be listed; a refusal of pods, metrics or the
 /// store leaves those parts out and says so.
 ///
@@ -493,10 +552,16 @@ pub(crate) async fn nodes(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<NodeList>, ApiError> {
-    let (nodes, pods, usage, asked) = futures_util::join!(
+    let (nodes, pods, usage, pod_usage, namespaces, asked) = futures_util::join!(
         cluster.list::<Node>(None),
         cluster.cluster_pods(WIDE_LIMIT),
         node_metrics(cluster.as_ref()),
+        modules::read_metrics(
+            cluster.as_ref(),
+            &zeabur_modules::metrics_server::POD_METRICS,
+            None
+        ),
+        cluster.namespaces(),
         disks::ask(cluster.as_ref(), &state.settings, disks::NODE_FILESYSTEMS)
     );
     let nodes = nodes.map_err(|e| {
@@ -510,18 +575,7 @@ pub(crate) async fn nodes(
     let mut unreadable = Vec::new();
     let pods = optional(pods, "pods", &mut unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?;
-    let (usage, metrics) = match usage {
-        Ok(Reading::Objects(objects)) => node_usage(&objects)
-            .map_or((None, MetricsState::Unavailable), |usage| {
-                (Some(usage), MetricsState::Available)
-            }),
-        Ok(Reading::NotInstalled) => (None, MetricsState::NotInstalled),
-        Ok(Reading::Refused(refusal)) => {
-            unreadable.push(refusal);
-            (None, MetricsState::Unreadable)
-        }
-        Err(_) => (None, MetricsState::Unavailable),
-    };
+    let (usage, metrics) = node_usage_read(usage, &mut unreadable);
 
     let movable = match &pods {
         Some(pods) => maintenance::node_pods(cluster.as_ref(), &nodes, &pods.pods).await,
@@ -542,7 +596,7 @@ pub(crate) async fn nodes(
             entry.2 += 1;
         }
     }
-    let usage = usage.map(usage_by_node);
+    let pod_memory = pod_memory(pods.as_ref(), pod_usage, namespaces, &mut unreadable)?;
 
     let mut items: Vec<NodeView> = nodes.iter().map(node_view).collect();
     let disk = asked.disks(|samples| disks::node_disks(samples, &nodes));
@@ -569,6 +623,7 @@ pub(crate) async fn nodes(
             item.pinned_pods = Some(counts.pinned);
         }
         item.usage = usage.as_ref().and_then(|u| u.get(&item.name).copied());
+        item.memory = memory_split::of(item, pod_memory.as_ref());
         totals.allocatable =
             plus(Some(totals.allocatable), Some(item.allocatable)).unwrap_or_default();
         totals.requests = plus(totals.requests, item.requests);

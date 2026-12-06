@@ -20,3 +20,19 @@ export const diskShare = (disk: DiskUsage | null | undefined) =>
 export function memoryUsed(node: NodeView): number | undefined {
   return share(node.usage?.memoryBytes, node.allocatable.memoryBytes)
 }
+
+/** The parts of a node's memory, in this order: the system, Zeabur's components, the services
+ * and what is free. They add up to its capacity. */
+export const MEMORY_PARTS = ["system", "components", "services", "free"] as const
+
+/** A node's memory in `MEMORY_PARTS` order, in bytes; `undefined` when the server could not
+ * split it. */
+export function memoryParts(node: NodeView): number[] | undefined {
+  const m = node.memory
+  if (!m) return undefined
+  return [m.systemBytes, m.componentsBytes, m.servicesBytes, m.freeBytes]
+}
+
+/** Whether the kubelet says the node is under memory pressure. */
+export const memoryPressure = (node: NodeView) =>
+  node.problems.some((p) => p.type === "MemoryPressure" && p.status === "True")

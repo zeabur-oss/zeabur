@@ -8529,6 +8529,34 @@ export type MembersView = {
 }
 
 /**
+ * A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
+ * node's capacity.
+ */
+export type MemorySplit = {
+  /**
+   * Pods outside projects: Zeabur, its components and Kubernetes' own.
+   * @minimum 0
+   */
+  componentsBytes: number
+  /**
+   * Capacity less what the node uses.
+   * @minimum 0
+   */
+  freeBytes: number
+  /**
+   * Pods in projects.
+   * @minimum 0
+   */
+  servicesBytes: number
+  /**
+   * The operating system, the kubelet and the container runtime: what the node uses less
+   * what its pods use.
+   * @minimum 0
+   */
+  systemBytes: number
+}
+
+/**
  * A change of the metrics store.
  */
 export type MetricsStoreChange = {
@@ -8846,6 +8874,7 @@ export type NodeView = {
    */
   leavingPods?: number | null
   limits?: Resources | null
+  memory?: MemorySplit | null
   /**
    * The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
    * mirrors, finished pods and those in `pinnedPods`); absent when pods cannot be listed.
@@ -13642,7 +13671,9 @@ export const getListNodesUrl = () => {
  * Requests and limits are summed per node from every unfinished pod, the way
  * `kubectl describe node` sums them (see `capacity`); usage is added only when metrics-server
  * is installed and readable, and is approximate ("meant only for autoscaling purposes"
- * [metrics-server]). Each node's disk comes from the metrics store (see `disks`), and `disk`
+ * [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
+ * into the system, Zeabur's components, the services and what is free (see `memory_split`).
+ * Each node's disk comes from the metrics store (see `disks`), and `disk`
  * says when it could not. `403` when nodes cannot be listed; a refusal of pods, metrics or the
  * store leaves those parts out and says so.
  *
