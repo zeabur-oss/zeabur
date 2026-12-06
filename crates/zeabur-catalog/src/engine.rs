@@ -717,11 +717,16 @@ fn fixed_addresses(snapshot: &Snapshot, order: &[String], inputs: Inputs<'_>) ->
     fixed
 }
 
+/// The value of `layer` at `path`, unless it is absent, null or empty.
+fn held<'a>(layer: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
+    lookup(layer, path).filter(|v| !v.is_null() && v.as_str() != Some(""))
+}
+
 /// The person's layer of each chart release of `file` and the value of each Secret key.
 ///
 /// A release's layer is the given one, else the kept one; each `generated` value it does not
-/// hold is made and goes in. A Secret key is given, else kept, else generated. An address it
-/// generates goes into `picked`, so no other value takes it.
+/// hold is the kept one, else is made, and goes in. A Secret key is given, else kept, else
+/// generated. An address it generates goes into `picked`, so no other value takes it.
 fn resolve(
     file: &ComponentFile,
     inputs: Inputs<'_>,
@@ -732,27 +737,28 @@ fn resolve(
     let mut resolved = Resolved::default();
     for release in file.declaration.releases.iter().filter_map(Release::helm) {
         let given_layer = given.and_then(|s| s.releases.get(&release.name));
-        let mut layer = given_layer
-            .or_else(|| kept.and_then(|s| s.releases.get(&release.name)))
-            .cloned()
-            .unwrap_or_default();
+        let kept_layer = kept.and_then(|s| s.releases.get(&release.name));
+        let mut layer = given_layer.or(kept_layer).cloned().unwrap_or_default();
         let mut made = Vec::new();
         for generated in &release.generated {
-            let held = lookup(&layer, &generated.path)
-                .is_some_and(|v| !v.is_null() && v.as_str() != Some(""));
-            if held {
+            if held(&layer, &generated.path).is_some() {
                 continue;
             }
-            let Some(value) = generate(file, generated.generate, inputs.addresses, picked)? else {
-                continue;
+            // A given layer that leaves a generated value out keeps the one made before.
+            let value = if let Some(value) = kept_layer.and_then(|k| held(k, &generated.path)) {
+                value.clone()
+            } else {
+                let Some(value) = generate(file, generated.generate, inputs.addresses, picked)?
+                else {
+                    continue;
+                };
+                made.push(generated.path.clone());
+                Value::String(value)
             };
-            set_path(&mut layer, &generated.path, Value::String(value)).map_err(|e| {
-                Refusal::Broken {
-                    component: file.id.clone(),
-                    message: format!("{}: {e}", generated.path),
-                }
+            set_path(&mut layer, &generated.path, value).map_err(|e| Refusal::Broken {
+                component: file.id.clone(),
+                message: format!("{}: {e}", generated.path),
             })?;
-            made.push(generated.path.clone());
         }
         let mut values = release.values.clone();
         merge_values(&mut values, layer.clone());
@@ -1335,8 +1341,8 @@ pub fn verify(download: &Download, bytes: Vec<u8>) -> Result<String, String> {
 /// settings in `inputs`.
 ///
 /// A chart release writes the person's layer as a `HelmChartConfig` with the name of its
-/// `HelmChart`, before the chart, so the first install has it. A removal passes
-/// [`Resolved::default`], and deletes the steps' objects in reverse; the Secrets stay.
+/// `HelmChart`, before the chart, so the first install has it. A removal deletes the objects of
+/// [`removal_steps_of`] in reverse; the Secrets stay.
 ///
 /// The last step holds the objects Zeabur adds to the component ([`crate::zeabur`]) for a Zeabur
 /// in `zeabur_namespace`.
@@ -1372,6 +1378,41 @@ pub fn steps_of(
             }
             objects.push((chart_of(file, chart, contributions)?, FIELD_MANAGER));
             Ok(objects)
+        },
+    )?;
+    steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken(&file.id))?);
+    Ok(steps)
+}
+
+/// The steps of `file` that a removal deletes.
+///
+/// They are those of [`steps_of`] with no settings and no contributions, and the
+/// `HelmChartConfig` of each chart release's layer, which a later install would otherwise read
+/// back. A config that is not on the cluster is not deleted.
+///
+/// # Errors
+///
+/// A release does not read, or a file of `manifests` is missing.
+pub fn removal_steps_of(
+    file: &ComponentFile,
+    catalog_version: &str,
+    manifests: &Manifests,
+    zeabur_namespace: &str,
+) -> Result<Vec<Step>, Refusal> {
+    let mut steps = release_steps(
+        file,
+        catalog_version,
+        file.declaration.releases.iter(),
+        manifests,
+        &Resolved::default(),
+        |chart| {
+            Ok(vec![
+                (config_of(chart, &Map::new())?, SETTINGS_FIELD_MANAGER),
+                (
+                    chart_of(file, chart, &Contributions::default())?,
+                    FIELD_MANAGER,
+                ),
+            ])
         },
     )?;
     steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken(&file.id))?);
@@ -1585,14 +1626,7 @@ pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
                 .and_then(|s| s.get("values"))
                 .is_some() =>
         {
-            let values = |o: &DynamicObject| {
-                o.data
-                    .get("spec")
-                    .and_then(|s| s.get("values"))
-                    .cloned()
-                    .unwrap_or_else(|| Value::Object(Map::new()))
-            };
-            return values(found) == values(desired);
+            return layer_holds(desired, found);
         }
         Some(HelmChart::KIND | HelmChartConfig::KIND) => "spec",
         Some(Secret::KIND) => "data",
@@ -1603,6 +1637,69 @@ pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
         found.data.get(field).unwrap_or(&empty),
         desired.data.get(field).unwrap_or(&empty),
     )
+}
+
+/// Whether the cluster's `spec.values` holds the person's layer: every key of the layer, with its
+/// value, and no other key that [`SETTINGS_FIELD_MANAGER`] owns. A key that another field manager
+/// set (`kubectl`) stays after an apply that leaves it out [ssa], so it does not count. An object
+/// without field managers holds only the same values.
+///
+/// [ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+fn layer_holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
+    let values = |o: &DynamicObject| {
+        o.data
+            .get("spec")
+            .and_then(|s| s.get("values"))
+            .cloned()
+            .unwrap_or_else(|| Value::Object(Map::new()))
+    };
+    let (desired_values, found_values) = (values(desired), values(found));
+    let Some(entries) = found.metadata.managed_fields.as_ref() else {
+        return found_values == desired_values;
+    };
+    if !covers(&found_values, &desired_values) {
+        return false;
+    }
+    let mut owned = Vec::new();
+    for entry in entries
+        .iter()
+        .filter(|e| e.manager.as_deref() == Some(SETTINGS_FIELD_MANAGER))
+    {
+        if let Some(fields) = entry
+            .fields_v1
+            .as_ref()
+            .and_then(|f| f.0.get("f:spec"))
+            .and_then(|s| s.get("f:values"))
+        {
+            owned_paths(fields, &mut Vec::new(), &mut owned);
+        }
+    }
+    owned.iter().all(|path| {
+        path.iter()
+            .try_fold(&desired_values, |v, key| v.get(key.as_str()))
+            .is_some()
+    })
+}
+
+/// The paths of the leaves of a `fieldsV1` set: the keys under which it lists no field.
+fn owned_paths(fields: &Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    let children: Vec<(&str, &Value)> = fields
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| k.strip_prefix("f:").map(|k| (k, v)))
+        .collect();
+    if children.is_empty() {
+        if !path.is_empty() {
+            out.push(path.clone());
+        }
+        return;
+    }
+    for (key, child) in children {
+        path.push(key.to_owned());
+        owned_paths(child, path, out);
+        path.pop();
+    }
 }
 
 fn old_inputs(chart: &DynamicObject) -> Option<&String> {
@@ -2118,6 +2215,9 @@ mod tests {
 
     use serde_json::json;
     use zeabur_catalog_format::component::{self, Contribution, HealthResource, ReleaseRef};
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{
+        FieldsV1, ManagedFieldsEntry,
+    };
 
     use super::*;
     use crate::api;
@@ -2468,6 +2568,12 @@ mod tests {
         assert_eq!(own.layer["service"]["clusterIP"], "10.43.0.2");
         assert!(!own.write);
         assert_eq!(layer_written(&again), None);
+        // The same request again, whose layer has no address, keeps the kept ones and makes none.
+        let again = with_cluster_ips(&velero_given(), &kept, None);
+        let own = velero_settings(&again);
+        assert_eq!(own.generated, Vec::<String>::new());
+        assert_eq!(own.layer["service"]["clusterIP"], "10.43.0.2");
+        assert_eq!(own.layer["other"]["clusterIP"], "10.43.0.3");
 
         // A given address that no Service holds yet is not generated for another value.
         let mut layer = velero_layer("backups");
@@ -2708,6 +2814,34 @@ mod tests {
         more.data["spec"]["values"]["extra"] = json!(1);
         assert!(!holds(config, &more));
         assert!(holds(config, config));
+        // With field managers: a key that `kubectl` set holds, one Zeabur still owns does not.
+        let managed = |owned: Value| {
+            let mut found = more.clone();
+            found.metadata.managed_fields = Some(vec![
+                ManagedFieldsEntry {
+                    manager: Some(SETTINGS_FIELD_MANAGER.to_owned()),
+                    operation: Some("Apply".to_owned()),
+                    fields_v1: Some(FieldsV1(json!({"f:spec": {"f:values": owned}}))),
+                    ..ManagedFieldsEntry::default()
+                },
+                ManagedFieldsEntry {
+                    manager: Some("kubectl".to_owned()),
+                    operation: Some("Apply".to_owned()),
+                    fields_v1: Some(FieldsV1(json!({"f:spec": {"f:values": {"f:extra": {}}}}))),
+                    ..ManagedFieldsEntry::default()
+                },
+            ]);
+            found
+        };
+        let layer = config.data["spec"]["values"].as_object().unwrap();
+        let ours: Map<String, Value> = layer
+            .keys()
+            .map(|k| (format!("f:{k}"), json!({})))
+            .collect();
+        assert!(holds(config, &managed(Value::Object(ours.clone()))));
+        let mut stale = ours;
+        stale.insert("f:extra".to_owned(), json!({}));
+        assert!(!holds(config, &managed(Value::Object(stale))));
 
         let credentials = desired
             .iter()

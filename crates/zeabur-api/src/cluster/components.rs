@@ -40,9 +40,10 @@
 //! generated value, or the move of the old `catalog.zeabur.com/inputs` annotation
 //! ([`zeabur_catalog::migrate`]). Secret keys go into Secrets written before the release. A later
 //! plan reads both back, so an upgrade keeps them, and a generated value is never made again. A
-//! removal leaves the Secrets. A `HelmChart`, `HelmChartConfig` or Secret that holds other content
-//! than the plan's is written again. Zeabur refuses to write the layer when the cluster's
-//! `HelmChartConfig` has no `spec.values`: helm-controller has it from v0.16.27.
+//! removal deletes the layer's `HelmChartConfig` and leaves the Secrets. A `HelmChart`,
+//! `HelmChartConfig` or Secret that holds other content than the plan's is written again. Zeabur
+//! refuses to write the layer when the cluster's `HelmChartConfig` has no `spec.values`:
+//! helm-controller has it from v0.16.27.
 //!
 //! Every route is refused unless the person may do everything everywhere: writing a `HelmChart`
 //! makes helm-controller run Helm as a cluster administrator.
@@ -1128,15 +1129,14 @@ impl World {
         })
     }
 
-    /// The steps of `file` a removal deletes: no settings, and no values from other components.
+    /// The steps of `file` a removal deletes: its settings configs, and no values from other
+    /// components.
     async fn removed_steps(&self, file: &ComponentFile) -> Result<Vec<engine::Step>, ApiError> {
         let manifests = self.manifests([file]).await?;
-        engine::steps_of(
+        engine::removal_steps_of(
             file,
             &self.snapshot.index.catalog.version,
             &manifests,
-            &engine::Resolved::default(),
-            &engine::Contributions::default(),
             &self.zeabur_namespace,
         )
         .map_err(|r| refusal(&r))
@@ -1175,6 +1175,10 @@ impl World {
                 let found = read(cluster, &target)
                     .await?
                     .filter(|o| ours(&o.metadata, &step.component));
+                // A release whose layer was never written has no settings config to delete.
+                if desired.field_manager == SETTINGS_FIELD_MANAGER && found.is_none() {
+                    continue;
+                }
                 if target.kind == CustomResourceDefinition::KIND {
                     if found.is_some() {
                         leftovers.push(format!(

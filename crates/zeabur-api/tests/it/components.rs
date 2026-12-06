@@ -719,6 +719,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removal_deletes_the_settings_config_and_one_without_a_layer_has_none() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let (status, applied) =
+            velero(&app, "apply", &velero_values(&json!("backups"), CLOUD)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert!(dynamic(&cluster, "HelmChartConfig", "velero").is_some());
+        let configs = |plan: &Value| -> Vec<(String, String)> {
+            plan["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|s| s["writes"].as_array().unwrap())
+                .filter(|w| w["kind"] == "HelmChartConfig")
+                .map(|w| {
+                    (
+                        w["op"].as_str().unwrap().to_owned(),
+                        w["name"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+        let (status, plan) = call_for(&app, "velero", "plan", "remove", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(
+            configs(&plan),
+            [("delete".to_owned(), "velero".to_owned())],
+            "{plan}"
+        );
+
+        // cert-manager was installed with no layer: its removal deletes no config.
+        call(&app, "apply", "install", "0.7.0").await;
+        let (status, plan) = call(&app, "plan", "remove", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(configs(&plan), Vec::<(String, String)>::new(), "{plan}");
+    }
+
+    #[tokio::test]
     async fn a_cluster_whose_helm_chart_config_has_no_values_is_told_to_upgrade() {
         let cluster = cluster();
         put(&cluster, config_crd(false));

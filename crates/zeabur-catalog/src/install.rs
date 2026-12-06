@@ -35,7 +35,8 @@
 //! The Secret keys of the component are created before the releases: a key a person gives
 //! appears as a `<key>` placeholder, and a generated one is produced by `openssl rand` in the
 //! Helm form and marked in the others. Each release that needs a setting before install says so
-//! in a comment.
+//! in a comment. A value Zeabur generates into a release's layer (a Service's fixed `ClusterIP`)
+//! is a `<...>` placeholder that the comment lists.
 //!
 //! [helm-values]: https://helm.sh/docs/chart_template_guide/values_files/
 //! [helm-upgrade]: https://helm.sh/docs/helm/helm_upgrade/
@@ -53,6 +54,7 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use zeabur_catalog_format::common::{Distribution, Encoding, Generate, Reference};
 use zeabur_catalog_format::component::{self, Component, Secret as CatalogSecret};
+use zeabur_catalog_format::values::set_path;
 use zeabur_kube::k8s_openapi::Resource;
 use zeabur_model::PodSecurityLevel;
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
@@ -162,6 +164,22 @@ fn random(secret: &CatalogSecret) -> Option<String> {
     })
 }
 
+/// What a `generated` value of a release is, for a person who sets it.
+fn what_is_generated(generate: Generate) -> String {
+    match generate {
+        Generate::ClusterIp => "a free address of the cluster's Service CIDR".to_owned(),
+        Generate::Random { bytes, encoding } => format!(
+            "{bytes} random bytes in {}",
+            if encoding == Encoding::Base64url {
+                "base64url"
+            } else {
+                "hex"
+            }
+        ),
+        Generate::Unknown => "a value Zeabur generates".to_owned(),
+    }
+}
+
 /// Keeps an object when Flux prunes: a Namespace holds the volumes a component leaves, and a
 /// Secret the inputs a later install reads back [flux-prune].
 ///
@@ -178,6 +196,8 @@ struct Release<'a> {
     source: Source<'a>,
     values: Option<&'a Map<String, Value>>,
     settings: Option<&'a Map<String, Value>>,
+    /// The values Zeabur generates on install, which a person sets in a guide.
+    generated: &'a [component::Generated],
 }
 
 /// What one release installs.
@@ -224,6 +244,7 @@ impl<'a> Release<'a> {
                 },
                 values: Some(&r.values),
                 settings: Some(&r.settings),
+                generated: &r.generated,
             },
             component::Release::Manifest(r) => Self {
                 name: &r.name,
@@ -233,6 +254,7 @@ impl<'a> Release<'a> {
                 source: Source::Urls(r.resolved_urls()),
                 values: None,
                 settings: None,
+                generated: &[],
             },
             component::Release::Inline(r) => Self {
                 name: &r.name,
@@ -242,6 +264,7 @@ impl<'a> Release<'a> {
                 source: Source::Manifests(&r.manifests),
                 values: None,
                 settings: None,
+                generated: &[],
             },
             component::Release::Unknown => return Err("a release type it does not know".to_owned()),
         })
@@ -393,7 +416,17 @@ impl<'a> Rendered<'a> {
         let mut merged = Vec::new();
         let mut charts = Vec::new();
         for release in &releases {
-            let values = Value::Object(release.values.cloned().unwrap_or_default());
+            let mut values = release.values.cloned().unwrap_or_default();
+            for generated in release.generated {
+                if engine::lookup(&values, &generated.path)
+                    .is_none_or(|v| v.is_null() || v.as_str() == Some(""))
+                {
+                    let placeholder = format!("<{}>", what_is_generated(generated.generate));
+                    set_path(&mut values, &generated.path, Value::String(placeholder))
+                        .map_err(|e| format!("{}: {e}", generated.path))?;
+                }
+            }
+            let values = Value::Object(values);
             charts.push(Self::chart(id, release, &values)?);
             merged.push(if values.as_object().is_some_and(Map::is_empty) {
                 String::new()
@@ -440,13 +473,29 @@ impl<'a> Rendered<'a> {
     fn settings(&self) -> Vec<String> {
         self.releases
             .iter()
-            .filter_map(|r| Some((r, r.settings?, r.values?)))
-            .flat_map(|(release, schema, values)| {
-                crate::settings::problems(schema, values)
+            .flat_map(|release| {
+                Self::to_set(release)
                     .into_iter()
-                    .map(move |problem| format!("{}: {problem}", release.name))
+                    .map(move |line| format!("{}: {line}", release.name))
             })
             .collect()
+    }
+
+    /// What `release` needs a person to set before install: the problems of its values with its
+    /// `settings`, and each value Zeabur generates, which the guide holds as a placeholder.
+    fn to_set(release: &Release<'_>) -> Vec<String> {
+        let mut lines = match (release.settings, release.values) {
+            (Some(schema), Some(values)) => crate::settings::problems(schema, values),
+            _ => Vec::new(),
+        };
+        lines.extend(release.generated.iter().map(|g| {
+            format!(
+                "{}: {}, which Zeabur picks on install",
+                g.path,
+                what_is_generated(g.generate)
+            )
+        }));
+        lines
     }
 
     /// The component's Secrets, each with its keys: several keys may share one Secret, so each
@@ -644,10 +693,7 @@ impl<'a> Rendered<'a> {
 
     /// A comment on the values `release` needs a person to set before install; empty when none.
     fn settings_comment(release: &Release<'_>) -> String {
-        let (Some(schema), Some(values)) = (release.settings, release.values) else {
-            return String::new();
-        };
-        let problems = crate::settings::problems(schema, values);
+        let problems = Self::to_set(release);
         if problems.is_empty() {
             return String::new();
         }
@@ -1104,10 +1150,42 @@ mod tests {
     /// The `HelmChart` and Namespace objects of the k3s form are the ones Zeabur's installer
     /// writes, without the annotations of the catalog release it installs from.
     #[test]
+    fn a_generated_value_is_a_placeholder_and_a_setting_in_every_form() {
+        let guide = guide("zeabur-builder", "zeabur").unwrap();
+        let note = "zot: service.clusterIP: a free address of the cluster's Service CIDR, which \
+                    Zeabur picks on install";
+        assert!(
+            guide.settings.iter().any(|s| s == note),
+            "{:?}",
+            guide.settings
+        );
+        for form in &guide.formats {
+            assert!(
+                form.text
+                    .contains("clusterIP: <a free address of the cluster's Service CIDR>"),
+                "{:?}",
+                form.format
+            );
+            assert!(
+                form.text.contains("#   service.clusterIP: a free address"),
+                "{:?}",
+                form.format
+            );
+        }
+    }
+
+    #[test]
     fn the_k3s_form_holds_the_objects_the_installer_writes() {
         let key = |o: &Value| format!("{}/{}", o["kind"], o["metadata"]["name"]);
         for component in snapshot().components.into_values() {
-            if !component.declaration.secrets.is_empty() {
+            // A guide holds a placeholder where Zeabur makes a value; the test below checks it.
+            let generates = component
+                .declaration
+                .releases
+                .iter()
+                .filter_map(component::Release::helm)
+                .any(|r| !r.generated.is_empty());
+            if !component.declaration.secrets.is_empty() || generates {
                 continue;
             }
             let id = component.id.clone();
