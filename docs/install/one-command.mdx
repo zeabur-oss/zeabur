@@ -9,9 +9,19 @@ Already have a cluster? [Install Zeabur OSS in an existing cluster](existing-clu
 
 ## Before you begin
 
-- **A Linux server** with a public IP address, and ports 80 and 443 open to the internet. Let's Encrypt checks the addresses over port 80. For the memory and disk K3s needs, see Zeatend's [Supported servers and files](https://oss.zeabur.com/docs/zeatend/reference/hosts/). Zeabur OSS runs on top of that. In a test on a server with 1 vCPU and 2 GiB of memory, about 850 MiB of memory was left after Zeabur OSS, Zeabur Identity and cert-manager were installed, and one small app from a prebuilt image ran there. Zeabur Builder wasn't tried on a server that small.
+- **A Linux server** with a public IP address, and ports 80 and 443 open to the internet. Let's Encrypt checks the addresses over port 80. For the memory and disk K3s needs, see Zeatend's [Supported servers and files](https://oss.zeabur.com/docs/zeatend/reference/hosts/). Zeabur OSS runs on top of that. In a test on a server with 1 vCPU and 2 GiB of memory, about 850 MiB of memory was left after Zeabur OSS, Zeabur Identity and cert-manager were installed, and one small app from a prebuilt image ran there. In another test on a server with 2 GiB of memory, about 600 to 700 MiB stayed free with Zeabur OSS, Zeabur Builder and one small build running; see [Build and deploy a service from Git](../deploy/git.mdx).
 - **Root on the server**, over SSH. Run the commands below as root. If you sign in as a regular user, run `sudo -i` first.
 - **Zeatend, Helm 4 and `zeabur-identityctl` on the server.** To get Zeatend, see [Download Zeatend](https://oss.zeabur.com/docs/zeatend/get-started/install/#download-zeatend) in Zeatend's docs. The first step below gets the other two.
+
+How much memory each server needs depends on what you'll do:
+
+| What you'll do | Memory per server |
+|---|---|
+| Deploy only prebuilt images, templates and databases | At least 2 GiB |
+| Build from Git | At least 4 GiB |
+| Build often, or run CI/CD | 8 GiB leaves more room |
+
+Each server also needs at least 30 GiB of disk.
 
 <Steps>
 <Step>
