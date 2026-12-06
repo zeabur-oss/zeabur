@@ -9851,7 +9851,9 @@ components:
           description: The destination's name.
         object:
           type: object
-          description: "The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else."
+          description: |-
+            The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
+            keys, nothing else.
         secretAccessKey:
           type: string
           description: The key the secret access key goes under.

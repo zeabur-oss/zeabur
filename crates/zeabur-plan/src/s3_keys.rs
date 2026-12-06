@@ -1,7 +1,8 @@
 //! The keys of an S3 destination copied into a project's Secret ([`Change::CopyS3Keys`]).
 //!
-//! The change gives the whole Secret: its name, `type` and `stringData`, nothing else. The plan
-//! writes it with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that names the
+//! The change gives the whole Secret: its name, labels, `type` and `stringData`, nothing else.
+//! The labels let a form mark the copy as its own, such as a database's `zeabur.com/database`. The
+//! plan writes it with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that names the
 //! destination; the apply reads the destination's keys as the person and writes them. A new
 //! Secret is created; an existing one that no tool manages gets a merge patch of that
 //! `stringData` and the marks, and keeps the keys it does not name, unread. The copy is the only
@@ -97,6 +98,17 @@ impl Planner<'_> {
                 at,
                 &[Step::field("data"), Step::field(key)],
                 &format!("data.{key}"),
+            )?;
+        }
+        for key in labels.keys().filter(|key| *key != LABEL) {
+            self.claim(
+                at,
+                &[
+                    Step::field("metadata"),
+                    Step::field("labels"),
+                    Step::field(key),
+                ],
+                &format!("metadata.labels.{key}"),
             )?;
         }
         self.claim_marks(at)?;
@@ -217,15 +229,15 @@ fn set(object: &mut Value, path: &[&str], value: Value) {
     }
 }
 
-/// Refuses `object` unless it is a whole Secret a copy may write: a name, `type` and string
-/// `stringData`.
+/// Refuses `object` unless it is a whole Secret a copy may write: a name, string labels, `type`
+/// and string `stringData`.
 fn whole_secret(object: &Value) -> Result<(), PlanError> {
     let refused = || {
         error(
             ErrorKind::Invalid,
             "s3_keys_not_whole_secret",
-            "The keys of an S3 destination go into a Secret given by its name, type and \
-             stringData only.",
+            "The keys of an S3 destination go into a Secret given by its name, labels, type \
+             and stringData only.",
         )
     };
     let Some(fields) = object.as_object() else {
@@ -234,14 +246,21 @@ fn whole_secret(object: &Value) -> Result<(), PlanError> {
     let known = fields.keys().all(|key| {
         ["apiVersion", "kind", "metadata", "type", "stringData"].contains(&key.as_str())
     });
+    let strings = |map: Option<&Value>| {
+        map.is_none_or(|map| {
+            map.as_object()
+                .is_some_and(|map| map.values().all(Value::is_string))
+        })
+    };
     let named = object
         .get("metadata")
         .and_then(Value::as_object)
-        .is_some_and(|meta| meta.keys().all(|key| key == "name" || key == "namespace"));
-    let strings = object.get("stringData").is_none_or(|data| {
-        data.as_object()
-            .is_some_and(|map| map.values().all(Value::is_string))
-    });
+        .is_some_and(|meta| {
+            meta.keys()
+                .all(|key| ["name", "namespace", "labels"].contains(&key.as_str()))
+                && strings(meta.get("labels"))
+        });
+    let strings = strings(object.get("stringData"));
     if fields.get("kind").and_then(Value::as_str) != Some("Secret") || !known || !named || !strings
     {
         return Err(refused());
@@ -298,9 +317,9 @@ mod tests {
 
     /// A copy gives the whole Secret: labels, annotations or `data` of its own are refused.
     #[test]
-    fn a_copy_gives_only_a_name_type_and_string_data() {
+    fn a_copy_gives_only_a_name_labels_type_and_string_data() {
         for (pointer, value) in [
-            ("/metadata/labels", json!({"app": "db"})),
+            ("/metadata/labels", json!({"app": 1})),
             ("/metadata/annotations", json!({"note": "x"})),
             ("/data", json!({"REGION": "ZXU="})),
         ] {
@@ -314,6 +333,20 @@ mod tests {
             let refused = copy_into(&existing(), object).unwrap_err();
             assert_eq!(refused.code, "s3_keys_not_whole_secret", "{pointer}");
         }
+    }
+
+    /// A database's form labels the copy as its own.
+    #[test]
+    fn a_copy_keeps_the_labels_it_gives() {
+        let mut object = backups();
+        object["metadata"]["labels"] = json!({"zeabur.com/database": "pg"});
+        let plan = copy_into(&existing(), object).unwrap();
+        assert!(
+            serde_json::to_string(&plan)
+                .unwrap()
+                .contains("zeabur.com/database"),
+            "{plan:?}"
+        );
     }
 
     /// A Secret that Helm manages is refused as a whole: Helm would put its keys back.
@@ -338,6 +371,19 @@ mod tests {
             "apiVersion": "v1", "fieldsType": "FieldsV1",
             "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/s3-destination": {}}}}}]);
         let refused = copy_into(&secret, backups()).unwrap_err();
+        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
+    }
+
+    /// A label the copy gives that Helm owns on the Secret is refused: Helm would put it back.
+    #[test]
+    fn a_given_label_a_tool_owns_is_refused() {
+        let mut secret = existing();
+        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
+            "apiVersion": "v1", "fieldsType": "FieldsV1",
+            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/database": {}}}}}]);
+        let mut object = backups();
+        object["metadata"]["labels"] = json!({"zeabur.com/database": "pg"});
+        let refused = copy_into(&secret, object).unwrap_err();
         assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
     }
 

@@ -618,7 +618,8 @@ impl Change {
 pub struct CopyS3KeysChange {
     /// The destination's name.
     pub destination: String,
-    /// The Secret: `metadata.name`, `type` and `stringData` with its other keys, nothing else.
+    /// The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
+    /// keys, nothing else.
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     pub object: Value,
     /// The key the access key ID goes under.
