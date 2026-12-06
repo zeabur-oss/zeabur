@@ -193,6 +193,8 @@ kubectl apply -f velero.yaml
 
 You can also commit the file to a GitOps repository for Flux or Argo CD to apply. Make later changes and removals in this file.
 
+A component that Zeabur OSS installed from the components page keeps your values in the `HelmChartConfig` with the chart's name, not in the `HelmChart`. See [Change a component's values](../cluster/components.mdx#change-a-components-values).
+
 ## `templates export`
 
 ```sh

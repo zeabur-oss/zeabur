@@ -1232,6 +1232,8 @@ export const zhCN: Messages = {
       : `${name} 无法在这个集群的 ${others} 节点上运行，而且它的 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自己把下面这几行加到 ${name} 的 Helm values。`,
+  "components.edited": (managers, chart) =>
+    `${managers} 改了 HelmChart ${chart} 的设置值，所以 Zeabur 无法再写入它。第一个命令把这项修改保留在同名的 HelmChartConfig，第二个命令把 HelmChart 交还给 Zeabur。两个都运行后，再重新检查计划。`,
   "components.steps": "步骤",
   "components.rewrite": (name) => `会继续运行，只去掉 ${name} 加上的设置。`,
   "components.op.apply": "更新",
@@ -1253,6 +1255,10 @@ export const zhCN: Messages = {
   "components.packaged": (by, chart) =>
     `这是 ${by} 的内置组件。要修改设置，请创建名为 ${chart} 的 HelmChartConfig。`,
   "components.packagedHow": "示例",
+  "components.valuesWhere":
+    "要修改设置值，请点击“管理”，或修改它的 HelmChartConfig 的 spec.values。它的 HelmChart 会由 Zeabur 重新写入。",
+  "components.valuesHow": "做法",
+  "components.valuesAnchor": "修改组件的设置值",
   "components.memoryIdle": (idle) => `空闲时约用 ${idle} 内存。`,
   "components.memoryBuild": (total, idle) => `运行一次构建时约用 ${total} 内存，空闲时约 ${idle}。`,
   "components.memoryLoad": (total, idle) => `有负载时约用 ${total} 内存，空闲时约 ${idle}。`,

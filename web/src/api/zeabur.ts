@@ -4803,6 +4803,20 @@ export type ComponentWarning =
        */
       selected: boolean
     }
+  | {
+      /** The `HelmChart`, in `kube-system`. */
+      chart: string
+      /** The component. */
+      component: string
+      /**
+       * The `HelmChartConfig` that keeps the change, YAML: the difference between the
+       * `HelmChart`'s values and Zeabur's, as a merge patch (RFC 7396) in `spec.values`.
+       */
+      config: string
+      kind: "edited"
+      /** The field managers that own `spec.valuesContent`, such as `kubectl-edit`. */
+      managers: string[]
+    }
 
 /**
  * What installing or removing a component writes, and how far it has come.

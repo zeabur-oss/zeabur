@@ -52,6 +52,18 @@ An install that stopped shows **Incomplete** on its card and on **Cluster** → 
 
 If the dialog says the component is already installed and not by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
 
+## Change a component's values
+
+To change the values of a component Zeabur OSS installed, click **Manage** on its card and edit **Values**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
+
+```sh
+kubectl edit helmchartconfig <chart> -n kube-system
+```
+
+helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the **Values** field shows it.
+
+Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If someone changed it, the chart's step shows **Failed**, and the dialog shows two commands: the first keeps the change in the `HelmChartConfig`, and the second clears the field managers of the `HelmChart` so Zeabur OSS can write it again. Run both, then review the plan again.
+
 ## Install with zeaburctl
 
 <Steps>
