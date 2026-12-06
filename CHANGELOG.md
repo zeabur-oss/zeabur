@@ -2,6 +2,173 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.6 (2026-12-06)
+
+### Breaking Changes
+
+#### Read Zeabur Catalog v2 and keep your component values in the HelmChartConfig
+
+Zeabur reads the catalog from `https://oss-catalog.zeabur.com/v2/`. If you set `catalog.url` in the chart's values, change `/v1/` to `/v2/`.
+
+The values you set for a component's chart go into `spec.values` of the HelmChartConfig with the chart's name, under the field manager `zeabur-settings`. The HelmChart holds the catalog's values. Zeabur no longer writes the `catalog.zeabur.com/inputs` annotation; the first plan after the upgrade moves the values in that annotation to the HelmChartConfig. A value that you set with `kubectl` in `spec.values` stays when Zeabur applies the component again. When you save a key in the form that you also set with `kubectl`, the form's value replaces it. When you remove a key in the form, only that key goes.
+
+Installing a component that takes values needs helm-controller v0.16.27 or later (K3s or RKE2 1.33 or later). On an older cluster, the plan tells you to upgrade.
+
+Zeabur compares the architectures of a template or component with the `kubernetes.io/arch` labels of the nodes. If no node matches, the plan is refused. If only some nodes match, the plan shows a warning.
+
+`zeaburctl components export` no longer takes `--profile`. The catalog has one set of values for each component.
+
+### Features
+
+#### Offer PostgreSQL 19 for new databases
+
+The new-database form offers PostgreSQL 19 next to 18, 17 and 16. PostgreSQL 18 stays the default. A Docker Compose service on `postgres:19` keeps version 19 when you import it.
+
+#### Show the template's setup guide in the deploy form
+
+The app template form folds the template's README under **Setup guide**, in the interface language, or in English when the template has no translation. A catalog release without READMEs keeps the link to the guide's page.
+
+### Fixes
+
+#### Each backed-up object shows one state on every screen
+
+A project's backups now give each volume, database cluster and namespace one state (ok, failing, waiting for its first backup, no schedule, or unknown) and its own last ten backups, newest first. A volume's card lists only its own backups, with the schedule, the backup tool and the keys behind "Backup settings". When the project's Velero backup also copies the volume, one line says so. A failing backup shows in the project's Needs attention.
+
+The `runs` list of `GET /api/v1/projects/{project}/backups` is gone, and each coverage row now has `state` and `points` in place of `lastRun`.
+
+#### Cluster Backups shows the same state as each project
+
+A storage location on Cluster Backups now follows its newest finished backup. A location that Velero can reach, but whose newest backup failed, says so instead of "Reachable". A new list at the top names every project with a failing or unreadable volume, database or namespace, with the same state the project's own Backups tab shows.
+
+`GET /api/v1/cluster/backups` gives each location a `state` and each backup the `location` it wrote to. `GET /api/v1/cluster/backups/targets` is new.
+
+#### Error messages say whether the cluster or Zeabur failed
+
+When a part of the cluster fails a request, such as an admission webhook with no running pod, the error now says the cluster could not complete the request and asks you to read the details. It no longer says something went wrong in Zeabur. The API returns these errors with the new problem kind `cluster-error` and status `500`.
+
+When Zeabur stops a project deletion because it cannot read a database or one of its backups, the error now says the request conflicts with how things are now. It no longer says the cluster rejected the change.
+
+#### Three interface lines no longer say what is not true
+
+- On the cluster overview, an issuer without ACME solvers, such as a CA issuer, no longer shows "—" before what it can sign.
+- The note under node alerts no longer says alerts are kept per project. Node alerts belong to no project.
+- The project delete plan points to "Restore deleted project" only when the cluster has a Velero backup of the project. Otherwise it says to restore a database or volume from its S3 backup in a new project, and links to the steps.
+
+#### More data-store images are recognised
+
+Zeabur now recognises more images as data stores, so they get the right icon, the data lane in the architecture view and the public-port warning. The new images include Redis Stack, Dragonfly, TimescaleDB, pgvector, PostGIS, Meilisearch, Qdrant, Redpanda and InfluxDB.
+
+#### A database's Backups tab shows the same state as the project
+
+The Backups tab of a database shows one state and the database's own last backups, the same card a volume has. It reads them from the project's backups, so the tab and Needs attention agree, and the tab no longer says there is no backup yet above a list of backups. This holds for every engine Zeabur backs up, not only PostgreSQL.
+
+The `target` of a database in `GET /api/v1/projects/{project}/backups` has its `engine`, so databases of two engines may share a name. A database of MongoDB, MySQL or MariaDB now has a row with its state and backups too. The rule that a database has no backup schedule is still PostgreSQL's.
+
+#### A database's overview shows its status the way a service's does
+
+- The overview card shows the ready replicas next to the status, such as "Ready 1/1". Open the count to see each replica, which one is the primary, and a link to the replica settings.
+- The card says when the database last started, as a service's card does.
+- The page header shows the ready count next to the status.
+- The interface and the docs call a database's servers replicas everywhere. "Instances" is gone.
+
+#### Databases are listed with the services
+
+The project sidebar now lists databases together with the services, with a database icon, in the group their `zeabur.com/group` or `app.kubernetes.io/part-of` label names. The separate Databases section is gone.
+
+The projects list now counts databases in a project's services and health, so a project with only a database no longer says it has no services. The API gives each database its `group`.
+
+#### A field Zeabur cannot read names its apiVersion
+
+When Zeabur cannot use a field of an operator's object, the message now names the `apiVersion` it read the object as, such as `postgresql.cnpg.io/v1`, in place of an operator release. The release was typed by hand and could differ from the one the catalog installs.
+
+#### Services group by app.kubernetes.io/part-of, and the sidebar has no role sections
+
+A workload with no `zeabur.com/group` label is now in the group its `app.kubernetes.io/part-of` label names, so the services of a Helm chart that sets `part-of` are listed together. An empty `zeabur.com/group` label keeps a workload in no group. When you move such a workload to **Ungrouped**, Zeabur sets that empty label. When you move it back to the group `part-of` names, Zeabur removes the label, so the workload follows the chart again.
+
+The project sidebar no longer sorts services into role sections such as **Web** and **Data**. With no groups, it lists all services in one list. Each service still shows its role icon.
+
+#### Home shows your projects sooner
+
+Home now shows the projects as soon as they are read. The problems section now comes after the projects, and it and the warnings load in their own place, so a slow read no longer holds back the whole page or moves the projects.
+
+#### Log history works without Zeabur Proxy
+
+When Zeabur has no Zeabur Proxy, such as in Zeabur Desktop and `zeaburctl ui`, the Logs tab now reads log history from the cluster's VictoriaLogs through the Kubernetes API as you. This needs `get` on `services/proxy` for the log store's Service, which is the right to read every project's logs, and the page names it when it is missing. The log store is `observability/vlsingle-victoria-logs:9428` unless you set `--logs-service` (`ZEABUR_LOGS_SERVICE`, or `logsStore.service` in the Helm chart).
+
+#### A component input can take a map, such as Zeabur Builder's agent sign-in
+
+An input whose catalog default or test value is a map asks for its value as YAML in the install dialog, with the catalog's description below it. The value goes to its path in the chart's values as one object, and the component's settings show it again. Plan and apply refuse a value that is not a map, and name the input. The API has the input kind `map`, and an input value can be an object.
+
+Zeabur now reads Zeabur Catalog v0.6.6, which has map input values and says where the objects of a component belong.
+
+#### system-upgrade-controller, Falco and notification channels are read through typed kinds
+
+Zeabur now reads system-upgrade-controller plans, Falco's policy reports and VictoriaMetrics `VMAlertmanagerConfig` objects through small types that are checked against the CRDs of the releases the catalogue installs, as it does for Zeabur Builder. A plan that does not read is left out of the upgrade assessment and shown as unreadable, a report that does not read is named in `unread` and the other reports still show, and a notification channel that does not read is named in the new `unread` of the notification channels. Before, a single such object made the whole answer fail or was read with default values. The notification pages list those channels and no longer show a healthy verdict while one cannot be read.
+
+#### Network policy answers use namespace labels and ports
+
+When you check which services can reach each other, Zeabur now reads the labels of the namespaces you can list, so a policy that admits a namespace by any label gives a clear answer. It also follows each Service port to the port the pod receives, and checks named ports, port ranges and protocols. Before, both cases showed "limited". A namespace you cannot list, or a service no Kubernetes Service selects, still shows "limited".
+
+#### The project overview counts databases as services
+
+The services table on a project's overview now lists the project's databases with the services, with their state, ready members and restarts, and sorts and filters them together. The service count and the health badge include them, so the overview, the sidebar and the projects list give the same number. The separate Databases panel is gone; New → Database still creates one. A project with only a database no longer shows the first-steps page.
+
+#### A component offers an update when Zeabur changes what it adds to it
+
+When you install VictoriaMetrics or VictoriaLogs, Zeabur also adds objects of its own: the alert rules for notifications, and the network policy that lets Zeabur Proxy read logs. Before, a newer Zeabur never wrote these objects again. Now the component shows **Update available** on the Components page, and **Manage** writes the update. The notification rules use the same check.
+
+#### Components added to a chart k3s or RKE2 installs get that chart's full settings
+
+When a component such as CrowdSec adds settings to Traefik that k3s or RKE2 installed, Zeabur now also writes Traefik's own catalog settings, as it does for a Traefik it installed. Before, only the added settings were written, so CrowdSec found no access log and detected nothing.
+
+Zeabur does this only when the cluster's chart has the same major version as the catalog's. Otherwise it refuses and says to upgrade the cluster or turn off its packaged chart. k3s 1.36 and older package Traefik charts 39 and 40, and the catalog uses chart 42.
+
+#### Percona MongoDB, MongoDB Community and Dragonfly are read through checked types
+
+Zeabur now reads these three database kinds through small types that are checked against the operator CRDs. A database that does not read shows as one unreadable row, and the other databases still show. A database with no status yet shows as starting.
+
+#### Project pages open faster when Zeabur runs far from the cluster
+
+A project page now waits on fewer kube-apiserver requests one after another: discovery, the controllers of failed Jobs, and the last reads run at the same time.
+
+#### The API says where each object of a project belongs
+
+`GET /api/v1/projects/{project}/placement` puts each object under a service, database or volume and on its Backups, Domains, Scaling, Variables or Runs tab, or in Other resources. Objects of a catalog component's CRDs go where the component declares, such as a mariadb-operator Backup on its MariaDB's Backups tab and a K8up Schedule on each volume it backs up. Only the newest run of a schedule counts toward the state, so an old failed backup no longer keeps a database red.
+
+#### Start the service after a restore opens its plan at once
+
+After you restore a volume in place, "Start the service" on the volume's Settings tab now opens the plan dialog right away. Before, it only added a change to the draft bar, so the click looked like it did nothing. Switching the service to the new volume works the same way.
+
+#### A closed button says which action is missing and whom to ask
+
+- A closed button no longer names a role or a Kubernetes rule. It says which action you may not do, and to ask a project admin or a cluster administrator.
+- The YAML view's Edit and Delete follow the object's own access reviews: `GET /api/v1/projects/{project}/objects/{group}/{version}/{resource}/{name}` answers `canEdit` and `canDelete`.
+- `GET /api/v1/rights` is removed. Zeabur asks kube-apiserver what you may do and keeps no permission table of its own.
+
+#### One SeaweedFS store that does not read no longer fails a project's object storage
+
+Zeabur now reads the SeaweedFS Operator's stores, buckets, access keys and IAM objects through small types that are checked against the operator CRDs. A store that does not read shows as one row that says why, and the other stores still show. A bucket, access key or IAM object that does not read is named, and what depends on it is left out. Before, one such object made the whole answer fail.
+
+A store with no status yet, or with no `Ready` condition yet, shows as starting, not unknown. A bucket whose reclaim policy is a value Zeabur does not know no longer shows as keeping its contents; whether deleting it deletes them is shown as unknown.
+
+#### API answers say where their time went
+
+Every API answer now carries a `Server-Timing` header: `kube` is the time Zeabur waited on kube-apiserver, with the number of requests it sent, and `total` is the whole answer. The browser's network panel shows them, which makes a slow page easy to explain.
+
+#### A link to a part of Settings opens the page at that part
+
+A link such as `?tab=settings#storage` now opens Settings scrolled to the part it names. Before, the page stayed at the top when the part loaded after the tab opened.
+
+#### One Velero object that does not read no longer fails a project's backups
+
+Zeabur reads Velero's schedules, backups, storage locations, volume backups, restores and download requests through types that list only the fields it uses, checked against the CRDs of the Velero release the catalogue installs. On a project's backups, a Velero schedule or backup that does not read is one row that says why and counts as possibly covering the project and its volumes; the other objects still show. Before, one such object made the whole answer fail. A Velero backup that does not read also counts as a backup a project deletion may lose. Fields of a schedule or storage location that Zeabur does not know stay as they are when Zeabur changes it.
+
+A Velero or K8up backup that its operator has not picked up yet, with no status, now shows as running, not unknown. A Velero download request whose status does not read fails at once with the reason, not after the wait for a signed URL.
+
+#### Backups read Velero where its server runs
+
+Zeabur finds Velero's server Deployment by the labels of the chart or `velero install` and reads Velero in that Deployment's namespace. A Velero you installed yourself in another namespace now shows on the Backups pages. Before, Zeabur picked a namespace from the objects it could list, so a stray location in another namespace could change what the pages showed. When Velero servers run in two namespaces, the Backups page says it cannot tell which one holds the cluster's backups instead of picking one.
+
 ## 0.3.5 (2026-12-02)
 
 ### Features
