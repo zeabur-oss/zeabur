@@ -13841,6 +13841,7 @@ export const getApplyS3DestinationsUrl = () => {
 
 /**
  * @summary Carries out a destinations plan by its token: checks it, dry-runs every write, then writes.
+A Namespace the plan creates is written before the others are dry-run.
  */
 export const applyS3Destinations = async (
   s3DestinationsApply: S3DestinationsApply,

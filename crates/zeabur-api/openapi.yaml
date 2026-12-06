@@ -1187,7 +1187,9 @@ paths:
     post:
       tags:
       - cluster
-      summary: "Carries out a destinations plan by its token: checks it, dry-runs every write, then writes."
+      summary: |-
+        Carries out a destinations plan by its token: checks it, dry-runs every write, then writes.
+        A Namespace the plan creates is written before the others are dry-run.
       operationId: applyS3Destinations
       requestBody:
         content:
