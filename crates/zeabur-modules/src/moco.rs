@@ -33,7 +33,7 @@
 //! [moco-types]: https://github.com/cybozu-go/moco/blob/v0.37.0/api/v1beta2/mysqlcluster_types.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
-mod view;
+pub mod crd;
 
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -42,13 +42,12 @@ use zeabur_model::ViewGap;
 use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Status};
 
-use self::view::{ClaimTemplate, Cluster, Container, Policy, StatusCondition};
+use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
-use crate::view::{read, unique};
-use crate::{Module, NotReadable, Read, filled};
+use crate::{Module, NotReadable, Read, filled, try_parsed};
 
-/// The `apiVersion` the views read, named in a gap.
+/// The `apiVersion` of MOCO's kinds, named in a gap.
 const VERSION: &str = "moco.cybozu.com/v1beta2";
 
 /// The module.
@@ -81,132 +80,41 @@ pub const WRITABLE: &str = "moco-writable";
 /// The key of `moco-writable`'s password in the Secret `moco-<cluster>`.
 pub const WRITABLE_KEY: &str = "WRITABLE_PASSWORD";
 
-/// What a `MySQLCluster` or a `BackupPolicy` says that Zeabur could not read, by what it would
-/// have decided.
-#[derive(Default)]
-struct Gaps {
-    /// `spec.offline`, `spec.replicas` and the status: without them the state is not known.
-    state: Vec<ViewGap>,
-    /// Shown values: the image, the resources, the storage and the primary.
-    shown: Vec<ViewGap>,
-    /// The backup policy and the last backup: without them what backups can do is not known.
-    backups: Vec<ViewGap>,
-}
-
-/// What Zeabur concludes from a `MySQLCluster`, each field read or named as a gap.
-struct Facts<'a> {
-    offline: bool,
-    replicas: Option<i64>,
-    policy_name: Option<String>,
-    mysqld: Option<&'a Container>,
-    data_claim: Option<&'a ClaimTemplate>,
-    conditions: &'a [StatusCondition],
-    has_conditions: bool,
-    generation: Option<i64>,
-    synced: i64,
-    primary_index: Option<i64>,
-    last_backup: Option<String>,
-}
-
-fn facts<'a>(view: &'a Cluster, spec: &'a view::ClusterSpec, gaps: &mut Gaps) -> Facts<'a> {
-    if view.spec.is_none() {
-        for own in [&mut gaps.state, &mut gaps.shown, &mut gaps.backups] {
-            own.push(ViewGap::unset("spec", VERSION));
-        }
-    }
-    let containers = spec
-        .pod_template
-        .get("spec.podTemplate", VERSION, &mut gaps.shown)
-        .and_then(|t| t.spec.as_ref())
-        .and_then(|s| s.containers.as_deref())
-        .unwrap_or_default();
-    let status = view.status.as_ref();
-    let conditions = status.and_then(|s| {
-        s.conditions
-            .get("status.conditions", VERSION, &mut gaps.state)
-    });
-    Facts {
-        offline: spec.offline.get("spec.offline", VERSION, &mut gaps.state) == Some(&true),
-        replicas: spec
-            .replicas
-            .get("spec.replicas", VERSION, &mut gaps.state)
-            .copied(),
-        policy_name: spec
-            .backup_policy_name
-            .get("spec.backupPolicyName", VERSION, &mut gaps.backups)
-            .and_then(|n| filled(Some(n))),
-        mysqld: containers
-            .iter()
-            .find(|c| c.name.as_deref() == Some("mysqld")),
-        data_claim: spec
-            .volume_claim_templates
-            .get("spec.volumeClaimTemplates", VERSION, &mut gaps.shown)
-            .into_iter()
-            .flatten()
-            .find(|c| c.metadata.as_ref().and_then(|m| m.name.as_deref()) == Some("mysql-data")),
-        conditions: conditions.map_or(&[], Vec::as_slice),
-        has_conditions: conditions.is_some(),
-        generation: status
-            .and_then(|s| {
-                s.reconcile_info
-                    .get("status.reconcileInfo", VERSION, &mut gaps.state)
-            })
-            .and_then(|r| r.generation),
-        synced: status
-            .and_then(|s| {
-                s.synced_replicas
-                    .get("status.syncedReplicas", VERSION, &mut gaps.state)
-            })
-            .copied()
-            .unwrap_or(0),
-        primary_index: status
-            .and_then(|s| {
-                s.current_primary_index
-                    .get("status.currentPrimaryIndex", VERSION, &mut gaps.shown)
-            })
-            .copied(),
-        last_backup: status
-            .and_then(|s| s.backup.get("status.backup", VERSION, &mut gaps.backups))
-            .and_then(|b| filled(b.time.as_ref())),
-    }
-}
-
-/// A condition of the `MySQLCluster`, by its type.
-fn condition<'a>(facts: &Facts<'a>, kind: &str) -> Option<&'a StatusCondition> {
-    facts
-        .conditions
-        .iter()
-        .find(|c| c.r#type.as_deref() == Some(kind))
-}
-
 /// The state of a `MySQLCluster`: paused while `spec.offline` holds, else the kstatus generic
 /// rule with `status.reconcileInfo.generation` as the observed generation, then its conditions.
-fn state(meta: &ObjectMeta, facts: &Facts<'_>, members: i64) -> State {
-    if facts.offline {
+/// A `MySQLCluster` with no status yet is not initialized: it is progressing.
+fn state(cluster: &MySQLCluster, members: i64) -> State {
+    if cluster.spec.offline == Some(true) {
         return State::Paused;
     }
-    let status = GenericStatus {
-        observed_generation: facts.generation,
-        conditions: facts
-            .conditions
+    let status = cluster.status.as_ref();
+    let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
+    let generic = GenericStatus {
+        observed_generation: status
+            .and_then(|s| s.reconcile_info)
+            .and_then(|r| r.generation),
+        conditions: conditions
             .iter()
             .map(|c| Condition {
-                type_: c.r#type.clone().unwrap_or_default(),
-                status: c.status.clone().unwrap_or_default(),
+                type_: c.kind.clone(),
+                status: c.status.as_str().to_owned(),
                 reason: c.reason.clone(),
                 message: c.message.clone(),
             })
             .collect(),
     };
     let holds = |kind: &str| {
-        status
-            .conditions
+        conditions
             .iter()
-            .any(|c| c.type_ == kind && c.status == "True")
+            .any(|c| c.kind == kind && c.status == ConditionStatus::True)
     };
-    match readiness::generic(meta, &status).readiness.status {
+    let synced = status.and_then(|s| s.synced_replicas).unwrap_or(0);
+    match readiness::generic(&cluster.metadata, &generic)
+        .readiness
+        .status
+    {
         Status::InProgress => State::Progressing,
-        Status::Current if holds("Healthy") => databases::by_members(members, facts.synced),
+        Status::Current if holds("Healthy") => databases::by_members(members, synced),
         Status::Current if holds("Available") => State::Degraded,
         Status::Current if !holds("Initialized") => State::Progressing,
         Status::Current | Status::Failed => State::Failed,
@@ -252,7 +160,8 @@ fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>)
     }
 }
 
-/// A `BackupPolicy`, read.
+/// A `BackupPolicy`, read. One that does not read keeps its name and labels, so the cluster that
+/// names it still has a store, and its gap leaves the backups unknown.
 struct PolicyRead {
     name: Option<String>,
     labels_database: Option<String>,
@@ -260,13 +169,10 @@ struct PolicyRead {
     bucket: Option<String>,
     endpoint: Option<String>,
     secret: Option<String>,
-    /// The fields that do not read, of this policy.
-    gaps: Vec<ViewGap>,
 }
 
-/// `object` as a policy. One that is not the shape of its kind reads as a gap at `spec`, so only
-/// the backups of the cluster that names it are unknown.
-fn read_policy(object: &DynamicObject) -> PolicyRead {
+/// `object` as a policy, and the gap when it does not read as a `BackupPolicy`.
+fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ViewGap>) {
     let name = object.metadata.name.clone();
     let labels_database = object
         .metadata
@@ -274,14 +180,27 @@ fn read_policy(object: &DynamicObject) -> PolicyRead {
         .as_ref()
         .and_then(|l| l.get(DATABASE_LABEL))
         .cloned();
-    let view: Policy = match read(object, VERSION) {
-        Ok(view) => view,
+    match try_parsed::<BackupPolicy>(object) {
+        Ok(policy) => {
+            let config = &policy.spec.job_config;
+            let read = PolicyRead {
+                name,
+                labels_database,
+                schedule: filled(Some(&policy.spec.schedule)),
+                bucket: filled(Some(&config.bucket_config.bucket_name)),
+                endpoint: filled(config.bucket_config.endpoint_url.as_ref()),
+                secret: config
+                    .env_from
+                    .first()
+                    .and_then(|e| e.secret_ref.as_ref())
+                    .and_then(|r| filled(r.name.as_ref())),
+            };
+            (read, None)
+        }
         Err(error) => {
-            return PolicyRead {
-                gaps: vec![
-                    ViewGap::unread("spec", VERSION, &error.error)
-                        .of(name.as_deref().unwrap_or_default()),
-                ],
+            let gap =
+                ViewGap::unread(".", VERSION, &error.error).of(name.as_deref().unwrap_or_default());
+            let read = PolicyRead {
                 name,
                 labels_database,
                 schedule: None,
@@ -289,61 +208,39 @@ fn read_policy(object: &DynamicObject) -> PolicyRead {
                 endpoint: None,
                 secret: None,
             };
+            (read, Some(gap))
         }
-    };
-    let mut gaps = Vec::new();
-    if view.spec.is_none() {
-        gaps.push(ViewGap::unset("spec", VERSION));
-    }
-    let policy_spec = view.spec.unwrap_or_default();
-    let schedule = policy_spec
-        .schedule
-        .get("spec.schedule", VERSION, &mut gaps)
-        .and_then(|s| filled(Some(s)));
-    let config = policy_spec
-        .job_config
-        .get("spec.jobConfig", VERSION, &mut gaps);
-    let bucket = config.and_then(|c| c.bucket_config.as_ref());
-    let policy = name.clone().unwrap_or_default();
-    PolicyRead {
-        name,
-        labels_database,
-        schedule,
-        bucket: bucket.and_then(|b| filled(b.bucket_name.as_ref())),
-        endpoint: bucket.and_then(|b| filled(b.endpoint_url.as_ref())),
-        secret: config
-            .and_then(|c| c.env_from.as_ref())
-            .and_then(|e| e.first())
-            .and_then(|e| e.secret_ref.as_ref())
-            .and_then(|r| filled(r.name.as_ref())),
-        gaps: gaps.into_iter().map(|gap| gap.of(&policy)).collect(),
     }
 }
 
+/// The backups of the cluster `name`: the policy it names (or one Zeabur made for it), the last
+/// backup it reports and its backup Jobs.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the cluster's fields the backups need, read once by the caller"
+)]
 fn backups_of(
     namespace: &str,
-    facts: &Facts<'_>,
     name: &str,
+    named: Option<&String>,
+    last_backup: Option<&String>,
     state: State,
     policies: &[PolicyRead],
     jobs: &[Job],
     unread: Vec<ViewGap>,
 ) -> Backups {
     // A policy Zeabur made stays when backups are turned off, and the cluster no longer names it.
-    let named = facts.policy_name.clone();
     let made_for = |p: &PolicyRead| p.labels_database.as_deref() == Some(name);
-    let policy = policies.iter().find(|p| {
-        named
-            .as_ref()
-            .map_or_else(|| made_for(p), |wanted| p.name.as_ref() == Some(wanted))
-    });
+    let policy = policies
+        .iter()
+        .find(|p| named.map_or_else(|| made_for(p), |wanted| p.name.as_ref() == Some(wanted)));
     let Some(wanted) = named
-        .clone()
+        .cloned()
         .or_else(|| policy.and_then(|p| p.name.clone()))
     else {
         // A backup taken before the policy went is still in its bucket.
         return Backups {
-            stored: facts.last_backup.is_some(),
+            stored: last_backup.is_some(),
             unread,
             ..Backups::default()
         };
@@ -378,15 +275,15 @@ fn backups_of(
         .into_iter()
         .collect();
     let mut runs = databases::job_runs(MODULE.id, &target, jobs, &[format!("moco-backup-{name}")]);
-    let stored = runs.iter().any(Run::stored) || facts.last_backup.is_some();
+    let stored = runs.iter().any(Run::stored) || last_backup.is_some();
     newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of
     // its dump, not the time the Job finished.
     if let (Some(run), Some(time)) = (
         runs.iter_mut().find(|r| r.outcome == Outcome::Succeeded),
-        facts.last_backup.clone(),
+        last_backup,
     ) {
-        run.restore_from = Some(time);
+        run.restore_from = Some(time.clone());
     }
     Backups {
         ready: unread.is_empty() && store.in_use && state == State::Ready,
@@ -408,17 +305,13 @@ fn backups_of(
 
 /// One `MySQLCluster` as a database, with its `BackupPolicy` and the newest twenty backup Jobs.
 ///
-/// The objects are the cluster port's answers, which are read through views of the fields
-/// Zeabur uses; the `MySQLCluster` also stays as read for [`Database::object`], so an edit
-/// starts from every field the cluster has.
-///
-/// A field that does not read leaves out only what needs it: without `spec.replicas`, the
-/// conditions or `status.syncedReplicas` the state is unknown, without the backup policy what
-/// backups can do is. `Database::unread` and `Backups::unread` say which field.
+/// The `MySQLCluster` also stays as read for [`Database::object`], so an edit starts from every
+/// field the cluster has. A `BackupPolicy` of it that does not read is a gap of the backups,
+/// named in `Backups::unread`: what backups can do is not known, and the cluster still shows.
 ///
 /// # Errors
 ///
-/// When the cluster or one of its backup Jobs is not the shape of its kind at all.
+/// When the `MySQLCluster` or one of its backup Jobs does not read as its kind.
 #[expect(
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
@@ -429,43 +322,49 @@ pub fn database(
     policies: &[DynamicObject],
     jobs: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
-    let view: Cluster = read(object, VERSION)?;
-    let mut gaps = Gaps::default();
-    let default = view::ClusterSpec::default();
-    let facts = facts(&view, view.spec.as_ref().unwrap_or(&default), &mut gaps);
+    let cluster = try_parsed::<MySQLCluster>(object)?;
+    let spec = &cluster.spec;
+    let status = cluster.status.as_ref();
     let name = object.metadata.name.clone().unwrap_or_default();
+    let named = filled(spec.backup_policy_name.as_ref());
     // Only this cluster's own policy, so another cluster's unreadable one does not hide this one.
-    let policies = policies
+    let (policies, gaps): (Vec<_>, Vec<_>) = policies
         .iter()
         .filter(|p| {
-            let named = facts.policy_name.as_deref() == p.metadata.name.as_deref();
+            let wanted = named.is_some() && named.as_deref() == p.metadata.name.as_deref();
             let made_for = p
                 .metadata
                 .labels
                 .as_ref()
                 .and_then(|l| l.get(DATABASE_LABEL))
                 .is_some_and(|database| *database == name);
-            named || made_for
+            wanted || made_for
         })
         .map(read_policy)
-        .collect::<Vec<_>>();
+        .unzip();
     let jobs = jobs
         .iter()
-        .map(crate::try_parsed)
+        .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
-    gaps.backups
-        .extend(policies.iter().flat_map(|p| p.gaps.iter().cloned()));
-    let members = facts.replicas.unwrap_or(1);
-    let ready = facts.synced;
-    let state = if gaps.state.is_empty() {
-        state(&object.metadata, &facts, members)
-    } else {
-        State::Unknown
-    };
-    let (state, setup_problem) = with_setup(state, &name, &jobs);
-    let healthy = condition(&facts, "Healthy");
-    let image = facts.mysqld.and_then(|c| c.image.clone());
-    let claim = facts.data_claim.and_then(|c| c.spec.as_ref());
+    let members = spec.replicas.unwrap_or(1);
+    let (state, setup_problem) = with_setup(state(&cluster, members), &name, &jobs);
+    let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
+    let healthy = conditions.iter().find(|c| c.kind == "Healthy");
+    let mysqld = spec
+        .pod_template
+        .spec
+        .containers
+        .iter()
+        .find(|c| c.name.as_deref() == Some("mysqld"));
+    let image = mysqld.and_then(|c| c.image.clone());
+    let claim = spec
+        .volume_claim_templates
+        .iter()
+        .find(|c| c.metadata.name.as_deref() == Some("mysql-data"))
+        .map(|c| &c.spec);
+    let last_backup = status
+        .and_then(|s| s.backup.as_ref())
+        .and_then(|b| filled(b.time.as_ref()));
     let app = app_user(&object.metadata).unwrap_or_else(|| AppUser {
         username: WRITABLE.to_owned(),
         database: None,
@@ -491,26 +390,24 @@ pub fn database(
         phase: healthy.and_then(|c| c.reason.clone()),
         message: setup_problem.or_else(|| {
             healthy
-                .filter(|c| c.status.as_deref() != Some("True"))
+                .filter(|c| c.status != ConditionStatus::True)
                 .and_then(|c| filled(c.message.as_ref()))
         }),
         members,
-        ready,
-        primary: facts
-            .has_conditions
-            .then_some(facts.primary_index)
+        ready: status.and_then(|s| s.synced_replicas).unwrap_or(0),
+        primary: (!conditions.is_empty())
+            .then(|| status.and_then(|s| s.current_primary_index))
             .flatten()
             .map(|index| format!("moco-{name}-{index}")),
         version: image.as_deref().and_then(databases::tag).map(str::to_owned),
         image,
         storage: claim
             .and_then(|c| c.resources.as_ref())
-            .and_then(|r| r.requests.as_ref())
-            .and_then(|r| r.get("storage"))
+            .and_then(|r| r.requests.get("storage"))
             .and_then(databases::quantity),
         storage_class: claim.and_then(|c| filled(c.storage_class_name.as_ref())),
         claims: Vec::new(),
-        resources: facts.mysqld.and_then(|c| c.resources.clone()),
+        resources: mysqld.and_then(|c| c.resources.clone()),
         connection: Connection {
             host: format!("moco-{name}-primary.{namespace}.svc"),
             port: 3306,
@@ -524,19 +421,20 @@ pub fn database(
         app: Some(app),
         backups: backups_of(
             namespace,
-            &facts,
             &name,
+            named.as_ref(),
+            last_backup.as_ref(),
             state,
             &policies,
             &jobs,
-            unique(&gaps.backups),
+            gaps.into_iter().flatten().collect(),
         ),
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
-        unread: unique(&[gaps.state, gaps.shown].concat()),
+        unread: Vec::new(),
         unreadable: None,
         name,
     })
@@ -787,33 +685,31 @@ mod tests {
     }
 
     #[test]
-    fn a_field_of_another_shape_still_lists_the_cluster_and_leaves_out_what_needs_it() {
+    fn a_cluster_that_does_not_read_is_one_error_that_names_it() {
         let mut broken = cluster(&serde_json::json!({}));
         broken.data["spec"]["replicas"] = serde_json::json!("three");
-        let db = database("shop", &broken, &[], &[]);
-        assert_eq!(db.name, "mysql");
-        assert_eq!(db.unreadable, None);
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.version.as_deref(), Some("8.4.10"));
-        assert_eq!(db.connection.port, 3306);
-        assert_eq!(db.unread.len(), 1);
-        assert_eq!(db.unread[0].path, "spec.replicas");
-        assert_eq!(db.unread[0].version, "moco.cybozu.com/v1beta2");
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        let mut bare = cluster(&serde_json::json!({}));
+        bare.data["spec"] = Value::Null;
+        let mut none = cluster(&serde_json::json!({}));
+        none.data.as_object_mut().unwrap().remove("spec");
+        for object in [broken, bare, none] {
+            let error = super::database("shop", &object, &[], &[]).unwrap_err();
+            assert_eq!(
+                (error.kind.as_str(), error.name.as_str()),
+                ("MySQLCluster", "mysql")
+            );
+        }
     }
 
     #[test]
-    fn a_cluster_without_a_spec_is_unknown_not_empty() {
-        let mut bare = cluster(&serde_json::json!({}));
-        bare.data["spec"] = Value::Null;
-        let db = database("shop", &bare, &[], &[]);
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.unread, [ViewGap::unset("spec", VERSION)]);
-        assert_eq!(db.backups.unread, [ViewGap::unset("spec", VERSION)]);
-        assert!(!db.backups.ready);
-        let mut none = cluster(&serde_json::json!({}));
-        none.data.as_object_mut().unwrap().remove("spec");
-        assert_eq!(database("shop", &none, &[], &[]).state, State::Unknown);
+    fn a_cluster_without_a_status_is_progressing() {
+        let mut fresh = cluster(&serde_json::json!({}));
+        fresh.data.as_object_mut().unwrap().remove("status");
+        let db = database("shop", &fresh, &[], &[]);
+        assert_eq!(
+            (db.state, db.ready, db.primary),
+            (State::Progressing, 0, None)
+        );
     }
 
     #[test]
@@ -833,7 +729,7 @@ mod tests {
         assert_eq!(db.unread, plain.unread);
         assert!(!db.backups.ready);
         let gap = &db.backups.unread[0];
-        assert_eq!(gap.path, "spec");
+        assert_eq!(gap.path, ".");
         assert_eq!(gap.object.as_deref(), Some("daily"));
         assert!(matches!(
             gap.reason,
@@ -851,7 +747,7 @@ mod tests {
         }));
         let db = database("shop", &named, &[policy], &[]);
         assert_eq!(db.backups.unread.len(), 1);
-        assert_eq!(db.backups.unread[0].path, "spec");
+        assert_eq!(db.backups.unread[0].path, ".");
         assert_eq!(db.backups.unread[0].object.as_deref(), Some("daily"));
     }
 
@@ -869,23 +765,66 @@ mod tests {
         assert!(!db.backups.ready);
         assert_eq!(db.backups.unread.len(), 1);
         assert_eq!(db.backups.unread[0].object.as_deref(), Some("daily"));
-        assert_eq!(db.backups.unread[0].path, "spec.schedule");
+        assert_eq!(db.backups.unread[0].path, ".");
     }
 
     #[test]
-    fn a_newer_moco_with_extra_fields_and_a_new_condition_status_still_reads() {
+    fn extra_fields_and_a_new_condition_still_read() {
         let mut newer = cluster(&serde_json::json!({
-            "conditions": [{"type": "Initialized", "status": "Maybe", "reason": "R",
-                            "message": "", "observedGeneration": 4, "futureField": 1}],
-            "syncedReplicas": 1, "futureStatus": {"a": 1}
+            "conditions": [{"type": "Initialized", "status": "True", "reason": "R", "message": "",
+                            "observedGeneration": 4, "futureField": 1},
+                           {"type": "Available", "status": "True", "reason": "R", "message": ""},
+                           {"type": "Healthy", "status": "True", "reason": "R", "message": ""},
+                           {"type": "AConditionALaterReleaseAdds", "status": "Unknown",
+                            "reason": "R", "message": ""}],
+            "syncedReplicas": 3, "futureStatus": {"a": 1}
         }));
         newer.data["spec"]["futureSpec"] = serde_json::json!({"a": 1});
         newer.data["spec"]["podTemplate"]["spec"]["containers"][0]["futureContainer"] =
             serde_json::json!(true);
-        let db = database("shop", &newer, &[], &[]);
+        let policy = object(serde_json::json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
+            "metadata": {"name": "mysql-backups", "namespace": "shop"},
+            "spec": {"schedule": "0 3 * * *", "futureSpec": 1, "jobConfig": {
+                "serviceAccountName": "mysql-backup", "workVolume": {"emptyDir": {}},
+                "bucketConfig": {"bucketName": "b", "backendType": "aNewBackend"}}}
+        }));
+        let db = database("shop", &newer, &[policy], &[]);
         assert_eq!(db.version.as_deref(), Some("8.4.10"));
-        // A status Zeabur does not know is not "True".
-        assert_eq!(db.state, State::Progressing);
+        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.schedules[0].cron, "0 3 * * *");
+    }
+
+    fn upstream(yaml: &str) -> DynamicObject {
+        serde_saphyr::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn the_examples_of_the_pinned_release_read() {
+        let mut cluster = upstream(include_str!(
+            "../fixtures/upstream/moco-v0.37.0/mysqlcluster.yaml"
+        ));
+        let policy = upstream(include_str!(
+            "../fixtures/upstream/moco-v0.37.0/backuppolicy.yaml"
+        ));
+        cluster.data["spec"]["backupPolicyName"] = serde_json::json!("daily");
+        let db = database("default", &cluster, &[policy], &[]);
+        assert_eq!(db.members, 3);
+        assert_eq!(db.version.as_deref(), Some("8.4.10"));
+        assert_eq!(db.storage.as_deref(), Some("1Gi"));
+        assert!(db.resources.is_some());
+        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.schedules[0].cron, "@daily");
+        let store = db.backups.store.unwrap();
+        assert_eq!(
+            store.destination.as_deref(),
+            Some("s3://moco/moco/default/test")
+        );
+        assert_eq!(
+            store.endpoint.as_deref(),
+            Some("http://minio.default.svc:9000")
+        );
     }
 
     #[test]

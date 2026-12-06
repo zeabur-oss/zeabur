@@ -12,8 +12,8 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, cloudnative_pg, dragonfly, falco, k8up, mongodb_kubernetes, percona_mongodb,
-        seaweedfs, system_upgrade_controller, velero,
+        alertmanager, cloudnative_pg, dragonfly, falco, k8up, mariadb_operator, moco,
+        mongodb_kubernetes, percona_mongodb, seaweedfs, system_upgrade_controller, velero,
     };
 
     #[test]
@@ -61,6 +61,18 @@ mod tests {
     #[test]
     fn the_dragonfly_kind_is_in_its_crd() {
         aligned::<dragonfly::crd::Dragonfly>("dragonfly-operator");
+    }
+
+    #[test]
+    fn the_mariadb_operator_kinds_are_in_its_crds() {
+        aligned::<mariadb_operator::crd::MariaDB>("mariadb-operator");
+        aligned::<mariadb_operator::crd::Backup>("mariadb-operator");
+    }
+
+    #[test]
+    fn the_moco_kinds_are_in_its_crds() {
+        aligned::<moco::crd::MySQLCluster>("moco");
+        aligned::<moco::crd::BackupPolicy>("moco");
     }
 
     #[test]
@@ -126,6 +138,7 @@ mod tests {
             "perconaservermongodbbackups.psmdb.percona.com",
             "spec.clusterName",
         ),
+        ("backups.k8s.mariadb.com", "spec.mariaDbRef.name"),
         (
             "vmalertmanagerconfigs.operator.victoriametrics.com",
             "spec.route",
