@@ -183,18 +183,7 @@ function ProjectNav({ project }: { project: string }) {
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
-          {view.isPending ? (
-            <div className="flex flex-col gap-1.5">
-              {Array.from({ length: 4 }, (_, i) => (
-                <Skeleton key={i} className="h-8 w-full" />
-              ))}
-            </div>
-          ) : (
-            <>
-              <Services project={project} data={data} />
-              <ObjectStores project={project} />
-            </>
-          )}
+          <ServicesBody project={project} data={data} pending={view.isPending} />
         </SidebarSection>
         <SidebarSection
           title={t("column.advanced")}
@@ -219,6 +208,32 @@ function ProjectNav({ project }: { project: string }) {
         <ContextMenu />
       </SidebarFooter>
     </Sidebar>
+  )
+}
+
+/** The Services section: services and databases, then the object stores. */
+function ServicesBody({
+  project,
+  data,
+  pending,
+}: {
+  project: string
+  data?: Project
+  pending: boolean
+}) {
+  if (pending)
+    return (
+      <div className="flex flex-col gap-1.5">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-8 w-full" />
+        ))}
+      </div>
+    )
+  return (
+    <>
+      <Services project={project} data={data} />
+      <ObjectStores project={project} />
+    </>
   )
 }
 

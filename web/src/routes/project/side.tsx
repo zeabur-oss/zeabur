@@ -882,11 +882,18 @@ function useBackupLine(project: string, t: Translate): Line | undefined {
   }
 }
 
-/** The storage line: how many volumes, what they request, and how many nothing mounts. */
-function useStorageLine(project: string, data: Project, t: Translate): Line | undefined {
+/** The storage line: how many volumes, what they request, and how many nothing mounts. With
+ * the volumes unreadable it stays, so the drawer can say why. */
+function useStorageLine(
+  project: string,
+  data: Project,
+  t: Translate,
+  refused: boolean,
+): Line | undefined {
   const { memoryParts } = useQuantityFormat()
   const { sized, total, known, unused } = useVolumes(project, data)
-  if (sized.length === 0) return undefined
+  if (sized.length === 0)
+    return refused ? { part: "storage", title: t("tab.storage"), count: "—" } : undefined
   const [value, unit] = memoryParts(total)
   const detail = [
     ...(known ? [t("storage.requestedTotal", `${value} ${unit}`)] : []),
@@ -919,21 +926,36 @@ function domainsLine(t: Translate, domains: Domain[]): Line {
   }
 }
 
-/** The lines of the resource summary, in order, each only when its part has something. */
-function useResourceLines(project: string, data: Project, routesRefused: boolean): Line[] {
+/** Whether a route was listed but could not be read whole: its domains may be missing. */
+const hasUnreadRoutes = (data: Project) => data.routes.some((r) => (r.unread?.length ?? 0) > 0)
+
+const storesLine = (
+  t: Translate,
+  stores: { items: readonly unknown[]; state?: string } | undefined,
+): Line[] =>
+  stores && (stores.items.length > 0 || stores.state === "refused")
+    ? [{ part: "objectStorage", title: t("s3.title"), count: stores.items.length }]
+    : []
+
+/** The lines of the resource summary, in order, each only when its part has something or
+ * Zeabur could not read it. */
+function useResourceLines(
+  project: string,
+  data: Project,
+  refused: { routes: boolean; claims: boolean },
+): Line[] {
   const t = useT()
   const alerts = useProjectAlerts(project)
   const stores = useObjectStorage(project).data
   const domains = projectDomains(data)
-  const storage = useStorageLine(project, data, t)
+  const storage = useStorageLine(project, data, t, refused.claims)
   const backups = useBackupLine(project, t)
+  const routesShown = domains.length > 0 || refused.routes || hasUnreadRoutes(data)
   return [
     ...(alerts ? [alertsLine(t, alerts)] : []),
-    ...(domains.length > 0 || routesRefused ? [domainsLine(t, domains)] : []),
+    ...(routesShown ? [domainsLine(t, domains)] : []),
     ...(storage ? [storage] : []),
-    ...(stores && (stores.items.length > 0 || stores.state === "refused")
-      ? [{ part: "objectStorage" as const, title: t("s3.title"), count: stores.items.length }]
-      : []),
+    ...storesLine(t, stores),
     ...(backups ? [backups] : []),
   ]
 }
@@ -980,7 +1002,10 @@ export function Resources({
   const t = useT()
   const [open, setOpen] = useState<Part>()
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
-  const lines = useResourceLines(project, data, refused(refusedPlaces.routes).length > 0)
+  const lines = useResourceLines(project, data, {
+    routes: refused(refusedPlaces.routes).length > 0,
+    claims: refused(refusedPlaces.claims).length > 0,
+  })
   if (lines.length === 0) return null
   const bodies: Record<Part, () => ReactNode> = {
     alerts: () => <Alerts project={project} services={data.services} />,
