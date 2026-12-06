@@ -36,6 +36,8 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 **設定值**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把它寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在**設定值**裡存了同一個鍵，會以**設定值**裡的值為準。元件需要的每個 Secret 值各有一欄，下方有 Zeabur Catalog 的說明。
 
+元件的命名空間會設成 Zeabur Catalog 為它宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
+
 </Step>
 <Step>
 

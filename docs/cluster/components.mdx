@@ -36,6 +36,8 @@ Click **Install** on a component card. The dialog lists each step and the object
 
 Under **Values**, each chart of the component has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key under **Values**, your value from **Values** replaces it. Each Secret value the component needs has its own field, with Zeabur Catalog's description below it.
 
+The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
+
 </Step>
 <Step>
 
