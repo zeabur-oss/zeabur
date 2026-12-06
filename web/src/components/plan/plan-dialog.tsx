@@ -798,23 +798,7 @@ function warningSentence(
         ? t("warn.claimStillMounted", warning.target.name, names(t, warning.workloads))
         : t("warn.stillUsed", warning.target.name, names(t, warning.workloads))
     case "networkPolicyRemoved":
-      return t("common.sentences", [
-        warning.ingressOpened.length > 0
-          ? t("warn.ingressOpened", names(t, warning.ingressOpened))
-          : undefined,
-        warning.egressOpened.length > 0
-          ? t("warn.egressOpened", names(t, warning.egressOpened))
-          : undefined,
-        warning.connectionsOpened.length > 0
-          ? t(
-              "warn.connectionsOpened",
-              bounded(
-                t,
-                warning.connectionsOpened.map((c) => `${c.from.name} → ${c.to.name}`),
-              ).text,
-            )
-          : undefined,
-      ])
+      return networkPolicyRemovedSentence(t, warning)
     case "debugContainerStays":
     case "debugContainerReused":
     case "toolsPod":
@@ -823,6 +807,29 @@ function warningSentence(
     default:
       return accessWarning(t, warning)
   }
+}
+
+function networkPolicyRemovedSentence(
+  t: Translate,
+  warning: Extract<Schemas.PlanWarning, { code: "networkPolicyRemoved" }>,
+): string {
+  return t("common.sentences", [
+    warning.ingressOpened.length > 0
+      ? t("warn.ingressOpened", names(t, warning.ingressOpened))
+      : undefined,
+    warning.egressOpened.length > 0
+      ? t("warn.egressOpened", names(t, warning.egressOpened))
+      : undefined,
+    warning.connectionsOpened.length > 0
+      ? t(
+          "warn.connectionsOpened",
+          bounded(
+            t,
+            warning.connectionsOpened.map((c) => `${c.from.name} → ${c.to.name}`),
+          ).text,
+        )
+      : undefined,
+  ])
 }
 
 function httpOnlySentence(
