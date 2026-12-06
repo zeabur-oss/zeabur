@@ -4443,6 +4443,8 @@ export const en = {
     "Clients outside the cluster connect straight to a port, without a domain. For services that don't speak HTTP, such as a database.",
   "ports.open": "Open a port",
   "ports.waiting": (port: number) => `Port ${port} waits for an address from the load balancer.`,
+  "ports.waitingNodePort": (port: number) =>
+    `Port ${port} waits for an address from the load balancer. Until then, clients connect to the node addresses on a port the cluster chose. A load balancer gives port ${port}.`,
   "ports.databaseOpen": "Database open to the internet",
   "ports.close": (port: number) => `Close port ${port}`,
   "ports.closeShort": "Close",

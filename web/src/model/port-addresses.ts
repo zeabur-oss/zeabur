@@ -6,7 +6,10 @@ export type AddressKind = Schemas.PortAddressKind
 
 /** What a row of a kind says while the Service type gives that kind but the server lists no
  * address yet: a node port whose nodes are unknown, or a load balancer that has not answered. */
-export type Pending = { message: "addr.nodePortOnly" | "ports.waiting"; port: number }
+export type Pending = {
+  message: "addr.nodePortOnly" | "ports.waiting" | "ports.waitingNodePort"
+  port: number
+}
 
 interface KindRule {
   /** Whether addresses of this kind are reachable from outside the cluster. */
@@ -28,8 +31,11 @@ const KINDS: Readonly<Record<AddressKind, KindRule>> = {
   },
   loadBalancer: {
     outside: true,
+    // While the load balancer gives no address, a node port is the way in from outside.
     pending: (e, p) =>
-      e.type === "LoadBalancer" ? { message: "ports.waiting", port: p.port } : undefined,
+      e.type !== "LoadBalancer"
+        ? undefined
+        : { message: p.nodePort ? "ports.waitingNodePort" : "ports.waiting", port: p.port },
   },
 }
 

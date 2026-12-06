@@ -1624,6 +1624,20 @@ mod tests {
     }
 
     #[test]
+    fn the_project_policy_lets_node_port_and_load_balancer_traffic_in() {
+        // kube-proxy forwards a node port and a load balancer address the same way, from
+        // addresses outside the cluster's pods, so one check covers both.
+        let workloads = [workload("db", "db")];
+        let applied = [object(project_policy("shop"))];
+        assert_eq!(
+            blocks_internet(input(&workloads, &applied, &[]), &workloads[0].id),
+            None
+        );
+        let isolated = [deny("deny-db", &json!({"matchLabels": {"app": "db"}}))];
+        assert!(blocks_internet(input(&workloads, &isolated, &[]), &workloads[0].id).is_some());
+    }
+
+    #[test]
     fn a_project_without_policies_is_one_finding_whose_plan_keeps_what_works() {
         let workloads = [workload("web", "web"), workload("api", "api")];
         let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];

@@ -49,7 +49,33 @@ describe("the address rows of a port", () => {
     const rows = addressRows(service({ type: "LoadBalancer" }, p), p)
     expect(rows.slice(2)).toEqual([
       { kind: "node", addresses: [], pending: { message: "addr.nodePortOnly", port: 30080 } },
+      {
+        kind: "loadBalancer",
+        addresses: [],
+        pending: { message: "ports.waitingNodePort", port: 80 },
+      },
+    ])
+  })
+
+  test("a waiting load balancer without a node port only waits", () => {
+    const p = port({ addresses: [...inCluster] })
+    expect(addressRows(service({ type: "LoadBalancer" }, p), p).slice(2)).toEqual([
       { kind: "loadBalancer", addresses: [], pending: { message: "ports.waiting", port: 80 } },
+    ])
+  })
+
+  test("node addresses stand in for a load balancer that gives none", () => {
+    const p = port({
+      nodePort: 30080,
+      addresses: [...inCluster, { kind: "node", address: "198.51.100.5:30080" }],
+    })
+    expect(addressRows(service({ type: "LoadBalancer" }, p), p).slice(2)).toEqual([
+      { kind: "node", addresses: ["198.51.100.5:30080"], pending: undefined },
+      {
+        kind: "loadBalancer",
+        addresses: [],
+        pending: { message: "ports.waitingNodePort", port: 80 },
+      },
     ])
   })
 })

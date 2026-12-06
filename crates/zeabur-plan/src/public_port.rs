@@ -82,6 +82,8 @@ fn port_entry(port: &ServicePort, external: i32) -> ServicePort {
 }
 
 /// The `LoadBalancer` copy of a Service port, labelled with the workload it opens.
+///
+/// [k8s-lb-nodeport]: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-nodeport-allocation
 fn public_service(
     name: &str,
     namespace: &str,
@@ -101,6 +103,9 @@ fn public_service(
         },
         spec: Some(ServiceSpec {
             type_: Some("LoadBalancer".to_owned()),
+            // A node port as well, so the port is reachable on a cluster whose load balancer
+            // gives no address, whatever the cluster's default [k8s-lb-nodeport].
+            allocate_load_balancer_node_ports: Some(true),
             selector: Some(selector.clone()),
             ports: Some(vec![port]),
             ..ServiceSpec::default()

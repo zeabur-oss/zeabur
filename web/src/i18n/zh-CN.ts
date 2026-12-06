@@ -4026,6 +4026,8 @@ export const zhCN: Messages = {
   "ports.about": "集群外的客户端不经域名，直接连到端口。适合不走 HTTP 的服务，例如数据库。",
   "ports.open": "开放端口",
   "ports.waiting": (port) => `端口 ${port} 正在等负载均衡器分配地址。`,
+  "ports.waitingNodePort": (port) =>
+    `端口 ${port} 正在等负载均衡器分配地址。在那之前，客户端可以连到节点地址，端口由集群指定。有负载均衡器才会用端口 ${port}。`,
   "ports.databaseOpen": "数据库对外开放",
   "ports.close": (port) => `关闭端口 ${port}`,
   "ports.closeShort": "关闭",

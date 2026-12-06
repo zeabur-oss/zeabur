@@ -4040,6 +4040,8 @@ export const zhTW: Messages = {
   "ports.about": "叢集外的用戶端不經網域，直接連到連接埠。適合不走 HTTP 的服務，例如資料庫。",
   "ports.open": "開放連接埠",
   "ports.waiting": (port) => `連接埠 ${port} 正在等負載平衡器分配位址。`,
+  "ports.waitingNodePort": (port) =>
+    `連接埠 ${port} 正在等負載平衡器分配位址。在那之前，用戶端可以連到節點位址，連接埠由叢集指定。有負載平衡器才會用連接埠 ${port}。`,
   "ports.databaseOpen": "資料庫對外開放",
   "ports.close": (port) => `關閉連接埠 ${port}`,
   "ports.closeShort": "關閉",
