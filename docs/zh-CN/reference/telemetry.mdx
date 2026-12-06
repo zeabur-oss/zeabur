@@ -7,14 +7,14 @@ description: 加入体验计划后，Zeabur 开源版、`zeaburctl ui` 和 Zeabu
 
 ## 会发送什么
 
-每次有人登录或保存变更，Zeabur 开源版都会发送一条事件；同一项功能、同一组值每天（UTC）第一次出现时，Zeabur 开源版也会发送一条。每条事件只带随机的安装代码和下表的属性，没有别的。用 Helm 安装时，chart 用 `uuidv4` 生成一次安装代码，保存在 ConfigMap `zeabur-installation-id`，升级时沿用；也可以用 `telemetry.installationId` 指定自己的代码。安装代码不含任何机器的信息。数据保留 13 个月。
+每次有人登录或保存变更，Zeabur 开源版都会发送一条事件；同一项功能、同一组值每天（UTC）第一次出现时，Zeabur 开源版也会发送一条。每条事件只带随机的安装代码和下表的属性，没有别的。用 Helm 安装时，chart 用 `uuidv4` 生成一次安装代码，保存在 ConfigMap `zeabur-installation-id`，升级时沿用。也可以用 `telemetry.installationId` 指定自己的代码。安装代码不含任何机器的信息。数据保留 13 个月。
 
 | 事件 | 由谁发送 | 时机 |
 |---|---|---|
 | `signed_in` | Zeabur 开源版 | 每次有人登录 Zeabur 开源版网页界面时 |
 | `feature_used` | Zeabur 开源版、`zeaburctl ui`、Zeabur Desktop | 成功使用下方表格里的功能之后。Zeabur 开源版对同一项功能、同一组值每天（UTC）只发送一次；`zeaburctl ui` 和 Zeabur Desktop 每次都发送 |
 | `cluster_connected` | `zeaburctl ui`、Zeabur Desktop | 用你的 kubeconfig 连上集群，或连不上时 |
-| `app_change_submitted` | Zeabur 开源版 | 有人在 Zeabur 开源版的网页界面或 API 保存变更并收到回应；每次保存发一条，不管改了什么 |
+| `app_change_submitted` | Zeabur 开源版 | 有人在 Zeabur 开源版的网页界面或 API 保存变更并收到回应。每次保存发一条，不管改了什么 |
 
 | 属性 | 事件 | 值 |
 |---|---|---|
@@ -29,7 +29,7 @@ description: 加入体验计划后，Zeabur 开源版、`zeaburctl ui` 和 Zeabu
 | `result` | `app_change_submitted` | `accepted`；没被接受时按你收到的 HTTP 状态码：`forbidden`（403）、`invalid`（422）、`conflict`（409）、`unreachable`（502、503 或 504）或 `other` |
 | `feature` | `feature_used` | 下方表格里的某一个功能 |
 | `source` | `service_created` 或 `build_source_set` 的 `feature_used` | 服务怎么创建：`git`、`upload`、`image` 或 `template`。Zeabur Builder 改从哪里构建：`git` 或 `upload` |
-| `template` | `source` 为 `template` 的 `feature_used` | 模板在 Zeabur Catalog 里的 ID，例如 `wordpress`；Catalog 里没有的 ID 不会发送 |
+| `template` | `source` 为 `template` 的 `feature_used` | 模板在 Zeabur Catalog 里的 ID，例如 `wordpress`。Catalog 里没有的 ID 不会发送 |
 | `component` | `component_installed` 的 `feature_used` | 组件在 Zeabur Catalog 里的 ID，例如 `logs/victoria-logs` |
 | `policy` | `auto_update_enabled` 的 `feature_used` | 更新到哪些新镜像：`same_tag`、`patch`、`minor` 或 `major` |
 | `kind` | `database_created`、`domain_added`、`access_limited` 或 `data_restored` 的 `feature_used` | 数据库或对象存储：`postgresql`、`mongodb`、`mysql`、`mariadb`、`dragonfly` 或 `object-storage`。域名：名称用的是 Zeabur 开源版提供给新服务的域名后缀时是 `generated`，其他是 `custom`。访问限制：`ip_allow`、`basic_auth` 或 `maintenance`。恢复：`volume` 或 `project` |
@@ -57,7 +57,7 @@ description: 加入体验计划后，Zeabur 开源版、`zeaburctl ui` 和 Zeabu
 | `auto_update_enabled` | 设置服务自动更新到新版本镜像之后 |
 | `cron_job_created` | 创建定时任务之后 |
 | `rollback_used` | 把服务回滚到之前的版本之后 |
-| `suggestion_applied` | 应用建议的修复之后；不会发送是哪一条建议 |
+| `suggestion_applied` | 应用建议的修复之后（不会发送是哪一条建议） |
 | `data_restored` | 从备份恢复卷，或从集群备份恢复项目之后 |
 | `trace_viewed` | 读取服务的连接路径，或要复制的服务排查资料之后 |
 | `database_exported` | 数据库导出完成之后 |
@@ -66,7 +66,7 @@ description: 加入体验计划后，Zeabur 开源版、`zeaburctl ui` 和 Zeabu
 
 `feature_used` 没有 `person`。Zeabur 开源版发送的只表示今天用过某项功能，不说是谁、用了几次；`zeaburctl ui` 和 Zeabur Desktop 每次都发送，并带着这台电脑的随机代码，所以看得出在这台电脑上用了几次。浏览器不会发送任何东西，是 Zeabur 开源版的服务器，或你电脑上 `zeaburctl ui`、Zeabur Desktop 的本地服务，在操作成功之后发送的。
 
-`zeaburctl ui` 和 Zeabur Desktop 没有安装代码，所以共用一个随机代码，在第一次要发送事件时才生成，关闭时不会生成。这个代码保存在配置目录里 `zeabur` 文件夹中名为 `local-id` 的文件：Linux 是 `$XDG_CONFIG_HOME` 或 `~/.config`，macOS 是 `~/Library/Application Support`，Windows 是 `%APPDATA%`。只有你能读取它，里面不含机器、kubeconfig、令牌或用户名的任何信息。
+`zeaburctl ui` 和 Zeabur Desktop 没有安装代码，所以共用一个随机代码，在第一次要发送事件时才生成，关闭时不会生成。这个代码保存在配置目录里 `zeabur` 文件夹中名为 `local-id` 的文件：Linux 是 `$XDG_CONFIG_HOME` 或 `~/.config`，macOS 是 `~/Library/Application Support`，Windows 是 `%APPDATA%`。只有你能读取这个文件，里面不含机器、kubeconfig、令牌或用户名的任何信息。
 
 事件通过 HTTPS 发送到 PostHog（经由 `oss-nori.zeabur.com`）。事件先放在内存里排队，在后台分批发送，所以不会拖慢 Zeabur 开源版、`zeaburctl ui` 的链接或 Zeabur Desktop 的窗口。请求没有响应、被限流或遇到服务器错误时，最多再试三次；被 PostHog 拒绝的不会重试。Zeabur 开源版、`zeaburctl ui` 或 Zeabur Desktop 退出时会等几秒让排队的事件发出，之后还没发出的就不发了，因为不会保存到磁盘。PostHog 不保存 IP 地址。
 
@@ -80,9 +80,9 @@ description: 加入体验计划后，Zeabur 开源版、`zeaburctl ui` 和 Zeabu
 
 - 在 Zeabur 开源版、`zeaburctl ui` 或 Zeabur Desktop 的环境变量中设置 `DO_NOT_TRACK=1`。空值和 `0` 以外的值都算。
 - 用 Helm 安装时，设置 `telemetry.enabled=false`，做法见下方命令。
-- `zeaburctl ui` 运行 `zeaburctl telemetry disable`，它会在 `local-id` 所在的 `zeabur` 文件夹里的 `config.yaml` 写上 `telemetry: false`；或设置 `ZEABUR_TELEMETRY=off`。`config.yaml` 无法解析时，`zeaburctl ui` 什么都不发送。`zeaburctl telemetry status` 会显示当前生效的设置。Zeabur Desktop 启动时也读取同一个 `config.yaml` 和 `ZEABUR_TELEMETRY`。
+- 要关闭 `zeaburctl ui` 的遥测，请运行 `zeaburctl telemetry disable`，这条命令会在 `local-id` 所在的 `zeabur` 文件夹里的 `config.yaml` 写上 `telemetry: false`。也可以设置 `ZEABUR_TELEMETRY=off`。`config.yaml` 无法解析时，`zeaburctl ui` 什么都不发送。`zeaburctl telemetry status` 会显示当前生效的设置。Zeabur Desktop 启动时也读取同一个 `config.yaml` 和 `ZEABUR_TELEMETRY`。
 
-要删掉 `zeaburctl ui` 的代码，运行 `zeaburctl telemetry reset`。下次要发送事件时，它会生成新的代码。
+要删掉 `zeaburctl ui` 的代码，运行 `zeaburctl telemetry reset`。下次要发送事件时，会生成新的代码。
 
 用 Helm 退出：
 
@@ -108,12 +108,12 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 有新版本时，Zeabur 开源版和 `zeaburctl` 会提醒你，并说明如何升级，但不会自动升级。检查更新和体验计划各自独立，默认开启。
 
-**检查什么**。两者都读取 `https://api.github.com/repos/zeabur-oss/zeabur/releases`，跳过草稿。除非你正在用预发布版本，否则也会跳过预发布版本。其余版本中最新的那个比你的版本新时，会显示它的版本、发布说明链接和升级方法。只要有任何一个更新的正式版本在说明里有 `### Security` 小节，就会告诉你当前版本有已知的安全问题，并附上这些版本的链接。
+**检查什么**。两者都读取 `https://api.github.com/repos/zeabur-oss/zeabur/releases`，跳过草稿。除非你正在用预发布版本，否则也会跳过预发布版本。其余版本中最新的那个比你的版本新时，会显示那个版本、发布说明链接和升级方法。只要有任何一个更新的正式版本在说明里有 `### Security` 小节，就会告诉你当前版本有已知的安全问题，并附上这些版本的链接。
 
 **在哪里运行。**
 
-- 集群页始终显示 `Zeabur v<版本>`。不管多少人打开 Zeabur 开源版，Zeabur 开源版服务器每小时最多查询 GitHub 一次。页面每次打开时读取它的结果，一直开着时每小时再读一次。服务器会保留上次的结果。访问不了 GitHub 时先沿用，一分钟后再试。GitHub 拒绝时，等 GitHub 重新计数后再试。浏览器不会访问 GitHub。“设置”›“关于”也会显示版本，点击“升级方法”会按 Zeabur 开源版的安装方式列出步骤，分为 Helm、Argo CD 和 Flux。请参阅[升级 Zeabur 开源版](../upgrade/steps.mdx)。用 `zeaburctl ui` 打开时，页面显示的是 `zeaburctl` 自己的版本和更新方法。
-- `zeaburctl` 每次运行命令都会检查。检查与命令同时进行，命令结束后 `zeaburctl` 最多再等一秒。有新版本时，会在 stderr 输出一行。它不在磁盘上保存任何东西。stderr 不是终端，或设置了 `CI` 时，不会检查。
+- 集群页始终显示 `Zeabur v<版本>`。不管多少人打开 Zeabur 开源版，Zeabur 开源版服务器每小时最多查询 GitHub 一次。页面每次打开时读取服务器的结果，一直开着时每小时再读一次。服务器会保留上次的结果。访问不了 GitHub 时先沿用，一分钟后再试。GitHub 拒绝时，等 GitHub 重新计数后再试。浏览器不会访问 GitHub。“设置”›“关于”也会显示版本，点击“升级方法”会按 Zeabur 开源版的安装方式列出步骤，分为 Helm、Argo CD 和 Flux。请参阅[升级 Zeabur 开源版](../upgrade/steps.mdx)。用 `zeaburctl ui` 打开时，页面显示的是 `zeaburctl` 自己的版本和更新方法。
+- `zeaburctl` 每次运行命令都会检查。检查与命令同时进行，命令结束后 `zeaburctl` 最多再等一秒。有新版本时，会在 stderr 输出一行。`zeaburctl` 不在磁盘上保存任何东西。stderr 不是终端，或设置了 `CI` 时，不会检查。
 - 没有令牌时，GitHub 每小时只响应同一个 IP 地址 60 次，共用这个地址的人一起算。用完时，`zeaburctl` 会输出提示。把 GitHub 令牌设在 `GH_TOKEN` 或 `GITHUB_TOKEN`（与 `gh` 读取的变量相同），`zeaburctl` 就会带上它，改用你自己的额度。不授予任何权限的 fine-grained 令牌就够了。
 
 **会发送什么**。一个普通的 GitHub 请求，不带任何 ID 或 Cookie。除非你为 `zeaburctl` 设置了令牌，否则也不带令牌。GitHub 会看到请求来自哪个 IP 地址。Zeabur 开源版服务器的 user agent 是 `zeabur`，`zeaburctl` 的是 `zeaburctl/<版本>`。
@@ -130,13 +130,13 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 **获取什么**。从 `https://oss-catalog.zeabur.com/v2/` 获取 `catalog.json`，其中列出每个组件、每个模板及其文件的哈希值。哈希值与上次读到的不同时，才再获取该模板的 `templates/<id>.json`。
 
-**信任什么**。Zeabur 开源版信任它获取文件的地址：会检查 HTTPS 证书的 `https://oss-catalog.zeabur.com/v2/`，或你设置的镜像站。这些文件没有签名，所以控制这个地址的人决定 Zeabur 开源版提供哪些模板。然后 Zeabur 开源版逐个检查模板：要能读取，要是 `catalog.json` 列出的那个版本，需要的组件也要在 Catalog 里。没通过的模板不会出现，下次读取时 Zeabur 开源版会再请求一次。读取失败时，Zeabur 开源版会保留上次读到的内容。
+**信任什么**。Zeabur 开源版信任获取文件的地址：会检查 HTTPS 证书的 `https://oss-catalog.zeabur.com/v2/`，或你设置的镜像站。这些文件没有签名，所以控制这个地址的人决定 Zeabur 开源版提供哪些模板。然后 Zeabur 开源版逐个检查模板：要能读取，要是 `catalog.json` 列出的那个版本，需要的组件也要在 Catalog 里。没通过的模板不会出现，下次读取时 Zeabur 开源版会再请求一次。读取失败时，Zeabur 开源版会保留上次读到的内容。
 
 **什么时候运行**。有人打开需要 Catalog 的页面时才会读取，每 10 分钟最多一次，失败时 1 分钟后再试。读取的是 Zeabur 开源版服务器，浏览器不会访问。服务器会把读到的内容保存在所在命名空间的 ConfigMap `zeabur-catalog` 中，所以重启后，在下次读取前仍提供同样的模板。`zeaburctl ui` 和 `zeaburctl templates export` 会自己读取 API，内容只保存在内存中。打开模板表单或规划好之后，如果模板有了新版本，Zeabur 开源版会拒绝这次变更，请重新打开表单。
 
-**会发送什么**。普通的请求，不带任何 ID 或 Cookie。Zeabur 开源版服务器的 user agent 是 `zeabur`。托管 `oss-catalog.zeabur.com` 的 GitHub Pages 会看到请求来自哪个 IP 地址。不会发送任何关于集群或用户的数据，所以 `DO_NOT_TRACK` 不会关闭它。
+**会发送什么**。普通的请求，不带任何 ID 或 Cookie。Zeabur 开源版服务器的 user agent 是 `zeabur`。托管 `oss-catalog.zeabur.com` 的 GitHub Pages 会看到请求来自哪个 IP 地址。不会发送任何关于集群或用户的数据，所以 `DO_NOT_TRACK` 不会关闭模板更新。
 
-**使用镜像站**。集群无法访问互联网时，按[使用镜像](../cluster/components.mdx#使用镜像)搭好 Zeabur Catalog 的镜像，再把 `catalog.url` 设为它的地址。模板和组件都从这个地址读取。Zeabur 开源版信任镜像站的方式与信任 `oss-catalog.zeabur.com` 相同。想信任某一版而不是某个服务器，请在复制前先验证它的签名，做法见 Zeabur Catalog 的[版本与 API](https://oss.zeabur.com/zh-CN/docs/catalog/reference/releases/#验证并读取版本)。
+**使用镜像站**。集群无法访问互联网时，按[使用镜像](../cluster/components.mdx#使用镜像)搭好 Zeabur Catalog 的镜像，再把 `catalog.url` 设为镜像的地址。模板和组件都从这个地址读取。Zeabur 开源版信任镜像站的方式与信任 `oss-catalog.zeabur.com` 相同。想信任某一版而不是某个服务器，请在复制前先验证这一版的签名，做法见 Zeabur Catalog 的[版本与 API](https://oss.zeabur.com/zh-CN/docs/catalog/reference/releases/#验证并读取版本)。
 
 **关闭**。以下任意一种都有效。关闭后，Zeabur 开源版不会读取任何模板文件，也不提供模板。组件仍从 API 读取。
 

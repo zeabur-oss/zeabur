@@ -24,7 +24,7 @@ description: 將網域接到服務，設定 HTTPS 憑證、轉址與訪客密碼
 - 服務有接收 HTTP 流量的連接埠，而且**私有網路**看得到服務的私有位址，網域會把請求轉送到這個位址。沒有私有位址時，先照畫面上的說明開放連接埠。
 - 你能修改網域的 DNS，或有人能代為修改。
 - 你有權修改專案的網域。網域由 Helm、Argo CD 或 Flux 管理時，要回到原本的 values 或 Git 儲存庫修改。
-- 叢集裝了 cert-manager 和可用的簽發者，HTTPS 憑證才會自動簽發、更新。cert-manager 是在叢集裡申請憑證的元件，簽發者是它向哪裡申請。萬用字元網域（例如 `*.example.com`）要用支援 DNS-01 驗證的簽發者。
+- 叢集裝了 cert-manager 和可用的簽發者，HTTPS 憑證才會自動簽發、更新。cert-manager 是在叢集裡申請憑證的元件，簽發者指定 cert-manager 向哪裡申請憑證。萬用字元網域（例如 `*.example.com`）要用支援 DNS-01 驗證的簽發者。
 
 ## 新增網域
 
@@ -110,7 +110,7 @@ kubectl -n cert-manager create secret generic cloudflare-dns \
   --from-literal=api-token='<只能編輯這個 zone 的 token>'
 ```
 
-Secret 必須放在 `cert-manager` namespace。`ClusterIssuer` 只會讀取 cert-manager 設定的 *cluster resource namespace* 裡的 Secret；這裡使用的是 `cert-manager`。
+Secret 必須放在 `cert-manager` namespace。`ClusterIssuer` 只會讀取 cert-manager 設定的 *cluster resource namespace* 裡的 Secret。這裡使用的是 `cert-manager`。
 
 接著建立 `letsencrypt-dns` 簽發者，把 `you@example.com` 換成你的聯絡信箱：
 

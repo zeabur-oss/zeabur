@@ -90,7 +90,7 @@ Velero 透過 Velero Namespace 裡的 Secret `zeabur-backup-ca` 信任所選目�
 
    ![還原表單，選了備份裡的專案，並帶入新專案名稱](../images/shots/backup-restore.avif)
 
-   ![還原表單，選了已刪除的專案 wiki，說明它會用原本的名稱還原](../images/shots/backup-restore-deleted.avif)
+   ![還原表單，選了已刪除的專案 wiki，說明會用原本的名稱還原](../images/shots/backup-restore-deleted.avif)
 
 3. 按**檢查變更**，確認內容。清單讀自備份本身，跟現在的專案無關：
    - 備份裡的網域不會跟著還原。Ingress、HTTPRoute 和 cert-manager 的憑證都不還原，網域在最後一步接回，憑證到時重新申請。

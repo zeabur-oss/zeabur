@@ -24,7 +24,7 @@ description: 将域名连接到服务，配置 HTTPS 证书、重定向与访客
 - 服务有接收 HTTP 流量的端口，而且**私有网络**中能看到服务的私有地址，域名会将请求转发到这个地址。没有私有地址时，先按界面上的说明开放端口。
 - 你能修改域名的 DNS，或有人能代为修改。
 - 你有权限修改项目的域名。域名由 Helm、Argo CD 或 Flux 管理时，需要回到原来的 values 或 Git 仓库修改。
-- 集群安装了 cert-manager 和可用的签发者，HTTPS 证书才能自动签发、续期。cert-manager 是在集群中申请证书的组件，签发者是它向哪里申请。通配符域名（例如 `*.example.com`）需要使用支持 DNS-01 验证的签发者。
+- 集群安装了 cert-manager 和可用的签发者，HTTPS 证书才能自动签发、续期。cert-manager 是在集群中申请证书的组件，签发者指定 cert-manager 向哪里申请证书。通配符域名（例如 `*.example.com`）需要使用支持 DNS-01 验证的签发者。
 
 ## 添加域名
 
@@ -110,7 +110,7 @@ kubectl -n cert-manager create secret generic cloudflare-dns \
   --from-literal=api-token='<只能编辑这个 zone 的 token>'
 ```
 
-Secret 必须放在 `cert-manager` Namespace。`ClusterIssuer` 只会读取 cert-manager 配置的 *cluster resource namespace* 中的 Secret；这里使用的是 `cert-manager`。
+Secret 必须放在 `cert-manager` Namespace。`ClusterIssuer` 只会读取 cert-manager 配置的 *cluster resource namespace* 中的 Secret。这里使用的是 `cert-manager`。
 
 接着创建 `letsencrypt-dns` 签发者，将 `you@example.com` 替换为你的联系邮箱：
 

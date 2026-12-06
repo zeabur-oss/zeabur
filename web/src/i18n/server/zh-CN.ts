@@ -6,7 +6,7 @@ const words = (list: string[]) => joinWords(list, "、", "、")
 const duration = (value: string | undefined) => durationOf(value, seconds, minutes)
 
 const runTail = (p: P) =>
-  `${p.output ? `结束时输出：“${p.output}”。` : ""}${p.ownerMessage ? `负责运行它的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}`
+  `${p.output ? `结束时输出：“${p.output}”。` : ""}${p.ownerMessage ? `负责运行的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}`
 
 export const serverZhCn = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
@@ -138,7 +138,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unexplained.why.noEvent": (p: P) =>
     `集群没有相关的事件。${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : `上一个版本的 ${p.serving ?? ""} 个副本仍在提供服务。`}`,
   "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
-    `这项任务已失败：${p.reason ?? ""}${p.message ? `，“${p.message}”` : ""}。${p.ownerMessage ? `负责运行它的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}${p.event ? `最新的事件：${p.event}，“${p.note ?? ""}”。` : ""}`,
+    `这项任务已失败：${p.reason ?? ""}${p.message ? `，“${p.message}”` : ""}。${p.ownerMessage ? `负责运行的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}${p.event ? `最新的事件：${p.event}，“${p.note ?? ""}”。` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
     `旧副本还占着卷，而卷一次只能挂载到一个节点上。在 YAML 中把 ${p.service || "服务"} 的 strategy.type 设为 Recreate，让旧副本先停止。代价是每次部署时，新副本启动的那几秒服务会中断。`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
@@ -296,7 +296,7 @@ export const serverZhCn = {
     `域名没有解析出地址，无法和 ${p.route ?? ""} 的地址比对。`,
   "sentence.trace.address.ok": (p: P) => `域名指向 ${p.route ?? ""} 提供服务的地址。`,
   "sentence.trace.address.elsewhere": (p: P) =>
-    `域名指向的地址不是 ${p.route ?? ""} 的。如果集群前面有 CDN 或代理服务器，响应的会是它们的地址。`,
+    `域名指向的地址不是 ${p.route ?? ""} 的。如果集群前面有 CDN 或代理服务器，响应的会是 CDN 或代理服务器的地址。`,
   "sentence.trace.controller.classesUnreadable": (p: P) =>
     `Zeabur 无法读取集群的 IngressClass，所以无法判断哪个控制器负责 ${p.route ?? ""}。`,
   "sentence.trace.controller.classMissing": (p: P) =>

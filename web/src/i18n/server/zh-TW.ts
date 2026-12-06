@@ -6,7 +6,7 @@ const words = (list: string[]) => joinWords(list, "、", "、")
 const duration = (value: string | undefined) => durationOf(value, seconds, minutes)
 
 const runTail = (p: P) =>
-  `${p.output ? `結束時印出：「${p.output}」。` : ""}${p.ownerMessage ? `負責執行它的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}`
+  `${p.output ? `結束時印出：「${p.output}」。` : ""}${p.ownerMessage ? `負責執行的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}`
 
 export const serverZhTw = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
@@ -139,7 +139,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unexplained.why.noEvent": (p: P) =>
     `叢集沒有相關的事件。${!p.serving || p.serving === "none" ? `` : p.serving === "0" ? `` : `上一個版本的 ${p.serving ?? ""} 個副本仍在提供服務。`}`,
   "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
-    `這項工作已失敗：${p.reason ?? ""}${p.message ? `，「${p.message}」` : ""}。${p.ownerMessage ? `負責執行它的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}${p.event ? `最新的事件：${p.event}，「${p.note ?? ""}」。` : ""}`,
+    `這項工作已失敗：${p.reason ?? ""}${p.message ? `，「${p.message}」` : ""}。${p.ownerMessage ? `負責執行的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}${p.event ? `最新的事件：${p.event}，「${p.note ?? ""}」。` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
     `舊副本還占著磁碟區，而磁碟區一次只能掛在一個節點上。在 YAML 把 ${p.service || "服務"} 的 strategy.type 設為 Recreate，讓舊副本先停止。代價是每次部署時，新副本啟動的那幾秒服務會中斷。`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
@@ -298,7 +298,7 @@ export const serverZhTw = {
     `網域沒有解析出位址，無法和 ${p.route ?? ""} 的位址比對。`,
   "sentence.trace.address.ok": (p: P) => `網域指向 ${p.route ?? ""} 提供服務的位址。`,
   "sentence.trace.address.elsewhere": (p: P) =>
-    `網域指向的位址不屬於 ${p.route ?? ""}。如果叢集前面有 CDN 或代理伺服器，回應的會是它們的位址。`,
+    `網域指向的位址不屬於 ${p.route ?? ""}。如果叢集前面有 CDN 或代理伺服器，回應的會是 CDN 或代理伺服器的位址。`,
   "sentence.trace.controller.classesUnreadable": (p: P) =>
     `Zeabur 無法讀取叢集的 IngressClass，所以無法判斷哪個控制器負責 ${p.route ?? ""}。`,
   "sentence.trace.controller.classMissing": (p: P) =>

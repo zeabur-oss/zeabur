@@ -29,7 +29,7 @@ description: 連接 Git 儲存庫、完成第一次建置，並選擇新映像�
   - App 還沒安裝到放儲存庫的帳號：在 GitHub 選帳號和儲存庫安裝，回到這個分頁後畫面會自動更新。
   - App 已經安裝，但還沒開放給這個專案：檢查變更後按**套用**，就把這個帳號開放給目前的專案。帳號不只一個時，先從選單挑帳號。
 
-  套用後，表單換成 GitHub 儲存庫清單。這些步驟要能修改 `builder-system` 的 Secret 和 ConfigMap，一般只有叢集管理員可以；其他成員會看到「請叢集管理員把 GitHub 開放給這個專案」。
+  套用後，表單換成 GitHub 儲存庫清單。這些步驟要能修改 `builder-system` 的 Secret 和 ConfigMap，一般只有叢集管理員可以。其他成員會看到「請叢集管理員把 GitHub 開放給這個專案」。
 
 不用 GitHub 時，來源選 **Git 網址**，在**儲存庫**填入 HTTPS 或 SSH 網址，例如 `https://gitlab.com/acme/web`。填的是已開放給專案的 GitHub 儲存庫網址時，一樣透過 GitHub App 讀取。
 

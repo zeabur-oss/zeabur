@@ -85,7 +85,7 @@ Zeabur 開源版讓 kube-apiserver 直接連得到（TCP 6443）。每個請求�
 盡量不要對網際網路開放，改用下面的做法：
 
 - 透過私有網路或 VPN 連線。
-- 只為一件事（例如部署步驟）在叢集裡執行一個小服務，放在 HTTPS 後面，使用它自己的 ServiceAccount。呼叫端就不需要連 API。
+- 只為一件事（例如部署步驟）在叢集裡執行一個小服務，放在 HTTPS 後面，使用專用的 ServiceAccount。呼叫端就不需要連 API。
 
 K3s 的工作節點也是透過 6443 加入。對網際網路關閉 6443 時，工作節點要走私有網路加入，見[節點](../cluster/nodes.mdx)。
 
@@ -135,7 +135,7 @@ Zeabur 開源版的信任範圍是整個叢集：能登入的人都是可信任�
 平台元件所在的 Namespace 帶有 `zeabur.com/platform: "true"` 標籤。叢集裡有這個標籤時，Zeabur 開源版建立專案會寫入三個物件：
 
 - Namespace，帶 `zeabur.com/project` 標籤和 Pod Security 標籤。
-- ServiceAccount `default`，`automountServiceAccountToken: false`。沒指定 ServiceAccount 的副本不會拿到 token；要呼叫 Kubernetes API 的工作負載要自己指定 ServiceAccount。
+- ServiceAccount `default`，`automountServiceAccountToken: false`。沒指定 ServiceAccount 的副本不會拿到 token。要呼叫 Kubernetes API 的工作負載要自己指定 ServiceAccount。
 - NetworkPolicy `zeabur-project`：專案裡每個副本都只收以下來源的連線，往外的連線不限制。
   - 同一個專案的副本。
   - 帶 `zeabur.com/platform: "true"` 的 Namespace，也就是 Ingress controller、指標收集和資料庫 operator 這些平台元件。

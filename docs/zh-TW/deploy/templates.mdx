@@ -3,7 +3,7 @@ title: 從應用程式範本部署
 description: 從 Zeabur Catalog 的範本挑一個應用程式，填好網域和必要欄位後部署到專案。
 ---
 
-做完這一頁，專案裡會多出一個應用程式，例如 Miniflux，連同它的服務、資料庫和公開網域。打開網域就能使用。範本來自這一版 Zeabur 開源版內建的 [Zeabur Catalog](https://github.com/zeabur-oss/catalog)，部署時不會連到外部下載範本。
+做完這一頁，專案裡會多出一個應用程式，例如 Miniflux，連同服務、資料庫和公開網域。打開網域就能使用。範本來自這一版 Zeabur 開源版內建的 [Zeabur Catalog](https://github.com/zeabur-oss/catalog)，部署時不會連到外部下載範本。
 
 ## 開始前
 
@@ -65,7 +65,7 @@ description: 從 Zeabur Catalog 的範本挑一個應用程式，填好網域和
 - 欄位格式不符：欄位下方會寫出需要的格式，照格式修改後再檢查。
 - 檢查變更說叢集不支援某種物件：範本需要的元件還沒裝好，或還在啟動。到**元件**頁面確認狀態。
 
-{/* oss.zeabur.com/catalog 的範本頁用這個標題和它的錨點連到這裡，兩個都不要改。 */}
+{/* oss.zeabur.com/catalog 的範本頁用這個標題和錨點連到這裡，兩個都不要改。 */}
 
 ## 交給 Agent 部署
 
@@ -81,13 +81,13 @@ Claude Code 或 Codex 這類 Coding Agent 可以用 `zeaburctl templates export`
 做完後執行 `zeaburctl doctor --output json`，告訴我結果。
 ```
 
-Agent 需要 zeaburctl、kubectl，以及能連到叢集的 kubeconfig。它用你的權限寫入，你同意 diff 之前，叢集不會有任何改動。
+Agent 需要 zeaburctl、kubectl，以及能連到叢集的 kubeconfig。Agent 用你的權限寫入，你同意 diff 之前，叢集不會有任何改動。
 
 ## 用 kubectl 做同樣的事
 
 ### 匯出 YAML 再套用
 
-範本部署到專案時會寫入一組物件，`zeaburctl templates export` 會把它們印出來，和網頁介面寫入的一樣，標籤也相同。它會從 Zeabur Catalog 的 API 讀取範本，用和 Zeabur 開源版相同的方式填入，所以 zeaburctl 的版本要和 Zeabur 開源版相同：
+範本部署到專案時會寫入一組物件，`zeaburctl templates export` 會把它們印出來，和網頁介面寫入的一樣，標籤也相同。這個指令會從 Zeabur Catalog 的 API 讀取範本，用和 Zeabur 開源版相同的方式填入，所以 zeaburctl 的版本要和 Zeabur 開源版相同：
 
 ```sh
 umask 077
@@ -99,7 +99,7 @@ kubectl apply --server-side -f miniflux.yaml
 
 - 輸出最前面是存放範本密碼和金鑰的機密變數。每次執行都會產生新的值，所以只匯出一次，套用那一份檔案。之後再匯出一次並套用，會換掉運作中應用程式的密碼。這份檔案不要放進版本控制。
 - 範本要你填的欄位用 `--set <名稱>=<值>` 傳入，例如 `--set adminEmail=me@example.com`。欄位名稱在範本 `template.yaml` 的 `inputs`。沒給的必填欄位，以及沒給的 `--domain` 和 `--cluster-issuer`，會以 `<名稱>` 佔位符出現。套用前用這些選項給值，再匯出一次。`--cluster-issuer` 是叢集管理員替 Zeabur 開源版設定的簽發者（`domains.clusterIssuer`）。
-- 叢集缺少範本需要的元件時，指令會說出來，並寫出安裝它的 `zeaburctl components export` 指令。詳見 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
+- 叢集缺少範本需要的元件時，指令會說出來，並寫出安裝這些元件的 `zeaburctl components export` 指令。詳見 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
 
 刪掉整個範本：
 

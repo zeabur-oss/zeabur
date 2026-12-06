@@ -19,24 +19,24 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 **目錄**可以用**已安裝**或**推薦**篩選，也可以用**搜尋元件**找名稱或用途。
 
-如果備份、通知這類功能頁已經能用，元件卡片卻還顯示**安裝**，代表元件頁沒偵測到它，多半是用其他名稱或方式安裝的。先找到現有的部署，不要再裝一份。
+如果備份、通知這類功能頁已經能用，元件卡片卻還顯示**安裝**，代表元件頁沒偵測到這個元件，多半是用其他名稱或方式安裝的。先找到現有的部署，不要再裝一份。
 
 ## 從頁面安裝
 
 只有能在叢集裡做任何事的人（`cluster-admin`）可以從這裡安裝：Zeabur 開源版會把每個 Chart 交給叢集的 helm-controller，由它用完整權限安裝。叢集要有 helm-controller，K3s 和 RKE2 都內建；其他叢集可以用 `helmController.enabled` 讓 Zeabur 開源版的 Chart 安裝一個，見[把 Zeabur 開源版裝進既有叢集](../install/existing-cluster.mdx#用-helm-安裝)。
 
-如果叢集用 Flux 或 Argo CD 管理，元件也交給它安裝。安裝對話框會列出印出 Flux 或 Argo CD manifest 的 `zeaburctl components export` 指令。執行其中一個，再照下面**用 zeaburctl 安裝**的步驟，把輸出提交到叢集讀取的儲存庫。
+如果叢集用 Flux 或 Argo CD 管理，元件也交給 Flux 或 Argo CD 安裝。安裝對話框會列出印出 Flux 或 Argo CD manifest 的 `zeaburctl components export` 指令。執行其中一個，再照下面**用 zeaburctl 安裝**的步驟，把輸出提交到叢集讀取的儲存庫。
 
 <Steps>
 <Step>
 
 ### 檢查步驟
 
-在元件卡片按**安裝**，視窗會列出每個步驟和它要寫入的物件，按物件可以看 YAML。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
+在元件卡片按**安裝**，視窗會列出每個步驟和各自要寫入的物件，按物件可以看 YAML。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
 
-**設定值**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把它寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在**設定值**裡存了同一個鍵，會以**設定值**裡的值為準。元件需要的每個 Secret 值各有一欄，下方有 Zeabur Catalog 的說明。
+**設定值**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在**設定值**裡存了同一個鍵，會以**設定值**裡的值為準。元件需要的每個 Secret 值各有一欄，下方有 Zeabur Catalog 的說明。
 
-元件的命名空間會設成 Zeabur Catalog 為它宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
+元件的命名空間會設成 Zeabur Catalog 為元件宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
 
 </Step>
 <Step>
@@ -45,12 +45,12 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 按**安裝**。Zeabur 開源版用你的帳號一次寫入一個步驟，前一步就緒後才寫入下一步。安裝是由瀏覽器分頁推進的，請讓 Zeabur 開源版一直開著，等每個步驟和健康檢查都顯示**就緒**。這段時間可以按**隱藏**去看其他頁面，頁面底部會顯示做到第幾步，按一下就會重新打開視窗。關閉或重新整理分頁前會先問你，因為這會讓安裝停在兩個步驟之間。
 
-停下來的安裝會在卡片和**叢集** → **備份**上顯示**安裝未完成**。任何叢集管理員都可以在卡片按**管理**，從停下的地方接著做；如果它要你填元件的值，再填一次。健康檢查花的時間比預期久時，視窗會說明該檢查什麼。
+停下來的安裝會在卡片和**叢集** → **備份**上顯示**安裝未完成**。任何叢集管理員都可以在卡片按**管理**，從停下的地方接著做。如果視窗要你填元件的值，再填一次。健康檢查花的時間比預期久時，視窗會說明該檢查什麼。
 
 </Step>
 </Steps>
 
-視窗顯示元件已經安裝、但不是 Zeabur 開源版裝的時，Zeabur 開源版不會動它。要升級或移除，用當初安裝它的工具。
+視窗顯示元件已經安裝、但不是 Zeabur 開源版裝的時，Zeabur 開源版不會動它。要升級或移除，用當初安裝的工具。
 
 ## 修改元件的設定值
 
@@ -110,7 +110,7 @@ zeaburctl components export velero --format helm
 停用內建的 Traefik 會刪除 Traefik 的 CRD 和所有 IngressRoute、Middleware 物件，新的元件開始執行前，Ingress 流量會中斷。停用內建的 metrics-server 時，新版本開始執行前 metrics API 無法使用。挑可以中斷的時段切換。
 </Callout>
 
-{/* oss.zeabur.com/catalog 的元件頁用這個標題和它的錨點連到這裡，兩個都不要改。 */}
+{/* oss.zeabur.com/catalog 的元件頁用這個標題和錨點連到這裡，兩個都不要改。 */}
 
 ## 交給 Agent 安裝
 
@@ -124,16 +124,16 @@ Claude Code 或 Codex 這類 Coding Agent 可以用 `zeaburctl components export
 輸出裡每個 <名稱> 佔位符的值都要問我，再把我的回答填進去。
 每次寫入叢集前，先給我看會改什麼，等我同意：manifest 給我看 `kubectl diff --server-side -f <檔案>` 的結果，helm 格式給我看輸出裡要執行的指令。
 每個元件的輸出最後是「Zeabur's objects for <id>」那段，要等那個元件裝好、Pod 都就緒後再套用。
-做完後執行 `zeaburctl doctor --output json`，告訴我它找到的問題。
+做完後執行 `zeaburctl doctor --output json`，告訴我這個指令找到的問題。
 ```
 
-Agent 會問你 context、格式和每個佔位符的值，每個改動都先給你看，你同意後才套用。由 Flux 或 Argo CD 管理的叢集，可以請它把檔案寫進 Flux 或 Argo CD 同步的儲存庫，不直接套用。
+Agent 會問你 context、格式和每個佔位符的值，每個改動都先給你看，你同意後才套用。由 Flux 或 Argo CD 管理的叢集，可以請 Agent 把檔案寫進 Flux 或 Argo CD 同步的儲存庫，不直接套用。
 
 ## 修改內建元件的設定
 
 K3s 和 RKE2 會自己安裝一些元件，例如 Traefik。**已安裝**裡這些元件的來源是 K3s 或 RKE2，卡片上沒有**安裝**或**管理**按鈕，因為 Zeabur 開源版只管理自己安裝的元件。不要改 server 上 manifests 目錄裡內建元件的 manifest 檔案，K3s 每次啟動都會重新寫一次。
 
-發行版用 Helm chart 安裝的元件，卡片上會寫出它的 `HelmChart` 名稱，例如 K3s 上是 `traefik`，RKE2 上是 `rke2-traefik`。要改 chart 的值，就在 `kube-system` 寫一個同名的 `HelmChartConfig`。helm-controller 會把它的 `valuesContent` 當成額外的 values 檔交給 Helm，再升級 chart。K3s 的 metrics-server 是一般的 manifest，不是 chart，所以卡片上沒有 chart 名稱，`HelmChartConfig` 也改不到它。
+發行版用 Helm chart 安裝的元件，卡片上會寫出 `HelmChart` 名稱，例如 K3s 上是 `traefik`，RKE2 上是 `rke2-traefik`。要改 chart 的值，就在 `kube-system` 寫一個同名的 `HelmChartConfig`。helm-controller 會把 `HelmChartConfig` 的 `valuesContent` 當成額外的 values 檔交給 Helm，再升級 chart。K3s 的 metrics-server 是一般的 manifest，不是 chart，所以卡片上沒有 chart 名稱，`HelmChartConfig` 也改不到它。
 
 例如要讓 K3s 上的 Traefik 在 `web` 入口信任來自 `10.0.0.0/8` 負載平衡器的 `X-Forwarded-*` 標頭，在一台 server 上存成 `/var/lib/rancher/k3s/server/manifests/traefik-config.yaml`：
 
@@ -152,7 +152,7 @@ spec:
             - 10.0.0.0/8
 ```
 
-把 `10.0.0.0/8` 換成你的負載平衡器位址。RKE2 上把 `metadata.name` 改成 `rke2-traefik`，存成 `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`。chart 有哪些值，請看它自己的文件；RKE2 的 chart 都在 [RKE2 charts 儲存庫](https://github.com/rancher/rke2-charts/tree/main/charts)。
+把 `10.0.0.0/8` 換成你的負載平衡器位址。RKE2 上把 `metadata.name` 改成 `rke2-traefik`，存成 `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`。chart 有哪些值，請看 chart 自己的文件。RKE2 的 chart 都在 [RKE2 charts 儲存庫](https://github.com/rancher/rke2-charts/tree/main/charts)。
 
 要還原，先刪掉這個檔案，再刪掉物件（RKE2 上是 `rke2-traefik`）。只刪檔案不會刪掉叢集裡的物件：
 
@@ -164,17 +164,17 @@ helm-controller 接著會用發行版原本的值再升級一次 chart。
 
 ## 移除元件
 
-要移除 Zeabur 開源版裝的元件，在卡片按**管理**。每個步驟和健康檢查都就緒後，視窗會改成移除；安裝還沒完成時，例如健康檢查失敗，視窗會在**安裝**旁邊顯示**移除**。檢查步驟後按**移除**。Zeabur 開源版會照相反的順序刪除元件的物件；刪掉 Chart 後，helm-controller 會解除安裝。視窗會列出會留下的東西，例如 CRD 和金鑰。還有其他已安裝的元件需要這個元件，或它的自訂資源還有物件在用時，Zeabur 開源版會拒絕移除，並列出是哪些。在用的物件包括 Zeabur 開源版為其他元件寫入的物件，以及在這個元件自己的 Namespace 以外的物件。
+要移除 Zeabur 開源版裝的元件，在卡片按**管理**。每個步驟和健康檢查都就緒後，視窗會改成移除；安裝還沒完成時，例如健康檢查失敗，視窗會在**安裝**旁邊顯示**移除**。檢查步驟後按**移除**。Zeabur 開源版會照相反的順序刪除元件的物件。刪掉 Chart 後，helm-controller 會解除安裝。視窗會列出會留下的東西，例如 CRD 和金鑰。還有其他已安裝的元件需要這個元件，或這個元件的自訂資源還有物件在用時，Zeabur 開源版會拒絕移除，並列出是哪些。在用的物件包括 Zeabur 開源版為其他元件寫入的物件，以及在這個元件自己的 Namespace 以外的物件。
 
-不是 Zeabur 開源版裝的元件，用當初安裝它的檔案或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
+不是 Zeabur 開源版裝的元件，用當初安裝的檔案或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
 
 移除前先確認沒有東西還在用它，例如還有這個元件的自訂資源、還有 Longhorn 的磁碟區，或還有副本從 zot 拉映像檔。Longhorn 這類保存資料的元件，移除時會連資料一起刪掉，先備份。
 
-移除後，元件的 Namespace 和磁碟區會留著。有些 Chart 會連 CRD 和它們的所有物件一起刪掉，其他 CRD 會留著。確定用不到留下的東西後，再手動刪除。
+移除後，元件的 Namespace 和磁碟區會留著。有些 Chart 會連 CRD 和這些 CRD 的所有物件一起刪掉，其他 CRD 會留著。確定用不到留下的東西後，再手動刪除。
 
 ## 目錄從哪裡下載
 
-Zeabur 開源版從 `https://oss-catalog.zeabur.com/v2/` 下載 Zeabur Catalog，手上的版本超過 10 分鐘就重新下載。最後下載到的版本會存在它所在 Namespace 的 ConfigMap `zeabur-catalog`，重新啟動或目錄暫時連不上時都還在。元件頁會顯示目前用的版本和下載時間。
+Zeabur 開源版從 `https://oss-catalog.zeabur.com/v2/` 下載 Zeabur Catalog，手上的版本超過 10 分鐘就重新下載。最後下載到的版本會存在 Zeabur 開源版所在 Namespace 的 ConfigMap `zeabur-catalog`，重新啟動或目錄暫時連不上時都還在。元件頁會顯示目前用的版本和下載時間。
 
 Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面會說明原因，並提供**重試**。已安裝的元件和所有服務照常運作，只有安裝元件時才需要目錄。
 
@@ -200,5 +200,5 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 ## 常見失敗
 
 - 元件頁顯示權限不足：把畫面列出的缺少權限交給叢集管理員。
-- 步驟顯示**失敗**：看它的訊息。Chart 的話，也看 `kube-system` 裡 `helm-install-<名稱>` Job 的日誌。
+- 步驟顯示**失敗**：看訊息。Chart 的話，也看 `kube-system` 裡 `helm-install-<名稱>` Job 的日誌。
 - 裝完一直沒出現在**已安裝**：看 `kube-system` 裡 `helm-install-<名稱>` Job 的日誌，以及元件的工作負載有沒有啟動。

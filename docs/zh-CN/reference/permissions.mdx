@@ -145,7 +145,7 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 | 管理员账号，默认 | 5 分钟 | 1 小时 | 登录后 12 小时 |
 | 管理员账号，改为 15 分钟或启用 AAL3 | 5 分钟 | 15 分钟 | 登录后 12 小时 |
 
-令牌到期时，Zeabur 开源版会自动刷新，无需再次使用通行密钥验证。12 小时从通过通行密钥、GitHub 或 Google 登录的那一刻算起，刷新令牌不会延长有效期。Zeabur 开源版网页的闲置上限为 1 小时；如果 Zeabur Identity 设置的时间更短，则以 Zeabur Identity 为准。
+令牌到期时，Zeabur 开源版会自动刷新，无需再次使用通行密钥验证。12 小时从通过通行密钥、GitHub 或 Google 登录的那一刻算起，刷新令牌不会延长有效期。Zeabur 开源版网页的闲置上限为 1 小时，如果 Zeabur Identity 设置的时间更短，则以 Zeabur Identity 为准。
 
 打开页面但不操作不算活跃使用。超过 60 秒没有操作后，页面自动更新状态的请求不再计为活动，闲置时间会继续累计。
 
@@ -186,7 +186,7 @@ kubelogin 默认将 refresh token 保存在 `~/.kube/cache/oidc-login`。如果�
 - `--token-cache-storage=keyring`：保存到操作系统的钥匙串中。
 - `--token-cache-storage=none`：不保存任何内容，每次运行 kubectl 命令都会打开登录页。
 
-kubeconfig 的写法见[用 kubectl 登录](../deploy/from-outside.mdx#用-kubectl-登录)，同一页也说明了如何用它运行 zeaburctl。
+kubeconfig 的写法见[用 kubectl 登录](../deploy/from-outside.mdx#用-kubectl-登录)，同一页也说明了如何用 kubeconfig 运行 zeaburctl。
 
 ## 使用 kubectl 确认权限
 

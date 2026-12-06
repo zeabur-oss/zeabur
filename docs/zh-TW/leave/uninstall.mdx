@@ -14,7 +14,7 @@ description: 移除 Zeabur 開源版管理介面，保留應用程式、資料�
 1. 用 kubectl 連上目標叢集，確認 context 與目前權限。K3s 或 RKE2 的主機可用 root 保管的 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2），不要將這份管理員認證資訊交給一般成員。
 2. 記下 Zeabur 開源版的安裝方式、release 名稱與 Namespace。下文 Helm 範例使用 release `zeabur`、Namespace `zeabur`，自行安裝時要換成實際名稱。
 3. 關閉開著的容器終端機、kubectl 終端機與節點終端機，並把檢查過的變更套用或放棄。移除後這些連線會中斷，還沒套用的變更也會失效。
-4. 移除時，chart 裝的 Zeabur Identity 也會停止，之後沒有人能用它的帳號登入。若成員還需要存取叢集，先安排其他登入方式和[替代 RBAC 與准入政策](#成員權限與准入政策)。Chart 提供的成員角色和 Zeabur 開源版建立的成員 binding 都會在移除時刪掉。
+4. 移除時，chart 裝的 Zeabur Identity 也會停止，之後沒有人能用 Identity 的帳號登入。若成員還需要存取叢集，先安排其他登入方式和[替代 RBAC 與准入政策](#成員權限與准入政策)。Chart 提供的成員角色和 Zeabur 開源版建立的成員 binding 都會在移除時刪掉。
 5. 對重要資料依原本的備份工具完成備份，確認還原所需的 Secret、目的地與控制器都在。這個流程不會刪除應用程式磁碟區。
 
 在自己的電腦確認連線並記下服務現況：
@@ -106,7 +106,7 @@ kubectl get storageclasses
 
 Chart 卸載會移除 `zeabur-member`、專案的聚合 ClusterRole、其規則集，以及 `zeabur-project-namespace` ValidatingAdmissionPolicy 與 binding。
 
-Chart 也會移除 `zeabur-system-hosts` 政策和它的 binding，之後專案可以使用 Zeabur 開源版或 Zeabur Identity 的網域。見 [Zeabur 開源版和 Zeabur Identity 的網域](../reference/security.mdx#zeabur-開源版和-zeabur-identity-的網域)。
+Chart 也會移除 `zeabur-system-hosts` 政策和對應的 binding，之後專案可以使用 Zeabur 開源版或 Zeabur Identity 的網域。見 [Zeabur 開源版和 Zeabur Identity 的網域](../reference/security.mdx#zeabur-開源版和-zeabur-identity-的網域)。
 
 仍要讓成員存取叢集時，先用自己的 RBAC 設定接手，確認每個角色實際能讀寫的範圍。若替代角色保留 `patch namespaces`，也要保留相等的欄位限制。chart 政策移除後，單靠 RBAC 無法把 patch 限定在顯示名稱、描述與圖示。既有的 Pod Security 與 NetworkPolicy 標籤會保留。
 
@@ -117,7 +117,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
   -l app.kubernetes.io/managed-by=zeabur,zeabur.com/member
 ```
 
-自己執行 Identity（`identity.enabled=false`）時，其他 client 或 kubeconfig 仍可能以 `zeabur:<username>` 身分登入，刪除前先確認它們不再依賴這些 binding。
+自己執行 Identity（`identity.enabled=false`）時，其他 client 或 kubeconfig 仍可能以 `zeabur:<username>` 身分登入，刪除前先確認那些 client 或 kubeconfig 不再依賴這些 binding。
 
 移除 chart 也會刪除 `zeabur-api-tokens` Namespace，裡面的 ServiceAccount 跟著刪除，所以每個 [API 權杖](../reference/api-tokens.mdx)都會失效。權杖的 binding 會留下，用這個指令刪除：
 
@@ -205,7 +205,7 @@ kubectl delete namespace zeabur
 sudo zeatend uninstall
 ```
 
-指令會先列出要移除和保留的項目，問過你才開始。它會移除 K3s、RKE2 或 KubeSolo 和資料，以及 Zeatend 寫入的檔案，叢集上所有工作負載都會停止。Zeabur 開源版 0.2 裝的伺服器也由 Zeatend 接手，一樣用這個指令。叢集是你自己裝的，就用發行版自己的解除安裝腳本，例如 `k3s-uninstall.sh`。
+指令會先列出要移除和保留的項目，問過你才開始。指令會移除 K3s、RKE2 或 KubeSolo 和資料，以及 Zeatend 寫入的檔案，叢集上所有工作負載都會停止。Zeabur 開源版 0.2 裝的伺服器也由 Zeatend 接手，一樣用這個指令。叢集是你自己裝的，就用發行版自己的解除安裝腳本，例如 `k3s-uninstall.sh`。
 
 沒加 `--delete-volumes` 時，`zeatend uninstall` 會留下 `/var/lib/zeabur/storage` 的 local-path 資料與 `/var/lib/longhorn` 的 replica 資料。只保留原始資料目錄不夠，還要有對應的 PV／PVC 與儲存系統資訊，才能重新接回服務。確認已有可還原的備份後，再決定這些目錄如何處理。
 

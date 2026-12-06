@@ -19,38 +19,38 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 **目录**支持按**已安装**或**推荐**筛选，也可以在**搜索组件**中按名称或用途查找。
 
-如果备份、通知这类功能页已经能用，组件卡片却还显示**安装**，说明组件页没有检测到它，通常是因为安装时使用了其他名称或方式。先找到现有部署，不要重复安装。
+如果备份、通知这类功能页已经能用，组件卡片却还显示**安装**，说明组件页没有检测到这个组件，通常是因为安装时使用了其他名称或方式。先找到现有部署，不要重复安装。
 
 ## 在页面上安装
 
 只有能在集群中执行任何操作的人（`cluster-admin`）可以在这里安装：Zeabur 开源版会把每个 Chart 交给集群的 helm-controller，由它以完整权限安装。集群需要有 helm-controller，K3s 和 RKE2 都已内置；其他集群可以用 `helmController.enabled` 让 Zeabur 开源版的 Chart 安装一个，见[将 Zeabur 开源版安装到已有集群](../install/existing-cluster.mdx#用-helm-安装)。
 
-如果集群用 Flux 或 Argo CD 管理，组件也交给它安装。安装对话框会列出输出 Flux 或 Argo CD manifest 的 `zeaburctl components export` 命令。运行其中一个，再按照下面**用 zeaburctl 安装**的步骤，把输出提交到集群读取的仓库。
+如果集群用 Flux 或 Argo CD 管理，组件也交给 Flux 或 Argo CD 安装。安装对话框会列出输出 Flux 或 Argo CD manifest 的 `zeaburctl components export` 命令。运行其中一个，再按照下面**用 zeaburctl 安装**的步骤，把输出提交到集群读取的仓库。
 
 <Steps>
 <Step>
 
 ### 检查步骤
 
-在组件卡片上点击**安装**，弹窗会列出每个步骤和它要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
+在组件卡片上点击**安装**，弹窗会列出每个步骤和各自要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-**设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把它写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在**设置值**中保存了同一个键，会以**设置值**中的值为准。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
+**设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在**设置值**中保存了同一个键，会以**设置值**中的值为准。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
 
-组件的命名空间会设置为 Zeabur Catalog 为它声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
+组件的命名空间会设置为 Zeabur Catalog 为组件声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
 
 </Step>
 <Step>
 
 ### 安装
 
-点击**安装**。Zeabur 开源版用你的账号一次写入一个步骤，上一步就绪后才写入下一步。安装由浏览器标签页推进，请让 Zeabur 开源版一直开着，等每个步骤和健康检查都显示**就绪**。期间可以点击**隐藏**去看其他页面，页面底部会显示进行到第几步，点击它会重新打开弹窗。关闭或刷新标签页前会先询问，因为这会让安装停在两个步骤之间。
+点击**安装**。Zeabur 开源版用你的账号一次写入一个步骤，上一步就绪后才写入下一步。安装由浏览器标签页推进，请让 Zeabur 开源版一直开着，等每个步骤和健康检查都显示**就绪**。期间可以点击**隐藏**去看其他页面，页面底部会显示进行到第几步，点击后会重新打开弹窗。关闭或刷新标签页前会先询问，因为这会让安装停在两个步骤之间。
 
-停下的安装会在卡片和**集群** → **备份**上显示**安装未完成**。任何集群管理员都可以在卡片上点击**管理**，从停下的地方继续；如果它要求填写组件的值，再填一次。健康检查用时比预期长时，弹窗会说明要检查什么。
+停下的安装会在卡片和**集群** → **备份**上显示**安装未完成**。任何集群管理员都可以在卡片上点击**管理**，从停下的地方继续。如果弹窗要求填写组件的值，再填一次。健康检查用时比预期长时，弹窗会说明要检查什么。
 
 </Step>
 </Steps>
 
-如果弹窗显示组件已经安装、但不是 Zeabur 开源版安装的，Zeabur 开源版不会改动它。升级或移除请用当初安装它的工具。
+如果弹窗显示组件已经安装、但不是 Zeabur 开源版安装的，Zeabur 开源版不会改动它。升级或移除请用当初安装的工具。
 
 ## 修改组件的设置值
 
@@ -110,7 +110,7 @@ zeaburctl components export velero --format helm
 禁用内置的 Traefik 会删除 Traefik 的 CRD 和所有 IngressRoute、Middleware 对象，新组件开始运行前，Ingress 流量会中断。禁用内置的 metrics-server 时，新版本开始运行前 metrics API 无法使用。选择可以接受中断的时段切换。
 </Callout>
 
-{/* oss.zeabur.com/catalog 的组件页用这个标题和它的锚点链接到这里，两个都不要改。 */}
+{/* oss.zeabur.com/catalog 的组件页用这个标题和锚点链接到这里，两个都不要改。 */}
 
 ## 交给 Agent 安装
 
@@ -124,16 +124,16 @@ Claude Code 或 Codex 这类 Coding Agent 可以用 `zeaburctl components export
 输出中每个 <名称> 占位符的值都要问我，再把我的回答填进去。
 每次写入集群前，先给我看会改什么，等我同意：manifest 给我看 `kubectl diff --server-side -f <文件>` 的结果，helm 格式给我看输出中要运行的命令。
 每个组件的输出末尾是“Zeabur's objects for <id>”那一段，要等该组件装好、Pod 全部就绪后再应用。
-完成后运行 `zeaburctl doctor --output json`，告诉我它发现的问题。
+完成后运行 `zeaburctl doctor --output json`，告诉我这条命令发现的问题。
 ```
 
-Agent 会问你 context、格式和每个占位符的值，每个改动都先给你看，你同意后才应用。由 Flux 或 Argo CD 管理的集群，可以让它把文件写入 Flux 或 Argo CD 同步的仓库，而不是直接应用。
+Agent 会问你 context、格式和每个占位符的值，每个改动都先给你看，你同意后才应用。由 Flux 或 Argo CD 管理的集群，可以让 Agent 把文件写入 Flux 或 Argo CD 同步的仓库，而不是直接应用。
 
 ## 修改内置组件的设置
 
 K3s 和 RKE2 会自己安装一些组件，例如 Traefik。**已安装**中这些组件的来源是 K3s 或 RKE2，卡片上没有**安装**或**管理**按钮，因为 Zeabur 开源版只管理自己安装的组件。不要修改 server 上 manifests 目录里内置组件的 manifest 文件，K3s 每次启动都会重新写入。
 
-发行版用 Helm chart 安装的组件，卡片上会写出它的 `HelmChart` 名称，例如 K3s 上是 `traefik`，RKE2 上是 `rke2-traefik`。要修改 chart 的值，就在 `kube-system` 中写一个同名的 `HelmChartConfig`。helm-controller 会把它的 `valuesContent` 作为额外的 values 文件传给 Helm，再升级 chart。K3s 的 metrics-server 是普通 manifest，不是 chart，所以卡片上没有 chart 名称，`HelmChartConfig` 也改不了它。
+发行版用 Helm chart 安装的组件，卡片上会写出 `HelmChart` 名称，例如 K3s 上是 `traefik`，RKE2 上是 `rke2-traefik`。要修改 chart 的值，就在 `kube-system` 中写一个同名的 `HelmChartConfig`。helm-controller 会把 `HelmChartConfig` 的 `valuesContent` 作为额外的 values 文件传给 Helm，再升级 chart。K3s 的 metrics-server 是普通 manifest，不是 chart，所以卡片上没有 chart 名称，`HelmChartConfig` 也改不了它。
 
 例如要让 K3s 上的 Traefik 在 `web` 入口信任来自 `10.0.0.0/8` 负载均衡器的 `X-Forwarded-*` 请求头，在一台 server 上保存为 `/var/lib/rancher/k3s/server/manifests/traefik-config.yaml`：
 
@@ -152,7 +152,7 @@ spec:
             - 10.0.0.0/8
 ```
 
-把 `10.0.0.0/8` 换成你的负载均衡器地址。RKE2 上把 `metadata.name` 改为 `rke2-traefik`，保存为 `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`。chart 有哪些值，请查看它自己的文档；RKE2 的 chart 都在 [RKE2 charts 仓库](https://github.com/rancher/rke2-charts/tree/main/charts)。
+把 `10.0.0.0/8` 换成你的负载均衡器地址。RKE2 上把 `metadata.name` 改为 `rke2-traefik`，保存为 `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`。chart 有哪些值，请查看 chart 自己的文档。RKE2 的 chart 都在 [RKE2 charts 仓库](https://github.com/rancher/rke2-charts/tree/main/charts)。
 
 要撤销，先删除这个文件，再删除对象（RKE2 上是 `rke2-traefik`）。只删除文件不会删除集群中的对象：
 
@@ -164,17 +164,17 @@ kubectl delete helmchartconfig traefik -n kube-system
 
 ## 移除组件
 
-要移除 Zeabur 开源版安装的组件，在卡片上点击**管理**。所有步骤和健康检查都就绪后，弹窗会改为移除；安装尚未完成时，例如健康检查失败，弹窗会在**安装**旁边显示**移除**。检查步骤后点击**移除**。Zeabur 开源版会按相反的顺序删除组件的对象；删除 Chart 后，helm-controller 会卸载这个 Chart。弹窗会列出会保留的内容，例如 CRD 和密钥。如果还有其他已安装的组件依赖这个组件，或者它的自定义资源仍有对象在使用，Zeabur 开源版会拒绝移除，并列出具体是哪些。在使用的对象包括 Zeabur 开源版为其他组件写入的对象，以及在这个组件自身 Namespace 之外的对象。
+要移除 Zeabur 开源版安装的组件，在卡片上点击**管理**。所有步骤和健康检查都就绪后，弹窗会改为移除；安装尚未完成时，例如健康检查失败，弹窗会在**安装**旁边显示**移除**。检查步骤后点击**移除**。Zeabur 开源版会按相反的顺序删除组件的对象。删除 Chart 后，helm-controller 会卸载这个 Chart。弹窗会列出会保留的内容，例如 CRD 和密钥。如果还有其他已安装的组件依赖这个组件，或者这个组件的自定义资源仍有对象在使用，Zeabur 开源版会拒绝移除，并列出具体是哪些。在使用的对象包括 Zeabur 开源版为其他组件写入的对象，以及在这个组件自身 Namespace 之外的对象。
 
-不是 Zeabur 开源版安装的组件，请用当初安装它的文件或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
+不是 Zeabur 开源版安装的组件，请用当初安装的文件或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
 
 移除前先确认没有东西还在使用它，例如仍有该组件的自定义资源、仍有 Longhorn 的卷，或仍有副本从 zot 拉取镜像。Longhorn 这类保存数据的组件，移除时会连数据一起删除，先备份。
 
-移除后，组件的 Namespace 和卷会保留。有些 Chart 会连 CRD 和它们的所有对象一起删除，其他 CRD 会保留。确定用不到留下的内容后，再手动删除。
+移除后，组件的 Namespace 和卷会保留。有些 Chart 会连 CRD 和这些 CRD 的所有对象一起删除，其他 CRD 会保留。确定用不到留下的内容后，再手动删除。
 
 ## 目录从哪里下载
 
-Zeabur 开源版从 `https://oss-catalog.zeabur.com/v2/` 下载 Zeabur Catalog，手上的版本超过 10 分钟就重新下载。最后下载的版本保存在它所在 Namespace 的 ConfigMap `zeabur-catalog` 中，重启或目录暂时无法访问时仍可使用。组件页会显示当前使用的版本和下载时间。
+Zeabur 开源版从 `https://oss-catalog.zeabur.com/v2/` 下载 Zeabur Catalog，手上的版本超过 10 分钟就重新下载。最后下载的版本保存在 Zeabur 开源版所在 Namespace 的 ConfigMap `zeabur-catalog` 中，重启或目录暂时无法访问时仍可使用。组件页会显示当前使用的版本和下载时间。
 
 如果 Zeabur 开源版下载不到目录，也没有保存的版本，页面会说明原因，并提供**重试**。已安装的组件和所有服务照常运行，只有安装组件时才需要目录。
 
@@ -183,7 +183,7 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v2/` 下载 Zeabur Catalog�
 集群无法访问互联网时，自行通过 HTTPS 提供一份目录：
 
 1. 从 [Zeabur Catalog 的发布版本](https://github.com/zeabur-oss/catalog/releases)下载 `api-v1.tar.gz` 并解压，里面是 `v1` 文件夹。
-2. 用任意 Web 服务器提供包含 `v1` 的文件夹，使用 HTTPS，且集群要信任它的证书。使用私有 CA 时，参见[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
+2. 用任意 Web 服务器提供包含 `v1` 的文件夹，使用 HTTPS，且集群要信任服务器的证书。使用私有 CA 时，参见[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
 3. 让 Zeabur 开源版改从镜像下载：
 
    ```sh
@@ -200,5 +200,5 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v2/` 下载 Zeabur Catalog�
 ## 常见失败
 
 - 组件页显示权限不足：将页面列出的缺失权限交给集群管理员。
-- 步骤显示**失败**：查看它的消息。如果是 Chart，也查看 `kube-system` 中 `helm-install-<名称>` Job 的日志。
+- 步骤显示**失败**：查看消息。如果是 Chart，也查看 `kube-system` 中 `helm-install-<名称>` Job 的日志。
 - 安装后一直没有出现在**已安装**中：查看 `kube-system` 中 `helm-install-<名称>` Job 的日志，以及组件的工作负载是否已启动。

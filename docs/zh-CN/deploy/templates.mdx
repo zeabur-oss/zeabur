@@ -3,7 +3,7 @@ title: 从应用模板部署
 description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要字段后部署到项目。
 ---
 
-完成这一页后，项目中会多出一个应用，例如 Miniflux，连同它的服务、数据库和公开域名。打开域名就能使用。模板来自当前这一版 Zeabur 开源版内置的 [Zeabur Catalog](https://github.com/zeabur-oss/catalog)，部署时不会从外部下载模板。
+完成这一页后，项目中会多出一个应用，例如 Miniflux，连同服务、数据库和公开域名。打开域名就能使用。模板来自当前这一版 Zeabur 开源版内置的 [Zeabur Catalog](https://github.com/zeabur-oss/catalog)，部署时不会从外部下载模板。
 
 ## 开始前
 
@@ -65,7 +65,7 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 - 字段格式不符：字段下方会说明要求的格式，按要求修改后重新检查。
 - 检查变更提示集群不支持某种对象：模板需要的组件尚未安装完成，或仍在启动。到**组件**页面确认状态。
 
-{/* oss.zeabur.com/catalog 的模板页用这个标题和它的锚点链接到这里，两个都不要改。 */}
+{/* oss.zeabur.com/catalog 的模板页用这个标题和锚点链接到这里，两个都不要改。 */}
 
 ## 交给 Agent 部署
 
@@ -81,13 +81,13 @@ Claude Code 或 Codex 这类 Coding Agent 可以用 `zeaburctl templates export`
 完成后运行 `zeaburctl doctor --output json`，告诉我结果。
 ```
 
-Agent 需要 zeaburctl、kubectl，以及能连接集群的 kubeconfig。它用你的权限写入，在你同意 diff 之前，集群不会有任何改动。
+Agent 需要 zeaburctl、kubectl，以及能连接集群的 kubeconfig。Agent 用你的权限写入，在你同意 diff 之前，集群不会有任何改动。
 
 ## 用 kubectl 完成相同操作
 
 ### 导出 YAML 再应用
 
-模板部署到项目时会写入一组对象，`zeaburctl templates export` 会将它们输出，与网页界面写入的相同，标签也一样。它会从 Zeabur Catalog 的 API 读取模板，用与 Zeabur 开源版相同的方式填入，因此 zeaburctl 的版本要与 Zeabur 开源版相同：
+模板部署到项目时会写入一组对象，`zeaburctl templates export` 会将它们输出，与网页界面写入的相同，标签也一样。这条命令会从 Zeabur Catalog 的 API 读取模板，用与 Zeabur 开源版相同的方式填入，因此 zeaburctl 的版本要与 Zeabur 开源版相同：
 
 ```sh
 umask 077
@@ -99,7 +99,7 @@ kubectl apply --server-side -f miniflux.yaml
 
 - 输出最前面是存放模板密码和密钥的机密变量。每次运行都会生成新值，因此只导出一次，应用那一份文件。之后再导出一次并应用，会替换运行中应用的密码。不要将这份文件纳入版本控制。
 - 模板需要填写的字段用 `--set <名称>=<值>` 传入，例如 `--set adminEmail=me@example.com`。字段名称位于模板 `template.yaml` 的 `inputs` 中。没有提供的必填字段，以及没有提供的 `--domain` 和 `--cluster-issuer`，会以 `<名称>` 占位符出现。应用前用这些选项提供值，再导出一次。`--cluster-issuer` 是集群管理员为 Zeabur 开源版设置的签发者（`domains.clusterIssuer`）。
-- 集群缺少模板需要的组件时，命令会指出来，并给出安装它的 `zeaburctl components export` 命令。详见 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
+- 集群缺少模板需要的组件时，命令会指出来，并给出安装这些组件的 `zeaburctl components export` 命令。详见 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
 
 删除整个模板：
 

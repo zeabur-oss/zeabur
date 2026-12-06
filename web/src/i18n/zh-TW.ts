@@ -181,7 +181,7 @@ export const zhTW: Messages = {
   "refused.terminal": "開啟終端機",
   "refused.reveal": "顯示機密變數的值",
   "refused.listThese": "列出這些物件",
-  "undecoded.line": "有些物件沒有顯示：這個版本的 Zeabur 讀不懂它們。",
+  "undecoded.line": "有些物件沒有顯示：這個版本的 Zeabur 讀不懂。",
   "status.ready": "就緒",
   "status.rollingOut": "部署中",
   "status.failing": "異常",
@@ -570,7 +570,7 @@ export const zhTW: Messages = {
   "deletion.staysOutside": "專案以外的東西，例如其他專案和叢集設定",
   "deletion.restore": (action) => `之後想找回這個專案，可以到叢集的備份頁面用「${action}」。`,
   "deletion.openBackups": "打開備份",
-  "deletion.restoreFromS3": "之後想找回資料庫或磁碟區，可以在新專案裡用它存在 S3 的備份還原。",
+  "deletion.restoreFromS3": "之後想找回資料庫或磁碟區，可以在新專案裡用存在 S3 的備份還原。",
   "deletion.restoreSteps": "怎麼從 S3 還原",
   "deleting.title": "正在刪除這個專案",
   "deleting.gone": "這個專案已刪除",
@@ -769,7 +769,7 @@ export const zhTW: Messages = {
   "builds.autoUpdatePolicy": (policy) =>
     `Keel 依 ${policy} 規則更新這個服務，這個規則是在 Zeabur 以外設定的。`,
   "builds.keelUnavailable":
-    "自動部署需要 Keel 元件，但這個叢集沒有，它的 Kubernetes 版本也裝不了。",
+    "自動部署需要 Keel 元件，但這個叢集沒有，這個 Kubernetes 版本也裝不了。",
   "builds.keelMissing": "自動部署需要叢集裡的 Keel 元件，目前還沒有安裝。",
   "builds.history": "紀錄",
   "imageUpdates.hint": "讓服務自動換上映像檔的新版本。每次更新都會重新啟動服務。",
@@ -808,7 +808,7 @@ export const zhTW: Messages = {
   "imageUpdates.window.daily": (time) => `每天 ${time}（UTC）`,
   "imageUpdates.keelMissing": "自動更新需要叢集裡的 Keel 元件，目前還沒有安裝。",
   "imageUpdates.keelUnavailable":
-    "自動更新需要 Keel 元件，但這個叢集沒有，它的 Kubernetes 版本也裝不了。",
+    "自動更新需要 Keel 元件，但這個叢集沒有，這個 Kubernetes 版本也裝不了。",
   "builds.trigger.webhook": "推送觸發",
   "builds.trigger.poll": "新的提交",
   "builds.trigger.manual": "手動開始",
@@ -824,7 +824,7 @@ export const zhTW: Messages = {
     "Zeabur 拿不到原始程式碼。確認儲存庫位址、分支和存取權限都沒問題，再建置一次。",
   "builds.reason.RegistryCredentialsMissing":
     "建置器登入不了映像檔倉庫。請叢集的管理員補上倉庫的憑證。",
-  "builds.reason.Timeout": "建置花太久，被中止了。再建置一次；還是逾時的話，把建置的內容縮小。",
+  "builds.reason.Timeout": "建置花太久，被中止了。再建置一次，還是逾時的話，就把建置的內容縮小。",
   "builds.reason.BuildFailed": "建置中途出錯。展開詳細資料看是哪一步。",
   "builds.reason.InfraError": "建置做到一半被中斷了。再建置一次。",
   "builds.reason.BuildkitdNotStarted":
@@ -952,7 +952,7 @@ export const zhTW: Messages = {
   "logs.historyLatest": (n) => `最新 ${n} 行`,
   "logs.historyNotInstalled": "還沒有開啟日誌歷史紀錄",
   "logs.historyNotInstalledBody":
-    "目前只能看執行中副本的日誌。要保留歷史紀錄，請在設定的元件裡安裝 VictoriaLogs。如果日誌儲存服務在別的地方，用 --logs-service 或 Helm chart 的 logsStore.service 告訴 Zeabur 它的 Service。",
+    "目前只能看執行中副本的日誌。要保留歷史紀錄，請在設定的元件裡安裝 VictoriaLogs。如果日誌儲存服務在別的地方，用 --logs-service 或 Helm chart 的 logsStore.service 告訴 Zeabur 儲存服務的 Service。",
   "logs.whatHistory": "讀取這個專案的日誌歷史紀錄",
   "logs.historyRoles":
     "專案的開發者有這個權限，Namespace 裡有 Kubernetes view 角色的人也有。檢視者不能讀取日誌。",
@@ -1086,11 +1086,11 @@ export const zhTW: Messages = {
   "net.privatePortHint": "應用程式監聽的連接埠。",
   "net.imageDeclares": (_n, ports) => `映像檔宣告了連接埠 ${ports}。`,
   "net.addImagePort": (port) => `用連接埠 ${port} 新增私有位址`,
-  "net.privateWillBe": (address) => `其他服務會用 ${address} 連到它。`,
+  "net.privateWillBe": (address) => `其他服務會用 ${address} 連到這個服務。`,
   "net.privateAlso": (ports) => `容器宣告的其他連接埠也會一起加上：${ports}。`,
   "net.alsoDomain": "同時加上公開網域",
   "net.privateExpressions":
-    "它用 matchExpressions 挑選副本，Kubernetes Service 沒辦法這樣挑。要新增私有位址，請自己套用一個 selector 對得上副本標籤的 Service。",
+    "這個服務用 matchExpressions 挑選副本，Kubernetes Service 沒辦法這樣挑。要新增私有位址，請自己套用一個 selector 對得上副本標籤的 Service。",
   "net.noneTitle": (name) => `${name} 無法接收連線`,
   "net.noneBody":
     "這個服務沒有私有位址，也沒有公開網域。只會主動往外連的背景服務兩者都不需要，仍然可以連到其他服務和網際網路。",
@@ -1219,9 +1219,9 @@ export const zhTW: Messages = {
     "叢集用 Flux 或 Argo CD 管理的話，改用下面的指令印出元件的 manifest，再提交到叢集讀取的儲存庫。",
   "components.manage": "管理",
   "components.incomplete": "安裝未完成",
-  "components.unstarted": (steps) => `${steps} 還沒開始，按「管理」把它裝完。`,
+  "components.unstarted": (steps) => `${steps} 還沒開始，按「管理」完成安裝。`,
   "components.outdated": "有更新",
-  "components.outdatedNote": "這版 Zeabur 改了它幫這個元件加的設定，按「管理」寫入更新。",
+  "components.outdatedNote": "這版 Zeabur 改了幫這個元件加的設定，按「管理」寫入更新。",
   "components.installing": "安裝中…",
   "components.removing": "移除中…",
   "components.hide": "隱藏",
@@ -1240,7 +1240,7 @@ export const zhTW: Messages = {
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 無法在這個叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
-      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且它的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
+      : `${name} 無法在這個叢集的 ${others} 節點上執行，而且 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自己把下面這幾行加進 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
@@ -1406,7 +1406,7 @@ export const zhTW: Messages = {
   "apiTokens.create": "建立權杖",
   "apiTokens.createTitle": "建立 API 權杖",
   "apiTokens.name": "名稱",
-  "apiTokens.nameHint": "寫出誰會用它，例如 github-actions。可用小寫英文字母、數字和 -。",
+  "apiTokens.nameHint": "寫出誰會用這個權杖，例如 github-actions。可用小寫英文字母、數字和 -。",
   "apiTokens.nameProblem": "請用小寫英文字母、數字和 -，最多 63 個字元，開頭和結尾要是字母或數字。",
   "apiTokens.projects": "專案",
   "apiTokens.projectsHint":
@@ -1434,7 +1434,7 @@ export const zhTW: Messages = {
   "apiTokens.plan.noRole": (name: string) => `${name} 目前在任何專案都沒有角色。`,
   "apiTokens.plan.renew": (name: string) => `幫 ${name} 產生一個新權杖。`,
   "apiTokens.plan.lasts": (lasts: string) => `權杖可以用 ${lasts}，叢集限制更短的話就照叢集的。`,
-  "apiTokens.plan.delete": (name: string) => `刪除 ${name} 和它的角色。`,
+  "apiTokens.plan.delete": (name: string) => `刪除 ${name} 和這個權杖的角色。`,
   "apiTokens.plan.revokes": "之前拿到的權杖全都會立刻失效。",
   "apiTokens.shownTitle": (name: string) => `${name} 的權杖`,
   "apiTokens.shown.lead": "現在就複製權杖，Zeabur 只會顯示這一次。",
@@ -1536,7 +1536,7 @@ export const zhTW: Messages = {
   "create.empty": "用 YAML 寫下要建立的物件，或插入範例。",
   "create.inOrder": "照你寫的順序",
   "create.inOrderHint":
-    "審閱時會顯示 Zeabur 建立它們的順序：先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件。",
+    "審閱時會顯示 Zeabur 建立物件的順序：先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件。",
   "create.docLine": (document, line) => `文件 ${document}，第 ${line} 行`,
   "create.docLineField": (document, line, field) => `文件 ${document}，第 ${line} 行，${field}`,
   "create.showInYaml": "在 YAML 中顯示",
@@ -1656,7 +1656,7 @@ export const zhTW: Messages = {
   "warn.cleanupSkipped":
     "這些物件的控制器就沒辦法清理自己在叢集外建立的東西，例如物件儲存裡的備份或雲端磁碟",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自己的 finalizer，它的控制器還在運作。通常是還有 Pod 在用這個磁碟，或節點當機了，建議先處理那個 Pod 或節點。直接移除可能會留下磁碟",
+    "其中有 Kubernetes 自己的 finalizer，負責的控制器還在運作。通常是還有 Pod 在用這個磁碟，或節點當機了，建議先處理那個 Pod 或節點。直接移除可能會留下磁碟",
   "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `若這個叢集有執行 Reloader，會重新啟動 ${names}`,
@@ -1770,7 +1770,8 @@ export const zhTW: Messages = {
     `Zeabur Builder 會用你的儲存庫建置 ${service}，每次建置完成就會上線。`,
   "confirm.setBuildUpload": (service) =>
     `Zeabur Builder 會用你上傳的資料夾建置 ${service}，每次建置完成就會上線。`,
-  "confirm.removeBuild": (service) => `Zeabur Builder 會停止建置 ${service}，並刪除它的 Build。`,
+  "confirm.removeBuild": (service) =>
+    `Zeabur Builder 會停止建置 ${service}，並刪除這個服務的 Build。`,
   "confirm.rebuild": (build) => `Zeabur Builder 會用分支最新的提交重新建置 ${build}。`,
   "confirm.buildOptions": (build) => `從下一次建置起，Zeabur Builder 用這些選項建置 ${build}。`,
   "confirm.uploadToken": (build) => `Zeabur Builder 會讓你在 15 分鐘內上傳資料夾到 ${build}。`,
@@ -2089,7 +2090,7 @@ export const zhTW: Messages = {
     "改這個服務的變數、映像檔或資源，會馬上重新部署。改服務用到的設定檔或機密變數，要重新啟動才會生效；開啟這個選項就會自動重新啟動。",
   "reload.on": "已開啟：服務用到的設定檔或機密變數一變更，服務就會重新啟動，不管是誰改的。",
   "restart.rule":
-    "變數、映像檔或資源的變更會馬上重新部署。設定檔或機密變數變更後，服務要重新啟動才會生效；開啟自動重新啟動的服務會自己重新啟動。",
+    "變數、映像檔或資源的變更會馬上重新部署。設定檔或機密變數變更後，服務要重新啟動才會生效，但開啟自動重新啟動的服務會自己重新啟動。",
   "reload.notInstalled":
     "這個叢集沒有安裝 Reloader，所以還不會重新啟動。請叢集管理員安裝 Stakater Reloader。",
   "reload.stopped": "Reloader 已安裝但沒有在執行，恢復執行前不會重新啟動。",
@@ -2680,7 +2681,7 @@ export const zhTW: Messages = {
   "add.templateMissingBody": (many) =>
     `這個應用程式要靠${many ? "這些元件" : "這個元件"}才能執行。先裝到叢集上，再回來部署。`,
   "add.templateUnknown": (names) =>
-    `Zeabur 無法確認 ${names} 是否已安裝；如果沒裝，檢查變更時會提醒你。`,
+    `Zeabur 無法確認 ${names} 是否已安裝。如果沒裝，檢查變更時會提醒你。`,
   "add.templateNoIssuer":
     "這個應用程式需要 HTTPS，但 Zeabur 還沒指定憑證簽發者。管理員可以在啟動 Zeabur 時用 --cluster-issuer 指定。",
   "add.templateGenerated": (secrets) => `密碼和金鑰會在你的瀏覽器產生，存進機密變數 ${secrets}。`,
@@ -2769,12 +2770,12 @@ export const zhTW: Messages = {
     "自動判斷語言，不需要 Dockerfile。儲存庫裡有 Dockerfile 時，請改選 Dockerfile。",
   "add.methodHint.dockerfile": "用根目錄裡的 Dockerfile 建置。其他檔案可在「更多設定」指定。",
   "add.methodHint.agent":
-    "由模型讀取儲存庫並寫出 Dockerfile。之後的建置沿用它，只有第一次建置會用到模型的 token。",
+    "由模型讀取儲存庫並寫出 Dockerfile。之後的建置沿用這個 Dockerfile，只有第一次建置會用到模型的 token。",
   "add.dockerfilePortHint": "應用程式監聽的連接埠。留空表示不接受連線，例如背景服務。",
   "add.agentPortHint":
     "應用程式監聽的連接埠，建置頁會顯示模型找到的連接埠。留空表示不接受連線，例如背景服務。",
   "add.railpackPortHint":
-    "Railpack 建置的應用程式會監聽 PORT，Zeabur 會把它設成這個連接埠。留空表示不接受連線，例如背景服務。",
+    "Railpack 建置的應用程式會監聽 PORT，Zeabur 會把 PORT 設成這個連接埠。留空表示不接受連線，例如背景服務。",
   "add.access": "儲存庫存取",
   "add.access.public": "公開儲存庫",
   "add.access.deployKey": "部署金鑰",
@@ -2831,7 +2832,7 @@ export const zhTW: Messages = {
   "add.planGit": (name) => `從 Git 部署 ${name}`,
   "add.card.git": "建置並執行 Git 儲存庫。",
   "add.palette.git": (project) => `在 ${project} 從 Git 部署`,
-  "add.gitMissing.keel": "需要 Keel 元件，但這個叢集沒有，它的 Kubernetes 版本也裝不了。",
+  "add.gitMissing.keel": "需要 Keel 元件，但這個叢集沒有，這個 Kubernetes 版本也裝不了。",
   "add.gitMissing.registrySetting":
     "Zeabur 沒有設定建置用的 registry，請在 chart 設定 builds.registry。",
   "add.upload": "上傳資料夾",
@@ -2870,7 +2871,7 @@ export const zhTW: Messages = {
   "upload.methodHint.dockerfile":
     "用資料夾最上層的 Dockerfile 建置。其他檔案可在「更多設定」指定。",
   "upload.methodHint.agent":
-    "由模型讀取資料夾並寫出 Dockerfile。之後的建置沿用它，只有第一次建置會用到模型的 token。",
+    "由模型讀取資料夾並寫出 Dockerfile。之後的建置沿用這個 Dockerfile，只有第一次建置會用到模型的 token。",
   "upload.problem.directory": "上傳內容裡的資料夾，像 apps/web。",
   "upload.problem.dockerfile": "上傳內容裡的檔案，像 docker/Dockerfile.prod。",
   "upload.after":
@@ -3059,7 +3060,7 @@ export const zhTW: Messages = {
   "db.command.describe": "資料庫物件",
   "db.command.shell": "進入資料庫的 Shell",
   "db.backup.unmanaged":
-    "這個資料庫由 MongoDB Controllers for Kubernetes 執行，而它不提供 MongoDBCommunity 資料庫的備份。Zeabur 無法備份或還原這個資料庫。",
+    "這個資料庫由 MongoDB Controllers for Kubernetes 執行，而這套控制器不提供 MongoDBCommunity 資料庫的備份。Zeabur 無法備份或還原這個資料庫。",
   "db.backup.none": "沒有備份",
   "db.gap.unset": (field, version) => `${field} 沒有設定（${version}）`,
   "db.gap.unread": (field, version, error) => `${field} 讀不懂（${version}）：${error}`,
@@ -3188,7 +3189,7 @@ export const zhTW: Messages = {
   "db.backup.unscheduled": "沒有排程",
   "db.backup.runs": "備份紀錄",
   "db.backup.stalled": "卡住",
-  "db.backup.stalledNote": "已經跑了超過一小時，可能卡住了。它不結束，下一次備份就不會開始。",
+  "db.backup.stalledNote": "已經跑了超過一小時，可能卡住了。這次備份不結束，下一次備份就不會開始。",
   "db.backup.remove": "移除",
   "db.backup.removeTitle": (name: string) => `移除備份 ${name}`,
   "db.backup.saidRemove": (name: string) =>
@@ -3319,7 +3320,7 @@ export const zhTW: Messages = {
   "usage.installVm": "安裝 VictoriaMetrics",
   "usage.chooseStore": "改用其他儲存服務",
   "usage.needsStoreHint": (service) =>
-    `Zeabur 找的是 ${service}。相容 Prometheus 的儲存服務都可以用，例如 Prometheus 或 VictoriaMetrics；在設定裡指定儲存服務的 Kubernetes Service。`,
+    `Zeabur 找的是 ${service}。相容 Prometheus 的儲存服務都可以用，例如 Prometheus 或 VictoriaMetrics。在設定裡指定儲存服務的 Kubernetes Service。`,
   "usage.whatHistory": "檢視用量歷史紀錄",
   "usage.proxyHint":
     "Zeabur 以你的身分透過 Kubernetes API 讀取指標儲存服務。能這樣讀取的人可以看到所有專案的指標，所以通常只有管理員有這項權限。",
@@ -4363,7 +4364,7 @@ export const zhTW: Messages = {
   "files.stoppedTitle": (c) => `容器 ${c} 沒有在執行。`,
   "files.stoppedTitleWhy": (c, why) => `容器 ${c} 沒有在執行（${why}）。`,
   "files.stoppedBody":
-    "容器執行後才能瀏覽檔案。下面的掛載來自副本的設定；讓它無法啟動的設定檔或機密變數，可以在這裡修改。",
+    "容器執行後才能瀏覽檔案。下面的掛載來自副本的設定。讓容器無法啟動的設定檔或機密變數，可以在這裡修改。",
   "files.refusedWhat": "瀏覽檔案",
   "files.refusedRbac":
     "檔案透過 pods/exec 讀寫，和終端機需要的權限相同。叢集管理員可以只在這個專案授予：",
