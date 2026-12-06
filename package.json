@@ -37,7 +37,7 @@
     }
   },
   "dependencies": {
-    "@zeabur-oss/release": "github:zeabur-oss/.github#eed14791ec2f21f1a2fc40e8258f3a4b89f7e349"
+    "@zeabur-oss/release": "github:zeabur-oss/.github#7fc3cdbd62cc4446a6d218a08743af4ed7c78244"
   },
   "devDependencies": {
     "@types/bun": "catalog:"
