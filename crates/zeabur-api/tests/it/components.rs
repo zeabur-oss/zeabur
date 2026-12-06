@@ -1026,28 +1026,73 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_shared_namespace_keeps_its_looser_pod_security_level() {
-        let cluster = cluster();
-        put(
-            &cluster,
-            json!({
-                "apiVersion": "v1",
-                "kind": "Namespace",
-                "metadata": {"name": "cert-manager",
-                             "labels": {"pod-security.kubernetes.io/enforce": "privileged"}},
-            }),
-        );
-        call(&app(&cluster, false), "apply", "install", "0.7.0").await;
-        let namespace = dynamic(&cluster, "Namespace", "cert-manager").unwrap();
-        assert_eq!(
-            namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce"],
-            "privileged"
-        );
+    /// A cert-manager namespace that exists with the `privileged` level. The memory cluster
+    /// keeps Namespaces apart from other objects.
+    fn privileged_cert_manager(cluster: &MemoryCluster) {
+        let namespace = serde_json::from_value(json!({
+            "metadata": {"name": "cert-manager",
+                         "labels": {"pod-security.kubernetes.io/enforce": "privileged"}},
+        }))
+        .unwrap();
+        cluster.update(|s| s.namespaces.push(namespace));
     }
 
-    /// Pod Security admission names the Pods that break a new level of a Namespace that exists in
-    /// the dry run's warnings, and the plan shows them at the Namespace's write.
+    fn enforce(cluster: &MemoryCluster) -> String {
+        cluster
+            .inspect(|s| {
+                s.namespaces
+                    .iter()
+                    .find(|n| n.metadata.name.as_deref() == Some("cert-manager"))
+                    .and_then(|n| n.metadata.labels.clone())
+                    .and_then(|l| l.get("pod-security.kubernetes.io/enforce").cloned())
+            })
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn a_namespace_whose_pods_break_the_declared_level_keeps_its_level() {
+        let cluster = cluster();
+        privileged_cert_manager(&cluster);
+        let warnings = vec![
+            "existing pods in namespace \"cert-manager\" violate the new PodSecurity enforce \
+             level \"restricted:latest\""
+                .to_owned(),
+            "agent-x2k: hostPath volumes".to_owned(),
+        ];
+        cluster.update(|s| {
+            s.write_warnings
+                .insert("Namespace/cert-manager".to_owned(), warnings.clone());
+        });
+        let app = app(&cluster, false);
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        let namespace = plan["steps"][0]["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == "Namespace")
+            .unwrap();
+        assert_eq!(namespace["warnings"], json!(warnings), "{plan}");
+        assert!(
+            namespace["yaml"]
+                .as_str()
+                .unwrap()
+                .contains("enforce: privileged"),
+            "{namespace}"
+        );
+        call(&app, "apply", "install", "0.7.0").await;
+        assert_eq!(enforce(&cluster), "privileged");
+    }
+
+    #[tokio::test]
+    async fn a_namespace_whose_pods_meet_the_declared_level_gets_it() {
+        let cluster = cluster();
+        privileged_cert_manager(&cluster);
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.0").await;
+        assert_eq!(enforce(&cluster), "restricted");
+    }
+
     #[tokio::test]
     async fn the_plan_shows_what_a_namespace_change_warns_about() {
         let cluster = cluster();

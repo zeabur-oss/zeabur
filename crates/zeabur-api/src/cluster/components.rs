@@ -45,6 +45,11 @@
 //! refuses to write the layer when the cluster's `HelmChartConfig` has no `spec.values`:
 //! helm-controller has it from v0.16.27.
 //!
+//! A component's namespaces get the Pod Security `enforce` level it declares, stricter or looser
+//! than the one they have. The plan dry-runs the new label first: when Pod Security admission
+//! warns that Pods in the namespace break it, such as another component's in a shared namespace,
+//! the namespace keeps its level and the plan shows the warnings.
+//!
 //! Every route is refused unless the person may do everything everywhere: writing a `HelmChart`
 //! makes helm-controller run Helm as a cluster administrator.
 //!
@@ -163,8 +168,9 @@ pub struct ObjectWrite {
     pub yaml: Option<String>,
     /// What kube-apiserver warned about when the plan dry-ran the write, as the text of its
     /// `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
-    /// Security admission names the Pods in it that break a new `enforce` level
-    /// [k8s-psa-labels]; empty for other writes.
+    /// Security admission names the Pods in it that break the `enforce` level the component
+    /// declares [k8s-psa-labels]; empty for other writes. When a Pod breaks it, the namespace
+    /// keeps the level it has.
     ///
     /// [k8s-psa-labels]: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1076,9 +1082,15 @@ impl World {
                     serde_json::to_value(values).unwrap_or_default(),
                 );
             }
+            let mut admission = Vec::new();
             if let Some(found) = &found {
                 if target.kind == Namespace::KIND {
-                    keep_looser_level(&mut body.metadata, &found.metadata);
+                    if relabels(&body, found) {
+                        admission = warnings(cluster, &target, &body).await?;
+                        if admission.iter().any(|w| breaks_level(w)) {
+                            keep_level(&mut body.metadata, &found.metadata);
+                        }
+                    }
                 } else if ours(&found.metadata, &step.component) {
                     zeaburs = true;
                 } else {
@@ -1092,7 +1104,8 @@ impl World {
                 .find(|d| self.place(d).as_ref() == Some(&target));
             progress.push(match &found {
                 Some(found)
-                    if !engine::holds(&body, found)
+                    if (!engine::holds(&body, found)
+                        || (target.kind == Namespace::KIND && relabels(&body, found)))
                         && !again.is_some_and(|d| engine::holds(&d.object, found)) =>
                 {
                     Progress::Pending
@@ -1100,10 +1113,7 @@ impl World {
                 _ => self.progress(cluster, &target, found.as_ref()).await?,
             });
             let mut write = view(&body, Some(&target), None);
-            if target.kind == Namespace::KIND && found.as_ref().is_some_and(|f| relabels(&body, f))
-            {
-                write.warnings = warnings(cluster, &target, &body).await?;
-            }
+            write.warnings = admission;
             writes.push(write);
             placed.push(Placed {
                 target,
@@ -1816,22 +1826,31 @@ async fn read(
         .map_err(|e| ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name))))
 }
 
-/// Keeps a namespace's Pod Security level when it is looser than the desired one: components
-/// share namespaces, and one that needs `privileged` must not lose it to one that needs less.
-fn keep_looser_level(desired: &mut ObjectMeta, found: &ObjectMeta) {
-    let level = |m: &ObjectMeta| {
-        m.labels
-            .as_ref()?
-            .get(PodSecurityLevel::ENFORCE)
-            .and_then(|l| PodSecurityLevel::parse(l))
-    };
-    if let Some(current) = level(found)
-        && level(desired).is_none_or(|wanted| current < wanted)
-    {
-        desired.labels.get_or_insert_default().insert(
-            PodSecurityLevel::ENFORCE.to_owned(),
-            current.as_str().to_owned(),
-        );
+/// Whether a warning of a namespace's dry run says that Pods in it break the new `enforce` level.
+/// kube-apiserver checks the Pods that exist against a new level and warns; it does not refuse
+/// [k8s-psa-namespace].
+///
+/// [k8s-psa-namespace]: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+fn breaks_level(warning: &str) -> bool {
+    warning.contains("violate the new PodSecurity enforce level")
+}
+
+/// Keeps the namespace's `enforce` label as it is found, or leaves it out when there is none:
+/// Pods in the namespace break the level the component declares, and Pod Security admission would
+/// refuse them once they are made again.
+fn keep_level(desired: &mut ObjectMeta, found: &ObjectMeta) {
+    let current = found
+        .labels
+        .as_ref()
+        .and_then(|l| l.get(PodSecurityLevel::ENFORCE));
+    let labels = desired.labels.get_or_insert_default();
+    match current {
+        Some(level) => {
+            labels.insert(PodSecurityLevel::ENFORCE.to_owned(), level.clone());
+        }
+        None => {
+            labels.remove(PodSecurityLevel::ENFORCE);
+        }
     }
 }
 

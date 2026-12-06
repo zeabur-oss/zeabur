@@ -4735,8 +4735,9 @@ export type ObjectWrite = {
   /**
    * What kube-apiserver warned about when the plan dry-ran the write, as the text of its
    * `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
-   * Security admission names the Pods in it that break a new `enforce` level
-   * [k8s-psa-labels]; empty for other writes.
+   * Security admission names the Pods in it that break the `enforce` level the component
+   * declares [k8s-psa-labels]; empty for other writes. When a Pod breaks it, the namespace
+   * keeps the level it has.
    *
    * [k8s-psa-labels]: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
    */
