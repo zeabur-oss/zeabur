@@ -11,7 +11,9 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
 use zeabur_model::adapters::{Conventions, LABEL_SHARED_VARIABLES, error_pages, traefik};
-use zeabur_model::http_route::{HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs};
+use zeabur_model::http_route::{
+    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType,
+};
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, OpenedPort, Origin,
@@ -433,7 +435,7 @@ fn http_route_rules(
             .filter_map(|m| m.path.as_ref())
             .map(|p| {
                 let value = p.value.as_deref().unwrap_or("/");
-                (value.to_owned(), path_type(p.r#type.as_deref()).to_owned())
+                (value.to_owned(), path_type(p.r#type).to_owned())
             })
             .collect();
         let paths = if paths.is_empty() {
@@ -498,11 +500,11 @@ fn http_route_redirects(
 
 /// The Ingress `pathType` for a Gateway API path match type. An absent type is `PathPrefix`; a
 /// type Zeabur does not know is left to the implementation, as `ImplementationSpecific` is.
-fn path_type(kind: Option<&str>) -> &'static str {
+const fn path_type(kind: Option<PathMatchType>) -> &'static str {
     match kind {
-        Some("Exact") => "Exact",
-        None | Some("PathPrefix") => "Prefix",
-        Some(_) => "ImplementationSpecific",
+        Some(PathMatchType::Exact) => "Exact",
+        None | Some(PathMatchType::PathPrefix) => "Prefix",
+        Some(PathMatchType::RegularExpression | PathMatchType::Unknown) => "ImplementationSpecific",
     }
 }
 

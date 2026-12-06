@@ -47,7 +47,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zeabur_graph::Snapshot;
-use zeabur_model::http_route::HttpRoute;
+use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::{
     AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
     DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
@@ -872,7 +872,7 @@ fn accepted(route: &HttpRoute) -> Hop {
     {
         return hop(HopStep::Route, HopStatus::Failed, "notAccepted")
             .with("route", name)
-            .with("condition", refused.r#type.as_deref().unwrap_or_default())
+            .with("condition", refused.r#type.as_str())
             .with("reason", refused.reason.as_deref().unwrap_or_default())
             .expected("True")
             .saw(format!(
@@ -881,7 +881,10 @@ fn accepted(route: &HttpRoute) -> Hop {
             ))
             .evidence(evidence);
     }
-    if conditions.iter().any(|c| c.is("Accepted", "True")) {
+    if conditions
+        .iter()
+        .any(|c| c.is("Accepted", ConditionStatus::True))
+    {
         hop(HopStep::Route, HopStatus::Ok, "accepted").with("route", name)
     } else {
         hop(HopStep::Route, HopStatus::Unknown, "noStatus")

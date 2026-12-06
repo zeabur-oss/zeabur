@@ -30,7 +30,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_model::adapters::traefik::{self, MIDDLEWARES_ANNOTATION};
-use zeabur_model::http_route::HttpRoute;
+use zeabur_model::http_route::{FilterType, HttpRoute};
 
 use crate::change::{BasicAuthUser, Change, ObjectName, RouteKind, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
@@ -688,7 +688,7 @@ pub(crate) fn redirect_rule(route: &HttpRoute) -> Option<usize> {
                 .filters
                 .iter()
                 .flatten()
-                .any(|f| f.r#type.as_deref() == Some("RequestRedirect"))
+                .any(|f| f.r#type == FilterType::RequestRedirect)
     })
 }
 
