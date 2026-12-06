@@ -7,10 +7,10 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::gateways::Gateway;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::{Cluster, ResourceRef};
+use zeabur_model::gateway::Gateway;
 use zeabur_plan::Attachable;
 
 use crate::error::{ApiError, Problems};

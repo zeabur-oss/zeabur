@@ -10,7 +10,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
-use gateway_api::gatewayclasses::GatewayClass;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -28,6 +27,7 @@ use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, FieldCause, KubernetesStatus, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 
+use crate::gateway_class::GatewayClass;
 use crate::helm_controller::helmcharts::HelmChart;
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{

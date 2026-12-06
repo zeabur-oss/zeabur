@@ -10,13 +10,8 @@
 
 use std::collections::BTreeMap;
 
-use gateway_api::gateways::{
-    Gateway, GatewayListeners, GatewayListenersAllowedRoutesNamespacesFrom as From,
-    GatewayListenersAllowedRoutesNamespacesSelector,
-};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, LabelSelectorRequirement};
-
 use crate::adapters::selector;
+use crate::gateway::{FromNamespaces as From, Gateway, GatewayListener};
 
 const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
 
@@ -89,7 +84,7 @@ pub fn attachable(
 }
 
 fn admits_namespace(
-    listener: &GatewayListeners,
+    listener: &GatewayListener,
     gateway_namespace: &str,
     namespace: &str,
     labels: &BTreeMap<String, String>,
@@ -106,27 +101,12 @@ fn admits_namespace(
         From::Same => gateway_namespace == namespace,
         From::Selector => namespaces
             .and_then(|n| n.selector.as_ref())
-            .is_some_and(|s| selector::matches(&label_selector(s), labels)),
+            .is_some_and(|s| selector::matches(s, labels)),
+        From::Unknown => false,
     }
 }
 
-fn label_selector(selector: &GatewayListenersAllowedRoutesNamespacesSelector) -> LabelSelector {
-    LabelSelector {
-        match_labels: selector.match_labels.clone(),
-        match_expressions: selector.match_expressions.as_ref().map(|expressions| {
-            expressions
-                .iter()
-                .map(|e| LabelSelectorRequirement {
-                    key: e.key.clone(),
-                    operator: e.operator.clone(),
-                    values: e.values.clone(),
-                })
-                .collect()
-        }),
-    }
-}
-
-fn admits_kind(listener: &GatewayListeners) -> bool {
+fn admits_kind(listener: &GatewayListener) -> bool {
     let kinds = listener
         .allowed_routes
         .as_ref()
