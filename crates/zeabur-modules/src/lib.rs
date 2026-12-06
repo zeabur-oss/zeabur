@@ -25,6 +25,7 @@ pub mod reloader;
 pub mod seaweedfs;
 pub mod system_upgrade_controller;
 pub mod velero;
+pub mod vertical_pod_autoscaler;
 pub mod zeabur_builder;
 
 /// One integration: a provider of a capability, and what it reads.
@@ -137,6 +138,7 @@ pub fn modules() -> Vec<&'static Module> {
         &seaweedfs::MODULE,
         &zeabur_builder::MODULE,
         &alertmanager::MODULE,
+        &vertical_pod_autoscaler::MODULE,
     ]
 }
 

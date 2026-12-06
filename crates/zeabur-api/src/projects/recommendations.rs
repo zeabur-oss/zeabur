@@ -1,0 +1,222 @@
+//! What the Vertical Pod Autoscaler's recommender suggests for a project's services.
+//!
+//! One read of the `VerticalPodAutoscaler` objects in the namespace, as the person (see
+//! `zeabur_modules::vertical_pod_autoscaler`).
+//!
+//! A service created while the component is installed gets its autoscaler with the plan that
+//! creates it. A service made before has none; the answer gives the autoscaler it would get, which
+//! the service's Settings plan as a `create` when the person asks for suggestions.
+
+use serde::Serialize;
+use serde_json::Value;
+use utoipa::ToSchema;
+use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_model::{Origin, WorkloadKind, WorkloadRef};
+use zeabur_modules::Reading;
+use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
+use zeabur_modules::vertical_pod_autoscaler::{self as vpa, AUTOSCALERS};
+
+use crate::cluster::modules;
+use crate::error::{ApiError, Problems};
+use crate::extract::{Json, Path};
+use crate::handlers::Person;
+use crate::projects::backups::ProviderState;
+use crate::views::UnreadableView;
+
+/// The requests the recommender suggests for one container.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SuggestedRequests)]
+pub struct SuggestedRequests {
+    /// The container.
+    pub container: String,
+    /// The CPU request, in whole millicores (`25m`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<String>,
+    /// The memory request, in whole mebibytes (`64Mi`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
+}
+
+/// One workload that an autoscaler measures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MeasuredWorkload {
+    /// The workload.
+    pub workload: WorkloadRef,
+    /// Its autoscaler.
+    pub origin: Origin,
+    /// The suggestion for each container; empty until the recommender has measured the pods.
+    pub containers: Vec<SuggestedRequests>,
+}
+
+/// A workload with no autoscaler yet, and the one Zeabur would create for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UnmeasuredWorkload {
+    /// The workload.
+    pub workload: WorkloadRef,
+    /// The `VerticalPodAutoscaler` to create, for a `create` change.
+    #[schema(value_type = Object)]
+    pub autoscaler: Value,
+}
+
+/// What the recommender suggests for a project's workloads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRecommendations {
+    /// `projects/{project}/recommendations`.
+    pub id: String,
+    /// Whether the autoscalers could be read: `not-installed` when the cluster does not serve
+    /// `VerticalPodAutoscaler`.
+    pub state: ProviderState,
+    /// The workloads an autoscaler measures.
+    pub measured: Vec<MeasuredWorkload>,
+    /// The Deployments and StatefulSets no autoscaler measures, which no controller owns.
+    pub unmeasured: Vec<UnmeasuredWorkload>,
+    /// What could not be read.
+    pub unreadable: Vec<UnreadableView>,
+}
+
+/// What the Vertical Pod Autoscaler's recommender suggests for each workload of a project, from
+/// the `VerticalPodAutoscaler` objects in its namespace, and the autoscaler each workload without
+/// one would get. Always `200`: `state` says when the cluster does not serve the kind or the
+/// person may not read it (`unreadable` names the refusal).
+#[utoipa::path(get, path = "/api/v1/projects/{project}/recommendations", tag = "projects",
+    operation_id = "getProjectRecommendations",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
+    responses((status = 200, body = ProjectRecommendations),
+              Problems<401>))]
+pub(crate) async fn get(
+    Person(cluster): Person,
+    Path(project): Path<String>,
+) -> Result<Json<ProjectRecommendations>, ApiError> {
+    let mut out = ProjectRecommendations {
+        id: format!("projects/{project}/recommendations"),
+        state: ProviderState::Installed,
+        measured: Vec::new(),
+        unmeasured: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    let read = modules::read_in(cluster.as_ref(), &AUTOSCALERS, Some(&project))
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("the VerticalPodAutoscalers")))?;
+    let objects = match read {
+        Reading::Objects(objects) => objects,
+        Reading::NotInstalled => {
+            out.state = ProviderState::NotInstalled;
+            return Ok(Json(out));
+        }
+        Reading::Refused(refusal) => {
+            out.state = ProviderState::Refused;
+            out.unreadable.push(refusal);
+            return Ok(Json(out));
+        }
+    };
+    out.measured = objects
+        .iter()
+        .filter_map(|object| zeabur_modules::try_parsed::<VerticalPodAutoscaler>(object).ok())
+        .filter_map(|autoscaler| {
+            Some(MeasuredWorkload {
+                workload: vpa::target(&autoscaler)?,
+                containers: vpa::suggestions(&autoscaler)
+                    .into_iter()
+                    .map(|s| SuggestedRequests {
+                        container: s.container,
+                        cpu: s.cpu,
+                        memory: s.memory,
+                    })
+                    .collect(),
+                origin: Origin::complete(
+                    "autoscaling.k8s.io/v1",
+                    AUTOSCALERS.kind,
+                    Some(&project),
+                    autoscaler.metadata.name.as_deref().unwrap_or_default(),
+                ),
+            })
+        })
+        .collect();
+    out.measured.sort_by(|a, b| a.workload.cmp(&b.workload));
+    let names = objects
+        .iter()
+        .filter_map(|o| o.metadata.name.as_deref())
+        .collect::<Vec<_>>();
+    for workload in workloads(cluster.as_ref(), &project, &mut out.unreadable).await? {
+        let measured = out.measured.iter().any(|m| m.workload == workload);
+        if measured || names.contains(&workload.name.as_str()) {
+            continue;
+        }
+        let autoscaler = serde_json::to_value(vpa::for_workload(&workload)).map_err(|e| {
+            ApiError::from(Problem::new(
+                Kind::Internal,
+                format!("Zeabur could not write the VerticalPodAutoscaler: {e}"),
+            ))
+        })?;
+        out.unmeasured.push(UnmeasuredWorkload {
+            workload,
+            autoscaler,
+        });
+    }
+    Ok(Json(out))
+}
+
+/// The project's Deployments and StatefulSets that no controller owns, by kind and name. A list
+/// the person may not read is named in `unreadable`.
+async fn workloads(
+    cluster: &dyn Cluster,
+    project: &str,
+    unreadable: &mut Vec<UnreadableView>,
+) -> Result<Vec<WorkloadRef>, ApiError> {
+    let mut out = Vec::new();
+    let deployments = cluster.list::<Deployment>(Some(project)).await;
+    out.extend(listed(
+        deployments.map(|l| l.into_iter().map(|d| d.metadata).collect()),
+        WorkloadKind::Deployment,
+        unreadable,
+    )?);
+    let stateful_sets = cluster.list::<StatefulSet>(Some(project)).await;
+    out.extend(listed(
+        stateful_sets.map(|l| l.into_iter().map(|s| s.metadata).collect()),
+        WorkloadKind::StatefulSet,
+        unreadable,
+    )?);
+    out.sort();
+    Ok(out)
+}
+
+fn listed(
+    read: Result<Vec<ObjectMeta>, zeabur_kube::ClusterError>,
+    kind: WorkloadKind,
+    unreadable: &mut Vec<UnreadableView>,
+) -> Result<Vec<WorkloadRef>, ApiError> {
+    let resource = format!("{}s.apps", kind.segment());
+    let metas = match read {
+        Ok(metas) => metas,
+        Err(error) => {
+            let refusal = error
+                .into_unreadable(&resource)
+                .map_err(|e| ApiError::from(e.into_problem(&resource)))?;
+            unreadable.push(refusal.into());
+            return Ok(Vec::new());
+        }
+    };
+    Ok(metas
+        .into_iter()
+        .filter(|meta| {
+            !meta
+                .owner_references
+                .iter()
+                .flatten()
+                .any(|owner| owner.controller == Some(true))
+        })
+        .filter_map(|meta| {
+            Some(WorkloadRef {
+                kind,
+                name: meta.name?,
+            })
+        })
+        .collect())
+}

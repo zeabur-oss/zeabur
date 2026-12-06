@@ -827,6 +827,16 @@ fn state() -> State {
             ),
             ServedResource::readable("upgrade.cattle.io", "v1", "plans", "Plan", true),
             ServedResource {
+                verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
+                ..ServedResource::readable(
+                    "autoscaling.k8s.io",
+                    "v1",
+                    "verticalpodautoscalers",
+                    "VerticalPodAutoscaler",
+                    true,
+                )
+            },
+            ServedResource {
                 verbs: ["create", "delete", "get", "list", "patch"]
                     .map(str::to_owned)
                     .to_vec(),
@@ -1040,6 +1050,23 @@ fn state() -> State {
                      "hostname": "*.shop.example.com",
                      "allowedRoutes": {"namespaces": {"from": "All"}}}
                 ]}
+            })),
+            // The shop's web has measured use; its api is still being measured.
+            from(json!({
+                "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+                "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "1",
+                    "labels": {"app.kubernetes.io/name": "web"}},
+                "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
+                    "updatePolicy": {"updateMode": "Off"}},
+                "status": {"recommendation": {"containerRecommendations": [
+                    {"containerName": "web", "target": {"cpu": "35m", "memory": "183500800"}}]}}
+            })),
+            from(json!({
+                "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+                "metadata": {"name": "api", "namespace": "shop", "resourceVersion": "1",
+                    "labels": {"app.kubernetes.io/name": "api"}},
+                "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
+                    "updatePolicy": {"updateMode": "Off"}}
             })),
             // billing is isolated, and lets payments in.
             from(zeabur_core::isolation::project_policy("billing")),

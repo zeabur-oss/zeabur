@@ -691,6 +691,14 @@ export const usageQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** What the Vertical Pod Autoscaler's recommender suggests for the project's services. */
+export const recommendationsQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "recommendations"],
+    queryFn: async ({ signal }) => await zeabur.getProjectRecommendations(project, { signal }),
+    staleTime: 60_000,
+  })
+
 /** The StorageClasses a new volume can use, and what each claim of the project is on. */
 export const storageQuery = (project: string) =>
   queryOptions({

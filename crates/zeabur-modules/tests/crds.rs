@@ -14,6 +14,7 @@ mod tests {
     use zeabur_modules::{
         alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, mariadb_operator, moco,
         mongodb_kubernetes, percona_mongodb, seaweedfs, system_upgrade_controller, velero,
+        vertical_pod_autoscaler,
     };
 
     #[test]
@@ -78,6 +79,11 @@ mod tests {
     #[test]
     fn the_mongodb_community_kind_is_in_its_crd() {
         aligned::<mongodb_kubernetes::crd::MongoDBCommunity>("mongodb-kubernetes");
+    }
+
+    #[test]
+    fn the_vertical_pod_autoscaler_kind_is_in_its_crd() {
+        aligned::<vertical_pod_autoscaler::crd::VerticalPodAutoscaler>("vertical-pod-autoscaler");
     }
 
     #[test]
@@ -176,6 +182,14 @@ mod tests {
         (
             "vmalertmanagerconfigs.operator.victoriametrics.com",
             "spec.route",
+        ),
+        (
+            "verticalpodautoscalers.autoscaling.k8s.io",
+            "spec.targetRef.apiVersion",
+        ),
+        (
+            "verticalpodautoscalers.autoscaling.k8s.io",
+            "status.recommendation.containerRecommendations[].containerName",
         ),
         (
             "vmalertmanagerconfigs.operator.victoriametrics.com",

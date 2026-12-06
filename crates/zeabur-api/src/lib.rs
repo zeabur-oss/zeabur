@@ -284,6 +284,7 @@ macro_rules! handlers {
             projects::namespace_access::get,
             projects::usage::get,
             projects::usage::volumes,
+            projects::recommendations::get,
             projects::storage::get,
             services::history::get,
             services::logs::history,
