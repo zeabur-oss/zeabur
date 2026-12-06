@@ -10,7 +10,7 @@ const runTail = (p: P) =>
 
 export const serverZhCn = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
-    `容器已重启 ${p.restarts ?? ""} 次。集群每次都会再次启动，每次重试的间隔越来越长，默认最长 5 分钟。`,
+    `容器已重启 ${p.restarts ?? ""} 次。集群每次都会再次启动此容器，重试的间隔越来越长，默认最长 5 分钟。`,
   "sentence.diagnosis.crashLoop.why.exitsZero": (p: P) =>
     `服务应该持续运行，所以程序一结束，即使是正常结束，集群也会再次启动（目前 ${p.restarts ?? ""} 次）。`,
   "sentence.diagnosis.runFailed.why.exitCode": (p: P) =>
@@ -20,7 +20,7 @@ export const serverZhCn = {
   "sentence.diagnosis.outOfMemory.why.limit": (p: P) =>
     `每个副本最多只能使用 ${p.limit ?? ""} 内存，达到上限时系统会直接终止程序，程序来不及处理。`,
   "sentence.diagnosis.outOfMemory.why.noLimit": () =>
-    "没有内存上限时，程序可以一直用到机器的内存不足，这时系统会终止占用内存最多的程序。",
+    "没有内存上限时，程序可持续占用内存。机器内存不足时，系统会终止占用内存最多的程序。",
   "sentence.diagnosis.imagePull.why": () =>
     "集群要先下载镜像才能启动容器。下载失败时会反复重试，重试间隔越来越长。",
   "sentence.diagnosis.probeFailure.why.liveness": (p: P) =>
@@ -146,7 +146,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unexplained.fix.evictedDisk": () =>
     "节点的磁盘空间不足，停止了此副本。新副本会自动启动，但旧副本写在卷以外的数据不会保留。把数据放在卷里、减少日志，或请集群管理员清理该节点的磁盘空间。",
   "sentence.diagnosis.unexplained.fix.evictedMemory": () =>
-    "节点的内存不足，先停止了此副本。把内存预留量设成接近实际用量，此副本就会排到最后才停止，代价是空闲时这些内存也不会释放。",
+    "节点的内存不足，先停止了此副本。把内存预留量设成接近实际用量，此副本就会排到最后才停止，代价是即使空闲，预留的内存也不会让给其他副本。",
   "sentence.diagnosis.unexplained.fix.evicted": () =>
     "节点资源不足，停止了此副本。新副本会自动启动，副本的事件会说明是哪种资源不足。",
   "sentence.diagnosis.unexplained.fix.waiting": (p: P) =>
@@ -284,7 +284,7 @@ export const serverZhCn = {
   "sentence.incident.nodeNotReady.why": (p: P) =>
     `节点未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除此节点上的副本，让副本在其他节点重新启动。此节点上有 ${p.pods ?? ""} 个副本，分属 ${p.services ?? ""} 个服务。`,
   "sentence.incident.nodeNotReady.fix": (p: P) =>
-    `检查 ${p.node ?? ""} 背后的机器：是否开机、网络，以及节点代理（kubelet）。如果机器无法恢复，就清空此节点并更换机器。`,
+    `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且节点代理（kubelet）正在运行。如果机器无法恢复，就清空此节点并更换机器。`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
     `从集群内无法解析 ${p.host ?? ""}。集群外的 DNS 仍可能有响应，所以 Zeabur 无法确定。`,
@@ -316,7 +316,7 @@ export const serverZhCn = {
   "sentence.trace.certificate.issuing": (p: P) =>
     `cert-manager 正在为 ${p.host ?? ""} 签发证书 ${p.certificate ?? ""}。`,
   "sentence.trace.certificate.pending": (p: P) =>
-    `${p.host ?? ""} 的证书 ${p.certificate ?? ""} 尚无结果。`,
+    `${p.host ?? ""} 的证书 ${p.certificate ?? ""} 尚未返回签发结果。`,
   "sentence.trace.certificate.unreadable": (p: P) =>
     `Zeabur 无法读取项目的机密变量，所以无法检查机密变量 ${p.secret ?? ""} 中 ${p.host ?? ""} 的证书。`,
   "sentence.trace.certificate.notChecked": (p: P) =>

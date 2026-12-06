@@ -483,7 +483,7 @@ export const zhCN: Messages = {
   "maint.title.drain": (node) => `迁移 ${node} 上的副本`,
   "maint.title.remove": (node) => `移除 ${node}`,
   "maint.lead.drain": (node) =>
-    `此操作会在 kubectl 终端中运行 kubectl drain。若想先检查命令，可以只填入命令，再自行按 Enter。kubectl 会先停止 ${node} 的调度，再把副本迁到其他节点。`,
+    `此操作会在 kubectl 终端中运行 kubectl drain。若想先检查命令，可以只填入命令，再自行按 Enter。kubectl 会先将 ${node} 标记为不可调度，再把副本迁到其他节点。`,
   "maint.drain.ignoreDaemonsets": "跳过每个节点都会运行的 DaemonSet 副本",
   "maint.drain.deleteEmptydirData": "也迁移使用临时存储的副本，临时数据会丢失",
   "maint.drain.force": "也删除没有控制器管理的副本，删除后不会重建",
@@ -784,7 +784,7 @@ export const zhCN: Messages = {
   "imageUpdates.reach.within": (tag, range, stop) =>
     `${tag} 会更新到较新的 ${range} 版本，${stop} 及之后的版本会等你决定。`,
   "imageUpdates.reach.major": (tag) =>
-    `${tag} 会更新到所有较新的版本。更新主要版本可能需要迁移数据，例如 PostgreSQL。`,
+    `${tag} 可更新到任何较新的版本。更新主要版本可能需要迁移数据，例如 PostgreSQL。`,
   "imageUpdates.reach.latest.patch": "latest 会先换成最新的版本号标签，之后只更新补丁版本。",
   "imageUpdates.reach.latest.minor": "latest 会先换成最新的版本号标签，之后更新补丁和次要版本。",
   "imageUpdates.reach.latest.major": "latest 会先换成最新的版本号标签，之后所有新版本都会更新。",
@@ -823,7 +823,7 @@ export const zhCN: Messages = {
   "builds.reason.SourceFailed": "无法获取源代码。请确认仓库地址、分支和访问权限，然后重新构建。",
   "builds.reason.RegistryCredentialsMissing":
     "构建器无法登录镜像仓库。请集群管理员补上仓库的凭证。",
-  "builds.reason.Timeout": "构建超时，已中止。请重新构建；如果仍然超时，请缩小构建的内容。",
+  "builds.reason.Timeout": "构建超时，已中止。请重新构建；如果仍然超时，请减少需要构建的内容。",
   "builds.reason.BuildFailed": "构建过程中出错。展开详细信息，查看出错的步骤。",
   "builds.reason.InfraError": "构建中途中断，请重新构建。",
   "builds.reason.BuildkitdNotStarted":
@@ -1027,7 +1027,7 @@ export const zhCN: Messages = {
     `这是 ${node} 主机上完整的 root 权限，可以改动所有文件、进程和网络接口。在此执行的操作不经过 Zeabur 和 Kubernetes 的权限检查，也无法撤销。`,
   "nodeShell.lasts": (minutes) => `关闭终端时会移除终端副本，最多保留 ${minutes} 分钟。`,
   "nodeShell.firstSession": (minutes) => `${minutes} 分钟内没有终端连接，副本会自行结束。`,
-  "nodeShell.recorded": "节点会记录一条事件，注明打开者和打开时间。",
+  "nodeShell.recorded": "节点会记录一条事件，写明谁在何时打开。",
   "nodeShell.write.create": "新增",
   "nodeShell.write.patch": "修改",
   "nodeShell.write.delete": "删除",
@@ -1219,7 +1219,7 @@ export const zhCN: Messages = {
   "components.incomplete": "安装未完成",
   "components.unstarted": (steps) => `${steps} 尚未开始，点“管理”完成安装。`,
   "components.outdated": "有更新",
-  "components.outdatedNote": "此版本的 Zeabur 修改了它为此组件添加的配置，点“管理”写入更新。",
+  "components.outdatedNote": "此版本的 Zeabur 更新了此组件的配置，点“管理”应用更新。",
   "components.installing": "正在安装…",
   "components.removing": "正在移除…",
   "components.hide": "隐藏",
@@ -1533,7 +1533,7 @@ export const zhCN: Messages = {
   "create.editor": "要创建的 YAML",
   "create.review": "检查变更",
   "create.empty": "用 YAML 写下要创建的对象，或插入示例。",
-  "create.inOrder": "按书写顺序",
+  "create.inOrder": "按 YAML 中的顺序",
   "create.inOrderHint":
     "检查变更时会显示 Zeabur 创建对象的顺序：先创建配置文件、机密变量、磁盘和 ServiceAccount，再创建 Service，然后是工作负载，最后是其他对象。",
   "create.docLine": (document, line) => `文档 ${document}，第 ${line} 行`,
@@ -1660,7 +1660,7 @@ export const zhCN: Messages = {
   "warn.cleanupSkipped":
     "这些对象的控制器将无法清理它们在集群外创建的资源，例如对象存储中的备份或云磁盘",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自身的 finalizer，其控制器仍在运行。这通常是因为仍有 Pod 在使用磁盘，或节点已宕机，请先处理该 Pod 或节点。直接移除可能会留下 PersistentVolume 或磁盘",
+    "其中有 Kubernetes 自身的 finalizer，其控制器仍在运行。这通常是因为仍有副本在使用磁盘，或节点已宕机，请先处理该副本或节点。直接移除可能会留下 PersistentVolume 或磁盘",
   "warn.restartNeeded": (names: string) => `重启后才会生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 会重启 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `如果此集群运行了 Reloader，会重启 ${names}`,
@@ -2307,7 +2307,7 @@ export const zhCN: Messages = {
   "clusterBackups.what": "集群的备份",
   "clusterBackups.verdict.noLocation": "尚未设置备份。请先选择备份的存放位置。",
   "clusterBackups.verdict.locationUnavailable": "Velero 无法连接备份位置，备份都会失败。",
-  "clusterBackups.verdict.noSchedule": "备份位置已设置，但尚未定时执行备份。",
+  "clusterBackups.verdict.noSchedule": "备份位置已设置，但尚未设置定时备份。",
   "clusterBackups.verdict.paused": "备份已暂停。",
   "clusterBackups.verdict.waiting": "备份已设置，尚未执行过。",
   "clusterBackups.verdict.failed": "上一次备份没有完成。",
@@ -2804,7 +2804,7 @@ export const zhCN: Messages = {
   "add.githubConnect.grant": (accounts) =>
     `GitHub App 已安装在 ${accounts}，开放给此项目后即可直接选择仓库。`,
   "add.githubConnect.ask": "要直接选择 GitHub 仓库，请集群管理员把 GitHub 开放给此项目。",
-  "add.githubConnect.problem": "无法读取 GitHub App 的安装状态。",
+  "add.githubConnect.problem": "无法从 GitHub 获取此 App 的安装位置。",
   "add.githubConnect.action": "连接 GitHub",
   "add.githubConnect.look": "查看 GitHub App 设置",
   "add.githubGrant": (account, project) => `把 ${account} 开放给 ${project}`,
@@ -3202,7 +3202,7 @@ export const zhCN: Messages = {
   "db.backup.remove": "移除",
   "db.backup.removeTitle": (name: string) => `移除备份 ${name}`,
   "db.backup.saidRemove": (name: string) =>
-    `移除备份 ${name} 的记录，下一次备份就能开始。已存在备份存储空间的文件不会删除。`,
+    `移除备份 ${name} 的记录，下一次备份就能开始。备份存储空间中已有的文件不会删除。`,
   "db.backup.storeIdle": (store) => `${store} 已存在，但此数据库尚未将备份发送到该处。`,
   "db.backup.pluginMissing": "备份 PostgreSQL 需要 CloudNativePG 的 Barman Cloud 插件。",
   "db.backup.walNote": "PostgreSQL 也会持续把预写日志（WAL）归档到那里。",
@@ -3258,7 +3258,7 @@ export const zhCN: Messages = {
   "db.restored.remove": (name) => `不再需要 ${name} 时，把它删除。`,
   "db.restored.open": (name) => `打开 ${name}`,
   "db.restored.from": (name, time) => `从 ${name} ${time}的备份还原`,
-  "db.restored.copy": (name, time) => `${name} 由此数据库 ${time}的备份还原而来`,
+  "db.restored.copy": (name, time) => `${name} 由此数据库的备份还原（${time}）`,
   "db.restored.point": "将服务指向此数据库",
   "db.restored.pointTitle": (name) => `把服务指向 ${name}`,
   "db.restored.keep": (name) => `${name} 不会停止，会继续保留，不需要时请删除。`,
@@ -3645,8 +3645,8 @@ export const zhCN: Messages = {
     `检查过的变更 ${p.minutes} 分钟后就会过期，请重新检查。`,
   "sentence.problem.badRequest.fix.planToken": () =>
     "重新检查变更。变更只能在执行检查的服务器上应用，且令牌不可修改。",
-  "sentence.problem.conflict.fix.inUse": () => "请先删除这些对象，再重新移除。",
-  "sentence.problem.conflict.fix.removeFirst": () => "请先移除这些对象，再重新移除。",
+  "sentence.problem.conflict.fix.inUse": () => "请先删除这些对象，再重试移除。",
+  "sentence.problem.conflict.fix.removeFirst": () => "请先移除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "请先删除这些对象，或部署到其他项目。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "请等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
@@ -3724,7 +3724,7 @@ export const zhCN: Messages = {
   "sentence.problem.github.fix": () => "请重试。如果一直失败，请确认集群能访问 GitHub。",
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必须是 https 地址。",
   "sentence.problem.githubApiUrl.fix": () =>
-    "把 github-app Secret 中的 api-url 改成 GitHub API 的 https 地址。",
+    "把机密变量 github-app 中的 api-url 改成 GitHub API 的 https 地址。",
   "sentence.problem.summary.unavailable": () => "无法连接到集群。",
   "sentence.problem.summary.internal": () => "Zeabur 内部发生错误。",
   "sentence.problem.summary.cluster-error": (p) =>
@@ -4200,7 +4200,7 @@ export const zhCN: Messages = {
   "project.suggestions": (n) => `${n} 项建议`,
   "project.suggestionsLoading": "正在查找建议…",
   "project.suggestionsBody":
-    "这些服务尚未配置的项目。目前不配置也不会让服务停止，但配置后更容易提前发现或避免问题。",
+    "这里列出了服务尚未完成的配置。服务可以继续运行，补齐配置有助于及早发现或避免问题。",
   "project.resources": "资源",
   "project.activity": "动态",
   "project.next.title": "部署第一个服务",
@@ -4425,7 +4425,7 @@ export const zhCN: Messages = {
   "files.shownOfMore": (shown, total) =>
     `按名称排序，显示超过 ${total.toLocaleString("zh-CN")} 个中的前 ${shown.toLocaleString("zh-CN")} 个。`,
   "files.shownOfHint": (limit) =>
-    `一个文件夹最多列出 ${limit.toLocaleString("zh-CN")} 个项目，其余项目请用名称筛选。筛选会在容器中运行。`,
+    `一个文件夹最多列出 ${limit.toLocaleString("zh-CN")} 项，其余项请用名称筛选。筛选会在容器中运行。`,
   "files.configMapNotice": (name) =>
     `这些文件是配置文件 ${name} 的键。请在配置文件的编辑器里修改。`,
   "files.secretNotice": (name) => `这些文件是机密变量 ${name} 的键。内容在这里不会显示。`,

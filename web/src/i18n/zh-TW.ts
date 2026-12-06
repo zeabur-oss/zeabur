@@ -48,7 +48,7 @@ export const zhTW: Messages = {
   "shell.findProject": "尋找專案",
   "shell.manage": "管理",
   "shell.adminOnly": "只有叢集管理員能開啟這個頁面",
-  "shell.adminOnlyHint": "需要調整的話，請洽叢集管理員。",
+  "shell.adminOnlyHint": "需要調整的話，請聯絡叢集管理員。",
   "shell.whoamiUnknown": "不明使用者",
   "shell.signOut": "登出",
   "shell.theme": "主題",
@@ -174,7 +174,7 @@ export const zhTW: Messages = {
     "叢集處理要求時，其中有元件出錯，例如 admission webhook 沒有執行中的副本。出錯的是叢集，不是 Zeabur。詳細資訊會引用叢集的訊息。",
   "refused.rights": "這需要更多權限。",
   "refused.rightsFor": (what) => `${what}${latinEnd(what)}需要更多權限。`,
-  "refused.ask": "請洽叢集管理員。",
+  "refused.ask": "請聯絡叢集管理員。",
   "refused.details": "細節",
   "refused.missing": "缺少的權限",
   "refused.see": (what) => `檢視${latinStart(what)}${what}`,
@@ -484,7 +484,7 @@ export const zhTW: Messages = {
   "maint.title.drain": (node) => `移走 ${node} 上的副本`,
   "maint.title.remove": (node) => `移除 ${node}`,
   "maint.lead.drain": (node) =>
-    `此操作會在 kubectl 終端機執行 kubectl drain。若想先確認指令，可以只填入指令，再自行按 Enter。kubectl 會先停止 ${node} 的排程，再把副本移到其他節點。`,
+    `此操作會在 kubectl 終端機執行 kubectl drain。若想先確認指令，可以只填入指令，再自行按 Enter。kubectl 會先將 ${node} 設為不可排程，再把副本移到其他節點。`,
   "maint.drain.ignoreDaemonsets": "略過每個節點都會執行的 DaemonSet 副本",
   "maint.drain.deleteEmptydirData": "也移走使用暫存空間的副本，暫存資料會遺失",
   "maint.drain.force": "也刪除沒有控制器管理的副本，刪除後不會重建",
@@ -787,7 +787,7 @@ export const zhTW: Messages = {
   "imageUpdates.reach.within": (tag, range, stop) =>
     `${tag} 會更新至較新的 ${range} 版本，${stop} 及之後的版本會等你決定。`,
   "imageUpdates.reach.major": (tag) =>
-    `${tag} 會更新至所有較新的版本。更新主要版本可能需要遷移資料，例如 PostgreSQL。`,
+    `${tag} 可更新到任何較新的版本。更新主要版本可能需要遷移資料，例如 PostgreSQL。`,
   "imageUpdates.reach.latest.patch": "latest 會先換成最新的版本號碼標籤，之後只更新修補版本。",
   "imageUpdates.reach.latest.minor": "latest 會先換成最新的版本號碼標籤，之後更新修補和次要版本。",
   "imageUpdates.reach.latest.major": "latest 會先換成最新的版本號碼標籤，之後所有新版本都會更新。",
@@ -827,7 +827,7 @@ export const zhTW: Messages = {
     "無法取得原始程式碼。請確認儲存庫位址、分支和存取權限，再重新建置。",
   "builds.reason.RegistryCredentialsMissing":
     "建置器無法登入映像檔倉庫。請叢集管理員補上倉庫的認證資訊。",
-  "builds.reason.Timeout": "建置逾時，已中止。請重新建置；如果仍然逾時，請縮小建置的內容。",
+  "builds.reason.Timeout": "建置逾時，已中止。請重新建置；如果仍然逾時，請減少需要建置的內容。",
   "builds.reason.BuildFailed": "建置過程中發生錯誤。展開詳細資料，檢視出錯的步驟。",
   "builds.reason.InfraError": "建置中途中斷，請重新建置。",
   "builds.reason.BuildkitdNotStarted":
@@ -1032,7 +1032,7 @@ export const zhTW: Messages = {
     `這是 ${node} 主機上完整的 root 權限，可以修改所有檔案、程序和網路介面。在此執行的操作不經過 Zeabur 和 Kubernetes 的權限檢查，也無法復原。`,
   "nodeShell.lasts": (minutes) => `關閉終端機時會移除終端機副本，最多保留 ${minutes} 分鐘。`,
   "nodeShell.firstSession": (minutes) => `${minutes} 分鐘內沒有終端機連線，副本會自行結束。`,
-  "nodeShell.recorded": "節點會記錄一筆事件，載明開啟者與開啟時間。",
+  "nodeShell.recorded": "節點會記錄一筆事件，寫明誰在何時開啟。",
   "nodeShell.write.create": "新增",
   "nodeShell.write.patch": "修改",
   "nodeShell.write.delete": "刪除",
@@ -1225,7 +1225,7 @@ export const zhTW: Messages = {
   "components.incomplete": "安裝未完成",
   "components.unstarted": (steps) => `${steps} 尚未開始，按「管理」完成安裝。`,
   "components.outdated": "有更新",
-  "components.outdatedNote": "此版本 Zeabur 修改了它為此元件加入的設定，按「管理」寫入更新。",
+  "components.outdatedNote": "此版本 Zeabur 更新了此元件的設定，按「管理」套用更新。",
   "components.installing": "正在安裝…",
   "components.removing": "正在移除…",
   "components.hide": "隱藏",
@@ -1360,7 +1360,7 @@ export const zhTW: Messages = {
   "confirm.forceDeleteProject":
     "移除阻止刪除專案的 finalizer，讓 Kubernetes 完成刪除。移除後無法復原。",
   "confirm.debugContainer": (pod: string) =>
-    `在副本 ${pod} 中加入附帶 shell 的除錯容器，可在其中檢視應用程式正在執行的程式。`,
+    `在副本 ${pod} 中加入附帶 shell 的除錯容器，可在其中檢視應用程式的處理序。`,
   "confirm.debugStays":
     "除錯容器會一直留在副本中，副本替換後（例如重新啟動）才會消失。Kubernetes 無法提早移除。",
   "confirm.debugReused": "此副本中已有除錯容器在執行，終端機會在其中開啟。",
@@ -1540,7 +1540,7 @@ export const zhTW: Messages = {
   "create.editor": "要建立的 YAML",
   "create.review": "檢查變更",
   "create.empty": "用 YAML 寫下要建立的物件，或插入範例。",
-  "create.inOrder": "依撰寫順序",
+  "create.inOrder": "依 YAML 中的順序",
   "create.inOrderHint":
     "檢查變更時會顯示 Zeabur 建立物件的順序：先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件。",
   "create.docLine": (document, line) => `文件 ${document}，第 ${line} 行`,
@@ -1667,7 +1667,7 @@ export const zhTW: Messages = {
   "warn.cleanupSkipped":
     "控制器將無法清理這些物件在叢集外建立的資源，例如物件儲存中的備份或雲端磁碟",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自身的 finalizer，其控制器仍在運作。這通常是因為仍有 Pod 在使用磁碟，或節點已停止運作，請先處理該 Pod 或節點。直接移除可能會留下 PersistentVolume 或磁碟",
+    "其中有 Kubernetes 自身的 finalizer，其控制器仍在運作。這通常是因為仍有副本在使用磁碟，或節點已停止運作，請先處理該副本或節點。直接移除可能會留下 PersistentVolume 或磁碟",
   "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `若此叢集有執行 Reloader，會重新啟動 ${names}`,
@@ -2317,7 +2317,7 @@ export const zhTW: Messages = {
   "clusterBackups.what": "叢集的備份",
   "clusterBackups.verdict.noLocation": "尚未設定備份。請先選擇備份的存放位置。",
   "clusterBackups.verdict.locationUnavailable": "Velero 無法連線到備份位置，備份都會失敗。",
-  "clusterBackups.verdict.noSchedule": "備份位置已設定，但尚未排程執行備份。",
+  "clusterBackups.verdict.noSchedule": "備份位置已設定，但尚未設定備份排程。",
   "clusterBackups.verdict.paused": "備份已暫停。",
   "clusterBackups.verdict.waiting": "備份已設定，尚未執行過。",
   "clusterBackups.verdict.failed": "上一次備份沒有完成。",
@@ -2818,7 +2818,7 @@ export const zhTW: Messages = {
   "add.githubConnect.grant": (accounts) =>
     `GitHub App 已安裝在 ${accounts}，開放給此專案後即可直接選擇儲存庫。`,
   "add.githubConnect.ask": "要直接挑選 GitHub 儲存庫，請叢集管理員把 GitHub 開放給此專案。",
-  "add.githubConnect.problem": "無法讀取 GitHub App 的安裝狀態。",
+  "add.githubConnect.problem": "無法從 GitHub 取得此 App 的安裝位置。",
   "add.githubConnect.action": "連結 GitHub",
   "add.githubConnect.look": "檢視 GitHub App 設定",
   "add.githubGrant": (account, project) => `把 ${account} 開放給 ${project}`,
@@ -3217,7 +3217,7 @@ export const zhTW: Messages = {
   "db.backup.remove": "移除",
   "db.backup.removeTitle": (name: string) => `移除備份 ${name}`,
   "db.backup.saidRemove": (name: string) =>
-    `移除備份 ${name} 的紀錄，下一次備份就能開始。已存在備份儲存空間的檔案不會刪除。`,
+    `移除備份 ${name} 的紀錄，下一次備份就能開始。備份儲存空間中已有的檔案不會刪除。`,
   "db.backup.storeIdle": (store) => `${store} 已存在，但此資料庫尚未將備份傳送到該處。`,
   "db.backup.pluginMissing": "備份 PostgreSQL 需要 CloudNativePG 的 Barman Cloud 外掛。",
   "db.backup.walNote": "PostgreSQL 也會持續把交易日誌（WAL）封存到那裡。",
@@ -3274,7 +3274,7 @@ export const zhTW: Messages = {
   "db.restored.remove": (name) => `不再需要 ${name} 時，把它刪除。`,
   "db.restored.open": (name) => `開啟 ${name}`,
   "db.restored.from": (name, time) => `從 ${name} ${time}的備份還原`,
-  "db.restored.copy": (name, time) => `${name} 由此資料庫 ${time}的備份還原而來`,
+  "db.restored.copy": (name, time) => `${name} 由此資料庫的備份還原（${time}）`,
   "db.restored.point": "將服務指向此資料庫",
   "db.restored.pointTitle": (name) => `把服務指向 ${name}`,
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
@@ -3442,8 +3442,8 @@ export const zhTW: Messages = {
   "account.role.developer": "開發者",
   "account.role.viewer": "檢視者",
   "gate.askProject": (action) =>
-    `你在此專案沒有${action}${latinEnd(action)}的權限，請洽專案管理員。`,
-  "gate.askCluster": (action) => `你沒有${action}${latinEnd(action)}的權限，請洽叢集管理員。`,
+    `你在此專案沒有${action}${latinEnd(action)}的權限，請聯絡專案管理員。`,
+  "gate.askCluster": (action) => `你沒有${action}${latinEnd(action)}的權限，請聯絡叢集管理員。`,
   "gate.action.deploy": "部署服務",
   "gate.action.deployFromGit": "從 Git 部署",
   "gate.action.build": "開始建置",
@@ -3517,7 +3517,7 @@ export const zhTW: Messages = {
   "members.title": "成員",
   "members.everyone": "成員",
   "members.invite": "邀請",
-  "members.denied": "你沒有邀請或變更成員的權限，請洽叢集管理員。",
+  "members.denied": "你沒有邀請或變更成員的權限，請聯絡叢集管理員。",
   "members.filter": "篩選成員",
   "members.none": "還沒有人可以登入。",
   "members.noMatch": "沒有符合的成員。",
@@ -3661,8 +3661,8 @@ export const zhTW: Messages = {
     `檢查過的變更 ${p.minutes} 分鐘後就會過期，請重新檢查。`,
   "sentence.problem.badRequest.fix.planToken": () =>
     "重新檢查變更。變更只能在執行檢查的伺服器上套用，且權杖不可修改。",
-  "sentence.problem.conflict.fix.inUse": () => "請先刪除這些物件，再重新移除。",
-  "sentence.problem.conflict.fix.removeFirst": () => "請先移除這些物件，再重新移除。",
+  "sentence.problem.conflict.fix.inUse": () => "請先刪除這些物件，再試一次移除。",
+  "sentence.problem.conflict.fix.removeFirst": () => "請先移除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "請先刪除這些物件，或部署到別的專案。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "請等待容器開始執行。如果一直沒有執行，容器的日誌和事件會說明原因。",
@@ -3741,7 +3741,7 @@ export const zhTW: Messages = {
   "sentence.problem.github.fix": () => "再試一次。如果一直失敗，請確認叢集能連線到 GitHub。",
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必須是 https 網址。",
   "sentence.problem.githubApiUrl.fix": () =>
-    "把 github-app Secret 中的 api-url 改成 GitHub API 的 https 網址。",
+    "把機密變數 github-app 中的 api-url 改成 GitHub API 的 https 網址。",
   "sentence.problem.summary.unavailable": () => "無法連線到叢集。",
   "sentence.problem.summary.internal": () => "Zeabur 內部發生錯誤。",
   "sentence.problem.summary.cluster-error": (p) =>
@@ -4220,7 +4220,7 @@ export const zhTW: Messages = {
   "project.suggestions": (n) => `${n} 項建議`,
   "project.suggestionsLoading": "正在尋找建議…",
   "project.suggestionsBody":
-    "這些服務尚未設定的項目。目前不設定也不會讓服務停止，但設定後更容易提早發現或避免問題。",
+    "這裡列出服務尚未完成的設定。服務可以繼續運作，補上設定後更容易提早發現或避免問題。",
   "project.resources": "資源",
   "project.activity": "動態",
   "project.next.title": "部署第一個服務",

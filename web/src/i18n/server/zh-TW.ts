@@ -10,7 +10,7 @@ const runTail = (p: P) =>
 
 export const serverZhTw = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
-    `容器已重新啟動 ${p.restarts ?? ""} 次。叢集每次都會再次啟動，每次重試的間隔越來越長，預設最長 5 分鐘。`,
+    `容器已重新啟動 ${p.restarts ?? ""} 次。叢集每次都會再次啟動此容器，重試的間隔越來越長，預設最長 5 分鐘。`,
   "sentence.diagnosis.crashLoop.why.exitsZero": (p: P) =>
     `服務應該持續執行，所以程式一結束，即使是正常結束，叢集也會再次啟動（目前 ${p.restarts ?? ""} 次）。`,
   "sentence.diagnosis.runFailed.why.exitCode": (p: P) =>
@@ -20,7 +20,7 @@ export const serverZhTw = {
   "sentence.diagnosis.outOfMemory.why.limit": (p: P) =>
     `每個副本最多只能使用 ${p.limit ?? ""} 記憶體，達到上限時系統會直接終止程式，程式來不及處理。`,
   "sentence.diagnosis.outOfMemory.why.noLimit": () =>
-    "沒有記憶體上限時，程式可以一直用到機器的記憶體不足，這時系統會終止使用記憶體最多的程式。",
+    "沒有記憶體上限時，程式可持續使用記憶體。機器記憶體不足時，系統會終止使用記憶體最多的程式。",
   "sentence.diagnosis.imagePull.why": () =>
     "叢集要先下載映像檔才能啟動容器。下載失敗時會反覆重試，重試間隔越來越長。",
   "sentence.diagnosis.probeFailure.why.liveness": (p: P) =>
@@ -146,7 +146,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unexplained.fix.evictedDisk": () =>
     "節點的磁碟空間不足，停止了此副本。新副本會自動啟動，但舊副本寫在磁碟區以外的資料不會保留。把資料放在磁碟區、減少日誌，或請叢集管理員清出該節點的磁碟空間。",
   "sentence.diagnosis.unexplained.fix.evictedMemory": () =>
-    "節點的記憶體不足，先停止了此副本。把記憶體保留量設成接近實際用量，此副本就會排到最後才停止，代價是閒置時這些記憶體也不會釋放。",
+    "節點的記憶體不足，先停止了此副本。把記憶體保留量設成接近實際用量，此副本就會排到最後才停止，代價是即使閒置，保留的記憶體也不會讓給其他副本。",
   "sentence.diagnosis.unexplained.fix.evicted": () =>
     "節點資源不足，停止了此副本。新副本會自動啟動，副本的事件會說明是哪種資源不足。",
   "sentence.diagnosis.unexplained.fix.waiting": (p: P) =>
@@ -285,7 +285,7 @@ export const serverZhTw = {
   "sentence.incident.nodeNotReady.why": (p: P) =>
     `節點未就緒時不會再啟動新的副本。寬限期（預設 5 分鐘）過後，叢集會移除此節點上的副本，讓副本在其他節點重新啟動。此節點上有 ${p.pods ?? ""} 個副本，分屬 ${p.services ?? ""} 個服務。`,
   "sentence.incident.nodeNotReady.fix": (p: P) =>
-    `檢查 ${p.node ?? ""} 背後的機器：是否開機、網路，以及節點代理程式（kubelet）。如果機器無法恢復，就清空此節點並更換機器。`,
+    `確認 ${p.node ?? ""} 背後的機器已開機、網路正常，且節點代理程式（kubelet）正在執行。如果機器無法恢復，就清空此節點並更換機器。`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
     `從叢集內無法解析 ${p.host ?? ""}。叢集外的 DNS 仍可能有回應，所以 Zeabur 無法確定。`,
@@ -317,7 +317,7 @@ export const serverZhTw = {
   "sentence.trace.certificate.issuing": (p: P) =>
     `cert-manager 正在為 ${p.host ?? ""} 簽發憑證 ${p.certificate ?? ""}。`,
   "sentence.trace.certificate.pending": (p: P) =>
-    `${p.host ?? ""} 的憑證 ${p.certificate ?? ""} 尚無結果。`,
+    `${p.host ?? ""} 的憑證 ${p.certificate ?? ""} 尚未回報簽發結果。`,
   "sentence.trace.certificate.unreadable": (p: P) =>
     `Zeabur 無法讀取專案的機密變數，所以無法檢查機密變數 ${p.secret ?? ""} 中 ${p.host ?? ""} 的憑證。`,
   "sentence.trace.certificate.notChecked": (p: P) =>

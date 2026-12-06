@@ -892,7 +892,7 @@ export const en = {
   "builds.reason.PlanFailed":
     "Couldn't tell how to build this project. Upload the project's source, or add a Dockerfile to it.",
   "builds.reason.SourceFailed":
-    "Couldn't get the source. Check the repository address, the branch, and the access, then build again.",
+    "Couldn't get the source. Check the repository address, the branch, and the access rights, then build again.",
   "builds.reason.RegistryCredentialsMissing":
     "The builder can't sign in to the image registry. Ask a cluster administrator to restore the registry credentials.",
   "builds.reason.Timeout":
@@ -1807,7 +1807,7 @@ export const en = {
   "warn.cleanupSkipped":
     "These objects' controllers can't clean up what they made outside the cluster, such as a backup in object storage or a cloud disk",
   "warn.kubernetesFinalizers":
-    "Some of these finalizers are Kubernetes' own, and their controller is still running. They usually stay because a Pod still uses the disk or a node is down, so deal with that Pod or node first. Removing them can leave a volume or disk behind",
+    "Some of these finalizers are Kubernetes' own, and their controller is still running. They usually stay because a replica still uses the disk or a node is down, so deal with that replica or node first. Removing them can leave a volume or disk behind",
   "warn.restartNeeded": (names: string) => `Takes effect after a restart: ${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader restarts ${names}`,
   "warn.reloaderMayRestart": (names: string) =>
@@ -2418,7 +2418,7 @@ export const en = {
   "backups.namespace": "All objects in the namespace",
   "backups.unscheduled": "No schedule",
   "backups.none": "Not backed up",
-  "backups.unreadable": (names: string) => `Can't tell: ${names} doesn't match its definition`,
+  "backups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "backups.noRun": "No backup yet",
   "backups.noProvider": "To back up volumes, install a backup component.",
   "backups.seeComponents": "Open components",
@@ -2530,10 +2530,9 @@ export const en = {
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
   "clusterBackups.verdict.unreadable":
-    "Can't tell how backups are doing. Some Velero objects don't match their definition.",
-  "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup doesn't match its definition",
-  "clusterBackups.unreadable": (names: string) =>
-    `Can't tell: ${names} doesn't match its definition`,
+    "Can't tell how backups are doing. Some Velero objects couldn't be read.",
+  "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
+  "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "clusterBackups.lastGood": "Last complete backup",
   "clusterBackups.coverage.title": "Backups by kind of data",
   "clusterBackups.coverage.data": "Data",
@@ -3083,7 +3082,7 @@ export const en = {
     `The GitHub App is installed on ${accounts}. Connect it to this project to pick a repository.`,
   "add.githubConnect.ask":
     "To pick GitHub repositories here, ask a cluster admin to connect GitHub to this project.",
-  "add.githubConnect.problem": "Couldn't read where the GitHub App is installed.",
+  "add.githubConnect.problem": "Couldn't find out from GitHub where the app is installed.",
   "add.githubConnect.action": "Connect GitHub",
   "add.githubConnect.look": "Check GitHub setup",
   "add.githubGrant": (account: string, project: string) => `Let ${project} use ${account}`,
