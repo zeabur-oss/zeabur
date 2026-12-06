@@ -819,7 +819,8 @@ export const zhTW: Messages = {
   "builds.reason.Timeout": "建置花太久，被中止了。再建置一次；還是逾時的話，把建置的內容縮小。",
   "builds.reason.BuildFailed": "建置中途出錯。展開詳細資料看是哪一步。",
   "builds.reason.InfraError": "建置做到一半被中斷了。再建置一次。",
-  "builds.reason.BuildkitdNotStarted": "建置引擎沒有啟動，現在再建置一次也不會成功。下方詳細資料寫了原因。",
+  "builds.reason.BuildkitdNotStarted":
+    "建置引擎沒有啟動，現在再建置一次也不會成功。下方詳細資料寫了原因。",
   "builds.reason.QuotaExceeded": "這個專案同時建置的數量已滿。其他建置結束後，這個會自動開始。",
   "builds.reason.BuildkitdStarting": "建置引擎正在啟動，稍後會自動開始建置。",
   "builds.reason.OutOfMemory": "建置用完了記憶體。請調高這個專案的建置記憶體，或把建置的內容縮小。",

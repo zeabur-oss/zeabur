@@ -818,7 +818,8 @@ export const zhCN: Messages = {
   "builds.reason.Timeout": "构建用时太长，被中止了。重新构建一次；还是超时的话，把构建的内容缩小。",
   "builds.reason.BuildFailed": "构建中途出错。展开详细信息看是哪一步。",
   "builds.reason.InfraError": "构建做到一半被中断了。重新构建一次。",
-  "builds.reason.BuildkitdNotStarted": "构建引擎没有启动，现在重新构建也不会成功。下方详细信息写了原因。",
+  "builds.reason.BuildkitdNotStarted":
+    "构建引擎没有启动，现在重新构建也不会成功。下方详细信息写了原因。",
   "builds.reason.QuotaExceeded": "这个项目同时构建的数量已满。其他构建结束后，这个会自动开始。",
   "builds.reason.BuildkitdStarting": "构建引擎正在启动，稍后会自动开始构建。",
   "builds.reason.OutOfMemory": "构建用完了内存。请调高这个项目的构建内存，或把构建的内容缩小。",
