@@ -58,7 +58,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unschedulable.cause.other": (p: P) =>
     `${p.service ?? ""} 正在等待可以运行的机器。`,
   "sentence.diagnosis.unschedulable.why": (p: P) =>
-    `机器的可用资源要容得下副本的预留量，副本才能在该机器上运行。集群的说明：${p.message ?? ""}`,
+    `只有可用资源足以容纳副本预留量的机器，才能运行此副本。集群的说明：${p.message ?? ""}`,
   "sentence.diagnosis.unschedulable.cause.claimMissing": (p: P) =>
     `${p.service ?? ""} 无法启动：要挂载的卷 ${p.claim ?? ""} 不存在。`,
   "sentence.diagnosis.unschedulable.cause.claimUnbound": (p: P) =>
