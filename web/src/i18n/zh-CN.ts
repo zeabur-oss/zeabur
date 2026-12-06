@@ -769,7 +769,7 @@ export const zhCN: Messages = {
   "builds.autoUpdatePolicy": (policy) =>
     `Keel 按 ${policy} 规则更新此服务，此规则在 Zeabur 之外设置。`,
   "builds.keelUnavailable":
-    "自动部署需要 Keel 组件，但此集群未安装，也无法在其 Kubernetes 版本上安装。",
+    "自动部署需要 Keel 组件，但此集群没有安装，而且此集群的 Kubernetes 版本也无法安装 Keel。",
   "builds.keelMissing": "自动部署需要 Keel 组件，但此集群尚未安装。",
   "builds.history": "记录",
   "imageUpdates.hint": "自动将服务更新到镜像的新版本。每次更新都会重启服务。",
@@ -808,7 +808,7 @@ export const zhCN: Messages = {
   "imageUpdates.window.daily": (time) => `每天 ${time}（UTC）`,
   "imageUpdates.keelMissing": "自动更新需要 Keel 组件，但此集群尚未安装。",
   "imageUpdates.keelUnavailable":
-    "自动更新需要 Keel 组件，但此集群未安装，也无法在其 Kubernetes 版本上安装。",
+    "自动更新需要 Keel 组件，但此集群没有安装，而且此集群的 Kubernetes 版本也无法安装 Keel。",
   "builds.trigger.webhook": "推送触发",
   "builds.trigger.poll": "新的提交",
   "builds.trigger.manual": "手动开始",
@@ -1238,7 +1238,7 @@ export const zhCN: Messages = {
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点。`
-      : `${name} 无法在此集群的 ${others} 节点上运行，而且其 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
+      : `${name} 无法在此集群的 ${others} 节点上运行，而且 ${name} 的 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
@@ -1265,7 +1265,7 @@ export const zhCN: Messages = {
     `这是 ${by} 的内置组件。要修改设置，请创建名为 ${chart} 的 HelmChartConfig。`,
   "components.packagedHow": "示例",
   "components.valuesWhere":
-    "如需修改设置值，请点击“管理”，或修改其 HelmChartConfig 的 spec.values。Zeabur 会重新写入其 HelmChart。",
+    "如需修改设置值，请点击“管理”，或修改此组件 HelmChartConfig 的 spec.values。Zeabur 会重新写入此组件的 HelmChart。",
   "components.valuesHow": "做法",
   "components.valuesAnchor": "修改组件的设置值",
   "components.memoryIdle": (idle) => `空闲时约用 ${idle} 内存。`,
@@ -1433,7 +1433,7 @@ export const zhCN: Messages = {
   "apiTokens.plan.renew": (name: string) => `为 ${name} 生成一个新令牌。`,
   "apiTokens.plan.lasts": (lasts: string) =>
     `令牌有效期为 ${lasts}；集群设置的上限更短时，以集群为准。`,
-  "apiTokens.plan.delete": (name: string) => `删除 ${name} 及其角色。`,
+  "apiTokens.plan.delete": (name: string) => `删除 ${name} 和此令牌的角色。`,
   "apiTokens.plan.revokes": "之前签发的令牌都会立即失效。",
   "apiTokens.shownTitle": (name: string) => `${name} 的令牌`,
   "apiTokens.shown.lead": "现在就复制令牌，Zeabur 只会显示这一次。",
@@ -1660,7 +1660,7 @@ export const zhCN: Messages = {
   "warn.cleanupSkipped":
     "这些对象的控制器将无法清理它们在集群外创建的资源，例如对象存储中的备份或云磁盘",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自身的 finalizer，其控制器仍在运行。这通常是因为仍有副本在使用磁盘，或节点已宕机，请先处理该副本或节点。直接移除可能会留下 PersistentVolume 或磁盘",
+    "其中有 Kubernetes 自身的 finalizer，负责处理的控制器仍在运行。这通常是因为仍有副本在使用磁盘，或节点已宕机，请先处理该副本或节点。直接移除可能会留下 PersistentVolume 或磁盘",
   "warn.restartNeeded": (names: string) => `重启后才会生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 会重启 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `如果此集群运行了 Reloader，会重启 ${names}`,
@@ -2267,7 +2267,7 @@ export const zhCN: Messages = {
   "backups.volume.keep.yearly": (n) => `每年 ${n} 份`,
 
   "backups.volume.liveFiles":
-    "数据库运行中写入的文件，直接复制可能不完整。数据库请使用其自带的备份功能，或使用此注解让 K8up 改为备份导出的数据：",
+    "数据库运行中写入的文件，直接复制可能不完整。请改用数据库自带的备份功能，或使用此注解让 K8up 改为备份导出的数据：",
   "volumeRestore.points": (claim) => `可以把 ${claim} 还原为某次备份时的内容。`,
   "volumeRestore.noPoints": (claim) =>
     `${claim} 还没有可以还原的备份点，第一次备份完成后会出现在这里。`,
@@ -2842,7 +2842,8 @@ export const zhCN: Messages = {
   "add.planGit": (name) => `从 Git 部署 ${name}`,
   "add.card.git": "构建并运行 Git 仓库。",
   "add.palette.git": (project) => `在 ${project} 从 Git 部署`,
-  "add.gitMissing.keel": "需要 Keel 组件，但此集群没有安装，且其 Kubernetes 版本无法安装。",
+  "add.gitMissing.keel":
+    "需要 Keel 组件，但此集群没有安装，而且此集群的 Kubernetes 版本也无法安装 Keel。",
   "add.gitMissing.registrySetting":
     "Zeabur 没有设置构建用的 registry，请在 chart 设置 builds.registry。",
   "add.upload": "上传文件夹",
@@ -3544,7 +3545,7 @@ export const zhCN: Messages = {
   "invite.username": "用户名",
   "invite.usernameHint": "只能用小写字母、数字、- 和 .。",
   "invite.invalid": "只能用小写字母、数字、- 和 .，最多 63 个字符。",
-  "invite.existing": (user) => `${user} 已经是成员：此链接会在其账号添加一把通行密钥。`,
+  "invite.existing": (user) => `${user} 已经是成员：此链接会在对方的账号添加一把通行密钥。`,
   "invite.displayName": "显示名称",
   "invite.optional": "（选填）",
   "invite.admin": "管理员账号",
@@ -3552,7 +3553,7 @@ export const zhCN: Messages = {
   "invite.action": (name) => `邀请 ${name}`,
   "members.plan.adds": (name) => `将 ${name} 添加为成员。`,
   "members.plan.keeps": (name) =>
-    `${name} 已经是成员，权限不变。此链接会在其账号添加一把通行密钥。`,
+    `${name} 已经是成员，权限不变。此链接会在对方的账号添加一把通行密钥。`,
   "members.plan.project": (title, namespace) => `${title}（${namespace}）`,
   "members.plan.gets": (name, roles) => `${name} 将成为 ${roles}。`,
   "members.plan.raised": (name, projects) => `${name} 可以开始修改 ${projects}。`,
@@ -3980,7 +3981,7 @@ export const zhCN: Messages = {
   "domains.state.unknown": "无法确认",
   "domains.missing": (wildcard) => `尚无 ${wildcard} 记录，此域名下的网址无法访问集群。`,
   "domains.moved": (from, to) =>
-    `服务器的地址已从 ${from} 变更为 ${to}，但此域名及其下的网址仍指向 ${from}。`,
+    `服务器的地址已从 ${from} 变更为 ${to}，但此域名和域名下的网址仍指向 ${from}。`,
   "domains.useNew": (suffix) => `新网址改用 ${suffix}`,
   "issuers.title": "证书",
   "issuers.wildcardsBy": (issuer) => `通配符域名可以由 ${issuer} 签发证书。`,

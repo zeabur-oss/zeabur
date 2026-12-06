@@ -169,7 +169,7 @@ export const zhTW: Messages = {
     "叢集會限制同時處理的請求數，以維持回應速度。叢集暫時拒絕了這個請求，沒有任何變更。",
   "problemPage.rule.unavailable":
     "Zeabur 無法連上叢集的 API 伺服器：API 伺服器可能停機或正在重新啟動，也可能無法從 Zeabur 執行的位置連線。",
-  "problemPage.rule.internal": "出錯的是 Zeabur 本身，不是叢集。詳細資訊中有 Zeabur 所知的資訊。",
+  "problemPage.rule.internal": "出錯的是 Zeabur 本身，不是叢集。詳細資訊中有 Zeabur 所知道的資訊。",
   "problemPage.rule.cluster-error":
     "叢集處理要求時，其中有元件出錯，例如 admission webhook 沒有執行中的副本。出錯的是叢集，不是 Zeabur。詳細資訊會引用叢集的訊息。",
   "refused.rights": "這需要更多權限。",
@@ -772,7 +772,7 @@ export const zhTW: Messages = {
   "builds.autoUpdatePolicy": (policy) =>
     `Keel 依 ${policy} 規則更新此服務，此規則在 Zeabur 以外設定。`,
   "builds.keelUnavailable":
-    "自動部署需要 Keel 元件，但此叢集未安裝，也無法在其 Kubernetes 版本上安裝。",
+    "自動部署需要 Keel 元件，但此叢集沒有安裝，而且此叢集的 Kubernetes 版本也無法安裝 Keel。",
   "builds.keelMissing": "自動部署需要 Keel 元件，但此叢集尚未安裝。",
   "builds.history": "紀錄",
   "imageUpdates.hint": "自動將服務更新至映像檔的新版本。每次更新都會重新啟動服務。",
@@ -811,7 +811,7 @@ export const zhTW: Messages = {
   "imageUpdates.window.daily": (time) => `每天 ${time}（UTC）`,
   "imageUpdates.keelMissing": "自動更新需要 Keel 元件，但此叢集尚未安裝。",
   "imageUpdates.keelUnavailable":
-    "自動更新需要 Keel 元件，但此叢集未安裝，也無法在其 Kubernetes 版本上安裝。",
+    "自動更新需要 Keel 元件，但此叢集沒有安裝，而且此叢集的 Kubernetes 版本也無法安裝 Keel。",
   "builds.trigger.webhook": "推送觸發",
   "builds.trigger.poll": "新的提交",
   "builds.trigger.manual": "手動開始",
@@ -1244,7 +1244,7 @@ export const zhTW: Messages = {
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
-      : `${name} 無法在此叢集的 ${others} 節點上執行，而且其 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
+      : `${name} 無法在此叢集的 ${others} 節點上執行，而且 ${name} 的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
   "components.edited": (managers, chart) =>
@@ -1271,7 +1271,7 @@ export const zhTW: Messages = {
     `這是 ${by} 的內建元件。要修改設定，請建立名為 ${chart} 的 HelmChartConfig。`,
   "components.packagedHow": "範例",
   "components.valuesWhere":
-    "若要修改設定值，請按「管理」，或修改其 HelmChartConfig 的 spec.values。Zeabur 會重新寫入其 HelmChart。",
+    "若要修改設定值，請按「管理」，或修改此元件 HelmChartConfig 的 spec.values。Zeabur 會重新寫入此元件的 HelmChart。",
   "components.valuesHow": "做法",
   "components.valuesAnchor": "修改元件的設定值",
   "components.memoryIdle": (idle) => `閒置時約用 ${idle} 記憶體。`,
@@ -1440,7 +1440,7 @@ export const zhTW: Messages = {
   "apiTokens.plan.renew": (name: string) => `為 ${name} 產生一個新權杖。`,
   "apiTokens.plan.lasts": (lasts: string) =>
     `權杖有效期為 ${lasts}；叢集設定的上限較短時，以叢集為準。`,
-  "apiTokens.plan.delete": (name: string) => `刪除 ${name} 及其角色。`,
+  "apiTokens.plan.delete": (name: string) => `刪除 ${name} 和此權杖的角色。`,
   "apiTokens.plan.revokes": "先前發出的權杖都會立即失效。",
   "apiTokens.shownTitle": (name: string) => `${name} 的權杖`,
   "apiTokens.shown.lead": "現在就複製權杖，Zeabur 只會顯示這一次。",
@@ -1667,7 +1667,7 @@ export const zhTW: Messages = {
   "warn.cleanupSkipped":
     "控制器將無法清理這些物件在叢集外建立的資源，例如物件儲存中的備份或雲端磁碟",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自身的 finalizer，其控制器仍在運作。這通常是因為仍有副本在使用磁碟，或節點已停止運作，請先處理該副本或節點。直接移除可能會留下 PersistentVolume 或磁碟",
+    "其中有 Kubernetes 自身的 finalizer，負責處理的控制器仍在運作。這通常是因為仍有副本在使用磁碟，或節點已停止運作，請先處理該副本或節點。直接移除可能會留下 PersistentVolume 或磁碟",
   "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,
   "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}`,
   "warn.reloaderMayRestart": (names: string) => `若此叢集有執行 Reloader，會重新啟動 ${names}`,
@@ -2277,7 +2277,7 @@ export const zhTW: Messages = {
   "backups.volume.keep.yearly": (n) => `每年 ${n} 份`,
 
   "backups.volume.liveFiles":
-    "資料庫執行中寫入的檔案，直接複製可能不完整。資料庫請使用其內建的備份功能，或使用此註解讓 K8up 改備份匯出的資料：",
+    "資料庫執行中寫入的檔案，直接複製可能不完整。請改用資料庫內建的備份功能，或使用此註解讓 K8up 改備份匯出的資料：",
   "volumeRestore.points": (claim) => `可以把 ${claim} 還原成某次備份當時的內容。`,
   "volumeRestore.noPoints": (claim) =>
     `${claim} 還沒有可以還原的備份點，第一次備份完成後會出現在這裡。`,
@@ -2856,7 +2856,8 @@ export const zhTW: Messages = {
   "add.planGit": (name) => `從 Git 部署 ${name}`,
   "add.card.git": "建置並執行 Git 儲存庫。",
   "add.palette.git": (project) => `在 ${project} 從 Git 部署`,
-  "add.gitMissing.keel": "需要 Keel 元件，但此叢集沒有安裝，且其 Kubernetes 版本無法安裝。",
+  "add.gitMissing.keel":
+    "需要 Keel 元件，但此叢集沒有安裝，而且此叢集的 Kubernetes 版本也無法安裝 Keel。",
   "add.gitMissing.registrySetting":
     "Zeabur 沒有設定建置用的 registry，請在 chart 設定 builds.registry。",
   "add.upload": "上傳資料夾",
@@ -3560,7 +3561,7 @@ export const zhTW: Messages = {
   "invite.username": "使用者名稱",
   "invite.usernameHint": "只能用小寫字母、數字、- 和 .。",
   "invite.invalid": "只能用小寫字母、數字、- 和 .，最多 63 個字元。",
-  "invite.existing": (user) => `${user} 已經是成員：此連結會在其帳號新增一把通行密鑰。`,
+  "invite.existing": (user) => `${user} 已經是成員：此連結會在對方的帳號新增一把通行密鑰。`,
   "invite.displayName": "顯示名稱",
   "invite.optional": "（選填）",
   "invite.admin": "管理員帳號",
@@ -3568,7 +3569,7 @@ export const zhTW: Messages = {
   "invite.action": (name) => `邀請 ${name}`,
   "members.plan.adds": (name) => `把 ${name} 加為成員。`,
   "members.plan.keeps": (name) =>
-    `${name} 已經是成員，權限不變。此連結會在其帳號新增一把通行密鑰。`,
+    `${name} 已經是成員，權限不變。此連結會在對方的帳號新增一把通行密鑰。`,
   "members.plan.project": (title, namespace) => `${title}（${namespace}）`,
   "members.plan.gets": (name, roles) => `${name} 會成為 ${roles}。`,
   "members.plan.raised": (name, projects) => `${name} 可以開始修改 ${projects}。`,
@@ -3999,7 +4000,7 @@ export const zhTW: Messages = {
   "domains.state.unknown": "無法確認",
   "domains.missing": (wildcard) => `尚無 ${wildcard} 紀錄，此網域下的網址無法連線到叢集。`,
   "domains.moved": (from, to) =>
-    `伺服器的位址已從 ${from} 變更為 ${to}，但此網域及其下的網址仍指向 ${from}。`,
+    `伺服器的位址已從 ${from} 變更為 ${to}，但此網域和網域下的網址仍指向 ${from}。`,
   "domains.useNew": (suffix) => `新網址改用 ${suffix}`,
   "issuers.title": "憑證",
   "issuers.wildcardsBy": (issuer) => `萬用字元網域可以由 ${issuer} 簽發憑證。`,
