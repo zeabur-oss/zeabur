@@ -173,6 +173,7 @@ async fn deleted(
             name,
             resource_version: None,
             owned: false,
+            with: None,
         })
         .collect())
 }
