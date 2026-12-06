@@ -754,6 +754,14 @@ mod tests {
         assert_eq!(config["kind"], "HelmChartConfig");
         assert_eq!(config["metadata"]["namespace"], "kube-system");
         assert_eq!(
+            config["metadata"]["labels"]["catalog.zeabur.com/component"],
+            "cert-manager"
+        );
+        assert_eq!(
+            config["metadata"]["labels"]["app.kubernetes.io/managed-by"],
+            "zeabur"
+        );
+        assert_eq!(
             config["spec"]["values"],
             json!({"replicaCount": 2}),
             "{config}"
@@ -1628,6 +1636,13 @@ mod tests {
         let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
         let values = chart["spec"]["valuesContent"].as_str().unwrap().to_owned();
         chart["spec"]["valuesContent"] = json!(format!("added: cnpg\n{values}"));
+        // Another manager that shares the values does not make it an edit.
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
         put(&cluster, chart);
         let (_, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
         let now = states(&plan);

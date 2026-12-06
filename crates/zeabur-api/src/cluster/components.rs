@@ -1109,9 +1109,11 @@ impl World {
                 .rev()
                 .find(|d| self.place(d).as_ref() == Some(&target));
             let changed = found.as_ref().and_then(|found| {
-                (target.kind == HelmChart::KIND && !engine::holds(&body, found))
-                    .then(|| edited_values(&step.component, &target.name, &body, found))
-                    .flatten()
+                (target.kind == HelmChart::KIND
+                    && !engine::holds(&body, found)
+                    && !again.is_some_and(|d| engine::holds(&d.object, found)))
+                .then(|| edited_values(&step.component, &target.name, &body, found))
+                .flatten()
             });
             if let Some(warning) = changed {
                 progress.push(Progress::Failed(edited_message(&warning)));
@@ -1802,7 +1804,8 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
 /// The warning for a `HelmChart` whose `spec.valuesContent` another field manager than Zeabur's
 /// owns, such as `kubectl edit`: Zeabur's apply is not forced, so it fails with a conflict that
 /// names them [ssa-conflicts]. The `HelmChartConfig` it shows keeps the change in `spec.values`,
-/// which helm-controller merges over the `HelmChart`'s values [helm-controller]. `None` when the
+/// which helm-controller merges over the `HelmChart`'s values [helm-controller], with the chart's
+/// labels, so that Zeabur keeps the config as the component's. `None` when the
 /// field holds the value Zeabur writes, as a shared owner does not stop the apply then, or when no
 /// other manager owns the field.
 ///
@@ -1853,10 +1856,14 @@ fn edited_values(
             .filter(Value::is_object)
             .unwrap_or_else(|| Value::Object(Map::new()))
     };
+    let labels: BTreeMap<&str, &str> = [MANAGED_BY, COMPONENT, engine::RELEASE]
+        .into_iter()
+        .filter_map(|key| Some((key, found.metadata.labels.as_ref()?.get(key)?.as_str())))
+        .collect();
     let config = serde_json::json!({
         "apiVersion": "helm.cattle.io/v1",
         "kind": HelmChartConfig::KIND,
-        "metadata": {"name": chart, "namespace": CHART_NAMESPACE},
+        "metadata": {"name": chart, "namespace": CHART_NAMESPACE, "labels": labels},
         "spec": {"values": merge_diff(&values(desired), &values(found))},
     });
     Some(ComponentWarning::Edited {
