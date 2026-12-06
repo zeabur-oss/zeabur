@@ -136,6 +136,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | 浏览器提示证书有问题，几分钟后仍未消失 | 运行 `kubectl get certificate -A`。证书一直未就绪，通常是 Let's Encrypt 访问不到 80 端口，或 sslip.io 域名中的 IP 不是公网 IP。 |
 | `kubectl -n zeabur get job zeabur-components` 显示 `Failed` | Zeabur 开源版已经装好，但 cert-manager 没有装上。`kubectl -n zeabur logs job/zeabur-components --all-containers` 会显示原因。排除后，运行 `helm uninstall zeabur -n zeabur`，再运行一次 `helm install` 命令。 |
 | `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也没有 `helm-install-cert-manager` | 集群没有运行 helm-controller。按下一节的 `helm upgrade` 命令执行，把域名那个值换成 `--set helmController.enabled=true`。 |
+| 在 KubeSolo 上，`kubectl -n kube-system get jobs` 中的 `helm-install-` Job 一直是 `Suspended` | KubeSolo 的 admission webhook 会改动每个新的 Job，helm-controller 就把它暂停。用 zeatend 配置的主机已经处理好。其他主机每次启动 KubeSolo 后，从 MutatingWebhookConfiguration `webhook.kubesolo.io` 的规则中去掉 `jobs`，再删除暂停的 Job。 |
 | 集群已经有 cert-manager | 安装不会改动它。确认它有名为 `letsencrypt` 的 ClusterIssuer，或将 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改为你的 ClusterIssuer。 |
 | 每个页面都提示你没有登录集群 | kube-apiserver 还不接受令牌。按[让集群信任登录](#让集群信任登录)的步骤检查。 |
 | 能登录，却看不到服务 | Zeabur 开源版用登录者自己的权限读取集群。管理员在[成员](../cluster/members.mdx)中为他分配项目角色。 |
