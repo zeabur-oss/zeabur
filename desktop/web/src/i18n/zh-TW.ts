@@ -87,7 +87,7 @@ export const zhTW: Messages = {
   "desktop.shellTimeout": (shell: string) =>
     `讀取 ${shell} 的環境變數超過 10 秒，可能找不到由 shell 設定檔加入 PATH 的程式`,
   "desktop.shellFix":
-    "如果 Zeabur 找不到 exec plugin，請將 kubeconfig 中的 exec.command 設為 plugin 的完整路徑，例如 /opt/homebrew/bin/aws。",
+    "如果 Zeabur 找不到 exec plugin，請在 kubeconfig 中把 exec.command 設為 plugin 的完整路徑，例如 /opt/homebrew/bin/aws。",
   "desktop.clusterOpening": (name: string) => `正在開啟${latinStart(name)}${name}…`,
   "desktop.clusterOpeningBody": "正在使用 kubeconfig 連線到叢集。",
   "desktop.clusterFailed": (name: string) => `無法開啟${latinStart(name)}${name}`,
