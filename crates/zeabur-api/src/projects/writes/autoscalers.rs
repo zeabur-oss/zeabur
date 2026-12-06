@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
@@ -62,7 +62,7 @@ async fn created(
     let served = kinds
         .iter()
         .any(|k| k.group == AUTOSCALERS.group && k.kind == AUTOSCALERS.kind);
-    if !served {
+    if !served || !may_create(cluster, project).await {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
@@ -88,6 +88,20 @@ async fn created(
         out.push(Change::Create { object, yaml: None });
     }
     Ok(out)
+}
+
+/// Whether kube-apiserver lets the person create autoscalers in `project`. The autoscaler is
+/// optional, so a person who may not create one still creates the service, without it; an
+/// unanswered review counts as no.
+async fn may_create(cluster: &dyn Cluster, project: &str) -> bool {
+    let right = Denied::new(
+        "create",
+        AUTOSCALERS.group,
+        AUTOSCALERS.resource,
+        Some(project),
+        None,
+    );
+    matches!(cluster.review_access(&right).await, Ok(true))
 }
 
 /// A `delete` of each autoscaler Zeabur made for a service that `request` deletes with what it

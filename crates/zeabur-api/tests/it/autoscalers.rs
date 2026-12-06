@@ -145,6 +145,25 @@ mod tests {
         );
     }
 
+    /// Given a person who may read autoscalers but not create them, when a service is created,
+    /// then the service is, without its autoscaler.
+    #[tokio::test]
+    async fn a_person_who_may_not_create_an_autoscaler_still_creates_the_service() {
+        let cluster = cluster();
+        serve_autoscalers(&cluster);
+        cluster.update(|s| {
+            s.refused_rights
+                .insert("create verticalpodautoscalers".to_owned());
+        });
+        let app = app(&cluster);
+        planned_and_applied(&app, "shop", image_service("site")).await;
+        let kinds: Vec<String> = created_kinds(&cluster)
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(kinds, ["Deployment"]);
+    }
+
     /// Given a cluster without the component, when a service is created, then nothing else is.
     #[tokio::test]
     async fn without_the_component_a_new_service_gets_no_autoscaler() {
