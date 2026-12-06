@@ -793,7 +793,7 @@ export const zhCN: Messages = {
   "imageUpdates.policyHint.sameTag": "同一标签（例如 latest）有新的镜像时立即更新。",
   "imageUpdates.tagOnly": (tag) =>
     `要按版本更新，标签必须是版本号，例如 8、1.27 或 7.2.4。此镜像使用的是 ${tag}。`,
-  "imageUpdates.pinned": "此镜像固定在某个摘要（digest），内容不会改变。要自动更新，请改用标签。",
+  "imageUpdates.pinned": "此镜像固定在某个 digest，内容不会改变。要自动更新，请改用标签。",
   "imageUpdates.other": (policy) =>
     `Keel 按 ${policy} 规则更新此服务，此规则在 Zeabur 之外设置。选择其他选项即可替换此规则。`,
   "imageUpdates.when": "更新频率",

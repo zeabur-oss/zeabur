@@ -796,7 +796,7 @@ export const zhTW: Messages = {
   "imageUpdates.policyHint.sameTag": "同一標籤（例如 latest）有新的映像檔時立即更新。",
   "imageUpdates.tagOnly": (tag) =>
     `要依版本更新，標籤必須是版本號碼，例如 8、1.27 或 7.2.4。此映像檔使用的是 ${tag}。`,
-  "imageUpdates.pinned": "此映像檔固定在某個摘要（digest），內容不會改變。要自動更新，請改用標籤。",
+  "imageUpdates.pinned": "此映像檔固定在某個 digest，內容不會改變。要自動更新，請改用標籤。",
   "imageUpdates.other": (policy) =>
     `Keel 依 ${policy} 規則更新此服務，此規則在 Zeabur 以外設定。選擇其他選項即可取代此規則。`,
   "imageUpdates.when": "更新頻率",
