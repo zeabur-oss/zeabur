@@ -14,7 +14,7 @@ export const imageResources: Record<
   ImageSize,
   { requests: { cpu: string; memory: string }; limits: { memory: string } }
 > = {
-  small: { requests: { cpu: "100m", memory: "128Mi" }, limits: { memory: "256Mi" } },
+  small: { requests: { cpu: "20m", memory: "128Mi" }, limits: { memory: "256Mi" } },
   medium: { requests: { cpu: "250m", memory: "256Mi" }, limits: { memory: "512Mi" } },
   large: { requests: { cpu: "500m", memory: "512Mi" }, limits: { memory: "1Gi" } },
 }
