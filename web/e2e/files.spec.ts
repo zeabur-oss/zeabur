@@ -128,7 +128,7 @@ test("a crashing container shows what it mounts and opens the Secret behind it",
 test("a distroless image's claim is read through a debug container", async ({ page }) => {
   await openFiles(page, "distroless")
   const offer = panel(page)
-  await expect(offer).toContainText("This image has no tar.")
+  await expect(offer).toContainText("This image has no tar")
   await expect(volumes(page).getByRole("row", { name: /\/data/ })).toContainText("Needs tar")
   await offer.getByRole("button", { name: "Add a debug container", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Add a debug container" })
