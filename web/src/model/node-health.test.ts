@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { groupIncidents } from "@/model/incidents"
-import { diskShare, fillHealth } from "@/model/node-health"
+import { diskShare, fillHealth, memoryParts, memoryPressure } from "@/model/node-health"
 import { missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
@@ -126,5 +126,30 @@ describe("incidents", () => {
       incident("y", { id: "incidents/component/cluster-dns", kind: "componentDown" }),
     ])
     expect(groups.map((g) => g.incidents.length)).toEqual([2, 1, 1, 1])
+  })
+})
+
+describe("memory split", () => {
+  const node = {
+    memory: {
+      systemBytes: GiB,
+      componentsBytes: 2 * GiB,
+      servicesBytes: 3 * GiB,
+      freeBytes: 2 * GiB,
+    },
+    problems: [{ type: "MemoryPressure", status: "True" }],
+  } as Schemas.NodeView
+
+  test("is system, components, services and free, in that order", () => {
+    expect(memoryParts(node)).toEqual([GiB, 2 * GiB, 3 * GiB, 2 * GiB])
+    expect(memoryParts({ ...node, memory: undefined })).toBeUndefined()
+  })
+
+  test("pressure is the kubelet's condition when it is True", () => {
+    expect(memoryPressure(node)).toBe(true)
+    expect(
+      memoryPressure({ ...node, problems: [{ type: "MemoryPressure", status: "False" }] }),
+    ).toBe(false)
+    expect(memoryPressure({ ...node, problems: [] })).toBe(false)
   })
 })

@@ -624,6 +624,10 @@ pub struct NodeView {
     /// What it uses now, from metrics-server (approximate, for autoscaling); absent without it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<Resources>,
+    /// Its memory by who uses it, from metrics-server; absent without node and pod metrics, or
+    /// when pods or namespaces cannot be listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemorySplit>,
     /// The kubelet's filesystem (`nodefs`), where pods' logs, writable layers and `emptyDir`
     /// volumes live, from the metrics store; absent when the store has no value for this node.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -633,6 +637,26 @@ pub struct NodeView {
     pub created_at: Option<Timestamp>,
     /// What is wrong with it, worst first.
     pub issues: Vec<crate::cluster::node_health::NodeIssue>,
+}
+
+/// A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
+/// node's capacity.
+#[expect(
+    clippy::struct_field_names,
+    reason = "the API names every byte count with its unit"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MemorySplit {
+    /// The operating system, the kubelet and the container runtime: what the node uses less
+    /// what its pods use.
+    pub system_bytes: u64,
+    /// Pods outside projects: Zeabur, its components and Kubernetes' own.
+    pub components_bytes: u64,
+    /// Pods in projects.
+    pub services_bytes: u64,
+    /// Capacity less what the node uses.
+    pub free_bytes: u64,
 }
 
 /// A filesystem's size and use.

@@ -918,7 +918,9 @@ paths:
         Requests and limits are summed per node from every unfinished pod, the way
         `kubectl describe node` sums them (see `capacity`); usage is added only when metrics-server
         is installed and readable, and is approximate ("meant only for autoscaling purposes"
-        [metrics-server]). Each node's disk comes from the metrics store (see `disks`), and `disk`
+        [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
+        into the system, Zeabur's components, the services and what is free (see `memory_split`).
+        Each node's disk comes from the metrics store (see `disks`), and `disk`
         says when it could not. `403` when nodes cannot be listed; a refusal of pods, metrics or the
         store leaves those parts out and says so.
 
@@ -14023,6 +14025,39 @@ components:
           description: |-
             Kinds the person may not read (invitations, grants, role bindings), whose parts are left
             out.
+    MemorySplit:
+      type: object
+      description: |-
+        A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
+        node's capacity.
+      required:
+      - systemBytes
+      - componentsBytes
+      - servicesBytes
+      - freeBytes
+      properties:
+        componentsBytes:
+          type: integer
+          format: int64
+          description: "Pods outside projects: Zeabur, its components and Kubernetes' own."
+          minimum: 0
+        freeBytes:
+          type: integer
+          format: int64
+          description: Capacity less what the node uses.
+          minimum: 0
+        servicesBytes:
+          type: integer
+          format: int64
+          description: Pods in projects.
+          minimum: 0
+        systemBytes:
+          type: integer
+          format: int64
+          description: |-
+            The operating system, the kubelet and the container runtime: what the node uses less
+            what its pods use.
+          minimum: 0
     Message:
       type: object
       description: |-
@@ -14961,6 +14996,13 @@ components:
             description: |-
               What the pods placed here may use at most (containers without a limit add nothing);
               absent when pods cannot be listed.
+          - type: "null"
+        memory:
+          oneOf:
+          - $ref: "#/components/schemas/MemorySplit"
+            description: |-
+              Its memory by who uses it, from metrics-server; absent without node and pod metrics, or
+              when pods or namespaces cannot be listed.
           - type: "null"
         movablePods:
           type:

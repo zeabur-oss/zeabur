@@ -16,13 +16,21 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import { diskShare, fillHealth, memoryUsed, share } from "@/model/node-health"
+import {
+  diskShare,
+  fillHealth,
+  MEMORY_PARTS,
+  memoryParts,
+  memoryPressure,
+  memoryUsed,
+  share,
+} from "@/model/node-health"
 import type { Health } from "@/model/service"
 import { useIssueText } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { NodeDialog, NodeMenu, type NodeOpen } from "@/routes/cluster/node-maintenance"
 import { Section } from "@/routes/cluster/section"
-import { Meter } from "@zeabur-oss/design-system/components/meter"
+import { Meter, MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 
 type Resources = Schemas.Resources
 type NodeView = Schemas.NodeView
@@ -545,10 +553,49 @@ function NodeRow({
           </span>
         </div>
       </div>
+      <MemorySplit node={node} />
       <NodeShells node={node.name} />
       {metrics === "available" && !node.usage ? (
         <span className="sr-only">{t("cluster.noUsageYet")}</span>
       ) : null}
     </li>
+  )
+}
+
+/** A node's memory by who uses it, what its pods request, and the kubelet's memory pressure. */
+function MemorySplit({ node }: { node: NodeView }) {
+  const t = useT()
+  const { memory } = useQuantityFormat()
+  const parts = memoryParts(node)
+  if (!parts) return null
+  const said = MEMORY_PARTS.map((part, i) => t(`node.memory.${part}`, memory(parts[i] ?? 0)))
+  return (
+    <div className="flex w-full flex-col gap-1.5">
+      <MeterStack
+        parts={parts}
+        label={[t("node.memory.title"), ...said].join(t("common.sep"))}
+        className="max-w-xl"
+      />
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 type-meta text-muted-foreground">
+        {said.map((text, i) => (
+          <li key={MEMORY_PARTS[i]} className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-full", meterPartTone(i))} />
+            {text}
+          </li>
+        ))}
+      </ul>
+      {node.requests ? (
+        <p className="type-meta text-muted-foreground">
+          {t(
+            "node.memory.requests",
+            memory(node.requests.memoryBytes),
+            memory(node.allocatable.memoryBytes),
+          )}
+        </p>
+      ) : null}
+      {memoryPressure(node) ? (
+        <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
+      ) : null}
+    </div>
   )
 }
