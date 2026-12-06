@@ -52,7 +52,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - name: Install the packages
         run: bun install --frozen-lockfile
       - name: The version is SemVer, with a CHANGELOG.md section, on main
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
@@ -154,7 +154,7 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os != 'windows'
-        uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+        uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
@@ -217,7 +217,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: zeabur*-linux-${{ matrix.arch }}
@@ -336,7 +336,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-*-*
@@ -377,7 +377,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - name: Install the packages
         run: bun install --frozen-lockfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -468,7 +468,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
       - name: Install the packages
         run: bun install --frozen-lockfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -481,7 +481,7 @@ jobs:
           while read -r file artifact; do
             cp "artifacts/$artifact/$file" assets/
           done <<<"$files"
-      - uses: zeabur-oss/.github/actions/release-draft@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+      - uses: zeabur-oss/.github/actions/release-draft@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
         with:
           version: ${{ env.VERSION }}
           name: Zeabur
@@ -506,7 +506,7 @@ jobs:
       attestations: read
     steps:
       - if: matrix.os != 'windows'
-        uses: zeabur-oss/.github/actions/release-verify@eed14791ec2f21f1a2fc40e8258f3a4b89f7e349 # main
+        uses: zeabur-oss/.github/actions/release-verify@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
         with:
           version: ${{ env.VERSION }}
       - name: Verify the draft's assets as a user gets them
