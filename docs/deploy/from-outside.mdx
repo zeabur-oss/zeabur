@@ -1,9 +1,9 @@
 ---
 title: Connect from your computer or CI
-description: Sign in with your own account to open a database in psql or DBeaver and upload a folder from your computer, and use an API token to upload from GitHub Actions.
+description: Sign in with your own account to open a database in psql or DBeaver with kubectl and upload a folder from your computer, and use an API token to upload from GitHub Actions.
 ---
 
-`zeaburctl connect` and `zeaburctl up` act with a kubeconfig, the same way kubectl does. They reach the cluster only through kube-apiserver on TCP 6443, so a database or the build registry doesn't need a public address. They can do only what the kubeconfig's roles allow.
+kubectl and `zeaburctl up` act with a kubeconfig. They reach the cluster only through kube-apiserver on TCP 6443, so a database or the build registry doesn't need a public address. They can do only what the kubeconfig's roles allow.
 
 - **From your computer**, you sign in with your own Zeabur OSS account through Zeabur Identity. You don't need an admin for this.
 - **From CI**, a job has no one to sign in, so it uses an [API token](../reference/api-tokens.mdx) that an admin creates.
@@ -12,7 +12,7 @@ The examples use the project `shop`, the PostgreSQL database `orders`, and the s
 
 ## Before you begin
 
-- [zeaburctl](../reference/zeaburctl.mdx) is installed on your computer.
+- [kubectl](https://kubernetes.io/docs/tasks/tools/) is installed on your computer. To upload a folder, [zeaburctl](../reference/zeaburctl.mdx) is installed too.
 - You, or the token, are a **Developer** in `shop`. A **Viewer** can't connect or upload.
 - Your computer, or the CI runner, can reach kube-apiserver on TCP 6443.
 - To upload a folder, Zeabur Builder is installed in the cluster.
@@ -99,23 +99,32 @@ The agent stops while you sign in with your passkey. When it's done, `kubectl au
 
 ### Open a database
 
-```sh
-zeaburctl connect orders --port 15432
-```
+The database page shows these commands with the database's own names under **Connect from outside the cluster**. Copy them from there. For `orders` in `shop`:
 
-The command forwards `127.0.0.1:15432` to the database and prints a connection string:
+1. Forward a local port to the database's Service. Leave the command running while you work, and press Ctrl-C when you're done:
 
-```text
-Forwarding 127.0.0.1:15432 to orders in shop. Press Ctrl-C to stop.
-postgresql://app:<password>@127.0.0.1:15432/app
-```
+   ```sh
+   kubectl -n shop port-forward svc/orders-rw 15432:5432
+   ```
 
-Leave the command running while you work, and press Ctrl-C when you're done. Nothing in the cluster changes. `--port` keeps the same local port each time, so a connection you saved in a client keeps working. Without it, the command picks a free port.
+2. In another terminal, read the password from the database's secret:
+
+   ```sh
+   kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64decode}}'
+   ```
+
+3. Connect your client to the connection string on `127.0.0.1`, with the password in place of `<password>`:
+
+   ```text
+   postgresql://app:<password>@127.0.0.1:15432/app
+   ```
+
+Nothing in the cluster changes. The commands work the same in PowerShell, zsh, and bash. The local port is the database's port plus 10000, so a connection you saved in a client keeps working.
 
 - **psql**: Run `psql` with the string in quotes, such as `psql 'postgresql://app:<password>@127.0.0.1:15432/app'`.
 - **DBeaver**: Create a PostgreSQL connection. Enter `127.0.0.1` as the host, `15432` as the port, and the database, username, and password from the string.
 
-The string is the same for every engine: `mysql://` for MySQL and MariaDB, `mongodb://` for MongoDB, and `redis://` for Dragonfly. A service works too. `zeaburctl connect web:8080` prints a local address such as `127.0.0.1:52341`. See [`connect`](../reference/zeaburctl.mdx#connect) for the details.
+The string starts with `mysql://` for MySQL and MariaDB, `mongodb://` for MongoDB, and `redis://` for Dragonfly. For MongoDB, it connects to one replica directly (`directConnection=true`), because the other replicas' addresses work only inside the cluster. With more than one replica, that replica may not be the primary, and then the database refuses writes. A service works the same way: `kubectl -n shop port-forward svc/web 8080:80` reaches it at `127.0.0.1:8080`.
 
 ### Upload a folder
 

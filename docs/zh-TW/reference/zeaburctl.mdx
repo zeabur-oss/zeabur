@@ -28,20 +28,17 @@ zeaburctl ui
 zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
-zeaburctl connect orders --project shop
-zeaburctl connect shop/api:8080
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --domain rss.example.com
 ```
 
-`ui`、`doctor`、`up`、`connect`、`templates export` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
+`ui`、`doctor`、`up`、`templates export` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
 
 | 指令 | 成果 | 會變更什麼 |
 |---|---|---|
 | `ui` | 在本機瀏覽器開啟 Zeabur 開源版 | 不在叢集安裝元件，在介面套用的變更直接寫入叢集 |
 | `doctor` | 檢查叢集版本、元件和 Zeabur Identity 設定 | 只讀取，不修改設定 |
 | `up` | 把資料夾上傳到從資料夾建立的服務，並開始建置 | 修改該服務的 Build，把資料夾推到 registry |
-| `connect` | 把本機連接埠轉發到資料庫或服務，並印出連線方式 | 不改叢集裡的任何東西 |
 | `components export` | 印出安裝 Zeabur Catalog 元件的 manifest 或 Helm 指令 | 不連叢集，什麼都不改 |
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
@@ -151,26 +148,6 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 | `--method railpack\|dockerfile` | 新服務的建置方式，預設是 `railpack` |
 | `--port <連接埠>` | 新服務接收連線的連接埠，同時設定 Service 和 `PORT` 環境變數。省略時不接受連線 |
 | `--yes` | 在終端機建立新服務前，跳過建立確認 |
-
-## `connect`
-
-```sh
-zeaburctl connect [<project>/]<name>[:<port>] [--project <project>] [--port <port>] [--context <name>]
-```
-
-經由 kube-apiserver 把 `127.0.0.1` 上的一個連接埠轉發到資料庫或服務，就像 `kubectl port-forward`。指令會一直執行，按 Ctrl-C 才停止。
-
-專案依序取目標裡 `/` 前面的名稱、`--project`，最後是 kubeconfig context 的 Namespace。目標和 `--project` 寫的專案不同時，指令會停下來。`zeaburctl connect orders --project shop` 和 `zeaburctl connect shop/orders` 連到同一個資料庫。
-
-指令會先在專案的資料庫裡找 `<name>`。找到資料庫時，印出連線字串，每種引擎都能用。找不到時，就把 `<name>` 當成服務，印出本機位址，例如 `127.0.0.1:52341`。服務要透過它的 Kubernetes Service 的連接埠連線；連接埠不只一個時，在名稱後面加上要連的那個，例如 `shop/api:8080`。沒加的話，指令會列出所有連接埠後停止。
-
-你要在專案有 `pods/portforward` 的 `get`、`create` 權限，連資料庫時還要能 `list` 資料庫的資源，開發者都有。讀不到資料庫的 Secret 時，連線字串會用 `PASSWORD` 代替密碼。MongoDB 的連線字串會直接連到單一副本，因為其他副本的位址只在叢集內有效。副本不只一個時，連到的不一定是主要副本，這時資料庫會拒絕寫入；命令印出連線字串前會先提醒。
-
-| 選項 | 預設與用途 |
-|---|---|
-| `--project` | kubeconfig context 的 Namespace |
-| `--port` | 一個空著的連接埠。想每次都用同一個本機連接埠時再指定 |
-| `--context` | kubeconfig 的目前 context |
 
 ## `components export`
 

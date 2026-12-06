@@ -1,9 +1,9 @@
 ---
 title: 从自己的电脑或 CI 连接
-description: 用自己的账号登录，在电脑上用 psql 或 DBeaver 打开数据库、上传文件夹；用 API 令牌从 GitHub Actions 上传。
+description: 用自己的账号登录，在电脑上用 kubectl 和 psql 或 DBeaver 打开数据库、上传文件夹；用 API 令牌从 GitHub Actions 上传。
 ---
 
-`zeaburctl connect` 和 `zeaburctl up` 与 kubectl 一样用 kubeconfig 操作集群，只通过 TCP 6443 上的 kube-apiserver 连进去，因此数据库和构建用的 registry 都不需要公开地址。能做的事也只限于 kubeconfig 的角色。
+kubectl 和 `zeaburctl up` 都用 kubeconfig 操作集群，只通过 TCP 6443 上的 kube-apiserver 连进去，因此数据库和构建用的 registry 都不需要公开地址。能做的事也只限于 kubeconfig 的角色。
 
 - **在自己的电脑上**，用自己的 Zeabur 开源版账号通过 Zeabur Identity 登录，不需要找管理员。
 - **在 CI 中**没有人能登录，因此改用管理员创建的 [API 令牌](../reference/api-tokens.mdx)。
@@ -12,7 +12,7 @@ description: 用自己的账号登录，在电脑上用 psql 或 DBeaver 打开�
 
 ## 开始前
 
-- 电脑上已经安装 [zeaburctl](../reference/zeaburctl.mdx)。
+- 电脑上已经安装 [kubectl](https://kubernetes.io/docs/tasks/tools/)。要上传文件夹的话，还要安装 [zeaburctl](../reference/zeaburctl.mdx)。
 - 你或令牌在 `shop` 中是**开发者**。**查看者**不能连接，也不能上传。
 - 你的电脑或 CI runner 能访问 kube-apiserver 的 TCP 6443。
 - 如果要上传文件夹，集群中需要已安装 Zeabur Builder。
@@ -99,23 +99,32 @@ Zeabur 开源版在 https://zeabur.example.com。集群、用户和 context 都�
 
 ### 打开数据库
 
-```sh
-zeaburctl connect orders --port 15432
-```
+数据库页面的**从集群外连接**会用这个数据库自己的名称列出这些命令，从那里复制即可。以 `shop` 中的 `orders` 为例：
 
-命令会把 `127.0.0.1:15432` 接到数据库，并打印连接字符串：
+1. 把本机端口转发到数据库的 Service。使用期间保持命令运行，用完按 Ctrl-C 结束：
 
-```text
-Forwarding 127.0.0.1:15432 to orders in shop. Press Ctrl-C to stop.
-postgresql://app:<password>@127.0.0.1:15432/app
-```
+   ```sh
+   kubectl -n shop port-forward svc/orders-rw 15432:5432
+   ```
 
-使用期间保持命令运行，用完按 Ctrl-C 结束，集群中不会有任何改动。加上 `--port` 后每次都使用同一个本机端口，客户端中保存的连接就能继续用；不加的话，命令会选一个空闲端口。
+2. 在另一个终端读取数据库 Secret 中的密码：
+
+   ```sh
+   kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64decode}}'
+   ```
+
+3. 客户端连接到 `127.0.0.1` 上的连接字符串，把 `<password>` 换成密码：
+
+   ```text
+   postgresql://app:<password>@127.0.0.1:15432/app
+   ```
+
+集群中不会有任何改动。这些命令在 PowerShell、zsh 和 bash 中都一样。本机端口是数据库端口加 10000，因此客户端中保存的连接能继续用。
 
 - **psql**：把连接字符串加上引号传给 `psql`，例如 `psql 'postgresql://app:<password>@127.0.0.1:15432/app'`。
 - **DBeaver**：新建 PostgreSQL 连接，主机填 `127.0.0.1`，端口填 `15432`，数据库、用户名和密码按连接字符串填写。
 
-每种引擎都会打印连接字符串：MySQL 和 MariaDB 是 `mysql://`，MongoDB 是 `mongodb://`，Dragonfly 是 `redis://`。服务也能连接，`zeaburctl connect web:8080` 会打印 `127.0.0.1:52341` 这样的本机地址。详情见 [`connect`](../reference/zeaburctl.mdx#connect)。
+MySQL 和 MariaDB 的连接字符串以 `mysql://` 开头，MongoDB 是 `mongodb://`，Dragonfly 是 `redis://`。MongoDB 的连接字符串直接连接其中一个副本（`directConnection=true`），因为其他副本的地址只能在集群内部使用。副本多于一个时，连接到的副本不一定是主副本，这时数据库会拒绝写入。服务也一样：`kubectl -n shop port-forward svc/web 8080:80` 之后，用 `127.0.0.1:8080` 连接。
 
 ### 上传文件夹
 

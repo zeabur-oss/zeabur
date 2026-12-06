@@ -163,15 +163,16 @@ for case in "${refused_token[@]}"; do
   fi
   [[ "$out" == *Forbidden* || "$out" == *forbidden* ]] || { echo "error: unexpected refusal of $case: $out" >&2; exit 1; }
 done
-# zeaburctl with the token's kubeconfig only (docs/deploy/from-outside.mdx). Neither command names
-# the project: the context's namespace is the default.
+# zeaburctl and kubectl with the token's kubeconfig only (docs/deploy/from-outside.mdx). zeaburctl
+# up doesn't name the project: the context's namespace is the default.
 cargo build -q --locked --no-default-features -p zeaburctl --manifest-path "$root/Cargo.toml"
 zc() { KUBECONFIG="$token_config" "$root/target/debug/zeaburctl" "$@"; }
 kt create deployment token-web --image=docker.io/traefik/whoami:v1.10 --port=80 >/dev/null
 kt expose deployment token-web --port=80 >/dev/null
 wait_for "$project" kubectl -n "$project" rollout status deployment/token-web --timeout=180s
-# Not through zc: $! must be the pid of zeaburctl itself, or kill leaves it listening.
-KUBECONFIG="$token_config" "$root/target/debug/zeaburctl" connect token-web:80 --port 18080 >"$state/connect.log" 2>&1 &
+# The port-forward a database page shows (web/src/model/databases.ts, `outside`). Not through kt:
+# $! must be the pid of kubectl itself, or kill leaves it listening.
+KUBECONFIG="$token_config" kubectl -n "$project" port-forward svc/token-web 18080:80 >"$state/connect.log" 2>&1 &
 connect=$!
 answered=
 for _ in $(seq 30); do
@@ -180,7 +181,7 @@ for _ in $(seq 30); do
 done
 kill "$connect"
 wait "$connect" 2>/dev/null || true
-[[ -n "$answered" ]] || { cat "$state/connect.log" >&2; echo "error: zeaburctl connect did not reach token-web" >&2; exit 1; }
+[[ -n "$answered" ]] || { cat "$state/connect.log" >&2; echo "error: kubectl port-forward did not reach token-web" >&2; exit 1; }
 if kubectl get crd builds.builder.zeabur.com >/dev/null 2>&1; then
   # As saving the token's access makes it (crates/zeabur-api/src/members/access.rs).
   kubectl apply -f - >/dev/null <<YAML

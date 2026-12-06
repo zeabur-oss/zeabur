@@ -2940,7 +2940,12 @@ export const zhTW: Messages = {
   "db.connect": "連線",
   "db.inCluster": "這些資訊只能在叢集內部使用。",
   "db.outside.title": "從叢集外連線",
-  "db.outside.refused": (reason) => `叢集會拒絕你執行這個指令。${reason}。`,
+  "db.outside.steps":
+    "在你的電腦上用 kubectl 和這個叢集的 kubeconfig 執行這些指令。讓 port-forward 保持執行，再用連線字串連線。",
+  "db.outside.forward": "轉送連接埠",
+  "db.outside.username": "讀取使用者名稱",
+  "db.outside.password": "讀取密碼",
+  "db.outside.refused": (reason) => `叢集會拒絕你執行 port-forward。${reason}。`,
   "db.outside.docs": "如何從電腦連線",
   "db.noDatabase":
     "這個叢集沒有應用程式資料庫。服務以 moco-writable 連線，這個使用者可以建立資料庫。",

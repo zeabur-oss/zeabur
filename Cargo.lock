@@ -4007,7 +4007,6 @@ dependencies = [
  "zeabur-kube",
  "zeabur-local",
  "zeabur-model",
- "zeabur-modules",
  "zeabur-plan",
  "zeabur-telemetry",
 ]

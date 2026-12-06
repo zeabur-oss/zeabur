@@ -3224,8 +3224,13 @@ export const en = {
   "db.connect": "Connect",
   "db.inCluster": "These work only inside the cluster.",
   "db.outside.title": "Connect from outside the cluster",
+  "db.outside.steps":
+    "Run these commands on your computer with kubectl and your kubeconfig for this cluster. Leave port-forward running, then connect your client to the connection string.",
+  "db.outside.forward": "Forward a port",
+  "db.outside.username": "Read the username",
+  "db.outside.password": "Read the password",
   "db.outside.refused": (reason: string) =>
-    `The cluster will refuse this command for you. ${reason}.`,
+    `The cluster will refuse port-forward for you. ${reason}.`,
   "db.outside.docs": "Steps to connect from your computer",
   "db.noDatabase":
     "This cluster has no app database. Services connect as moco-writable, which can create one.",
