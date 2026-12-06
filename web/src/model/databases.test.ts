@@ -21,7 +21,6 @@ import {
   turnOffSummary,
   canBackUpNow,
   commands,
-  connectCommand,
   connectionUri,
   createDatabase,
   databaseAddress,
@@ -34,6 +33,7 @@ import {
   newBackupTarget,
   newDatabase,
   newPassword,
+  outside,
   presetOf,
   dragonflyArgs,
   presetResources,
@@ -454,8 +454,49 @@ describe("connecting", () => {
     )
   })
 
-  test("from outside the cluster: the zeaburctl command", () => {
-    expect(connectCommand("shop", postgres)).toBe("zeaburctl connect shop/pg")
+  test("from outside the cluster: forward a local port, read the Secret, connect locally", () => {
+    expect(outside("shop", postgres)).toEqual({
+      forward: "kubectl -n shop port-forward svc/pg-rw 15432:5432",
+      localPort: 15432,
+      reads: [
+        {
+          label: "password",
+          command:
+            "kubectl -n shop get secret pg-app -o go-template='{{.data.password | base64decode}}'",
+        },
+      ],
+      uri: "postgresql://app:<password>@127.0.0.1:15432/app",
+    })
+  })
+
+  test("from outside: a MongoDB string reaches the one member directly", () => {
+    const steps = outside("shop", mongo)
+    expect(steps.forward).toBe("kubectl -n shop port-forward svc/mongo-rs0 37017:27017")
+    expect(steps.uri).toBe(
+      "mongodb://<username>:<password>@127.0.0.1:37017/admin?directConnection=true",
+    )
+  })
+
+  test("from outside: a user name only in the Secret is read too, an odd key through index", () => {
+    const c = { ...postgres.connection, username: null, usernameKey: "user-name" }
+    const steps = outside("shop", { ...postgres, connection: c })
+    expect(steps.reads.map((r) => r.label)).toEqual(["username", "password"])
+    expect(steps.reads[0]?.command).toBe(
+      `kubectl -n shop get secret pg-app -o go-template='{{index .data "user-name" | base64decode}}'`,
+    )
+  })
+
+  test("from outside: a Dragonfly without a Secret takes no password", () => {
+    const cache: Database = {
+      ...postgres,
+      engine: "dragonfly",
+      connection: { host: "cache.shop.svc", port: 6379, secret: "", passwordKey: "password" },
+    }
+    expect(outside("shop", cache)).toMatchObject({
+      forward: "kubectl -n shop port-forward svc/cache 16379:6379",
+      reads: [],
+      uri: "redis://127.0.0.1:16379",
+    })
   })
 
   test("kubectl commands for the object and a shell in the primary", () => {

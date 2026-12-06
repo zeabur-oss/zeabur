@@ -170,13 +170,14 @@ Use the corresponding database tools to work with downloaded dumps. **Restore to
 
 ## Connect from outside the cluster
 
-**Connect** on the database page lists addresses that work only inside the cluster. To reach the database from your own computer, for example with `psql` or a desktop client, copy the command under **Connect from outside the cluster** and run it on your computer. It works for every engine:
+**Connect** on the database page lists addresses that work only inside the cluster. To reach the database from your own computer, for example with `psql` or a desktop client, run the commands under **Connect from outside the cluster** on your computer. They use kubectl with your kubeconfig and work for every engine:
 
 ```sh
-zeaburctl connect shop/orders
+kubectl -n shop port-forward svc/orders-rw 15432:5432
+kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64decode}}'
 ```
 
-It forwards a local port to the database through kube-apiserver and prints a connection string on `127.0.0.1`. Nothing in the cluster changes, and the connection stops when you press Ctrl-C. You need `create pods/portforward` in the project, which Developers have. See [`connect`](../reference/zeaburctl.mdx#connect) for the options, and [Connect from your computer or CI](./from-outside.mdx) to sign in from your computer and open the database in psql or DBeaver.
+The first command forwards a local port to the database through kube-apiserver. Leave it running, and press Ctrl-C to stop. The second prints the password. The page also shows the connection string on `127.0.0.1`. Nothing in the cluster changes. You need `create pods/portforward` in the project and permission to read its secrets, which Developers have. See [Connect from your computer or CI](./from-outside.mdx) to sign in from your computer and open the database in psql or DBeaver.
 
 ## Verify the result
 

@@ -1,9 +1,9 @@
 ---
 title: 從自己的電腦或 CI 連線
-description: 用自己的帳號登入，在電腦上用 psql 或 DBeaver 開資料庫、上傳資料夾；用 API 權杖從 GitHub Actions 上傳。
+description: 用自己的帳號登入，在電腦上用 kubectl 和 psql 或 DBeaver 開資料庫、上傳資料夾；用 API 權杖從 GitHub Actions 上傳。
 ---
 
-`zeaburctl connect` 和 `zeaburctl up` 跟 kubectl 一樣用 kubeconfig 操作叢集，只經由 TCP 6443 上的 kube-apiserver 連進去，所以資料庫和建置用的 registry 都不需要公開位址。能做的事也只限於 kubeconfig 的角色。
+kubectl 和 `zeaburctl up` 都用 kubeconfig 操作叢集，只經由 TCP 6443 上的 kube-apiserver 連進去，所以資料庫和建置用的 registry 都不需要公開位址。能做的事也只限於 kubeconfig 的角色。
 
 - **在自己的電腦上**，用自己的 Zeabur 開源版帳號經由 Zeabur Identity 登入，不需要找管理員。
 - **在 CI 裡**沒有人能登入，所以改用管理員建立的 [API 權杖](../reference/api-tokens.mdx)。
@@ -12,7 +12,7 @@ description: 用自己的帳號登入，在電腦上用 psql 或 DBeaver 開資�
 
 ## 開始前
 
-- 電腦上已經裝好 [zeaburctl](../reference/zeaburctl.mdx)。
+- 電腦上已經裝好 [kubectl](https://kubernetes.io/docs/tasks/tools/)。要上傳資料夾的話，也要裝好 [zeaburctl](../reference/zeaburctl.mdx)。
 - 你或權杖在 `shop` 是**開發者**。**檢視者**不能連線，也不能上傳。
 - 你的電腦或 CI runner 連得到 kube-apiserver 的 TCP 6443。
 - 要上傳資料夾的話，叢集裡要裝好 Zeabur Builder。
@@ -99,23 +99,32 @@ Zeabur 開源版在 https://zeabur.example.com。叢集、使用者和 context �
 
 ### 開資料庫
 
-```sh
-zeaburctl connect orders --port 15432
-```
+資料庫頁面的**從叢集外連線**會用這個資料庫自己的名稱列出這些指令，從那裡複製就好。以 `shop` 裡的 `orders` 為例：
 
-指令會把 `127.0.0.1:15432` 接到資料庫，並印出連線字串：
+1. 把本機連接埠轉送到資料庫的 Service。使用期間讓指令一直執行，用完按 Ctrl-C 結束：
 
-```text
-Forwarding 127.0.0.1:15432 to orders in shop. Press Ctrl-C to stop.
-postgresql://app:<password>@127.0.0.1:15432/app
-```
+   ```sh
+   kubectl -n shop port-forward svc/orders-rw 15432:5432
+   ```
 
-使用期間讓指令一直執行，用完按 Ctrl-C 結束，叢集不會有任何變動。加上 `--port`，每次都用同一個本機連接埠，用戶端裡存好的連線就能繼續用；不加的話，指令會挑一個空著的連接埠。
+2. 在另一個終端機讀取資料庫 Secret 裡的密碼：
+
+   ```sh
+   kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64decode}}'
+   ```
+
+3. 用戶端連到 `127.0.0.1` 上的連線字串，把 `<password>` 換成密碼：
+
+   ```text
+   postgresql://app:<password>@127.0.0.1:15432/app
+   ```
+
+叢集不會有任何變動。這些指令在 PowerShell、zsh 和 bash 裡都一樣。本機連接埠是資料庫連接埠加 10000，所以用戶端裡存好的連線能繼續用。
 
 - **psql**：把連線字串加上引號交給 `psql`，例如 `psql 'postgresql://app:<password>@127.0.0.1:15432/app'`。
 - **DBeaver**：新增 PostgreSQL 連線，主機填 `127.0.0.1`，連接埠填 `15432`，資料庫、使用者名稱和密碼照連線字串填。
 
-每種引擎都會印出連線字串：MySQL 和 MariaDB 是 `mysql://`，MongoDB 是 `mongodb://`，Dragonfly 是 `redis://`。服務也能連，`zeaburctl connect web:8080` 會印出 `127.0.0.1:52341` 這樣的本機位址。細節見 [`connect`](../reference/zeaburctl.mdx#connect)。
+MySQL 和 MariaDB 的連線字串以 `mysql://` 開頭，MongoDB 是 `mongodb://`，Dragonfly 是 `redis://`。MongoDB 的連線字串直接連到其中一個副本（`directConnection=true`），因為其他副本的位址只能在叢集內部使用。副本超過一個時，連到的副本不一定是主要副本，這時資料庫會拒絕寫入。服務也一樣：`kubectl -n shop port-forward svc/web 8080:80` 之後，用 `127.0.0.1:8080` 連線。
 
 ### 上傳資料夾
 

@@ -2933,7 +2933,12 @@ export const zhCN: Messages = {
   "db.connect": "连接",
   "db.inCluster": "这些信息只能在集群内部使用。",
   "db.outside.title": "从集群外连接",
-  "db.outside.refused": (reason) => `集群会拒绝你运行这条命令。${reason}。`,
+  "db.outside.steps":
+    "在你的电脑上用 kubectl 和这个集群的 kubeconfig 运行这些命令。让 port-forward 保持运行，再用连接字符串连接。",
+  "db.outside.forward": "转发端口",
+  "db.outside.username": "读取用户名",
+  "db.outside.password": "读取密码",
+  "db.outside.refused": (reason) => `集群会拒绝你运行 port-forward。${reason}。`,
   "db.outside.docs": "如何从电脑连接",
   "db.noDatabase": "这个集群没有应用数据库。服务以 moco-writable 连接，这个用户可以创建数据库。",
   "db.noAuth": (engine) => `这个 ${engine} 没有设置密码，集群里的任何程序都能连接。`,

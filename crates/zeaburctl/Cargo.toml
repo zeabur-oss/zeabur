@@ -22,7 +22,6 @@ zeabur-http.workspace = true
 zeabur-kube.workspace = true
 zeabur-local.workspace = true
 zeabur-model.workspace = true
-zeabur-modules.workspace = true
 zeabur-plan.workspace = true
 zeabur-telemetry.workspace = true
 axum.workspace = true

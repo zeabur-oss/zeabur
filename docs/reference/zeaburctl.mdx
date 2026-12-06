@@ -28,20 +28,17 @@ zeaburctl ui
 zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
-zeaburctl connect orders --project shop
-zeaburctl connect shop/api:8080
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --domain rss.example.com
 ```
 
-`ui`, `doctor`, `up`, `connect`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
+`ui`, `doctor`, `up`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
 
 | Command | Result | What it changes |
 |---|---|---|
 | `ui` | Opens Zeabur OSS in a local browser | Installs no components in the cluster. Changes applied in the interface go directly to the cluster |
 | `doctor` | Checks the cluster version, components, and Zeabur Identity settings | Reads only; doesn't change settings |
 | `up` | Uploads a folder to a service created from a folder and starts a build | Updates the service's Build and pushes the folder to the registry |
-| `connect` | Forwards a local port to a database or service and prints how to reach it | Changes nothing in the cluster |
 | `components export` | Prints manifests or Helm commands to install Zeabur Catalog components | Doesn't connect to the cluster or change anything |
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
 | `telemetry status` | Shows whether `zeaburctl ui` sends events, and which setting decides it | Doesn't connect to the cluster or change anything |
@@ -151,26 +148,6 @@ These are the same change plans the web interface uses. Running the command conf
 | `--method railpack\|dockerfile` | The build method for a new service. Defaults to `railpack` |
 | `--port <port>` | The port where a new service accepts connections. Configures both the Kubernetes Service and the `PORT` environment variable. If omitted, the service doesn't accept connections |
 | `--yes` | Skips confirmation before creating a new service in a terminal |
-
-## `connect`
-
-```sh
-zeaburctl connect [<project>/]<name>[:<port>] [--project <project>] [--port <port>] [--context <name>]
-```
-
-Forwards a port on `127.0.0.1` to a database or service through kube-apiserver, like `kubectl port-forward`. The command keeps running until you press Ctrl-C.
-
-The project is the one before `/` in the target, else `--project`, else the namespace of the kubeconfig context. If the target and `--project` name different projects, the command stops. `zeaburctl connect orders --project shop` and `zeaburctl connect shop/orders` reach the same database.
-
-`<name>` is looked up among the project's databases first. For a database, the command prints a connection string; it works for every engine. Otherwise `<name>` is a service, and the command prints the local address, such as `127.0.0.1:52341`. A service is reached through the ports of its Kubernetes Services. If there is more than one, add the one you want, as in `shop/api:8080`; without it the command lists the ports and stops.
-
-You need `get` and `create` on `pods/portforward` in the project, and for a database also `list` on its resources; Developers have both. If you can't read the database's secret, the connection string has `PASSWORD` in place of the password. For MongoDB the string connects to one replica directly, since the other replicas' addresses only work inside the cluster. With more than one replica, that replica may not be the primary, and then the database refuses writes; the command says so before it prints the string.
-
-| Option | Default and purpose |
-|---|---|
-| `--project` | The namespace of the kubeconfig context |
-| `--port` | A free port. Set it to keep the same local port between runs |
-| `--context` | The current kubeconfig context |
 
 ## `components export`
 

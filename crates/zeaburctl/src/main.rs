@@ -5,7 +5,6 @@
 mod answer;
 mod catalog;
 mod components;
-mod connect;
 mod doctor;
 mod forward;
 mod in_process;
@@ -48,14 +47,6 @@ enum Command {
     /// services`, `list endpointslices` and `get` and `create` on `pods/portforward` in the
     /// registry's namespace.
     Up(up::UpArgs),
-    /// Reach a database or a service of a project from this computer: forward a local port to it
-    /// and print a connection URI on 127.0.0.1 for a database, the address for a service.
-    ///
-    /// The forward goes through the Kubernetes API with your kubeconfig, as `kubectl
-    /// port-forward` does, and needs `get` and `create` on
-    /// `pods/portforward` in the project. It runs until
-    /// Ctrl-C.
-    Connect(connect::ConnectArgs),
     /// Print Zeabur Catalog components' manifests or Helm commands, to install them on a
     /// cluster.
     Components(components::ComponentsArgs),
@@ -77,7 +68,6 @@ async fn main() -> ExitCode {
         Command::Ui(ui_args) => ui::run(&ui_args).await,
         Command::Doctor(doctor_args) => doctor::run(&doctor_args).await,
         Command::Up(up_args) => up::run(&up_args).await,
-        Command::Connect(connect_args) => connect::run(&connect_args).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
         Command::Telemetry(telemetry_args) => telemetry::run(&telemetry_args),

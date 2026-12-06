@@ -1495,9 +1495,65 @@ export function connectionUri(database: Database, password?: string) {
   return `${scheme}://${user}:${secret}@${c.host}:${c.port}/${c.database ?? ""}${options}`
 }
 
-/** The command that forwards a port on the person's computer to the database. */
-export const connectCommand = (project: string, database: Pick<Database, "name">) =>
-  `zeaburctl connect ${project}/${database.name}`
+/** How to reach the database from the person's computer with `kubectl` and their own
+ * kubeconfig: forward a local port to its Service, read the sign-in from its Secret, and connect
+ * to the local port. */
+export type Outside = {
+  /** `kubectl port-forward` to the database's Service. */
+  forward: string
+  /** The local port the forward listens on. */
+  localPort: number
+  /** `kubectl get secret` for each value of the Secret the connection string needs. */
+  reads: { label: "username" | "password"; command: string }[]
+  /** The connection string on `127.0.0.1`, with `<username>` and `<password>` to fill in. */
+  uri: string
+}
+
+/** The local port: the database's port moved up by 10000 (5432 becomes 15432), so it does not
+ * clash with a database running on the computer itself and stays the same each time. */
+const localPortOf = (port: number) => (port + 10000 <= 65535 ? port + 10000 : port)
+
+/** `kubectl get secret` printing one value. A go-template's `base64decode` decodes it in kubectl
+ * itself, so the command works the same in PowerShell, zsh and bash, where `base64 -d` does not
+ * exist on Windows. A key that is not a plain name is read with `index`. */
+const readCommand = (namespace: string, secret: string, key: string) => {
+  const value = /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? `.data.${key}` : `index .data "${key}"`
+  return `kubectl -n ${namespace} get secret ${secret} -o go-template='{{${value} | base64decode}}'`
+}
+
+/** The `kubectl` steps to reach `database` of `project` from outside the cluster. The project is
+ * the namespace, and the host's first label is the Service. */
+export function outside(project: string, database: Database): Outside {
+  const c = database.connection
+  const service = c.host.split(".")[0] ?? c.host
+  const localPort = localPortOf(c.port)
+  const reads: Outside["reads"] = []
+  if (c.secret && !c.username && c.usernameKey)
+    reads.push({ label: "username", command: readCommand(project, c.secret, c.usernameKey) })
+  if (c.secret)
+    reads.push({ label: "password", command: readCommand(project, c.secret, c.passwordKey) })
+  const user = c.username ? encodeURIComponent(c.username) : "<username>"
+  const address = `127.0.0.1:${localPort}`
+  const db = c.database ?? ""
+  const uri = (() => {
+    switch (database.engine) {
+      case "dragonfly":
+        return c.secret ? `redis://:<password>@${address}` : `redis://${address}`
+      // The forward reaches one member; the driver must not look for the others, whose
+      // addresses work only inside the cluster.
+      case "mongodb":
+        return `mongodb://${user}:<password>@${address}/${db}?directConnection=true`
+      default:
+        return `${SCHEMES[database.engine]}://${user}:<password>@${address}/${db}`
+    }
+  })()
+  return {
+    forward: `kubectl -n ${project} port-forward svc/${service} ${localPort}:${c.port}`,
+    localPort,
+    reads,
+    uri,
+  }
+}
 
 /** Where the database's own object lives in the objects API: a custom resource of its operator. */
 export function databaseAddress(database: Database): ObjectAddress {
