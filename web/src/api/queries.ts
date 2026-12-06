@@ -697,6 +697,10 @@ export const recommendationsQuery = (project: string) =>
     queryKey: ["project", project, "recommendations"],
     queryFn: async ({ signal }) => await zeabur.getProjectRecommendations(project, { signal }),
     staleTime: 60_000,
+    // The recommender writes its first suggestion a while after an autoscaler is created.
+    refetchInterval: (query) =>
+      query.state.data?.measured.some((m) => m.containers.length === 0) ? 60_000 : false,
+    refetchIntervalInBackground: false,
   })
 
 /** The StorageClasses a new volume can use, and what each claim of the project is on. */
