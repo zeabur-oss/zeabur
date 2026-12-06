@@ -2131,6 +2131,7 @@ export const en = {
   "title.env": (service: string) => `Variables for ${service}`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restart": (service: string) => `Restart ${service}`,
+  "title.measure": (service: string) => `Measure the use of ${service}`,
   "title.configReload": (service: string) => `Auto-restart ${service}`,
   "title.deployBuild": (service: string) => `Deploy the newest build to ${service}`,
   "title.rebuild": (build: string) => `Build ${build} again`,
@@ -2176,6 +2177,14 @@ export const en = {
   "form.memoryLimit": "Maximum memory",
   "form.computeHint":
     "The node sets the reserved amount aside for each replica. When a replica uses more memory than its maximum, its container restarts; CPU above the maximum is slowed down.",
+  "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
+    `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
+  "form.useSuggestion": "Use suggestion",
+  "form.measuring":
+    "Zeabur is measuring this service's use. A suggestion for the reserved amounts shows here after it runs for a while.",
+  "form.notMeasured":
+    "Zeabur can suggest the reserved amounts after it measures this service's use.",
+  "form.startMeasuring": "Start measuring",
   "form.largestNode": (cores: string, memory: string) => `Largest node: ${cores} cores, ${memory}`,
   "form.outOfMemory":
     "The container last stopped because it went over its memory maximum. Raise the maximum if this happens again.",

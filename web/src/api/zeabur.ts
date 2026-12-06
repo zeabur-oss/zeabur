@@ -8196,6 +8196,36 @@ export const ManagerTool = {
 } as const
 
 /**
+ * The requests the recommender suggests for one container.
+ */
+export type SuggestedRequests = {
+  /** The container. */
+  container: string
+  /**
+   * The CPU request, in whole millicores (`25m`).
+   * @nullable
+   */
+  cpu?: string | null
+  /**
+   * The memory request, in whole mebibytes (`64Mi`).
+   * @nullable
+   */
+  memory?: string | null
+}
+
+/**
+ * One workload that an autoscaler measures.
+ */
+export type MeasuredWorkload = {
+  /** The suggestion for each container; empty until the recommender has measured the pods. */
+  containers: SuggestedRequests[]
+  /** Its autoscaler. */
+  origin: Origin
+  /** The workload. */
+  workload: WorkloadRef
+}
+
+/**
  * What the person asking may do to a member.
  */
 export type MemberActions = {
@@ -11277,6 +11307,40 @@ export type ProjectObjectStorage = {
   module: string
   /** Whether its objects could be read. */
   state: ProviderState
+  /** What could not be read. */
+  unreadable: UnreadableView[]
+}
+
+/**
+ * The `VerticalPodAutoscaler` to create, for a `create` change.
+ */
+export type UnmeasuredWorkloadAutoscaler = { [key: string]: unknown }
+
+/**
+ * A workload with no autoscaler yet, and the one Zeabur would create for it.
+ */
+export type UnmeasuredWorkload = {
+  /** The `VerticalPodAutoscaler` to create, for a `create` change. */
+  autoscaler: UnmeasuredWorkloadAutoscaler
+  /** The workload. */
+  workload: WorkloadRef
+}
+
+/**
+ * What the recommender suggests for a project's workloads.
+ */
+export type ProjectRecommendations = {
+  /** `projects/{project}/recommendations`. */
+  id: string
+  /** The workloads an autoscaler measures. */
+  measured: MeasuredWorkload[]
+  /**
+   * Whether the autoscalers could be read: `not-installed` when the cluster does not serve
+   * `VerticalPodAutoscaler`.
+   */
+  state: ProviderState
+  /** The Deployments and StatefulSets no autoscaler measures, which no controller owns. */
+  unmeasured: UnmeasuredWorkload[]
   /** What could not be read. */
   unreadable: UnreadableView[]
 }
@@ -15777,6 +15841,26 @@ export const followPodLogs = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<string> => {
   return zeaburFetch<string>(getFollowPodLogsUrl(project, pod, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectRecommendationsUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/recommendations`
+}
+
+/**
+ * @summary What the Vertical Pod Autoscaler's recommender suggests for each workload of a project, from
+the `VerticalPodAutoscaler` objects in its namespace, and the autoscaler each workload without
+one would get. Always `200`: `state` says when the cluster does not serve the kind or the
+person may not read it (`unreadable` names the refusal).
+ */
+export const getProjectRecommendations = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectRecommendations> => {
+  return zeaburFetch<ProjectRecommendations>(getGetProjectRecommendationsUrl(project), {
     ...options,
     method: "GET",
   })

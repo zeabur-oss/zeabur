@@ -1945,6 +1945,7 @@ export const zhTW: Messages = {
   "title.env": (service: string) => `${service} 的環境變數`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restart": (service: string) => `重新啟動 ${service}`,
+  "title.measure": (service) => `測量 ${service} 的用量`,
   "title.configReload": (service: string) => `設定檔或機密變數變更時重新啟動 ${service}`,
   "title.deployBuild": (service) => `把最新的建置部署到 ${service}`,
   "title.rebuild": (build) => `重新建置 ${build}`,
@@ -1990,6 +1991,12 @@ export const zhTW: Messages = {
   "form.memoryLimit": "記憶體上限",
   "form.computeHint":
     "節點會依保留量替每個副本留出資源。副本用的記憶體超過上限時，容器會重新啟動。CPU 超過上限時會降速。",
+  "form.suggestion": (cpu, memory) =>
+    `依實際用量，建議保留 ${[cpu, memory].filter(Boolean).join("、")}。`,
+  "form.useSuggestion": "套用建議",
+  "form.measuring": "Zeabur 正在測量這個服務的用量，服務執行一段時間後，這裡會顯示建議的保留量。",
+  "form.notMeasured": "Zeabur 測量這個服務的用量後，可以建議保留量。",
+  "form.startMeasuring": "開始測量",
   "form.largestNode": (cores: string, memory: string) => `最大的節點：${cores} 核心、${memory}`,
   "form.outOfMemory": "容器上次停止是因為記憶體用量超過上限。如果再發生，請調高記憶體上限。",
   "form.outOfMemoryAt": (ago) =>

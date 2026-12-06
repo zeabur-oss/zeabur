@@ -1942,6 +1942,7 @@ export const zhCN: Messages = {
   "title.env": (service: string) => `${service} 的环境变量`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restart": (service: string) => `重启 ${service}`,
+  "title.measure": (service) => `测量 ${service} 的用量`,
   "title.configReload": (service: string) => `配置文件或机密变量变更时重启 ${service}`,
   "title.deployBuild": (service) => `把最新的构建部署到 ${service}`,
   "title.rebuild": (build) => `重新构建 ${build}`,
@@ -1987,6 +1988,12 @@ export const zhCN: Messages = {
   "form.memoryLimit": "内存上限",
   "form.computeHint":
     "节点会按预留量为每个副本留出资源。副本使用的内存超过上限时，容器会重启。CPU 超过上限时会降速。",
+  "form.suggestion": (cpu, memory) =>
+    `根据实际用量，建议预留 ${[cpu, memory].filter(Boolean).join("、")}。`,
+  "form.useSuggestion": "采用建议",
+  "form.measuring": "Zeabur 正在测量这个服务的用量，服务运行一段时间后，这里会显示建议的预留量。",
+  "form.notMeasured": "Zeabur 测量这个服务的用量后，可以建议预留量。",
+  "form.startMeasuring": "开始测量",
   "form.largestNode": (cores: string, memory: string) => `最大的节点：${cores} 核心、${memory}`,
   "form.outOfMemory": "容器上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。",
   "form.outOfMemoryAt": (ago) =>

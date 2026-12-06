@@ -23,6 +23,7 @@
 //! after earlier ones succeeded answers with a problem naming the objects already written.
 
 pub(crate) mod admission;
+mod autoscalers;
 pub(crate) mod certificates;
 mod creations;
 mod deletions;
@@ -221,6 +222,7 @@ async fn compute(
         Some(Vec::new())
     };
     let kinds = served_kinds(cluster, request).await?;
+    let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     refuse_existing(cluster, project, request, &kinds).await?;
     let secret_values = secret_values(cluster, project, request, &unreadable).await?;
     let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;

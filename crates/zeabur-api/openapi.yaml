@@ -4326,6 +4326,34 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/recommendations":
+    get:
+      tags:
+      - projects
+      summary: |-
+        What the Vertical Pod Autoscaler's recommender suggests for each workload of a project, from
+        the `VerticalPodAutoscaler` objects in its namespace, and the autoscaler each workload without
+        one would get. Always `200`: `state` says when the cluster does not serve the kind or the
+        person may not read it (`unreadable` names the refusal).
+      operationId: getProjectRecommendations
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRecommendations"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/secrets/{name}/reveal":
     post:
       tags:
@@ -13645,6 +13673,27 @@ components:
         workload:
           type: string
           description: The workload or database object (`miniflux-db`).
+    MeasuredWorkload:
+      type: object
+      description: One workload that an autoscaler measures.
+      required:
+      - workload
+      - origin
+      - containers
+      properties:
+        containers:
+          type: array
+          items:
+            $ref: "#/components/schemas/SuggestedRequests"
+          description: >-
+            The suggestion for each container; empty until the recommender has measured the
+            pods.
+        origin:
+          $ref: "#/components/schemas/Origin"
+          description: Its autoscaler.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
     MemberActions:
       type: object
       description: What the person asking may do to a member.
@@ -18432,6 +18481,41 @@ components:
           items:
             $ref: "#/components/schemas/PlacedRoot"
           description: The services, databases and volumes, in object order.
+    ProjectRecommendations:
+      type: object
+      description: What the recommender suggests for a project's workloads.
+      required:
+      - id
+      - state
+      - measured
+      - unmeasured
+      - unreadable
+      properties:
+        id:
+          type: string
+          description: "`projects/{project}/recommendations`."
+        measured:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasuredWorkload"
+          description: The workloads an autoscaler measures.
+        state:
+          $ref: "#/components/schemas/ProviderState"
+          description: |-
+            Whether the autoscalers could be read: `not-installed` when the cluster does not serve
+            `VerticalPodAutoscaler`.
+        unmeasured:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnmeasuredWorkload"
+          description: >-
+            The Deployments and StatefulSets no autoscaler measures, which no controller
+            owns.
+        unreadable:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnreadableView"
+          description: What could not be read.
     ProjectRepository:
       type: object
       description: A repository a project may build with an installation.
@@ -21245,6 +21329,25 @@ components:
           - string
           - "null"
           description: For an sslip.io or nip.io suffix, the address it carries.
+    SuggestedRequests:
+      type: object
+      description: The requests the recommender suggests for one container.
+      required:
+      - container
+      properties:
+        container:
+          type: string
+          description: The container.
+        cpu:
+          type:
+          - string
+          - "null"
+          description: The CPU request, in whole millicores (`25m`).
+        memory:
+          type:
+          - string
+          - "null"
+          description: The memory request, in whole mebibytes (`64Mi`).
     Suggestion:
       type: string
       description: How strongly the catalogue suggests a missing capability.
@@ -22008,6 +22111,19 @@ components:
           format: int64
           description: Pods without a memory limit.
           minimum: 0
+    UnmeasuredWorkload:
+      type: object
+      description: A workload with no autoscaler yet, and the one Zeabur would create for it.
+      required:
+      - workload
+      - autoscaler
+      properties:
+        autoscaler:
+          type: object
+          description: The `VerticalPodAutoscaler` to create, for a `create` change.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
     UnreadableReason:
       type: string
       description: Why an image's configuration could not be read.

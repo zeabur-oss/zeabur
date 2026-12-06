@@ -2,10 +2,10 @@ import { useForm, useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { nodesQuery, releasesQuery, usageQuery } from "@/api/queries"
+import { nodesQuery, recommendationsQuery, releasesQuery, usageQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { GateNote, useGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { usePlanner, type PlanAsk } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -17,6 +17,7 @@ import { refusedField } from "@/model/problem"
 import { endpointsOf, type Endpoint, type Network, type Service } from "@/model/service"
 import { AmountInput } from "@/components/amount-input"
 import { busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
+import { suggestionFor, type Requests } from "@/model/recommendation"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { FormField } from "@/components/form-field"
 import { aboveLimit, isAmount, type Dimension } from "@/lib/amount"
@@ -52,6 +53,7 @@ export function ComputeSection({ project, service }: { project: string; service:
           disabled={!!managed || !gate.open}
           workload={{ kind: service.kind, name: service.name }}
           refused={planner.fields}
+          plan={planner.plan}
         />
       )}
       {sections(service).map(({ module, Section: Module }) => (
@@ -104,6 +106,8 @@ type Amounts = {
 }
 
 /** As kube-apiserver names a field it refused. */
+const blank: Requests = { cpuRequest: "", memoryRequest: "" }
+
 const paths: Record<keyof Amounts, string> = {
   cpuRequest: "requests.cpu",
   memoryRequest: "requests.memory",
@@ -162,6 +166,101 @@ function UsageWarnings({
   )
 }
 
+/** What the Vertical Pod Autoscaler's recommender says about one workload, where the cluster has
+ * the component. */
+function useRecommendations(project: string, workload: Schemas.WorkloadRef) {
+  const answer = useQuery(recommendationsQuery(project)).data
+  const same = (w: Schemas.WorkloadRef) => w.kind === workload.kind && w.name === workload.name
+  if (answer?.state !== "installed") return {}
+  return {
+    measured: answer.measured.find((m) => same(m.workload)),
+    unmeasured: answer.unmeasured.find((u) => same(u.workload)),
+  }
+}
+
+/** Under a container's fields: the requests the recommender suggests from measured use, with a
+ * button that puts them in the fields. */
+function Suggestion({
+  project,
+  workload,
+  container,
+  typed,
+  disabled,
+  use,
+}: {
+  project: string
+  workload: Schemas.WorkloadRef
+  container: string
+  typed: Requests | undefined
+  disabled: boolean
+  use: (next: Requests) => void
+}) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const { measured } = useRecommendations(project, workload)
+  const found = measured?.containers.find((c) => c.container === container)
+  const suggested = suggestionFor(found, typed ?? blank)
+  if (!suggested) return null
+  const { cpu, memory, next } = suggested
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-lg bg-muted p-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="type-meta text-muted-foreground">
+        {t("form.suggestion", cpu && amount(cpu, "cpu"), memory && amount(memory, "bytes"))}
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onClick={() => use(next)}
+      >
+        {t("form.useSuggestion")}
+      </Button>
+    </div>
+  )
+}
+
+/** Under the form, where the cluster has the component: that the recommender is still measuring,
+ * or a button that creates the autoscaler a service made before the component has none of. */
+function Measuring({
+  project,
+  workload,
+  disabled,
+  plan,
+}: {
+  project: string
+  workload: Schemas.WorkloadRef
+  disabled: boolean
+  plan: (ask: PlanAsk) => void
+}) {
+  const t = useT()
+  const found = useRecommendations(project, workload)
+  if (found.measured && found.measured.containers.length === 0)
+    return <p className="type-meta text-muted-foreground">{t("form.measuring")}</p>
+  const unmeasured = found.unmeasured
+  if (!unmeasured) return null
+  return (
+    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <p className="type-meta text-muted-foreground">{t("form.notMeasured")}</p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onClick={() =>
+          plan({
+            title: t("title.measure", workload.name),
+            changes: [{ op: "create", object: unmeasured.autoscaler }],
+            service: workload,
+          })
+        }
+      >
+        {t("form.startMeasuring")}
+      </Button>
+    </div>
+  )
+}
+
 /** The size of the biggest node, as a line under the form. */
 function LargestNode() {
   const t = useT()
@@ -186,12 +285,14 @@ function Compute({
   workload,
   disabled,
   refused,
+  plan,
 }: {
   project: string
   service: Service
   workload: Schemas.WorkloadRef
   disabled: boolean
   refused: Schemas.FieldCause[]
+  plan: (ask: PlanAsk) => void
 }) {
   const t = useT()
   const used = useBusiest(project, service)
@@ -362,8 +463,20 @@ function Compute({
               />
             </div>
           ))}
+          <Suggestion
+            project={project}
+            workload={workload}
+            container={container.name}
+            typed={values.containers[index]}
+            disabled={disabled}
+            use={(next) => {
+              form.setFieldValue(`containers[${index}].cpuRequest`, next.cpuRequest)
+              form.setFieldValue(`containers[${index}].memoryRequest`, next.memoryRequest)
+            }}
+          />
         </fieldset>
       ))}
+      <Measuring project={project} workload={workload} disabled={disabled} plan={plan} />
       <LargestNode />
     </form>
   )

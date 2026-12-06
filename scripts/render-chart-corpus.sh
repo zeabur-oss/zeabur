@@ -104,6 +104,7 @@ crd_names() {
   moco) echo "backuppolicies.moco.cybozu.com mysqlclusters.moco.cybozu.com" ;;
   cert-manager) echo "clusterissuers.cert-manager.io" ;;
   traefik) echo "gatewayclasses.gateway.networking.k8s.io gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io" ;;
+  vertical-pod-autoscaler) echo "verticalpodautoscalers.autoscaling.k8s.io" ;;
   esac
 }
 
