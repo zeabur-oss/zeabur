@@ -11,7 +11,7 @@ description: 用私有位址連到同叢集的服務，把資料庫這類不走 
 
 - 有權修改專案裡的服務。由 Helm、Argo CD 或 Flux 管理的服務不能從這裡開放連接埠或加規則，要回到那個工具修改。
 - 連線規則要靠叢集的網路外掛（CNI）執行。K3s 內建的控制器支援，外掛不支援時規則建得起來，但不會擋任何連線。
-- 開放連接埠要有負載平衡器，例如 K3s 內建的 ServiceLB。
+- 要用原本的號碼開放連接埠，叢集要有負載平衡器，例如 K3s 內建的 ServiceLB。沒有的話，用戶端改走節點連接埠。
 
 ## 用私有位址連到其他服務
 
@@ -69,7 +69,7 @@ kubectl -n demo expose deployment web --port=8080
 
 ### 拿到位址
 
-列表會多一個 `LoadBalancer` Service，例如 `db-public-5432`，標著**把 db:5432 開放到網際網路**。**負載平衡器**列出位址和連接埠，例如 `203.0.113.7:5432`，旁邊有複製按鈕。顯示**連接埠 5432 正在等負載平衡器分配位址**時，負載平衡器還在處理，或節點上這個連接埠已經有別的服務在用。
+列表會多一個 `LoadBalancer` Service，例如 `db-public-5432`，標著**把 db:5432 開放到網際網路**。**負載平衡器**列出位址和連接埠，例如 `203.0.113.7:5432`，旁邊有複製按鈕。顯示**連接埠 5432 正在等負載平衡器分配位址**時，負載平衡器還在處理，或節點上這個連接埠已經有別的服務在用。叢集沒有負載平衡器時（例如沒裝 MetalLB 的 kubeadm），位址永遠不會來。這時用戶端改連**節點**底下的位址，例如 `198.51.100.5:31379`：節點連接埠由叢集指定，要有負載平衡器才會用 5432。
 
 </Step>
 </Steps>
@@ -131,7 +131,7 @@ spec:
 
 ### 對外連接埠
 
-Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
+Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
 
 ```yaml
 apiVersion: v1
@@ -143,6 +143,7 @@ metadata:
     app.kubernetes.io/name: db
 spec:
   type: LoadBalancer
+  allocateLoadBalancerNodePorts: true
   selector:
     app.kubernetes.io/name: db
   ports:
@@ -286,7 +287,7 @@ kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget 
 | 畫面或結果 | 接著處理 |
 | --- | --- |
 | **web 沒有私有位址** | 按**新增私有位址**，或執行**改用 kubectl** 裡的指令。 |
-| 一直顯示**正在等負載平衡器分配位址** | 節點上這個連接埠已經有別的服務在用，或叢集沒有負載平衡器。換一個連接埠，或請管理員確認 ServiceLB。 |
+| 一直顯示**連接埠 5432 正在等負載平衡器分配位址** | 節點上這個連接埠已經有別的服務在用，或叢集沒有負載平衡器。在那之前先連**節點**底下的位址。換一個連接埠，或請管理員確認 ServiceLB，或安裝 MetalLB 這類負載平衡器。 |
 | 開放連接埠時回覆已有服務開放同一個連接埠 | 同專案已經開放了這個連接埠號碼，先關閉那一個。 |
 | 隔離後公開網域逾時 | 加上**允許來自公開網域的流量**。 |
 | 隔離後服務連不到外部 API | 隔離只允許連到同專案和 DNS。在 **IP 限制**的**能連到哪裡**加上外部 API 的位址。 |

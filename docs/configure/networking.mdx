@@ -11,7 +11,7 @@ The service's **Networking** tab covers three things: **Addresses** lists the ad
 
 - You need permission to modify services in the project. For services managed by Helm, Argo CD, or Flux, use that tool to expose ports or add rules instead.
 - Connection rules depend on the cluster's network plugin (CNI) to enforce them. K3s's built-in controller supports them. If the plugin doesn't, you can still create rules, but they block nothing.
-- Exposing ports requires a load balancer, such as K3s's built-in ServiceLB.
+- Exposing a port on its own number requires a load balancer, such as K3s's built-in ServiceLB. Without one, clients connect through a node port instead.
 
 ## Connect to other services with private addresses
 
@@ -69,7 +69,7 @@ Click **Review changes**, confirm the changes, and apply them.
 
 ### Get the address
 
-The list shows a new `LoadBalancer` Service, such as `db-public-5432`, with **Opens db:5432 to the internet**. **Load balancer** shows the address and port, such as `203.0.113.7:5432`, with a copy button next to it. If it shows **Port 5432 waits for an address from the load balancer**, the load balancer is still processing the request, or another service is already using that port on the node.
+The list shows a new `LoadBalancer` Service, such as `db-public-5432`, with **Opens db:5432 to the internet**. **Load balancer** shows the address and port, such as `203.0.113.7:5432`, with a copy button next to it. If it shows **Port 5432 waits for an address from the load balancer**, the load balancer is still processing the request, or another service is already using that port on the node. On a cluster with no load balancer, such as kubeadm without MetalLB, the address never comes. Clients then connect to an address under **On the nodes**, such as `198.51.100.5:31379`: the cluster chose the node port, and only a load balancer gives port 5432.
 
 </Step>
 </Steps>
@@ -131,7 +131,7 @@ The `selector` must match the Deployment's replica labels.
 
 ### Public ports
 
-When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, copies the source Service's `selector` and that port, and sets the type to `LoadBalancer`. The `app.kubernetes.io/name` label holds the service name, so this Service is deleted along with the service. To expose port 5432 on `db`:
+When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `app.kubernetes.io/name` label holds the service name, so this Service is deleted along with the service. To expose port 5432 on `db`:
 
 ```yaml
 apiVersion: v1
@@ -143,6 +143,7 @@ metadata:
     app.kubernetes.io/name: db
 spec:
   type: LoadBalancer
+  allocateLoadBalancerNodePorts: true
   selector:
     app.kubernetes.io/name: db
   ports:
@@ -286,7 +287,7 @@ In the `TYPE` column of `get service`, a Service only for the cluster is `Cluste
 | What you see | What to do next |
 | --- | --- |
 | **web has no private address** | Click **Add a private address**, or run the command under **Use kubectl instead**. |
-| **Waiting for the load balancer to assign an address** doesn't go away | Another service is already using that port on the node, or the cluster has no load balancer. Choose another port, or ask an administrator to check ServiceLB. |
+| **Port 5432 waits for an address from the load balancer** doesn't go away | Another service is already using that port on the node, or the cluster has no load balancer. Connect through an address under **On the nodes** meanwhile. Choose another port, or ask an administrator to check ServiceLB or install a load balancer such as MetalLB. |
 | Exposing a port returns a message that another service already exposes the same port | That port number is already exposed in the same project. Close the existing one first. |
 | Public domains time out after isolation | Add **Allow traffic from public domains**. |
 | A service can't connect to an external API after isolation | Isolation only allows connections within the same project and to DNS. Add the external API's address to **Where its replicas can connect** under **IP limits**. |

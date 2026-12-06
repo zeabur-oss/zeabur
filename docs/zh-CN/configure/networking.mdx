@@ -11,7 +11,7 @@ description: 通过私有地址连接同一集群内的服务，将数据库等�
 
 - 有权限修改项目内的服务。Helm、Argo CD 或 Flux 管理的服务不能在这里开放端口或添加规则，需要在对应工具中修改。
 - 连接规则需要集群的网络插件（CNI）执行。K3s 内置的控制器支持这些规则；插件不支持时，规则仍能创建，但不会阻止任何连接。
-- 开放端口需要负载均衡器，例如 K3s 内置的 ServiceLB。
+- 要用原来的号码开放端口，集群需要负载均衡器，例如 K3s 内置的 ServiceLB。没有的话，客户端改走节点端口。
 
 ## 通过私有地址连接其他服务
 
@@ -69,7 +69,7 @@ kubectl -n demo expose deployment web --port=8080
 
 ### 获取地址
 
-列表会新增一个 `LoadBalancer` Service，例如 `db-public-5432`，标注**把 db:5432 开放到互联网**。**负载均衡器**列出地址和端口，例如 `203.0.113.7:5432`，旁边有复制按钮。如果显示**端口 5432 正在等负载均衡器分配地址**，说明负载均衡器仍在处理，或节点上的这个端口已有其他服务占用。
+列表会新增一个 `LoadBalancer` Service，例如 `db-public-5432`，标注**把 db:5432 开放到互联网**。**负载均衡器**列出地址和端口，例如 `203.0.113.7:5432`，旁边有复制按钮。如果显示**端口 5432 正在等负载均衡器分配地址**，说明负载均衡器仍在处理，或节点上的这个端口已有其他服务占用。集群没有负载均衡器时（例如没装 MetalLB 的 kubeadm），地址永远不会来。这时客户端改连**节点**下面的地址，例如 `198.51.100.5:31379`：节点端口由集群指定，有负载均衡器才会用 5432。
 
 </Step>
 </Steps>
@@ -131,7 +131,7 @@ spec:
 
 ### 对外端口
 
-Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
+Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
 
 ```yaml
 apiVersion: v1
@@ -143,6 +143,7 @@ metadata:
     app.kubernetes.io/name: db
 spec:
   type: LoadBalancer
+  allocateLoadBalancerNodePorts: true
   selector:
     app.kubernetes.io/name: db
   ports:
@@ -286,7 +287,7 @@ kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget 
 | 界面或结果 | 处理方法 |
 | --- | --- |
 | **web 没有私有地址** | 点击**添加私有地址**，或运行**改用 kubectl** 里的命令。 |
-| 一直显示**正在等待负载均衡器分配地址** | 节点上的这个端口已有其他服务占用，或集群没有负载均衡器。更换端口，或请管理员检查 ServiceLB。 |
+| 一直显示**端口 5432 正在等负载均衡器分配地址** | 节点上的这个端口已有其他服务占用，或集群没有负载均衡器。在那之前先连**节点**下面的地址。更换端口，或请管理员检查 ServiceLB，或安装 MetalLB 这类负载均衡器。 |
 | 开放端口时提示已有服务开放了相同端口 | 同一项目内已经开放了这个端口号，先关闭已有的对外端口。 |
 | 隔离后访问公开域名超时 | 添加**允许来自公开域名的流量**。 |
 | 隔离后服务无法连接外部 API | 隔离后只允许连接同一项目内的服务和 DNS。在 **IP 限制**的**能连到哪里**中添加外部 API 的地址。 |
