@@ -107,7 +107,7 @@ pub(crate) fn container_plan(template: &str, service: &Service, values: Option<F
 
 /// Starting values for a container that sets none: small enough for a 2 GB node, a memory limit
 /// at twice the request. The person sees them in the plan before anything is written.
-const STARTING_CPU: &str = "100m";
+const STARTING_CPU: &str = "20m";
 const STARTING_MEMORY: &str = "128Mi";
 const STARTING_MEMORY_LIMIT: &str = "256Mi";
 
@@ -891,7 +891,7 @@ mod tests {
             values(&none),
             Some(&FixValues::Resources {
                 container: "app".to_owned(),
-                requests: amounts(&[("cpu", "100m"), ("memory", "128Mi")]),
+                requests: amounts(&[("cpu", "20m"), ("memory", "128Mi")]),
                 limits: amounts(&[("memory", "256Mi")]),
             })
         );
@@ -904,7 +904,7 @@ mod tests {
             values(&own),
             Some(&FixValues::Resources {
                 container: "app".to_owned(),
-                requests: amounts(&[("cpu", "100m"), ("memory", "1Gi")]),
+                requests: amounts(&[("cpu", "20m"), ("memory", "1Gi")]),
                 limits: amounts(&[("cpu", "2"), ("memory", "256Mi")]),
             })
         );

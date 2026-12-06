@@ -760,7 +760,7 @@ impl BuildMethod {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ServiceSize {
-    /// 100m CPU and 128Mi memory, at most 256Mi.
+    /// 20m CPU and 128Mi memory, at most 256Mi.
     Small,
     /// 250m CPU and 256Mi memory, at most 512Mi.
     Medium,

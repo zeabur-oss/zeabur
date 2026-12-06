@@ -330,7 +330,7 @@ fn quantities(list: &[(&str, &str)]) -> BTreeMap<String, Quantity> {
 
 fn resources(size: ServiceSize) -> ResourceRequirements {
     let (cpu, memory, limit) = match size {
-        ServiceSize::Small => ("100m", "128Mi", "256Mi"),
+        ServiceSize::Small => ("20m", "128Mi", "256Mi"),
         ServiceSize::Medium => ("250m", "256Mi", "512Mi"),
         ServiceSize::Large => ("500m", "512Mi", "1Gi"),
     };

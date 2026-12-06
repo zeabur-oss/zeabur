@@ -103,6 +103,17 @@ mod tests {
         assert!(created(&plan, "Ingress").is_none());
     }
 
+    /// The Small size asks for 20m CPU and sets no CPU limit, so an idle service reserves little
+    /// and a busy one is not capped.
+    #[test]
+    fn the_small_size_starts_at_20m_cpu() {
+        let plan = planned(service(), None).unwrap();
+        let deployment = created(&plan, "Deployment").unwrap();
+        let resources = &deployment["spec"]["template"]["spec"]["containers"][0]["resources"];
+        assert_eq!(resources["requests"]["cpu"], "20m");
+        assert!(resources["limits"]["cpu"].is_null());
+    }
+
     /// A port adds a Service, with the more ports after it, and a readiness probe; a host an
     /// Ingress, with HTTPS where the cluster has an issuer.
     #[test]
