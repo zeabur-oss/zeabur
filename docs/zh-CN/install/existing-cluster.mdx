@@ -12,7 +12,7 @@ description: 用一条 Helm 命令装好 Zeabur 开源版和 Zeabur Identity，�
 <FigCard title="helm install" note="一条命令" />
 <FigArrow label="安装" />
 <FigGroup label="你的 Kubernetes 集群">
-<FigCard accent title="zeabur Namespace" note="Zeabur 开源版和它的网址" />
+<FigCard accent title="zeabur Namespace" note="Zeabur 开源版和网址" />
 <FigCard title="zeabur-identity Namespace" note="Zeabur Identity，负责登录" />
 <FigCard title="cert-manager" note="向 Let's Encrypt 申请 HTTPS 证书" />
 <FigCard title="你原有的应用" note="留在原处，不会迁移" />
@@ -79,7 +79,7 @@ Zeabur 开源版用 helm-controller 安装组件，K3s 和 RKE2 都已内置。�
 
 - 把 Zeabur 开源版装进 `zeabur` Namespace，Zeabur Identity 装进 `zeabur-identity`。
 - 在 Zeabur Identity 注册 Zeabur 开源版，并把 client secret 存入集群。实际值不会进入 Helm 的安装记录。
-- 从 Zeabur Catalog 安装 cert-manager，方式和**集群** → **组件**相同，并附带 ClusterIssuer `letsencrypt`。`helm install` 结束后由一个 Job 来装，大约需要几分钟；失败会重试约 45 分钟。
+- 从 Zeabur Catalog 安装 cert-manager，方式和**集群** → **组件**相同，并附带 ClusterIssuer `letsencrypt`。`helm install` 结束后由一个 Job 来装，大约需要几分钟。失败会重试约 45 分钟。
 - 添加项目成员用的 ClusterRole 和 Namespace admission policy。chart 不会把成员角色分配给任何人，登录后由管理员在**成员**中设置每个人的权限。
 
 `helm install` 结束时会输出创建第一个管理员账号的链接。请保存好：链接只能用一次，24 小时后失效。
@@ -137,7 +137,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | `kubectl -n zeabur get job zeabur-components` 显示 `Failed` | Zeabur 开源版已经装好，但 cert-manager 没有装上。`kubectl -n zeabur logs job/zeabur-components --all-containers` 会显示原因。排除后，运行 `helm uninstall zeabur -n zeabur`，再运行一次 `helm install` 命令。 |
 | `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也没有 `helm-install-cert-manager` | 集群没有运行 helm-controller。运行 `helm uninstall zeabur -n zeabur`，再加上 `--set helmController.enabled=true` 运行一次 `helm install` 命令。只升级不够，因为只有安装会运行 `zeabur-components`。 |
 | 在 KubeSolo 上，`kubectl -n kube-system get jobs` 中的 `helm-install-` Job 一直是 `Suspended` | KubeSolo 的 admission webhook 会改动每个新的 Job，helm-controller 就把它暂停。用 zeatend 配置的主机已经处理好。其他主机每次启动 KubeSolo 后，从 MutatingWebhookConfiguration `webhook.kubesolo.io` 的规则中去掉 `jobs`，再删除暂停的 Job。 |
-| 集群已经有 cert-manager | 安装不会改动它。确认它有名为 `letsencrypt` 的 ClusterIssuer，或将 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改为你的 ClusterIssuer。 |
+| 集群已经有 cert-manager | 安装不会改动它。确认集群有名为 `letsencrypt` 的 ClusterIssuer，或将 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改为你的 ClusterIssuer。 |
 | 每个页面都提示你没有登录集群 | kube-apiserver 还不接受令牌。按[让集群信任登录](#让集群信任登录)的步骤检查。 |
 | 能登录，却看不到服务 | Zeabur 开源版用登录者自己的权限读取集群。管理员在[成员](../cluster/members.mdx)中为他分配项目角色。 |
 | 登录后读取被拒绝 | 在 Zeabur Identity 确认成员的身份和群组，再核对该 Namespace 的 RoleBinding。见[权限](../reference/permissions.mdx)。 |
@@ -186,7 +186,7 @@ HTTPS 目标设置 `outboundProxy.httpsProxy`，HTTP 目标设置 `outboundProxy
 
 Zeabur 开源版拒绝连接的目标与没有代理时相同。镜像仓库或备份地址指向这台机器、链路本地地址或云元数据地址时，即使代理能连上也会被拒绝。Zeabur 开源版会自己检查地址，再请代理连接那个地址，所以代理的 DNS 应答无法把请求带到别处。代理本身的地址可以在私有网络内。
 
-这个设置不影响提供日志和指标的 Zeabur Proxy（`proxy.*`）。通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任它的 CA，见[信任私有 CA](#信任私有-ca)。
+这个设置不影响提供日志和指标的 Zeabur Proxy（`proxy.*`）。通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任代理的 CA，见[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
 

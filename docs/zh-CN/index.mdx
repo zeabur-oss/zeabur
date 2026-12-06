@@ -8,7 +8,7 @@ description: 根据现有环境选一条安装路线：交给 Claude Code 或 Co
 <Figure label="安装 Zeabur 开源版的三种方式：交给 Claude 或 Codex、在新服务器上用 Zeatend、安装到已有集群。三种方式装出的是同一个 Zeabur 开源版。">
 <FigFlow>
 <FigGroup label="安装 Zeabur 开源版的三种方式">
-<FigCard title="交给 Claude 或 Codex" note="粘贴一段提示词，它帮你装好" />
+<FigCard title="交给 Claude 或 Codex" note="粘贴一段提示词，Agent 帮你装好" />
 <FigCard title="新服务器用 Zeatend" note="先装 Kubernetes，再用 helm install 安装" />
 <FigCard title="已有集群" note="一条 helm install" />
 </FigGroup>
@@ -26,7 +26,7 @@ description: 根据现有环境选一条安装路线：交给 Claude Code 或 Co
 | 已经在运行 Kubernetes 集群 | [将 Zeabur 开源版安装到已有集群](install/existing-cluster.mdx) |
 | 正在用 Zeabur，想把服务迁移过来 | [从 Zeabur 过来](get-started/from-zeabur-com.mdx) |
 
-Kubernetes 是在一台或多台服务器上运行容器的开源系统，集群就是一组由它管理的服务器。Zeatend 会在新服务器上装好 Kubernetes。每条路线最后都用同一条 `helm install` 安装 Zeabur 开源版，Helm 是 Kubernetes 的安装工具。
+Kubernetes 是在一台或多台服务器上运行容器的开源系统，集群就是一组由 Kubernetes 管理的服务器。Zeatend 会在新服务器上装好 Kubernetes。每条路线最后都用同一条 `helm install` 安装 Zeabur 开源版，Helm 是 Kubernetes 的安装工具。
 
 只想在自己的电脑上查看集群，而不安装到集群中，见 [Zeabur Desktop](install/desktop.mdx)。
 

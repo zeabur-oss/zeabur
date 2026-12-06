@@ -11,9 +11,9 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 只有裝了 Zeabur Builder 的叢集要做。升級 Zeabur 開源版之後，馬上把 Zeabur Builder 升到 0.3.0。升級之前，上傳資料夾會失敗，畫面顯示「Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer」，映像檔表單也讀不到建置好的映像檔。從 Git 部署不受影響。
 
-v0.3.2 從 `builder-system/registry-ca` 這個 Secret 讀建置用 registry 的 CA，只有 Zeabur Builder 0.3.0 會建立它。
+v0.3.2 從 `builder-system/registry-ca` 這個 Secret 讀建置用 registry 的 CA，只有 Zeabur Builder 0.3.0 會建立這個 Secret。
 
-- **Zeabur Builder 是 Zeabur 開源版裝的：**打開**叢集** → **元件**，在 Zeabur Builder 的卡片上按**管理**，再按**安裝**。Zeabur 開源版會把它升到 0.3.0，並沿用上次安裝時填的值。
+- **Zeabur Builder 是 Zeabur 開源版裝的：**打開**叢集** → **元件**，在 Zeabur Builder 的卡片上按**管理**，再按**安裝**。Zeabur 開源版會把 Zeabur Builder 升到 0.3.0，並沿用上次安裝時填的值。
 - **Zeabur Builder 是其他工具裝的**，例如 Helm、Flux 或 zeabur-installer：用那個工具升級，照 `zeaburctl components export zeabur-builder --format helm` 印出的版本和值。Zeabur Builder 0.3.0 改了兩個值的名稱：`registry.tokenKey` 改成 `registry.tokenSecretRef`，`registry.caFrom` 改成 `registry.caSecretRef`，兩個都填 `namespace` 和 `name`。
 
 ## v0.2 → v0.3
@@ -64,7 +64,7 @@ umask 077
 mkdir -p /root/zeabur-upgrade && cd /root/zeabur-upgrade
 ```
 
-如果 `helm version --short` 沒有印出 `v4`，就用下面這段安裝 Helm 4。它從 get.helm.sh 下載，用同一個網站公布的雜湊值檢查檔案，再裝到 `/usr/local/bin`。雜湊值和檔案來自同一個網站，只能發現下載損壞，不能證明是誰建置的。
+如果 `helm version --short` 沒有印出 `v4`，就用下面這段安裝 Helm 4。這段指令從 get.helm.sh 下載，用同一個網站公布的雜湊值檢查檔案，再裝到 `/usr/local/bin`。雜湊值和檔案來自同一個網站，只能發現下載損壞，不能證明是誰建置的。
 
 ```sh
 arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
@@ -84,10 +84,10 @@ curl -fsSLO "https://get.helm.sh/helm-$helm-linux-$arch.tar.gz" &&
 | 指令 | 預期結果 |
 | --- | --- |
 | `kubectl -n kube-system get configmap zeabur-installer -o jsonpath='{.data.installer}'` | `0.2.0` 或其他 `0.2.x` 版本。若是 `0.1.x`，先完成 [v0.1 → v0.2](#v01--v02)。 |
-| `kubectl -n kube-system get helmchart zeabur` | 一個 `HelmChart`。找不到時，表示安裝程式用了 `zeabur: false`，沒有安裝 Zeabur 開源版；請改照[在既有叢集安裝 Zeabur 開源版](../install/existing-cluster.mdx)安裝。 |
+| `kubectl -n kube-system get helmchart zeabur` | 一個 `HelmChart`。找不到時，表示安裝程式用了 `zeabur: false`，沒有安裝 Zeabur 開源版。請改照[在既有叢集安裝 Zeabur 開源版](../install/existing-cluster.mdx)安裝。 |
 | `helm status zeabur -n zeabur` | `STATUS: deployed` |
 | `kubectl -n zeabur-identity get deployment zeabur-identity -o jsonpath='{.spec.template.spec.containers[0].args}'` | 沒有輸出，或只有 `["--invitations"]`。其他選項是有人手動加的，Zeabur Identity v0.3 不再接受許多舊選項，見[升級須知](https://oss.zeabur.com/docs/identity/operations/upgrade)。 |
-| `kubectl get crd upstreamproviders.identity.zeabur.com` | `NotFound`。若存在，表示有人手動設定過 GitHub 或 Google 登入；先照 Zeabur Identity 的升級須知處理這些登入方式。 |
+| `kubectl get crd upstreamproviders.identity.zeabur.com` | `NotFound`。若存在，表示有人手動設定過 GitHub 或 Google 登入。先照 Zeabur Identity 的升級須知處理這些登入方式。 |
 
 儲存目前的 values 和安裝程式的設定：
 
@@ -116,7 +116,7 @@ cp /etc/zeabur-installer/config.yaml installer-config.yaml
 | --- | --- |
 | `image` | 不要保留，讓 chart 使用自己的映像檔。 |
 | `issuer.url` | 原樣移到 `identity.issuer`。 |
-| `issuer.clientSecret` | 不要保留。chart 會建立 Secret `zeabur-client`，並在 Zeabur Identity 登記它的雜湊值。 |
+| `issuer.clientSecret` | 不要保留。chart 會建立 Secret `zeabur-client`，並在 Zeabur Identity 登記其中用戶端密鑰的雜湊值。 |
 | `issuer.caBundle`（僅限 local 模式） | 保留。 |
 | `ingress.annotations` 裡的 `cert-manager.io/cluster-issuer: <issuer>` | 不要保留這個註解。把 `ingress.clusterIssuer` 和 `identity.ingress.clusterIssuer` 設為 `<issuer>`。 |
 | `ingress.className` | 保留，並把 `identity.ingress.className` 設為相同的值。 |
@@ -200,7 +200,7 @@ kubectl -n kube-system get configmap zeabur-installer zeabur-identity-authn --ig
 
 **先停下來**。把 `values.yaml` 和第 1 步的檢查結果給擁有者看，請擁有者替每台伺服器建立快照，完成後再告訴你。需要退回時，就還原這份快照。
 
-伺服器自己無法建立快照時，擁有者通常可以到服務商的管理頁面建立，等它完成。沒有快照就不支援退回。存下來的檔案不足以還原成 v0.2，因為第 4 步會刪掉安裝程式的 `HelmChart`，第 5 步會改動 Zeabur Identity 的 CRD。真的沒辦法建立快照時，告訴擁有者，升級後就無法退回 v0.2。擁有者確認每台伺服器的快照都已完成，或明確同意不做快照就繼續後，才開始第 4 步。
+伺服器自己無法建立快照時，擁有者通常可以到服務商的管理頁面建立，等快照完成。沒有快照就不支援退回。存下來的檔案不足以還原成 v0.2，因為第 4 步會刪掉安裝程式的 `HelmChart`，第 5 步會改動 Zeabur Identity 的 CRD。真的沒辦法建立快照時，告訴擁有者，升級後就無法退回 v0.2。擁有者確認每台伺服器的快照都已完成，或明確同意不做快照就繼續後，才開始第 4 步。
 
 #### 4. 讓安裝程式的 `HelmChart` 不再管理 release
 
@@ -251,7 +251,7 @@ kubectl -n zeabur-identity rollout status deployment/zeabur-identity
 kubectl -n zeabur-identity get service zeabur-identity -o jsonpath='{.spec.clusterIP}'
 ```
 
-位址必須和 `installer-record.yaml` 裡 `discoveryURL` 的位址相同。如果改變，kube-apiserver 就連不到 Zeabur Identity，所有人都會無法登入；請停下來問擁有者。
+位址必須和 `installer-record.yaml` 裡 `discoveryURL` 的位址相同。如果改變，kube-apiserver 就連不到 Zeabur Identity，所有人都會無法登入。請停下來問擁有者。
 
 接著確認其他物件都沒有改變：
 
@@ -268,7 +268,7 @@ Zeabur 開源版的副本換新後，所有人都要重新登入一次。
 
 #### 9. 清理
 
-Secret `zeabur/zeabur-oidc` 是安裝程式建立的登入用戶端金鑰。使用外部 Zeabur Identity 時，`values.yaml` 還指向它，要留著。其他情況下 Zeabur 開源版不再讀取它，擁有者同意後再刪除：
+Secret `zeabur/zeabur-oidc` 是安裝程式建立的登入用戶端金鑰。使用外部 Zeabur Identity 時，`values.yaml` 還指向這個 Secret，要留著。其他情況下 Zeabur 開源版不再讀取它，擁有者同意後再刪除：
 
 ```sh
 kubectl -n zeabur delete secret zeabur-oidc
@@ -328,11 +328,11 @@ kubectl -n zot get pods      # 等到沒有任何 Pod
 kubectl delete namespace zot
 ```
 
-zot 存的映像檔會一起刪掉。之後 `apply` 會安裝 Zeabur Builder 和它自己的 zot，建置時會重新推送映像檔。
+zot 存的映像檔會一起刪掉。之後 `apply` 會安裝 Zeabur Builder 和內建的 zot，建置時會重新推送映像檔。
 
 #### 3. 升級伺服器
 
-`profile` 是 `multi-node` 的話，先執行下面兩個指令。v0.1 在 `multi-node` 給 VictoriaMetrics 20 GiB 的磁碟區，v0.2 設定的是 5 GiB，但磁碟區不能縮小，VictoriaMetrics operator 會因此停止更新 vmsingle。第一個指令讓 operator 保留磁碟區現在的大小，第二個讓它重新處理 vmsingle：
+`profile` 是 `multi-node` 的話，先執行下面兩個指令。v0.1 在 `multi-node` 給 VictoriaMetrics 20 GiB 的磁碟區，v0.2 設定的是 5 GiB，但磁碟區不能縮小，VictoriaMetrics operator 會因此停止更新 vmsingle。第一個指令讓 operator 保留磁碟區現在的大小，第二個讓 operator 重新處理 vmsingle：
 
 ```sh
 kubectl -n observability annotate pvc vmsingle-vm-victoria-metrics-k8s-stack operator.victoriametrics.com/pvc-allow-volume-expansion=false
@@ -350,7 +350,7 @@ kubectl delete clusterrolebinding system-upgrade system-upgrade-drainer
 kubectl delete clusterrole system-upgrade-controller system-upgrade-controller-drainer
 ```
 
-第 2 步移除的 zot 也會在 `plan` 顯示 `not removed, no longer updated`。這是因為安裝紀錄裡還有它，`apply` 之後就不會再出現。
+第 2 步移除的 zot 也會在 `plan` 顯示 `not removed, no longer updated`。這是因為安裝紀錄裡還有 zot，`apply` 之後就不會再出現。
 
 v0.2 會替系統保留記憶體，避免 Pod 用光記憶體拖垮整台伺服器，所以 `apply` 會重新啟動 K3s 或 RKE2。Kubernetes API 約有 10 秒不回應，執行中的應用程式照常服務。保留的記憶體，會先從 Pod 能要到的量扣掉，原本就快滿的伺服器，Pod 可能放不下，會一直停在 `Pending`。節點上的 Pod 已經要的比剩下的多時，`plan` 會提出警告。請在 `apply` 前刪除那個節點上的服務或減少副本、把服務移到其他節點，或加一個節點。
 
@@ -361,7 +361,7 @@ v0.2 會替系統保留記憶體，避免 Pod 用光記憶體拖垮整台伺服�
 這些節點的設定檔裡，v0.1 的 `join.zot` 在 v0.2 改成 `join.registry`，zot 的位址也換了，所以要用新的設定重新加入：
 
 1. 在升級好的伺服器執行 `sudo zeabur-installer node add`。RKE2 後來加入的伺服器要加上 `--role server`，才會保留伺服器的角色。
-2. 在每個節點換上 v0.2 的 installer，備份 `/etc/zeabur-installer/config.yaml`，再用 root 貼上 `node add` 印出的內容。它會寫入新的設定檔，再執行 `plan` 和 `apply`。
+2. 在每個節點換上 v0.2 的 installer，備份 `/etc/zeabur-installer/config.yaml`，再用 root 貼上 `node add` 印出的內容。貼上的指令會先寫入新的設定檔，再執行 `plan` 和 `apply`。
 3. 節點都 `Ready` 後，有工作節點重新加入的話，在伺服器執行 `sudo zeabur-installer node sync`，再照 `node add` 輸出的最後一行撤銷權杖。沒有執行 `node sync` 的話，網路政策會擋掉重新加入的節點。
 
 `node add` 的選項和權杖怎麼撤銷，見[管理節點](../cluster/nodes.mdx)。

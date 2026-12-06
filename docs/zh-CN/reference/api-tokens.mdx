@@ -3,7 +3,7 @@ title: API 令牌
 description: 让脚本和 CI 以各项目的角色调用 Kubernetes API，令牌会到期。
 ---
 
-脚本或 CI 无需任何人登录，也能用 API 令牌操作集群。管理员在**成员**页创建令牌，像给成员授权一样，为它在各项目设置角色。令牌和 kubectl 一样直接调用 kube-apiserver，能做什么由 Kubernetes RBAC 决定。每个令牌都会到期。
+脚本或 CI 无需任何人登录，也能用 API 令牌操作集群。管理员在**成员**页创建令牌，像给成员授权一样，在各项目设置角色。令牌和 kubectl 一样直接调用 kube-apiserver，能做什么由 Kubernetes RBAC 决定。每个令牌都会到期。
 
 ## 开始前
 
@@ -41,7 +41,7 @@ kube-apiserver 监听每个 server 节点的 TCP 6443，比如 `https://203.0.11
 kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 ```
 
-输出 `https://127.0.0.1:6443` 表示这份 kubeconfig 是在服务器上用的。请改用你连接服务器的地址，例如在 Zeatend 访问方式界面填写的地址。要通过域名或其他地址访问 API 时，把它加到 K3s 或 RKE2 配置文件的 `tls-san`（Zeatend 中是 `host.tlsSan`），证书才会覆盖它。
+输出 `https://127.0.0.1:6443` 表示这份 kubeconfig 是在服务器上用的。请改用你连接服务器的地址，例如在 Zeatend 访问方式界面填写的地址。要通过域名或其他地址访问 API 时，把这个地址加到 K3s 或 RKE2 配置文件的 `tls-san`（Zeatend 中是 `host.tlsSan`），证书才会覆盖。
 </Step>
 <Step>
 ### 保存为文件
@@ -52,7 +52,7 @@ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 chmod 600 deploy-shop.yaml
 ```
 
-拿到这个文件的人，在令牌过期前都能使用它的权限。
+拿到这个文件的人，在令牌过期前都能使用令牌的权限。
 </Step>
 <Step>
 ### 填写地址
@@ -116,7 +116,7 @@ TOKEN='<令牌>'
 
 ## 令牌能做什么
 
-令牌只有你在各项目授予它的角色，加上 `zeabur-member`，可以读取节点和 Namespace 的名称。**查看者**令牌能查看项目中各服务的状态。**开发者**令牌还能：
+令牌只有你在各项目授予的角色，加上 `zeabur-member`，可以读取节点和 Namespace 的名称。**查看者**令牌能查看项目中各服务的状态。**开发者**令牌还能：
 
 - 更换服务的镜像、调整副本数，以及重启。
 - 读取和编辑机密变量，设置环境变量。
@@ -131,7 +131,7 @@ TOKEN='<令牌>'
 
 ### 不要把管理员的 kubeconfig 交给 CI
 
-没有管理员令牌。管理员账号只能用通行密钥登录，拥有完整权限的令牌会绕过这一关。它还能自己创建新的身份，所以删除令牌也收不回它的权限。
+没有管理员令牌。管理员账号只能用通行密钥登录，拥有完整权限的令牌会绕过这一关。这种令牌还能自己创建新的身份，所以删除令牌也收不回权限。
 
 <Callout type="warn">
 绝对不要把管理员的 kubeconfig 放进 CI、其他服务的机密，或交给 Agent 保管。管理员的 kubeconfig 能做集群里所有的事，一旦泄露，整个集群和其中所有数据都会随之泄露。每个令牌只在需要的项目中授予角色，能用查看者就不要用开发者。
@@ -139,7 +139,7 @@ TOKEN='<令牌>'
 
 需要在整个集群上操作时，例如创建项目、安装组件、管理节点或集群备份，请以管理员身份使用你自己的 kubeconfig。详见[管理员账号和普通账号](./permissions.mdx#管理员账号和普通账号)。
 
-确实需要让集群外的系统自动执行某个管理员操作时，为这一个操作写个小程序：给它自己的 ServiceAccount，只绑定这个操作需要的 verb 和资源，除此之外什么都不做。
+确实需要让集群外的系统自动执行某个管理员操作时，为这一个操作写个小程序：给这个程序自己的 ServiceAccount，只绑定这个操作需要的 verb 和资源，除此之外什么都不做。
 
 ## 常用操作
 
@@ -276,6 +276,6 @@ Zeabur 开源版用管理员自己的权限写入这些对象：
 | 各项目中的 `RoleBinding zeabur-api-token-<name>` | 将 `zeabur-project-developer` 或 `zeabur-project-viewer` 绑定给该 ServiceAccount |
 | `ClusterRoleBinding zeabur-api-token-<name>` | 和成员一样绑定 `zeabur-member` |
 
-令牌本身来自对该 ServiceAccount 的 TokenRequest，Zeabur 开源版不会存进 Secret 或其他地方。删除令牌会删除它的 binding 和 ServiceAccount。
+令牌本身来自对该 ServiceAccount 的 TokenRequest，Zeabur 开源版不会存进 Secret 或其他地方。删除令牌会删除对应的 binding 和 ServiceAccount。
 
 Chart 会创建 `zeabur-api-tokens` Namespace，其中不运行其他东西。只有管理员在那里有权限，所以其他人无法申请令牌，也无法让 Pod 以令牌的身份运行。见[API 令牌和 RBAC](./permissions.mdx#api-令牌和-rbac)。

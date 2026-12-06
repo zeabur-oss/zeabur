@@ -7,14 +7,14 @@ description: 加入體驗計畫後，Zeabur 開源版、`zeaburctl ui` 和 Zeabu
 
 ## 會傳送什麼
 
-每次有人登入或儲存變更，Zeabur 開源版都會傳一筆事件；同一項功能、同一組值每天（UTC）第一次出現時，Zeabur 開源版也會傳一筆。每筆事件只有隨機的安裝代碼和下表列出的屬性。用 Helm 安裝時，chart 用 `uuidv4` 產生一次安裝代碼，存在 ConfigMap `zeabur-installation-id`，升級時沿用；也可以用 `telemetry.installationId` 指定自己的代碼。安裝代碼不含任何機器的資訊。資料保留 13 個月。
+每次有人登入或儲存變更，Zeabur 開源版都會傳一筆事件；同一項功能、同一組值每天（UTC）第一次出現時，Zeabur 開源版也會傳一筆。每筆事件只有隨機的安裝代碼和下表列出的屬性。用 Helm 安裝時，chart 用 `uuidv4` 產生一次安裝代碼，存在 ConfigMap `zeabur-installation-id`，升級時沿用。也可以用 `telemetry.installationId` 指定自己的代碼。安裝代碼不含任何機器的資訊。資料保留 13 個月。
 
 | 事件 | 由誰傳送 | 時機 |
 |---|---|---|
 | `signed_in` | Zeabur 開源版 | 每次有人登入 Zeabur 開源版網頁介面時 |
 | `feature_used` | Zeabur 開源版、`zeaburctl ui`、Zeabur Desktop | 成功用了下方表格裡的功能之後。Zeabur 開源版對同一項功能、同一組值每天（UTC）只傳一次；`zeaburctl ui` 和 Zeabur Desktop 每次都傳 |
 | `cluster_connected` | `zeaburctl ui`、Zeabur Desktop | 用你的 kubeconfig 連上叢集，或連不上時 |
-| `app_change_submitted` | Zeabur 開源版 | 有人在 Zeabur 開源版的網頁介面或 API 儲存變更並收到回應；每次儲存傳一筆，不管改了什麼 |
+| `app_change_submitted` | Zeabur 開源版 | 有人在 Zeabur 開源版的網頁介面或 API 儲存變更並收到回應。每次儲存傳一筆，不管改了什麼 |
 
 | 屬性 | 事件 | 值 |
 |---|---|---|
@@ -29,7 +29,7 @@ description: 加入體驗計畫後，Zeabur 開源版、`zeaburctl ui` 和 Zeabu
 | `result` | `app_change_submitted` | `accepted`；沒被接受時依你收到的 HTTP 狀態碼：`forbidden`（403）、`invalid`（422）、`conflict`（409）、`unreachable`（502、503 或 504）或 `other` |
 | `feature` | `feature_used` | 下方表格裡的其中一個功能 |
 | `source` | `service_created` 或 `build_source_set` 的 `feature_used` | 服務怎麼建立：`git`、`upload`、`image` 或 `template`。Zeabur Builder 改從哪裡建置：`git` 或 `upload` |
-| `template` | `source` 為 `template` 的 `feature_used` | 範本在 Zeabur Catalog 裡的 ID，例如 `wordpress`；Catalog 沒有的 ID 不會傳送 |
+| `template` | `source` 為 `template` 的 `feature_used` | 範本在 Zeabur Catalog 裡的 ID，例如 `wordpress`。Catalog 沒有的 ID 不會傳送 |
 | `component` | `component_installed` 的 `feature_used` | 元件在 Zeabur Catalog 裡的 ID，例如 `logs/victoria-logs` |
 | `policy` | `auto_update_enabled` 的 `feature_used` | 更新到哪些新映像檔：`same_tag`、`patch`、`minor` 或 `major` |
 | `kind` | `database_created`、`domain_added`、`access_limited` 或 `data_restored` 的 `feature_used` | 資料庫或物件儲存：`postgresql`、`mongodb`、`mysql`、`mariadb`、`dragonfly` 或 `object-storage`。網域：名稱用的是 Zeabur 開源版提供給新服務的網域後綴時是 `generated`，其他是 `custom`。存取限制：`ip_allow`、`basic_auth` 或 `maintenance`。還原：`volume` 或 `project` |
@@ -57,7 +57,7 @@ description: 加入體驗計畫後，Zeabur 開源版、`zeaburctl ui` 和 Zeabu
 | `auto_update_enabled` | 設定服務自動更新到新版映像檔之後 |
 | `cron_job_created` | 建立排程工作之後 |
 | `rollback_used` | 把服務回滾到之前的版本之後 |
-| `suggestion_applied` | 套用建議的修正之後；不會傳是哪一條建議 |
+| `suggestion_applied` | 套用建議的修正之後（不會傳是哪一條建議） |
 | `data_restored` | 從備份還原磁碟區，或從叢集備份還原專案之後 |
 | `trace_viewed` | 讀取服務的連線路徑，或要複製的服務排查資料之後 |
 | `database_exported` | 資料庫匯出完成之後 |
@@ -66,7 +66,7 @@ description: 加入體驗計畫後，Zeabur 開源版、`zeaburctl ui` 和 Zeabu
 
 `feature_used` 沒有 `person`。Zeabur 開源版傳的只表示今天用過某項功能，不說是誰、用了幾次；`zeaburctl ui` 和 Zeabur Desktop 每次都傳，並帶著這台電腦的隨機代碼，所以看得出在這台電腦上用了幾次。瀏覽器不會傳送任何東西，是 Zeabur 開源版的伺服器，或你電腦上 `zeaburctl ui`、Zeabur Desktop 的本機服務，在操作成功之後傳送的。
 
-`zeaburctl ui` 和 Zeabur Desktop 沒有安裝代碼，所以共用一組隨機代碼，在第一次要傳事件時才產生，關閉時不會產生。這組代碼存在設定目錄裡 `zeabur` 資料夾中名為 `local-id` 的檔案：Linux 是 `$XDG_CONFIG_HOME` 或 `~/.config`，macOS 是 `~/Library/Application Support`，Windows 是 `%APPDATA%`。只有你能讀取它，裡面不含機器、kubeconfig、權杖或使用者名稱的任何資訊。
+`zeaburctl ui` 和 Zeabur Desktop 沒有安裝代碼，所以共用一組隨機代碼，在第一次要傳事件時才產生，關閉時不會產生。這組代碼存在設定目錄裡 `zeabur` 資料夾中名為 `local-id` 的檔案：Linux 是 `$XDG_CONFIG_HOME` 或 `~/.config`，macOS 是 `~/Library/Application Support`，Windows 是 `%APPDATA%`。只有你能讀取這個檔案，裡面不含機器、kubeconfig、權杖或使用者名稱的任何資訊。
 
 事件用 HTTPS 送到 PostHog（經由 `oss-nori.zeabur.com`）。事件先放在記憶體裡排隊，在背景一批一批送出，所以不會拖慢 Zeabur 開源版、`zeaburctl ui` 的連結或 Zeabur Desktop 的視窗。請求沒有回應、被限流或遇到伺服器錯誤時，最多再試三次；被 PostHog 拒絕的不會重試。Zeabur 開源版、`zeaburctl ui` 或 Zeabur Desktop 結束時會等幾秒讓排隊的事件送出，之後還沒送出的就不送了，因為不會存到磁碟。PostHog 不保存 IP 位址。
 
@@ -80,9 +80,9 @@ description: 加入體驗計畫後，Zeabur 開源版、`zeaburctl ui` 和 Zeabu
 
 - 在 Zeabur 開源版、`zeaburctl ui` 或 Zeabur Desktop 的環境變數設定 `DO_NOT_TRACK=1`。空值和 `0` 以外的值都算。
 - 用 Helm 安裝時，設定 `telemetry.enabled=false`，做法見下方指令。
-- `zeaburctl ui` 執行 `zeaburctl telemetry disable`，它會在 `local-id` 所在的 `zeabur` 資料夾裡的 `config.yaml` 寫上 `telemetry: false`；或設定 `ZEABUR_TELEMETRY=off`。`config.yaml` 讀不懂時，`zeaburctl ui` 什麼都不送。`zeaburctl telemetry status` 會顯示目前生效的設定。Zeabur Desktop 啟動時也讀同一個 `config.yaml` 和 `ZEABUR_TELEMETRY`。
+- 要關閉 `zeaburctl ui` 的遙測，請執行 `zeaburctl telemetry disable`，這個指令會在 `local-id` 所在的 `zeabur` 資料夾裡的 `config.yaml` 寫上 `telemetry: false`。也可以設定 `ZEABUR_TELEMETRY=off`。`config.yaml` 讀不懂時，`zeaburctl ui` 什麼都不送。`zeaburctl telemetry status` 會顯示目前生效的設定。Zeabur Desktop 啟動時也讀同一個 `config.yaml` 和 `ZEABUR_TELEMETRY`。
 
-要刪掉 `zeaburctl ui` 的代碼，執行 `zeaburctl telemetry reset`。下次要傳事件時，它會產生新的代碼。
+要刪掉 `zeaburctl ui` 的代碼，執行 `zeaburctl telemetry reset`。下次要傳事件時，會產生新的代碼。
 
 用 Helm 退出：
 
@@ -108,12 +108,12 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 有新版時，Zeabur 開源版和 `zeaburctl` 會提醒你，並說明怎麼升級，但不會自動升級。檢查更新和體驗計畫各自獨立，預設開啟。
 
-**檢查什麼**。兩者都讀取 `https://api.github.com/repos/zeabur-oss/zeabur/releases`，略過草稿。除非你正在用預先發行版本，否則也會略過預先發行版本。剩下的版本中最新的一個比你的版本新時，會顯示它的版本、發行說明連結和升級方式。只要有任何一個較新的正式版本在說明裡有 `### Security` 段落，就會告訴你目前的版本有已知的安全性問題，並附上那些版本的連結。
+**檢查什麼**。兩者都讀取 `https://api.github.com/repos/zeabur-oss/zeabur/releases`，略過草稿。除非你正在用預先發行版本，否則也會略過預先發行版本。剩下的版本中最新的一個比你的版本新時，會顯示那個版本、發行說明連結和升級方式。只要有任何一個較新的正式版本在說明裡有 `### Security` 段落，就會告訴你目前的版本有已知的安全性問題，並附上那些版本的連結。
 
 **在哪裡執行。**
 
-- 叢集頁一律顯示 `Zeabur v<版本>`。不管多少人打開 Zeabur 開源版，Zeabur 開源版伺服器每小時最多問 GitHub 一次。頁面每次打開時讀它的結果，一直開著時每小時再讀一次。伺服器會留著上次的結果。連不到 GitHub 時先沿用，一分鐘後再試。GitHub 拒絕時，等 GitHub 重新計算後再試。瀏覽器不會連到 GitHub。「設定」›「關於」也會顯示版本，按「升級方式」會依 Zeabur 開源版的安裝方式列出步驟，分為 Helm、Argo CD 和 Flux。請參閱[升級 Zeabur 開源版](../upgrade/steps.mdx)。用 `zeaburctl ui` 開啟時，頁面顯示的是 `zeaburctl` 本身的版本和更新方式。
-- `zeaburctl` 每次執行指令都會檢查。檢查和指令同時進行，指令結束後 `zeaburctl` 最多再等一秒。有新版時，會在 stderr 印出一行。它不在磁碟上存任何東西。stderr 不是終端機，或設定了 `CI` 時，不會檢查。
+- 叢集頁一律顯示 `Zeabur v<版本>`。不管多少人打開 Zeabur 開源版，Zeabur 開源版伺服器每小時最多問 GitHub 一次。頁面每次打開時讀伺服器的結果，一直開著時每小時再讀一次。伺服器會留著上次的結果。連不到 GitHub 時先沿用，一分鐘後再試。GitHub 拒絕時，等 GitHub 重新計算後再試。瀏覽器不會連到 GitHub。「設定」›「關於」也會顯示版本，按「升級方式」會依 Zeabur 開源版的安裝方式列出步驟，分為 Helm、Argo CD 和 Flux。請參閱[升級 Zeabur 開源版](../upgrade/steps.mdx)。用 `zeaburctl ui` 開啟時，頁面顯示的是 `zeaburctl` 本身的版本和更新方式。
+- `zeaburctl` 每次執行指令都會檢查。檢查和指令同時進行，指令結束後 `zeaburctl` 最多再等一秒。有新版時，會在 stderr 印出一行。`zeaburctl` 不在磁碟上存任何東西。stderr 不是終端機，或設定了 `CI` 時，不會檢查。
 - 沒有權杖時，GitHub 每小時只回應同一個 IP 位址 60 次，共用這個位址的人一起算。用完時，`zeaburctl` 會印出提示。把 GitHub 權杖設在 `GH_TOKEN` 或 `GITHUB_TOKEN`（和 `gh` 讀的變數相同），`zeaburctl` 就會帶上它，改用你自己的額度。不給任何權限的 fine-grained 權杖就夠了。
 
 **會傳送什麼**。一個普通的 GitHub 請求，不帶任何 ID 或 Cookie。除非你替 `zeaburctl` 設了權杖，否則也不帶權杖。GitHub 會看到請求來自哪個 IP 位址。Zeabur 開源版伺服器的 user agent 是 `zeabur`，`zeaburctl` 的是 `zeaburctl/<版本>`。
@@ -128,15 +128,15 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 不用升級 Zeabur 開源版，也能用到較新的範本。Zeabur 開源版會和元件一起，從 Zeabur Catalog 的 API 讀取範本。已經用範本部署的服務不會變動。範本更新和體驗計畫、檢查更新各自獨立，預設開啟。
 
-**取得什麼**。從 `https://oss-catalog.zeabur.com/v2/` 取得 `catalog.json`，裡面列出每個元件、每個範本和它們的檔案雜湊值。雜湊值和上次讀到的不同時，才再取得那個範本的 `templates/<id>.json`。
+**取得什麼**。從 `https://oss-catalog.zeabur.com/v2/` 取得 `catalog.json`，裡面列出每個元件、每個範本和各自的檔案雜湊值。雜湊值和上次讀到的不同時，才再取得那個範本的 `templates/<id>.json`。
 
-**信任什麼**。Zeabur 開源版信任它取得檔案的網址：會檢查 HTTPS 憑證的 `https://oss-catalog.zeabur.com/v2/`，或你設定的鏡像站。這些檔案沒有簽章，所以掌控這個網址的人決定 Zeabur 開源版提供哪些範本。接著 Zeabur 開源版逐一檢查每個範本：要能讀取，要是 `catalog.json` 列出的那個版本，需要的元件也要在 Catalog 裡。沒通過的範本不會出現，下次讀取時 Zeabur 開源版會再要一次。讀取失敗時，Zeabur 開源版會留著上次讀到的內容。
+**信任什麼**。Zeabur 開源版信任取得檔案的網址：會檢查 HTTPS 憑證的 `https://oss-catalog.zeabur.com/v2/`，或你設定的鏡像站。這些檔案沒有簽章，所以掌控這個網址的人決定 Zeabur 開源版提供哪些範本。接著 Zeabur 開源版逐一檢查每個範本：要能讀取，要是 `catalog.json` 列出的那個版本，需要的元件也要在 Catalog 裡。沒通過的範本不會出現，下次讀取時 Zeabur 開源版會再要一次。讀取失敗時，Zeabur 開源版會留著上次讀到的內容。
 
 **什麼時候執行**。有人打開需要 Catalog 的頁面時才會讀取，每 10 分鐘最多一次，失敗時 1 分鐘後再試。讀取的是 Zeabur 開源版伺服器，瀏覽器不會連過去。伺服器會把讀到的內容存在所在命名空間的 ConfigMap `zeabur-catalog`，所以重新啟動後，下次讀取前仍提供同樣的範本。`zeaburctl ui` 和 `zeaburctl templates export` 會自己讀取 API，內容只放在記憶體裡。打開範本表單或規劃好之後，範本如果有了新版，Zeabur 開源版會拒絕這次變更，請重新打開表單。
 
-**會傳送什麼**。普通的請求，不帶任何 ID 或 Cookie。Zeabur 開源版伺服器的 user agent 是 `zeabur`。提供 `oss-catalog.zeabur.com` 的 GitHub Pages 會看到請求來自哪個 IP 位址。不會傳送任何關於叢集或使用者的資料，所以 `DO_NOT_TRACK` 不會關閉它。
+**會傳送什麼**。普通的請求，不帶任何 ID 或 Cookie。Zeabur 開源版伺服器的 user agent 是 `zeabur`。提供 `oss-catalog.zeabur.com` 的 GitHub Pages 會看到請求來自哪個 IP 位址。不會傳送任何關於叢集或使用者的資料，所以 `DO_NOT_TRACK` 不會關閉範本更新。
 
-**使用鏡像站**。叢集連不到網際網路時，照[改用鏡像](../cluster/components.mdx#改用鏡像)架好 Zeabur Catalog 的鏡像，再把 `catalog.url` 設成它的網址。範本和元件都從這個網址讀取。Zeabur 開源版信任鏡像站的方式和信任 `oss-catalog.zeabur.com` 一樣。想信任某一版而不是某個伺服器，請在複製前先驗證它的簽章，做法見 Zeabur Catalog 的[版本與 API](https://oss.zeabur.com/zh-TW/docs/catalog/reference/releases/#驗證並讀取版本)。
+**使用鏡像站**。叢集連不到網際網路時，照[改用鏡像](../cluster/components.mdx#改用鏡像)架好 Zeabur Catalog 的鏡像，再把 `catalog.url` 設成鏡像的網址。範本和元件都從這個網址讀取。Zeabur 開源版信任鏡像站的方式和信任 `oss-catalog.zeabur.com` 一樣。想信任某一版而不是某個伺服器，請在複製前先驗證這一版的簽章，做法見 Zeabur Catalog 的[版本與 API](https://oss.zeabur.com/zh-TW/docs/catalog/reference/releases/#驗證並讀取版本)。
 
 **關閉**。以下任何一種都有效。關閉後，Zeabur 開源版不會讀取任何範本檔案，也不提供範本。元件仍從 API 讀取。
 

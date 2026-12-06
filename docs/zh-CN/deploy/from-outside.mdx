@@ -21,20 +21,20 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作集群，只通过 TCP 6443 �
 
 ### 用 kubectl 登录
 
-电脑上要先安装 [kubelogin](https://github.com/int128/kubelogin)（`kubectl oidc-login`）。用 Krew 或 Nix 安装时，它是 kubectl 的插件；用 Homebrew 安装时，要把下面 kubeconfig 中的 `command: kubectl` 改成 `command: kubelogin`，并删掉 `args` 中的 `oidc-login`。
+电脑上要先安装 [kubelogin](https://github.com/int128/kubelogin)（`kubectl oidc-login`）。用 Krew 或 Nix 安装时，kubelogin 是 kubectl 的插件；用 Homebrew 安装时，要把下面 kubeconfig 中的 `command: kubectl` 改成 `command: kubelogin`，并删掉 `args` 中的 `oidc-login`。
 
 1. 准备四个值：
 
    - **集群的名称**，例如 `prod`。kubeconfig 的集群、用户和 context 都用这个名称，不会和你的其他集群重名。
    - **API 地址**，例如 `https://203.0.113.10:6443`。查找方法见[找到 API 地址](../reference/api-tokens.mdx#找到-api-地址)。
    - **签发者**，也就是 Zeabur Identity 的地址。Zeabur 开源版在 `https://zeabur.example.com` 时，签发者就是 `https://identity.example.com`，也是你登录 Zeabur 开源版时看到的那个页面。
-   - **集群的 CA 证书**。在服务器节点上，它是 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2）中的 `certificate-authority-data`。可以在电脑上通过 SSH 读取，或者请管理员提供：
+   - **集群的 CA 证书**。在服务器节点上是 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2）中的 `certificate-authority-data`。可以在电脑上通过 SSH 读取，或者请管理员提供：
 
      ```sh
      CA=$(ssh root@203.0.113.10 "grep certificate-authority-data /etc/rancher/k3s/k3s.yaml" | awk '{print $2}')
      ```
 
-2. 写好 kubeconfig。它默认就在你的项目 `shop` 中，之后不加 `--project` 时 zeaburctl 也使用它：
+2. 写好 kubeconfig。这份 kubeconfig 默认就在你的项目 `shop` 中，之后不加 `--project` 时 zeaburctl 也使用这个项目：
 
    ```sh
    CLUSTER=prod
@@ -92,7 +92,7 @@ Claude Code 或 Codex 这类 Coding Agent 可以替你完成这几步。粘贴�
 按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/from-outside.md 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig。
 Zeabur 开源版在 https://zeabur.example.com。集群、用户和 context 都命名为“prod”。
 按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只用来读取这些值，不要复制到新的 kubeconfig 中。
-最后用新的 kubeconfig 运行 kubectl auth whoami，让我在浏览器中登录，再把它输出的结果给我看。
+最后用新的 kubeconfig 运行 kubectl auth whoami，让我在浏览器中登录，再把输出的结果给我看。
 ```
 
 你用通行密钥登录时，Agent 会停下来等待。完成后，`kubectl auth whoami` 会显示你自己的 `zeabur:<用户名>`。
@@ -132,7 +132,7 @@ MySQL 和 MariaDB 的连接字符串以 `mysql://` 开头，MongoDB 是 `mongodb
 zeaburctl up --service web
 ```
 
-`zeaburctl up` 会打包当前文件夹，通过 kube-apiserver 发送到构建用的 registry，再开始构建服务。`web` 不存在时，命令会先询问你，再创建它。新服务要加上 `--port 8080`，告诉它应用监听的端口。文件夹上传完、构建开始后，命令就结束，构建完成时服务会部署新的构建结果。详情见 [`up`](../reference/zeaburctl.mdx#up)。
+`zeaburctl up` 会打包当前文件夹，通过 kube-apiserver 发送到构建用的 registry，再开始构建服务。`web` 不存在时，命令会先询问你，再创建这个服务。新服务要加上 `--port 8080`，指明应用监听的端口。文件夹上传完、构建开始后，命令就结束，构建完成时服务会部署新的构建结果。详情见 [`up`](../reference/zeaburctl.mdx#up)。
 
 ## 从 CI 连接
 
@@ -175,7 +175,7 @@ zeaburctl up --service web
 
 `gh release download` 不指定 tag 时会下载最新版本。要固定版本，就在 `download` 后面加上 tag，例如 `v0.3.3`。如果还要验证签名，见[发行文件与验证](../reference/releases.mdx)。
 
-在 CI 中命令不会提问，所以必须提供 `--service`；kubeconfig 默认不在某个项目时，还要提供 `--project`。`--port` 只对新服务有效，新服务没有设置的话，就不接受连接。服务已经存在时，命令不改它的构建设置。
+在 CI 中命令不会提问，所以必须提供 `--service`；kubeconfig 默认不在某个项目时，还要提供 `--project`。`--port` 只对新服务有效，新服务没有设置的话，就不接受连接。服务已经存在时，命令不改服务的构建设置。
 
 ## 连接失败时
 

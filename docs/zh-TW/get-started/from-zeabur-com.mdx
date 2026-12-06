@@ -90,7 +90,7 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 
 每次開始工作時重新讀一次這一頁，內容會隨版本更新。用使用者的語言跟對方說話。
 
-- 先讀 Zeabur 的[搬家指南](https://zeabur.com/blogs/migrate-from-zeabur.md)，遵守那份指南的規則，照它的步驟盤點、匯出資料和切換。這一頁取代其中的「Choosing a destination」，以及要使用者自己準備目的地的步驟：目的地一律是一台執行 Zeabur 開源版的伺服器，由你準備。
+- 先讀 Zeabur 的[搬家指南](https://zeabur.com/blogs/migrate-from-zeabur.md)，遵守那份指南的規則，照指南的步驟盤點、匯出資料和切換。這一頁取代其中的「Choosing a destination」，以及要使用者自己準備目的地的步驟：目的地一律是一台執行 Zeabur 開源版的伺服器，由你準備。
 - 不要印出機密。變數、匯出的設定和資料庫備份都存成權限 `600` 的檔案。交接時刪掉工作用的副本，保留使用者要的備份，並告訴對方放在哪裡。
 - 下列事情要先問過使用者，等對方明確同意：購買伺服器、每次寫入新叢集、切換、刪除 Zeabur 上的任何東西。DNS 由使用者自己修改。
 - 不要開啟、轉貼到別處或代為使用管理員的設定連結。只把連結交給使用者。
@@ -102,15 +102,15 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 盤點之前，先用一則訊息問使用者這幾件事：
 
 - **SSH 存取**。Zeabur 代管的伺服器可能沒有存 SSH 憑證，這時 `server exec` 會失敗。每一台這樣的伺服器，都問使用者位址、使用者名稱，以及金鑰或密碼。
-- **要搬哪些服務**。已暫停和已停止的服務也要列出來，逐一問使用者搬不搬。已停止的服務在 Zeabur 開源版建成 0 個副本，這樣它存在但不會執行。
-- **讀不到的用量**。服務的記憶體用量讀不到時，例如它已經停止，先用 Medium 大小。第一次執行後，用 `kubectl top pod` 讀實際用量，再依它調整大小。
+- **要搬哪些服務**。已暫停和已停止的服務也要列出來，逐一問使用者搬不搬。已停止的服務在 Zeabur 開源版建成 0 個副本，這樣服務存在但不會執行。
+- **讀不到的用量**。服務的記憶體用量讀不到時，例如服務已經停止，先用 Medium 大小。第一次執行後，用 `kubectl top pod` 讀實際用量，再依實際用量調整大小。
 
 ### 已知限制
 
-- **執行中的 digest**。Zeabur CLI 不會顯示正在執行的映像檔 digest。用 `docker buildx imagetools inspect <image>:<tag>` 把 tag 解析成 digest，固定這個 digest，並告訴使用者它是 tag 目前指向的 digest。
+- **執行中的 digest**。Zeabur CLI 不會顯示正在執行的映像檔 digest。用 `docker buildx imagetools inspect <image>:<tag>` 把 tag 解析成 digest，固定這個 digest，並告訴使用者這是 tag 目前指向的 digest。
 - **建置需要 Keel**。從 Git 部署和上傳資料夾都需要 Zeabur Builder 和 Keel。建立這兩種服務之前，先裝好這兩個元件。
 - **記憶體**。用映像檔建立的服務預設是 Small 大小，記憶體上限是 256 MiB。在 Zeabur 用得比這多的服務，會被以 `OOMKilled` 停掉。依你記下的用量，留一些餘裕，寫進每個服務 YAML 的 `resources.limits.memory`。之後要調高，照[服務設定](../configure/service-settings.mdx)到**設定** → **運算資源**。
-- **提示**。`variable list` 和 `domain list` 會問要用哪個專案。加上 `-i=false`，並用參數指定專案和服務，它們就不會停下來等回答。
+- **提示**。`variable list` 和 `domain list` 會問要用哪個專案。加上 `-i=false`，並用參數指定專案和服務，指令就不會停下來等回答。
 - **輸出大小**。`service exec` 最多回傳 3 MB。把傾印檔寫在服務裡的檔案，再分成小於 3 MB 的片段讀出來，或從外部連到資料庫。
 - **SQLite**。不要複製應用程式正開著的 SQLite 檔案。用 `sqlite3 app.db .dump > app.sql` 做邏輯複製，再用 `sqlite3 new.db < app.sql` 還原。
 
@@ -134,7 +134,7 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 
 - Linux，有 systemd，x86-64 或 ARM64。
 - 有公開 IP，連接埠 80 和 443 對網際網路開放，Let's Encrypt 會從 80 連進來驗證。
-- 記憶體要夠服務在 Zeabur 上用的量，另外 K3s 約需 1900 MiB，也要留一些給 Zeabur 開源版和它的元件。磁碟至少空出 30 GiB，再加上要搬的資料大小，並留些餘裕。
+- 記憶體要夠服務在 Zeabur 上用的量，另外 K3s 約需 1900 MiB，也要留一些給 Zeabur 開源版和元件。磁碟至少空出 30 GiB，再加上要搬的資料大小，並留些餘裕。
 
 只透過服務商自己的 MCP 伺服器或 CLI 建立伺服器，例如 Hetzner（`hcloud`）、DigitalOcean（`doctl`）、Vultr（`vultr-cli`）、阿里雲（`aliyun`）、騰訊雲（`tccli`）、Linode（`linode-cli`）、AWS（`aws`）或 Google Cloud（`gcloud`）。帳號和付款方式由使用者在服務商自己的網站設定。建立伺服器就會開始計費，所以先寫出方案、地區和每月價格，等使用者同意。
 
@@ -221,7 +221,7 @@ sudo k3s kubectl apply --server-side -f shop/
 ### 7. 還原資料並測試
 
 - 資料庫：在 Zeabur 開源版建立種類和主要版本都跟 Zeabur 相同的資料庫。就緒後，用匯出時同一個主要版本的工具還原，例如 `pg_restore`。連線方式見資料庫頁面的「從叢集外連線」。
-- 磁碟區：先把匯出的檔案複製到伺服器。用 `busybox` 這類小映像檔啟動一個叫 `copy-data` 的暫時 Pod，把新磁碟掛在 `/data`，等它就緒後用 tar 把檔案傳進去，傳完刪掉這個 Pod。
+- 磁碟區：先把匯出的檔案複製到伺服器。用 `busybox` 這類小映像檔啟動一個叫 `copy-data` 的暫時 Pod，把新磁碟掛在 `/data`，等 Pod 就緒後用 tar 把檔案傳進去，傳完刪掉這個 Pod。
 
   ```sh
   tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data

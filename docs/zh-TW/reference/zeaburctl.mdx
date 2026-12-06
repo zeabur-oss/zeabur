@@ -5,20 +5,20 @@ description: 用目前的 kubeconfig 開啟 Zeabur 開源版、上傳資料夾�
 
 已有能連線到叢集的 kubeconfig 時，執行 `zeaburctl ui` 就會在本機開啟 Zeabur 開源版。讀取、**檢查變更**與確認後的套用都使用該 context 的權限，叢集裡不需要先安裝 Zeabur 開源版伺服器。
 
-在裝了 [Homebrew](https://brew.sh) 的 Apple 晶片 Mac 或 Linux 上，可以用它安裝，之後用 `brew upgrade` 更新：
+在裝了 [Homebrew](https://brew.sh) 的 Apple 晶片 Mac 或 Linux 上，可以用 Homebrew 安裝，之後用 `brew upgrade` 更新：
 
 ```sh
 brew tap zeabur-oss/tap
 brew install zeabur-oss/tap/zeaburctl
 ```
 
-想試用最新的預先發行版本，就安裝 `zeaburctl-beta`。它裝的也是 `zeaburctl` 指令，所以要先解除安裝 `zeaburctl`：
+想試用最新的預先發行版本，就安裝 `zeaburctl-beta`。`zeaburctl-beta` 裝的也是 `zeaburctl` 指令，所以要先解除安裝 `zeaburctl`：
 
 ```sh
 brew install zeabur-oss/tap/zeaburctl-beta
 ```
 
-也可以依[發行檔與驗證](./releases.mdx)下載符合作業系統和處理器的執行檔。Windows 請下載 `zeaburctl-v<version>-windows-amd64.zip`，解壓出 `zeaburctl.exe`，在 PowerShell 或命令提示字元裡執行。有新版時，`zeaburctl` 每天最多印出一行提醒。它會傳送什麼、怎麼關閉，見[檢查更新](./telemetry.mdx#檢查更新)。
+也可以依[發行檔與驗證](./releases.mdx)下載符合作業系統和處理器的執行檔。Windows 請下載 `zeaburctl-v<version>-windows-amd64.zip`，解壓出 `zeaburctl.exe`，在 PowerShell 或命令提示字元裡執行。有新版時，`zeaburctl` 每天最多印出一行提醒。這項檢查會傳送什麼、怎麼關閉，見[檢查更新](./telemetry.mdx#檢查更新)。
 
 ## 指令
 
@@ -114,7 +114,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 ### 選擇專案與服務
 
-沒給 `--project` 時，指令用 kubeconfig context 的 Namespace，並印出用的是哪個專案；權杖只在一個專案有角色時，API 權杖的 kubeconfig 就會設定它。context 沒有設定 Namespace 時，指令會在終端機讓你從清單選專案。如果沒給 `--service`，指令會詢問服務名稱，預設用資料夾名稱。
+沒給 `--project` 時，指令用 kubeconfig context 的 Namespace，並印出用的是哪個專案。權杖只在一個專案有角色時，API 權杖的 kubeconfig 就會設定這個 Namespace。context 沒有設定 Namespace 時，指令會在終端機讓你從清單選專案。如果沒給 `--service`，指令會詢問服務名稱，預設用資料夾名稱。
 
 如果服務不存在，指令會在建立前詢問一次。加上 `--yes` 可以跳過這次確認。
 
@@ -189,7 +189,7 @@ zeaburctl templates export <id> --project <專案> [--domain <網域>] [--cluste
 - 輸出最前面是存放範本密碼和金鑰的機密變數。每次執行都會產生新的值，所以存下一份輸出，套用那個檔案。
 - 沒給的必填欄位、網域和簽發者會以 `<名稱>` 佔位符出現。套用前用上面的選項給值，再匯出一次。
 - 範本 ID 不存在、值不符合欄位格式，或用 `--set` 指定了會自動產生的欄位，指令都會停下。
-- 叢集缺少範本需要的元件時，指令會在 stderr 說明，並寫出安裝它的 `zeaburctl components export` 指令。連不到叢集時，會說沒檢查元件，物件照樣印出。
+- 叢集缺少範本需要的元件時，指令會在 stderr 說明，並寫出安裝這個元件的 `zeaburctl components export` 指令。連不到叢集時，會說沒檢查元件，物件照樣印出。
 
 要讓 Coding Agent 這樣部署範本，用[交給 Agent 部署](../deploy/templates.mdx#交給-agent-部署)裡的提示。
 

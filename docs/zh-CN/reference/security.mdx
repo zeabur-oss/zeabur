@@ -13,7 +13,7 @@ description: 了解登录、机密、应用变更、终端和主机的权限及�
 
 Zeabur 开源版自身持有的机密只有 OAuth client secret 和变更令牌密钥。Chart 只接受预先创建的 client Secret，不接受将 client secret 写成 Helm value。能读取 Zeabur 开源版 Namespace 中的 Secret，或能 exec 进入 Zeabur 开源版副本的权限，只授予管理员。
 
-管理员账号只能用通行密钥登录，登录后就有整个集群的完整权限，没有再次确认的步骤，因此建议管理员日常工作时改用另一个普通账号。会话闲置 1 小时后结束；管理员账号可改为 15 分钟，开启 AAL3 时也是 15 分钟。会话最长持续 12 小时，在此之前令牌会自动更新。账号类型、时长和 AAL3 见[权限](./permissions.mdx#管理员账号和普通账号)。
+管理员账号只能用通行密钥登录，登录后就有整个集群的完整权限，没有再次确认的步骤，因此建议管理员日常工作时改用另一个普通账号。会话闲置 1 小时后结束，但管理员账号可改为 15 分钟，开启 AAL3 时也是 15 分钟。会话最长持续 12 小时，在此之前令牌会自动更新。账号类型、时长和 AAL3 见[权限](./permissions.mdx#管理员账号和普通账号)。
 
 ### Zeabur Identity 的内部证书
 
@@ -85,7 +85,7 @@ Zeabur 开源版让 kube-apiserver 保持直接可访问（TCP 6443）。每个�
 尽量不要向互联网开放，改用下面的做法：
 
 - 通过私有网络或 VPN 连接。
-- 只为一件事（例如部署步骤）在集群里运行一个小服务，放在 HTTPS 后面，使用它自己的 ServiceAccount。调用方就不需要访问 API。
+- 只为一件事（例如部署步骤）在集群里运行一个小服务，放在 HTTPS 后面，使用专用的 ServiceAccount。调用方就不需要访问 API。
 
 K3s 的工作节点也是通过 6443 加入。向互联网关闭 6443 时，工作节点要通过私有网络加入，见[节点](../cluster/nodes.mdx)。
 
@@ -101,7 +101,7 @@ K3s 的工作节点也是通过 6443 加入。向互联网关闭 6443 时，工�
 
 变更令牌使用 AES-256-GCM 加密和验证，绑定用户名、组、项目、请求和对象版本，有效期为 10 分钟。更换密钥后，尚未应用的令牌全部失效。`zeaburctl ui` 每次启动都会生成新密钥。
 
-应用前，Zeabur 开源版重新读取对象、核对版本，并使用用户当前的权限对每次写入执行 dry-run。正式写入时携带 `resourceVersion` 或删除前置条件；如果对象在此期间发生变化，就不会写入。
+应用前，Zeabur 开源版重新读取对象、核对版本，并使用用户当前的权限对每次写入执行 dry-run。正式写入时携带 `resourceVersion` 或删除前置条件，如果对象在此期间发生变化，就不会写入。
 
 多个对象按顺序写入，如果后面的写入失败，前面已成功写入的对象会留在集群中。根据错误消息列出的已应用项目确认当前状态，再重新**检查变更**。
 
@@ -135,7 +135,7 @@ Zeabur 开源版的信任范围是整个集群：能登录的人都是可信用�
 平台组件所在的 Namespace 带有 `zeabur.com/platform: "true"` 标签。集群中存在这个标签时，Zeabur 开源版创建项目会写入三个对象：
 
 - Namespace，带有 `zeabur.com/project` 标签和 Pod Security 标签。
-- ServiceAccount `default`，`automountServiceAccountToken: false`。未指定 ServiceAccount 的副本不会获得 token；需要调用 Kubernetes API 的工作负载应自行指定 ServiceAccount。
+- ServiceAccount `default`，`automountServiceAccountToken: false`。未指定 ServiceAccount 的副本不会获得 token。需要调用 Kubernetes API 的工作负载应自行指定 ServiceAccount。
 - NetworkPolicy `zeabur-project`：项目中的每个副本都只接受以下来源的连接，不限制出站连接。
   - 同一项目的副本。
   - 带有 `zeabur.com/platform: "true"` 标签的 Namespace，也就是 Ingress controller、指标采集和数据库 operator 这些平台组件。
@@ -251,7 +251,7 @@ K3s 和 RKE2 开启机密加密后，会加密存储的 Secret，加密方式为
 - K3s：`/var/lib/rancher/k3s/server/cred/encryption-config.json`
 - RKE2：`/var/lib/rancher/rke2/server/cred/encryption-config.json`
 
-获得 server 磁盘或 root 权限的人也能获得密钥，这部分依靠磁盘加密保护。通过 API 读取时，Kubernetes 会自动解密；RBAC 允许 `get`、`list` 或 `watch` Secret 的人都能看到值，这部分依靠[成员权限](./permissions.mdx)控制。
+获得 server 磁盘或 root 权限的人也能获得密钥，这部分依靠磁盘加密保护。通过 API 读取时，Kubernetes 会自动解密，所以 RBAC 允许 `get`、`list` 或 `watch` Secret 的人都能看到值，这部分依靠[成员权限](./permissions.mdx)控制。
 
 要检查加密状态，在 server 上运行：
 

@@ -3,7 +3,7 @@ title: API 權杖
 description: 讓腳本和 CI 用各專案的角色呼叫 Kubernetes API，權杖會到期。
 ---
 
-腳本或 CI 不需要任何人登入，也能用 API 權杖操作叢集。管理員在**成員**頁建立權杖，像給成員權限一樣，替它在各專案設定角色。權杖跟 kubectl 一樣直接呼叫 kube-apiserver，能做什麼由 Kubernetes RBAC 決定。每個權杖都會到期。
+腳本或 CI 不需要任何人登入，也能用 API 權杖操作叢集。管理員在**成員**頁建立權杖，像給成員權限一樣，在各專案設定角色。權杖跟 kubectl 一樣直接呼叫 kube-apiserver，能做什麼由 Kubernetes RBAC 決定。每個權杖都會到期。
 
 ## 開始前
 
@@ -41,7 +41,7 @@ kube-apiserver 在每個 server 節點的 TCP 6443 上，例如 `https://203.0.1
 kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 ```
 
-印出 `https://127.0.0.1:6443` 表示那份 kubeconfig 是在伺服器上用的。請改用你連到伺服器的位址，例如在 Zeatend 連線方式畫面填的位址。要用網域或其他位址連 API 時，把它加到 K3s 或 RKE2 設定檔的 `tls-san`（Zeatend 是 `host.tlsSan`），憑證才會涵蓋它。
+印出 `https://127.0.0.1:6443` 表示那份 kubeconfig 是在伺服器上用的。請改用你連到伺服器的位址，例如在 Zeatend 連線方式畫面填的位址。要用網域或其他位址連 API 時，把這個位址加到 K3s 或 RKE2 設定檔的 `tls-san`（Zeatend 是 `host.tlsSan`），憑證才會涵蓋。
 </Step>
 <Step>
 ### 存成檔案
@@ -52,7 +52,7 @@ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 chmod 600 deploy-shop.yaml
 ```
 
-拿到這個檔案的人，在權杖到期前都能用它的權限。
+拿到這個檔案的人，在權杖到期前都能用權杖的權限。
 </Step>
 <Step>
 ### 填上位址
@@ -116,7 +116,7 @@ TOKEN='<權杖>'
 
 ## 權杖能做什麼
 
-權杖只有你在各專案給它的角色，加上 `zeabur-member`，可以讀節點和 Namespace 的名稱。**檢視者**權杖能看專案裡各服務的狀態。**開發者**權杖還能：
+權杖只有你在各專案給的角色，加上 `zeabur-member`，可以讀節點和 Namespace 的名稱。**檢視者**權杖能看專案裡各服務的狀態。**開發者**權杖還能：
 
 - 換服務的映像檔、調整副本數，以及重新啟動。
 - 讀取和編輯機密變數，設定環境變數。
@@ -131,7 +131,7 @@ TOKEN='<權杖>'
 
 ### 不要把管理員的 kubeconfig 交給 CI
 
-沒有管理員權杖。管理員帳號只能用通行密鑰登入，有完整權限的權杖會繞過這道關卡。它還能自己建立新的身分，所以刪掉權杖也收不回它的權限。
+沒有管理員權杖。管理員帳號只能用通行密鑰登入，有完整權限的權杖會繞過這道關卡。這種權杖還能自己建立新的身分，所以刪掉權杖也收不回權限。
 
 <Callout type="warn">
 絕對不要把管理員的 kubeconfig 放進 CI、其他服務的機密，或交給 Agent 保管。管理員的 kubeconfig 能做叢集裡所有的事，一旦外洩，整個叢集和裡面所有資料都會跟著外洩。每個權杖只在需要的專案給角色，能用檢視者就不要用開發者。
@@ -139,7 +139,7 @@ TOKEN='<權杖>'
 
 需要在整個叢集操作時，例如建立專案、安裝元件、管理節點或叢集備份，請以管理員身分用你自己的 kubeconfig。詳見[管理員帳號和一般帳號](./permissions.mdx#管理員帳號和一般帳號)。
 
-真的要讓叢集外的系統自動做某個管理員操作時，為這一個操作寫個小程式：給它自己的 ServiceAccount，只綁定這個操作需要的 verb 和資源，除此之外什麼都不做。
+真的要讓叢集外的系統自動做某個管理員操作時，為這一個操作寫個小程式：給這個程式自己的 ServiceAccount，只綁定這個操作需要的 verb 和資源，除此之外什麼都不做。
 
 ## 常見操作
 
@@ -276,6 +276,6 @@ Zeabur 開源版用管理員自己的權限寫入這些物件：
 | 各專案中的 `RoleBinding zeabur-api-token-<name>` | 綁定 `zeabur-project-developer` 或 `zeabur-project-viewer` 給該 ServiceAccount |
 | `ClusterRoleBinding zeabur-api-token-<name>` | 跟成員一樣綁定 `zeabur-member` |
 
-權杖本身來自對該 ServiceAccount 的 TokenRequest，Zeabur 開源版不會存進 Secret 或其他地方。刪除權杖會刪掉它的 binding 和 ServiceAccount。
+權杖本身來自對該 ServiceAccount 的 TokenRequest，Zeabur 開源版不會存進 Secret 或其他地方。刪除權杖會刪掉對應的 binding 和 ServiceAccount。
 
 Chart 會建立 `zeabur-api-tokens` Namespace，裡面不跑其他東西。只有管理員在那裡有權限，所以其他人沒辦法申請權杖，也沒辦法讓 Pod 以權杖的身分執行。見[API 權杖與 RBAC](./permissions.mdx#api-權杖與-rbac)。
