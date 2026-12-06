@@ -1764,7 +1764,8 @@ export const zhTW: Messages = {
     `Zeabur Builder 會用你的儲存庫建置 ${service}，每次建置完成就會上線。`,
   "confirm.setBuildUpload": (service) =>
     `Zeabur Builder 會用你上傳的資料夾建置 ${service}，每次建置完成就會上線。`,
-  "confirm.removeBuild": (service) => `Zeabur Builder 會停止建置 ${service}，並刪除這個服務的 Build。`,
+  "confirm.removeBuild": (service) =>
+    `Zeabur Builder 會停止建置 ${service}，並刪除這個服務的 Build。`,
   "confirm.rebuild": (build) => `Zeabur Builder 會用分支最新的提交重新建置 ${build}。`,
   "confirm.buildOptions": (build) => `從下一次建置起，Zeabur Builder 用這些選項建置 ${build}。`,
   "confirm.uploadToken": (build) => `Zeabur Builder 會讓你在 15 分鐘內上傳資料夾到 ${build}。`,

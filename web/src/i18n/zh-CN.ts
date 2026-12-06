@@ -823,7 +823,8 @@ export const zhCN: Messages = {
     "Zeabur 拿不到源码。确认仓库地址、分支和访问权限都没问题，再重新构建。",
   "builds.reason.RegistryCredentialsMissing":
     "构建器登录不了镜像仓库。请管理这个集群的人补上仓库的凭据。",
-  "builds.reason.Timeout": "构建用时太长，被中止了。重新构建一次，还是超时的话，就把构建的内容缩小。",
+  "builds.reason.Timeout":
+    "构建用时太长，被中止了。重新构建一次，还是超时的话，就把构建的内容缩小。",
   "builds.reason.BuildFailed": "构建中途出错。展开详细信息看是哪一步。",
   "builds.reason.InfraError": "构建做到一半被中断了。重新构建一次。",
   "builds.reason.BuildkitdNotStarted":
@@ -1761,7 +1762,8 @@ export const zhCN: Messages = {
     `Zeabur Builder 会用你的仓库构建 ${service}，每次构建完成就会上线。`,
   "confirm.setBuildUpload": (service) =>
     `Zeabur Builder 会用你上传的文件夹构建 ${service}，每次构建完成就会上线。`,
-  "confirm.removeBuild": (service) => `Zeabur Builder 会停止构建 ${service}，并删除这个服务的 Build。`,
+  "confirm.removeBuild": (service) =>
+    `Zeabur Builder 会停止构建 ${service}，并删除这个服务的 Build。`,
   "confirm.rebuild": (build) => `Zeabur Builder 会用分支最新的提交重新构建 ${build}。`,
   "confirm.buildOptions": (build) => `从下一次构建起，Zeabur Builder 用这些选项构建 ${build}。`,
   "confirm.uploadToken": (build) => `Zeabur Builder 会让你在 15 分钟内上传文件夹到 ${build}。`,
