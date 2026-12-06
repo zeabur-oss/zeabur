@@ -62,7 +62,7 @@ async fn created(
     let served = kinds
         .iter()
         .any(|k| k.group == AUTOSCALERS.group && k.kind == AUTOSCALERS.kind);
-    if !served || !may_create(cluster, project).await {
+    if !served || !may(cluster, "create", project).await {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
@@ -90,12 +90,12 @@ async fn created(
     Ok(out)
 }
 
-/// Whether kube-apiserver lets the person create autoscalers in `project`. The autoscaler is
-/// optional, so a person who may not create one still creates the service, without it; an
-/// unanswered review counts as no.
-async fn may_create(cluster: &dyn Cluster, project: &str) -> bool {
+/// Whether kube-apiserver lets the person `verb` autoscalers in `project`. The autoscaler is
+/// optional, so a person who may not create or delete one still creates or deletes the service,
+/// without it; an unanswered review counts as no.
+async fn may(cluster: &dyn Cluster, verb: &str, project: &str) -> bool {
     let right = Denied::new(
-        "create",
+        verb,
         AUTOSCALERS.group,
         AUTOSCALERS.resource,
         Some(project),
@@ -105,7 +105,8 @@ async fn may_create(cluster: &dyn Cluster, project: &str) -> bool {
 }
 
 /// A `delete` of each autoscaler Zeabur made for a service that `request` deletes with what it
-/// made. Nothing when the cluster does not serve the kind or the person may not list it.
+/// made. Nothing when the cluster does not serve the kind or the person may not list or delete
+/// it; an autoscaler left behind measures nothing.
 async fn deleted(
     cluster: &dyn Cluster,
     project: &str,
@@ -127,7 +128,7 @@ async fn deleted(
             zeabur_plan::workload_of(resource, name)
         })
         .collect();
-    if workloads.is_empty() {
+    if workloads.is_empty() || !may(cluster, "delete", project).await {
         return Ok(Vec::new());
     }
     let objects = match modules::read_in(cluster, &AUTOSCALERS, Some(project)).await {

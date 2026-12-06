@@ -211,6 +211,33 @@ mod tests {
         );
     }
 
+    /// Given a person who may read autoscalers but not delete them, when `web` is deleted with
+    /// what it made, then the plan deletes the Deployment and leaves the autoscaler.
+    #[tokio::test]
+    async fn a_person_who_may_not_delete_an_autoscaler_still_deletes_the_service() {
+        let cluster = cluster();
+        serve_autoscalers(&cluster);
+        add(&cluster, vec![autoscaler("web", "web", true, None)]);
+        cluster.update(|s| {
+            s.refused_rights
+                .insert("delete verticalpodautoscalers".to_owned());
+        });
+        let app = app(&cluster);
+        let request = json!({"changes": [{"op": "delete", "name": "web", "owned": true,
+            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]});
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert!(
+            planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|o| o["target"]["kind"] != "VerticalPodAutoscaler"),
+            "{planned}"
+        );
+    }
+
     /// Given no `VerticalPodAutoscaler` kind, the recommendations say the component is not
     /// installed.
     #[tokio::test]
