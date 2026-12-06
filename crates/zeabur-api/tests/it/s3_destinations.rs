@@ -26,8 +26,10 @@ mod tests {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();
+        let velero: Namespace =
+            serde_json::from_value(json!({"metadata": {"name": "velero"}})).unwrap();
         let cluster = MemoryCluster::new(State {
-            namespaces: vec![namespace],
+            namespaces: vec![namespace, velero],
             objects: BTreeMap::from([(
                 "shop".to_owned(),
                 NamespaceObjects {
@@ -44,6 +46,7 @@ mod tests {
             .into_iter()
             .map(|(r, k)| ServedResource::readable("velero.io", "v1", r, k, true))
             .collect(),
+            namespace_lifecycle: true,
             ..State::default()
         });
         cluster.update(|s| crate::velero::run_velero(s, "velero"));
@@ -112,6 +115,35 @@ mod tests {
         assert_eq!(planned["writes"].as_array().unwrap().len(), 1, "{planned}");
         let (_, done) = applied(&app, BASE, &json!({"op": "remove", "name": "r2"})).await;
         assert_eq!(done["written"], json!(["ConfigMap/r2", "Secret/r2"]));
+    }
+
+    #[tokio::test]
+    async fn the_first_destination_creates_its_namespace_before_the_objects_in_it() {
+        let cluster = cluster();
+        let has_namespace = |s: &State| {
+            s.namespaces
+                .iter()
+                .any(|n| n.metadata.name.as_deref() == Some(NAMESPACE))
+        };
+        assert_eq!(cluster.inspect(has_namespace), Some(false));
+        let app = app(&cluster);
+        register(&app).await;
+        let written: Vec<(String, String)> = cluster
+            .inspect(|s| {
+                s.writes
+                    .iter()
+                    .map(|w| (w.target.kind.clone(), w.target.namespace.clone()))
+                    .collect()
+            })
+            .unwrap();
+        assert_eq!(
+            written,
+            [
+                ("Namespace".to_owned(), String::new()),
+                ("ConfigMap".to_owned(), NAMESPACE.to_owned()),
+                ("Secret".to_owned(), NAMESPACE.to_owned()),
+            ]
+        );
     }
 
     #[tokio::test]

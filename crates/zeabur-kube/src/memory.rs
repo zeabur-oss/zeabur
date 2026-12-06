@@ -39,6 +39,10 @@ use crate::port::{
 
 /// What the in-memory cluster holds.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch turns on one independent behaviour of the cluster"
+)]
 pub struct State {
     /// The kubeconfig's name for the cluster ([`Cluster::kubeconfig_name`]); empty: none.
     pub name: String,
@@ -100,6 +104,10 @@ pub struct State {
     pub writes: Vec<WriteRequest>,
     /// How many dry-run writes were made.
     pub dry_runs: usize,
+    /// Refuses a new object, dry run or not, in a namespace that is not in
+    /// [`State::namespaces`], as kube-apiserver's `NamespaceLifecycle` admission does. Off by
+    /// default: many fixtures hold objects in namespaces they do not list.
+    pub namespace_lifecycle: bool,
     /// Objects whose writes are refused with `403 Forbidden`, as `kind/name`.
     pub forbidden_writes: BTreeSet<String>,
     /// Objects whose writes, dry runs included, admission refuses after the person's rights
@@ -1352,6 +1360,24 @@ impl Cluster for MemoryCluster {
             }
             let warnings = state.write_warnings.get(&what).cloned().unwrap_or_default();
             let current = state.stored(target)?;
+            // The NamespaceLifecycle admission plugin refuses a new object, dry run or not, in a
+            // namespace that does not exist (k8s.io/apiserver/pkg/admission/plugin/namespace/
+            // lifecycle/admission.go, `Admit`).
+            if state.namespace_lifecycle
+                && current.is_none()
+                && !target.namespace.is_empty()
+                && target.kind != "Namespace"
+                && matches!(
+                    request.body,
+                    WriteBody::Create(_) | WriteBody::Apply(_) | WriteBody::ApplyAs { .. }
+                )
+                && !state
+                    .namespaces
+                    .iter()
+                    .any(|n| n.metadata.name.as_ref() == Some(&target.namespace))
+            {
+                return Err(not_found(&format!("namespaces \"{}\"", target.namespace)));
+            }
             let version = current
                 .as_ref()
                 .and_then(|o| o.pointer("/metadata/resourceVersion"))

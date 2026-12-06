@@ -997,6 +997,7 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
 }
 
 /// Carries out a destinations plan by its token: checks it, dry-runs every write, then writes.
+/// A Namespace the plan creates is written before the others are dry-run.
 #[utoipa::path(post, path = "/api/v1/cluster/s3-destinations/apply", tag = "cluster",
     operation_id = "applyS3Destinations", request_body = S3DestinationsApply,
     responses((status = 200, body = S3DestinationsApplied),
@@ -1035,11 +1036,19 @@ pub(crate) async fn apply(
             "The destination or a copy of its keys changed after the plan was made.",
         )));
     }
-    for write in &writes {
-        send(cluster.as_ref(), write, true).await?;
-    }
-    for write in &writes {
-        send(cluster.as_ref(), write, false).await?;
+    // kube-apiserver refuses a dry run of an object in a namespace that does not exist yet, so
+    // the Namespace is dry-run and written before the objects in it.
+    let (namespaces, rest): (Vec<&Planned>, Vec<&Planned>) =
+        writes.iter().partition(|w| w.target.kind == "Namespace");
+    for (dry_run, group) in [
+        (true, &namespaces),
+        (false, &namespaces),
+        (true, &rest),
+        (false, &rest),
+    ] {
+        for write in group {
+            send(cluster.as_ref(), write, dry_run).await?;
+        }
     }
     Ok(Json(S3DestinationsApplied {
         written: writes
