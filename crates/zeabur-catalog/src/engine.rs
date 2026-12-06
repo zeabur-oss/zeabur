@@ -2576,7 +2576,7 @@ mod tests {
             component, release, ..
         }) = install.missing()
         else {
-            panic!("{:?}", install.missing());
+            panic!("velero's settings are not refused as invalid");
         };
         assert_eq!((component.as_str(), release.as_str()), ("velero", "velero"));
     }
