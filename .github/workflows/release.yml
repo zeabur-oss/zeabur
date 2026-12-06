@@ -201,7 +201,7 @@ jobs:
           retention-days: 7
 
   # The archive, the chart and the image as built, on the development cluster with Zeabur Identity
-  # at xtask/pins/zeabur-identity.
+  # at the release of the chart's identity dependency.
   smoke:
     name: smoke (linux-${{ matrix.arch }})
     needs: [zeabur-build, zeaburctl-build]

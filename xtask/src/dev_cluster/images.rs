@@ -12,6 +12,8 @@ use crate::checkout::{self, Pin};
 use crate::output;
 
 pub(crate) const BUSYBOX: &str = "busybox:1.37";
+/// Zeabur's chart, whose `identity` dependency names the Zeabur Identity release to install.
+const CHART: &str = "deploy/chart/zeabur/Chart.yaml";
 const IDENTITY_DEV: &str = "docker.io/library/zeabur-identity:dev";
 const ZEABUR_DEV: &str = "docker.io/library/zeabur:dev";
 const PROXY_DEV: &str = "docker.io/library/zeabur-proxy:dev";
@@ -38,7 +40,7 @@ pub(crate) struct Built {
 
 /// Zeabur Identity and its `zeabur-identityctl`, and, unless `zeabur_image` is given, Zeabur and
 /// Zeabur Proxy built from this checkout. Zeabur Identity is built from `identity_src`, else it is
-/// the published release that `xtask/pins/zeabur-identity` names.
+/// the published release that the chart's `identity` dependency names.
 pub(crate) fn build(
     dev: &DevCluster,
     identity_src: Option<&Path>,
@@ -54,10 +56,7 @@ pub(crate) fn build(
         push.push(identity.clone());
         identity
     } else {
-        let tag = match read_pin(dev, "xtask/pins/zeabur-identity")? {
-            Pin::Tag(tag) => tag,
-            Pin::Commit(commit) => return Err(no_release(&commit)),
-        };
+        let tag = identity_tag(dev)?;
         let release = identity_release::fetch(dev, &tag)?.ok_or_else(|| no_release(&tag))?;
         output::say(&format!(
             "Zeabur Identity: release {tag}, {}",
@@ -97,10 +96,40 @@ pub(crate) fn build(
     })
 }
 
-fn no_release(pin: &str) -> String {
+/// The chart's dependency on Zeabur Identity's chart, which has the version of its release.
+#[derive(serde::Deserialize)]
+struct Chart {
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(serde::Deserialize)]
+struct Dependency {
+    name: String,
+    version: String,
+}
+
+/// The release tag of the Zeabur Identity that the chart installs: `v` and the version of its
+/// `identity` dependency.
+fn identity_tag(dev: &DevCluster) -> Result<String, String> {
+    let path = dev.root.join(CHART);
+    let text = fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    chart_identity_tag(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn chart_identity_tag(chart: &str) -> Result<String, String> {
+    let chart: Chart = serde_saphyr::from_str(chart).map_err(|e| e.to_string())?;
+    chart
+        .dependencies
+        .into_iter()
+        .find(|d| d.name == "identity")
+        .map(|d| format!("v{}", d.version))
+        .ok_or_else(|| "no dependency named identity".to_owned())
+}
+
+fn no_release(tag: &str) -> String {
     format!(
-        "xtask/pins/zeabur-identity is {pin}, which has no Zeabur Identity release: \
-         pin a release tag, or set ZEABUR_IDENTITY_SRC to a checkout to build"
+        "{CHART} installs Zeabur Identity {tag}, which has no release: \
+         set ZEABUR_IDENTITY_SRC to a checkout to build"
     )
 }
 
@@ -271,7 +300,16 @@ pub(crate) fn split_tag(image: &str) -> (&str, Option<&str>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{REGISTRY_HOST, joint_tag, registry_path, short_name, split_tag};
+    use super::{
+        REGISTRY_HOST, chart_identity_tag, joint_tag, registry_path, short_name, split_tag,
+    };
+
+    #[test]
+    fn the_identity_release_is_the_charts_identity_dependency() {
+        let chart = "dependencies:\n  - name: other\n    version: 1.0.0\n  - name: identity\n    version: 0.3.6\n    repository: oci://ghcr.io/zeabur-oss/charts\n";
+        assert_eq!(chart_identity_tag(chart).as_deref(), Ok("v0.3.6"));
+        assert!(chart_identity_tag("dependencies: []\n").is_err());
+    }
 
     #[test]
     fn a_name_under_the_registry_is_pushed_as_it_is() {

@@ -60,8 +60,8 @@ pub(crate) struct Up {
     /// What to install besides the cluster.
     #[arg(long, value_enum, default_value_t)]
     pub(crate) profile: Profile,
-    /// Build Zeabur Identity from this working tree, as it is, instead of the release that
-    /// `xtask/pins/zeabur-identity` names.
+    /// Build Zeabur Identity from this working tree, as it is, instead of the release that the
+    /// identity dependency in `deploy/chart/zeabur/Chart.yaml` names.
     #[arg(long, value_name = "DIR", env = "ZEABUR_IDENTITY_SRC")]
     pub(crate) identity_src: Option<PathBuf>,
     /// Build Zeabur Builder from this working tree, as it is (full profile), instead of
