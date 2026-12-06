@@ -13,19 +13,19 @@ import type { Schemas } from "@/api/client"
 import { projectAlertsQuery, projectQuery, projectTimelineQuery } from "@/api/queries"
 import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
 import { Gaps } from "@/components/view-gaps"
-import { Ago, Segmented } from "@/components/bits"
+import { Ago } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { CoverageRow, ProviderNotes, shownCoverage, useBackups } from "@/components/backups"
+import {
+  CoverageRow,
+  failingCoverage,
+  ProviderNotes,
+  shownCoverage,
+  useBackups,
+} from "@/components/backups"
 import {
   NewObjectStorageButton,
   ObjectStorageNotes,
@@ -49,6 +49,7 @@ import {
   statusOf,
   projectDomains,
   type Domain,
+  type Health,
   type Event,
   type Project,
   type Service,
@@ -58,9 +59,6 @@ import { activityTone, warningTone } from "@/model/severity"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
 import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
-
-/** Rows a side block lists before it says "Show all". */
-const SIDE_ROWS = 5
 
 function Heading({
   id,
@@ -100,21 +98,14 @@ export const writerOf = (t: Translate, writer: Entry["writer"]) =>
       : t(`timeline.tool.${writer.tool}`)
     : undefined
 
+/** Warnings and crashes: a service's status and Needs attention already say them. */
 const isTrouble = (entry: Entry) => entry.kind === "warning" || entry.kind === "termination"
 
-/** How many warnings, and how many entries in all, Activity lists. */
-function useActivityCounts(project: string, events: Event[]) {
-  const items = useQuery(projectTimelineQuery(project)).data?.items
-  return {
-    trouble: items ? items.filter(isTrouble).length : events.filter(isWarning).length,
-    total: items ? items.length : events.length,
-  }
-}
-
 /**
- * What happened in the project, newest first: releases, writes and who made them, warnings and
- * crashes. Before the timeline loads, or where it cannot be read, the events stand in. `framed`
- * holds the list in a frame of its own height; `bare` leaves out the heading, for a drawer.
+ * What changed in the project, newest first: releases, writes and who made them. Warnings and
+ * crashes are left out; Needs attention and each service's status carry them. Before the timeline
+ * loads, or where it cannot be read, the events that are not warnings stand in. `framed` holds the
+ * list in a frame of its own height.
  */
 export function Activity({
   project,
@@ -122,59 +113,35 @@ export function Activity({
   events,
   unreadable,
   framed = false,
-  bare = false,
 }: {
   project: string
   services: Service[]
   events: Event[]
   unreadable: Schemas.UnreadableView[]
   framed?: boolean
-  bare?: boolean
 }) {
   const t = useT()
   const timeline = useQuery(projectTimelineQuery(project))
-  const [all, setAll] = useState(false)
   const items = timeline.data?.items
-  const { trouble, total } = useActivityCounts(project, events)
-  const limit = all || framed || bare ? undefined : ACTIVITY_SHOWN
-  const control = (
-    <Segmented
-      label={t("events.show")}
-      value={all ? "all" : "warnings"}
-      onChange={(value) => setAll(value === "all")}
-      options={[
-        { value: "warnings", label: counted(t("events.warnings"), trouble) },
-        { value: "all", label: counted(t("common.all"), total) },
-      ]}
-    />
-  )
+  const limit = framed ? undefined : ACTIVITY_SHOWN
   const list = items ? (
     <TimelineEntries
       project={project}
       services={services}
-      entries={(all ? items : items.filter(isTrouble)).slice(0, limit)}
-      empty={all ? t("timeline.empty") : t("events.noWarnings")}
+      entries={items.filter((entry) => !isTrouble(entry)).slice(0, limit)}
+      empty={t("timeline.empty")}
     />
   ) : (
     <EventEntries
       project={project}
       services={services}
-      events={(all ? events : events.filter(isWarning)).slice(0, limit)}
-      empty={all ? t("events.empty") : t("events.noWarnings")}
+      events={events.filter((event) => !isWarning(event)).slice(0, limit)}
+      empty={t("events.empty")}
     />
   )
   return (
-    <section
-      aria-labelledby={bare ? undefined : "project-activity"}
-      className="flex flex-col gap-3"
-    >
-      {bare ? (
-        <div className="flex">{control}</div>
-      ) : (
-        <Heading id="project-activity" title={t("project.activity")}>
-          {control}
-        </Heading>
-      )}
+    <section aria-labelledby="project-activity" className="flex flex-col gap-3">
+      <Heading id="project-activity" title={t("project.activity")} />
       <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.events)} line />
       {framed ? (
         <div className="max-h-120 overflow-y-auto rounded-xl border border-v2-border bg-card px-4 py-3">
@@ -205,8 +172,6 @@ function TimelineEntries({
   entries: Entry[]
   empty: string
 }) {
-  const t = useT()
-  const write = useSentence()
   if (entries.length === 0)
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -216,74 +181,125 @@ function TimelineEntries({
     )
   return (
     <Timeline>
-      {entries.map((entry, i) => {
-        const service = services.find(
-          (s) => s.kind === entry.workload.kind && s.name === entry.workload.name,
-        )
-        const who = writerOf(t, entry.writer)
-        const named = names(entry)
-        const params = entry.message.params ?? {}
-        const replica = service ? service.pods.find((p) => p.name === params.replica) : undefined
-        const replicaName = params.replica ? (
-          service && replica ? (
-            <Link
-              {...podEventsLink(project, service, replica.name)}
-              className="hover:text-foreground hover:underline"
-              translate="no"
-            >
-              {replica.name}
-            </Link>
-          ) : (
-            <span translate="no">{params.replica}</span>
-          )
-        ) : null
-        const tone = activityTone(entry, service && statusOf(service).health)
-        return (
-          <TimelineItem
-            key={`${entry.at}/${entry.kind}/${entry.workload.name}/${i}`}
-            tone={tone}
-            time={<Ago iso={entry.at} />}
-            title={
-              <span className="wrap-anywhere">
-                {write(entry.message)}
-                {entry.count && entry.count > 1 && params.count === undefined ? (
-                  <span className="text-muted-foreground"> ×{entry.count}</span>
-                ) : null}
-              </span>
-            }
-            meta={
-              named && !who && !replicaName ? undefined : (
-                <span className="flex flex-wrap items-center gap-x-1.5">
-                  {named ? null : service ? (
-                    <Link
-                      {...serviceLink(project, service)}
-                      className="hover:text-foreground hover:underline"
-                      translate="no"
-                    >
-                      {entry.workload.name}
-                    </Link>
-                  ) : (
-                    <span translate="no">{entry.workload.name}</span>
-                  )}
-                  {replicaName ? (
-                    <span>
-                      {t("events.forPod")} {replicaName}
-                    </span>
-                  ) : null}
-                  {who ? <span>{t("timeline.by", who)}</span> : null}
-                </span>
-              )
-            }
-          >
-            {entry.kind === "warning" && params.note ? (
-              <p className="type-meta break-words text-muted-foreground" translate="no">
-                {params.note}
-              </p>
-            ) : undefined}
-          </TimelineItem>
-        )
-      })}
+      {entries.map((entry, i) => (
+        <TimelineRow
+          key={`${entry.at}/${entry.kind}/${entry.workload.name}/${i}`}
+          project={project}
+          services={services}
+          entry={entry}
+        />
+      ))}
     </Timeline>
+  )
+}
+
+/** The replica a change names: a link to its events while the workload still runs it. */
+function ReplicaName({
+  project,
+  service,
+  name,
+}: {
+  project: string
+  service?: Service
+  name: string
+}) {
+  const replica = service?.pods.find((p) => p.name === name)
+  if (!service || !replica) return <span translate="no">{name}</span>
+  return (
+    <Link
+      {...podEventsLink(project, service, replica.name)}
+      className="hover:text-foreground hover:underline"
+      translate="no"
+    >
+      {replica.name}
+    </Link>
+  )
+}
+
+/** The line under a change: the workload unless the sentence names it, the replica, and who. */
+function RowMeta({
+  project,
+  service,
+  entry,
+  who,
+}: {
+  project: string
+  service?: Service
+  entry: Entry
+  who?: string
+}) {
+  const t = useT()
+  const replica = entry.message.params?.replica
+  return (
+    <span className="flex flex-wrap items-center gap-x-1.5">
+      {names(entry) ? null : service ? (
+        <Link
+          {...serviceLink(project, service)}
+          className="hover:text-foreground hover:underline"
+          translate="no"
+        >
+          {entry.workload.name}
+        </Link>
+      ) : (
+        <span translate="no">{entry.workload.name}</span>
+      )}
+      {replica ? (
+        <span>
+          {t("events.forPod")} <ReplicaName project={project} service={service} name={replica} />
+        </span>
+      ) : null}
+      {who ? <span>{t("timeline.by", who)}</span> : null}
+    </span>
+  )
+}
+
+/** How many times a change repeated, when its sentence does not already say. */
+const timesOf = (entry: Entry) =>
+  (entry.count ?? 0) > 1 && entry.message.params?.count === undefined ? entry.count : undefined
+
+/** A warning's note from the cluster, shown under its sentence. */
+const warningNote = (entry: Entry) =>
+  entry.kind === "warning" ? entry.message.params?.note : undefined
+
+/** One change in the timeline: its sentence, the workload and replica it names, and who made it. */
+function TimelineRow({
+  project,
+  services,
+  entry,
+}: {
+  project: string
+  services: Service[]
+  entry: Entry
+}) {
+  const t = useT()
+  const write = useSentence()
+  const service = services.find(
+    (s) => s.kind === entry.workload.kind && s.name === entry.workload.name,
+  )
+  const who = writerOf(t, entry.writer)
+  const note = warningNote(entry)
+  return (
+    <TimelineItem
+      tone={activityTone(entry, service && statusOf(service).health)}
+      time={<Ago iso={entry.at} />}
+      title={
+        <span className="wrap-anywhere">
+          {write(entry.message)}
+          {timesOf(entry) ? <span className="text-muted-foreground"> ×{entry.count}</span> : null}
+        </span>
+      }
+      meta={
+        names(entry) && !who && !entry.message.params?.replica ? undefined : (
+          <RowMeta project={project} service={service} entry={entry} who={who} />
+        )
+      }
+    >
+      {note ? (
+        <p className="type-meta break-words text-muted-foreground" translate="no">
+          {note}
+        </p>
+      ) : undefined}
+    </TimelineItem>
   )
 }
 
@@ -381,60 +397,7 @@ function EventEntries({
   )
 }
 
-function counted(label: string, count: number) {
-  return (
-    <>
-      {label}
-      <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
-    </>
-  )
-}
-
 const sideRow = "flex items-center gap-2.5 border-t border-rule py-2.75"
-
-/** The rows a side block shows: all of a few, else the first `SIDE_ROWS`. */
-const firstRows = <T,>(list: T[]) => (list.length > SIDE_ROWS + 1 ? list.slice(0, SIDE_ROWS) : list)
-
-/** "Show all N" under a side block, opening every row in a drawer with a filter. */
-function ShowAll({
-  count,
-  title,
-  filterLabel,
-  children,
-}: {
-  count: number
-  title: string
-  filterLabel: string
-  children: (needle: string) => ReactNode
-}) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState("")
-  return (
-    <>
-      <Button
-        variant="ghost"
-        size="xs"
-        className="-ml-2.5 self-start"
-        onClick={() => setOpen(true)}
-      >
-        {t("services.showAll", count)}
-      </Button>
-      <Drawer
-        open={open}
-        onOpenChange={setOpen}
-        title={title}
-        closeLabel={t("common.close")}
-        size="xl"
-      >
-        <div className="flex flex-col gap-3">
-          <FilterBox value={query} onChange={setQuery} label={filterLabel} className="sm:w-64" />
-          {children(query.trim().toLowerCase())}
-        </div>
-      </Drawer>
-    </>
-  )
-}
 
 const domainRank = (d: Domain) =>
   (d.https === false ? 0 : 10) + healthRank[statusOf(d.service).health]
@@ -530,56 +493,27 @@ function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
   ))
 }
 
-export function Domains({
+/** Every domain, with a filter: the Domains drawer. */
+function Domains({
   project,
   data,
   refused,
-  bare = false,
 }: {
   project: string
   data: Project
   refused: Schemas.UnreadableView[]
-  /** Every domain with a filter, without the heading: in a drawer. */
-  bare?: boolean
 }) {
   const t = useT()
   const [query, setQuery] = useState("")
   const domains = byException(projectDomains(data))
   const unread = data.routes.filter((r) => (r.unread?.length ?? 0) > 0)
-  if (domains.length === 0 && refused.length === 0 && unread.length === 0) return null
-  if (bare)
-    return (
-      <div className="flex flex-col gap-3">
-        <RefusedKinds unreadable={refused} line />
-        <UnreadRoutes routes={unread} />
-        <FilterBox value={query} onChange={setQuery} label={t("domains.filter")} />
-        <DomainList project={project} domains={domains} needle={query.trim().toLowerCase()} />
-      </div>
-    )
-  const shown = firstRows(domains)
-  const insecure = domains.filter((d) => d.https === false).length
   return (
-    <section aria-labelledby="project-domains" className="flex flex-col gap-1">
-      <Heading id="project-domains" title={t("common.domains")} count={domains.length} />
+    <div className="flex flex-col gap-3">
       <RefusedKinds unreadable={refused} line />
       <UnreadRoutes routes={unread} />
-      {shown.length < domains.length && insecure > 0 ? (
-        <p className="flex items-center gap-1.5 pb-1.5 type-meta text-muted-foreground">
-          <LockSimpleOpenIcon className="size-3.5" aria-hidden="true" />
-          {t("domains.withoutHttps", insecure)}
-        </p>
-      ) : null}
-      {domains.length === 0 ? null : <DomainList project={project} domains={shown} />}
-      {shown.length < domains.length ? (
-        <ShowAll
-          count={domains.length}
-          title={t("common.domains")}
-          filterLabel={t("domains.filter")}
-        >
-          {(needle) => <DomainList project={project} domains={domains} needle={needle} />}
-        </ShowAll>
-      ) : null}
-    </section>
+      <FilterBox value={query} onChange={setQuery} label={t("domains.filter")} />
+      <DomainList project={project} domains={domains} needle={query.trim().toLowerCase()} />
+    </div>
   )
 }
 
@@ -636,12 +570,58 @@ function useVolumes(project: string, data: Project) {
 
 const volumeNames = (row: StorageRow) => row.claims.map((claim) => claim.name).join(", ")
 
+/** A volume's name: its database's, else the claim's with the services that mount it. */
+function VolumeName({ project, row }: { project: string; row: StorageRow }) {
+  const [claim] = row.claims
+  const services = row.claims.flatMap((c) => c.services)
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {row.database ? (
+        <>
+          <Link
+            {...databaseLink(project, row.database)}
+            className="truncate hover:underline"
+            translate="no"
+          >
+            <span className="type-mono">{row.database.name}</span>{" "}
+            <span className="text-muted-foreground">({engineName(row.database.engine)})</span>
+          </Link>
+          <span className="truncate type-meta type-mono text-muted-foreground" translate="no">
+            {volumeNames(row)}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="truncate type-mono" translate="no">
+            {claim?.name}
+          </span>
+          {services.length > 0 ? (
+            <span className="truncate type-meta text-muted-foreground">
+              {services.map((service, j) => (
+                <span key={serviceId(service)}>
+                  {j > 0 ? ", " : ""}
+                  <Link
+                    {...serviceLink(project, service, { tab: "storage" })}
+                    className="hover:text-foreground hover:underline"
+                    translate="no"
+                  >
+                    {service.name}
+                  </Link>
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
 function VolumeRow({ project, volume }: { project: string; volume: Sized }) {
   const t = useT()
   const { memoryParts, amount } = useQuantityFormat()
   const { row, bytes, part } = volume
   const [claim] = row.claims
-  const services = row.claims.flatMap((c) => c.services)
   const [value, unit] = bytes !== undefined ? memoryParts(bytes) : [undefined, undefined]
   return (
     <li className={sideRow}>
@@ -652,45 +632,7 @@ function VolumeRow({ project, volume }: { project: string; volume: Sized }) {
           part >= 0 ? meterPartTone(part) : "hairline-ring ring-idle ring-inset",
         )}
       />
-      <div className="flex min-w-0 flex-1 flex-col">
-        {row.database ? (
-          <>
-            <Link
-              {...databaseLink(project, row.database)}
-              className="truncate hover:underline"
-              translate="no"
-            >
-              <span className="type-mono">{row.database.name}</span>{" "}
-              <span className="text-muted-foreground">({engineName(row.database.engine)})</span>
-            </Link>
-            <span className="truncate type-meta type-mono text-muted-foreground" translate="no">
-              {volumeNames(row)}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="truncate type-mono" translate="no">
-              {claim?.name}
-            </span>
-            {services.length > 0 ? (
-              <span className="truncate type-meta text-muted-foreground">
-                {services.map((service, j) => (
-                  <span key={serviceId(service)}>
-                    {j > 0 ? ", " : ""}
-                    <Link
-                      {...serviceLink(project, service, { tab: "storage" })}
-                      className="hover:text-foreground hover:underline"
-                      translate="no"
-                    >
-                      {service.name}
-                    </Link>
-                  </span>
-                ))}
-              </span>
-            ) : null}
-          </>
-        )}
-      </div>
+      <VolumeName project={project} row={row} />
       {unusedVolume(volume) ? (
         <Tooltip content={t("storage.notMounted")}>
           <span className="flex shrink-0">
@@ -744,69 +686,33 @@ function VolumeList({
   )
 }
 
-export function Storage({
+/** Every volume, with the meter and a filter: the Storage drawer. */
+function Storage({
   project,
   data,
   refused,
-  bare = false,
 }: {
   project: string
   data: Project
   refused: Schemas.UnreadableView[]
-  /** Every volume with a filter, without the heading: in a drawer. */
-  bare?: boolean
 }) {
   const t = useT()
   const { memoryParts } = useQuantityFormat()
   const [query, setQuery] = useState("")
-  const { sized, parts, total, known, unused } = useVolumes(project, data)
+  const { sized, parts, total, known } = useVolumes(project, data)
   const [totalValue, totalUnit] = memoryParts(total)
-  if (sized.length === 0 && refused.length === 0) return null
-  const size = `${totalValue} ${totalUnit}`
-  const meter = total > 0 ? <MeterStack parts={parts} className="my-1.5" /> : null
-  if (bare)
-    return (
-      <div className="flex flex-col gap-3">
-        <RefusedKinds unreadable={refused} line />
-        {known ? (
-          <p className="type-meta text-muted-foreground">
-            {t("storage.onVolumes", size, sized.length)}
-          </p>
-        ) : null}
-        {meter}
-        <FilterBox value={query} onChange={setQuery} label={t("storage.filter")} />
-        <VolumeList project={project} volumes={sized} needle={query.trim().toLowerCase()} />
-      </div>
-    )
-  const shown = firstRows(sized)
-  const many = shown.length < sized.length
-  const count = many
-    ? [known ? t("storage.onVolumes", size, sized.length) : String(sized.length)]
-        .concat(unused > 0 ? [t("resource.unusedCount", unused)] : [])
-        .join(t("common.sep"))
-    : known
-      ? t("storage.requestedTotal", size)
-      : undefined
   return (
-    <section aria-labelledby="project-storage" className="flex flex-col gap-1">
-      <Heading id="project-storage" title={t("tab.storage")} count={count} />
+    <div className="flex flex-col gap-3">
       <RefusedKinds unreadable={refused} line />
-      {sized.length === 0 ? null : (
-        <>
-          {meter}
-          <VolumeList project={project} volumes={shown} />
-          {many ? (
-            <ShowAll
-              count={sized.length}
-              title={t("tab.storage")}
-              filterLabel={t("storage.filter")}
-            >
-              {(needle) => <VolumeList project={project} volumes={sized} needle={needle} />}
-            </ShowAll>
-          ) : null}
-        </>
-      )}
-    </section>
+      {known ? (
+        <p className="type-meta text-muted-foreground">
+          {t("storage.onVolumes", `${totalValue} ${totalUnit}`, sized.length)}
+        </p>
+      ) : null}
+      {total > 0 ? <MeterStack parts={parts} className="my-1.5" /> : null}
+      <FilterBox value={query} onChange={setQuery} label={t("storage.filter")} />
+      <VolumeList project={project} volumes={sized} needle={query.trim().toLowerCase()} />
+    </div>
   )
 }
 
@@ -879,71 +785,30 @@ function StoreSection({
   )
 }
 
-/** Backed-up volumes out of all of them, or undefined before the answer or without volumes. */
-function useBackupCount(project: string) {
-  const data = useBackups(project).data
-  if (!data) return undefined
-  const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
-  if (targets.length === 0) return undefined
-  return {
-    scheduled: targets.filter((c) => c.scheduledBy.length > 0).length,
-    total: targets.length,
-  }
-}
-
-export function Backups({ project, bare = false }: { project: string; bare?: boolean }) {
+/** Each volume, database and the namespace with its backups: the Backups drawer. */
+function Backups({ project }: { project: string }) {
   const t = useT()
-  const backups = useBackups(project)
-  const data = backups.data
+  const data = useBackups(project).data
   if (!data) return null
   const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
-  if (targets.length === 0) return null
-  const scheduled = targets.filter((c) => c.scheduledBy.length > 0).length
   const missing = targets.filter(
     (c) => c.scheduledBy.length === 0 && (c.unreadable?.length ?? 0) === 0,
   ).length
-  const rows = shownCoverage(data.coverage)
-  const list = (
-    <ul className="flex flex-col">
-      {rows.map((c) => (
-        <CoverageRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
-      ))}
-    </ul>
-  )
-  // Two or more volumes without a schedule are one sentence, not a row each saying so.
-  const summarised = missing > 1 || rows.length > SIDE_ROWS + 1
-  const body = (
-    <>
+  return (
+    <div className="flex flex-col gap-1">
       {missing > 1 ? (
         <p className="flex items-center gap-2 py-1.5 text-sm">
           <StatusDot health="warn" />
           {t("backups.unbacked", missing, targets.length)}
         </p>
       ) : null}
-      {summarised && !bare ? (
-        <Collapsible>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("backups.volumes", rows.length)}
-          </CollapsibleTrigger>
-          <CollapsibleContent>{list}</CollapsibleContent>
-        </Collapsible>
-      ) : (
-        list
-      )}
+      <ul className="flex flex-col">
+        {shownCoverage(data.coverage).map((c) => (
+          <CoverageRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
+        ))}
+      </ul>
       <ProviderNotes data={data} />
-    </>
-  )
-  if (bare) return <div className="flex flex-col gap-1">{body}</div>
-  return (
-    <section aria-labelledby="project-backups" className="flex flex-col gap-1">
-      <Heading
-        id="project-backups"
-        title={t("backups.title")}
-        count={t("backups.scheduledOf", scheduled, targets.length)}
-      />
-      {body}
-    </section>
+    </div>
   )
 }
 
@@ -954,17 +819,8 @@ function useProjectAlerts(project: string) {
   return said ? data : undefined
 }
 
-export function Alerts({
-  project,
-  services,
-  bare = false,
-}: {
-  project: string
-  services: Service[]
-  /** Every alert with a filter, without the heading: in a drawer. */
-  bare?: boolean
-}) {
-  const t = useT()
+/** Every runtime alert, newest first: the Runtime alerts drawer. */
+function Alerts({ project, services }: { project: string; services: Service[] }) {
   const data = useProjectAlerts(project)
   if (!data) return null
   const place = (alert: Alert) => {
@@ -980,131 +836,199 @@ export function Alerts({
       </Link>
     )
   }
-  const matching = (needle: string) =>
-    data.items.filter(
-      (a) =>
-        !needle ||
-        [a.rule, a.pod, a.container, a.command, serviceOf(a, services)?.name]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle),
-    )
-  const rows = folded(data.items).length
-  if (bare)
-    return (
-      <div className="flex flex-col gap-3">
-        <AlertsRefused data={data} />
-        <Gaps gaps={data.unread ?? []} />
-        <RecentNote />
-        <AlertList alerts={data.items} place={place} />
-      </div>
-    )
   return (
-    <section aria-labelledby="project-alerts" className="flex flex-col gap-1">
-      <Heading
-        id="project-alerts"
-        title={t("alerts.title")}
-        count={data.state === "installed" ? rows : undefined}
-      />
+    <div className="flex flex-col gap-3">
       <AlertsRefused data={data} />
       <Gaps gaps={data.unread ?? []} />
-      {data.items.length > 0 ? (
-        <>
-          <AlertList alerts={data.items} place={place} limit={SIDE_ROWS} />
-          {rows > SIDE_ROWS ? (
-            <ShowAll count={rows} title={t("alerts.title")} filterLabel={t("alerts.filter")}>
-              {(needle) => (
-                <>
-                  <RecentNote />
-                  <AlertList alerts={matching(needle)} place={place} />
-                </>
-              )}
-            </ShowAll>
-          ) : (
-            <RecentNote />
-          )}
-        </>
-      ) : null}
-    </section>
+      <RecentNote />
+      <AlertList alerts={data.items} place={place} />
+    </div>
+  )
+}
+
+type Part = "alerts" | "domains" | "storage" | "objectStorage" | "backups"
+
+interface Line {
+  part: Part
+  title: string
+  /** The count or fraction beside the title. */
+  count: ReactNode
+  /** What it comes to, when there is more to say than the count. */
+  detail?: string
+  /** A dot when something is wrong: failing backups, domains without HTTPS. */
+  health?: Health
+}
+
+/** The backups line: how many targets are scheduled, and those failing or without a schedule. */
+function useBackupLine(project: string, t: Translate): Line | undefined {
+  const data = useBackups(project).data
+  if (!data) return undefined
+  const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
+  const failing = failingCoverage(data.coverage).length
+  if (targets.length === 0 && failing === 0) return undefined
+  const scheduled = targets.filter((c) => c.scheduledBy.length > 0).length
+  const missing = targets.filter(
+    (c) => c.scheduledBy.length === 0 && (c.unreadable?.length ?? 0) === 0,
+  ).length
+  return {
+    part: "backups",
+    title: t("backups.title"),
+    count: targets.length > 0 ? t("backups.scheduledOf", scheduled, targets.length) : null,
+    ...(failing > 0
+      ? { detail: t("backups.failingCount", failing), health: "fail" as const }
+      : missing > 0
+        ? { detail: t("backups.unbacked", missing, targets.length), health: "warn" as const }
+        : {}),
+  }
+}
+
+/** The storage line: how many volumes, what they request, and how many nothing mounts. With
+ * the volumes unreadable it stays, so the drawer can say why. */
+function useStorageLine(
+  project: string,
+  data: Project,
+  t: Translate,
+  refused: boolean,
+): Line | undefined {
+  const { memoryParts } = useQuantityFormat()
+  const { sized, total, known, unused } = useVolumes(project, data)
+  if (sized.length === 0)
+    return refused ? { part: "storage", title: t("tab.storage"), count: "—" } : undefined
+  const [value, unit] = memoryParts(total)
+  const detail = [
+    ...(known ? [t("storage.requestedTotal", `${value} ${unit}`)] : []),
+    ...(unused > 0 ? [t("resource.unusedCount", unused)] : []),
+  ].join(t("common.sep"))
+  return {
+    part: "storage",
+    title: t("tab.storage"),
+    count: sized.length,
+    ...(detail ? { detail } : {}),
+  }
+}
+
+const alertsLine = (t: Translate, alerts: Schemas.RuntimeAlerts): Line => ({
+  part: "alerts",
+  title: t("alerts.title"),
+  count: alerts.state === "refused" ? "—" : folded(alerts.items).length,
+  ...(alerts.items.length > 0 ? { health: "warn" as const } : {}),
+})
+
+function domainsLine(t: Translate, domains: Domain[]): Line {
+  const insecure = domains.filter((d) => d.https === false).length
+  return {
+    part: "domains",
+    title: t("common.domains"),
+    count: domains.length,
+    ...(insecure > 0
+      ? { detail: t("domains.withoutHttps", insecure), health: "warn" as const }
+      : {}),
+  }
+}
+
+/** Whether a route was listed but could not be read whole: its domains may be missing. */
+const hasUnreadRoutes = (data: Project) => data.routes.some((r) => (r.unread?.length ?? 0) > 0)
+
+const storesLine = (
+  t: Translate,
+  stores: { items: readonly unknown[]; state?: string } | undefined,
+): Line[] =>
+  stores && (stores.items.length > 0 || stores.state === "refused")
+    ? [{ part: "objectStorage", title: t("s3.title"), count: stores.items.length }]
+    : []
+
+/** The lines of the resource summary, in order, each only when its part has something or
+ * Zeabur could not read it. */
+function useResourceLines(
+  project: string,
+  data: Project,
+  refused: { routes: boolean; claims: boolean },
+): Line[] {
+  const t = useT()
+  const alerts = useProjectAlerts(project)
+  const stores = useObjectStorage(project).data
+  const domains = projectDomains(data)
+  const storage = useStorageLine(project, data, t, refused.claims)
+  const backups = useBackupLine(project, t)
+  const routesShown = domains.length > 0 || refused.routes || hasUnreadRoutes(data)
+  return [
+    ...(alerts ? [alertsLine(t, alerts)] : []),
+    ...(routesShown ? [domainsLine(t, domains)] : []),
+    ...(storage ? [storage] : []),
+    ...storesLine(t, stores),
+    ...(backups ? [backups] : []),
+  ]
+}
+
+function ResourceButton({ line, onOpen }: { line: Line; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="flex w-full items-center gap-2.5 py-2.75 text-left hover:text-foreground"
+      onClick={onOpen}
+    >
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-baseline gap-2">
+          <span className="font-medium">{line.title}</span>
+          <span className="type-meta text-muted-foreground tabular-nums">{line.count}</span>
+        </span>
+        {line.detail ? (
+          <span className="flex items-center gap-1.5 type-meta text-muted-foreground">
+            {line.health ? <StatusDot health={line.health} className="size-1.5" /> : null}
+            <span className="truncate">{line.detail}</span>
+          </span>
+        ) : null}
+      </div>
+      {line.health && !line.detail ? <StatusDot health={line.health} /> : null}
+      <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-tertiary" />
+    </button>
   )
 }
 
 /**
- * On a phone with many services: Alerts, Activity, Domains, Storage and Backups as one row of buttons,
- * each opening its section in a drawer.
+ * The project's resources as one summary: runtime alerts, domains, storage, object storage and
+ * backups, a line each with its count and what is wrong, opening the whole list in a drawer.
+ * Problems themselves are in Needs attention; a line only marks that its part has one.
  */
-export function SectionChips({
+export function Resources({
   project,
   data,
-  events,
   unreadable,
 }: {
   project: string
   data: Project
-  events: Event[]
   unreadable: Schemas.UnreadableView[]
 }) {
   const t = useT()
-  const [open, setOpen] = useState<
-    "alerts" | "activity" | "domains" | "storage" | "objectStorage" | "backups"
-  >()
-  const { trouble } = useActivityCounts(project, events)
-  const domains = projectDomains(data).length
-  const volumes = claimsOf(data).length
-  const backups = useBackupCount(project)
-  const alerts = useProjectAlerts(project)
-  const stores = useObjectStorage(project).data?.items.length ?? 0
+  const [open, setOpen] = useState<Part>()
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
-  const chip = (key: NonNullable<typeof open>, label: string, count: ReactNode) => (
-    <Button key={key} variant="outline" size="sm" onClick={() => setOpen(key)}>
-      {label}
-      <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
-    </Button>
-  )
-  const titles = {
-    alerts: t("alerts.title"),
-    activity: t("project.activity"),
-    domains: t("common.domains"),
-    storage: t("tab.storage"),
-    objectStorage: t("s3.title"),
-    backups: t("backups.title"),
-  }
-  const bodies = {
-    alerts: () => <Alerts project={project} services={data.services} bare />,
-    activity: () => (
-      <Activity
-        project={project}
-        services={data.services}
-        events={events}
-        unreadable={unreadable}
-        bare
-      />
-    ),
+  const lines = useResourceLines(project, data, {
+    routes: refused(refusedPlaces.routes).length > 0,
+    claims: refused(refusedPlaces.claims).length > 0,
+  })
+  if (lines.length === 0) return null
+  const bodies: Record<Part, () => ReactNode> = {
+    alerts: () => <Alerts project={project} services={data.services} />,
     domains: () => (
-      <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} bare />
+      <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
     ),
     storage: () => (
-      <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} bare />
+      <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} />
     ),
     objectStorage: () => <ObjectStorageSection project={project} bare />,
-    backups: () => <Backups project={project} bare />,
+    backups: () => <Backups project={project} />,
   }
+  const titles = Object.fromEntries(lines.map((line) => [line.part, line.title]))
   return (
-    <nav aria-label={t("project.sections")} className="flex flex-wrap gap-2">
-      {alerts
-        ? chip(
-            "alerts",
-            t("alerts.title"),
-            alerts.state === "refused" ? "—" : folded(alerts.items).length,
-          )
-        : null}
-      {chip("activity", t("project.activity"), t("events.warningsCount", trouble))}
-      {domains > 0 ? chip("domains", t("common.domains"), domains) : null}
-      {volumes > 0 ? chip("storage", t("tab.storage"), volumes) : null}
-      {stores > 0 ? chip("objectStorage", t("s3.title"), stores) : null}
-      {backups
-        ? chip("backups", t("backups.title"), `${backups.scheduled}/${backups.total}`)
-        : null}
+    <section aria-labelledby="project-resources" className="flex flex-col gap-1">
+      <Heading id="project-resources" title={t("project.resources")} />
+      <ul className="flex flex-col">
+        {lines.map((line) => (
+          <li key={line.part} className="border-t border-rule first:border-t-0">
+            <ResourceButton line={line} onOpen={() => setOpen(line.part)} />
+          </li>
+        ))}
+      </ul>
       <Drawer
         open={open !== undefined}
         onOpenChange={(next) => {
@@ -1112,9 +1036,10 @@ export function SectionChips({
         }}
         title={open ? titles[open] : undefined}
         closeLabel={t("common.close")}
+        size="xl"
       >
         {open ? bodies[open]() : null}
       </Drawer>
-    </nav>
+    </section>
   )
 }

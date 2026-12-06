@@ -46,21 +46,11 @@ import { mapLayout, ProjectMap } from "@/routes/project/architecture"
 import { ProjectData, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import { NextStep } from "@/routes/project/next-step"
 import { ServicesTable } from "@/routes/project/services-table"
-import {
-  Activity,
-  Alerts,
-  Backups,
-  ObjectStorageSection,
-  Domains,
-  SectionChips,
-  Storage,
-} from "@/routes/project/side"
+import { Activity, Resources } from "@/routes/project/side"
 import { projectSearch, type ProjectView } from "@/routes/search"
 
 const route = getRouteApi("/projects/$project")
 
-/** Up to this many services a phone shows each section inline rather than behind a button. */
-const FEW = 4
 /** Groups Needs attention lists before "Show all". */
 const PROBLEMS_SHOWN = 5
 const PROBLEMS_SHOWN_PHONE = 3
@@ -278,13 +268,26 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
   )
 }
 
-function Problems({ project, services }: { project: string; services: Service[] }) {
+/** Needs attention: incidents, services by cause and failing backups, each once. `className`
+ * puts it in a page column of its own, above the map. */
+function Problems({
+  project,
+  services,
+  className,
+}: {
+  project: string
+  services: Service[]
+  className?: string
+}) {
   const incidents = useQuery(projectIncidentsQuery(project)).data?.items ?? []
   const down = takenDown(incidents)
   const groups = groupProblems(services.filter((s) => !isTakenDown(down, project, s)))
   const backups = failingCoverage(useBackups(project).data?.coverage ?? [])
   if (groups.length === 0 && incidents.length === 0 && backups.length === 0) return null
-  return <ProblemsCard project={project} incidents={incidents} groups={groups} backups={backups} />
+  const card = (
+    <ProblemsCard project={project} incidents={incidents} groups={groups} backups={backups} />
+  )
+  return className ? <PageColumn className={className}>{card}</PageColumn> : card
 }
 
 function ProblemsCard({
@@ -394,10 +397,9 @@ function MapView({
   const wide = useMedia(WIDE)
   const select = (id?: string) =>
     void navigate({ search: (previous) => ({ ...previous, service: id }) })
-  const broken = data.services.some((s) => needsAttention(statusOf(s)))
   const activity = (
     <div className="flex flex-col gap-7">
-      <Alerts project={project} services={data.services} />
+      <Resources project={project} data={data} unreadable={unreadable} />
       <Activity
         project={project}
         services={data.services}
@@ -409,11 +411,7 @@ function MapView({
   )
   return (
     <>
-      {broken ? (
-        <PageColumn className="mb-4 shrink-0">
-          <Problems project={project} services={data.services} />
-        </PageColumn>
-      ) : null}
+      <Problems project={project} services={data.services} className="mb-4 shrink-0" />
       <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.services)} />
       <ProjectMap project={project} data={data} selected={search.service} onSelect={select}>
         {wide ? (
@@ -464,28 +462,14 @@ function ListView({
       />
     </div>
   )
-  const side = (
-    <>
-      <Alerts project={project} services={data.services} />
-      <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
-      <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} />
-      <ObjectStorageSection project={project} />
-      <Backups project={project} />
-    </>
-  )
+  const resources = <Resources project={project} data={data} unreadable={unreadable} />
   if (phone)
     return (
       <PageColumn gap="md" className="mb-12">
         <Problems project={project} services={data.services} />
         {services}
-        {data.services.length + databases.length > FEW ? (
-          <SectionChips project={project} data={data} events={events} unreadable={unreadable} />
-        ) : (
-          <>
-            {side}
-            {activity}
-          </>
-        )}
+        {resources}
+        {activity}
       </PageColumn>
     )
   return (
@@ -495,7 +479,7 @@ function ListView({
       <div className="@container">
         <div className="overview-columns">
           <div className="flex min-w-0 flex-col">{services}</div>
-          <div className="flex min-w-0 flex-col gap-7 empty:hidden">{side}</div>
+          <div className="flex min-w-0 flex-col gap-7 empty:hidden">{resources}</div>
           <div className="min-w-0">{activity}</div>
         </div>
       </div>

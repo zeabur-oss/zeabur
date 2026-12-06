@@ -639,6 +639,7 @@ export const zhCN: Messages = {
   "storage.noMatch": "没有匹配的卷。",
   "storage.size": "大小",
   "storage.usedBy": "使用的服务",
+  "backups.failingCount": (n) => `${n} 个失败`,
   "backups.unbacked": (missing, total) =>
     missing === total
       ? total === 1
@@ -1554,6 +1555,7 @@ export const zhCN: Messages = {
   "create.cleanupTitle": (n) => `删除刚创建的 ${n} 个对象`,
   "objects.unpin": (kind: string) => `取消固定 ${kind}`,
   "object.conditions": "状况",
+  "object.controls": "它创建的对象",
   "object.status": "状态",
   "object.noStatus": "这个对象没有报告状态。",
   "object.moreStatus": (fields: string) => `其他字段：${fields}`,
@@ -4194,6 +4196,7 @@ export const zhCN: Messages = {
   "project.suggestionsLoading": "正在查找建议…",
   "project.suggestionsBody":
     "这些服务还缺少的配置。现在不补也不会让服务停止，但补上之后，更容易提前发现或避开问题。",
+  "project.resources": "资源",
   "project.activity": "动态",
   "project.next.title": "部署第一个服务",
   "project.next.body":

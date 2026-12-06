@@ -638,6 +638,7 @@ export const zhTW: Messages = {
   "storage.noMatch": "沒有符合的磁碟區。",
   "storage.size": "大小",
   "storage.usedBy": "使用的服務",
+  "backups.failingCount": (n) => `${n} 個失敗`,
   "backups.unbacked": (missing, total) =>
     missing === total
       ? total === 1
@@ -1556,6 +1557,7 @@ export const zhTW: Messages = {
   "create.cleanupTitle": (n) => `刪除剛建立的 ${n} 個物件`,
   "objects.unpin": (kind: string) => `取消釘選 ${kind}`,
   "object.conditions": "狀況",
+  "object.controls": "它建立的物件",
   "object.status": "狀態",
   "object.noStatus": "這個物件沒有回報狀態。",
   "object.moreStatus": (fields: string) => `其他欄位：${fields}`,
@@ -4208,6 +4210,7 @@ export const zhTW: Messages = {
   "project.suggestionsLoading": "正在找建議…",
   "project.suggestionsBody":
     "這些服務還缺少的設定。現在不補也不會讓服務停止，但補上之後，比較容易提早發現或避開問題。",
+  "project.resources": "資源",
   "project.activity": "動態",
   "project.next.title": "部署第一個服務",
   "project.next.body":

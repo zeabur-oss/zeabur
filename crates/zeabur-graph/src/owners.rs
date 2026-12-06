@@ -85,6 +85,7 @@ pub fn owners(snapshot: &Snapshot, graph: &OwnerGraph, services: &[Service]) -> 
                 readiness,
                 rollup: rollup.of(key, &mut Vec::new()),
                 engine: database_engine(&key.group, &key.kind).map(|e| e.as_str().to_owned()),
+                capability: None,
             }
         })
         .collect()

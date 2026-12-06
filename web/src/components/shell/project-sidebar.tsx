@@ -183,17 +183,8 @@ function ProjectNav({ project }: { project: string }) {
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
-          {view.isPending ? (
-            <div className="flex flex-col gap-1.5">
-              {Array.from({ length: 4 }, (_, i) => (
-                <Skeleton key={i} className="h-8 w-full" />
-              ))}
-            </div>
-          ) : (
-            <Services project={project} data={data} />
-          )}
+          <ServicesBody project={project} data={data} pending={view.isPending} />
         </SidebarSection>
-        <ObjectStorageSection project={project} />
         <SidebarSection
           title={t("column.advanced")}
           open={advancedOpen || advancedHolds}
@@ -217,6 +208,32 @@ function ProjectNav({ project }: { project: string }) {
         <ContextMenu />
       </SidebarFooter>
     </Sidebar>
+  )
+}
+
+/** The Services section: services and databases, then the object stores. */
+function ServicesBody({
+  project,
+  data,
+  pending,
+}: {
+  project: string
+  data?: Project
+  pending: boolean
+}) {
+  if (pending)
+    return (
+      <div className="flex flex-col gap-1.5">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-8 w-full" />
+        ))}
+      </div>
+    )
+  return (
+    <>
+      <Services project={project} data={data} />
+      <ObjectStores project={project} />
+    </>
   )
 }
 
@@ -539,25 +556,20 @@ function ServiceRow({
   )
 }
 
-function ObjectStorageSection({ project }: { project: string }) {
-  const t = useT()
+/** The object stores, after the services and databases under the same heading. */
+function ObjectStores({ project }: { project: string }) {
   const place = usePlace()
   const items = useQuery(objectStorageQuery(project)).data?.items ?? []
-  if (items.length === 0) return null
-  return (
-    <SidebarSection title={t("s3.title")}>
-      {items.map((store) => (
-        <StoreItem
-          key={store.name}
-          link={objectStorageLink(project, store)}
-          icon={HardDrivesIcon}
-          current={place.objectStorage === store.name}
-          state={store.state}
-          name={store.name}
-        />
-      ))}
-    </SidebarSection>
-  )
+  return items.map((store) => (
+    <StoreItem
+      key={store.name}
+      link={objectStorageLink(project, store)}
+      icon={HardDrivesIcon}
+      current={place.objectStorage === store.name}
+      state={store.state}
+      name={store.name}
+    />
+  ))
 }
 
 function StoreItem({

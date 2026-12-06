@@ -489,11 +489,46 @@ pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     });
 }
 
+/// Whether an object of `group` and `kind` is a backup tool's schedule or run.
+///
+/// These are K8up's `Schedule` and the `Backup`, `Prune`, `Check`, `Archive` and `Restore` runs
+/// it makes [k8up-api], and mariadb-operator's `Backup` and `Restore`. Each runs its work in Jobs
+/// it controls; they belong with what they back up, not in the list of services.
+///
+/// [k8up-api]: https://docs.k8up.io/k8up/2.13/references/api-reference.html
+#[must_use]
+pub fn is_backup_kind(group: &str, kind: &str) -> bool {
+    let k8up = [
+        crate::k8up::SCHEDULES.kind,
+        crate::k8up::BACKUPS.kind,
+        "Prune",
+        "Check",
+        "Archive",
+        crate::k8up::RESTORES.kind,
+    ];
+    let mariadb = [
+        crate::mariadb_operator::BACKUPS.kind,
+        crate::mariadb_operator::RESTORES.kind,
+    ];
+    (group == crate::k8up::SCHEDULES.group && k8up.contains(&kind))
+        || (group == crate::mariadb_operator::BACKUPS.group && mariadb.contains(&kind))
+}
+
 #[cfg(test)]
 mod tests {
     use zeabur_model::WorkloadKind;
 
     use super::*;
+
+    #[test]
+    fn k8up_and_mariadb_backups_are_backup_kinds_and_their_databases_are_not() {
+        assert!(is_backup_kind("k8up.io", "Schedule"));
+        assert!(is_backup_kind("k8up.io", "Prune"));
+        assert!(is_backup_kind("k8s.mariadb.com", "Backup"));
+        assert!(!is_backup_kind("k8s.mariadb.com", "MariaDB"));
+        assert!(!is_backup_kind("velero.io", "Pod"));
+        assert!(!is_backup_kind("batch", "Job"));
+    }
 
     #[test]
     fn the_newest_cut_never_hides_an_unreadable_run() {

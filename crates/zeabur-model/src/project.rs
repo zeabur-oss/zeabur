@@ -68,6 +68,11 @@ pub struct Owner {
     /// Its database engine (`PostgreSQL`), when its kind is a database's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
+    /// The tab of the object it serves that it belongs on, when that is not a root of its own:
+    /// `backups` for a backup tool's schedule or run, such as a K8up `Schedule` and the `Backup`
+    /// and `Prune` it makes. Absent for a root such as a database or a workload's owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<crate::placement::Capability>,
 }
 
 /// The page server Zeabur Catalog's `error-pages` template deploys: the Service and the ConfigMap

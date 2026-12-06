@@ -9539,11 +9539,25 @@ export type OtherResource = {
 export type OwnerMetadata = { [key: string]: unknown }
 
 /**
+ * A tab of a service, database or volume. Zeabur owns this list.
+ */
+export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
+
+export const PlacementCapability = {
+  backups: "backups",
+  domains: "domains",
+  scaling: "scaling",
+  variables: "variables",
+  runs: "runs",
+} as const
+
+/**
  * An object that controls other objects of the project, of any kind.
  */
 export type Owner = {
   /** Its `apiVersion` (`k8up.io/v1`). */
   apiVersion: string
+  capability?: PlacementCapability | null
   /**
    * Its database engine (`PostgreSQL`), when its kind is a database's.
    * @nullable
@@ -9656,19 +9670,6 @@ export const RootRole = {
   service: "service",
   database: "database",
   volume: "volume",
-} as const
-
-/**
- * A tab of a service, database or volume. Zeabur owns this list.
- */
-export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
-
-export const PlacementCapability = {
-  backups: "backups",
-  domains: "domains",
-  scaling: "scaling",
-  variables: "variables",
-  runs: "runs",
 } as const
 
 /**

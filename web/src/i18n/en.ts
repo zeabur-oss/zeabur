@@ -695,6 +695,7 @@ export const en = {
   "storage.noMatch": "No volumes match.",
   "storage.size": "Size",
   "storage.usedBy": "Used by",
+  "backups.failingCount": (n: number) => `${n} failing`,
   "backups.unbacked": (missing: number, total: number) =>
     missing === total
       ? total === 1
@@ -1655,6 +1656,7 @@ export const en = {
   "objects.pin": (kind: string) => `Pin ${kind}`,
   "objects.unpin": (kind: string) => `Unpin ${kind}`,
   "object.conditions": "Conditions",
+  "object.controls": "Objects it created",
   "object.status": "Status",
   "object.noStatus": "This object reports no status.",
   "object.moreStatus": (fields: string) => `Other fields: ${fields}`,
@@ -4624,6 +4626,7 @@ export const en = {
   "project.suggestionsLoading": "Looking for suggestions…",
   "project.suggestionsBody":
     "Settings these services run without. None of them stops a service now, but each makes a problem easier to catch or avoid.",
+  "project.resources": "Resources",
   "project.activity": "Activity",
   "project.next.title": "Deploy the first service",
   "project.next.body":
