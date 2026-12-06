@@ -1,20 +1,19 @@
 //! cert-manager's `ClusterIssuers` as Zeabur lists them. Zeabur reads issuers and does not write
 //! them: a DNS-01 issuer is made with `kubectl` (`docs/zh-TW/configure/domains.mdx`).
 //!
-//! The fields read are in `view`.
+//! The fields read are in [`crd`].
 
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::{Field, ViewGap};
+use zeabur_model::ViewGap;
 
-use self::view::{Acme, Issuer, Solver, Status};
-use crate::view::{read, unique};
-use crate::{NotReadable, Read};
+use self::crd::{Acme, ClusterIssuer, ClusterIssuerSpec, ClusterIssuerStatus, ConditionStatus};
+use crate::{Read, try_parsed};
 
-mod view;
+pub mod crd;
 
-/// The `apiVersion` the views read, named in a gap.
+/// The `apiVersion` of `ClusterIssuer`, named in a gap.
 const VERSION: &str = "cert-manager.io/v1";
 
 /// `cert-manager.io/v1` `ClusterIssuer`.
@@ -59,104 +58,94 @@ pub struct IssuerView {
     pub unread: Vec<ViewGap>,
 }
 
-fn solver_name(solver: &Solver, gaps: &mut Vec<ViewGap>) -> Option<String> {
-    if solver
-        .http01
-        .get("spec.acme.solvers[].http01", VERSION, gaps)
-        .is_some()
-    {
-        return Some("http01".to_owned());
-    }
-    let dns01 = solver
-        .dns01
-        .get("spec.acme.solvers[].dns01", VERSION, gaps)?;
-    let provider = dns01.keys().find(|key| *key != "cnameStrategy")?;
-    Some(format!("dns01:{provider}"))
-}
-
-/// The challenge solvers of an ACME issuer, and whether it can issue wildcards: it needs a
-/// DNS-01 solver.
-fn acme_solvers(acme: &Acme, gaps: &mut Vec<ViewGap>) -> (Vec<String>, bool) {
-    let Some(solvers) = acme.solvers.get("spec.acme.solvers", VERSION, gaps) else {
-        return (Vec::new(), false);
-    };
-    let names: Vec<String> = solvers
+/// The challenge solvers of an ACME issuer, `http01`, or `dns01` with the provider, and whether
+/// it can issue wildcards: it needs a DNS-01 solver.
+fn acme_solvers(acme: &Acme) -> (Vec<String>, bool) {
+    let names: Vec<String> = acme
+        .solvers
         .iter()
-        .filter_map(|solver| solver_name(solver, gaps))
+        .filter_map(|solver| {
+            if solver.http01.is_some() {
+                return Some("http01".to_owned());
+            }
+            let provider = solver
+                .dns01
+                .as_ref()?
+                .keys()
+                .find(|key| *key != "cnameStrategy")?;
+            Some(format!("dns01:{provider}"))
+        })
         .collect();
     let wildcards = names.iter().any(|name| name.starts_with("dns01:"));
     (names, wildcards)
 }
 
-/// One `ClusterIssuer` as Zeabur shows it.
-///
-/// # Errors
-///
-/// When the object is not the shape the view expects at all, such as a `spec` that is not a map.
-pub fn issuer(object: &DynamicObject) -> Result<IssuerView, NotReadable> {
-    let parsed: Issuer = read(object, VERSION)?;
-    let mut gaps = Vec::new();
-    let (solvers, wildcards, staging) = match &parsed.spec {
-        None => {
-            gaps.push(ViewGap::unset("spec", VERSION));
-            (Vec::new(), false, false)
+/// The spec and status of `object`, and the gap when a part does not read. A status that does not
+/// read leaves the spec; a spec that does not read leaves nothing.
+fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<ViewGap>) {
+    match try_parsed::<ClusterIssuer>(object) {
+        Ok(issuer) => (Some(issuer), None),
+        Err(whole) => {
+            let mut bare = object.clone();
+            let status = bare
+                .data
+                .as_object_mut()
+                .and_then(|data| data.remove("status"));
+            match try_parsed::<ClusterIssuer>(&bare) {
+                Ok(issuer) if status.is_some() => (
+                    Some(issuer),
+                    Some(ViewGap::unread("status", VERSION, &whole.error)),
+                ),
+                _ if object.data.get("spec").is_none() => {
+                    (None, Some(ViewGap::unset("spec", VERSION)))
+                }
+                _ => (None, Some(ViewGap::unread("spec", VERSION, &whole.error))),
+            }
         }
+    }
+}
+
+/// One `ClusterIssuer` as Zeabur shows it. A part that does not read is a gap in `unread`, and
+/// the conclusions that need it are unknown: a spec that does not read cannot issue wildcards.
+#[must_use]
+pub fn issuer(object: &DynamicObject) -> IssuerView {
+    let (issuer, gap) = parts(object);
+    let spec = issuer.as_ref().map(|i| &i.spec);
+    let (solvers, wildcards, staging) = match spec {
+        None => (Vec::new(), false, false),
         // A CA, Vault or self-signed issuer has no challenge, so it can issue wildcards.
-        Some(spec) if matches!(spec.acme, Field::Absent) => (Vec::new(), true, false),
-        Some(spec) => spec.acme.get("spec.acme", VERSION, &mut gaps).map_or(
-            (Vec::new(), false, false),
-            |acme| {
-                let (solvers, wildcards) = acme_solvers(acme, &mut gaps);
-                let staging = acme
-                    .server
-                    .get("spec.acme.server", VERSION, &mut gaps)
-                    .is_some_and(|server| server.contains("staging"));
-                (solvers, wildcards, staging)
-            },
-        ),
+        Some(ClusterIssuerSpec { acme: None }) => (Vec::new(), true, false),
+        Some(ClusterIssuerSpec { acme: Some(acme) }) => {
+            let (solvers, wildcards) = acme_solvers(acme);
+            (solvers, wildcards, acme.server.contains("staging"))
+        }
     };
     // No `status` is an issuer cert-manager has not reported on yet.
-    let (ready, message) = parsed
-        .status
+    let (ready, message) = issuer
         .as_ref()
-        .map_or((Readiness::Unknown, None), |status| {
-            ready(status, &mut gaps)
-        });
-    Ok(IssuerView {
+        .and_then(|i| i.status.as_ref())
+        .map_or((Readiness::Unknown, None), ready);
+    IssuerView {
         name: object.metadata.name.clone().unwrap_or_default(),
         staging,
         solvers,
         wildcards,
         ready,
         message,
-        unread: unique(&gaps),
-    })
+        unread: gap.into_iter().collect(),
+    }
 }
 
-fn ready(status: &Status, gaps: &mut Vec<ViewGap>) -> (Readiness, Option<String>) {
-    let Some(conditions) = status.conditions.get("status.conditions", VERSION, gaps) else {
+fn ready(status: &ClusterIssuerStatus) -> (Readiness, Option<String>) {
+    let Some(condition) = status.conditions.iter().find(|c| c.kind == "Ready") else {
         return (Readiness::Unknown, None);
     };
-    let Some(condition) = conditions
-        .iter()
-        .find(|c| c.r#type.value().is_some_and(|t| t == "Ready"))
-    else {
-        return (Readiness::Unknown, None);
+    let ready = match condition.status {
+        ConditionStatus::True => Readiness::Ready,
+        ConditionStatus::False => Readiness::NotReady,
+        ConditionStatus::Unknown => Readiness::Unknown,
     };
-    let ready = match condition
-        .status
-        .get("status.conditions[].status", VERSION, gaps)
-        .map(String::as_str)
-    {
-        Some("True") => Readiness::Ready,
-        Some("False") => Readiness::NotReady,
-        _ => Readiness::Unknown,
-    };
-    let message = condition
-        .message
-        .get("status.conditions[].message", VERSION, gaps)
-        .cloned();
-    (ready, message)
+    (ready, condition.message.clone())
 }
 
 #[cfg(test)]
@@ -178,8 +167,7 @@ mod tests {
                 "privateKeySecretRef": {"name": "letsencrypt-dns"},
                 "solvers": [{"dns01": {"cloudflare": {"apiTokenSecretRef": {"name": "cloudflare-dns"}}}}]}},
             "status": {"conditions": [{"type": "Ready", "status": "True", "message": "registered"}]}
-        })))
-        .unwrap();
+        })));
         assert_eq!(view.solvers, ["dns01:cloudflare"]);
         assert!(view.wildcards);
         assert!(!view.staging);
@@ -195,8 +183,7 @@ mod tests {
             "spec": {"acme": {"server": "https://acme-staging-v02.api.letsencrypt.org/directory",
                 "privateKeySecretRef": {"name": "letsencrypt"},
                 "solvers": [{"http01": {"ingress": {"ingressClassName": "traefik"}}}]}}
-        })))
-        .unwrap();
+        })));
         assert_eq!(view.solvers, ["http01"]);
         assert!(view.staging);
         assert!(!view.wildcards);
@@ -209,25 +196,43 @@ mod tests {
             "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
             "metadata": {"name": "ca"}, "spec": {"ca": {"secretName": "root"}},
             "status": {"conditions": [{"type": "Ready", "status": "False"}]}
-        })))
-        .unwrap();
+        })));
         assert!(view.wildcards);
         assert_eq!(view.ready, Readiness::NotReady);
     }
 
     #[test]
-    fn solvers_that_do_not_read_leave_the_wildcard_conclusion_unknown() {
+    fn a_spec_that_does_not_read_leaves_the_wildcard_conclusion_unknown() {
         let view = issuer(&object(json!({
             "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
             "metadata": {"name": "broken"},
             "spec": {"acme": {"server": "https://acme.example.com", "solvers": {"dns01": "cloudflare"}}},
             "status": {"conditions": [{"type": "Ready", "status": "True"}]}
-        })))
-        .unwrap();
+        })));
         assert!(!view.wildcards);
-        assert_eq!(view.ready, Readiness::Ready);
+        assert_eq!(view.solvers, Vec::<String>::new());
+        assert_eq!(view.ready, Readiness::Unknown);
         assert_eq!(view.unread.len(), 1);
-        assert_eq!(view.unread[0].path, "spec.acme.solvers");
+        assert_eq!(view.unread[0].path, "spec");
+        assert!(matches!(
+            view.unread[0].reason,
+            zeabur_model::ViewGapReason::Unread { .. }
+        ));
+    }
+
+    #[test]
+    fn a_status_that_does_not_read_is_a_gap_and_the_spec_still_reads() {
+        let view = issuer(&object(json!({
+            "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
+            "metadata": {"name": "odd"},
+            "spec": {"acme": {"server": "https://acme.example.com",
+                "solvers": [{"dns01": {"cloudflare": {}}}]}},
+            "status": {"conditions": [{"type": "Ready", "status": "Maybe"}]}
+        })));
+        assert!(view.wildcards);
+        assert_eq!(view.ready, Readiness::Unknown);
+        let paths: Vec<&str> = view.unread.iter().map(|g| g.path.as_str()).collect();
+        assert_eq!(paths, ["status"]);
     }
 
     #[test]
@@ -235,8 +240,7 @@ mod tests {
         let view = issuer(&object(json!({
             "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
             "metadata": {"name": "bare"}
-        })))
-        .unwrap();
+        })));
         assert!(!view.wildcards);
         assert_eq!(view.ready, Readiness::Unknown);
         let paths: Vec<&str> = view.unread.iter().map(|g| g.path.as_str()).collect();
@@ -249,7 +253,7 @@ mod tests {
             "../fixtures/upstream/cert-manager-v1.21.3/issuer-example.yaml"
         ))
         .unwrap();
-        let view = issuer(&example).unwrap();
+        let view = issuer(&example);
         assert_eq!(view.solvers, ["dns01:route53"]);
         assert!(view.wildcards);
         assert_eq!(view.unread, []);
@@ -262,12 +266,13 @@ mod tests {
             "metadata": {"name": "new"},
             "spec": {"somethingNew": 1, "acme": {"server": "https://acme.example.com", "newField": [],
                 "solvers": [{"selector": {}, "dns01": {"cnameStrategy": "Follow", "futureDNS": {"a": 1}}}]}},
-            "status": {"extra": true, "conditions": [{"type": "Ready", "status": "Maybe", "extra": 1}]}
-        })))
-        .unwrap();
+            "status": {"extra": true, "conditions": [
+                {"type": "Ready", "status": "True", "extra": 1},
+                {"type": "AConditionALaterReleaseAdds", "status": "Unknown"}]}
+        })));
         assert_eq!(view.solvers, ["dns01:futureDNS"]);
         assert!(view.wildcards);
-        assert_eq!(view.ready, Readiness::Unknown);
+        assert_eq!(view.ready, Readiness::Ready);
         assert_eq!(view.unread, []);
     }
 }

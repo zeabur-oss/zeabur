@@ -12,7 +12,7 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, cloudnative_pg, dragonfly, falco, k8up, mariadb_operator, moco,
+        alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, mariadb_operator, moco,
         mongodb_kubernetes, percona_mongodb, seaweedfs, system_upgrade_controller, velero,
     };
 
@@ -107,6 +107,26 @@ mod tests {
             "victoria-metrics-operator",
             "vmalertmanagerconfigs.operator.victoriametrics.com",
             "v1beta1",
+            &ours,
+        );
+    }
+
+    #[test]
+    fn the_cluster_issuer_is_in_its_crd() {
+        aligned::<cert_manager::crd::ClusterIssuer>("cert-manager");
+    }
+
+    /// `HTTPRoute` is read through its spec and status, each whole.
+    #[test]
+    fn the_http_route_fields_are_in_its_crd() {
+        let ours = json!({"type": "object", "properties": {
+            "spec": schema_of::<zeabur_model::http_route::HttpRouteSpec>(),
+            "status": schema_of::<zeabur_model::http_route::HttpRouteStatus>(),
+        }});
+        aligned_to(
+            "traefik",
+            "httproutes.gateway.networking.k8s.io",
+            "v1",
             &ours,
         );
     }

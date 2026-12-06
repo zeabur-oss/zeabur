@@ -93,11 +93,15 @@ pub(super) async fn issuers(
             .await
         {
             Ok(Some(found)) => {
-                cert_manager::issuer(&found).map_or(IssuerRead::Unreadable, |issuer| {
+                let issuer = cert_manager::issuer(&found);
+                // A spec that does not read cannot say whether it issues wildcards.
+                if issuer.unread.iter().any(|gap| gap.path == "spec") {
+                    IssuerRead::Unreadable
+                } else {
                     IssuerRead::Found {
                         wildcards: issuer.wildcards,
                     }
-                })
+                }
             }
             Ok(None) => IssuerRead::Missing,
             Err(_) => IssuerRead::Unreadable,

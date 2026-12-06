@@ -2,10 +2,12 @@
 //!
 //! The cluster owns the schema of a route, and its Gateway controller may serve a newer one than
 //! the standard channel Zeabur was built against, with filters and fields of the experimental
-//! channel. A route is therefore read through a view of the fields Zeabur uses: every field is
-//! optional, an unknown field is ignored and an enum is a `String`, so a filter or a match type
-//! that Zeabur does not know leaves the route readable. A plan that changes a route writes on
-//! [`HttpRoute::raw`], the object as listed, so a field Zeabur does not read survives.
+//! channel. A route is therefore read through the fields Zeabur uses: an unknown field is ignored,
+//! and a filter type or a match type is text, so a value Zeabur does not know leaves the route
+//! readable. The spec and the status each read whole: a part that does not read is a gap, and the
+//! rest still reads. A plan that changes a route writes on [`HttpRoute::raw`], the object as
+//! listed, so a field Zeabur does not read survives. A test checks the fields against the CRD of
+//! the Gateway API release the catalogue installs (`fixtures/crds/traefik.yaml`).
 //!
 //! The questions Zeabur asks of a route are where it sends, which Gateways it asks to attach to
 //! and which of them accepted it. Defaults follow the Gateway API reference [gateway-spec].
@@ -13,10 +15,11 @@
 //! [gateway-spec]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::{Field, ViewGap};
+use crate::ViewGap;
 
 /// The Gateway API group.
 pub const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
@@ -47,38 +50,9 @@ pub struct HttpRoute {
     pub raw: Value,
 }
 
-/// The fields of an `HTTPRoute` that [`HttpRoute`] reads; one that is set and does not read is
-/// kept as such.
-#[derive(Deserialize)]
-struct HttpRouteFields {
-    #[serde(default)]
-    metadata: Field<ObjectMeta>,
-    #[serde(default)]
-    spec: Field<SpecFields>,
-    #[serde(default)]
-    status: Field<StatusFields>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SpecFields {
-    #[serde(default)]
-    hostnames: Field<Vec<String>>,
-    #[serde(default)]
-    parent_refs: Field<Vec<HttpRouteParentRefs>>,
-    #[serde(default)]
-    rules: Field<Vec<HttpRouteRules>>,
-}
-
-#[derive(Default, Deserialize)]
-struct StatusFields {
-    #[serde(default)]
-    parents: Field<Vec<HttpRouteStatusParents>>,
-}
-
 impl HttpRoute {
-    /// The route `object` is. A field that is set and does not read (a `hostnames` that is a
-    /// string) is left out of the view and named in [`HttpRoute::unread`]; the rest reads.
+    /// The route `object` is. A spec or a status that does not read (a `hostnames` that is a
+    /// string) is left out and named in [`HttpRoute::unread`]; the other part still reads.
     ///
     /// # Errors
     ///
@@ -89,38 +63,25 @@ impl HttpRoute {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let fields: HttpRouteFields =
-            serde_json::from_value(object.clone()).map_err(|e| ReadError {
-                name: name.clone(),
-                message: e.to_string(),
-            })?;
-        let mut unread = Vec::new();
-        let metadata = match fields.metadata {
-            Field::Unread(message) => return Err(ReadError { name, message }),
-            Field::Read(metadata) => metadata,
-            Field::Absent => ObjectMeta::default(),
+        let Some(fields) = object.as_object() else {
+            return Err(ReadError {
+                name,
+                message: "the object is not a map".to_owned(),
+            });
         };
-        let spec = fields
-            .spec
-            .read("spec", GATEWAY_API, &mut unread)
+        let metadata = part::<ObjectMeta>(fields.get("metadata"))
+            .map_err(|message| ReadError {
+                name: name.clone(),
+                message,
+            })?
             .unwrap_or_default();
-        let status = fields.status.read("status", GATEWAY_API, &mut unread);
+        let mut unread = Vec::new();
+        let spec: Option<HttpRouteSpec> = read(fields, "spec", &mut unread);
+        let status: Option<HttpRouteStatus> = read(fields, "status", &mut unread);
         Ok(Self {
             metadata,
-            spec: HttpRouteSpec {
-                hostnames: spec
-                    .hostnames
-                    .read("spec.hostnames", GATEWAY_API, &mut unread),
-                parent_refs: spec
-                    .parent_refs
-                    .read("spec.parentRefs", GATEWAY_API, &mut unread),
-                rules: spec.rules.read("spec.rules", GATEWAY_API, &mut unread),
-            },
-            status: status.map(|status| HttpRouteStatus {
-                parents: status
-                    .parents
-                    .read("status.parents", GATEWAY_API, &mut unread),
-            }),
+            spec: spec.unwrap_or_default(),
+            status,
             unread,
             raw: object,
         })
@@ -164,6 +125,26 @@ impl HttpRoute {
     }
 }
 
+/// `value` as a `T`; `None` when it is absent or null.
+fn part<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Result<Option<T>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => T::deserialize(value).map(Some).map_err(|e| e.to_string()),
+    }
+}
+
+/// The field `name` of `fields` as a `T`, and a gap in `unread` when it does not read.
+fn read<T: serde::de::DeserializeOwned>(
+    fields: &serde_json::Map<String, Value>,
+    name: &str,
+    unread: &mut Vec<ViewGap>,
+) -> Option<T> {
+    part(fields.get(name)).unwrap_or_else(|message| {
+        unread.push(ViewGap::unread(name, GATEWAY_API, &message));
+        None
+    })
+}
+
 impl<'de> Deserialize<'de> for HttpRoute {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::from_value(Value::deserialize(deserializer)?).map_err(serde::de::Error::custom)
@@ -195,32 +176,41 @@ impl std::fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 /// `spec` of an `HTTPRoute` (`HTTPRouteSpec`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteSpec {
     /// `hostnames`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostnames: Option<Vec<String>>,
     /// `parentRefs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_refs: Option<Vec<HttpRouteParentRefs>>,
     /// `rules`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<Vec<HttpRouteRules>>,
 }
 
 /// A `ParentReference`, in `spec.parentRefs` and in the `parentRef` of a status entry.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteParentRefs {
     /// `group`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     /// `kind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// `namespace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
     /// `port`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<i32>,
     /// `sectionName`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section_name: Option<String>,
 }
 
@@ -228,71 +218,85 @@ pub struct HttpRouteParentRefs {
 pub type HttpRouteStatusParentsParentRef = HttpRouteParentRefs;
 
 /// An entry of `spec.rules` (`HTTPRouteRule`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteRules {
     /// `backendRefs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_refs: Option<Vec<HttpRouteRulesBackendRefs>>,
     /// `filters`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filters: Option<Vec<HttpRouteRulesFilters>>,
     /// `matches`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matches: Option<Vec<HttpRouteRulesMatches>>,
 }
 
 /// An entry of `backendRefs` (`HTTPBackendRef`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteRulesBackendRefs {
     /// `group`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     /// `kind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// `namespace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
     /// `port`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<i32>,
     /// `weight`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<i32>,
 }
 
 /// An entry of a rule's `filters` (`HTTPRouteFilter`), of the standard or the experimental
 /// channel.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteRulesFilters {
     /// `type`, such as `RequestRedirect`; a value Zeabur does not know is kept.
     pub r#type: Option<String>,
     /// `requestRedirect`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_redirect: Option<HttpRouteRulesFiltersRequestRedirect>,
 }
 
 /// `requestRedirect` of a filter (`HTTPRequestRedirectFilter`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteRulesFiltersRequestRedirect {
     /// `hostname`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,
     /// `statusCode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_code: Option<i64>,
 }
 
 /// An entry of a rule's `matches` (`HTTPRouteMatch`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteRulesMatches {
     /// `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<HttpRouteRulesMatchesPath>,
 }
 
 /// `path` of a match (`HTTPPathMatch`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteRulesMatchesPath {
     /// `type`: `Exact`, `PathPrefix` or `RegularExpression`; a value Zeabur does not know is kept.
     pub r#type: Option<String>,
     /// `value`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
 
@@ -312,36 +316,43 @@ impl HttpRouteCondition {
 }
 
 /// `status` of an `HTTPRoute`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteStatus {
     /// `parents`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parents: Option<Vec<HttpRouteStatusParents>>,
 }
 
 /// An entry of `status.parents` (`RouteParentStatus`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteStatusParents {
     /// `parentRef`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_ref: Option<HttpRouteParentRefs>,
     /// `conditions`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<HttpRouteCondition>>,
 }
 
 /// A condition of a status entry (`metav1.Condition`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRouteCondition {
     /// `type`.
     pub r#type: Option<String>,
     /// `status`: `True`, `False` or `Unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     /// `reason`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// `message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// `lastTransitionTime`, as RFC 3339 text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_transition_time: Option<String>,
 }
 
@@ -657,26 +668,77 @@ mod tests {
     }
 
     #[test]
-    fn a_field_of_the_wrong_type_is_named_and_the_rest_still_reads() {
+    fn a_spec_that_does_not_read_is_named_and_the_status_still_reads() {
         let route = HttpRoute::from_value(json!({
             "metadata": {"name": "broken"},
             "spec": {
                 "hostnames": "web.example.test",
                 "parentRefs": [{"name": "edge"}],
-                "rules": [{"backendRefs": [{"name": "web", "port": "http"}]}],
             },
+            "status": {"parents": [{"parentRef": {"name": "edge"}, "conditions": []}]},
         }))
         .expect("a route");
         assert!(!route.reads());
+        assert!(!route.spec_reads());
         let paths: Vec<_> = route.unread.iter().map(|u| u.path.as_str()).collect();
-        assert_eq!(paths, ["spec.hostnames", "spec.rules"]);
+        assert_eq!(paths, ["spec"]);
         assert!(
             matches!(route.unread[0].reason, crate::ViewGapReason::Unread { .. }),
             "{:?}",
             route.unread
         );
-        assert_eq!(route.spec.parent_refs.as_deref().map(<[_]>::len), Some(1));
+        assert_eq!(route.spec, HttpRouteSpec::default());
+        assert!(route.status.is_some());
         assert_eq!(route.metadata.name.as_deref(), Some("broken"));
+    }
+
+    #[test]
+    fn a_status_that_does_not_read_leaves_the_spec() {
+        let route = HttpRoute::from_value(json!({
+            "metadata": {"name": "odd"},
+            "spec": {"hostnames": ["web.example.test"]},
+            "status": {"parents": {"edge": true}},
+        }))
+        .expect("a route");
+        assert!(!route.reads());
+        assert!(route.spec_reads());
+        assert_eq!(route.status, None);
+        assert_eq!(
+            route.spec.hostnames.as_deref(),
+            Some(&["web.example.test".to_owned()][..])
+        );
+    }
+
+    #[test]
+    fn a_route_without_a_status_reads() {
+        let route = HttpRoute::from_value(json!({
+            "metadata": {"name": "new"},
+            "spec": {"hostnames": ["web.example.test"]},
+        }))
+        .expect("a route");
+        assert!(route.reads());
+        assert_eq!(route.status, None);
+    }
+
+    #[test]
+    fn the_example_of_the_pinned_release_reads() {
+        let object: Value = serde_saphyr::from_str(include_str!(
+            "../fixtures/upstream/gateway-api-v1.6.3/bar-httproute.yaml"
+        ))
+        .expect("yaml");
+        let route = HttpRoute::from_value(object).expect("a route");
+        assert!(route.reads());
+        assert_eq!(
+            route.local_services().collect::<Vec<_>>(),
+            ["bar-svc-canary", "bar-svc"]
+        );
+        assert_eq!(
+            route
+                .gateway_parents()
+                .filter_map(|p| p.name.as_deref())
+                .collect::<Vec<_>>(),
+            ["example-gateway"]
+        );
     }
 
     #[test]

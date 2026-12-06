@@ -105,8 +105,8 @@ where
 
 /// Lists the `HTTPRoutes`, each read through the fields Zeabur uses.
 ///
-/// A route with a field outside the standard channel reads. A route with a field that does not
-/// read stays in the list with that field named in [`HttpRoute::unread`], and the rest of the list
+/// A route with a field outside the standard channel reads. A route whose spec or status does not
+/// read stays in the list with that part named in [`HttpRoute::unread`], and the rest of the list
 /// goes on.
 async fn list_routes(
     client: &kube::Client,
@@ -1145,10 +1145,10 @@ mod tests {
     }
 
     /// Given a route with a filter type outside the standard channel and one with a field of the
-    /// wrong type, when the list is read, then both stay in the list and the second names the
-    /// field.
+    /// wrong type, when the list is read, then both stay in the list and the second names its
+    /// spec.
     #[test]
-    fn a_route_that_does_not_read_stays_in_the_list_with_its_field() {
+    fn a_route_that_does_not_read_stays_in_the_list_with_its_gap() {
         let resource =
             ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
         let body = serde_json::json!({"items": [
@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!(names, [Some("fine"), Some("odd"), Some("broken")]);
         let unread: Vec<_> = routes.iter().map(|r| r.unread.len()).collect();
         assert_eq!(unread, [0, 0, 1]);
-        assert_eq!(routes[2].unread[0].path, "spec.hostnames");
+        assert_eq!(routes[2].unread[0].path, "spec");
     }
 
     #[test]
