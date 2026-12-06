@@ -44,7 +44,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use creations::{refuse_existing, served_kinds};
 use deletions::{
-    deleted, network_policies_opened, public_ports_blocked, reclaim_policies,
+    deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
     replica_sets_of_deleted,
 };
 use edits::edited_objects;
@@ -210,6 +210,7 @@ async fn compute(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let routes = objects.http_routes.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
+    refuse_unread_users(request, &unreadable)?;
     let wants_gateways = request
         .changes
         .iter()
@@ -230,7 +231,15 @@ async fn compute(
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let replica_sets = replica_sets_of_deleted(cluster, project, request).await?;
     let made = made::made_reads(cluster, project, request).await?;
-    let reclaim_policies = reclaim_policies(cluster, request, &snapshot, &routes, &objects).await?;
+    let reclaim_policies = reclaim_policies(
+        cluster,
+        request,
+        &snapshot,
+        &routes,
+        &replica_sets,
+        &objects,
+    )
+    .await?;
     let changes_data = request.changes.iter().any(|c| {
         matches!(c, Change::Data { .. })
             || matches!(c, Change::Edit { resource, .. } if resource.group.is_empty()

@@ -35,9 +35,8 @@ use zeabur_model::kernel::dns::{is_hostname, is_rfc1035_label};
 use crate::change::{NameValue, ServiceSize};
 use crate::checks::{VolumeRequest, validate_storage};
 use crate::compose::{MAX_REPLICAS, SERVICE_NAME_MAX};
-use crate::owned::SERVICE_LABEL;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
-use crate::rules::{EnvValueFrom, is_c_identifier};
+use crate::rules::{EnvValueFrom, SERVICE_LABEL, is_c_identifier};
 
 /// An image reference as the form takes it, for the API's description.
 pub const IMAGE_PATTERN: &str = "^[a-z0-9][A-Za-z0-9._/:@-]*$";

@@ -59,7 +59,7 @@ pub use image_service::{
     WaitFor, image_service_objects,
 };
 pub use ip_limits::egress_limit_name;
-pub use owned::{Owned, SERVICE_LABEL, owned, workload_of};
+pub use owned::{Owned, owned, workload_of};
 pub use plan::{
     ClusterFacts, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
     Reads, StorageClassInfo, Words, plan, plan_with, versions,
@@ -71,7 +71,7 @@ pub use project_deletion::{
 };
 pub use public_port::public_service_name;
 pub use releases::{Release, ReleasePods};
-pub use rules::{EnvEdit, EnvValueFrom, FieldChange};
+pub use rules::{EnvEdit, EnvValueFrom, FieldChange, SERVICE_LABEL};
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};
 pub use zeabur_model::TaskConcurrency;
 pub use zeabur_model::adapters::gateway::{Attachable, Listener, attachable};

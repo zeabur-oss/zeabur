@@ -102,6 +102,7 @@ pub(crate) fn made(reads: &MadeReads, resource: &ResourceRef, name: &str) -> Mad
                 owner: None,
                 tool: None,
                 database: Some(database),
+                pods: Vec::new(),
             }),
             None => out
                 .deleted

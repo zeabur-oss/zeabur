@@ -1,28 +1,39 @@
-//! What deleting a service takes with it: the objects the workload made and nothing else uses.
+//! What deleting a service offers to take with it: the objects only the service uses, as the
+//! dependency graph (`zeabur-graph`) says.
 //!
-//! - **Made by the service.** An object is the service's when it carries the label
-//!   `app.kubernetes.io/name: <service>` that "Deploy an image" and "Deploy from Git" write on
-//!   everything they create, or where its name is how Zeabur or Kubernetes made it for the service:
-//!   a route `<service>-<host>` that "Add domain" created, the `<route>-tls` certificate Secret of
-//!   a route that goes, a claim a StatefulSet's template made (`<template>-<service>-<n>`). An
-//!   install of a template labels everything it creates `templates.zeabur.com/template`; such an
-//!   object the service uses is the service's too.
-//! - **Used by nothing else.** A ConfigMap, Secret or claim another workload reads or mounts, a
-//!   Kubernetes Service that also selects another workload's pods, and a route that also leads to
-//!   one, stay. So does a route to a Service that stays.
-//! - **Not in the plan.** What an `ownerReference` ties to the workload goes with it through the
-//!   garbage collector, and the deletion lists it already. Objects Helm, Argo CD or Flux manage,
-//!   and objects another controller owns (a database's Secrets), stay: deleting them is theirs. A
-//!   Zeabur Builder `Build` and its Git credentials are deleted by their own changes.
-//! - Every object the service uses that stays is named with the reason.
+//! - **Used by this service only.** A Kubernetes Service that selects its pods, a route to such a
+//!   Service, a ConfigMap, Secret or claim it reads or mounts (a claim its StatefulSet's template
+//!   made included), the certificate Secret of a route that goes, and nothing else uses. Who made
+//!   the object does not count: one the service made, one a template made and one made with
+//!   `kubectl` are offered the same way.
+//! - **Not offered.** An object something else also uses stays as `shared`: another workload's pod
+//!   template, or the own spec of a live pod that is not the workload's (a pod made with `kubectl
+//!   run`, an old pod of another workload's rollout). A pod is the workload's only when its
+//!   controller chain leads to it by uid (`zeabur_graph::pod_uses`). A Kubernetes Service that also
+//!   selects another pod and a route that also leads to one stay too, as does a route to a Service
+//!   that stays. An object with an `ownerReference` is not offered: what leads to the workload goes
+//!   with it through the garbage collector, and the deletion lists it already; what another object
+//!   or controller owns (a database's Secrets) stays, as do the objects Helm, Argo CD or Flux
+//!   manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own changes.
+//! - **The person chooses.** An offered object Zeabur made is chosen by default: one with the label
+//!   `app.kubernetes.io/name: <service>` that "Deploy an image" and "Deploy from Git" write, one a
+//!   template's install labelled `templates.zeabur.com/template`, a route `<service>-<host>` that
+//!   "Add domain" created and its `<route>-tls` certificate Secret. Another offered object is not
+//!   chosen by default: the graph cannot see an app that reads it through the Kubernetes API. A
+//!   PersistentVolumeClaim, which holds data, is never chosen by default. A delete change can name
+//!   the objects to take (`with`); an offered object not chosen stays, named with
+//!   [`KeptReason::NotSelected`].
 
 use std::collections::BTreeSet;
 
 use k8s_openapi::Resource as _;
+use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
-use zeabur_graph::{Snapshot, ingress_backends, is_machinery_secret, relations, workloads};
+use zeabur_graph::{
+    Snapshot, ingress_backends, is_machinery_secret, pod_uses, relations, workloads,
+};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::adapters::{controller_of, label};
 use zeabur_model::http_route::HttpRoute;
@@ -30,29 +41,112 @@ use zeabur_model::{HttpRouteExt, Relation, RelationKind, WorkloadKind, WorkloadR
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
-use crate::rules::route_name;
-
-/// The label "Deploy an image" and "Deploy from Git" put on every object they create.
-pub const SERVICE_LABEL: &str = "app.kubernetes.io/name";
+use crate::rules::{SERVICE_LABEL, route_name};
 
 /// The label a template's install puts on every object it creates.
 const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 
-/// Whether a template's install created the object.
-fn from_template(meta: &ObjectMeta) -> bool {
-    label(meta.labels.as_ref(), TEMPLATE_LABEL).is_some()
-}
-
 /// The ConfigMap kube-apiserver publishes into every namespace.
 const ROOT_CA_CONFIG_MAP: &str = "kube-root-ca.crt";
 
-/// What deleting a workload deletes besides it, and what it uses that stays.
+/// What deleting a workload offers to delete besides it, and what it uses that stays.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Owned {
-    /// The objects to delete, routes first and claims last.
-    pub deleted: Vec<(ResourceRef, String)>,
-    /// A [`Warning::Stays`] for each object it uses or made that stays.
+    /// The objects offered, routes first and claims last.
+    pub offered: Vec<(ResourceRef, String)>,
+    /// The offered objects Zeabur made, which are chosen by default.
+    pub made: BTreeSet<ObjectName>,
+    /// The certificate Secret of each offered Ingress, as `(secret, ingress)`.
+    pub certificates: BTreeSet<(String, String)>,
+    /// A [`Warning::Stays`] for each object it uses that stays whatever the person chooses.
     pub stays: Vec<Warning>,
+}
+
+impl Owned {
+    /// The offered objects `with` chooses, and what stays: a [`KeptReason::NotSelected`]
+    /// warning for each other offered object, a [`KeptReason::UsedByRoute`] warning for a chosen
+    /// certificate Secret of an Ingress that is not chosen, then [`Owned::stays`] but an object a
+    /// chosen one owns, which goes with it. Without `with`, the objects Zeabur made
+    /// ([`Owned::made`]) but a PersistentVolumeClaim are chosen.
+    #[must_use]
+    pub fn choose(
+        &self,
+        with: Option<&[ObjectName]>,
+    ) -> (Vec<(ResourceRef, String)>, Vec<Warning>) {
+        let mut chosen = Vec::new();
+        let mut stays = Vec::new();
+        for (resource, name) in &self.offered {
+            let kind = kind_of(resource);
+            let made = self.made.contains(&ObjectName::of(kind, name));
+            if chosen_by(with, resource, made, kind, name) {
+                chosen.push((resource.clone(), name.clone()));
+            } else {
+                stays.push(Stay::new(kind, name).because(KeptReason::NotSelected));
+            }
+        }
+        let chosen_ingress = |name: &str| {
+            chosen
+                .iter()
+                .any(|(r, n)| kind_of(r) == "Ingress" && n == name)
+        };
+        // A certificate Secret goes only with every offered Ingress that serves it.
+        let kept: Vec<(&str, &str)> = self
+            .certificates
+            .iter()
+            .filter(|(_, ingress)| !chosen_ingress(ingress))
+            .map(|(secret, ingress)| (secret.as_str(), ingress.as_str()))
+            .collect();
+        chosen.retain(|(r, n)| {
+            let Some((_, ingress)) = kept
+                .iter()
+                .find(|(secret, _)| kind_of(r) == "Secret" && secret == n)
+            else {
+                return true;
+            };
+            stays.push(Stay::new("Secret", n).used_by_route(ingress));
+            false
+        });
+        let goes = |owner: &ObjectName| {
+            chosen
+                .iter()
+                .any(|(r, n)| kind_of(r) == owner.kind && *n == owner.name)
+        };
+        stays.extend(
+            self.stays
+                .iter()
+                .filter(|w| !matches!(w, Warning::Stays { owner: Some(owner), .. } if goes(owner)))
+                .cloned(),
+        );
+        (chosen, stays)
+    }
+}
+
+/// Whether `with` chooses offered object `kind` `name`, or, without `with`, whether it is chosen
+/// by default: one Zeabur `made`, but a PersistentVolumeClaim, which holds data.
+fn chosen_by(
+    with: Option<&[ObjectName]>,
+    resource: &ResourceRef,
+    made: bool,
+    kind: &str,
+    name: &str,
+) -> bool {
+    with.map_or_else(
+        || made && !(resource.group.is_empty() && resource.resource == "persistentvolumeclaims"),
+        |with| with.iter().any(|o| o.kind == kind && o.name == name),
+    )
+}
+
+/// The kind of an offered object's resource.
+pub(crate) fn kind_of(resource: &ResourceRef) -> &'static str {
+    match resource.resource.as_str() {
+        "services" => "Service",
+        "ingresses" => "Ingress",
+        "httproutes" => "HTTPRoute",
+        "configmaps" => "ConfigMap",
+        "secrets" => "Secret",
+        "networkpolicies" => "NetworkPolicy",
+        _ => "PersistentVolumeClaim",
+    }
 }
 
 fn resource(group: &str, version: &str, plural: &str) -> ResourceRef {
@@ -87,13 +181,40 @@ pub fn workload_of(resource: &ResourceRef, name: &str) -> Option<WorkloadRef> {
     })
 }
 
-/// The objects of `workload` in `snapshot` (and `http_routes`) to delete with it.
+/// How the graph relates one object to the workload being deleted.
+#[derive(Default)]
+struct Use {
+    /// The workload uses it, or the graph counts it as the workload's (see [`Use::owned`], and
+    /// a claim its StatefulSet's claim template made).
+    by_this: bool,
+    /// The graph leads from it to the workload through its owners.
+    owned: bool,
+    /// The other workloads that use it.
+    others: BTreeSet<WorkloadRef>,
+    /// The pods of no workload in the snapshot that use it.
+    pods: BTreeSet<String>,
+}
+
+/// Whether "Deploy an image", "Deploy from Git" or a template's install made the object of
+/// `meta` for service `name`.
+fn labelled(meta: &ObjectMeta, name: &str) -> bool {
+    let labels = meta.labels.as_ref();
+    label(labels, SERVICE_LABEL) == Some(name) || label(labels, TEMPLATE_LABEL).is_some()
+}
+
+/// The objects `snapshot` (and `http_routes`) offers to delete with `workload`. `replica_sets`
+/// are the project's, which tie a Deployment's pods to it.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
     reason = "one pass per kind, read top to bottom"
 )]
-pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &WorkloadRef) -> Owned {
+pub fn owned(
+    snapshot: &Snapshot,
+    http_routes: &[HttpRoute],
+    replica_sets: &[ReplicaSet],
+    workload: &WorkloadRef,
+) -> Owned {
     let mut out = Owned::default();
     let Some(this) = workloads(snapshot)
         .into_iter()
@@ -104,58 +225,77 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
     let uid = this.meta().uid.clone();
     let name = workload.name.as_str();
     let relations = relations(snapshot);
-    let users = |group: &str, kind: &str, object: &str| -> BTreeSet<WorkloadRef> {
-        relations
-            .iter()
-            .filter(|r| r.object.group == group && r.object.kind == kind && r.object.name == object)
-            .map(|r| r.workload.clone())
-            .collect()
-    };
+    let pods = pod_uses(snapshot, replica_sets, workload);
+    let use_of =
+        |group: &str, kind: &str, object: &str| -> Use {
+            let mut found = Use::default();
+            for r in relations.iter().filter(|r| {
+                r.object.group == group && r.object.kind == kind && r.object.name == object
+            }) {
+                if &r.workload == workload {
+                    found.by_this = true;
+                    found.owned |= r.kind == RelationKind::Owner;
+                } else {
+                    found.others.insert(r.workload.clone());
+                }
+            }
+            // A live pod's own spec: one of no workload, or an old one of another workload's
+            // rollout.
+            for used in pods.iter().filter(|u| {
+                u.object.group == group && u.object.kind == kind && u.object.name == object
+            }) {
+                match &used.workload {
+                    Some(other) => found.others.insert(other.clone()),
+                    None => found.pods.insert(used.pod.clone()),
+                };
+            }
+            found
+        };
+    // Whether the object is offered; when it stays, its warning is pushed.
     let decide = |out: &mut Owned,
                   (group, kind): (&str, &str),
                   meta: &ObjectMeta,
-                  made: bool|
-     -> Option<bool> {
+                  through_route: bool|
+     -> bool {
         let object = meta.name.as_deref().unwrap_or_default();
-        let mut using = users(group, kind, object);
-        let used = using.remove(workload);
-        let labelled = label(meta.labels.as_ref(), SERVICE_LABEL) == Some(name);
-        let made = made || (used && from_template(meta));
-        if !(used || labelled || made) {
-            return None;
+        let found = use_of(group, kind, object);
+        if !(found.by_this || through_route) {
+            return false;
         }
-        let tied = meta
-            .owner_references
-            .iter()
-            .flatten()
-            .any(|o| Some(&o.uid) == uid.as_ref());
-        if tied {
-            return None;
+        let owners = meta.owner_references.as_deref().unwrap_or_default();
+        // What an ownerReference ties to the workload, the garbage collector deletes with it.
+        if found.owned && !owners.is_empty() || owners.iter().any(|o| Some(&o.uid) == uid.as_ref())
+        {
+            return false;
         }
         let at = Stay::new(kind, object);
-        let warning = if !using.is_empty() {
-            at.shared(using.into_iter().collect())
+        let warning = if !(found.others.is_empty() && found.pods.is_empty()) {
+            at.shared(
+                found.others.into_iter().collect(),
+                found.pods.into_iter().collect(),
+            )
         } else if let Some(tool) = detect_tool(meta) {
             at.managed(tool)
-        } else if let Some(controller) = controller_of(meta) {
-            at.controlled(&controller.kind, &controller.name)
-        } else if labelled || made {
-            return Some(true);
+        } else if let Some(owner) = controller_of(meta).or_else(|| owners.first()) {
+            at.controlled(&owner.kind, &owner.name)
         } else {
-            at.because(KeptReason::NotMade)
+            return true;
         };
         out.stays.push(warning);
-        Some(false)
+        false
     };
 
     let mut services: BTreeSet<&str> = BTreeSet::new();
     for service in &snapshot.services {
-        if decide(&mut out, ("", "Service"), &service.metadata, false) == Some(true) {
+        if decide(&mut out, ("", "Service"), &service.metadata, false) {
             let object = service.metadata.name.as_deref().unwrap_or_default();
             services.insert(object);
+            if labelled(&service.metadata, name) {
+                out.made.insert(ObjectName::of("Service", object));
+            }
         }
     }
-    // The Services that stay but select this workload's pods: a route to one keeps working.
+    // The Services that select this workload's pods, whether they go or stay.
     let selecting: BTreeSet<&str> = relations
         .iter()
         .filter(|r| &r.workload == workload && selects_pods(r))
@@ -165,49 +305,50 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
     let mut routes: Vec<(ResourceRef, String)> = Vec::new();
     let mut certificates: BTreeSet<String> = BTreeSet::new();
     let mut kept_certificates: BTreeSet<String> = BTreeSet::new();
+    // The certificate Secret `<route>-tls` of a route Zeabur made.
+    let mut made_certificates: BTreeSet<String> = BTreeSet::new();
     for ingress in &snapshot.ingresses {
         let object = ingress.metadata.name.as_deref().unwrap_or_default();
         let backends: BTreeSet<&str> = ingress_backends(ingress)
             .into_iter()
             .map(|(service, _)| service)
             .collect();
-        let hosts: Vec<&str> = ingress
-            .spec
-            .iter()
-            .flat_map(|s| s.rules.iter().flatten())
-            .filter_map(|r| r.host.as_deref())
-            .collect();
-        let made = object == name || hosts.iter().any(|h| route_name(name, h) == object);
-        let leads_here = backends
-            .iter()
-            .any(|b| services.contains(b) || selecting.contains(b));
-        let tls: Vec<String> = ingress
+        let tls = ingress
             .spec
             .iter()
             .flat_map(|s| s.tls.iter().flatten())
-            .filter_map(|t| t.secret_name.clone())
-            .collect();
-        let gone = match decide(
+            .filter_map(|t| t.secret_name.clone());
+        let made = labelled(&ingress.metadata, name)
+            || object == name
+            || ingress
+                .spec
+                .iter()
+                .flat_map(|s| s.rules.iter().flatten())
+                .filter_map(|r| r.host.as_deref())
+                .any(|host| route_name(name, host) == object);
+        let offered = decide(
             &mut out,
             ("networking.k8s.io", "Ingress"),
             &ingress.metadata,
-            (made || from_template(&ingress.metadata)) && leads_here,
-        ) {
-            Some(true) if backends.iter().all(|b| services.contains(b)) => true,
-            Some(true) => {
-                out.stays
-                    .push(Stay::new("Ingress", object).because(KeptReason::RoutesElsewhere));
-                false
-            }
-            _ => false,
-        };
+            false,
+        );
+        let gone = offered && backends.iter().all(|b| services.contains(b));
+        if offered && !gone {
+            out.stays
+                .push(Stay::new("Ingress", object).because(KeptReason::RoutesElsewhere));
+        }
         if gone {
             routes.push((
                 resource("networking.k8s.io", "v1", "ingresses"),
                 object.to_owned(),
             ));
-            let own = format!("{object}-tls");
-            certificates.extend(tls.into_iter().filter(|secret| *secret == own));
+            if made {
+                out.made.insert(ObjectName::of("Ingress", object));
+                made_certificates.insert(format!("{object}-tls"));
+            }
+            out.certificates
+                .extend(tls.clone().map(|secret| (secret, object.to_owned())));
+            certificates.extend(tls);
         } else {
             kept_certificates.extend(tls);
         }
@@ -216,15 +357,17 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
         let meta = &route.metadata;
         let route_object = meta.name.clone().unwrap_or_default();
         let backends: BTreeSet<&str> = route.local_services().collect();
-        let made = route
-            .spec
-            .hostnames
+        if !backends.iter().any(|b| selecting.contains(b)) {
+            continue;
+        }
+        if meta
+            .owner_references
             .iter()
             .flatten()
-            .any(|h| route_name(name, h) == route_object);
-        let leads_here = backends
-            .iter()
-            .any(|b| services.contains(b) || selecting.contains(b));
+            .any(|o| Some(&o.uid) == uid.as_ref())
+        {
+            continue;
+        }
         let others: BTreeSet<WorkloadRef> = relations
             .iter()
             .filter(|r| {
@@ -234,29 +377,37 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
             })
             .map(|r| r.workload.clone())
             .collect();
-        let labelled = label(meta.labels.as_ref(), SERVICE_LABEL) == Some(name);
-        let made = made || from_template(meta);
-        if !(leads_here || labelled) {
-            continue;
-        }
+        let made = labelled(meta, name)
+            || route
+                .spec
+                .hostnames
+                .iter()
+                .flatten()
+                .any(|h| route_name(name, h) == route_object);
         let at = Stay::new("HTTPRoute", &route_object);
         if !others.is_empty() {
-            out.stays.push(at.shared(others.into_iter().collect()));
+            out.stays
+                .push(at.shared(others.into_iter().collect(), Vec::new()));
         } else if let Some(tool) = detect_tool(meta) {
             out.stays.push(at.managed(tool));
-        } else if !(made || labelled) {
-            out.stays.push(at.because(KeptReason::NotMade));
+        } else if let Some(owner) =
+            controller_of(meta).or_else(|| meta.owner_references.iter().flatten().next())
+        {
+            out.stays.push(at.controlled(&owner.kind, &owner.name));
         } else if !backends.iter().all(|b| services.contains(b)) {
             out.stays.push(at.because(KeptReason::RoutesElsewhere));
         } else {
+            if made {
+                out.made.insert(ObjectName::of("HTTPRoute", &route_object));
+            }
             routes.push((
                 resource("gateway.networking.k8s.io", "v1", "httproutes"),
                 route_object,
             ));
         }
     }
-    out.deleted.extend(routes);
-    out.deleted.extend(
+    out.offered.extend(routes);
+    out.offered.extend(
         services
             .iter()
             .map(|s| (resource("", "v1", "services"), (*s).to_owned())),
@@ -266,44 +417,43 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
         if map.metadata.name.as_deref() == Some(ROOT_CA_CONFIG_MAP) {
             continue;
         }
-        if decide(&mut out, ("", "ConfigMap"), &map.metadata, false) == Some(true) {
+        if decide(&mut out, ("", "ConfigMap"), &map.metadata, false) {
             let object = map.metadata.name.clone().unwrap_or_default();
-            out.deleted.push((resource("", "v1", "configmaps"), object));
+            if labelled(&map.metadata, name) {
+                out.made.insert(ObjectName::of("ConfigMap", &object));
+            }
+            out.offered.push((resource("", "v1", "configmaps"), object));
         }
     }
     for secret in &snapshot.secrets {
         let object = secret.metadata.name.as_deref().unwrap_or_default();
         let builds = label(secret.metadata.labels.as_ref(), GIT_CREDENTIALS).is_some();
-        if is_machinery_secret(secret) || builds {
+        if is_machinery_secret(secret) || builds || kept_certificates.contains(object) {
             continue;
         }
-        let certificate = certificates.contains(object) && !kept_certificates.contains(object);
+        let certificate = certificates.contains(object);
         // cert-manager's own Secret goes with its Certificate, which goes with the Ingress.
         let issued = controller_of(&secret.metadata).is_some_and(|c| c.kind == "Certificate");
-        if certificates.contains(object) && issued {
+        if certificate && issued {
             continue;
         }
-        if decide(&mut out, ("", "Secret"), &secret.metadata, certificate) == Some(true) {
-            out.deleted
+        if decide(&mut out, ("", "Secret"), &secret.metadata, certificate) {
+            if labelled(&secret.metadata, name) || made_certificates.contains(object) {
+                out.made.insert(ObjectName::of("Secret", object));
+            }
+            out.offered
                 .push((resource("", "v1", "secrets"), object.to_owned()));
         }
     }
-    let templated: BTreeSet<&str> = relations
-        .iter()
-        .filter(|r| &r.workload == workload && r.kind == RelationKind::ClaimTemplate)
-        .map(|r| r.object.name.as_str())
-        .collect();
     for claim in &snapshot.persistent_volume_claims {
         let object = claim.metadata.name.as_deref().unwrap_or_default();
-        let made = templated.contains(object);
         if decide(
             &mut out,
             ("", "PersistentVolumeClaim"),
             &claim.metadata,
-            made,
-        ) == Some(true)
-        {
-            out.deleted.push((
+            false,
+        ) {
+            out.offered.push((
                 resource("", "v1", "persistentvolumeclaims"),
                 object.to_owned(),
             ));
@@ -314,7 +464,6 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
 
 /// A [`Warning::Stays`] of one object.
 struct Stay(ObjectName);
-
 impl Stay {
     fn new(kind: &str, name: &str) -> Self {
         Self(ObjectName {
@@ -337,6 +486,7 @@ impl Stay {
             owner,
             tool,
             database: None,
+            pods: Vec::new(),
         }
     }
 
@@ -344,8 +494,19 @@ impl Stay {
         self.warning(reason, Vec::new(), None, None)
     }
 
-    fn shared(self, workloads: Vec<WorkloadRef>) -> Warning {
-        self.warning(KeptReason::Shared, workloads, None, None)
+    /// Stays as `shared`: `workloads` and `pods`, pods of no workload in the snapshot, use it.
+    fn shared(self, workloads: Vec<WorkloadRef>, pods: Vec<String>) -> Warning {
+        let mut warning = self.warning(KeptReason::Shared, workloads, None, None);
+        if let Warning::Stays { pods: at, .. } = &mut warning {
+            *at = pods;
+        }
+        warning
+    }
+
+    /// Stays as `usedByRoute`: Ingress `route`, which stays, serves it.
+    fn used_by_route(self, route: &str) -> Warning {
+        let route = ObjectName::of("Ingress", route);
+        self.warning(KeptReason::UsedByRoute, Vec::new(), Some(route), None)
     }
 
     fn managed(self, tool: Tool) -> Warning {

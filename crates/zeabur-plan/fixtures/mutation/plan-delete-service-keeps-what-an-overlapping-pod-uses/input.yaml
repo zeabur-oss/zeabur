@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: demo
+  uid: d-api
+  resourceVersion: "20"
+spec:
+  selector:
+    matchLabels: {tier: front}
+  template:
+    metadata:
+      labels: {tier: front}
+    spec:
+      containers:
+        - name: api
+          image: example/api:1
+          envFrom:
+            - configMapRef: {name: legacy}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: demo
+  uid: d-shop
+  resourceVersion: "21"
+spec:
+  selector:
+    matchLabels: {tier: front}
+  template:
+    metadata:
+      labels: {tier: front}
+    spec:
+      containers:
+        - name: shop
+          image: example/shop:2
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shop-6d4f8b9c7-x2k9q
+  namespace: demo
+  uid: p-shop-old
+  resourceVersion: "22"
+  labels: {tier: front, pod-template-hash: 6d4f8b9c7}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: ReplicaSet, name: shop-6d4f8b9c7, uid: rs-shop, controller: true}
+spec:
+  containers:
+    - name: shop
+      image: example/shop:1
+      envFrom:
+        - configMapRef: {name: legacy}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: legacy
+  namespace: demo
+  uid: c-legacy
+  resourceVersion: "23"
+data:
+  MODE: production
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: shop-6d4f8b9c7
+  namespace: demo
+  uid: rs-shop
+  resourceVersion: "30"
+  labels: {tier: front}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: Deployment, name: shop, uid: d-shop, controller: true}
+spec:
+  selector:
+    matchLabels: {tier: front}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-8b7c6d5f4
+  namespace: demo
+  uid: rs-api
+  resourceVersion: "31"
+  labels: {tier: front}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: Deployment, name: api, uid: d-api, controller: true}
+spec:
+  selector:
+    matchLabels: {tier: front}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-8b7c6d5f4-m3n4p
+  namespace: demo
+  uid: p-api
+  resourceVersion: "32"
+  labels: {tier: front, pod-template-hash: 8b7c6d5f4}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: ReplicaSet, name: api-8b7c6d5f4, uid: rs-api, controller: true}
+spec:
+  containers:
+    - name: c
+      image: example/app:1
+      envFrom:
+        - configMapRef: {name: legacy}

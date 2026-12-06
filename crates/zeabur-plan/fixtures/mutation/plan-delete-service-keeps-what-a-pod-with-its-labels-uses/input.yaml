@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+  uid: d-web
+  resourceVersion: "20"
+spec:
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: example/web:1
+          envFrom:
+            - configMapRef: {name: settings}
+            - secretRef: {name: keys}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: debug
+  namespace: demo
+  uid: p-debug
+  resourceVersion: "21"
+  labels: {app: web}
+spec:
+  containers:
+    - name: debug
+      image: example/web:1
+      envFrom:
+        - configMapRef: {name: settings}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+  namespace: demo
+  uid: c-settings
+  resourceVersion: "22"
+data:
+  MODE: production
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keys
+  namespace: demo
+  uid: s-keys
+  resourceVersion: "23"
+type: Opaque
+data:
+  TOKEN: c2VjcmV0
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-5d8f7c6b9
+  namespace: demo
+  uid: rs-web
+  resourceVersion: "24"
+  labels: {app: web}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: Deployment, name: web, uid: d-web, controller: true}
+spec:
+  selector:
+    matchLabels: {app: web}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-5d8f7c6b9-k2x8p
+  namespace: demo
+  uid: p-web
+  resourceVersion: "25"
+  labels: {app: web, pod-template-hash: 5d8f7c6b9}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: ReplicaSet, name: web-5d8f7c6b9, uid: rs-web, controller: true}
+spec:
+  containers:
+    - name: c
+      image: example/app:1
+      envFrom:
+        - configMapRef: {name: settings}
+        - secretRef: {name: keys}

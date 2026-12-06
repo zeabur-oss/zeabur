@@ -1603,6 +1603,10 @@ export const zhCN: Messages = {
   "plan.filter": "筛选变更",
   "plan.noMatch": "没有匹配的变更。",
   "plan.showAll": (n) => `显示全部 ${n} 个`,
+  "plan.ownedChoice": "和服务一起删除",
+  "plan.ownedChoiceHint":
+    "只有这个服务在用这些对象。Zeabur 已勾选它创建的对象，其他对象没有勾选：可能还有 Zeabur 看不到的程序在用，例如用 Kubernetes API 读取它们的应用。",
+  "plan.ownedChoiceData": "存有数据",
   "plan.alsoRestart": () => "一并重启",
   "plan.restartByItself": "下次自动重启",
   "plan.other": "其他字段",
@@ -1687,7 +1691,9 @@ export const zhCN: Messages = {
   "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
-  "warn.staysNotMade": (object: string) => `保留 ${object}：服务有用到，但不是跟服务一起创建的`,
+  "warn.staysRouteUses": (object: string, route: string) =>
+    `保留 ${object}：保留的 ${route} 在使用`,
+  "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留 ${object}：数据库 ${database} 还在使用`,
   "warn.madeUnlisted": (label: string) =>

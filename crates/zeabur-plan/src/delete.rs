@@ -36,10 +36,10 @@
 //! - **A ConfigMap, Secret or claim in use**: the plan names the workloads that still read or mount
 //!   it, whose new pods will not start without it; a claim a pod uses stays until no pod does
 //!   [k8s-in-use].
-//! - **A service** (a workload deleted with `owned`) takes with it what it made and nothing else
-//!   uses: its Kubernetes Services, routes, ConfigMaps, Secrets and claims, each deleted the same
-//!   way after it (the `owned` module). The workload is not counted among the users of what goes
-//!   with it.
+//! - **A service** (a workload deleted with `owned`) takes with it the objects only it uses that
+//!   the person chose (`with`; by default all but its claims): its Kubernetes Services, routes,
+//!   ConfigMaps, Secrets, claims and egress limit, each deleted the same way after it (the `owned`
+//!   module). The workload is not counted among the users of what goes with it.
 //! - **An Ingress** takes the Certificates cert-manager made for it, and their Secrets.
 //! - **A NetworkPolicy**'s effect on reachability (which services are no longer isolated, which
 //!   connections open) is added by the API, which composes the network-policy module.
@@ -352,66 +352,78 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// A `delete` change: the object, then, with `owned`, what the service made.
+    /// A `delete` change: the object, then, with `owned`, what only the service uses, as `with`
+    /// chooses.
     pub(crate) fn delete_change(
         &mut self,
         resource: &ResourceRef,
         name: &str,
         expected: Option<&str>,
         owned: bool,
+        with: Option<&[ObjectName]>,
     ) -> Result<(), PlanError> {
-        self.delete(resource, name, expected)?;
-        if owned {
-            self.delete_owned(resource, name)?;
+        let workload = crate::owned::workload_of(resource, name);
+        if with.is_some() && !(owned && workload.is_some()) {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "with_without_service",
+                "`with` chooses what goes with a workload deleted with `owned`.",
+            ));
         }
-        Ok(())
+        self.delete(resource, name, expected)?;
+        match workload {
+            Some(workload) if owned => self.delete_owned(&workload, with),
+            None if owned => self.delete_made(resource, name),
+            _ => Ok(()),
+        }
     }
 
-    /// Deletes what workload `name` made and nothing else uses, after the workload itself, and
-    /// names what it uses that stays (the `owned` module).
-    fn delete_owned(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
-        let Some(workload) = crate::owned::workload_of(resource, name) else {
-            return self.delete_made(resource, name);
-        };
+    /// Deletes, after `workload`, the objects only it uses that `with` chooses, and names what
+    /// it uses that stays (the `owned` module).
+    fn delete_owned(
+        &mut self,
+        workload: &WorkloadRef,
+        with: Option<&[ObjectName]>,
+    ) -> Result<(), PlanError> {
+        let name = workload.name.as_str();
         self.refuse_unreadable_routes("which Services it sends to")?;
-        let owned = crate::owned::owned(self.input.snapshot, self.input.http_routes, &workload);
-        let at = self.warnings.len();
-        let mut objects = Vec::new();
-        for (resource, object) in &owned.deleted {
-            let kind = kind_of(resource);
-            if self.deletes(kind, object) {
-                continue;
-            }
-            self.delete(resource, object, None)?;
-            objects.push(ObjectName {
-                kind: kind.to_owned(),
-                name: object.clone(),
-            });
-        }
-        if let Some(policy) = crate::ip_limits::owned_policy(self, name)
-            && !self.deletes("NetworkPolicy", &policy)
-        {
+        let mut owned = crate::owned::owned(
+            self.input.snapshot,
+            self.input.http_routes,
+            self.input.reads.replica_sets,
+            workload,
+        );
+        if let Some(policy) = crate::ip_limits::owned_policy(self, name) {
             let resource = ResourceRef {
                 group: "networking.k8s.io".to_owned(),
                 version: "v1".to_owned(),
                 resource: "networkpolicies".to_owned(),
             };
-            self.delete(&resource, &policy, None)?;
-            objects.push(ObjectName::of("NetworkPolicy", &policy));
+            // The egress limit Zeabur made for the service.
+            owned.made.insert(ObjectName::of("NetworkPolicy", &policy));
+            owned.offered.push((resource, policy));
+        }
+        let (chosen, stays) = owned.choose(with);
+        let at = self.warnings.len();
+        let mut objects = Vec::new();
+        for (resource, object) in &chosen {
+            let kind = crate::owned::kind_of(resource);
+            if self.deletes(kind, object) {
+                continue;
+            }
+            self.delete(resource, object, None)?;
+            objects.push(ObjectName::of(kind, object));
         }
         if !objects.is_empty() {
             self.warnings.insert(
                 at,
                 Warning::DeletesOwned {
-                    target: ObjectName {
-                        kind: workload.kind.as_str().to_owned(),
-                        name: name.to_owned(),
-                    },
+                    target: ObjectName::of(workload.kind.as_str(), name),
                     objects,
                 },
             );
         }
-        self.warnings.extend(owned.stays);
+        self.warnings.extend(stays);
         Ok(())
     }
 
@@ -648,9 +660,11 @@ impl Planner<'_> {
         if target.kind == "Ingress" {
             out.extend(certificates_of(snapshot, &target.name));
         }
+        // With the ReplicaSets read, the owner graph above ties a Deployment's pods to it by uid.
+        let read = target.kind == "Deployment" && !self.input.reads.replica_sets.is_empty();
         if let Some(workload) = workloads(snapshot)
             .into_iter()
-            .find(|w| w.kind().as_str() == target.kind && w.name() == target.name)
+            .find(|w| !read && w.kind().as_str() == target.kind && w.name() == target.name)
         {
             for pod in pods_of(snapshot, workload) {
                 let name = ObjectName::of("Pod", &pod.name);
@@ -734,18 +748,6 @@ fn certificates_of(snapshot: &Snapshot, name: &str) -> Vec<ObjectName> {
         });
     }
     out
-}
-
-/// The kind of the objects of `resource`, for the kinds a service is deleted with.
-fn kind_of(resource: &ResourceRef) -> &'static str {
-    match resource.resource.as_str() {
-        "services" => "Service",
-        "ingresses" => "Ingress",
-        "httproutes" => "HTTPRoute",
-        "configmaps" => "ConfigMap",
-        "secrets" => "Secret",
-        _ => "PersistentVolumeClaim",
-    }
 }
 
 /// The volume the working PersistentVolumeClaim `name` is bound to.

@@ -1,4 +1,4 @@
-description: "Deleting a StatefulSet with `owned` deletes the claim its template made, whose data goes. A Service it labelled that also selects another workload's pods stays, and so does the route it made to that Service; a Secret Helm manages stays; a Secret both workloads read stays."
+description: "Deleting a StatefulSet with `owned`, choosing the claim its template made, deletes the claim, whose data goes. A Service it labelled that also selects another workload's pods stays, and so does the route to that Service; a Secret Helm manages stays; a Secret both workloads read stays."
 operation: mutation.plan
 params:
   request:
@@ -7,3 +7,5 @@ params:
         resource: {group: apps, version: v1, resource: statefulsets}
         name: db
         owned: true
+        with:
+          - {kind: PersistentVolumeClaim, name: data-db-0}

@@ -234,7 +234,7 @@ To mount it, set the Deployment's `spec.replicas` to `1` and add `strategy: {typ
 
 ## Delete a service
 
-Select **More** → **Delete service** in the top-right corner of the service. The deletion flow lists networking objects, secrets, and volumes that the service created and no other service uses. Objects still used by other services are kept.
+Select **More** → **Delete service** in the top-right corner of the service. The deletion flow lists the networking objects, ConfigMaps, secrets, and volumes that only this service uses, whatever created them. Choose which ones to delete with the service. The objects Zeabur made for the service are selected, except volumes. Other objects are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them. Objects that other services or any other pod use (one made with `kubectl run`, an old pod of another service), and objects that Helm, Argo CD, Flux, or another object owns, are kept.
 
 <Callout type="warn">
 Deleting a volume may also delete its files, depending on the underlying disk's reclaim policy. Before applying the changes, review the listed volumes and reclaim policies, and move out any data you want to keep.

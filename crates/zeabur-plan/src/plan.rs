@@ -102,8 +102,8 @@ pub struct Reads<'a> {
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The releases of the workloads the request rolls back.
     pub releases: &'a BTreeMap<WorkloadRef, Vec<Release>>,
-    /// The project's ReplicaSets, when the request deletes a Deployment: what it owns besides
-    /// its pods.
+    /// The project's ReplicaSets, when the request deletes a workload: what a Deployment owns
+    /// besides its pods, and which workload holds each pod.
     pub replica_sets: &'a [ReplicaSet],
     /// The reclaim policy of each PersistentVolume the person could read, by volume name, for
     /// the claims the request deletes.
@@ -600,7 +600,14 @@ impl<'a> Planner<'a> {
                 name,
                 resource_version,
                 owned,
-            } => self.delete_change(resource, name, resource_version.as_deref(), *owned),
+                with,
+            } => self.delete_change(
+                resource,
+                name,
+                resource_version.as_deref(),
+                *owned,
+                with.as_deref(),
+            ),
             Change::CreateProject { display_name } => self.create_project(display_name.as_deref()),
             Change::Adopt => self.adopt(),
             Change::Unadopt => self.unadopt(),

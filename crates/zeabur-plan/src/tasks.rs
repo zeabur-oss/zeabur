@@ -32,8 +32,8 @@ use crate::change::{Target, Warning};
 use crate::checks::ResourceRef;
 use crate::fields::Step;
 use crate::json::{add, remove, replace};
-use crate::owned::SERVICE_LABEL;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
+use crate::rules::SERVICE_LABEL;
 
 /// The longest CronJob name: its Jobs add 11 characters and must fit a 63-character label.
 pub const TASK_NAME_MAX: usize = 52;

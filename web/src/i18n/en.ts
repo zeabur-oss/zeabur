@@ -1741,6 +1741,10 @@ export const en = {
   "plan.filter": "Filter changes",
   "plan.noMatch": "No change matches.",
   "plan.showAll": (n: number) => `Show all ${n}`,
+  "plan.ownedChoice": "Delete with the service",
+  "plan.ownedChoiceHint":
+    "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
+  "plan.ownedChoiceData": "holds data",
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",
   "plan.restartByItself": "Restart automatically next time",
@@ -1837,8 +1841,9 @@ export const en = {
   "warn.staysControlled": (object: string, owner: string) =>
     `${object} stays: it belongs to ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it`,
-  "warn.staysNotMade": (object: string) =>
-    `${object} stays: the service uses it but was not created with it`,
+  "warn.staysRouteUses": (object: string, route: string) =>
+    `${object} stays: ${route} stays and uses it`,
+  "warn.staysNotSelected": (object: string) => `${object} stays: not selected`,
   "warn.staysDatabase": (object: string, database: string) =>
     `${object} stays: database ${database} uses it`,
   "warn.madeUnlisted": (label: string) =>

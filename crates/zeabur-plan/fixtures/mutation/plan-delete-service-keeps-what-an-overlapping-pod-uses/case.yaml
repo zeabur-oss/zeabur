@@ -1,0 +1,9 @@
+description: "Two Deployments whose selectors overlap: the old pod of the other one's ReplicaSet matches the deleted Deployment's selector, but its controller chain leads by uid to the other Deployment. The ConfigMap that pod still uses stays, shared with its Deployment, and is not offered."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: api
+        owned: true

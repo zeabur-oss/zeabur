@@ -22,6 +22,9 @@ impl Refusal {
     }
 }
 
+/// The label "Deploy an image" and "Deploy from Git" put on every object they create.
+pub const SERVICE_LABEL: &str = "app.kubernetes.io/name";
+
 // ── Environment variables ────────────────────────────────────────────────────────────────────
 
 /// One requested change to a container's environment.

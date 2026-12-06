@@ -1605,6 +1605,10 @@ export const zhTW: Messages = {
   "plan.filter": "篩選變更",
   "plan.noMatch": "沒有符合的變更。",
   "plan.showAll": (n) => `顯示全部 ${n} 個`,
+  "plan.ownedChoice": "跟服務一起刪除",
+  "plan.ownedChoiceHint":
+    "只有這個服務在用這些物件。Zeabur 已勾選它建立的物件，其他物件沒有勾選：可能還有 Zeabur 看不到的程式在用，例如用 Kubernetes API 讀取它們的應用程式。",
+  "plan.ownedChoiceData": "存有資料",
   "plan.alsoRestart": () => "一併重新啟動",
   "plan.restartByItself": "下次自動重新啟動",
   "plan.other": "其他欄位",
@@ -1689,7 +1693,9 @@ export const zhTW: Messages = {
   "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
-  "warn.staysNotMade": (object: string) => `保留 ${object}：服務有用到，但不是跟服務一起建立的`,
+  "warn.staysRouteUses": (object: string, route: string) =>
+    `保留 ${object}：保留的 ${route} 在使用`,
+  "warn.staysNotSelected": (object: string) => `保留 ${object}：沒有勾選`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留 ${object}：資料庫 ${database} 還在使用`,
   "warn.madeUnlisted": (label: string) =>
