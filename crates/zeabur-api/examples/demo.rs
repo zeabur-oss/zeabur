@@ -1051,23 +1051,6 @@ fn state() -> State {
                      "allowedRoutes": {"namespaces": {"from": "All"}}}
                 ]}
             })),
-            // The shop's web has measured use; its api is still being measured.
-            from(json!({
-                "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
-                "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "1",
-                    "labels": {"app.kubernetes.io/name": "web"}},
-                "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
-                    "updatePolicy": {"updateMode": "Off"}},
-                "status": {"recommendation": {"containerRecommendations": [
-                    {"containerName": "web", "target": {"cpu": "35m", "memory": "183500800"}}]}}
-            })),
-            from(json!({
-                "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
-                "metadata": {"name": "api", "namespace": "shop", "resourceVersion": "1",
-                    "labels": {"app.kubernetes.io/name": "api"}},
-                "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
-                    "updatePolicy": {"updateMode": "Off"}}
-            })),
             // billing is isolated, and lets payments in.
             from(zeabur_core::isolation::project_policy("billing")),
             from(json!({
@@ -1601,6 +1584,26 @@ fn alerting() -> Vec<DynamicObject> {
             .expect("Zeabur's alert rules")
             .remove(0),
     ]
+}
+
+/// The shop's web has measured use; its api is still being measured.
+fn autoscalers(state: &mut State) {
+    state.dynamic.push(from(json!({
+        "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+        "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "1",
+            "labels": {"app.kubernetes.io/name": "web"}},
+        "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
+            "updatePolicy": {"updateMode": "Off"}},
+        "status": {"recommendation": {"containerRecommendations": [
+            {"containerName": "web", "target": {"cpu": "35m", "memory": "183500800"}}]}}
+    })));
+    state.dynamic.push(from(json!({
+        "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+        "metadata": {"name": "api", "namespace": "shop", "resourceVersion": "1",
+            "labels": {"app.kubernetes.io/name": "api"}},
+        "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
+            "updatePolicy": {"updateMode": "Off"}}
+    })));
 }
 
 /// A project `archive` whose Namespace is being deleted, held by a database's finalizer.
@@ -3594,6 +3597,7 @@ fn member(state: &mut State, projects: &str) {
 async fn main() -> std::io::Result<()> {
     let mut state = state();
     object_storage_keys(&mut state);
+    autoscalers(&mut state);
     if std::env::var_os("ZEABUR_DEMO_DELETING").is_some() {
         deleting(&mut state);
     }
