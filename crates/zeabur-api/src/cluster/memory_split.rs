@@ -37,7 +37,12 @@ pub(crate) fn by_node(
 ) -> BTreeMap<String, PodMemory> {
     let nodes: BTreeMap<(&str, &str), &str> = pods
         .iter()
-        .filter_map(|p| Some(((p.namespace.as_str(), p.name.as_str()), p.node_name.as_deref()?)))
+        .filter_map(|p| {
+            Some((
+                (p.namespace.as_str(), p.name.as_str()),
+                p.node_name.as_deref()?,
+            ))
+        })
         .collect();
     let mut sums: BTreeMap<String, PodMemory> = BTreeMap::new();
     for sample in samples {

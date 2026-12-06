@@ -1727,9 +1727,10 @@ mod tests {
         let cluster = with_nodes();
         let mut pod = String::new();
         cluster.update(|s| {
-            for (resource, kind, namespaced) in
-                [("nodes", "NodeMetrics", false), ("pods", "PodMetrics", true)]
-            {
+            for (resource, kind, namespaced) in [
+                ("nodes", "NodeMetrics", false),
+                ("pods", "PodMetrics", true),
+            ] {
                 s.served.push(ServedResource::readable(
                     "metrics.k8s.io",
                     "v1beta1",
