@@ -24,9 +24,11 @@ render_all() { # $@ = extra helm arguments
   helm template zeabur "$chart" --namespace zeabur "$@"
 }
 
-# Zeabur's own objects, without Zeabur Identity's or the install-time Jobs and their rights.
+# Zeabur's own objects, without Zeabur Identity's, helm-controller's (checked below) or the
+# install-time Jobs and their rights.
 render() { # $@ = extra helm arguments
   render_all "$@" | yq 'select((.metadata.labels."helm.sh/chart" // "zeabur-") | test("^zeabur-"))
+    | select(.metadata.labels."app.kubernetes.io/name" != "helm-controller")
     | select(.metadata.annotations."helm.sh/hook" == null)
     | select(.metadata.annotations."argocd.argoproj.io/hook" == null)'
 }
@@ -441,6 +443,21 @@ expect "serviceAccount.annotations" "$rendered" \
 rendered=$(render_all -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true)
 expect "priorityClassName unset" "$rendered" '[select(.kind == "Deployment" or .kind == "Job") | .spec.template.spec.priorityClassName] | map(select(. != null)) | length' 0
 expect "serviceAccount.annotations unset" "$rendered" '[select(.kind == "ServiceAccount" and (.metadata.name | test("^zeabur(-proxy)?$"))) | .metadata.annotations] | map(select(. != null)) | length' 0
+
+# helm-controller is off unless asked for. On, it watches kube-system with a pinned Job image, and
+# it is a cluster administrator, as K3s's own; the chart has no CRDs, so removing it keeps every
+# HelmChart and what they installed.
+hc='select(.metadata.labels."app.kubernetes.io/name" == "helm-controller")'
+expect "helmController off" "$(render_all -f "$chart/ci/minimal-values.yaml")" "[$hc] | length" 0
+rendered=$(render_all -f "$chart/ci/minimal-values.yaml" --set helmController.enabled=true)
+expect "helmController" "$rendered" "[$hc | .kind] | sort | join(\",\")" ClusterRoleBinding,Deployment,ServiceAccount
+expect "helmController" "$rendered" '[select(.kind == "CustomResourceDefinition")] | length' 0
+expect "helmController" "$rendered" "$hc | select(.kind == \"ClusterRoleBinding\") | .roleRef.name + \">\" + (.subjects[] | .namespace + \"/\" + .name)" \
+  cluster-admin\>zeabur/zeabur-helm-controller
+hc_container="$hc | select(.kind == \"Deployment\") | .spec.template.spec.containers[0]"
+expect "helmController" "$rendered" "$hc_container | .env[] | select(.name == \"NAMESPACE\") | .value" kube-system
+expect "helmController" "$rendered" "$hc_container | [.image, (.env[] | select(.name == \"DEFAULT_JOB_IMAGE\") | .value)] | map(test(\"@sha256:[0-9a-f]{64}$\")) | all" true
+expect "helmController" "$rendered" "$hc_container | .securityContext | [.readOnlyRootFilesystem, .allowPrivilegeEscalation, .runAsNonRoot] | join(\",\")" true,false,true
 
 if ((failures > 0)); then
   echo "$failures chart check(s) failed" >&2

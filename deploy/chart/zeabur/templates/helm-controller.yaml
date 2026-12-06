@@ -1,0 +1,119 @@
+{{- if .Values.helmController.enabled }}
+{{- $hc := .Values.helmController }}
+{{- $name := include "zeabur.helmControllerName" . }}
+# helm-controller for clusters that do not run one (values.yaml, helmController). It watches
+# kube-system, where Zeabur writes its HelmCharts, as K3s's and RKE2's controllers do. The chart
+# has no CRDs: the controller makes HelmChart and HelmChartConfig when it starts, so removing the
+# chart does not delete them and every component they installed.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "zeabur.helmControllerLabels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The controller makes the CRDs and, for each chart, a ServiceAccount bound to cluster-admin for
+# the Job that runs Helm (its --job-cluster-role). Making such a binding needs the rights of
+# cluster-admin or `bind` on it, which comes to the same.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "zeabur.helmControllerLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "zeabur.helmControllerLabels" . | nindent 4 }}
+spec:
+  # One replica: a second would only wait for the controller's lease in kube-system.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "zeabur.helmControllerSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "zeabur.helmControllerLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: helm-controller
+          {{- if $hc.image.digest }}
+          image: {{ printf "%s:%s@%s" $hc.image.repository $hc.image.tag $hc.image.digest | quote }}
+          {{- else }}
+          image: {{ printf "%s:%s" $hc.image.repository $hc.image.tag | quote }}
+          {{- end }}
+          imagePullPolicy: {{ $hc.image.pullPolicy }}
+          env:
+            - name: NAMESPACE
+              value: kube-system
+            - name: DEFAULT_JOB_IMAGE
+              value: {{ $hc.jobImage | quote }}
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with $hc.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+      volumes:
+        # The in-cluster credentials at the path client-go reads them from.
+        - name: token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
