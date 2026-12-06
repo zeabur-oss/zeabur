@@ -1,12 +1,12 @@
 //! Deploy keys for Zeabur Builder.
 //!
-//! A plan's [`Change::CreateBuiltService`] or [`Change::SetBuild`] from Git with a deploy key
-//! names the Git host. The plan checks the host's `known_hosts` lines (`host_lines`), which
-//! Zeabur Builder requires, and shows the `create` of a `kubernetes.io/ssh-auth` Secret with its
-//! values hidden, like every Secret it writes; the apply makes the SSH key pair
-//! (`private_key`) and writes the private key into that Secret. The private key never leaves the
-//! server. The person then reads the public key from the Secret (`POST
-//! /projects/{p}/builds/{build}/deploy-key`) and adds it to the repository on its Git host.
+//! A plan's [`Change::CreateBuiltService`] or [`Change::SetBuild`] from Git with a deploy key names
+//! the Git host. The plan checks the host's `known_hosts` lines (`host_lines`), which Zeabur
+//! Builder requires, and shows the `create` of a `kubernetes.io/ssh-auth` Secret with its values
+//! hidden, like every Secret it writes; the apply makes the SSH key pair (`private_key`) and writes
+//! the private key into that Secret. The private key never leaves the server. The person then reads
+//! the public key from the Secret (`POST /projects/{p}/builds/{build}/deploy-key`) and adds it to
+//! the repository on its Git host.
 //!
 //! GitHub's and GitLab's host keys are pinned here. For any other host the person gives its
 //! `known_hosts` lines, from `ssh-keyscan` and checked against the fingerprints the host

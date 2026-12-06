@@ -29,8 +29,8 @@
 //! so a client that honours the header recovers on its own. kube-rs keeps the `Status` body, not
 //! the response headers, so the value is read from `details.retryAfterSeconds`, which
 //! kube-apiserver fills for these answers ("If specified, the time in seconds before the
-//! operation should be retried" [api-conventions]); an answer that sets only the header is passed
-//! on without one (not verified whether any does).
+//! operation should be retried" [api-conventions]); an answer that sets only the header carries
+//! no delay.
 //!
 //! # References
 //!

@@ -1,11 +1,11 @@
 //! Refusals from admission, told apart from refusals for missing rights.
 //!
 //! kube-apiserver answers `403 Forbidden` both when its authorizers refuse a request and when an
-//! admission plugin refuses it after they allowed it: a `ResourceQuota` [k8s-quota], a
-//! `LimitRange` [k8s-limitrange], Pod Security admission, a webhook. Only the first is about the
-//! person's rights. So on a `403` to a write, Zeabur asks one
-//! `SelfSubjectAccessReview` for the same request, with the same credential
-//! ([`zeabur_kube::Cluster::review_access`]): allowed means admission refused it.
+//! admission plugin refuses it after they allowed it: a `ResourceQuota` [k8s-quota], a `LimitRange`
+//! [k8s-limitrange], Pod Security admission, a webhook. Only the first is about the person's
+//! rights. So on a `403` to a write, Zeabur asks one `SelfSubjectAccessReview` for the same
+//! request, with the same credential ([`zeabur_kube::Cluster::review_access`]): allowed means
+//! admission refused it.
 //!
 //! - **`quota-exceeded`.** The quota plugin names the quota it applied ("exceeded quota: {name},
 //!   requested: …, used: …, limited: …" [k8s-quota-admission]); the numbers in `why` are read from

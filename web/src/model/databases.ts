@@ -142,9 +142,9 @@ const cores = (quantity: string): number =>
   quantity.endsWith("m") ? Number(quantity.slice(0, -1)) / 1000 : Number(quantity)
 
 /** Dragonfly runs a thread per CPU of its limit, else per CPU of the node, and each thread needs
- * 256 MiB of `maxmemory`. So the threads and `maxmemory` follow the limits instead of the node:
- * the CPU limit sets the threads (the flag is ignored then), else the memory limit holds 80% of
- * 256 MiB each. https://github.com/dragonflydb/dragonfly/blob/main/src/server/dfly_main.cc */
+ * 256 MiB of `maxmemory`. The threads and `maxmemory` follow the limits, not the node. The CPU
+ * limit sets the threads (the flag is ignored then). Otherwise the memory limit holds 80% of
+ * 256 MiB for each thread. https://github.com/dragonflydb/dragonfly/blob/main/src/server/dfly_main.cc */
 export function dragonflyArgs(limits: Resources["limits"]): string[] {
   const cpu = limits.cpu ? cores(limits.cpu) : 0
   const threads =
@@ -1202,8 +1202,8 @@ const BACKUPS: Record<BackupEngine, (w: Writing) => Change[]> = {
 /**
  * The writes that back a database up as `target` says: the keys as a Secret, where backups go,
  * the schedule, and the database edited to use them (`object` is the database as written,
- * `Database.object`). What Zeabur set up before is edited, only where it changes: backups that
- * are on, or were turned off. `keysExist` says the keys Secret is there, `regionSaved` that it
+ * `Database.object`). Zeabur edits what it set up before only where it changes: backups that
+ * are on, or were turned off. `keysExist` says the keys Secret exists. `regionSaved` says it
  * holds the region.
  */
 export function writeBackups(
@@ -1251,11 +1251,11 @@ const TURN_OFF: Record<BackupEngine, (database: Database, current: BackupTarget)
     ),
 }
 
-/** Turning backups off: no schedule, and the database no longer uses where backups go. The keys
- * Secret stays, so do the backups in the bucket, and what restoring from them reads where the
- * operator lets it pause: CloudNativePG's plugin entry is disabled and its schedule paused,
- * MariaDB's schedule pauses, MongoDB's storage and tasks, which keep the schedule and retention
- * for turning backups on again, and MOCO's BackupPolicy stay. */
+/** Turns backups off: the schedule goes and the database stops using the backup target. The keys
+ * Secret and the backups in the bucket stay, and so do the objects that a restore reads.
+ * Where the operator can pause, the object pauses instead of going. CloudNativePG's plugin entry
+ * is disabled and its schedule paused. MariaDB's schedule is paused. MongoDB's storage and tasks
+ * stay, with the schedule and retention for turning backups on again. MOCO's BackupPolicy stays. */
 export const turnOffBackups = (database: Database): Change[] =>
   backupFieldsUnknown(database)
     ? []

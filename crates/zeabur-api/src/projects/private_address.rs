@@ -1,6 +1,5 @@
-//! The private address of a workload that has none: the `ClusterIP` Service
-//! `GET /projects/{p}/services/{kind}/{name}/private-address?port=` makes, as `kubectl expose`
-//! would.
+//! The private address of a workload that has none: the `ClusterIP` Service `GET
+//! /projects/{p}/services/{kind}/{name}/private-address?port=` makes, as `kubectl expose` would.
 //!
 //! Nothing is written. The client plans the object as a new object (`create`).
 //!

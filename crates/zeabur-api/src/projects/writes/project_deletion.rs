@@ -216,8 +216,8 @@ pub(super) async fn compute_force(
     Ok(plan)
 }
 
-/// The project's database objects. A kind whose list is
-/// refused is left out, and its `list` right named in `unreadable`.
+/// The project's database objects. A kind whose list is refused is left out, and its `list` right
+/// named in `unreadable`.
 async fn databases(
     cluster: &dyn Cluster,
     project: &str,

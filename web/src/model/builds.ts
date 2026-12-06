@@ -5,7 +5,6 @@ export type Build = Schemas.ProjectBuild
 export type BuildRun = Schemas.ProjectBuildRun
 export type Builds = Schemas.ProjectBuilds
 
-/** Where Zeabur tells Keel of new images: the catalog's Keel, by its Service. */
 /**
  * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
  * `library/` spelt out, lower case.
@@ -109,13 +108,13 @@ export const newBuildsUpdate = (build: Build, on: boolean, keelWebhook: string):
     ? { kind: "newBuilds", build: build.name, webhook: build.keelWebhooks[0] ?? keelWebhook }
     : { kind: "off" }
 
-/** A Keel policy set outside Zeabur, to name beside the switch. */
 /** Whether Keel deploys `service`'s new builds: an image policy Zeabur set keeps the old tag. */
 export const takesNewBuilds = (service: Service) => {
   const kind = service.imageUpdates?.setting?.kind
   return kind === "newBuilds" || kind === "other"
 }
 
+/** A Keel policy set outside Zeabur, to name beside the switch. */
 export const foreignPolicy = (service: Service) => {
   const setting = service.imageUpdates?.setting
   return setting?.kind === "other" ? setting.policy : undefined

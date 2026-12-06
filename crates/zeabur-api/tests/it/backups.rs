@@ -1,10 +1,10 @@
-//! The cluster's backups through Velero: not installed is an answer, setting the location keeps
-//! its keys out of every answer, the schedule is created, paused and backed up from, a finished
-//! backup goes into a new project while the original runs and back under its own name once it is
-//! gone, both without routes and with the plan read from the backup's list, a backup of the whole
-//! cluster offers the projects it holds that are gone, domains come back
-//! from the backup or move from the project that serves them, and the refusals: someone RBAC does
-//! not let write, a plan the cluster moved past, a domain another project serves.
+//! The cluster's backups through Velero: not installed is an answer, setting the location keeps its
+//! keys out of every answer, the schedule is created, paused and backed up from, a finished backup
+//! goes into a new project while the original runs and back under its own name once it is gone,
+//! both without routes and with the plan read from the backup's list, a backup of the whole cluster
+//! offers the projects it holds that are gone, domains come back from the backup or move from the
+//! project that serves them, and the refusals: someone RBAC does not let write, a plan the cluster
+//! moved past, a domain another project serves.
 
 #[cfg(test)]
 mod tests {

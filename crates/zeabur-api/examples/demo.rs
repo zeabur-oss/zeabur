@@ -3221,7 +3221,7 @@ fn finish_builds(s: &mut State, now: Timestamp) {
                 .unwrap_or_default()
                 .to_owned();
             set_status(run, "phase", json!("Succeeded"));
-            // A run from the fixtures, started days ago, took a few minutes, not until now.
+            // A run from the fixtures started days ago and took a few minutes.
             let finished = started
                 .and_then(|t| t.checked_add(SignedDuration::from_secs(215)).ok())
                 .map_or(now, |t| t.min(now));

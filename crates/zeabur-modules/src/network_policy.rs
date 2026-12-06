@@ -1356,7 +1356,7 @@ fn policy(namespace: &str, name: &str, spec: NetworkPolicySpec) -> NetworkPolicy
 /// The presets for `target`:
 ///
 /// - `isolate`: only the project's own pods reach it, and it reaches only the project and cluster
-///   DNS (port 53, UDP and TCP) — without the DNS rule every name lookup would fail;
+///   DNS (port 53, UDP and TCP). Without the DNS rule every name lookup fails;
 /// - `allow-from-ingress-controller`: Traefik's pods may reach it, in `kube-system` (k3s) or in a
 ///   namespace labelled [`PLATFORM_LABEL`];
 /// - `allow-from-service`, one per other service: that service's pods may reach it.

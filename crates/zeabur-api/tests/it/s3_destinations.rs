@@ -1,8 +1,7 @@
-//! S3 destinations: an administrator registers one through a plan and no answer shows its keys,
-//! a project plan copies the keys into a Secret of the project that names its source, or into
-//! one that exists, keeping its other keys, a person
-//! who may not read the keys is refused, a Velero location takes them too, and new keys reach
-//! every copy the person may change.
+//! S3 destinations: an administrator registers one through a plan and no answer shows its keys, a
+//! project plan copies the keys into a Secret of the project that names its source, or into one
+//! that exists, keeping its other keys, a person who may not read the keys is refused, a Velero
+//! location takes them too, and new keys reach every copy the person may change.
 
 #[cfg(test)]
 mod tests {

@@ -665,8 +665,8 @@ mod tests {
         assert_eq!(route.raw, object);
     }
 
-    /// A filter, a match type and a field of a newer channel, which the standard channel of the
-    /// `gateway-api` crate does not know.
+    /// A filter, a match type and a field of a newer channel, which Zeabur's HTTPRoute types do not
+    /// name.
     #[test]
     fn extra_fields_and_a_new_enum_value_still_read() {
         let object = json!({

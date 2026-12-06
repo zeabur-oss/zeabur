@@ -395,7 +395,7 @@ impl Catalog {
             if let Some((cluster, namespace)) = &self.cache {
                 match read_cache(cluster.as_ref(), namespace).await {
                     Ok(Some(mut snapshot)) => {
-                        // A cache written while templates were offered offers none now.
+                        // Drop the templates of a cache written while templates were offered.
                         if !self.templates {
                             snapshot.index.templates.clear();
                             snapshot.templates.clear();

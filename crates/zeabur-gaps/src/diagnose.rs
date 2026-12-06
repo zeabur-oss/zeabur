@@ -85,8 +85,8 @@ const OUTPUT_LIMIT: usize = 200;
 /// `snapshot` is the namespace as read: its workloads' conditions and pod templates, its pods'
 /// scheduling, and the time of the read ([`Snapshot::now`]), which decides what is recent;
 /// without it every failure the status still shows counts. `events` are the project's events
-/// and `http_routes` its `HTTPRoutes`, (any order; those about other objects are
-/// ignored).
+/// and `http_routes` its `HTTPRoutes`. Both can be in any order. Those about other objects are
+/// ignored.
 ///
 /// Each call reads the whole namespace again. To diagnose more than one service of a namespace,
 /// read it once with [`Namespace::new`] and call [`Namespace::diagnose`] for each.

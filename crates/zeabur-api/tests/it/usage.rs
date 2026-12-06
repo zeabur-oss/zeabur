@@ -1,7 +1,7 @@
 //! Resource usage against an in-memory cluster: live usage from `PodMetrics` per project and per
-//! namespace across the cluster, history from a
-//! metrics store reached through the service proxy (canned answers), disk use from the same
-//! store, and the metrics store setting, kept in a ConfigMap written as the person.
+//! namespace across the cluster, history from a metrics store reached through the service proxy
+//! (canned answers), disk use from the same store, and the metrics store setting, kept in a
+//! ConfigMap written as the person.
 
 #[cfg(test)]
 mod tests {

@@ -31,7 +31,7 @@ futures-util.workspace = true
 hex.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
-# The registry client of `images`: the HTTPS stack kube-rs already ships.
+# The object store and S3 clients: the HTTPS stack kube-rs already ships.
 hyper = { workspace = true, features = ["client"] }
 hyper-util.workspace = true
 instant-xml.workspace = true

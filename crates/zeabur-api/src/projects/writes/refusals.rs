@@ -124,9 +124,9 @@ pub(super) fn moved_on(target: &zeabur_plan::Target) -> Problem {
 /// whoever made it, since a plan made again would create it again. A plan's other preconditions
 /// failing means the object moved on since the plan: `409 Conflict`, or a `422` that names no
 /// invalid field, which is how a JSON Patch that does not apply is answered [k8s-patch]. Both are
-/// `changed` here, with the fix to plan again. A `422` that
-/// names a field stays as kube-apiserver gave it, as do `429` (with its `Retry-After`) and other
-/// refusals. A `403` also names the request that was refused ([`denied`]).
+/// `changed` here, with the fix to plan again. A `422` that names a field stays as kube-apiserver
+/// gave it, as do `429` (with its `Retry-After`) and other refusals. A `403` also names the request
+/// that was refused ([`denied`]).
 ///
 /// [k8s-patch]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
 pub(super) fn write_problem(
@@ -162,9 +162,8 @@ pub(super) fn write_problem(
 }
 
 /// `write` as kube-apiserver's authorizers see it [k8s-authz]: a creation is a `create` of the
-/// collection, which names no object; a JSON Patch or a merge patch is a `patch` of the
-/// object, a deletion a
-/// `delete` of it, and a debug container a `patch` of the pod's `ephemeralcontainers`
+/// collection, which names no object; a JSON Patch or a merge patch is a `patch` of the object, a
+/// deletion a `delete` of it, and a debug container a `patch` of the pod's `ephemeralcontainers`
 /// subresource. A cluster-scoped object (the project's Namespace) names no namespace.
 ///
 /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb

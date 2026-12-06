@@ -27,16 +27,15 @@
 //!
 //! # The credential
 //!
-//! The pod's spec holds no credential. Each time a terminal opens, Zeabur writes a kubeconfig
-//! with the person's current token into the pod's
-//! memory-backed `~/.kube`, through standard input of a command run in it with `pods/exec`
-//! (`Cluster::run`), so it never appears in an object, an environment variable, a command line
-//! or a log. It names kube-apiserver's in-cluster address, the CA from the pod's
-//! `kube-root-ca.crt`, and the project as the namespace (`default` in a cluster tools pod). The
-//! token is the one the session uses (minutes long; see `zeabur_auth`), and kube-apiserver accepts
-//! it until it expires: Zeabur cannot revoke it. The next terminal writes a fresh token.
-//! `kubectl` and `helm` in the pod are wrappers that refuse to run once the token has expired, with
-//! a message saying to reopen the terminal.
+//! The pod's spec holds no credential. Each time a terminal opens, Zeabur writes a kubeconfig with
+//! the person's current token into the pod's memory-backed `~/.kube`, through standard input of a
+//! command run in it with `pods/exec` (`Cluster::run`), so it never appears in an object, an
+//! environment variable, a command line or a log. It names kube-apiserver's in-cluster address, the
+//! CA from the pod's `kube-root-ca.crt`, and the project as the namespace (`default` in a cluster
+//! tools pod). The token is the one the session uses (minutes long; see `zeabur_auth`), and
+//! kube-apiserver accepts it until it expires: Zeabur cannot revoke it. The next terminal writes a
+//! fresh token. `kubectl` and `helm` in the pod are wrappers that refuse to run once the token has
+//! expired, with a message saying to reopen the terminal.
 //!
 //! # Lifetime
 //!
@@ -289,7 +288,7 @@ pub struct ToolsStatus {
     /// The person's tools pods there that have not stopped and are not being deleted, oldest
     /// first.
     pub pods: Vec<ToolsPodStatus>,
-    /// The tools pods that had stopped or outlived their deadline and were deleted now.
+    /// The tools pods this request deleted. They had stopped or outlived their deadline.
     pub deleted: Vec<String>,
 }
 

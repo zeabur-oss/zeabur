@@ -11958,9 +11958,9 @@ export type ServerFrame =
  * One service of a project, as the project document holds it, with the details of its own
  * endpoints and routes.
  *
- * In both documents `endpoints` and `routes` hold the details and a service's
- * `endpointNames` and `routeNames` name its own; here they are only the service's, so the
- * document stays the size of one workload.
+ * In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
+ * `routeNames` name its own; here they are only the service's, so the document stays the size of
+ * one workload.
  */
 export type ServiceDocument = Service & {
   /** The Kubernetes Services selecting its pods, in the order of `endpointNames`. */
@@ -12290,8 +12290,8 @@ export type TemplateView = {
   /** The application's name (`Miniflux`). */
   name: string
   /**
-   * It asks cert-manager for certificates through the cluster's issuer
-   * (`GET /api/v1/cluster`, `domains.clusterIssuer`).
+   * It asks cert-manager for certificates through the cluster's issuer (`GET /api/v1/cluster`,
+   * `domains.clusterIssuer`).
    */
   needsClusterIssuer: boolean
   /** It routes a domain: a deploy gives one. */
@@ -12459,7 +12459,7 @@ export type ToolsStatus = {
    * token to hand over and no service account.
    */
   available: boolean
-  /** The tools pods that had stopped or outlived their deadline and were deleted now. */
+  /** The tools pods this request deleted. They had stopped or outlived their deadline. */
   deleted: string[]
   /** The namespace these tools pods go in. */
   namespace: string
@@ -13319,8 +13319,8 @@ export const getListCapabilitiesUrl = () => {
  * the person. If any of those reads is refused, the answer would show installed components as
  * missing, so the endpoint answers `403` instead: managing the cluster's components is for
  * people who can see the whole cluster, and the interface hides it for everyone else.
- * @summary Which capabilities the cluster has, by Zeabur Catalog, with the version of
-each installed component.
+ * @summary Which capabilities the cluster has, by Zeabur Catalog, with the version of each installed
+component.
  */
 export const listCapabilities = async (
   options?: Parameters<typeof zeaburFetch>[1],
@@ -13740,10 +13740,9 @@ export const getOpenNodeShellTerminalUrl = (pod: string) => {
 
 /**
  * The same protocol as `…/pods/{pod}/exec` (`ClientFrame`, `ServerFrame`, close code `4001`);
- * `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not
- * do everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that
- * is not
- * a node shell the person opened (`404`), one not running or already open in another terminal
+ * `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not do
+ * everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that is
+ * not a node shell the person opened (`404`), one not running or already open in another terminal
  * (`409`): one terminal per shell. When the terminal closes, Zeabur deletes the pod at once.
  * @summary The shell in a node shell pod the person opened, over a WebSocket.
  */
@@ -13762,14 +13761,14 @@ export const getListNodesUrl = () => {
 }
 
 /**
- * Requests and limits are summed per node from every unfinished pod, the way
- * `kubectl describe node` sums them (see `capacity`); usage is added only when metrics-server
- * is installed and readable, and is approximate ("meant only for autoscaling purposes"
+ * Requests and limits are summed per node from every unfinished pod, the way `kubectl describe
+ * node` sums them (see `capacity`); usage is added only when metrics-server is installed and
+ * readable, and is approximate ("meant only for autoscaling purposes"
  * [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
- * into the system, Zeabur's components, the services and what is free (see `memory_split`).
- * Each node's disk comes from the metrics store (see `disks`), and `disk`
- * says when it could not. `403` when nodes cannot be listed; a refusal of pods, metrics or the
- * store leaves those parts out and says so.
+ * into the system, Zeabur's components, the services and what is free (see `memory_split`). Each
+ * node's disk comes from the metrics store (see `disks`), and `disk` says when it could not. `403`
+ * when nodes cannot be listed; a refusal of pods, metrics or the store leaves those parts out and
+ * says so.
  *
  * [metrics-server]: https://github.com/kubernetes-sigs/metrics-server
  * @summary The nodes: roles, health, versions, and what their pods request against what is allocatable.
@@ -15508,12 +15507,11 @@ export const getOpenPodTerminalUrl = (
 /**
  * Binary messages carry terminal bytes both ways; text messages are JSON control frames,
  * `ClientFrame` to the server and `ServerFrame` to the browser. The handshake answers `101
- * Switching Protocols`; every later failure (`403` with `denied` naming `create` on
- * `pods/exec`; a pod or container that does not exist, a container that is not running) arrives
- * as an `error` frame, which a browser can read where it cannot read a refused handshake. After
- * `exit` or `error` the server closes with `1000`; it closes with `4001` after 15 minutes without
- * a byte either way. A handshake
- * from another origin is refused with `403`.
+ * Switching Protocols`; every later failure (`403` with `denied` naming `create` on `pods/exec`; a
+ * pod or container that does not exist, a container that is not running) arrives as an `error`
+ * frame, which a browser can read where it cannot read a refused handshake. After `exit` or
+ * `error` the server closes with `1000`; it closes with `4001` after 15 minutes without a byte
+ * either way. A handshake from another origin is refused with `403`.
  * @summary A terminal in a container, over a WebSocket.
  */
 export const openPodTerminal = async (
@@ -16449,9 +16447,9 @@ export const getSetMetricsStoreUrl = () => {
 
 /**
  * @summary Changes the metrics store, or goes back to the default with `null`, by writing the
-settings ConfigMap as you (created the first time). Who may: whoever may update (and
-create) the ConfigMap `zeabur-settings` in Zeabur's namespace. Answers the setting as it
-now is, with the new store's probe.
+settings ConfigMap as you (created the first time). Whoever may update (and
+create) the ConfigMap `zeabur-settings` in Zeabur's namespace may do this. Answers with the
+setting after the change, with the new store's probe.
  */
 export const setMetricsStore = async (
   metricsStoreChange: MetricsStoreChange,

@@ -1,6 +1,5 @@
-//! Members' changes as plans: inviting someone, changing what a member may do and removing one
-//! are planned first and applied by a token, as a project's changes are (see
-//! `projects::writes`).
+//! Members' changes as plans: inviting someone, changing what a member may do and removing one are
+//! planned first and applied by a token, as a project's changes are (see `projects::writes`).
 //!
 //! The plan lists every object the change writes, in the order it writes them: the `User`, the
 //! `ClusterRoleBinding` and `RoleBinding`s of [`super::access`], and the member's invitations,

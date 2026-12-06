@@ -1,7 +1,6 @@
-//! Creating a project, adopting a namespace, letting it go and a project's details through the
-//! API, against an
-//! in-memory cluster: the write is one patch of the Namespace, cluster-scoped; the list shows the
-//! result; a system namespace and a refused patch get typed problems.
+//! Creating a project, adopting a namespace, letting it go and a project's details through the API,
+//! against an in-memory cluster: the write is one patch of the Namespace, cluster-scoped; the list
+//! shows the result; a system namespace and a refused patch get typed problems.
 
 #[cfg(test)]
 mod tests {

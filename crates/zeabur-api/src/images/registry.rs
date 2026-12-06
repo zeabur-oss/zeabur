@@ -1,10 +1,10 @@
 //! Reading an image's configuration from its registry over the OCI distribution API
 //! [oci-distribution].
 //!
-//! The manifest, the platform's manifest when that is an index [oci-index], then the
-//! configuration blob [oci-config]. A registry that answers `401` names
-//! how to authenticate in `WWW-Authenticate`: a bearer token from its token service, which
-//! Docker Hub, GitHub and Quay hand out without credentials for public images
+//! The manifest, the platform's manifest when that is an index [oci-index], then the configuration
+//! blob [oci-config]. A registry that answers `401` names how to authenticate in
+//! `WWW-Authenticate`: a bearer token from its token service, which Docker Hub, GitHub and Quay
+//! hand out without credentials for public images
 //! [docker-token], or Basic.
 //!
 //! [oci-distribution]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md
