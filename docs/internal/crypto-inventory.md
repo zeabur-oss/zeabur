@@ -79,9 +79,13 @@ On a three-server K3s v1.37.2+k3s1 cluster on embedded etcd, installed by Zeaten
 #### Recovery
 
 A server that lost its key reads no Secret. Restore the datastore from a backup with its own
-token: an etcd snapshot from `/var/lib/rancher/k3s/server/db/snapshots/` (or the SQLite folder on
-a single server) and `/var/lib/rancher/k3s/server/token`, with
-`k3s server --cluster-reset --cluster-reset-restore-path=<snapshot>` on one server. Zeatend's
+token, `/var/lib/rancher/k3s/server/token`:
+
+- On etcd: an etcd snapshot from `/var/lib/rancher/k3s/server/db/snapshots/`, with
+  `k3s server --cluster-reset --cluster-reset-restore-path=<snapshot>` on one server.
+- On SQLite (one server): stop K3s and put back the folder `/var/lib/rancher/k3s/server/db/`.
+
+Zeatend's
 docs say a backup without its token can't be restored
 ([maintain.mdx](https://github.com/zeabur-oss/zeatend/blob/e0c61c34c5f40291e14d051562a672c94dcf03cc/docs/operations/maintain.mdx#L110-L121)).
 This path is documented here, not rehearsed.
