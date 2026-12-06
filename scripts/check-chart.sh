@@ -154,7 +154,7 @@ done
 update_env='select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_UPDATE_CHECK") | .value'
 expect minimal "$(render -f "$chart/ci/minimal-values.yaml")" "$update_env" true
 expect minimal "$(render -f "$chart/ci/minimal-values.yaml")" \
-  'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_CATALOG_URL") | .value' https://oss-catalog.zeabur.com/v1/
+  'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_CATALOG_URL") | .value' https://oss-catalog.zeabur.com/v2/
 expect "updateCheck=false" "$(render -f "$chart/ci/minimal-values.yaml" --set updateCheck.enabled=false)" "$update_env" false
 
 # Template updates are on unless turned off.
