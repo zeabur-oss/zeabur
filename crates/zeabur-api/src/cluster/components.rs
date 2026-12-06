@@ -1085,21 +1085,8 @@ impl World {
                 body.metadata.namespace = Some(namespace.to_owned());
             }
             let mut found = read(cluster, &target).await?;
-            if target.kind == Secret::KIND
-                && let Some(found) = found.as_mut()
-                && let Some(namespace) = target.namespace()
-                && let Some(values) =
-                    our_secret(cluster, namespace, &target.name, &step.component).await?
-                && let Some(fields) = found.data.as_object_mut()
-            {
-                let values: BTreeMap<String, ByteString> = values
-                    .into_iter()
-                    .map(|(k, v)| (k, ByteString(v)))
-                    .collect();
-                fields.insert(
-                    "data".to_owned(),
-                    serde_json::to_value(values).unwrap_or_default(),
-                );
+            if let Some(found) = found.as_mut() {
+                with_secret_values(cluster, &target, &step.component, found).await?;
             }
             let mut admission = Vec::new();
             if let Some(found) = &found {
@@ -1126,16 +1113,9 @@ impl World {
                     .then(|| edited_values(&step.component, &target.name, &body, found))
                     .flatten()
             });
-            if let Some(ref warning @ ComponentWarning::Edited { ref managers, .. }) = changed {
-                progress.push(Progress::Failed(format!(
-                    "{} changed spec.valuesContent of HelmChart {}, so Zeabur cannot write it. \
-                     Move the change into the HelmChartConfig {}, then clear the HelmChart's \
-                     field managers.",
-                    managers.join(", "),
-                    target.name,
-                    target.name
-                )));
-                edited.get_or_insert(warning.clone());
+            if let Some(warning) = changed {
+                progress.push(Progress::Failed(edited_message(&warning)));
+                edited.get_or_insert(warning);
             } else {
                 progress.push(match &found {
                     Some(found)
@@ -2263,4 +2243,44 @@ fn refusal(refusal: &Refusal) -> ApiError {
     };
     problem.fix_for_occasion(fix, key);
     ApiError::from(problem)
+}
+
+/// Why the step of a HelmChart that another manager edited fails.
+fn edited_message(warning: &ComponentWarning) -> String {
+    let ComponentWarning::Edited {
+        chart, managers, ..
+    } = warning
+    else {
+        return String::new();
+    };
+    format!(
+        "{} changed spec.valuesContent of HelmChart {chart}, so Zeabur cannot write it. Move the \
+         change into the HelmChartConfig {chart}, then clear the HelmChart's field managers.",
+        managers.join(", "),
+    )
+}
+
+/// Puts the values of a Secret Zeabur wrote for `component` into `found`, which is read without
+/// them, so that the plan compares them with the desired ones.
+async fn with_secret_values(
+    cluster: &dyn Cluster,
+    target: &ObjectTarget,
+    component: &str,
+    found: &mut DynamicObject,
+) -> Result<(), ApiError> {
+    if target.kind == Secret::KIND
+        && let Some(namespace) = target.namespace()
+        && let Some(values) = our_secret(cluster, namespace, &target.name, component).await?
+        && let Some(fields) = found.data.as_object_mut()
+    {
+        let values: BTreeMap<String, ByteString> = values
+            .into_iter()
+            .map(|(k, v)| (k, ByteString(v)))
+            .collect();
+        fields.insert(
+            "data".to_owned(),
+            serde_json::to_value(values).unwrap_or_default(),
+        );
+    }
+    Ok(())
 }
