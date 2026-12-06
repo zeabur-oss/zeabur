@@ -50,7 +50,7 @@ pub fn for_workload(workload: &WorkloadRef) -> VerticalPodAutoscaler {
         &workload.name,
         VerticalPodAutoscalerSpec {
             target_ref: TargetRef {
-                api_version: api_version(workload.kind).to_owned(),
+                api_version: Some(api_version(workload.kind).to_owned()),
                 kind: workload.kind.as_str().to_owned(),
                 name: workload.name.clone(),
             },
@@ -75,9 +75,13 @@ const fn api_version(kind: WorkloadKind) -> &'static str {
 #[must_use]
 pub fn target(autoscaler: &VerticalPodAutoscaler) -> Option<WorkloadRef> {
     let target = &autoscaler.spec.target_ref;
-    let kind = WorkloadKind::ALL
-        .into_iter()
-        .find(|kind| kind.as_str() == target.kind && api_version(*kind) == target.api_version)?;
+    let kind = WorkloadKind::ALL.into_iter().find(|kind| {
+        kind.as_str() == target.kind
+            && target
+                .api_version
+                .as_deref()
+                .is_none_or(|version| version == api_version(*kind))
+    })?;
     Some(WorkloadRef {
         kind,
         name: target.name.clone(),
@@ -215,9 +219,20 @@ mod tests {
     }
 
     #[test]
+    fn a_target_without_an_api_version_is_the_workload_of_its_kind() {
+        let autoscaler: VerticalPodAutoscaler = serde_json::from_value(json!({
+            "apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+            "metadata": {"name": "web"},
+            "spec": {"targetRef": {"kind": "Deployment", "name": "web"}},
+        }))
+        .unwrap();
+        assert_eq!(target(&autoscaler), Some(web()));
+    }
+
+    #[test]
     fn a_target_that_is_not_a_workload_is_none() {
         let mut autoscaler = for_workload(&web());
-        autoscaler.spec.target_ref.api_version = "argoproj.io/v1alpha1".to_owned();
+        autoscaler.spec.target_ref.api_version = Some("argoproj.io/v1alpha1".to_owned());
         autoscaler.spec.target_ref.kind = "Rollout".to_owned();
         assert_eq!(target(&autoscaler), None);
     }

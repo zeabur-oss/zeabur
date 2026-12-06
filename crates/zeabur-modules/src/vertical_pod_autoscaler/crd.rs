@@ -37,8 +37,9 @@ pub struct VerticalPodAutoscalerSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetRef {
-    /// Its `apiVersion`, such as `apps/v1`.
-    pub api_version: String,
+    /// Its `apiVersion`, such as `apps/v1`; the CRD lets it be left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_version: Option<String>,
     /// Its kind, such as `Deployment`.
     pub kind: String,
     /// Its name.
