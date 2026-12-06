@@ -23,8 +23,8 @@ use crate::views::LogSnapshot;
 
 /// Which part of a container's log to read.
 ///
-/// Parsed by hand from the query string: axum's `Query` extractor would bring
-/// `serde_urlencoded` and its float formatter into the binary for five parameters.
+/// Parsed by hand from the query string: axum's `Query` extractor would bring `serde_urlencoded`
+/// and its float formatter into the binary for five parameters.
 #[derive(Debug, Default, IntoParams)]
 #[into_params(parameter_in = Query, rename_all = "camelCase")]
 pub(crate) struct LogQuery {

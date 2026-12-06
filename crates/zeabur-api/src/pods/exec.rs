@@ -8,12 +8,11 @@
 //! `get` [k8s-verbs], and only from Kubernetes 1.31 does kube-apiserver also require `create`, as
 //! it always has for `kubectl exec` over SPDY [kep-4006]. Like every request, the terminal goes
 //! with the person's credential
-//! ([`ClusterAccess::for_request`](crate::access::ClusterAccess::for_request)).
-//! `command` may repeat, one argument each, as in the Kubernetes API; it
-//! defaults to `/bin/sh`. Images without a shell (distroless images [distroless]) end the session
-//! at once with `command-not-found`, which the interface explains; a `debugContainer` plan adds
-//! an ephemeral container with a shell to the pod, and `container` names it to open a terminal
-//! there ([`super::debug`]).
+//! ([`ClusterAccess::for_request`](crate::access::ClusterAccess::for_request)). `command` may
+//! repeat, one argument each, as in the Kubernetes API; it defaults to `/bin/sh`. Images without a
+//! shell (distroless images [distroless]) end the session at once with `command-not-found`, which
+//! the interface explains; a `debugContainer` plan adds an ephemeral container with a shell to the
+//! pod, and `container` names it to open a terminal there ([`super::debug`]).
 //!
 //! # Protocol
 //!
@@ -40,14 +39,14 @@
 //! # Origin
 //!
 //! A WebSocket handshake is a `GET`, which the browser sends with the person's cookies from any
-//! page, and the same-origin policy does not cover a WebSocket: the server must check the
-//! `Origin` header itself [rfc6455] (§10.2). The upgrade is refused unless `Origin` names this
-//! server and, when the browser sends it, `Sec-Fetch-Site` is `same-origin` [fetch-metadata].
-//! "This server" is the configured public origin
+//! page, and the same-origin policy does not cover a WebSocket: the server must check the `Origin`
+//! header itself [rfc6455] (§10.2). The upgrade is refused unless `Origin` names this server and,
+//! when the browser sends it, `Sec-Fetch-Site` is `same-origin` [fetch-metadata]. "This server" is
+//! the configured public origin
 //! ([`ClusterAccess::public_origin`](crate::access::ClusterAccess::public_origin)) in the
 //! in-cluster server; locally, where no public URL is configured, it is scheme `http` or `https`
-//! with the authority equal to `Host`. A request without `Origin` is
-//! refused: browsers always send it on a WebSocket handshake [rfc6455] (§4.1).
+//! with the authority equal to `Host`. A request without `Origin` is refused: browsers always send
+//! it on a WebSocket handshake [rfc6455] (§4.1).
 //!
 //! # Privacy
 //!
@@ -292,12 +291,11 @@ where
 ///
 /// Binary messages carry terminal bytes both ways; text messages are JSON control frames,
 /// `ClientFrame` to the server and `ServerFrame` to the browser. The handshake answers `101
-/// Switching Protocols`; every later failure (`403` with `denied` naming `create` on
-/// `pods/exec`; a pod or container that does not exist, a container that is not running) arrives
-/// as an `error` frame, which a browser can read where it cannot read a refused handshake. After
-/// `exit` or `error` the server closes with `1000`; it closes with `4001` after 15 minutes without
-/// a byte either way. A handshake
-/// from another origin is refused with `403`.
+/// Switching Protocols`; every later failure (`403` with `denied` naming `create` on `pods/exec`; a
+/// pod or container that does not exist, a container that is not running) arrives as an `error`
+/// frame, which a browser can read where it cannot read a refused handshake. After `exit` or
+/// `error` the server closes with `1000`; it closes with `4001` after 15 minutes without a byte
+/// either way. A handshake from another origin is refused with `403`.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/exec", tag = "pods",
     operation_id = "openPodTerminal",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), ExecParams),

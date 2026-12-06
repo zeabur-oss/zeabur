@@ -61,8 +61,8 @@ export const timelineVariant = (key: string) => key.replace(/^timeline\.warning\
 
 /**
  * A Warning event is amber unless it says the service cannot work until someone acts: it keeps
- * crashing, cannot pull its image, or cannot be scheduled past the allowance, which the
- * service's own health already says (`health`, now).
+ * crashing, cannot pull its image, or cannot be scheduled past the allowance. The service's
+ * current `health` says whether the allowance has passed.
  */
 export function warningTone(variant: string | null | undefined, health?: Health): "fail" | "warn" {
   if (variant === "crashLoop") return severity.crashing

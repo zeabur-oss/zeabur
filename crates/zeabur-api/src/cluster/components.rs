@@ -1278,9 +1278,9 @@ impl World {
     }
 
     /// The engine's install of `id` with `given` values over the kept ones, and the files of its
-    /// manifest releases. A step whose
-    /// `skipIfPresent` CRDs the cluster has keeps only its namespaces: the engine writes each
-    /// namespace in the first release that uses it, and later releases need it.
+    /// manifest releases. A step whose `skipIfPresent` CRDs the cluster has keeps only its
+    /// namespaces: the engine writes each namespace in the first release that uses it, and later
+    /// releases need it.
     async fn engine_install(
         &self,
         cluster: &dyn Cluster,
@@ -1810,9 +1810,8 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
 /// which helm-controller merges over the `HelmChart`'s values [helm-controller], with the chart's
 /// labels, so that Zeabur keeps the config as the component's. It holds the `layer` already there
 /// too: it is applied as [`engine::SETTINGS_FIELD_MANAGER`], and an apply removes the fields its
-/// manager owned and left out [ssa-conflicts]. `None` when the
-/// field holds the value Zeabur writes, as a shared owner does not stop the apply then, or when no
-/// other manager owns the field.
+/// manager owned and left out [ssa-conflicts]. `None` when the field holds the value Zeabur writes,
+/// as a shared owner does not stop the apply then, or when no other manager owns the field.
 ///
 /// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
 /// [helm-controller]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go

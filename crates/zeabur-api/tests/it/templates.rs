@@ -1,6 +1,6 @@
 //! Templates of Zeabur Catalog against an in-memory cluster: the list says which components a
-//! template needs and whether the cluster serves them, and a
-//! `template` change is planned as the objects of the template in the project.
+//! template needs and whether the cluster serves them, and a `template` change is planned as the
+//! objects of the template in the project.
 
 #[cfg(test)]
 mod tests {

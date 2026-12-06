@@ -1,11 +1,11 @@
 //! The network-policy module in the API: each project document's reachability extension, and
 //! the ready-made policies for one service.
 //!
-//! The project's `NetworkPolicy` objects are read as the person, in the project's namespace,
-//! with the rest of the document; the module evaluates them (see
-//! `zeabur_modules::network_policy`). A refused read joins the document's `unreadable`; it never
-//! makes the document fail. Whether the cluster's network plugin enforces the policies is not
-//! known; clients say it depends on the plugin.
+//! The project's `NetworkPolicy` objects are read as the person, in the project's namespace, with
+//! the rest of the document; the module evaluates them (see `zeabur_modules::network_policy`). A
+//! refused read joins the document's `unreadable`; it never makes the document fail. Whether the
+//! cluster's network plugin enforces the policies is not known; clients say it depends on the
+//! plugin.
 
 use std::collections::BTreeMap;
 

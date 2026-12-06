@@ -2,20 +2,19 @@
 //!
 //! # Plan, then apply
 //!
-//! `plan` reads the project as the person, computes the writes ([`zeabur_plan::plan`]) and
-//! returns them with a token. Nothing is written. `apply` takes only the token: it opens it (the
-//! token is encrypted and authenticated), checks the expiry, that the person is the one who
-//! planned, and that every object it writes still has the `resourceVersion` it was planned
-//! against; then it computes the same writes again,
-//! sends each as a dry run with strict field validation, and only when all pass, sends them for
-//! real. Each write repeats the `resourceVersion` precondition, so an object changed between the
-//! check and the write fails with `409` instead of being overwritten, and of many applies of one
-//! plan exactly one succeeds.
+//! `plan` reads the project as the person, computes the writes ([`zeabur_plan::plan`]) and returns
+//! them with a token. Nothing is written. `apply` takes only the token: it opens it (the token is
+//! encrypted and authenticated), checks the expiry, that the person is the one who planned, and
+//! that every object it writes still has the `resourceVersion` it was planned against; then it
+//! computes the same writes again, sends each as a dry run with strict field validation, and only
+//! when all pass, sends them for real. Each write repeats the `resourceVersion` precondition, so an
+//! object changed between the check and the write fails with `409` instead of being overwritten.
+//! Of many applies of one plan, exactly one succeeds.
 //!
 //! A deletion is planned and applied the same way: its write is a `DELETE` with preconditions on
 //! the object's `uid` and `resourceVersion` ([`zeabur_kube::Preconditions`]), dry-run first like
-//! every write. Its plan also says what goes with the object, and, for a NetworkPolicy, which
-//! services and connections it no longer holds back
+//! every write. Its plan also says what goes with the object. For a NetworkPolicy, it says which
+//! services and connections the policy no longer holds back
 //! (`zeabur_modules::network_policy::opened_without`).
 //!
 //! A plan that writes several objects is not one transaction: kube-apiserver has none across

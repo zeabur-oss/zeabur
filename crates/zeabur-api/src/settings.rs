@@ -829,9 +829,9 @@ pub(crate) mod store {
     }
 
     /// Changes the metrics store, or goes back to the default with `null`, by writing the
-    /// settings ConfigMap as you (created the first time). Who may: whoever may update (and
-    /// create) the ConfigMap `zeabur-settings` in Zeabur's namespace. Answers the setting as it
-    /// now is, with the new store's probe.
+    /// settings ConfigMap as you (created the first time). Whoever may update (and
+    /// create) the ConfigMap `zeabur-settings` in Zeabur's namespace may do this. Answers with the
+    /// setting after the change, with the new store's probe.
     #[utoipa::path(put, path = "/api/v1/settings/metrics-store", tag = "settings",
         operation_id = "setMetricsStore",
         request_body = MetricsStoreChange,

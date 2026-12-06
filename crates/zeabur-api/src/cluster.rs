@@ -218,8 +218,8 @@ pub(crate) async fn capabilities_head(Person(cluster): Person) -> axum::http::St
     crate::head::status(cluster.as_ref(), &capabilities_reads()).await
 }
 
-/// Which capabilities the cluster has, by Zeabur Catalog, with the version of
-/// each installed component.
+/// Which capabilities the cluster has, by Zeabur Catalog, with the version of each installed
+/// component.
 ///
 /// Detection reads cluster-wide objects (CRDs, ingress classes, workloads in every namespace) as
 /// the person. If any of those reads is refused, the answer would show installed components as
@@ -536,14 +536,14 @@ pub(crate) async fn nodes_head(Person(cluster): Person) -> axum::http::StatusCod
 
 /// The nodes: roles, health, versions, and what their pods request against what is allocatable.
 ///
-/// Requests and limits are summed per node from every unfinished pod, the way
-/// `kubectl describe node` sums them (see `capacity`); usage is added only when metrics-server
-/// is installed and readable, and is approximate ("meant only for autoscaling purposes"
+/// Requests and limits are summed per node from every unfinished pod, the way `kubectl describe
+/// node` sums them (see `capacity`); usage is added only when metrics-server is installed and
+/// readable, and is approximate ("meant only for autoscaling purposes"
 /// [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
-/// into the system, Zeabur's components, the services and what is free (see `memory_split`).
-/// Each node's disk comes from the metrics store (see `disks`), and `disk`
-/// says when it could not. `403` when nodes cannot be listed; a refusal of pods, metrics or the
-/// store leaves those parts out and says so.
+/// into the system, Zeabur's components, the services and what is free (see `memory_split`). Each
+/// node's disk comes from the metrics store (see `disks`), and `disk` says when it could not. `403`
+/// when nodes cannot be listed; a refusal of pods, metrics or the store leaves those parts out and
+/// says so.
 ///
 /// [metrics-server]: https://github.com/kubernetes-sigs/metrics-server
 #[utoipa::path(get, path = "/api/v1/cluster/nodes", tag = "cluster", operation_id = "listNodes",

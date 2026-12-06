@@ -13,9 +13,9 @@
 //!   values, events, logs, ConfigMaps, Secrets and projects alike. Responses that stand alone carry
 //!   a complete reference (`apiVersion`, `kind`, `namespace`, `name`).
 //!
-//! Every top-level node also has an `id` in the shape of its API path
-//! ([`zeabur_model::id`]), and times are absolute RFC 3339 strings, never relative ("3m ago"),
-//! so that a client can compare and sort them.
+//! Every top-level node also has an `id` in the shape of its API path ([`zeabur_model::id`]), and
+//! times are absolute RFC 3339 strings, never relative ("3m ago"), so that a client can compare and
+//! sort them.
 //!
 //! [aip-131]: https://google.aip.dev/131
 //! [aip-132]: https://google.aip.dev/132
@@ -373,9 +373,9 @@ pub struct ProjectExtensions {
 /// One service of a project, as the project document holds it, with the details of its own
 /// endpoints and routes.
 ///
-/// In both documents `endpoints` and `routes` hold the details and a service's
-/// `endpointNames` and `routeNames` name its own; here they are only the service's, so the
-/// document stays the size of one workload.
+/// In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
+/// `routeNames` name its own; here they are only the service's, so the document stays the size of
+/// one workload.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceDocument {

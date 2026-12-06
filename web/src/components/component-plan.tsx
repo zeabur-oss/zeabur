@@ -44,12 +44,12 @@ const planQuery = (id: string, action: Schemas.ComponentAction, values: Values =
 })
 
 /** Installs the component until its install plan is done, then removes it. The server's plan
- * decides, since only it sees every object Zeabur wrote; the action stays while the dialog is
- * open, so a failed install is tried again rather than removed. Once Zeabur wrote a step, the
- * install dialog also offers removal, for an install that cannot finish. An installed component
- * is offered removal when its install plan is refused, such as when a dependency was removed,
- * and new values when its component asks for any. An install this tab runs goes on when the
- * dialog closes, and the dialog shows it again when it opens. */
+ * decides, because only the server sees every object Zeabur wrote. The action stays while the
+ * dialog is open, so a failed install is tried again and not removed. After Zeabur wrote a step,
+ * the install dialog also offers removal, for an install that cannot finish. An installed
+ * component is offered removal when its install plan is refused, for example when a dependency
+ * was removed. It is offered new values when its component asks for any. An install that this
+ * tab runs goes on when the dialog closes. The dialog shows it again when it opens. */
 export function ComponentPlan({
   id,
   name,

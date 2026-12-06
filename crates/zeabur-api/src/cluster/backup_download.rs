@@ -1,8 +1,8 @@
 //! `GET /api/v1/cluster/backups/{backup}/download`: a Velero backup's contents, streamed as a
 //! file.
 //!
-//! Restore plans read the backup through the same path: its list of objects
-//! (`resource_list`), and the routes and Namespaces in its archive (`routes`, `namespaces`).
+//! Restore plans read the backup through the same path: its list of objects (`resource_list`), and
+//! the routes and Namespaces in its archive (`routes`, `namespaces`).
 //!
 //! As the person, Zeabur creates a `DownloadRequest` for the backup's contents or its list and
 //! waits until Velero signs a URL for it [velero-download]. That URL expires after ten minutes,

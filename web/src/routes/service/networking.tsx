@@ -1154,7 +1154,6 @@ function Table({
   )
 }
 
-/** A domain the draft adds, renames or removes, before it is applied. */
 /** A host the draft changes: renamed, removed, or with changed settings. */
 function PendingEdit({ edit, host }: { edit: Schemas.Change; host: string }) {
   if (edit.op === "renameDomain")

@@ -70,8 +70,8 @@ pub struct TemplateView {
     pub risks: Vec<zeabur_catalog::templates::TemplateRisk>,
     /// It routes a domain: a deploy gives one.
     pub needs_domain: bool,
-    /// It asks cert-manager for certificates through the cluster's issuer
-    /// (`GET /api/v1/cluster`, `domains.clusterIssuer`).
+    /// It asks cert-manager for certificates through the cluster's issuer (`GET /api/v1/cluster`,
+    /// `domains.clusterIssuer`).
     pub needs_cluster_issuer: bool,
     /// What its pods use when idle; absent until Zeabur Catalog has measured it.
     pub idle: Option<zeabur_catalog::IdleUse>,

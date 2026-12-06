@@ -768,10 +768,9 @@ async fn apply_open(
 /// The shell in a node shell pod the person opened, over a WebSocket.
 ///
 /// The same protocol as `…/pods/{pod}/exec` (`ClientFrame`, `ServerFrame`, close code `4001`);
-/// `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not
-/// do everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that
-/// is not
-/// a node shell the person opened (`404`), one not running or already open in another terminal
+/// `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not do
+/// everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that is
+/// not a node shell the person opened (`404`), one not running or already open in another terminal
 /// (`409`): one terminal per shell. When the terminal closes, Zeabur deletes the pod at once.
 #[utoipa::path(get, path = "/api/v1/cluster/node-shells/{pod}/terminal", tag = "cluster",
     operation_id = "openNodeShellTerminal",

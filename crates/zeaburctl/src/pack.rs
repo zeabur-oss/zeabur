@@ -1,5 +1,5 @@
-//! Packs a folder as the gzip tar Zeabur Builder builds (`docs/archive-source.md`): the
-//! files `.gitignore` and `.dockerignore` leave in, and no `.git` folder.
+//! Packs a folder as the gzip tar Zeabur Builder builds (`docs/archive-source.md` in its
+//! repository): the files `.gitignore` and `.dockerignore` leave in, and no `.git` folder.
 //!
 //! A `.gitignore` applies to its own folder and below, as Git reads it [gitignore]; a
 //! `.dockerignore` only at the top, in the same pattern syntax. A path is left out when either

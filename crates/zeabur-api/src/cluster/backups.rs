@@ -257,9 +257,9 @@ pub enum BackupsPlanRequest {
     },
     /// Back up now with Zeabur's schedule's settings.
     BackupNow,
-    /// Restore one namespace of a backup without its routes. While the namespace exists, the
-    /// backup goes into the new namespace `into` with its CronJobs paused; when it no longer
-    /// exists, back under its own name.
+    /// Restore one namespace of a backup without its routes. If the namespace exists, the backup
+    /// goes into the new namespace `into` with its CronJobs paused. If it does not exist, the
+    /// backup goes back under its own name.
     Restore {
         /// The backup.
         backup: String,

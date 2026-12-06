@@ -1,20 +1,19 @@
 //! Installing and removing a catalog component through a plan: cert-manager's chart, then its
 //! `ClusterIssuers` once its CRDs are served, each step written as the person with server-side
 //! apply, readiness from helm-controller's Job and the health checks, a component that waits for
-//! the health checks of the one it needs, and removal in reverse;
-//! and the refusals: someone who is not a cluster administrator, a plan of an older catalog
-//! release, a release someone else installed, a component another one needs (not its leftover
-//! CRDs), a cluster without
+//! the health checks of the one it needs, and removal in reverse; and the refusals: someone who is
+//! not a cluster administrator, a plan of an older catalog release, a release someone else
+//! installed, a component another one needs (not its leftover CRDs), a cluster without
 //! helm-controller and a catalog Zeabur cannot reach. Manifest releases: the System Upgrade
 //! Controller from its files, Falco without the policy report CRDs another tool installed, and a
 //! file that does not match its digest. A component that adds values to K3s's packaged Traefik
 //! writes its `HelmChartConfig`, unless the person wrote one, and writes it again when its values
-//! differ. Zeabur's own objects for a component, written by another Zeabur version, are an
-//! update its plan writes. The person's layer of a release is checked against its schema, goes
-//! into the `spec.values` of its `HelmChartConfig` as its own field manager, and is kept with a
-//! value set with `kubectl`; a cluster whose `HelmChartConfig` has no `spec.values` is told to
-//! upgrade. A `HelmChart` whose values someone changed with `kubectl` fails its step, and the plan
-//! shows the `HelmChartConfig` that keeps the change.
+//! differ. Zeabur's own objects for a component, written by another Zeabur version, are an update
+//! its plan writes. The person's layer of a release is checked against its schema, goes into the
+//! `spec.values` of its `HelmChartConfig` as its own field manager, and is kept with a value set
+//! with `kubectl`; a cluster whose `HelmChartConfig` has no `spec.values` is told to upgrade. A
+//! `HelmChart` whose values someone changed with `kubectl` fails its step, and the plan shows the
+//! `HelmChartConfig` that keeps the change.
 
 #[cfg(test)]
 mod tests {
@@ -1549,8 +1548,7 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
-    /// The cluster with Traefik that K3s packages, and an app
-    /// whose cert-manager adds values to it.
+    /// The cluster with Traefik that K3s packages, and an app whose cert-manager adds values to it.
     fn packaged(version: &str) -> (MemoryCluster, Router) {
         let cluster = cluster_with_crds();
         cluster.update(|s| {
@@ -1631,8 +1629,8 @@ mod tests {
         );
         call_for(&app, "cloudnative-pg", "apply", "install", "0.7.0").await;
         chart_installed(&cluster);
-        // The last step writes the chart again with cloudnative-pg's value, and
-        // helm-controller installs it.
+        // The last step writes the chart again with cloudnative-pg's value, and helm-controller
+        // installs it.
         let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
         let values = chart["spec"]["valuesContent"].as_str().unwrap().to_owned();
         chart["spec"]["valuesContent"] = json!(format!("added: cnpg\n{values}"));

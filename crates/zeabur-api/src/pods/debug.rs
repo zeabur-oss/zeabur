@@ -1,9 +1,9 @@
 //! Whether a pod has a debug container of Zeabur's for a container, and how it is doing.
 //!
-//! A debug container is added by a plan (the `debugContainer` change; see
-//! `zeabur_plan::terminal`), then the terminal opens in it through `pods/exec` like any other
-//! container (`…/exec?container=zeabur-debug-…`). Between the two, its image is pulled and it
-//! starts; this says when it runs, and in plain words why it does not.
+//! A debug container is added by a plan (the `debugContainer` change; see `zeabur_plan::terminal`),
+//! then the terminal opens in it through `pods/exec` like any other container
+//! (`…/exec?container=zeabur-debug-…`). Between the two, its image is pulled and it starts; this
+//! says when it runs, and in plain words why it does not.
 
 #![expect(
     unused_qualifications,

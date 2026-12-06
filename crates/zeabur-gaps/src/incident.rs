@@ -14,7 +14,7 @@
 //! | `ingress-controller` (Traefik) | `app.kubernetes.io/name: traefik` |
 //! | `ingress-controller` (ingress-nginx) | `app.kubernetes.io/name: ingress-nginx`, `app.kubernetes.io/component: controller` |
 //! | `cert-manager` | `app.kubernetes.io/name: cert-manager` or `webhook`, with `app.kubernetes.io/component: controller` or `webhook` and `app.kubernetes.io/instance` naming cert-manager |
-//! | `cluster-dns` | `k8s-app: kube-dns` (`CoreDNS` as kubeadm and k3s deploy it; not verified against their manifests here) |
+//! | `cluster-dns` | `k8s-app: kube-dns` (`CoreDNS`, as kubeadm and k3s deploy it) |
 //! | `metrics-server` | `app.kubernetes.io/name: metrics-server` or `k8s-app: metrics-server` |
 //!
 //! A component is **down** when it wants replicas and none is ready (`readyReplicas`, or a

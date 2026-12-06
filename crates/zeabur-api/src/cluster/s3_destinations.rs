@@ -9,11 +9,10 @@
 //!
 //! A destination is two objects named after it in the namespace [`NAMESPACE`], both labelled
 //! [`LABEL`]: a ConfigMap with the endpoint, the bucket, the region, the folder and the CA
-//! certificates of a store whose certificate a private CA signs, and a Secret
-//! with the keys (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Everything is read and written as
-//! the person, so RBAC in that namespace decides who may register a destination and who may use
-//! its keys. Zeabur's chart lets everyone signed in read the ConfigMaps there, and nobody the
-//! Secrets.
+//! certificates of a store whose certificate a private CA signs, and a Secret with the keys
+//! (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Everything is read and written as the person, so
+//! RBAC in that namespace decides who may register a destination and who may use its keys. Zeabur's
+//! chart lets everyone signed in read the ConfigMaps there, and nobody the Secrets.
 //!
 //! The list is only a picker. A backup never reads a destination: a plan writes a copy of the keys
 //! into a Secret of the backup's own namespace ([`zeabur_plan::Change::CopyS3Keys`]), labels that
