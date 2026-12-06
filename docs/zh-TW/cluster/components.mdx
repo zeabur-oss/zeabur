@@ -52,6 +52,18 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 視窗顯示元件已經安裝、但不是 Zeabur 開源版裝的時，Zeabur 開源版不會動它。要升級或移除，用當初安裝它的工具。
 
+## 修改元件的設定值
+
+要修改 Zeabur OSS 安裝的元件的設定值，請按元件卡片上的**管理**，改**設定值**；或用 `kubectl` 改 `kube-system` 裡和 chart 同名的 `HelmChartConfig` 的 `spec.values`：
+
+```sh
+kubectl edit helmchartconfig <chart> -n kube-system
+```
+
+helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zeabur OSS 不會改掉這個 `HelmChartConfig`：在那裡設的值，Zeabur OSS 安裝或升級元件時會保留，**設定值**欄位也會顯示它。
+
+不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur OSS 會用 Zeabur Catalog 的設定值重新寫入它。如果有人改過，chart 那一步會顯示**失敗**，對話框會列出兩個指令：第一個把這項修改保留在 `HelmChartConfig`，第二個清掉 `HelmChart` 的欄位管理者，讓 Zeabur OSS 能再寫入它。兩個都執行後，再重新檢查計畫。
+
 ## 用 zeaburctl 安裝
 
 <Steps>

@@ -52,6 +52,18 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 如果弹窗显示组件已经安装、但不是 Zeabur 开源版安装的，Zeabur 开源版不会改动它。升级或移除请用当初安装它的工具。
 
+## 修改组件的设置值
+
+要修改 Zeabur OSS 安装的组件的设置值，请点击组件卡片上的**管理**，修改**设置值**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
+
+```sh
+kubectl edit helmchartconfig <chart> -n kube-system
+```
+
+helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。Zeabur OSS 不会改掉这个 `HelmChartConfig`：在那里设置的值，Zeabur OSS 安装或升级组件时会保留，**设置值**字段也会显示它。
+
+不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur OSS 会用 Zeabur Catalog 的设置值重新写入它。如果有人改过，chart 那一步会显示**失败**，对话框会列出两个命令：第一个把这项修改保留在 `HelmChartConfig`，第二个清除 `HelmChart` 的字段管理者，让 Zeabur OSS 能再写入它。两个都运行后，再重新检查计划。
+
 ## 用 zeaburctl 安装
 
 <Steps>

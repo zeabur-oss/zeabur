@@ -49,6 +49,11 @@ enum Command {
     Up(up::UpArgs),
     /// Print Zeabur Catalog components' manifests or Helm commands, to install them on a
     /// cluster.
+    ///
+    /// To change the values of a component Zeabur installed, set them under Values in its
+    /// Manage dialog, or in `spec.values` of the `HelmChartConfig` with the chart's name in
+    /// `kube-system`. Zeabur keeps that `HelmChartConfig`. Don't edit the `HelmChart`: Zeabur
+    /// writes it again on the next install or upgrade.
     Components(components::ComponentsArgs),
     /// Print what deploying a Zeabur Catalog template into a project writes.
     Templates(templates::TemplatesArgs),

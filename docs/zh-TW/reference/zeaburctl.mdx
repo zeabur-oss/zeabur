@@ -170,6 +170,8 @@ kubectl apply -f velero.yaml
 
 也可以把檔案提交到 GitOps 儲存庫，讓 Flux 或 Argo CD 套用。之後的調整和移除都在這個檔案上做。
 
+Zeabur OSS 從元件頁安裝的元件，你的設定值放在和 chart 同名的 `HelmChartConfig`，不在 `HelmChart`。請看[修改元件的設定值](../cluster/components.mdx#修改元件的設定值)。
+
 ## `templates export`
 
 ```sh

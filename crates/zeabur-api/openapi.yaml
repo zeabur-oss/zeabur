@@ -9289,6 +9289,39 @@ components:
             description: |-
               Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
               it does not run on.
+      - type: object
+        description: |-
+          Someone changed the values in a chart's `HelmChart`, and owns `spec.valuesContent`, so
+          Zeabur's write of it fails. The change belongs in the `spec.values` of the
+          `HelmChartConfig` of the same name, which Zeabur keeps.
+        required:
+        - component
+        - chart
+        - managers
+        - config
+        - kind
+        properties:
+          chart:
+            type: string
+            description: The `HelmChart`, in `kube-system`.
+          component:
+            type: string
+            description: The component.
+          config:
+            type: string
+            description: |-
+              The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
+              already there with the difference between the `HelmChart`'s values and Zeabur's over
+              them. A person applies it as `zeabur-settings`.
+          kind:
+            type: string
+            enum:
+            - edited
+          managers:
+            type: array
+            items:
+              type: string
+            description: The field managers that own `spec.valuesContent`, such as `kubectl-edit`.
       description: What to know before installing.
     ComposeRequest:
       type: object

@@ -1348,6 +1348,8 @@ export const en = {
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
+  "components.edited": (managers: string, chart: string) =>
+    `${managers} changed the values in the HelmChart ${chart}, so Zeabur can't write it again. The first command keeps the change in the HelmChartConfig of the same name. The second gives the HelmChart back to Zeabur. Run both, then review the plan again.`,
   "components.steps": "Steps",
   "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,
   "components.op.apply": "Update",
@@ -1372,6 +1374,10 @@ export const en = {
   "components.packaged": (by: string, chart: string) =>
     `A built-in ${by} component. To change its settings, create a HelmChartConfig named ${chart}.`,
   "components.packagedHow": "Example",
+  "components.valuesWhere":
+    "To change its values, use Manage or the spec.values of its HelmChartConfig. Zeabur writes its HelmChart again.",
+  "components.valuesHow": "How",
+  "components.valuesAnchor": "change-a-components-values",
   "components.memoryIdle": (idle: string) => `Uses about ${idle} of memory when idle.`,
   "components.memoryBuild": (total: string, idle: string) =>
     `Uses about ${total} of memory with one build running, ${idle} when idle.`,

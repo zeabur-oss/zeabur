@@ -13,7 +13,8 @@
 //! update its plan writes. The person's layer of a release is checked against its schema, goes
 //! into the `spec.values` of its `HelmChartConfig` as its own field manager, and is kept with a
 //! value set with `kubectl`; a cluster whose `HelmChartConfig` has no `spec.values` is told to
-//! upgrade.
+//! upgrade. A `HelmChart` whose values someone changed with `kubectl` fails its step, and the plan
+//! shows the `HelmChartConfig` that keeps the change.
 
 #[cfg(test)]
 mod tests {
@@ -716,6 +717,105 @@ mod tests {
         );
         let config = dynamic(&cluster, "HelmChartConfig", "velero").unwrap();
         assert_eq!(config["spec"]["values"]["podLabels"]["team"], "ops");
+    }
+
+    #[tokio::test]
+    async fn a_chart_edited_with_kubectl_fails_its_step_and_shows_the_config_to_write() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.0").await;
+        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
+        let mut values: Value =
+            serde_saphyr::from_str(chart["spec"]["valuesContent"].as_str().unwrap()).unwrap();
+        values["replicaCount"] = json!(2);
+        chart["spec"]["valuesContent"] = json!(serde_saphyr::to_string(&values).unwrap());
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
+        put(&cluster, chart.clone());
+
+        let (status, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(plan["steps"][0]["state"], "failed", "{plan}");
+        let message = plan["steps"][0]["message"].as_str().unwrap();
+        assert!(message.contains("kubectl-edit"), "{message}");
+        let edited = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == "edited")
+            .expect("an edited warning");
+        assert_eq!(edited["chart"], "cert-manager");
+        assert_eq!(edited["managers"], json!(["kubectl-edit"]));
+        let config: Value = serde_saphyr::from_str(edited["config"].as_str().unwrap()).unwrap();
+        assert_eq!(config["kind"], "HelmChartConfig");
+        assert_eq!(config["metadata"]["namespace"], "kube-system");
+        assert_eq!(
+            config["metadata"]["labels"]["catalog.zeabur.com/component"],
+            "cert-manager"
+        );
+        assert_eq!(
+            config["metadata"]["labels"]["app.kubernetes.io/managed-by"],
+            "zeabur"
+        );
+        assert_eq!(
+            config["spec"]["values"],
+            json!({"replicaCount": 2}),
+            "{config}"
+        );
+        let before = cluster.inspect(|s| s.writes.len()).unwrap();
+        let (status, applied) = call(&app, "apply", "install", "0.7.0").await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(
+            cluster.inspect(|s| s.writes.len()),
+            Some(before),
+            "nothing written"
+        );
+
+        // The person clears the HelmChart's field managers: the plan writes Zeabur's values again.
+        chart["metadata"]["managedFields"] = json!([{}]);
+        put(&cluster, chart);
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(plan["steps"][0]["state"], "pending", "{plan}");
+        assert!(
+            plan["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|w| w["kind"] != "edited"),
+            "{plan}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chart_that_shares_its_values_unchanged_is_not_edited() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.0").await;
+        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
+        chart["spec"]["version"] = json!("0.0.1");
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
+        put(&cluster, chart);
+
+        let (status, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(plan["steps"][0]["state"], "pending", "{plan}");
+        assert!(
+            plan["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|w| w["kind"] != "edited"),
+            "{plan}"
+        );
     }
 
     #[tokio::test]
@@ -1536,6 +1636,13 @@ mod tests {
         let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
         let values = chart["spec"]["valuesContent"].as_str().unwrap().to_owned();
         chart["spec"]["valuesContent"] = json!(format!("added: cnpg\n{values}"));
+        // Another manager that shares the values does not make it an edit.
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
         put(&cluster, chart);
         let (_, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
         let now = states(&plan);
@@ -1549,6 +1656,55 @@ mod tests {
             now.last().map(String::as_str),
             Some("cert-manager ready"),
             "{now:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_edit_of_a_chart_written_twice_leaves_the_later_value_out_of_the_config() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api {
+                contributes: Some(Contributes::ToNeeded),
+                ..Api::default()
+            }))
+            .router();
+        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.0").await;
+        chart_installed(&cluster);
+        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
+        let values = chart["spec"]["valuesContent"].as_str().unwrap().to_owned();
+        chart["spec"]["valuesContent"] = json!(format!("added: cnpg\nreplicaCount: 9\n{values}"));
+        chart["metadata"]["managedFields"] = json!([
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+        ]);
+        put(&cluster, chart);
+        // A value set in the config before: applying the config as one manager removes the
+        // fields that manager set and left out, so the config holds it too.
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "helm.cattle.io/v1",
+                "kind": "HelmChartConfig",
+                "metadata": {"name": "cert-manager", "namespace": "kube-system"},
+                "spec": {"values": {"podLabels": {"team": "ops"}}},
+            }),
+        );
+        let (_, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
+        let edited = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == "edited")
+            .expect("an edited warning");
+        let config: Value = serde_saphyr::from_str(edited["config"].as_str().unwrap()).unwrap();
+        // Only the person's edit moves into the config: cloudnative-pg's value stays the catalog's.
+        assert_eq!(
+            config["spec"]["values"],
+            json!({"podLabels": {"team": "ops"}, "replicaCount": 9}),
+            "{config}"
         );
     }
 

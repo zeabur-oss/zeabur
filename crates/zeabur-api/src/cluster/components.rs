@@ -284,6 +284,22 @@ pub enum ComponentWarning {
         /// it does not run on.
         selected: bool,
     },
+    /// Someone changed the values in a chart's `HelmChart`, and owns `spec.valuesContent`, so
+    /// Zeabur's write of it fails. The change belongs in the `spec.values` of the
+    /// `HelmChartConfig` of the same name, which Zeabur keeps.
+    #[serde(rename_all = "camelCase")]
+    Edited {
+        /// The component.
+        component: String,
+        /// The `HelmChart`, in `kube-system`.
+        chart: String,
+        /// The field managers that own `spec.valuesContent`, such as `kubectl-edit`.
+        managers: Vec<String>,
+        /// The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
+        /// already there with the difference between the `HelmChart`'s values and Zeabur's over
+        /// them. A person applies it as `zeabur-settings`.
+        config: String,
+    },
 }
 
 impl From<engine::Warning> for ComponentWarning {
@@ -634,6 +650,8 @@ struct PlannedStep {
     ours: bool,
     /// An object of the step that exists and that Zeabur did not write.
     foreign: Option<String>,
+    /// A `HelmChart` of the step whose values someone else changed.
+    edited: Option<ComponentWarning>,
 }
 
 /// What a plan is made against.
@@ -943,6 +961,7 @@ impl World {
             if planned.ours {
                 managed.insert(step.component.clone());
             }
+            warnings.extend(planned.edited);
             steps.push(planned.view);
             placed_steps.push(planned.placed);
             // A component's health checks run once its steps are ready, and the next component's
@@ -1050,6 +1069,7 @@ impl World {
         let mut placed = Vec::new();
         let mut zeaburs = false;
         let mut foreign = None;
+        let mut edited = None;
         for desired in &step.objects {
             let Some(target) = self.place(desired) else {
                 let kind = kind(&desired.object);
@@ -1066,21 +1086,8 @@ impl World {
                 body.metadata.namespace = Some(namespace.to_owned());
             }
             let mut found = read(cluster, &target).await?;
-            if target.kind == Secret::KIND
-                && let Some(found) = found.as_mut()
-                && let Some(namespace) = target.namespace()
-                && let Some(values) =
-                    our_secret(cluster, namespace, &target.name, &step.component).await?
-                && let Some(fields) = found.data.as_object_mut()
-            {
-                let values: BTreeMap<String, ByteString> = values
-                    .into_iter()
-                    .map(|(k, v)| (k, ByteString(v)))
-                    .collect();
-                fields.insert(
-                    "data".to_owned(),
-                    serde_json::to_value(values).unwrap_or_default(),
-                );
+            if let Some(found) = found.as_mut() {
+                with_secret_values(cluster, &target, &step.component, found).await?;
             }
             let mut admission = Vec::new();
             if let Some(found) = &found {
@@ -1102,16 +1109,30 @@ impl World {
                 .flat_map(|s| &s.objects)
                 .rev()
                 .find(|d| self.place(d).as_ref() == Some(&target));
-            progress.push(match &found {
-                Some(found)
-                    if (!engine::holds(&body, found)
-                        || (target.kind == Namespace::KIND && relabels(&body, found)))
-                        && !again.is_some_and(|d| engine::holds(&d.object, found)) =>
-                {
-                    Progress::Pending
+            // A later step writes the chart Zeabur leaves, so an edit is measured against it.
+            let last = again.map_or(&body, |d| &d.object);
+            let changed = match &found {
+                Some(found) if target.kind == HelmChart::KIND && !engine::holds(last, found) => {
+                    let config = config_values_of(cluster, &target.name).await?;
+                    edited_values(&step.component, &target.name, last, found, &config)
                 }
-                _ => self.progress(cluster, &target, found.as_ref()).await?,
-            });
+                _ => None,
+            };
+            if let Some(warning) = changed {
+                progress.push(Progress::Failed(edited_message(&warning)));
+                edited.get_or_insert(warning);
+            } else {
+                progress.push(match &found {
+                    Some(found)
+                        if (!engine::holds(&body, found)
+                            || (target.kind == Namespace::KIND && relabels(&body, found)))
+                            && !again.is_some_and(|d| engine::holds(&d.object, found)) =>
+                    {
+                        Progress::Pending
+                    }
+                    _ => self.progress(cluster, &target, found.as_ref()).await?,
+                });
+            }
             let mut write = view(&body, Some(&target), None);
             write.warnings = admission;
             writes.push(write);
@@ -1136,6 +1157,7 @@ impl World {
             placed,
             ours: zeaburs,
             foreign,
+            edited,
         })
     }
 
@@ -1782,6 +1804,149 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
     }
 }
 
+/// The warning for a `HelmChart` whose `spec.valuesContent` another field manager than Zeabur's
+/// owns, such as `kubectl edit`: Zeabur's apply is not forced, so it fails with a conflict that
+/// names them [ssa-conflicts]. The `HelmChartConfig` it shows keeps the change in `spec.values`,
+/// which helm-controller merges over the `HelmChart`'s values [helm-controller], with the chart's
+/// labels, so that Zeabur keeps the config as the component's. It holds the `layer` already there
+/// too: it is applied as [`engine::SETTINGS_FIELD_MANAGER`], and an apply removes the fields its
+/// manager owned and left out [ssa-conflicts]. `None` when the
+/// field holds the value Zeabur writes, as a shared owner does not stop the apply then, or when no
+/// other manager owns the field.
+///
+/// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+/// [helm-controller]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go
+fn edited_values(
+    component: &str,
+    chart: &str,
+    desired: &DynamicObject,
+    found: &DynamicObject,
+    layer: &Map<String, Value>,
+) -> Option<ComponentWarning> {
+    let text = |object: &DynamicObject| {
+        object
+            .data
+            .get("spec")
+            .and_then(|s| s.get("valuesContent"))
+            .cloned()
+    };
+    if text(desired) == text(found) {
+        return None;
+    }
+    let managers: Vec<String> = found
+        .metadata
+        .managed_fields
+        .iter()
+        .flatten()
+        .filter(|m| m.manager.as_deref() != Some(FIELD_MANAGER))
+        .filter(|m| {
+            m.fields_v1
+                .as_ref()
+                .and_then(|f| f.0.get("f:spec")?.get("f:valuesContent"))
+                .is_some()
+        })
+        .filter_map(|m| m.manager.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if managers.is_empty() {
+        return None;
+    }
+    let values = |object: &DynamicObject| -> Value {
+        object
+            .data
+            .get("spec")
+            .and_then(|s| s.get("valuesContent"))
+            .and_then(Value::as_str)
+            .and_then(|text| serde_saphyr::from_str::<Value>(text).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| Value::Object(Map::new()))
+    };
+    let labels: BTreeMap<&str, &str> = [MANAGED_BY, COMPONENT, engine::RELEASE]
+        .into_iter()
+        .filter_map(|key| Some((key, found.metadata.labels.as_ref()?.get(key)?.as_str())))
+        .collect();
+    let config = serde_json::json!({
+        "apiVersion": "helm.cattle.io/v1",
+        "kind": HelmChartConfig::KIND,
+        "metadata": {"name": chart, "namespace": CHART_NAMESPACE, "labels": labels},
+        "spec": {"values": overlay(
+            Value::Object(layer.clone()),
+            merge_diff(&values(desired), &values(found)),
+        )},
+    });
+    Some(ComponentWarning::Edited {
+        component: component.to_owned(),
+        chart: chart.to_owned(),
+        managers,
+        config: yaml(&config).unwrap_or_default(),
+    })
+}
+
+/// `patch` over `base`: a mapping goes in key by key, anything else, `null` too, replaces. A
+/// `null` stays, as Helm removes the key then [helm-null].
+///
+/// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
+fn overlay(base: Value, patch: Value) -> Value {
+    match (base, patch) {
+        (Value::Object(mut base), Value::Object(patch)) => {
+            for (key, value) in patch {
+                let old = base.remove(&key).unwrap_or(Value::Null);
+                base.insert(key, overlay(old, value));
+            }
+            Value::Object(base)
+        }
+        (_, patch) => patch,
+    }
+}
+
+/// The `spec.values` of the `HelmChartConfig` named `chart`, whoever wrote it; empty when there is
+/// none.
+async fn config_values_of(
+    cluster: &dyn Cluster,
+    chart: &str,
+) -> Result<Map<String, Value>, ApiError> {
+    let found = cluster
+        .find_object(
+            &ResourceRef::of::<HelmChartConfig>(),
+            Some(CHART_NAMESPACE),
+            chart,
+        )
+        .await
+        .map_err(|e| ApiError::from(e.into_problem(&format!("HelmChartConfig {chart}"))))?;
+    Ok(found
+        .and_then(|o| o.data.get("spec")?.get("values")?.as_object().cloned())
+        .unwrap_or_default())
+}
+
+/// The merge patch (RFC 7396) that turns `from` into `to`: the keys whose values differ, `null`
+/// for a key `to` lacks. Helm also removes a key whose value is `null` [helm-null].
+///
+/// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
+fn merge_diff(from: &Value, to: &Value) -> Value {
+    let (Value::Object(from), Value::Object(to)) = (from, to) else {
+        return to.clone();
+    };
+    let mut patch = Map::new();
+    for (key, old) in from {
+        match to.get(key) {
+            None => {
+                patch.insert(key.clone(), Value::Null);
+            }
+            Some(new) if new != old => {
+                patch.insert(key.clone(), merge_diff(old, new));
+            }
+            Some(_) => {}
+        }
+    }
+    for (key, new) in to {
+        if !from.contains_key(key) {
+            patch.insert(key.clone(), new.clone());
+        }
+    }
+    Value::Object(patch)
+}
+
 /// The values of a step's `HelmChartConfig`; `None` when it has none or the step writes
 /// something else.
 fn config_values(step: &engine::Step) -> Option<String> {
@@ -2141,4 +2306,44 @@ fn refusal(refusal: &Refusal) -> ApiError {
     };
     problem.fix_for_occasion(fix, key);
     ApiError::from(problem)
+}
+
+/// Why the step of a HelmChart that another manager edited fails.
+fn edited_message(warning: &ComponentWarning) -> String {
+    let ComponentWarning::Edited {
+        chart, managers, ..
+    } = warning
+    else {
+        return String::new();
+    };
+    format!(
+        "{} changed spec.valuesContent of HelmChart {chart}, so Zeabur cannot write it. Move the \
+         change into the HelmChartConfig {chart}, then clear the HelmChart's field managers.",
+        managers.join(", "),
+    )
+}
+
+/// Puts the values of a Secret Zeabur wrote for `component` into `found`, which is read without
+/// them, so that the plan compares them with the desired ones.
+async fn with_secret_values(
+    cluster: &dyn Cluster,
+    target: &ObjectTarget,
+    component: &str,
+    found: &mut DynamicObject,
+) -> Result<(), ApiError> {
+    if target.kind == Secret::KIND
+        && let Some(namespace) = target.namespace()
+        && let Some(values) = our_secret(cluster, namespace, &target.name, component).await?
+        && let Some(fields) = found.data.as_object_mut()
+    {
+        let values: BTreeMap<String, ByteString> = values
+            .into_iter()
+            .map(|(k, v)| (k, ByteString(v)))
+            .collect();
+        fields.insert(
+            "data".to_owned(),
+            serde_json::to_value(values).unwrap_or_default(),
+        );
+    }
+    Ok(())
 }

@@ -329,6 +329,7 @@ function ComponentCard({
       {installation?.packagedChart ? (
         <PackagedNote by={t(sourceKey[installation.source])} chart={installation.packagedChart} />
       ) : null}
+      {installation?.source === "zeabur" ? <ValuesNote /> : null}
       {installation ? null : <UnsupportedNote why={component.unsupported} />}
       <div className="mt-auto flex min-h-8 items-center gap-2 pt-1">
         <span className="type-meta text-muted-foreground" translate="no">
@@ -383,6 +384,27 @@ function UnstartedNote({ installation }: { installation: Schemas.Installation | 
   if (installation?.outdated)
     return <p className="type-meta text-warn-strong">{t("components.outdatedNote")}</p>
   return null
+}
+
+/** Where the values of a component Zeabur installed change, so a person or an AI agent does not
+ * edit its HelmChart, which Zeabur writes again. */
+function ValuesNote() {
+  const { t, locale } = useI18n()
+  return (
+    <p className="type-meta text-muted-foreground">
+      {t("components.valuesWhere")}{" "}
+      <a
+        href={docsUrl(locale, "cluster/components", t("components.valuesAnchor"))}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground"
+      >
+        {t("components.valuesHow")}
+        <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
+        <span className="sr-only">{t("settings.opensInNewTab")}</span>
+      </a>
+    </p>
+  )
 }
 
 /** A component K3s or RKE2 deployed as a chart: its values change through a HelmChartConfig. */
