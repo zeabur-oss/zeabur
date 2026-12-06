@@ -433,11 +433,27 @@ mod tests {
     }
 
     /// Zeabur reads and writes Zeabur Identity's objects with `zeabur-identity-api` at the
-    /// release the cluster tests install.
+    /// release its chart installs.
     #[test]
-    fn identity_api_matches_the_pin() {
+    fn identity_api_matches_the_chart() {
+        #[derive(serde::Deserialize)]
+        struct Chart {
+            dependencies: Vec<Dependency>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Dependency {
+            name: String,
+            version: String,
+        }
         let lock = include_str!("../../../../Cargo.lock");
-        let pin = include_str!("../../../../xtask/pins/zeabur-identity");
+        let chart: Chart =
+            serde_saphyr::from_str(include_str!("../../../../deploy/chart/zeabur/Chart.yaml"))
+                .unwrap();
+        let chart = chart
+            .dependencies
+            .into_iter()
+            .find(|d| d.name == "identity")
+            .map(|d| format!("v{}", d.version));
         let tag = lock
             .lines()
             .find_map(|line| {
@@ -447,8 +463,9 @@ mod tests {
             .map(|(tag, _)| tag);
         assert_eq!(
             tag,
-            Some(pin.trim()),
-            "move zeabur-identity-api in Cargo.toml and xtask/pins/zeabur-identity together"
+            chart.as_deref(),
+            "move zeabur-identity-api in Cargo.toml and the identity dependency in \
+             deploy/chart/zeabur/Chart.yaml together"
         );
     }
 }

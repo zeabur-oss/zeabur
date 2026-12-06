@@ -10,8 +10,10 @@ icon: https://oss.zeabur.com/favicon.svg
 sources:
   - https://github.com/zeabur-oss/zeabur
 dependencies:
-  # Zeabur Identity: sign-in, installed into the namespace zeabur-identity.
+  # Zeabur Identity: sign-in, installed into the namespace zeabur-identity. The development
+  # cluster, the cluster tests and the release smoke install its release v<version>; move
+  # zeabur-identity-api in Cargo.toml with it.
   - name: identity
-    version: 0.3.3
+    version: 0.3.6
     repository: oci://ghcr.io/zeabur-oss/charts
     condition: identity.enabled

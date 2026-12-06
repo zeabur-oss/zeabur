@@ -50,15 +50,16 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Zeabur Identity release tag that the development cluster and the cluster tests install.",
+      "description": "Zeabur Identity's release: the chart's identity dependency, which people install and the development cluster and the cluster tests install too. The chart version is the release tag without its v.",
       "managerFilePatterns": [
-        "/^xtask/pins/zeabur-identity$/"
+        "/^deploy/chart/zeabur/Chart\\.yaml$/"
       ],
       "matchStrings": [
-        "(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"
+        "- name: identity\\n\\s+version: (?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"
       ],
       "depNameTemplate": "zeabur-oss/identity",
-      "datasourceTemplate": "github-tags"
+      "datasourceTemplate": "github-tags",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     },
     {
       "customType": "regex",

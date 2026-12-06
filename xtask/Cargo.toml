@@ -15,11 +15,10 @@ clap.workspace = true
 k8s-openapi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Zeabur's Chart.yaml, whose identity dependency names the Zeabur Identity release.
+serde-saphyr.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-
-[dev-dependencies]
-serde-saphyr.workspace = true
 
 [lints]
 workspace = true

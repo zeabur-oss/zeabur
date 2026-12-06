@@ -214,7 +214,8 @@ fn identity_ingress() -> Ingress {
 }
 
 /// The chart's values for this cluster, with Zeabur Proxy when its image is built here. Zeabur
-/// Identity is at xtask/pins/zeabur-identity, and the cluster's components are installed already.
+/// Identity is at the chart's identity dependency, and the cluster's components are installed
+/// already.
 fn values(image: &str, proxy_image: Option<&str>) -> Value {
     let (repository, tag) = split_tag(image);
     // The templates prefer a digest: an empty one clears the one a released chart pins.

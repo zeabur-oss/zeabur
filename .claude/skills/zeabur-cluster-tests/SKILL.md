@@ -17,7 +17,7 @@ nix run .#dev-cluster -- down
 `scripts/dev-cluster.sh` (`cargo xtask dev-cluster`, `xtask/src/dev_cluster.rs`) is the one
 cluster setup: the `cluster` and `e2e` jobs,
 `e2e.sh` and `release-smoke.sh` all use it. It installs Zeabur Identity (the signed
-release `xtask/pins/zeabur-identity` names, or built from `--identity-src`) and Zeabur
+release of the chart's `identity` dependency, or built from `--identity-src`) and Zeabur
 from its chart with `helm upgrade --install` (values in `xtask/src/dev_cluster/zeabur.rs`;
 `proxy.enabled` when Zeabur Proxy's image is built), and imports busybox for the exec test. `--profile full` adds cert-manager,
 CloudNativePG with Barman Cloud, Percona MongoDB, Keel and zot (each with the Helm commands Zeabur
