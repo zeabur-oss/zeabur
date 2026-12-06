@@ -1,0 +1,10 @@
+description: "A `with` list on a deletion that is not a service's deletion with `owned` is refused rather than ignored."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: "", version: v1, resource: configmaps}
+        name: settings
+        with:
+          - {kind: Secret, name: keys}

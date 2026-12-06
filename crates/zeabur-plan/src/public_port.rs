@@ -7,8 +7,8 @@
 //!   `ServiceLB` gives it the nodes' addresses and listens on the external port on each node
 //!   [k3s-servicelb]. Another load balancer controller gives it its own address. When the port is
 //!   already in use on the nodes, the Service waits without an address.
-//! - **It goes with the service.** It has the label `app.kubernetes.io/name`, so deleting the
-//!   service with what it made deletes it too.
+//! - **It goes with the service.** It selects only the service's pods, so deleting the service
+//!   offers it too.
 //! - **Closing** deletes the Service, and only one this module would have made: a `LoadBalancer`
 //!   Service with that name.
 //!
@@ -26,8 +26,8 @@ use zeabur_model::{Health, Message};
 
 use crate::change::{PublicPortChange, Target, Warning};
 use crate::image_service::refused;
-use crate::owned::SERVICE_LABEL;
 use crate::plan::{ErrorKind, PlanError, Planner, Words, Working, error, to_json};
+use crate::rules::SERVICE_LABEL;
 
 /// A refusal a client words from `summary` and `fix`.
 fn refusal(

@@ -1,0 +1,14 @@
+description: "Deleting a service a template installed with `owned` offers the Service, route and claim only it uses. The change chooses all three with `with`, so they are deleted after its Deployment, and the claim's data goes. A Secret the template's other Deployment reads stays, shared."
+operation: mutation.plan
+params:
+  reclaimPolicies: {pv-webui: Delete}
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: webui
+        owned: true
+        with:
+          - {kind: Ingress, name: webui}
+          - {kind: Service, name: webui}
+          - {kind: PersistentVolumeClaim, name: webui-data}

@@ -7953,8 +7953,8 @@ components:
           owned:
             type: boolean
             description: |-
-              For a workload: also delete what the service made and nothing else uses, its
-              Kubernetes Services, routes, ConfigMaps, Secrets and claims (see the `owned` module).
+              For a workload: also delete what only the service uses, its Kubernetes Services,
+              routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
               For any other object, such as a database: also delete what Zeabur made for it and
               nothing else names (see the `made` module). What stays is named in a warning with
               the reason.
@@ -7968,6 +7968,17 @@ components:
             description: |-
               The `resourceVersion` the object must still have, such as the one an apply returned
               for an object it just created; when left out, the version the plan reads.
+          with:
+            type:
+            - array
+            - "null"
+            items:
+              $ref: "#/components/schemas/ObjectName"
+            description: |-
+              With `owned`, for a workload: the objects to delete with it, from those the plan
+              offers. When left out, the offered objects Zeabur made for the service, but a
+              PersistentVolumeClaim, which holds data. An offered object left out stays, and the
+              plan names it.
       - type: object
         description: |-
           Make the namespace a project: add the label `zeabur.com/project: "true"` to the
@@ -13242,13 +13253,13 @@ components:
           description: Why.
     KeptReason:
       type: string
-      description: Why an object a deleted service uses or made stays.
+      description: Why an object a deleted service uses stays.
       enum:
       - shared
       - routesElsewhere
       - controlled
       - managed
-      - notMade
+      - notSelected
       - usedByDatabase
     Kind:
       type: string
@@ -16589,8 +16600,15 @@ components:
           owner:
             oneOf:
             - $ref: "#/components/schemas/ObjectName"
-              description: Its controller, for `controlled`.
+              description: Its controller, or the object its `ownerReference` names, for `controlled`.
             - type: "null"
+          pods:
+            type: array
+            items:
+              type: string
+            description: |-
+              The pods of no workload that use it, for `shared`: a pod made on its own, or one
+              whose controller chain does not lead to a workload of the project.
           reason:
             $ref: "#/components/schemas/KeptReason"
             description: Why.

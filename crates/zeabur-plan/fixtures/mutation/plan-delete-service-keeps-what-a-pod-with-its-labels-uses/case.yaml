@@ -1,0 +1,9 @@
+description: "A pod made on its own whose labels match the deleted Deployment's selector is not the Deployment's: labels do not decide, only a controller chain that leads to it by uid. The ConfigMap that pod reads stays as `shared`, named with the pod, and is not offered."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true

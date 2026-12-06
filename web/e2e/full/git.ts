@@ -9,7 +9,7 @@ export async function deleteService(
   page: Page,
   project: string,
   service: string,
-  { also = [] }: { also?: string[] } = {},
+  { also = [], select = [] }: { also?: string[]; select?: string[] } = {},
 ) {
   await page.goto(`/projects/${encodeURIComponent(project)}/services/Deployment/${service}`)
   await page
@@ -21,6 +21,7 @@ export async function deleteService(
   const plan = page.getByRole("dialog", { name: `Delete Deployment ${service}` })
   await expect(plan).toContainText(`Delete ${service}. This can't be undone.`)
   for (const object of also) await expect(plan).toContainText(object)
+  for (const object of select) await plan.getByRole("checkbox", { name: object }).check()
   await plan.getByRole("textbox", { name: `Type ${service} to confirm` }).fill(service)
   await plan.getByRole("button").last().click()
   await expect(toast(page, "Applied")).toBeVisible({ timeout: 30_000 })
@@ -35,7 +36,9 @@ export async function deleteService(
   const left = (resources: { kind: string; name: string }[]) =>
     resources
       .map((r) => `${r.kind} ${r.name}`)
-      .filter((r) => [`Service ${service}`, `Secret ${service}-env`, ...also].includes(r))
+      .filter((r) =>
+        [`Service ${service}`, `Secret ${service}-env`, ...also, ...select].includes(r),
+      )
   await expect
     .poll(
       async () => {

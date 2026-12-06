@@ -2,8 +2,9 @@ import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
-// Deploy an image, then delete it: the delete plan lists what the service made (its Kubernetes
-// Service, `-env` Secret, Ingress and volume claim) and, once applied, none of them is left. In a
+// Deploy an image, then delete it: the delete plan offers what only the service uses (its
+// Kubernetes Service, `-env` Secret, Ingress and volume claim, which is chosen here) and, once
+// applied, none of them is left. In a
 // project Zeabur creates (Pod Security baseline), a root image runs as Compatible and an image
 // with a numeric user is Strict, both chosen for the Developer. The admin then deletes that project,
 // so removing Zeabur leaves the cluster as it was.
@@ -104,6 +105,7 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
       await test.step(`the Developer deletes ${name}, its Ingress and its volume`, () =>
         deleteService(developer, project, name, {
           also: [`Service ${name}`, `Secret ${name}-env`, `Ingress ${name}`, `Disk ${name}-data`],
+          select: [`Disk ${name}-data`],
         }))
     await test.step(`the admin deletes ${baselineProject}`, async () => {
       const deleted = await planAndApply(page, baselineProject, [{ op: "deleteProject" }])

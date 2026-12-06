@@ -230,7 +230,15 @@ async fn compute(
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let replica_sets = replica_sets_of_deleted(cluster, project, request).await?;
     let made = made::made_reads(cluster, project, request).await?;
-    let reclaim_policies = reclaim_policies(cluster, request, &snapshot, &routes, &objects).await?;
+    let reclaim_policies = reclaim_policies(
+        cluster,
+        request,
+        &snapshot,
+        &routes,
+        &replica_sets,
+        &objects,
+    )
+    .await?;
     let changes_data = request.changes.iter().any(|c| {
         matches!(c, Change::Data { .. })
             || matches!(c, Change::Edit { resource, .. } if resource.group.is_empty()

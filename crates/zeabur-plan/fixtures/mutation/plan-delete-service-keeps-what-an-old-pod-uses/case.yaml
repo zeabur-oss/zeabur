@@ -1,0 +1,9 @@
+description: "During another Deployment's rollout, its old pod can still use a ConfigMap its new template no longer names. The plan reads every live pod's own spec and ties the old pod to its Deployment by uid (Pod → ReplicaSet → Deployment), so that ConfigMap stays, shared with that Deployment, and is not offered. The deleted Deployment's own pod does not count."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true

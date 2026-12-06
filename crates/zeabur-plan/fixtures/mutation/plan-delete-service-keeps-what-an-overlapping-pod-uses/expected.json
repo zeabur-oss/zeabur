@@ -1,0 +1,54 @@
+{
+  "impact": [
+    {
+      "kind": "Deployment",
+      "name": "api"
+    }
+  ],
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "api"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "d-api",
+        "resourceVersion": "20"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "code": "deletesDependents",
+      "dependents": [
+        {
+          "kind": "ReplicaSet",
+          "name": "api-8b7c6d5f4"
+        },
+        {
+          "kind": "Pod",
+          "name": "api-8b7c6d5f4-m3n4p"
+        }
+      ],
+      "target": {
+        "kind": "Deployment",
+        "name": "api"
+      }
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "ConfigMap",
+        "name": "legacy"
+      },
+      "reason": "shared",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "shop"
+        }
+      ]
+    }
+  ]
+}

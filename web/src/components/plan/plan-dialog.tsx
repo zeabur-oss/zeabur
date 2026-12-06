@@ -9,7 +9,7 @@ import WarningFillIcon from "~icons/ph/warning-fill"
 import XIcon from "~icons/ph/x"
 
 import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
-import { projectPlanQuery, projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries"
 import { LoadingRows } from "@/components/page"
 import {
   actionOf,
@@ -27,6 +27,7 @@ import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { PlanPreview } from "@/components/plan/preview"
+import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
@@ -80,14 +81,23 @@ interface PlanProps {
 
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan(
-  { project, ask, reviewed, onClose, onConfirmed, onApplied, reopen, onRefused, hooks }: PlanProps,
+  {
+    project,
+    ask: given,
+    reviewed,
+    onClose,
+    onConfirmed,
+    onApplied,
+    reopen,
+    onRefused,
+    hooks,
+  }: PlanProps,
   bare = false,
 ) {
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
-  // Planning writes nothing, so it is a query.
-  const plan = useQuery(projectPlanQuery(project, ask))
+  const { ask, plan, offered, choose } = useOwnedPlan(project, given)
   const document = useQuery({
     ...projectQuery(project, { poll: false }),
     enabled: false,
@@ -173,6 +183,7 @@ function usePlan(
           alerted={!grouped && !description.risk && level === "high"}
         />
       ) : null}
+      <OwnedChoice offered={offered} disabled={plan.isFetching} onChoose={choose} />
       {plan.data && !plan.isFetching ? (
         <>
           <Readers
@@ -735,12 +746,16 @@ function staysSentence(
 ): string {
   const object = `${kindName(t, warning.object.kind)} ${warning.object.name}`
   const owner = warning.owner ? `${kindName(t, warning.owner.kind)} ${warning.owner.name}` : ""
+  const users = [
+    ...(warning.workloads ?? []).map((w) => w.name),
+    ...(warning.pods ?? []).map((pod) => `${kindName(t, "Pod")} ${pod}`),
+  ]
   const sentences: Record<Schemas.KeptReason, () => string> = {
-    shared: () => t("warn.staysShared", object, names(t, warning.workloads ?? [])),
+    shared: () => t("warn.staysShared", object, bounded(t, users).text),
     routesElsewhere: () => t("warn.staysRoute", object),
     controlled: () => t("warn.staysControlled", object, owner),
     managed: () => t("warn.staysManaged", object, warning.tool ?? ""),
-    notMade: () => t("warn.staysNotMade", object),
+    notSelected: () => t("warn.staysNotSelected", object),
     usedByDatabase: () => t("warn.staysDatabase", object, warning.database ?? ""),
   }
   return sentences[warning.reason]()

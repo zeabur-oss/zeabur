@@ -1,0 +1,9 @@
+description: "An object a live pod that is not the deleted Deployment's also uses stays as `shared`, named with the pod: a ConfigMap a `kubectl run` pod reads, a Service that selects it, and a Secret the pod of a Job reads though it carries the Deployment's labels. A pod is the Deployment's only when its controller chain leads to it by uid (Pod → ReplicaSet → Deployment), so the Deployment's own pod, which reads all three, does not count. The Secret only the Deployment uses is offered; made without Zeabur's label, it is not chosen by default."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true

@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+  uid: d-web
+  resourceVersion: "20"
+spec:
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: example/web:1
+          envFrom:
+            - configMapRef: {name: legacy}
+            - secretRef: {name: keys}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: demo
+  uid: d-api
+  resourceVersion: "21"
+spec:
+  selector:
+    matchLabels: {app: api}
+  template:
+    metadata:
+      labels: {app: api}
+    spec:
+      containers:
+        - name: api
+          image: example/api:2
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-old-x7k2p
+  namespace: demo
+  uid: p-api-old
+  resourceVersion: "22"
+  labels: {app: api, pod-template-hash: 7c9d8f6b5}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: ReplicaSet, name: api-7c9d8f6b5, uid: rs-api-old, controller: true}
+spec:
+  containers:
+    - name: api
+      image: example/api:1
+      envFrom:
+        - configMapRef: {name: legacy}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: legacy
+  namespace: demo
+  uid: c-legacy
+  resourceVersion: "23"
+data:
+  MODE: production
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keys
+  namespace: demo
+  uid: s-keys
+  resourceVersion: "24"
+type: Opaque
+data:
+  TOKEN: c2VjcmV0
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-7c9d8f6b5
+  namespace: demo
+  uid: rs-api-old
+  resourceVersion: "25"
+  labels: {app: api}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: Deployment, name: api, uid: d-api, controller: true}
+spec:
+  selector:
+    matchLabels: {app: api}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-5d8f7c6b9
+  namespace: demo
+  uid: rs-web
+  resourceVersion: "26"
+  labels: {app: web}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: Deployment, name: web, uid: d-web, controller: true}
+spec:
+  selector:
+    matchLabels: {app: web}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-5d8f7c6b9-k2x8p
+  namespace: demo
+  uid: p-web
+  resourceVersion: "27"
+  labels: {app: web, pod-template-hash: 5d8f7c6b9}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: ReplicaSet, name: web-5d8f7c6b9, uid: rs-web, controller: true}
+spec:
+  containers:
+    - name: c
+      image: example/app:1
+      envFrom:
+        - configMapRef: {name: legacy}
+        - secretRef: {name: keys}

@@ -1,0 +1,84 @@
+{
+  "impact": [
+    {
+      "kind": "Deployment",
+      "name": "webui"
+    }
+  ],
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "webui"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "d-webui",
+        "resourceVersion": "7"
+      }
+    },
+    {
+      "target": {
+        "kind": "Ingress",
+        "name": "webui"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "i-webui",
+        "resourceVersion": "10"
+      }
+    },
+    {
+      "target": {
+        "kind": "Service",
+        "name": "webui"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "s-webui",
+        "resourceVersion": "9"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "code": "deletesOwned",
+      "objects": [
+        {
+          "kind": "Ingress",
+          "name": "webui"
+        },
+        {
+          "kind": "Service",
+          "name": "webui"
+        }
+      ],
+      "target": {
+        "kind": "Deployment",
+        "name": "webui"
+      }
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "webui-data"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "app-secrets"
+      },
+      "reason": "shared",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "pipeline"
+        }
+      ]
+    }
+  ]
+}

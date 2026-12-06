@@ -1,0 +1,10 @@
+description: "Deleting a service with `owned` offers what only it uses, whatever made it: a Service, Ingress, certificate Secret, ConfigMap and claim made with kubectl, without Zeabur's labels or names. None is chosen by default, as Zeabur did not make them and an app may read them through the Kubernetes API, so each stays, not selected. A Secret another object owns stays, named with its owner."
+operation: mutation.plan
+params:
+  reclaimPolicies: {pv-blog: Delete}
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: blog
+        owned: true

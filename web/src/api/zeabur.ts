@@ -2074,6 +2074,16 @@ export type CopyS3KeysChange = {
 }
 
 /**
+ * An object of the project, by kind and name.
+ */
+export type ObjectName = {
+  /** The kind. */
+  kind: string
+  /** The name. */
+  name: string
+}
+
+/**
  * The icons a project may have: a built-in set, so nothing is uploaded and the interface draws
  * each from its own icon font. An annotation naming another value is ignored.
  */
@@ -2444,8 +2454,8 @@ export type Change =
       name: string
       op: "delete"
       /**
-       * For a workload: also delete what the service made and nothing else uses, its
-       * Kubernetes Services, routes, ConfigMaps, Secrets and claims (see the `owned` module).
+       * For a workload: also delete what only the service uses, its Kubernetes Services,
+       * routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
        * For any other object, such as a database: also delete what Zeabur made for it and
        * nothing else names (see the `made` module). What stays is named in a warning with
        * the reason.
@@ -2459,6 +2469,14 @@ export type Change =
        * @nullable
        */
       resourceVersion?: string | null
+      /**
+       * With `owned`, for a workload: the objects to delete with it, from those the plan
+       * offers. When left out, the offered objects Zeabur made for the service, but a
+       * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
+       * plan names it.
+       * @nullable
+       */
+      with?: ObjectName[] | null
     }
   | {
       op: "adopt"
@@ -3939,17 +3957,7 @@ export const HttpOnlyReason = {
 } as const
 
 /**
- * An object of the project, by kind and name.
- */
-export type ObjectName = {
-  /** The kind. */
-  kind: string
-  /** The name. */
-  name: string
-}
-
-/**
- * Why an object a deleted service uses or made stays.
+ * Why an object a deleted service uses stays.
  */
 export type KeptReason = (typeof KeptReason)[keyof typeof KeptReason]
 
@@ -3958,7 +3966,7 @@ export const KeptReason = {
   routesElsewhere: "routesElsewhere",
   controlled: "controlled",
   managed: "managed",
-  notMade: "notMade",
+  notSelected: "notSelected",
   usedByDatabase: "usedByDatabase",
 } as const
 
@@ -4243,6 +4251,11 @@ export type PlanWarning =
       /** The object. */
       object: ObjectName
       owner?: ObjectName | null
+      /**
+       * The pods of no workload that use it, for `shared`: a pod made on its own, or one
+       * whose controller chain does not lead to a workload of the project.
+       */
+      pods?: string[]
       /** Why. */
       reason: KeptReason
       tool?: Tool | null

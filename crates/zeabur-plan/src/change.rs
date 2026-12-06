@@ -425,13 +425,19 @@ pub enum Change {
         /// for an object it just created; when left out, the version the plan reads.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
-        /// For a workload: also delete what the service made and nothing else uses, its
-        /// Kubernetes Services, routes, ConfigMaps, Secrets and claims (see the `owned` module).
+        /// For a workload: also delete what only the service uses, its Kubernetes Services,
+        /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
         /// For any other object, such as a database: also delete what Zeabur made for it and
         /// nothing else names (see the `made` module). What stays is named in a warning with
         /// the reason.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owned: bool,
+        /// With `owned`, for a workload: the objects to delete with it, from those the plan
+        /// offers. When left out, the offered objects Zeabur made for the service, but a
+        /// PersistentVolumeClaim, which holds data. An offered object left out stays, and the
+        /// plan names it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        with: Option<Vec<ObjectName>>,
     },
     /// Make the namespace a project: add the label `zeabur.com/project: "true"` to the
     /// Namespace, and nothing else. Refused for the namespaces Kubernetes keeps for itself
@@ -1448,7 +1454,7 @@ pub enum Warning {
         /// The other workloads that use it, for `shared`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         workloads: Vec<WorkloadRef>,
-        /// Its controller, for `controlled`.
+        /// Its controller, or the object its `ownerReference` names, for `controlled`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner: Option<ObjectName>,
         /// The tool that manages it, for `managed`.
@@ -1457,6 +1463,10 @@ pub enum Warning {
         /// The other database that names it, for `usedByDatabase`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         database: Option<String>,
+        /// The pods of no workload that use it, for `shared`: a pod made on its own, or one
+        /// whose controller chain does not lead to a workload of the project.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pods: Vec<String>,
     },
     /// Some resources could not be listed, so objects Zeabur made for the deleted database
     /// may stay. `kubectl delete -l <label>` finds them.
@@ -1686,22 +1696,22 @@ pub struct Plan {
     pub warnings: Vec<Warning>,
 }
 
-/// Why an object a deleted service uses or made stays.
+/// Why an object a deleted service uses stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum KeptReason {
-    /// Other workloads use it too.
+    /// Other workloads, or pods of no workload, use it too.
     Shared,
     /// It is a route that also leads to a Kubernetes Service that stays.
     RoutesElsewhere,
-    /// Another controller owns it, such as a database operator its Secrets.
+    /// Another object owns it (`ownerReferences`), such as a database operator's resource its
+    /// Secrets.
     Controlled,
     /// Helm, Argo CD or Flux manages it.
     Managed,
-    /// The service uses it but did not make it: neither the service's label nor a name Zeabur
-    /// gives it.
-    NotMade,
+    /// Only the service uses it, and the person did not choose to delete it with the service.
+    NotSelected,
     /// Another database, or what Zeabur made for one, names it.
     UsedByDatabase,
 }

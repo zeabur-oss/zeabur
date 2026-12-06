@@ -1,0 +1,195 @@
+{
+  "impact": [
+    {
+      "kind": "Deployment",
+      "name": "web"
+    }
+  ],
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "web"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "d-web",
+        "resourceVersion": "41"
+      }
+    },
+    {
+      "target": {
+        "kind": "Ingress",
+        "name": "web"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "i-web",
+        "resourceVersion": "43"
+      }
+    },
+    {
+      "target": {
+        "kind": "Ingress",
+        "name": "web-shop-example-test"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "i-shop",
+        "resourceVersion": "44"
+      }
+    },
+    {
+      "target": {
+        "kind": "Service",
+        "name": "web"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "s-web",
+        "resourceVersion": "42"
+      }
+    },
+    {
+      "target": {
+        "kind": "Secret",
+        "name": "web-env"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "sec-web-env",
+        "resourceVersion": "45"
+      }
+    },
+    {
+      "target": {
+        "kind": "Secret",
+        "name": "web-registry"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "sec-web-registry",
+        "resourceVersion": "46"
+      }
+    },
+    {
+      "target": {
+        "kind": "Secret",
+        "name": "web-shop-example-test-tls"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "sec-shop-tls",
+        "resourceVersion": "49"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "code": "deletesOwned",
+      "objects": [
+        {
+          "kind": "Ingress",
+          "name": "web"
+        },
+        {
+          "kind": "Ingress",
+          "name": "web-shop-example-test"
+        },
+        {
+          "kind": "Service",
+          "name": "web"
+        },
+        {
+          "kind": "Secret",
+          "name": "web-env"
+        },
+        {
+          "kind": "Secret",
+          "name": "web-registry"
+        },
+        {
+          "kind": "Secret",
+          "name": "web-shop-example-test-tls"
+        }
+      ],
+      "target": {
+        "kind": "Deployment",
+        "name": "web"
+      }
+    },
+    {
+      "code": "deletesDependents",
+      "dependents": [
+        {
+          "kind": "Certificate",
+          "name": "web-tls"
+        },
+        {
+          "kind": "Secret",
+          "name": "web-tls"
+        }
+      ],
+      "target": {
+        "kind": "Ingress",
+        "name": "web"
+      }
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "ConfigMap",
+        "name": "web-notes"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "web-data"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "ConfigMap",
+        "name": "shared-config"
+      },
+      "reason": "shared",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "api"
+        }
+      ]
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "shared-env"
+      },
+      "reason": "shared",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "api"
+        }
+      ]
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "pg-app"
+      },
+      "owner": {
+        "kind": "Cluster",
+        "name": "pg"
+      },
+      "reason": "controlled"
+    }
+  ]
+}

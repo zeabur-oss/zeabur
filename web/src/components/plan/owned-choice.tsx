@@ -1,0 +1,85 @@
+// The objects a service's deletion offers to take with it, as a list the person chooses from.
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+
+import type { Schemas } from "@/api/client"
+import { projectPlanQuery } from "@/api/queries"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import { Label } from "@zeabur-oss/design-system/components/label"
+import { useT } from "@/i18n"
+import { kindName } from "@/i18n/kind-name"
+import type { PlanAsk } from "@/components/plan/planner"
+import {
+  asChosen,
+  offeredOf,
+  toggled,
+  withChosen,
+  withoutOffered,
+  type Offered,
+} from "@/model/owned-choice"
+
+/** The plan of `given` with what the person chose to delete with a service, and what it offers.
+ * The plan is made again for each choice; the last plan shows while the next one is made, with
+ * the new choice already ticked. The plan's warnings leave out the offered objects, which
+ * `OwnedChoice` lists. */
+export function useOwnedPlan(project: string, given: PlanAsk) {
+  const [chosen, choose] = useState<Schemas.ObjectName[]>()
+  const ask = chosen ? { ...given, changes: withChosen(given.changes, chosen) } : given
+  // Planning writes nothing, so it is a query.
+  const plan = useQuery({
+    ...projectPlanQuery(project, ask),
+    placeholderData: chosen ? keepPreviousData : undefined,
+  })
+  const offered = asChosen(offeredOf(ask.changes, plan.data), chosen)
+  if (!plan.data || !offered) return { ask, plan, offered, choose }
+  const data = { ...plan.data, warnings: withoutOffered(plan.data.warnings) }
+  // Only the data changes, so the result keeps its state.
+  return { ask, plan: { ...plan, data } as typeof plan, offered, choose }
+}
+
+export function OwnedChoice({
+  offered,
+  disabled,
+  onChoose,
+}: {
+  /** Nothing to choose from shows nothing. */
+  offered: Offered[] | undefined
+  disabled: boolean
+  /** The objects now chosen. */
+  onChoose: (chosen: Schemas.ObjectName[]) => void
+}) {
+  const t = useT()
+  if (!offered) return null
+  return (
+    <fieldset className="mt-4 flex flex-col gap-2" disabled={disabled}>
+      <legend className="type-label">{t("plan.ownedChoice")}</legend>
+      <p className="type-meta text-muted-foreground">{t("plan.ownedChoiceHint")}</p>
+      <ul className="flex flex-col gap-1.5">
+        {offered.map(({ object, selected }) => {
+          const id = `owned-${object.kind}-${object.name}`
+          return (
+            <li key={`${object.kind}/${object.name}`} className="flex items-center gap-2">
+              <Checkbox
+                id={id}
+                checked={selected}
+                disabled={disabled}
+                onCheckedChange={(on) => onChoose(toggled(offered, object, on === true))}
+              />
+              <Label htmlFor={id} className="min-w-0 flex-1">
+                <span className="text-muted-foreground">{kindName(t, object.kind)}</span>{" "}
+                <span className="font-mono break-all" translate="no">
+                  {object.name}
+                </span>
+                {object.kind === "PersistentVolumeClaim" ? (
+                  <span className="type-meta text-muted-foreground">
+                    {t("plan.ownedChoiceData")}
+                  </span>
+                ) : null}
+              </Label>
+            </li>
+          )
+        })}
+      </ul>
+    </fieldset>
+  )
+}

@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+  uid: d-web
+  resourceVersion: "20"
+spec:
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web, tier: web}
+    spec:
+      containers:
+        - name: web
+          image: example/web:1
+          envFrom:
+            - configMapRef: {name: settings}
+            - secretRef: {name: keys}
+            - secretRef: {name: database}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shell
+  namespace: demo
+  uid: p-shell
+  resourceVersion: "21"
+  labels: {run: shell, tier: web}
+spec:
+  containers:
+    - name: shell
+      image: example/web:1
+      envFrom:
+        - configMapRef: {name: settings}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: demo
+  uid: s-web
+  resourceVersion: "22"
+spec:
+  selector: {tier: web}
+  ports:
+    - {port: 80, targetPort: 8080}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+  namespace: demo
+  uid: c-settings
+  resourceVersion: "23"
+data:
+  MODE: production
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keys
+  namespace: demo
+  uid: s-keys
+  resourceVersion: "24"
+type: Opaque
+data:
+  TOKEN: c2VjcmV0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: migrate-q4v9z
+  namespace: demo
+  uid: p-migrate
+  resourceVersion: "25"
+  labels: {app: web}
+  ownerReferences:
+    - {apiVersion: batch/v1, kind: Job, name: migrate, uid: j-migrate, controller: true}
+spec:
+  containers:
+    - name: migrate
+      image: example/web:1
+      envFrom:
+        - secretRef: {name: database}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: database
+  namespace: demo
+  uid: s-database
+  resourceVersion: "26"
+type: Opaque
+data:
+  URL: cG9zdGdyZXM=
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-5d8f7c6b9
+  namespace: demo
+  uid: rs-web
+  resourceVersion: "27"
+  labels: {app: web}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: Deployment, name: web, uid: d-web, controller: true}
+spec:
+  selector:
+    matchLabels: {app: web}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-5d8f7c6b9-k2x8p
+  namespace: demo
+  uid: p-web
+  resourceVersion: "28"
+  labels: {app: web, tier: web, pod-template-hash: 5d8f7c6b9}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: ReplicaSet, name: web-5d8f7c6b9, uid: rs-web, controller: true}
+spec:
+  containers:
+    - name: c
+      image: example/app:1
+      envFrom:
+        - configMapRef: {name: settings}
+        - secretRef: {name: keys}
+        - secretRef: {name: database}

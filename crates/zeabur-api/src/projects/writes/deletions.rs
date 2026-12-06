@@ -26,14 +26,22 @@ pub(super) fn deleted(
 }
 
 /// The project's ReplicaSets when `request` deletes a Deployment, so the plan can list them
-/// with its pods; empty when the person may not list them (the pods are still found by the
-/// Deployment's selector).
+/// with its pods, or a workload with what only it uses, so the plan can tie each pod to its
+/// Deployment. Empty when the person may not list them: the deleted Deployment's pods are still
+/// found by its selector, but what only it uses is then not offered, as its pods' own uses no
+/// longer lead to it.
 pub(super) async fn replica_sets_of_deleted(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
 ) -> Result<Vec<ReplicaSet>, ApiError> {
-    if !deleted(request).any(|(r, _)| r.group == "apps" && r.resource == "deployments") {
+    let with_owned = request.changes.iter().any(|c| {
+        matches!(c, Change::Delete { resource, name, owned: true, .. }
+            if zeabur_plan::workload_of(resource, name).is_some())
+    });
+    if !with_owned
+        && !deleted(request).any(|(r, _)| r.group == "apps" && r.resource == "deployments")
+    {
         return Ok(Vec::new());
     }
     match cluster.list::<ReplicaSet>(Some(project)).await {
@@ -54,6 +62,7 @@ pub(super) async fn reclaim_policies(
     request: &PlanRequest,
     snapshot: &zeabur_graph::Snapshot,
     http_routes: &[zeabur_model::http_route::HttpRoute],
+    replica_sets: &[ReplicaSet],
     objects: &[Fetched],
 ) -> Result<BTreeMap<String, String>, ApiError> {
     let volumes = zeabur_kube::ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
@@ -63,13 +72,15 @@ pub(super) async fn reclaim_policies(
             resource,
             name,
             owned: true,
+            with,
             ..
         } = change
             && let Some(workload) = zeabur_plan::workload_of(resource, name)
         {
+            let (chosen, _) = zeabur_plan::owned(snapshot, http_routes, replica_sets, &workload)
+                .choose(with.as_deref());
             claims.extend(
-                zeabur_plan::owned(snapshot, http_routes, &workload)
-                    .deleted
+                chosen
                     .into_iter()
                     .filter(|(r, _)| r.resource == "persistentvolumeclaims")
                     .map(|(_, claim)| claim),

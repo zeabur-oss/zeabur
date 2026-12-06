@@ -1,0 +1,83 @@
+{
+  "impact": [
+    {
+      "kind": "Deployment",
+      "name": "blog"
+    }
+  ],
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "blog"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "d-blog",
+        "resourceVersion": "20"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Ingress",
+        "name": "public"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Service",
+        "name": "frontend"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "ConfigMap",
+        "name": "settings"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "blog-cert"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "keys"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "posts"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "code": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "sealed"
+      },
+      "owner": {
+        "kind": "SealedSecret",
+        "name": "sealed"
+      },
+      "reason": "controlled"
+    }
+  ]
+}

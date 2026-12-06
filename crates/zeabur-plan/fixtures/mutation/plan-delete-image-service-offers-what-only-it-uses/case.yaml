@@ -1,0 +1,10 @@
+description: "Deleting an image service with `owned` deletes, after its Deployment, the objects only it uses: its routes, its Kubernetes Service, its `-env` and `-registry` Secrets and a route's certificate Secret, which Zeabur made (its label, the name `<service>-<host>` \"Add domain\" gives a route, and `<route>-tls`). A ConfigMap made without its label and its claim are offered but not chosen by default, so they stay. A Secret it labelled that another service reads, a ConfigMap both read and a database's Secret stay, each with the reason. Its Build's Git credentials are left to the Build's own change, and the certificate cert-manager owns goes with its Ingress."
+operation: mutation.plan
+params:
+  reclaimPolicies: {pv-web-data: Delete}
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true
