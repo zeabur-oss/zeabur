@@ -901,7 +901,7 @@ export const en = {
     "The build stopped with an error. Open the details to see which step.",
   "builds.reason.InfraError": "The build was interrupted partway. Build again.",
   "builds.reason.BuildkitdNotStarted":
-    "The build engine did not start, so building again will not help yet. The details below give the cause.",
+    "The build engine didn't start, so building again won't help yet. The details below give the cause.",
   "builds.reason.QuotaExceeded":
     "This project is already building as much as it may. This build starts when another one finishes.",
   "builds.reason.BuildkitdStarting": "The build engine is starting. This build begins shortly.",
