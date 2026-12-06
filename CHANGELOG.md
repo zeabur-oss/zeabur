@@ -2,6 +2,117 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.7 (2026-12-06)
+
+### Features
+
+#### Choose what goes when you delete a service
+
+When you delete a service, the plan offers every Kubernetes Service, route, ConfigMap, Secret and volume that only this service uses, whatever created it: the service form, a template or `kubectl`. Before, Zeabur offered only the objects that carried the service's label or a name that Zeabur gives, and kept the others with the warning that the service did not create them.
+
+Select which objects to delete with the service. The objects Zeabur made for the service are selected; volumes, which hold data, and objects Zeabur did not make are not, as something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them. An object that another service or any other pod uses stays: a pod made with `kubectl run`, or an old pod of another service's rollout. A pod counts as the deleted service's only when its owner chain (Pod → ReplicaSet → Deployment, or Pod → StatefulSet, DaemonSet or Job) leads to it. Objects that Helm, Argo CD, Flux or another object owns stay as before.
+
+In the API, a `delete` change with `owned` takes a `with` list that names the objects to delete. Without `with`, the plan deletes the offered objects Zeabur made, except PersistentVolumeClaims. An offered object that is not selected stays, with the reason `notSelected`. A selected certificate Secret of an Ingress that stays stays too, with the reason `usedByRoute`. If you may not list the project's pods or workloads, a `delete` with `owned` of a workload is refused: Zeabur cannot tell what else uses its objects. A `shared` warning names the pods of no workload that use the object in `pods`. The reason `notMade` is gone.
+
+### Fixes
+
+#### A build whose build engine did not start says so
+
+When Zeabur Builder fails a run because buildkitd never started (reason `BuildkitdNotStarted`, Zeabur Builder v0.3.3 or later), the builds page says that the build engine did not start and that building again will not help yet, and opens the run's details, which give the cause. It used to say that the build was interrupted and to build again.
+
+#### The chart can install helm-controller
+
+Clusters other than K3s and RKE2, such as KubeSolo, EKS, GKE, AKS and kind, run no helm-controller, so Zeabur could not install components there. Install the chart with `--set helmController.enabled=true` on such a cluster, and the chart installs helm-controller in its namespace. It watches `kube-system`, as K3s's own does. The install docs say which clusters set the value.
+
+#### The chart installs Zeabur Identity v0.3.8
+
+The chart installed Zeabur Identity v0.3.3, an older release than the one Zeabur was tested with. It now installs v0.3.8. Run `helm upgrade` to move Zeabur Identity to it.
+
+#### A PostgreSQL database with no status yet shows as starting
+
+Zeabur now reads CloudNativePG's clusters, scheduled backups and backups, and the Barman Cloud plugin's object stores, through small types that are checked against the CRDs. A PostgreSQL database with no status yet, or with no `Ready` condition yet, shows as starting, not unknown. A backup with no status yet shows as running.
+
+A cluster that does not read shows as one row that says why, and the other databases still show. A backup or schedule that does not read stays as a row that says why. An object store that does not read is named, and the backups of its database are shown as unknown; before, it made the whole database fail to read.
+
+#### Backups of a database to an S3 destination save again
+
+Saving a database's backups with an S3 destination failed with "The keys of an S3 destination go into a Secret given by its name, type and stringData only." Zeabur refused the label that marks the keys' Secret as the database's. It now keeps the label, so the backups save, and deleting the database also deletes that Secret.
+
+#### Connect to a database from your computer with kubectl
+
+- **Connect from outside the cluster** on a database page now shows the `kubectl port-forward` and `kubectl get secret` commands with the database's own namespace, Service, Secret and key, and the connection string on `127.0.0.1`. They work in PowerShell, zsh and bash, so you can open the database in TablePlus or DBeaver from Windows too.
+- `zeaburctl connect` is removed. Use `kubectl -n <project> port-forward svc/<service> <local port>:<port>`, as the database page shows. [Connect from your computer or CI](https://oss.zeabur.com/docs/zeabur/deploy/from-outside) has the steps.
+
+#### Zeabur Desktop's text reads like a desktop app in all three languages
+
+- Progress, error and status lines in Zeabur Desktop use the phrasing of desktop apps in each language. In Traditional Chinese, 「正在找 aws…」 now reads 「正在尋找 aws…」.
+- When Zeabur can't find the exec plugin a context names, the context says "Can't find aws" instead of "aws isn't installed": the plugin may be installed where Zeabur does not look.
+- The shell notice says that reading the shell's environment variables failed or took more than 10 seconds.
+- Errors no longer start with the app's name: "Couldn't open dev" instead of "Zeabur can't open dev".
+- In Chinese, a context, cluster or file name written in Chinese no longer gets a space before it.
+- Simplified Chinese uses “重试” for "Try again", as macOS does.
+
+#### A HelmChart edited with kubectl shows the HelmChartConfig to write
+
+When someone changes the values of a component's `HelmChart` with `kubectl`, Zeabur's next write of it fails. The plan now marks that step as failed and shows two commands: one keeps the change in `spec.values` of the `HelmChartConfig` with the chart's name, and one gives the `HelmChart` back to Zeabur. The card of a component Zeabur installed, `zeaburctl components --help` and the docs say where to change a component's values.
+
+#### The first S3 destination saves on a cluster without its namespace
+
+Saving the first S3 destination failed with "zeabur-s3-destinations doesn't exist." because Zeabur tested the ConfigMap and Secret before the namespace that the same plan creates. Zeabur now creates the namespace first, then tests and writes the destination.
+
+#### Gateways and GatewayClasses are read against their CRDs
+
+Zeabur reads the Gateway API `Gateway` and `GatewayClass` through types that a test checks against the CRDs the catalogue installs, in place of the generated types of the `gateway-api` crate. A Gateway listener that chooses namespaces in a way a later Gateway API release adds no longer hides the Gateway's other listeners when you attach a route: that listener accepts no route, and the others still show.
+
+#### ClusterIssuers and HTTPRoutes are read against their CRDs
+
+Zeabur reads cert-manager's `ClusterIssuer` and the Gateway API `HTTPRoute` through types that a test checks against the CRDs the catalogue installs. A `ClusterIssuer` that does not read no longer stops the cluster page from listing the other issuers: it shows with what could not be read. An issuer with no status yet shows as not reported. A route whose spec or status does not read names that part as a gap, and the other part still reads.
+
+#### A MariaDB server with no status yet shows as starting
+
+Zeabur now reads mariadb-operator's servers and backups, and MOCO's MySQL clusters and backup policies, through small types that are checked against the CRDs. A MariaDB server with no status yet, or with no `Ready` condition yet, shows as starting, not unknown.
+
+A server or cluster that does not read shows as one row that says why, and the other databases still show. A backup or backup policy that does not read is named, and the backups of its database are shown as unknown. The backup Jobs of a MariaDB backup that does not read still show.
+
+#### A component's namespace gets the Pod Security level it declares
+
+Zeabur sets a component's namespace to the Pod Security level the component declares. Before, Zeabur kept a namespace's level when it was looser. Now Zeabur keeps the current level only when Pods in the namespace break the declared level, and the plan shows the Pods that break it.
+
+#### The Nodes page splits each node's memory by who uses it
+
+With metrics-server installed, each node on **Cluster** → **Nodes** shows its memory in four parts: the system, Zeabur components, services and free. Below the split, a line says how much memory the node's replicas reserve of its allocatable memory, and **Out of memory** shows there when the kubelet reports memory pressure.
+
+#### The project page shows each problem once
+
+Needs attention lists every problem of the project, failing backups included, and the other parts of the page no longer repeat them. Activity shows changes only. Alerts, domains, storage, object storage and backups are one Resources summary: each line gives its count and what is wrong, and opens its full list.
+
+A backup tool's schedule and its runs, such as a K8up `Schedule` and the `Backup` and `Prune` it makes, no longer show as services. A backup run's page lists the Job it created. Object stores are listed under Services, with the databases.
+
+#### A public port says how to connect when no load balancer gives an address
+
+A public port now always has a node port (`allocateLoadBalancerNodePorts: true`). On a cluster with no load balancer, such as kubeadm without MetalLB, the Networking tab says so next to the waiting port and points to the node addresses, which the cluster numbered, instead of only waiting.
+
+#### Reserved amounts suggested from measured use
+
+When the cluster has the Vertical Pod Autoscaler component, each new service gets a `VerticalPodAutoscaler` that only measures it (`updateMode: Off`), and deleting the service with what it made deletes it. A service's Settings show the CPU and memory the recommender suggests reserving, with a button that puts them in the draft; nothing changes a running service by itself. A service made before the component has a button that starts measuring it.
+
+#### New services request 20m CPU
+
+The Small size, which new services get by default, and the resources fix for a container that sets none now request 20m CPU instead of 100m. No CPU limit is set, so a service can still use idle CPU; a node now has room for more small services. Memory is unchanged.
+
+#### Zeabur's web interface reads like a localized product in all three languages
+
+- Progress, error and status lines use the phrasing of a localized product in each language. In Traditional Chinese, 「正在找…」 now reads 「正在尋找…」, and errors start with 「無法…」 or 「找不到…」.
+- Chinese text uses 此 in place of 這個／这个, 你 throughout, full-width punctuation, and 「」 quotes in Traditional Chinese and “” quotes in Simplified Chinese.
+- Titles, buttons and labels no longer end with a period.
+- Terms follow the glossary in every screen: a Pod is a 副本 in Chinese and a replica in English, and a Secret is a 機密變數／机密变量.
+- English errors say "Couldn't …" for a failed attempt, and a backup object that can't be read now says so instead of "doesn't match its definition".
+- In Traditional Chinese, connecting a database to a service is 「連結」, and the problem panel is titled 「問題診斷」.
+
+#### Chinese text uses 「；」 and 「它」 the way Chinese does
+
+The zh-TW and zh-CN docs and interface used 「；」 to join a sentence to a remark about it, and 「它」 or 「它的」 where English says "it" or "its", so a reader could not always tell what 「它」 meant. Those sentences now end with 。, join with ， and 但／則／而, drop the pronoun when the subject is the same, or name the thing. 「；」 stays where it separates two parallel parts.
+
 ## 0.3.6 (2026-12-06)
 
 ### Breaking Changes
