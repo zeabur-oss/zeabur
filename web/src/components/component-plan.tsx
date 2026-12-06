@@ -492,7 +492,7 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
                 {t("components.edited", warning.managers.join(", "), warning.chart)}
                 <div className="mt-2 flex flex-col gap-2">
                   <Command
-                    text={`kubectl apply --server-side -f - <<'EOF'\n${warning.config.trimEnd()}\nEOF`}
+                    text={`kubectl apply --server-side --field-manager=zeabur-settings -f - <<'EOF'\n${warning.config.trimEnd()}\nEOF`}
                   />
                   <Command
                     text={`kubectl patch helmchart ${warning.chart} -n kube-system --type=merge -p '{"metadata":{"managedFields":[{}]}}'`}

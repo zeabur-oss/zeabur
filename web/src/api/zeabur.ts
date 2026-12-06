@@ -4809,8 +4809,9 @@ export type ComponentWarning =
       /** The component. */
       component: string
       /**
-       * The `HelmChartConfig` that keeps the change, YAML: the difference between the
-       * `HelmChart`'s values and Zeabur's, as a merge patch (RFC 7396) in `spec.values`.
+       * The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
+       * already there with the difference between the `HelmChart`'s values and Zeabur's over
+       * them. A person applies it as `zeabur-settings`.
        */
       config: string
       kind: "edited"

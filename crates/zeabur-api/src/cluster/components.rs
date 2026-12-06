@@ -295,8 +295,9 @@ pub enum ComponentWarning {
         chart: String,
         /// The field managers that own `spec.valuesContent`, such as `kubectl-edit`.
         managers: Vec<String>,
-        /// The `HelmChartConfig` that keeps the change, YAML: the difference between the
-        /// `HelmChart`'s values and Zeabur's, as a merge patch (RFC 7396) in `spec.values`.
+        /// The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
+        /// already there with the difference between the `HelmChart`'s values and Zeabur's over
+        /// them. A person applies it as `zeabur-settings`.
         config: String,
     },
 }
@@ -1110,11 +1111,13 @@ impl World {
                 .find(|d| self.place(d).as_ref() == Some(&target));
             // A later step writes the chart Zeabur leaves, so an edit is measured against it.
             let last = again.map_or(&body, |d| &d.object);
-            let changed = found.as_ref().and_then(|found| {
-                (target.kind == HelmChart::KIND && !engine::holds(last, found))
-                    .then(|| edited_values(&step.component, &target.name, last, found))
-                    .flatten()
-            });
+            let changed = match &found {
+                Some(found) if target.kind == HelmChart::KIND && !engine::holds(last, found) => {
+                    let config = config_values_of(cluster, &target.name).await?;
+                    edited_values(&step.component, &target.name, last, found, &config)
+                }
+                _ => None,
+            };
             if let Some(warning) = changed {
                 progress.push(Progress::Failed(edited_message(&warning)));
                 edited.get_or_insert(warning);
@@ -1805,7 +1808,9 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
 /// owns, such as `kubectl edit`: Zeabur's apply is not forced, so it fails with a conflict that
 /// names them [ssa-conflicts]. The `HelmChartConfig` it shows keeps the change in `spec.values`,
 /// which helm-controller merges over the `HelmChart`'s values [helm-controller], with the chart's
-/// labels, so that Zeabur keeps the config as the component's. `None` when the
+/// labels, so that Zeabur keeps the config as the component's. It holds the `layer` already there
+/// too: it is applied as [`engine::SETTINGS_FIELD_MANAGER`], and an apply removes the fields its
+/// manager owned and left out [ssa-conflicts]. `None` when the
 /// field holds the value Zeabur writes, as a shared owner does not stop the apply then, or when no
 /// other manager owns the field.
 ///
@@ -1816,6 +1821,7 @@ fn edited_values(
     chart: &str,
     desired: &DynamicObject,
     found: &DynamicObject,
+    layer: &Map<String, Value>,
 ) -> Option<ComponentWarning> {
     let text = |object: &DynamicObject| {
         object
@@ -1864,7 +1870,10 @@ fn edited_values(
         "apiVersion": "helm.cattle.io/v1",
         "kind": HelmChartConfig::KIND,
         "metadata": {"name": chart, "namespace": CHART_NAMESPACE, "labels": labels},
-        "spec": {"values": merge_diff(&values(desired), &values(found))},
+        "spec": {"values": overlay(
+            Value::Object(layer.clone()),
+            merge_diff(&values(desired), &values(found)),
+        )},
     });
     Some(ComponentWarning::Edited {
         component: component.to_owned(),
@@ -1872,6 +1881,42 @@ fn edited_values(
         managers,
         config: yaml(&config).unwrap_or_default(),
     })
+}
+
+/// `patch` over `base`: a mapping goes in key by key, anything else, `null` too, replaces. A
+/// `null` stays, as Helm removes the key then [helm-null].
+///
+/// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
+fn overlay(base: Value, patch: Value) -> Value {
+    match (base, patch) {
+        (Value::Object(mut base), Value::Object(patch)) => {
+            for (key, value) in patch {
+                let old = base.remove(&key).unwrap_or(Value::Null);
+                base.insert(key, overlay(old, value));
+            }
+            Value::Object(base)
+        }
+        (_, patch) => patch,
+    }
+}
+
+/// The `spec.values` of the `HelmChartConfig` named `chart`, whoever wrote it; empty when there is
+/// none.
+async fn config_values_of(
+    cluster: &dyn Cluster,
+    chart: &str,
+) -> Result<Map<String, Value>, ApiError> {
+    let found = cluster
+        .find_object(
+            &ResourceRef::of::<HelmChartConfig>(),
+            Some(CHART_NAMESPACE),
+            chart,
+        )
+        .await
+        .map_err(|e| ApiError::from(e.into_problem(&format!("HelmChartConfig {chart}"))))?;
+    Ok(found
+        .and_then(|o| o.data.get("spec")?.get("values")?.as_object().cloned())
+        .unwrap_or_default())
 }
 
 /// The merge patch (RFC 7396) that turns `from` into `to`: the keys whose values differ, `null`

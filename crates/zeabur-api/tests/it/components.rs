@@ -1681,6 +1681,17 @@ mod tests {
              "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
         ]);
         put(&cluster, chart);
+        // A value set in the config before: applying the config as one manager removes the
+        // fields that manager set and left out, so the config holds it too.
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "helm.cattle.io/v1",
+                "kind": "HelmChartConfig",
+                "metadata": {"name": "cert-manager", "namespace": "kube-system"},
+                "spec": {"values": {"podLabels": {"team": "ops"}}},
+            }),
+        );
         let (_, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
         let edited = plan["warnings"]
             .as_array()
@@ -1692,7 +1703,7 @@ mod tests {
         // Only the person's edit moves into the config: cloudnative-pg's value stays the catalog's.
         assert_eq!(
             config["spec"]["values"],
-            json!({"replicaCount": 9}),
+            json!({"podLabels": {"team": "ops"}, "replicaCount": 9}),
             "{config}"
         );
     }
