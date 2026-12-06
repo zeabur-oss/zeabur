@@ -65,7 +65,7 @@ import {
   type Built,
 } from "@/model/builds"
 import { deployKeyPage, missingKeel, parseRepository } from "@/model/git-service"
-import { imageTag, isTask, type Health, type Service } from "@/model/service"
+import { imageTag, isTask, type Service } from "@/model/service"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
 export function useServiceBuilds(project: string, service: Service) {
@@ -220,9 +220,6 @@ function phaseWord(t: ReturnType<typeof useT>, run?: BuildRun) {
   const key = run?.phase ? words[run.phase as keyof typeof words] : undefined
   return key ? t(key) : t("builds.word.none")
 }
-
-/** A run's dot: the timeline names idle `neutral`. */
-const dotTone = (health: Health) => (health === "idle" ? "neutral" : health)
 
 /** Where the Git host takes a deploy key for the repository, when Zeabur knows. */
 function DeployKeyPageLink({ url }: { url: string }) {
@@ -792,7 +789,7 @@ function History({ project, runs }: { project: string; runs: BuildRun[] }) {
           return (
             <TimelineItem
               key={run.name}
-              tone={dotTone(run.health)}
+              tone={run.health}
               time={<Ago iso={run.startedAt ?? run.createdAt} />}
               title={
                 <span className="flex flex-wrap items-baseline gap-x-2">
