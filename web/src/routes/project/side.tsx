@@ -356,7 +356,7 @@ function EventEntries({
             tone={
               isWarning(event)
                 ? warningTone(event.warning, service && statusOf(service).health)
-                : "neutral"
+                : "idle"
             }
             time={event.lastSeenAt ? <Ago iso={event.lastSeenAt} /> : undefined}
             title={

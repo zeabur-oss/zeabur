@@ -51,7 +51,7 @@ export const reachHealth = {
  * and was started again. What the service is now is said by its status, not its history. */
 export const entryTone = {
   release: "brand",
-  write: "neutral",
+  write: "idle",
   warning: severity.warningEvent,
   termination: severity.restarted,
 } as const
@@ -76,7 +76,7 @@ export function warningTone(variant: string | null | undefined, health?: Health)
 export function activityTone(
   entry: { kind: keyof typeof entryTone; message: { key: string } },
   health?: Health,
-): "fail" | "warn" | "brand" | "neutral" {
+): "fail" | "warn" | "brand" | "idle" {
   if (entry.kind === "warning") return warningTone(timelineVariant(entry.message.key), health)
   if (entry.kind === "termination" && health === "fail") return severity.crashing
   return entryTone[entry.kind]

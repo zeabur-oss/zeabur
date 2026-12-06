@@ -277,7 +277,7 @@ function Entry({
   const selected = picked === release.revision
   return (
     <TimelineItem
-      tone={release.current ? "ok" : "neutral"}
+      tone={release.current ? "ok" : "idle"}
       time={time}
       title={<ReleaseTitle release={release} />}
       meta={
