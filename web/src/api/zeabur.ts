@@ -2721,8 +2721,8 @@ export const Unsupported = {
 } as const
 
 /**
- * Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
- * `recommended` or `optional`.
+ * Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
+ * `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
  */
 export type ComponentDefaults = { [key: string]: string }
 
@@ -2739,8 +2739,8 @@ export type Component = {
   /** The capability it provides (`ingress`), from `provides.capability`. */
   capability: string
   /**
-   * Whether the catalogue installs it by default, per profile (`single-node`, `multi-node`):
-   * `recommended` or `optional`.
+   * Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
+   * `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
    */
   defaults: ComponentDefaults
   /** Human-readable name. */
@@ -2922,7 +2922,7 @@ export type CatalogView = {
   /** Where Zeabur reads it. */
   url: string
   /**
-   * The release, `0.6.1`; absent when Zeabur has never read one.
+   * The release, `0.7.0`; absent when Zeabur has never read one.
    * @nullable
    */
   version?: string | null
@@ -4131,6 +4131,18 @@ export type PlanWarning =
       issuer: string
     }
   | {
+      code: "someNodes"
+      /** The architectures of nodes it does not run on. */
+      others: string[]
+      /**
+       * Every pod spec of it selects nodes by `kubernetes.io/arch`. When false, its pods can
+       * go to nodes it does not run on.
+       */
+      selected: boolean
+      /** The template's id. */
+      template: string
+    }
+  | {
       code: "ownCertificate"
       /** The hostname. */
       hostname: string
@@ -4617,57 +4629,78 @@ export type ComponentCheck = {
 }
 
 /**
- * The value of an input.
+ * The catalog's values, which the layer goes over.
  */
-export type InputValue = boolean | number | string | { [key: string]: InputValue }
+export type ComponentReleaseCatalog = { [key: string]: unknown }
 
 /**
- * How a form asks for an input.
+ * The person's layer: the given one, else the one on the cluster, with the values Zeabur
+ * generates.
  */
-export type InputKind = (typeof InputKind)[keyof typeof InputKind]
-
-export const InputKind = {
-  text: "text",
-  flag: "flag",
-  integer: "integer",
-  secret: "secret",
-  map: "map",
-} as const
+export type ComponentReleaseLayer = { [key: string]: unknown }
 
 /**
- * Where an input's value comes from.
+ * The JSON Schema of the values a person may set, from the catalog's `settings`.
+ */
+export type ComponentReleaseSchema = { [key: string]: unknown }
+
+/**
+ * A chart release of a component in the plan, with the person's layer the plan writes.
+ */
+export type ComponentRelease = {
+  /** The catalog's values, which the layer goes over. */
+  catalog: ComponentReleaseCatalog
+  /** The component. */
+  component: string
+  /** The dotted paths of the values this plan generates. */
+  generated: string[]
+  /**
+   * The person's layer: the given one, else the one on the cluster, with the values Zeabur
+   * generates.
+   */
+  layer: ComponentReleaseLayer
+  /**
+   * How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
+   * is here.
+   */
+  problems: string[]
+  /** The release, the key in `values.<component>.releases`. */
+  release: string
+  /** The JSON Schema of the values a person may set, from the catalog's `settings`. */
+  schema: ComponentReleaseSchema
+  /** The plan writes the layer. */
+  write: boolean
+}
+
+/**
+ * Where the value of a Secret key comes from.
  */
 export type InputState = (typeof InputState)[keyof typeof InputState]
 
 export const InputState = {
   given: "given",
   kept: "kept",
-  default: "default",
   generated: "generated",
   empty: "empty",
   missing: "missing",
 } as const
 
 /**
- * An input of a component in the plan, with the value the plan writes.
+ * A Secret key of a component in the plan. Its value stays on the server.
  */
-export type ComponentInput = {
+export type ComponentSecret = {
   /** The component. */
   component: string
-  default?: InputValue | null
   /** What it is, in English, from the catalog. */
   description: string
   /** Zeabur makes a random value when none is given or kept. */
   generated: boolean
-  /** How to ask for it. */
-  kind: InputKind
-  /** The input's name, the key in `values`. */
-  name: string
+  /** The key, `namespace/name/key`, the key in `values.<component>.secrets`. */
+  key: string
   /** An install needs a value. */
   required: boolean
   /** Where the plan's value comes from. */
   state: InputState
-  value?: InputValue | null
 }
 
 /**
@@ -4753,6 +4786,18 @@ export type ComponentWarning =
       /** The values to add to it, YAML. */
       values: string
     }
+  | {
+      /** The component. */
+      component: string
+      kind: "someNodes"
+      /** The architectures of nodes it does not run on. */
+      others: string[]
+      /**
+       * Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
+       * it does not run on.
+       */
+      selected: boolean
+    }
 
 /**
  * What installing or removing a component writes, and how far it has come.
@@ -4769,15 +4814,17 @@ export type ComponentPlan = {
   /** Every step and check is ready. */
   done: boolean
   /**
-   * The inputs of the components it installs, in order; none for a removal. `apply` refuses
-   * while one is `missing`.
-   */
-  inputs: ComponentInput[]
-  /**
    * What a removal leaves, as the catalog lists it (`customresourcedefinitions`,
    * `secrets/<name>`).
    */
   leftovers: string[]
+  /** The chart releases of the components it installs, in order; none for a removal. */
+  releases: ComponentRelease[]
+  /**
+   * The Secret keys of the components it installs, in order; none for a removal. `apply`
+   * refuses while one is `missing`.
+   */
+  secrets: ComponentSecret[]
   /** The steps, in order. */
   steps: ComponentStep[]
   /** What to know. */
@@ -4825,11 +4872,37 @@ export type ComponentApplied = {
 }
 
 /**
- * For an install: the values of inputs, by component and then by input name. Send the same
- * to `plan` and to every `apply`; an input left out keeps the value an earlier install
- * wrote, and an empty text is no value.
+ * The person's layer of each chart release, by release name: Helm values that
+ * helm-controller merges over the catalog's. A release given here replaces the layer on the
+ * cluster; a release left out keeps it.
  */
-export type ComponentRequestValues = { [key: string]: { [key: string]: InputValue } }
+export type SettingsReleases = { [key: string]: { [key: string]: unknown } }
+
+/**
+ * The value of each Secret key, by `namespace/name/key`. An empty text is no value.
+ */
+export type SettingsSecrets = { [key: string]: string }
+
+/**
+ * What a person sets for one component: the person's layer of each chart release, and the value
+ * of each Secret key.
+ */
+export type Settings = {
+  /**
+   * The person's layer of each chart release, by release name: Helm values that
+   * helm-controller merges over the catalog's. A release given here replaces the layer on the
+   * cluster; a release left out keeps it.
+   */
+  releases?: SettingsReleases
+  /** The value of each Secret key, by `namespace/name/key`. An empty text is no value. */
+  secrets?: SettingsSecrets
+}
+
+/**
+ * For an install: what the person sets, by component. Send the same to `plan` and to every
+ * `apply`. A release or Secret key left out keeps what is on the cluster.
+ */
+export type ComponentRequestValues = { [key: string]: Settings }
 
 /**
  * What to plan.
@@ -4844,9 +4917,8 @@ export type ComponentRequest = {
    */
   catalogVersion?: string | null
   /**
-   * For an install: the values of inputs, by component and then by input name. Send the same
-   * to `plan` and to every `apply`; an input left out keeps the value an earlier install
-   * wrote, and an empty text is no value.
+   * For an install: what the person sets, by component. Send the same to `plan` and to every
+   * `apply`. A release or Secret key left out keeps what is on the cluster.
    */
   values?: ComponentRequestValues
 }
@@ -13170,7 +13242,8 @@ export const getApplyComponentUrl = (id: string) => {
 /**
  * @summary Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
 each write's result and the plan after it. `409` when Zeabur has read another catalog release
-than the plan's; `422` while a required input has no value.
+than the plan's; `422` while a required Secret key has no value or a release's values fail its
+schema.
  */
 export const applyComponent = async (
   id: string,
@@ -13193,8 +13266,9 @@ export const getPlanComponentUrl = (id: string) => {
  * @summary What installing or removing component `id` writes, and how far each step has come; writes
 nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
 read the catalog; `409` when the component was installed by someone else, or another
-component needs it; `422` when Zeabur cannot install it on this cluster, or a value is not of
-its input's kind. A required input without a value is `missing` in the plan.
+component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
+without a value is `missing` in the plan, and values that fail a release's schema are its
+`problems`.
  */
 export const planComponent = async (
   id: string,

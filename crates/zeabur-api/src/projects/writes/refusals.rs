@@ -172,9 +172,10 @@ pub(super) fn denied(write: &WriteRequest) -> Denied {
     let target = &write.target;
     let (verb, name, subresource) = match write.body {
         WriteBody::Create(_) => ("create", None, ""),
-        WriteBody::JsonPatch(_) | WriteBody::MergePatch(_) | WriteBody::Apply(_) => {
-            ("patch", Some(target.name.as_str()), "")
-        }
+        WriteBody::JsonPatch(_)
+        | WriteBody::MergePatch(_)
+        | WriteBody::Apply(_)
+        | WriteBody::ApplyAs { .. } => ("patch", Some(target.name.as_str()), ""),
         WriteBody::EphemeralContainers(_) => {
             ("patch", Some(target.name.as_str()), "/ephemeralcontainers")
         }

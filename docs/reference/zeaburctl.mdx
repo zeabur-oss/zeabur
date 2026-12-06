@@ -175,7 +175,7 @@ You need `get` and `create` on `pods/portforward` in the project, and for a data
 ## `components export`
 
 ```sh
-zeaburctl components export <id>... [--format helmchart|helm|flux|argocd] [--profile single-node|multi-node]
+zeaburctl components export <id>... [--format helmchart|helm|flux|argocd]
 ```
 
 Prints installation manifests or commands for Catalog components for clusters. You can name several components; their output comes one after another. The output comes from zeaburctl's built-in Catalog, with pinned versions and configuration values. The command doesn't connect to the cluster, so it doesn't need `--context`.
@@ -183,7 +183,6 @@ Prints installation manifests or commands for Catalog components for clusters. Y
 | Option | Default and purpose |
 |---|---|
 | `--format` | `helmchart`: a K3s/RKE2 `HelmChart`, installed by helm-controller. `helm`: a `helm upgrade --install` command. `flux`: a Flux source and `HelmRelease`. `argocd`: an Argo CD `Application` |
-| `--profile` | `single-node`. Use `multi-node` for the Catalog's multi-node configuration values |
 
 Values you need to supply appear as `<name>` placeholders. Replace them with actual values first. If a component needs host access, the output first sets its namespace to `privileged`. If K3s or RKE2 includes the same component, the start of the output explains how to disable the built-in version first.
 

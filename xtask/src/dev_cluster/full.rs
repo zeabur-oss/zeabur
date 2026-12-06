@@ -48,7 +48,7 @@ pub(crate) fn prepare(dev: &DevCluster, builder_src: Option<&Path>) -> Result<Pr
         dev,
         "zeabur-builder",
         "zot",
-        &[&format!("clusterIp={ZOT_IP}")],
+        &[&format!("zot:service.clusterIP={ZOT_IP}")],
         Some("builder"),
     )?;
     Ok(Prepared {

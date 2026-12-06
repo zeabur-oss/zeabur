@@ -19,17 +19,17 @@
     # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
     # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.6.6";
+      url = "github:zeabur-oss/catalog/v0.7.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
     # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
     catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/api-v1.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/api-v2.tar.gz";
       flake = false;
     };
     catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.6.6/bundle.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz";
       flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
@@ -127,8 +127,8 @@
               # Mozilla's CA bundle (MPL-2.0), copied into the image for outgoing TLS (Zeabur Identity's
               # discovery and token endpoints); pinned with nixpkgs.
               ZEABUR_CA_BUNDLE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-              # Zeabur Catalog's source at the commit in flake.lock (scripts/render-chart-corpus.sh,
-              # the conformance tests).
+              # Zeabur Catalog's source at the release in flake.lock (scripts/render-chart-corpus.sh,
+              # the conformance tests), its API (the catalog the tests read) and its bundle.
               ZEABUR_CATALOG = "${inputs.catalog}";
               ZEABUR_CATALOG_API = "${inputs.catalog-api}";
               ZEABUR_CATALOG_BUNDLE = "${inputs.catalog-bundle}";

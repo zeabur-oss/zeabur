@@ -222,6 +222,7 @@ mod tests {
                     WriteBody::JsonPatch(_)
                     | WriteBody::MergePatch(_)
                     | WriteBody::Apply(_)
+                    | WriteBody::ApplyAs { .. }
                     | WriteBody::EphemeralContainers(_) => "patch",
                 };
                 format!("{verb} {}/{}", w.target.kind, w.target.name)

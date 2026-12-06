@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { mapOf } from "@/components/map-input"
 import { stringify } from "yaml"
 
-describe("a map input's YAML", () => {
+describe("a release's values as YAML", () => {
   test("goes to the API as the map it reads as, flow or block", () => {
     const auth = { type: "apiKey", apiKey: { name: "model", key: "anthropic" } }
     expect(mapOf("{type: apiKey, apiKey: {name: model, key: anthropic}}")).toEqual(auth)
@@ -30,7 +30,7 @@ describe("a map input's YAML", () => {
     expect(mapOf("type: [")).toBe("type: [")
   })
 
-  test("is no value when empty", () => {
-    expect(mapOf("  \n")).toBe("")
+  test("is an empty map when empty", () => {
+    expect(mapOf("  \n")).toEqual({})
   })
 })

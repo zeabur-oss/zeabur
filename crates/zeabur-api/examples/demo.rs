@@ -793,9 +793,29 @@ fn state() -> State {
         replica_sets: data.replica_sets,
         // metrics-server and system-upgrade-controller, read through their modules; and
         // NetworkPolicy, so a ready-made policy shows among the objects and can be deleted; k3s's
-        // HelmChart, which the components page reads.
+        // HelmChart, which the components page reads, and HelmChartConfig, which holds a
+        // component's values.
         served: vec![
             ServedResource::readable("helm.cattle.io", "v1", "helmcharts", "HelmChart", true),
+            ServedResource {
+                verbs: ["create", "delete", "get", "list", "patch"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ..ServedResource::readable(
+                    "helm.cattle.io",
+                    "v1",
+                    "helmchartconfigs",
+                    "HelmChartConfig",
+                    true,
+                )
+            },
+            ServedResource::readable(
+                "apiextensions.k8s.io",
+                "v1",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+                false,
+            ),
             ServedResource::readable("metrics.k8s.io", "v1beta1", "nodes", "NodeMetrics", false),
             ServedResource::readable("metrics.k8s.io", "v1beta1", "pods", "PodMetrics", true),
             ServedResource::readable(
@@ -1349,6 +1369,7 @@ fn state() -> State {
         .chain(k8up())
         .chain(alerting())
         .chain(cluster_issuers())
+        .chain([helm_chart_config_crd()])
         .collect(),
         // The metrics store where Zeabur's recommendation installs it.
         proxied: BTreeMap::from([(
@@ -2503,6 +2524,28 @@ fn cluster_issuers() -> Vec<DynamicObject> {
                 {"name": "letsencrypt-dns-dns-credentials", "key": "api-token"}}}}),
         ),
     ]
+}
+
+/// The `HelmChartConfig` CRD of K3s's helm-controller, with `spec.values` (v0.16.27 and later).
+fn helm_chart_config_crd() -> DynamicObject {
+    from(json!({
+        "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+        "metadata": {"name": "helmchartconfigs.helm.cattle.io", "resourceVersion": "3"},
+        "spec": {
+            "group": "helm.cattle.io",
+            "names": {"kind": "HelmChartConfig", "plural": "helmchartconfigs"},
+            "scope": "Namespaced",
+            "versions": [{
+                "name": "v1", "served": true, "storage": true,
+                "schema": {"openAPIV3Schema": {"type": "object", "properties": {
+                    "spec": {"type": "object", "properties": {
+                        "valuesContent": {"type": "string"},
+                        "values": {"x-kubernetes-preserve-unknown-fields": true},
+                    }},
+                }}},
+            }],
+        },
+    }))
 }
 
 /// Puts each pod on a node (control plane first) and gives the example pods the requests of

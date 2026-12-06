@@ -92,6 +92,7 @@ async fn send(
         WriteBody::JsonPatch(_)
         | WriteBody::MergePatch(_)
         | WriteBody::Apply(_)
+        | WriteBody::ApplyAs { .. }
         | WriteBody::EphemeralContainers(_) => "patch",
     };
     let write = WriteRequest {
