@@ -36,7 +36,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 **设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在**设置值**中保存了同一个键，会以**设置值**中的值为准。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
 
-组件的命名空间会设置为 Zeabur Catalog 为它声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
+组件的命名空间会设置为 Zeabur Catalog 为组件声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
 
 </Step>
 <Step>
