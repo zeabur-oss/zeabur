@@ -94,6 +94,51 @@ mod tests {
         body
     }
 
+    /// The apply body of `planned`.
+    fn applied(planned: &Value) -> Value {
+        json!({"request": {"action": planned["action"]}, "writes": planned["writes"]})
+    }
+
+    #[tokio::test]
+    async fn a_node_replaced_after_the_plan_is_not_removed() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let planned = plan(&app, "remove").await;
+        cluster.update(|s| {
+            let node = s
+                .nodes
+                .iter_mut()
+                .find(|n| n.metadata.name.as_deref() == Some("vps-3"));
+            node.unwrap().metadata.uid = Some("uid-new".to_owned());
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
+            Some(&applied(&planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(cluster.inspect(|s| s.nodes.len()), Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_removal_sent_as_a_cordon_is_refused() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let mut planned = plan(&app, "remove").await;
+        planned["action"] = json!("cordon");
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
+            Some(&applied(&planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(cluster.inspect(|s| s.nodes.len()), Some(2));
+    }
+
     #[tokio::test]
     async fn stopping_and_resuming_scheduling_patch_the_node_after_a_plan() {
         let cluster = cluster();
@@ -105,7 +150,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&applied(&planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -116,7 +161,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&applied(&planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -136,7 +181,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&applied(&planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -218,7 +263,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&applied(&planned)),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
@@ -237,7 +282,7 @@ mod tests {
                     &app,
                     "POST",
                     "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-                    Some(&json!({"token": planned["token"]})),
+                    Some(&applied(&planned)),
                 )
                 .await
                 .0
@@ -259,7 +304,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&applied(&planned)),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
