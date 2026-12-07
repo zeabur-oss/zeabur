@@ -57,7 +57,15 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { createdKey, entrance } from "@/lib/created"
 import { cn } from "@/lib/utils"
-import { domainsLead, filterRoutes, plainFirst } from "@/model/domains"
+import {
+  domainsLead,
+  filterRoutes,
+  isGateway,
+  opensAccess,
+  plainFirst,
+  servedByTraefik,
+  withAccess,
+} from "@/model/domains"
 import { stagedDomains, stagedSettings } from "@/model/draft"
 import type { Gate } from "@/components/gate"
 import { canIssue } from "@/model/cluster-issuers"
@@ -497,7 +505,18 @@ export function NetworkingTab({
                                     </Button>
                                   </Managed>
                                 </span>
-                              ) : null}
+                              ) : (
+                                <span className="flex items-center justify-end gap-0.5">
+                                  <AccessButton
+                                    route={access}
+                                    managed={managed}
+                                    gate={domainGate}
+                                    project={project}
+                                    service={service}
+                                    plan={planner.plan}
+                                  />
+                                </span>
+                              )}
                             </td>
                           </tr>
                           {check && firstOfHost && route.host && check.setup !== "valid" ? (
@@ -744,16 +763,6 @@ function PrivateAddressFields({
   )
 }
 
-// On an Ingress, redirects and passwords are Traefik middlewares, which only an Ingress that
-// Traefik serves can list. An HTTPRoute redirects with a filter.
-function withAccess(route?: Schemas.Route): Schemas.Route | undefined {
-  return route && (isGateway(route) || servedByTraefik(route)) ? route : undefined
-}
-
-const isGateway = (route: Schemas.Route) => route.origin.kind === "HTTPRoute"
-
-const servedByTraefik = (route: Schemas.Route) => !route.class || route.class.includes("traefik")
-
 function routeFor(
   network: Network,
   service: Service,
@@ -819,14 +828,15 @@ function AccessMarks({ route, host }: { route?: Schemas.Route; host?: string | n
   )
 }
 
-/** Opens the redirect and password drawer of one domain. */
+/** Opens the access drawer of one domain, or of an Ingress's rules without a host, which have
+ * the Ingress's password and allow list but no redirect. */
 function AccessButton({ route, host, ...rest }: RowDrawerProps) {
   const t = useT()
-  if (!route || !host) return null
+  if (!route || !opensAccess(route, host)) return null
   return (
     <RowDrawer
       {...rest}
-      label={t("domainAccess.open", host)}
+      label={t("domainAccess.open", host ?? route.name)}
       icon={<SlidersHorizontalIcon aria-hidden="true" />}
       testid="domain-access"
     >
@@ -835,7 +845,7 @@ function AccessButton({ route, host, ...rest }: RowDrawerProps) {
           project={rest.project}
           service={rest.service}
           route={route}
-          host={host}
+          host={host ?? undefined}
           traefik={!isGateway(route) && servedByTraefik(route)}
           plan={rest.plan}
           onClose={onClose}

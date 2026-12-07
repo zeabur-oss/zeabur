@@ -73,3 +73,20 @@ export function dnsSetup(host: string, check: DomainCheck, suffixes?: readonly s
   if (check.dns === "elsewhere") return { as: "elsewhere", records, resolved: check.resolved ?? [] }
   return { as: "unknown", records }
 }
+
+export const isGateway = (route: Schemas.Route) => route.origin.kind === "HTTPRoute"
+
+export const servedByTraefik = (route: Schemas.Route) =>
+  !route.class || route.class.includes("traefik")
+
+/** The route, if its access settings can be read: on an Ingress, redirects and passwords are
+ * Traefik middlewares, which only an Ingress that Traefik serves can list. An HTTPRoute redirects
+ * with a filter. */
+export function withAccess(route?: Schemas.Route): Schemas.Route | undefined {
+  return route && (isGateway(route) || servedByTraefik(route)) ? route : undefined
+}
+
+/** Whether a row opens the access drawer. A rule without a host still has its Ingress's password
+ * and allow list; an HTTPRoute has neither, and a redirect needs a host. */
+export const opensAccess = (route: Schemas.Route, host?: string | null) =>
+  Boolean(host) || !isGateway(route)

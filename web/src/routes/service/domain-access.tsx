@@ -78,8 +78,8 @@ function userProblems(t: Translate, form: PasswordForm) {
 }
 
 /** The redirect Zeabur wrote for `host`, with its target once the Middleware loads. */
-function useExisting(project: string, route: Schemas.Route, host: string) {
-  const redirect = route.redirects?.find((r) => r.host === host)
+function useExisting(project: string, route: Schemas.Route, host: string | undefined) {
+  const redirect = host === undefined ? undefined : route.redirects?.find((r) => r.host === host)
   const said = filterRedirect(redirect)
   const current = useQuery({
     ...objectQuery(project, middlewareAddress(redirect?.middleware ?? "")),
@@ -204,7 +204,8 @@ export interface DomainDrawerProps {
   project: string
   service: Service
   route: Schemas.Route
-  host: string
+  /** Absent for a rule without a host: only the Ingress's own settings, with no redirect. */
+  host?: string
   /** Whether Traefik serves the route, which an allow list needs. */
   traefik?: boolean
   /** The page's planner: on a service the changes wait in its draft. */
@@ -235,11 +236,12 @@ export default function DomainAccessDrawer({
   const routeRef = { kind: route.origin.kind as Schemas.RouteKind, name: route.name }
   const workload = { kind: service.kind, name: service.name }
   const others = route.hostnames.filter((h) => h !== host)
+  const named = host ?? route.name
 
   const password = passwordOf(passwordForm, gateway)
-  const problems = problemsOf(t, host, target, password, allow)
+  const problems = problemsOf(t, named, target, password, allow)
   const changes = [
-    ...redirectChanges(routeRef, host, existing, target),
+    ...(host === undefined ? [] : redirectChanges(routeRef, host, existing, target)),
     ...passwordChanges(routeRef, password, protectedNow),
     ...allow.changes,
   ]
@@ -247,14 +249,14 @@ export default function DomainAccessDrawer({
   const review = () => {
     setTried(true)
     if (Object.values(problems).some(Boolean) || changes.length === 0) return
-    plan({ title: t("domainAccess.planTitle", host), service: workload, changes })
+    plan({ title: t("domainAccess.planTitle", named), service: workload, changes })
     onClose()
   }
   const shown = shownOnceTried(tried)
   return (
     <FormDrawer
       onClose={onClose}
-      title={t("domainAccess.title", host)}
+      title={t("domainAccess.title", named)}
       description={t(allow.lead)}
       footer={
         <ReviewFooter
@@ -266,17 +268,19 @@ export default function DomainAccessDrawer({
       }
     >
       <ReviewForm onReview={review}>
-        <RedirectFields
-          service={service}
-          host={host}
-          others={others}
-          form={redirectForm}
-          onChange={setRedirectForm}
-          shownTo={target.shown}
-          permanent={target.permanent}
-          moves={gateway && others.length > 0 ? others : []}
-          errors={shown(problems.to)}
-        />
+        {host === undefined ? null : (
+          <RedirectFields
+            service={service}
+            host={host}
+            others={others}
+            form={redirectForm}
+            onChange={setRedirectForm}
+            shownTo={target.shown}
+            permanent={target.permanent}
+            moves={gateway && others.length > 0 ? others : []}
+            errors={shown(problems.to)}
+          />
+        )}
         {gateway ? (
           <GatewayAccess />
         ) : (
