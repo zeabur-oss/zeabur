@@ -553,6 +553,22 @@ mod tests {
     }
 
     #[test]
+    fn a_paused_or_stopping_cluster_is_paused_and_sends_an_idle_status() {
+        for word in ["paused", "stopping"] {
+            let cluster = cluster(
+                json!({"replsets": [{"name": "rs0", "size": 1}]}),
+                Some(json!({"state": word})),
+            );
+            let db = database("shop", &cluster, &[]);
+            assert_eq!(db.state, State::Paused);
+            let sent = serde_json::to_value(&db).unwrap();
+            assert_eq!(sent["status"]["health"], "idle");
+            assert_eq!(sent["status"]["word"], "paused");
+            assert_eq!(sent["phase"], word);
+        }
+    }
+
+    #[test]
     fn an_unknown_state_is_unknown_not_a_guess() {
         let cluster = cluster(
             json!({"replsets": [{"name": "rs0", "size": 1}]}),

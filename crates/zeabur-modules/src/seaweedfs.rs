@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
-use zeabur_model::{ServiceStatus, Status as ApiStatus};
+use zeabur_model::{Health, ServiceStatus, Status as ApiStatus};
 
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
@@ -111,6 +111,8 @@ pub struct Bucket {
     pub name: String,
     /// The S3 bucket name.
     pub s3_name: String,
+    /// What its status dot shows, from `phase`.
+    pub health: Health,
     /// `Pending`, `Ready`, `Failed` or `Terminating`, as the operator says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
@@ -293,6 +295,17 @@ fn trouble(status: Option<&crd::BucketStatus>) -> Option<String> {
         .and_then(|c| filled(c.message.as_ref()))
 }
 
+/// What a bucket's status dot shows for the `phase` the operator writes: a phase it does not
+/// write today is idle, and a bucket it has not reconciled yet is in progress.
+fn bucket_health(phase: Option<&str>) -> Health {
+    match phase {
+        Some("Ready") => Health::Ok,
+        Some("Failed") => Health::Fail,
+        None | Some("Pending" | "Terminating") => Health::Progress,
+        Some(_) => Health::Idle,
+    }
+}
+
 fn bucket(namespace: &str, located: &Located<'_, crd::Bucket>) -> Bucket {
     let name = name_of(located.object);
     let spec = &located.kind.spec;
@@ -308,6 +321,7 @@ fn bucket(namespace: &str, located: &Located<'_, crd::Bucket>) -> Bucket {
         s3_name: filled(status.and_then(|s| s.bucket_name.as_ref()))
             .or_else(|| filled(spec.name.as_ref()))
             .unwrap_or_else(|| name.clone()),
+        health: bucket_health(status.and_then(|s| s.phase.as_deref())),
         phase: status.and_then(|s| s.phase.clone()),
         message: trouble(status),
         used_bytes: usage.and_then(|u| u.size_bytes),
@@ -1157,6 +1171,19 @@ mod tests {
                 Some(readiness)
             );
             assert_eq!(store.conditions, crate::cases::sent(conditions.as_ref()));
+        }
+    }
+
+    #[test]
+    fn a_buckets_health_comes_from_its_phase() {
+        for (phase, health) in [
+            (Some("Ready"), Health::Ok),
+            (Some("Failed"), Health::Fail),
+            (Some("Terminating"), Health::Progress),
+            (Some("ANewPhase"), Health::Idle),
+            (None, Health::Progress),
+        ] {
+            assert_eq!(bucket_health(phase), health, "{phase:?}");
         }
     }
 }

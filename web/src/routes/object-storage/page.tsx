@@ -337,9 +337,6 @@ function Credentials({
   )
 }
 
-const phaseHealth = (phase?: string | null) =>
-  phase === "Ready" ? "ok" : phase === "Failed" ? "fail" : phase ? "progress" : "idle"
-
 function Buckets({
   project,
   store,
@@ -397,8 +394,8 @@ function Buckets({
                   </span>
                 ) : null}
               </div>
-              {bucket.phase && bucket.phase !== "Ready" ? (
-                <StatusPill health={phaseHealth(bucket.phase)} size="sm">
+              {bucket.phase && bucket.health !== "ok" ? (
+                <StatusPill health={bucket.health} size="sm">
                   {bucket.phase}
                 </StatusPill>
               ) : null}
