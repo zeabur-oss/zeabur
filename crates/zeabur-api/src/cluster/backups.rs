@@ -998,11 +998,8 @@ fn invalid(detail: String) -> ApiError {
 /// The creation of the object `after` as the write of a plan. `after` is the body the write sends,
 /// so it is a `Value`: an edge.
 fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> ClusterWrite {
-    ClusterWrite::create(
-        WriteTarget::of(resource, namespace, name),
-        after.clone(),
-        &after,
-    )
+    let shown = after.clone();
+    ClusterWrite::create(WriteTarget::of(resource, namespace, name), after, &shown)
 }
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
@@ -1396,10 +1393,6 @@ async fn finished_backup(
 /// The restore of `source` from `backup`, named `made`, without routes: into the new project
 /// `into` with its CronJobs paused while `source` exists, else under its own name. The backup
 /// must have finished.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one per part of the request and of the plan"
-)]
 async fn restore_writes(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -1842,10 +1835,10 @@ pub(crate) async fn plan(
     } else {
         (None, None)
     };
-    let sealed = computed.writes.iter().any(|w| w.fill.is_some());
+    let carries_sealed = computed.writes.iter().any(|w| w.fill.is_some());
     Ok(Json(BackupsPlan {
         writes: computed.writes,
-        expires_at: sealed.then(|| sealer.expires_at()),
+        expires_at: carries_sealed.then(|| sealer.expires_at()),
         backup,
         restore,
         copy: computed.copy,
@@ -1918,12 +1911,11 @@ fn out_of_scope(
     } else if target.is("", "namespaces") {
         creates
             && matches!(request, BackupsPlanRequest::Restore { into: Some(into), .. } if *into == target.name)
-    } else if routes().iter().any(|r| target.is(&r.group, &r.resource)) {
-        matches!(request, BackupsPlanRequest::MoveDomains { from, to }
-            if (target.namespace == *from && matches!(write.write, Write::Delete { .. }))
-                || (target.namespace == *to && creates))
     } else {
-        false
+        routes().iter().any(|r| target.is(&r.group, &r.resource))
+            && matches!(request, BackupsPlanRequest::MoveDomains { from, to }
+                if (target.namespace == *from && matches!(write.write, Write::Delete { .. }))
+                    || (target.namespace == *to && creates))
     };
     (!fits).then_some("a backups plan does not make that write")
 }

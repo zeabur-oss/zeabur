@@ -88,7 +88,7 @@ impl WriteTarget {
 }
 
 /// One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterWrite {
     /// The object.
@@ -272,7 +272,7 @@ async fn write_once(
 }
 
 /// The verb kube-apiserver checks for `body`.
-fn verb(body: &WriteBody) -> &'static str {
+const fn verb(body: &WriteBody) -> &'static str {
     match body {
         WriteBody::Create(_) => "create",
         WriteBody::Delete(_) => "delete",
@@ -645,7 +645,7 @@ pub(crate) async fn apply(
     let (namespaces, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) = writes
         .iter()
         .partition(|w| w.target.is("", "namespaces") && matches!(w.write, Write::Create { .. }));
-    for step in [namespaces, rest] {
+    for step in [&namespaces, &rest] {
         let requests: Vec<WriteRequest> = step
             .iter()
             .map(|w| request(&w.target.object(), &w.write))
@@ -687,7 +687,7 @@ mod tests {
     fn sealed() -> (Arc<PlanKey>, ClusterWrite) {
         let key = Arc::new(PlanKey::random().unwrap());
         let sealer = Sealer {
-            key: key.clone(),
+            key: Arc::clone(&key),
             person: person("ada"),
             expires_at: Timestamp::from_second(HOUR).unwrap(),
         };
@@ -702,7 +702,7 @@ mod tests {
 
     fn opened(key: &PlanKey, who: &str, at: i64, write: ClusterWrite) -> Result<Value, String> {
         let mut writes = [write];
-        let now = Timestamp::from_second(at).unwrap();
+        let now = Timestamp::from_second(at).map_err(|e| e.to_string())?;
         open_sealed(key, &person(who), now, &mut writes).map_err(|e| e.0.detail.clone())?;
         let [write] = writes;
         let Write::Create { body } = write.write else {

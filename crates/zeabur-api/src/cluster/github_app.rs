@@ -888,9 +888,9 @@ async fn save(
     }
     let before = find(cluster, &secrets(), NAMESPACE, SECRET).await?;
     // The private key and the webhook secret were never shown, so they travel sealed.
-    let mut sealed = BTreeMap::from([("private-key", app.pem.clone())]);
+    let mut unseen = BTreeMap::from([("private-key", app.pem.clone())]);
     if let Some(secret) = app.webhook_secret.as_ref().filter(|s| !s.is_empty()) {
-        sealed.insert("webhook-secret", secret.clone());
+        unseen.insert("webhook-secret", secret.clone());
     }
     let mut values = BTreeMap::from([
         ("app-id", app.id.to_string()),
@@ -904,7 +904,7 @@ async fn save(
             .iter()
             .map(|(k, v)| ((*k).to_owned(), value(v)))
             .chain(
-                sealed
+                unseen
                     .keys()
                     .map(|k| ((*k).to_owned(), value(zeabur_plan::FILLED_AT_APPLY))),
             )
@@ -946,12 +946,12 @@ async fn save(
     if before.is_some() {
         warnings.push(GitHubAppWarning::ReplacesApp);
     }
-    if !sealed.contains_key("webhook-secret") {
+    if !unseen.contains_key("webhook-secret") {
         warnings.push(GitHubAppWarning::NoWebhook);
     }
     sealer.seal(
         &mut write,
-        sealed.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+        unseen.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
     )?;
     Ok((vec![write], warnings))
 }

@@ -1573,8 +1573,11 @@ impl Cluster for MemoryCluster {
                         .flatten()
                         .map(|(k, v)| (k.clone(), k8s_openapi::ByteString(v.clone())))
                         .collect();
-                    secret["data"] = serde_json::to_value(data)
+                    let data = serde_json::to_value(data)
                         .map_err(|e| ClusterError::Decode(e.to_string()))?;
+                    if let Some(fields) = secret.as_object_mut() {
+                        fields.insert("data".to_owned(), data);
+                    }
                     Some(secret)
                 }
                 current => current,

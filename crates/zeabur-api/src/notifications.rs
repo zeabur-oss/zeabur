@@ -665,7 +665,7 @@ impl Edit<'_> {
                 ),
             });
         }
-        writes.extend(self.config_write(object, before, &edited)?);
+        writes.extend(self.config_write(object, &before, &edited)?);
         Ok(writes)
     }
 
@@ -673,7 +673,7 @@ impl Edit<'_> {
     fn config_write(
         &self,
         object: &VmAlertmanagerConfig,
-        before: Value,
+        before: &Value,
         edited: &am::Edited,
     ) -> Result<Option<ClusterWrite>, ApiError> {
         let object_name = am::object_name(self.name);
@@ -711,7 +711,7 @@ impl Edit<'_> {
         Ok(Some(ClusterWrite::new(
             WriteTarget::of(&am::CONFIGS.resource(), self.namespace, &object_name),
             Write::Patch { operations: patch },
-            Some(&before),
+            Some(before),
             Some(&value(&changed)?),
         )))
     }
