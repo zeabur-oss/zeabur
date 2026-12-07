@@ -169,8 +169,8 @@ fn remove_source(app: State<'_, App>, id: String) -> Result<(), String> {
 }
 
 /// Opens a window for one context. The window starts the context's local service from
-/// `cluster.html` (`start_cluster`). Async, because building a window in a synchronous command
-/// deadlocks on Windows (`WebviewWindowBuilder::build`).
+/// `cluster.html` (`start_cluster`). Async: building a window in a synchronous command deadlocks
+/// on Windows.
 #[tauri::command]
 async fn open_cluster(
     handle: tauri::AppHandle,

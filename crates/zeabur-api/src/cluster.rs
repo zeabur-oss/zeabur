@@ -567,10 +567,7 @@ pub(crate) async fn nodes(
         .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?;
     let (usage, metrics) = node_usage_read(usage, &mut unreadable);
 
-    let movable = match &pods {
-        Some(pods) => maintenance::node_pods(cluster.as_ref(), &nodes, &pods.pods).await,
-        None => BTreeMap::new(),
-    };
+    let movable = movable_pods(cluster.as_ref(), &nodes, pods.as_ref(), &mut unreadable).await?;
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
     let mut unscheduled = 0;
     if let Some(pods) = &pods {
@@ -600,10 +597,12 @@ pub(crate) async fn nodes(
             item.requests =
                 Some(ResourceList::amounts(requests.cpu, requests.memory).with_pods(count));
             item.limits = Some(ResourceList::amounts(limits.cpu, limits.memory));
-            let counts = movable.get(&item.name).copied().unwrap_or_default();
-            item.movable_pods = Some(counts.moving);
-            item.leaving_pods = Some(counts.leaving);
-            item.pinned_pods = Some(counts.pinned);
+            if let Some(movable) = &movable {
+                let counts = movable.get(&item.name).copied().unwrap_or_default();
+                item.movable_pods = Some(counts.moving);
+                item.leaving_pods = Some(counts.leaving);
+                item.pinned_pods = Some(counts.pinned);
+            }
         }
         item.usage = usage.as_ref().and_then(|u| u.get(&item.name).cloned());
         item.memory = memory_split::of(item, pod_memory.as_ref());
@@ -631,6 +630,25 @@ pub(crate) async fn nodes(
         worst: judged.worst,
         items,
     }))
+}
+
+/// Each node's pods as maintenance sees them, when the pods were listed; a refused
+/// PersistentVolume list goes into `unreadable`.
+async fn movable_pods(
+    cluster: &dyn zeabur_kube::Cluster,
+    nodes: &[Node],
+    pods: Option<&zeabur_kube::ClusterPods>,
+    unreadable: &mut Vec<Status>,
+) -> Result<Option<BTreeMap<String, maintenance::NodePods>>, ApiError> {
+    let Some(pods) = pods else {
+        return Ok(None);
+    };
+    optional(
+        maintenance::node_pods(cluster, nodes, &pods.pods).await,
+        "persistentvolumes",
+        unreadable,
+    )
+    .map_err(|e| ApiError::from(e.into_problem("the cluster's PersistentVolumes")))
 }
 
 /// The cluster's version and what it calls for: end of life from the bundled table, version

@@ -1,20 +1,11 @@
 //! Whether an object has reached the state its spec asks for, as kstatus computes it
 //! [kstatus-status].
 //!
-//! The functions of the built-in kinds follow the rule of one kind in kstatus's `core.go`
-//! [kstatus-core], after the generation check of `generic.go` [kstatus-generic]: if
-//! `status.observedGeneration` is present and differs from `metadata.generation`, the object is in
-//! progress. The built-in controllers do not set the `Reconciling` and `Stalled` conditions, so
-//! those functions do not read them. [`generic`] is the rule for every other kind, custom
-//! resources first among them, and [`custom_resource_definition`] the rule of a CRD. Zeabur's own
-//! states (paused, waits for deletion, stuck but still serving) map on top of this result in
-//! `zeabur-graph`, `zeabur-modules` and `zeabur-api`.
-//!
-//! # References
-//!
-//! - [kstatus-status] Kubernetes SIG CLI, `pkg/kstatus/status/status.go`, cli-utils v0.37.2. <https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/status.go>
-//! - [kstatus-core] Kubernetes SIG CLI, `pkg/kstatus/status/core.go`, cli-utils v0.37.2. <https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/core.go>
-//! - [kstatus-generic] Kubernetes SIG CLI, `pkg/kstatus/status/generic.go`, cli-utils v0.37.2. <https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go>
+//! The functions of the built-in kinds follow the rule of one kind in kstatus [kstatus-core]. If
+//! `status.observedGeneration` differs from `metadata.generation`, the object is in progress.
+//! [`generic`] is the rule for every other kind, and [`custom_resource_definition`] the rule of a
+//! CRD. Zeabur's own states (paused, waits for deletion, stuck but still serving) map on top of
+//! this result in `zeabur-graph`, `zeabur-modules` and `zeabur-api`.
 //!
 //! [kstatus-status]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/status.go
 //! [kstatus-core]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/core.go

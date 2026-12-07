@@ -201,8 +201,17 @@ mod tests {
         });
         assert_eq!(
             vps3_counts(&app).await,
-            (json!(3), json!(0)),
-            "without PersistentVolumes every pod counts as movable"
+            (Value::Null, Value::Null),
+            "without PersistentVolumes no pod is known to be movable or pinned"
+        );
+        let (_, nodes) = send(&app, "GET", "/api/v1/cluster/nodes", None).await;
+        assert!(
+            nodes["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|u| u["details"]["kind"] == "persistentvolumes"),
+            "{nodes}"
         );
     }
 

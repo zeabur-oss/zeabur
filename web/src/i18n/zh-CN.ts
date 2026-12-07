@@ -1666,8 +1666,7 @@ export const zhCN: Messages = {
   "warn.recreated": (names: string, tool: string) =>
     `${names} 由 ${tool} 管理，删除后 ${tool} 可能会重新创建`,
   "warn.removesFinalizers": (names: string) => `移除 ${names} 的 finalizer`,
-  "warn.cleanupSkipped":
-    "这些对象的控制器将无法清理它们在集群外创建的资源，例如对象存储中的备份或云磁盘",
+  "warn.cleanupSkipped": "这些对象在集群外创建的东西不会被清理，例如对象存储里的备份或云盘",
   "warn.kubernetesFinalizers":
     "其中有 Kubernetes 自身的 finalizer，负责处理的控制器仍在运行。这通常是因为仍有副本在使用磁盘，或节点已宕机，请先处理该副本或节点。直接移除可能会留下 PersistentVolume 或磁盘",
   "warn.restartNeeded": (names: string) => `重启后才会生效：${names}`,

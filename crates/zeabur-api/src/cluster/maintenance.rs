@@ -205,8 +205,8 @@ fn removal_warnings(name: &str, nodes: &[Node], pods: Option<NodePods>) -> Vec<R
     warnings
 }
 
-/// Reads what [`removal_warnings`] needs; nodes and pods the person may not list leave their
-/// warnings out.
+/// Reads what [`removal_warnings`] needs; nodes, pods and PersistentVolumes the person may not
+/// list leave their warnings out.
 async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<RemovalWarning> {
     let (nodes, pods) = futures_util::join!(
         cluster.list::<Node>(None),
@@ -214,12 +214,10 @@ async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<Removal
     );
     let nodes = nodes.unwrap_or_default();
     let pods = match pods {
-        Ok(pods) => Some(
-            node_pods(cluster, &nodes, &pods.pods)
-                .await
-                .remove(name)
-                .unwrap_or_default(),
-        ),
+        Ok(pods) => node_pods(cluster, &nodes, &pods.pods)
+            .await
+            .ok()
+            .map(|mut by_node| by_node.remove(name).unwrap_or_default()),
         Err(_) => None,
     };
     removal_warnings(name, &nodes, pods)
@@ -455,14 +453,15 @@ pub(crate) struct NodePods {
 }
 
 /// Each node's pods as maintenance sees them, by node name. PersistentVolumes are listed once,
-/// and only when a pod has a claim.
+/// and only when a pod has a claim; a refused list is an error, since without it no pod is
+/// known to be pinned.
 pub(crate) async fn node_pods(
     cluster: &dyn Cluster,
     nodes: &[Node],
     pods: &[zeabur_kube::ClusterPod],
-) -> BTreeMap<String, NodePods> {
+) -> Result<BTreeMap<String, NodePods>, ClusterError> {
     let volumes = if pods.iter().any(|p| !p.claims.is_empty()) {
-        bound_volumes(cluster).await
+        bound_volumes(cluster).await?
     } else {
         BTreeMap::new()
     };
@@ -486,7 +485,7 @@ pub(crate) async fn node_pods(
             entry.leaving += u64::from(pod.terminating);
         }
     }
-    out
+    Ok(out)
 }
 
 /// Whether maintenance would move a pod listed across the cluster: every unfinished pod but a
@@ -498,20 +497,20 @@ pub(crate) fn movable(pod: &zeabur_kube::ClusterPod) -> bool {
 }
 
 /// The cluster's PersistentVolumes by the claim bound to them (`namespace/name`, from
-/// `spec.claimRef`), in one list; empty when the person may not list them, so no pod counts as
-/// pinned.
-async fn bound_volumes(cluster: &dyn Cluster) -> BTreeMap<String, PersistentVolume> {
-    cluster
+/// `spec.claimRef`), in one list.
+async fn bound_volumes(
+    cluster: &dyn Cluster,
+) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
+    Ok(cluster
         .list::<PersistentVolume>(None)
-        .await
-        .unwrap_or_default()
+        .await?
         .into_iter()
         .filter_map(|volume| {
             let claim = volume.spec.as_ref()?.claim_ref.as_ref()?;
             let key = format!("{}/{}", claim.namespace.as_ref()?, claim.name.as_ref()?);
             Some((key, volume))
         })
-        .collect()
+        .collect())
 }
 
 /// Whether a pod listed across the cluster has a claim bound to a volume only the node called

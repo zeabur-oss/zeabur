@@ -18,8 +18,10 @@ mod tests {
     use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, ServedResource, WriteBody};
+    use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
+    use crate::support::{TestApi, recorder, taken};
 
     type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -390,6 +392,30 @@ mod tests {
             .unwrap();
         output_until(&mut first, "still").await;
         assert!(pod_of(&cluster, &pod).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_node_shell_is_reported_when_it_is_ready_and_a_refused_one_is_not() {
+        let cluster = cluster();
+        let (used, seen) = recorder();
+        let router = TestApi::new(&cluster).with_used(used).router();
+        let (_, applied) = opened(&router).await;
+        let pod = applied["pod"].as_str().unwrap().to_owned();
+        start(&cluster, &pod);
+        let address = serve(router).await;
+        let path = format!("/api/v1/cluster/node-shells/{pod}/terminal");
+
+        cluster.update(|s| {
+            s.refused_rights.insert("create pods/exec".to_owned());
+        });
+        let mut socket = connect(address, &path).await;
+        assert_eq!(frame(&mut socket).await["type"], "error");
+        assert_eq!(taken(&seen), []);
+
+        cluster.update(|s| s.refused_rights.clear());
+        let mut socket = connect(address, &path).await;
+        assert_eq!(frame(&mut socket).await["type"], "ready");
+        assert_eq!(taken(&seen), [Feature::TerminalOpened]);
     }
 
     #[tokio::test]

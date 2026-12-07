@@ -1674,8 +1674,7 @@ export const zhTW: Messages = {
   "warn.recreated": (names: string, tool: string) =>
     `${names} 由 ${tool} 管理，刪除後 ${tool} 可能會重建`,
   "warn.removesFinalizers": (names: string) => `移除 ${names} 的 finalizer`,
-  "warn.cleanupSkipped":
-    "控制器將無法清理這些物件在叢集外建立的資源，例如物件儲存中的備份或雲端磁碟",
+  "warn.cleanupSkipped": "這些物件在叢集外建立的東西不會被清掉，例如物件儲存裡的備份或雲端磁碟",
   "warn.kubernetesFinalizers":
     "其中有 Kubernetes 自身的 finalizer，負責處理的控制器仍在運作。這通常是因為仍有副本在使用磁碟，或節點已停止運作，請先處理該副本或節點。直接移除可能會留下 PersistentVolume 或磁碟",
   "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,

@@ -1,21 +1,16 @@
 //! Zeabur Catalog from its API, kept for every request and cached in the cluster.
 //!
-//! The API's files are static and say how long they stay fresh (`Cache-Control: max-age=600`).
-//! Zeabur reads `catalog.json` at most that often, with the last answer's `ETag`, and then only
-//! the component and template files whose `sourceDigest` changed (see [`zeabur_catalog::api`]).
-//! A file of another digest means the release changed between two reads: Zeabur reads once more,
-//! and otherwise keeps the snapshot it has. The snapshot is the only catalog Zeabur has: the
-//! components it detects, their install guides, the templates it offers and what they use all
-//! come from it. With `settings.template_fetch` off, Zeabur reads no template file and offers no
-//! template.
+//! Zeabur reads `catalog.json` at most every `max-age`, with the last answer's `ETag`, and then
+//! only the component and template files whose `sourceDigest` changed (see
+//! [`zeabur_catalog::api`]). If a file has another digest, the release changed between two reads:
+//! Zeabur reads once more, and otherwise keeps the snapshot it has. With
+//! `settings.template_fetch` off, Zeabur reads no template file and offers no template.
 //!
-//! Zeabur's own service account keeps the snapshot, gzipped, in the ConfigMap `zeabur-catalog`
-//! of Zeabur's namespace, which the chart creates; it is read at start, so a restart without
-//! network still has the catalog, and replicas share it. On a person's computer there is no such
-//! account, and the snapshot lives in memory only.
+//! Zeabur's own service account keeps the snapshot, gzipped, in the ConfigMap `zeabur-catalog`.
+//! On a person's computer the snapshot lives in memory only.
 //!
-//! The files of manifest releases are downloaded when a plan needs them, checked against the
-//! catalog's `urlDigests`, and kept in memory by digest, as a file of one digest never changes.
+//! Manifest files are downloaded when a plan needs them, checked against the catalog's
+//! `urlDigests`, and kept in memory by digest.
 //!
 //! | Route | What it does |
 //! |---|---|

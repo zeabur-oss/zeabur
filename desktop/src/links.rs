@@ -1,7 +1,5 @@
-//! New-window requests in a cluster window: a `target="_blank"` link or a `window.open` call.
-//! `WKWebView` drops a request that nobody handles, so without this such a link does nothing.
-//! Navigation in the window itself is not changed: flows such as GitHub's App manifest post to
-//! another site and come back to the local service in the same window.
+//! New-window requests in a cluster window: a `target="_blank"` link or a `window.open` call,
+//! which `WKWebView` drops when nobody handles it. Navigation in the window itself is not changed.
 
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Url, WebviewWindowBuilder, Wry};

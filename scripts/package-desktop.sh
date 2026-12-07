@@ -3,15 +3,13 @@
 # release names (scripts/desktop-release.ts), signed when the signing variables are set.
 #   scripts/package-desktop.sh compile <version> <os> <arch> <out>   # v0.3.0 darwin arm64 dist
 #   scripts/package-desktop.sh package <version> <os> <arch> <out>
-# compile builds the app and package bundles and signs it, so no build script of a dependency runs
-# with the signing variables set.
+# compile builds the app. package bundles and signs it, so no dependency's build script runs with
+# the signing variables set.
 #
-# Runs outside the Nix shell, with the system's C compiler and linker: a binary linked in the
-# shell loads libraries from /nix/store, which a user's machine does not have. So it uses bash and
-# the runner's own tools, not the shell's rg or yq. It needs on PATH
-# cargo and rustc of the nightly flake.lock pins and cargo-tauri; in the environment
-# ZEABUR_UI_DIST, as the dev shell sets it; and desktop/web/dist built. The prepare job of .github/workflows/release.yml prepares all of
-# this.
+# Runs outside the Nix shell, with the system's C compiler and linker, so the binary loads no
+# library from /nix/store. Use bash and the runner's own tools, not the shell's rg or yq. It needs on PATH cargo and rustc of the nightly flake.lock pins and
+# cargo-tauri; ZEABUR_UI_DIST in the environment; and desktop/web/dist built (the prepare job of
+# .github/workflows/release.yml does this).
 #
 # Signing:
 #   macOS    APPLE_CERTIFICATE_P12, APPLE_CERTIFICATE_PASSWORD, APPLE_API_KEY_P8, APPLE_API_KEY_ID
