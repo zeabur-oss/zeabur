@@ -8,7 +8,7 @@ const ambiguous = /^(true|false|yes|no|on|off|y|n|null|~|[-+]?[0-9.][0-9._eE+-]*
 
 function scalar(value: string | number | boolean | null): string {
   if (typeof value !== "string") return String(value)
-  if (value === "" || !plain.test(value) || ambiguous.test(value) || /: |\s$/.test(value))
+  if (value === "" || !plain.test(value) || ambiguous.test(value) || /:( |$)|\s$/.test(value))
     return JSON.stringify(value)
   return value
 }

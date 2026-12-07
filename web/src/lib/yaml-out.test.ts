@@ -37,6 +37,10 @@ describe("toYaml", () => {
     expect(text).toBe('a: "true"\nb: "8080"\nc: ""\nd: "x: y"\ne: "#tag"\nf: ok value\n')
   })
 
+  test("a value that ends in a colon stays a string", () => {
+    expect(toYaml([{ TOKEN: "prefix:", host: "a:b" }])).toBe('TOKEN: "prefix:"\nhost: a:b\n')
+  })
+
   test("separates documents and parses", () => {
     const text = toYaml([{ a: 1 }, { b: [1, "two"] }])
     expect(text).toBe("a: 1\n---\nb:\n- 1\n- two\n")
