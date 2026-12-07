@@ -1573,6 +1573,35 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/git/repository:
+    get:
+      tags:
+      - projects
+      summary: |-
+        Reads a repository address as Zeabur Builder does: its host and path, and what a deploy key or
+        an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
+        take.
+      operationId: inspectGitRepository
+      parameters:
+      - name: url
+        in: query
+        description: |-
+          `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+          `ssh://git@host/owner/repo.git`.
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/members:
     get:
       tags:
@@ -5252,6 +5281,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/service-sizes:
+    get:
+      tags:
+      - projects
+      summary: >-
+        The sizes a new service can take, with what each instance of each reserves and
+        may use.
+      operationId: listServiceSizes
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSizeList"
   /api/v1/session:
     get:
       tags:
@@ -12872,20 +12915,47 @@ components:
           description: >-
             Builder's webhook URL, `https://<host>/hooks/github-app`; empty when its
             receiver is off.
-    GitRepositoryHost:
-      type: string
-      description: >-
-        The host of a Git repository URL, in lower case, with its port when it names
-        one.
-      pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\d{1,5})?$
-    GitRepositoryPathSegment:
-      type: string
-      description: One segment of a Git repository's path.
-      pattern: ^[A-Za-z0-9._-]+$
-    GitUrlScheme:
-      type: string
-      description: The scheme of a Git repository URL.
-      pattern: ^(https?|ssh)$
+    GitRepository:
+      type: object
+      description: A repository address, read.
+      required:
+      - host
+      - path
+      - deployKeyHost
+      - pinnedHostKeys
+      - keyscanCommand
+      properties:
+        deployKeyHost:
+          type: string
+          description: >-
+            The SSH host a deploy key for the repository is for, with `:port` from an
+            `ssh://` URL.
+        deployKeyPage:
+          type:
+          - string
+          - "null"
+          description: Where the host takes a deploy key for the repository, for GitHub and GitLab.
+        host:
+          type: string
+          description: The host, lowercase, with `:port` when the address names one.
+        keyscanCommand:
+          type: string
+          description: >-
+            The command that prints the host keys of `deployKeyHost` in the types Zeabur
+            Builder takes.
+        path:
+          type: string
+          description: "`owner/repo`, or deeper for GitLab groups."
+        pinnedHostKeys:
+          type: boolean
+          description: Zeabur pins the host keys of `deployKeyHost`, so the person need not give them.
+        tokenUser:
+          type:
+          - string
+          - "null"
+          description: >-
+            The user name the host takes with an access token as the password, for GitHub
+            and GitLab.
     Headline:
       oneOf:
       - type: object
@@ -16303,12 +16373,6 @@ components:
           description: |-
             When the object was last written by a field manager that owns the key (for an `envFrom`
             import, any key).
-    PinnedGitHost:
-      type: string
-      description: >-
-        A Git host whose SSH host keys Zeabur pins; any other host takes the person's
-        known_hosts.
-      pattern: ^(github\.com|gitlab\.com)$
     PlacedItem:
       type: object
       description: An object on a tab.
@@ -16449,6 +16513,7 @@ components:
       required:
       - path
       - managers
+      - reappliers
       properties:
         managers:
           type: array
@@ -16458,6 +16523,11 @@ components:
         path:
           type: string
           description: The field.
+        reappliers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reapplier"
+          description: The tools among them that write the field again, sorted.
     PlanReport:
       type: object
       description: |-
@@ -19405,6 +19475,16 @@ components:
       - en
       - zh-TW
       - zh-CN
+    Reapplier:
+      type: string
+      description: >-
+        A tool that writes a field again from its own source, so a change by hand comes
+        back.
+      enum:
+      - Helm
+      - Argo CD
+      - Flux
+      - kubectl
     RedirectChange:
       type: object
       description: A [`Change::Redirect`].
@@ -21137,6 +21217,56 @@ components:
       - small
       - medium
       - large
+    ServiceSizeLimits:
+      type: object
+      description: The memory a size may use at most; CPU has no limit.
+      required:
+      - memory
+      properties:
+        memory:
+          type: string
+          description: Memory, such as `512Mi`.
+    ServiceSizeList:
+      type: object
+      description: Every size, smallest first.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceSizePreset"
+          description: Small, then medium, then large.
+    ServiceSizePreset:
+      type: object
+      description: What each instance of a service of one size reserves and may use.
+      required:
+      - size
+      - requests
+      - limits
+      properties:
+        limits:
+          $ref: "#/components/schemas/ServiceSizeLimits"
+          description: What the container may use at most.
+        requests:
+          $ref: "#/components/schemas/ServiceSizeRequests"
+          description: What the container reserves.
+        size:
+          $ref: "#/components/schemas/ServiceSize"
+          description: The size, as a new service's change names it.
+    ServiceSizeRequests:
+      type: object
+      description: The CPU and memory a size reserves, as Kubernetes quantities.
+      required:
+      - cpu
+      - memory
+      properties:
+        cpu:
+          type: string
+          description: CPU, such as `250m`.
+        memory:
+          type: string
+          description: Memory, such as `256Mi`.
     ServiceStatus:
       type: object
       description: A service's health, the word for it, and why when a pod keeps failing.

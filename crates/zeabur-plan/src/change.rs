@@ -1433,6 +1433,8 @@ pub struct FieldOwners {
     pub path: String,
     /// Its managers, sorted.
     pub managers: Vec<String>,
+    /// The tools among them that write the field again, sorted.
+    pub reappliers: Vec<crate::fields::Reapplier>,
 }
 
 /// One object a plan writes.

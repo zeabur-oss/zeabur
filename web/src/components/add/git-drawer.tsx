@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
+import { cached, gitRepositoryQuery } from "@/api/queries"
 import {
   MethodField,
   MoreSection,
@@ -24,11 +25,9 @@ import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import {
-  createGitService,
-  deployKeyPage,
   builtProblems,
+  createGitService,
   newGitService,
-  parseRepository,
   type GitService,
 } from "@/model/git-service"
 import { builtName } from "@/model/image-service"
@@ -41,7 +40,8 @@ export function GitDrawer({ project, onClose }: { project: string; onClose: () =
   const navigate = useNavigate()
   const github = useGitHubSource(project)
   const built = useBuiltForm<GitService>(project, newGitService, (f, taken) => {
-    const repo = parseRepository(repositoryUrl(github, f.url))
+    // The address's read, once the repository fields below have made it.
+    const repo = cached(gitRepositoryQuery(repositoryUrl(github, f.url).trim()))
     return builtName(repo?.path.split("/").at(-1) ?? "", taken)
   })
   const { form, set, shown, options, name } = built
@@ -85,7 +85,7 @@ export function GitDrawer({ project, onClose }: { project: string; onClose: () =
         applying={key.stage === "applying"}
         reveal={key.reveal}
         host={keyHost}
-        page={repo && deployKeyPage(repo)}
+        page={repo?.deployKeyPage ?? undefined}
         onOpen={openService}
         onClose={onClose}
       />

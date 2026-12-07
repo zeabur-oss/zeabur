@@ -45,7 +45,7 @@ use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::edit::edit_operations;
 use crate::error_pages::shows_maintenance;
-use crate::fields::{Step, owners, reapplying_tool};
+use crate::fields::{Step, owners, reapplier, reapplying_tool};
 use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
 use crate::route_backend::{Feature, NewHost, NewRoute, RouteBackend, backend, unsupported};
@@ -829,9 +829,13 @@ impl<'a> Planner<'a> {
             });
         }
         if !managers.is_empty() {
+            let mut reappliers: Vec<_> = managers.iter().filter_map(|m| reapplier(m)).collect();
+            reappliers.sort();
+            reappliers.dedup();
             working.owners.push(FieldOwners {
                 path: shown.to_owned(),
                 managers,
+                reappliers,
             });
         }
         Ok(())

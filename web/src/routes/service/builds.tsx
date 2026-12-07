@@ -13,6 +13,7 @@ import { toProblem } from "@/api/client"
 import { cn } from "@/lib/utils"
 import * as zeabur from "@/api/zeabur"
 import { buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
+import { useGitRepository } from "@/components/add/git-repository"
 import { Ago, CopyButton, Segmented } from "@/components/bits"
 import { InstallAlert } from "@/components/install-alert"
 import { LoadingRows } from "@/components/page"
@@ -65,7 +66,7 @@ import {
   type Built,
   notReadyMessage,
 } from "@/model/builds"
-import { deployKeyPage, missingKeel, parseRepository } from "@/model/git-service"
+import { missingKeel } from "@/model/git-service"
 import { imageTag, isTask, type Service } from "@/model/service"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -225,8 +226,8 @@ function phaseWord(t: ReturnType<typeof useT>, run?: BuildRun) {
 /** Where the Git host takes a deploy key for the repository, when Zeabur knows. */
 function DeployKeyPageLink({ url }: { url: string }) {
   const t = useT()
-  const repo = parseRepository(url)
-  const page = repo ? deployKeyPage(repo) : undefined
+  const { repo } = useGitRepository(url)
+  const page = repo?.deployKeyPage
   if (!repo || !page) return null
   return (
     <a

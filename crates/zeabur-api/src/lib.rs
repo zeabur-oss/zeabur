@@ -50,6 +50,7 @@ pub mod cluster;
 mod error;
 pub mod extract;
 pub mod gaps;
+pub mod git;
 mod github;
 mod handlers;
 mod head;
@@ -70,6 +71,7 @@ pub mod resources;
 mod role_yaml;
 pub mod rules;
 pub mod sealing;
+pub mod service_sizes;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -141,10 +143,6 @@ promised a stable `/api/v1`.",
         pods::exec::ServerFrame,
         rules::DatabaseName,
         rules::DrainPodSelector,
-        rules::GitRepositoryHost,
-        rules::GitRepositoryPathSegment,
-        rules::GitUrlScheme,
-        rules::PinnedGitHost,
         rules::ProjectName,
         rules::SslipName
     ))
@@ -286,6 +284,8 @@ macro_rules! handlers {
             projects::build_options::options,
             projects::source_upload::upload,
             projects::deploy_keys::host_keys,
+            git::repository,
+            service_sizes::list,
             cluster::github_app::project,
             images::inspect,
             projects::compose::convert_compose,

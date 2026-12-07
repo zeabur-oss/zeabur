@@ -3059,6 +3059,8 @@ export const en = {
   "add.field.repository": "Repository",
   "add.problem.repository.empty": "Enter the repository's address.",
   "add.problem.repository.invalid": "An HTTPS or SSH address, like https://github.com/acme/web.",
+  "add.problem.repository.pending": "Checking the address…",
+  "add.problem.repository.unread": "Zeabur could not check this address. Edit it to try again.",
   "add.field.branch": "Branch",
   "add.problem.branch": "A branch name, like main.",
   "add.branchDefault": "Default branch",

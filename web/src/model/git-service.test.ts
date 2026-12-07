@@ -15,10 +15,6 @@ import {
   derivedMethod,
   dockerfileAt,
   createGitService,
-  deployKeyHost,
-  deployKeyPage,
-  keyscanCommand,
-  pinnedHost,
   gitChange,
   gitNeeds,
   gitSourceChange,
@@ -26,17 +22,14 @@ import {
   newGitService,
   newGitSource,
   offeredMethods,
-  parseRepository,
   pathProblem,
   repositoryProblems,
-  tokenUser,
   urlProblem,
   withPathsOf,
   type GitNeeds,
   type GitService,
 } from "@/model/git-service"
 import { build as buildOf, buildRun, capability } from "@/test/fixtures"
-import { present } from "@/test/present"
 
 /** The repository a change's Build reads. */
 const source = (change: Schemas.BuiltServiceChange) =>
@@ -51,57 +44,19 @@ const form = (patch: Partial<GitService>): GitService => ({
   ...patch,
 })
 
-describe("repository addresses", () => {
-  test("HTTPS, scp-like and ssh:// addresses name the same repository", () => {
-    const want = { host: "github.com", path: "acme/site" }
-    expect(parseRepository("https://github.com/acme/site")).toEqual(want)
-    expect(parseRepository("https://github.com/acme/site.git/")).toEqual(want)
-    expect(parseRepository("git@github.com:acme/site.git")).toEqual(want)
-    expect(parseRepository("ssh://git@github.com/acme/site.git")).toEqual(want)
-    expect(parseRepository("https://gitlab.com/group/sub/app")).toEqual({
-      host: "gitlab.com",
-      path: "group/sub/app",
-    })
-  })
-
-  test("anything else, or a password in the address, is refused", () => {
-    expect(urlProblem("")).toBe("empty")
-    expect(urlProblem("github.com/acme/site")).toBe("invalid")
-    expect(urlProblem("https://github.com/acme")).toBe("invalid")
-    expect(urlProblem("ftp://example.com/a/b")).toBe("invalid")
-    expect(urlProblem("https://github.com/acme/site#readme")).toBe("invalid")
-    expect(urlProblem("https://github.com/acme/site?tab=readme-ov-file")).toBe("invalid")
-    expect(urlProblem("https://me:ghp_secret@github.com/acme/site")).toBe("invalid")
-  })
-
-  test("a deploy key is for the SSH host, with its port, and pinned only for GitHub and GitLab", () => {
-    expect(deployKeyHost("https://github.com/acme/site")).toBe("github.com")
-    expect(deployKeyHost("https://git.example.com:8443/acme/site")).toBe("git.example.com")
-    expect(deployKeyHost("ssh://git@git.example.com:2222/acme/site.git")).toBe(
-      "git.example.com:2222",
-    )
-    expect(deployKeyHost("git@git.example.com:acme/site.git")).toBe("git.example.com")
-    expect(deployKeyHost("not a url")).toBeUndefined()
-    expect(pinnedHost("github.com")).toBe(true)
-    expect(pinnedHost("github.com:22")).toBe(true)
-    expect(pinnedHost("github.com:2222")).toBe(false)
-    expect(pinnedHost("git.example.com")).toBe(false)
-    expect(keyscanCommand("git.example.com")).toBe("ssh-keyscan -t ed25519,ecdsa git.example.com")
-    expect(keyscanCommand("git.example.com:2222")).toBe(
-      "ssh-keyscan -t ed25519,ecdsa -p 2222 git.example.com",
-    )
-    expect(deployKeyPage(present(parseRepository("https://github.com/acme/site")))).toBe(
-      "https://github.com/acme/site/settings/keys/new",
-    )
-    expect(deployKeyPage(present(parseRepository("git@gitlab.com:g/app.git")))).toBe(
-      "https://gitlab.com/g/app/-/settings/repository#js-deploy-keys-settings",
-    )
+describe("the branch and folders of a repository", () => {
+  test("review waits until the server has read this very address", () => {
+    const read = { current: true, answered: true, refused: false, failed: false }
+    expect(urlProblem(" ", read)).toBe("empty")
+    expect(urlProblem("git@github.com:acme/site.git", read)).toBeUndefined()
+    expect(urlProblem("git@github.com:acme/site.git", { ...read, current: false })).toBe("pending")
+    expect(urlProblem("git@github.com:acme/site.git", { ...read, answered: false })).toBe("pending")
     expect(
-      deployKeyPage(present(parseRepository("https://git.example.com/acme/site"))),
-    ).toBeUndefined()
-    expect(tokenUser("github.com")).toBe("x-access-token")
-    expect(tokenUser("gitlab.com")).toBe("oauth2")
-    expect(tokenUser("git.example.com")).toBe("")
+      urlProblem("github.com/acme/site", { ...read, answered: false, refused: true, failed: true }),
+    ).toBe("invalid")
+    expect(
+      urlProblem("git@github.com:acme/site.git", { ...read, answered: false, failed: true }),
+    ).toBe("unread")
   })
 
   test("branches and folders are checked as Git takes them", () => {
@@ -232,7 +187,7 @@ describe("changing a Git service's source", () => {
       build({ credentials: { name: "site-git", own: true }, access: "token" }),
     )
     expect(token).toMatchObject({ access: "token", token: "" })
-    expect(repositoryProblems(token, true).token).toBe(true)
+    expect(repositoryProblems(token, { url: undefined, hostChecked: true }).token).toBe(true)
   })
 
   test("an uploaded folder's Build starts an empty repository with its paths and method", () => {
@@ -331,9 +286,9 @@ describe("the change", () => {
     expect(gitChange(form({ dockerfile: "x" })).build.dockerfile).toBeUndefined()
   })
 
-  test("a deploy key sends the host's lines only for a host Zeabur does not pin", () => {
+  test("a deploy key sends the host's lines only when the form holds some", () => {
     const lines = "[git.example.com]:2222 ssh-ed25519 AAAA"
-    expect(source(gitChange(form({ access: "deployKey", knownHosts: lines }))).access).toEqual({
+    expect(source(gitChange(form({ access: "deployKey", knownHosts: " " }))).access).toEqual({
       type: "deployKey",
     })
     const other = form({

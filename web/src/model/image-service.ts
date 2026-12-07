@@ -7,17 +7,8 @@ import { textProblem } from "@/model/rules"
 
 type Change = Schemas.Change
 
-export type ImageSize = "small" | "medium" | "large"
+export type ImageSize = Schemas.ServiceSize
 export const imageSizes: ImageSize[] = ["small", "medium", "large"]
-
-export const imageResources: Record<
-  ImageSize,
-  { requests: { cpu: string; memory: string }; limits: { memory: string } }
-> = {
-  small: { requests: { cpu: "20m", memory: "128Mi" }, limits: { memory: "256Mi" } },
-  medium: { requests: { cpu: "250m", memory: "256Mi" }, limits: { memory: "512Mi" } },
-  large: { requests: { cpu: "500m", memory: "512Mi" }, limits: { memory: "1Gi" } },
-}
 
 /** A variable of the new service: a value, or a key of a Secret (a database's connection). */
 export type ServiceVariable = Schemas.ServiceVariable
