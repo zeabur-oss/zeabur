@@ -168,7 +168,8 @@ impl Planner<'_> {
         if let Some(user) = user {
             check_user(user)?;
         }
-        let object = self.access_route(route, "")?;
+        let object = self.checked_route(route, "")?;
+        self.refuse_without_traefik(&object, &route.name)?;
         let meta = meta_of(&object);
         let ingress = route.name.as_str();
         let name = traefik::basic_auth_name(ingress);
@@ -253,25 +254,6 @@ impl Planner<'_> {
         }
         Ok(())
     }
-
-    /// Route `route` as read, after the checks both changes share. An empty `hostname` is not
-    /// checked.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    pub(crate) fn access_route(
-        &mut self,
-        route: &RouteRef,
-        hostname: &str,
-    ) -> Result<Value, PlanError> {
-        let object = self.checked_route(route, hostname)?;
-        if route.kind == RouteKind::Ingress {
-            self.refuse_without_traefik(&object, &route.name)?;
-        }
-        Ok(object)
-    }
-
     /// Route `route` as read, after it is found not managed by a tool and to route `hostname`
     /// (when not empty). Its workloads join the plan's impact.
     #[expect(
