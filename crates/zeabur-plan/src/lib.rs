@@ -54,11 +54,11 @@ pub use built_service::{
 pub use certificates::{CheckedCertificate, IssuerRead, own_secret_name};
 pub use change::{
     AddDomainChange, BasicAuthUser, BuildMethod, BuildOptionsChange, CertificateChange,
-    CertificateSource, Change, ConnectionRef, CopyS3KeysChange, DataEdit, DataKind,
+    CertificateSource, Change, ChangeReads, ConnectionRef, CopyS3KeysChange, DataEdit, DataKind,
     EgressLimitChange, EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldOwners, Fill,
     GatewayParent, HttpOnlyReason, IpAllowChange, KeptReason, LabelVolumeChange, NameValue,
-    ObjectName, Plan, PlanRequest, PlannedObject, ProbeKind, PublicPortChange, RouteKind, RouteRef,
-    S3Keys, ServiceSize, Target, TemplateChange, Update, Warning, Write,
+    ObjectName, Plan, PlanClass, PlanRequest, PlannedObject, ProbeKind, PublicPortChange,
+    RouteKind, RouteRef, S3Keys, ServiceSize, Target, TemplateChange, Update, Warning, Write,
 };
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
 pub use create::{ServedKind, create_order, created_object, resolve};
@@ -72,7 +72,7 @@ pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, owned, workload_of};
 pub use plan::{
     ClusterFacts, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
-    Reads, StorageClassInfo, Words, plan, plan_with,
+    Reads, StorageClassInfo, Words, class_of, plan, plan_with,
 };
 pub use project::{DEFAULT_ACCOUNT, project_namespace};
 pub use project_deletion::{

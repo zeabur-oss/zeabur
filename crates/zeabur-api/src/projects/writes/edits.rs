@@ -8,7 +8,8 @@ use zeabur_plan::{Change, Fetched, PlanRequest};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
-/// The objects `request` edits as YAML or deletes.
+/// The objects `request` edits as YAML or deletes, and the project's `Build`s when
+/// `with_builds`.
 ///
 /// A Secret is read with its values hidden ([`zeabur_kube::ResourceRef::is_secret`]): the plan
 /// takes the values from what the person revealed, and never needs them for its other fields.
@@ -18,6 +19,7 @@ pub(super) async fn edited_objects(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
+    with_builds: bool,
 ) -> Result<Vec<Fetched>, ApiError> {
     let mut out: Vec<Fetched> = Vec::new();
     let builds = zeabur_plan::builds::builds();
@@ -92,11 +94,7 @@ pub(super) async fn edited_objects(
             });
         }
     }
-    if request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::SetBuild(_) | Change::RemoveBuild { .. }))
-    {
+    if with_builds {
         for build in project_builds(cluster, project).await? {
             if !out
                 .iter()

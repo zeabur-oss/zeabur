@@ -25,26 +25,13 @@ pub(crate) struct Planner<'a> {
 }
 
 impl<'a> Planner<'a> {
-    /// The namespace and the cluster a plan for `request` writes with: the terminal namespace and
-    /// Zeabur's service account for a tools pod, the project and `person` otherwise.
-    pub(crate) fn writer(
-        &self,
-        request: &PlanRequest,
-        project: &'a str,
-        person: &'a dyn Cluster,
-    ) -> Result<(&'a str, &'a dyn Cluster), ApiError> {
-        if request
-            .changes
-            .iter()
-            .any(|c| matches!(c, Change::ClusterTools))
-        {
-            Ok((
-                &self.settings.namespace,
-                self.zeabur.ok_or_else(local_mode)?,
-            ))
-        } else {
-            Ok((project, person))
-        }
+    /// The namespace and the cluster a tools pod's plan writes with: the terminal namespace and
+    /// Zeabur's service account.
+    pub(crate) fn tools_writer(&self) -> Result<(&'a str, &'a dyn Cluster), ApiError> {
+        Ok((
+            &self.settings.namespace,
+            self.zeabur.ok_or_else(local_mode)?,
+        ))
     }
 }
 
