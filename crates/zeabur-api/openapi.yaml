@@ -1855,7 +1855,7 @@ paths:
     post:
       tags:
       - projects
-      summary: "Carries out a plan by its token: checks it, dry-runs every write, then writes."
+      summary: "Carries out the writes of a plan: checks their scope, dry-runs every write, then writes."
       operationId: applyProject
       parameters:
       - name: project
@@ -3522,9 +3522,7 @@ paths:
     post:
       tags:
       - projects
-      summary: >-
-        Computes the writes a change needs and returns them with a token; writes
-        nothing.
+      summary: Computes the writes a change needs and returns them; writes nothing.
       operationId: planProject
       parameters:
       - name: project
@@ -5764,6 +5762,12 @@ components:
       required:
       - target
       properties:
+        generation:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: Its `metadata.generation` after the write, for the kinds that keep one.
         resourceVersion:
           type:
           - string
@@ -5772,6 +5776,11 @@ components:
         target:
           $ref: "#/components/schemas/PlanTarget"
           description: The object.
+        uid:
+          type:
+          - string
+          - "null"
+          description: Its `uid` after the write.
     AppliedObject:
       type: object
       description: An object an apply wrote.
@@ -5784,6 +5793,12 @@ components:
         apiVersion:
           type: string
           description: Its `apiVersion`.
+        generation:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: Its `metadata.generation` after the write, for the kinds that keep one.
         kind:
           type: string
           description: Its kind.
@@ -5798,20 +5813,35 @@ components:
           - string
           - "null"
           description: Its `resourceVersion` after the write.
+        uid:
+          type:
+          - string
+          - "null"
+          description: Its `uid` after the write.
     ApplyRequest:
       type: object
-      description: The token of a plan to apply.
+      description: The writes of a plan to carry out.
       required:
-      - token
+      - changes
+      - writes
       properties:
-        token:
-          type: string
-          description: The token `plan` returned.
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          description: |-
+            The changes the plan was made from: a tools pod is built from them at apply, and a
+            project's deletion waits for its databases.
         via:
           oneOf:
           - $ref: "#/components/schemas/Via"
             description: The form that made the plan, when it is one the experience program tells apart.
           - type: "null"
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewedWrite"
+          description: The writes of the plan's `objects`, unchanged and in order.
     ApplyResponse:
       type: object
       description: What an apply wrote.
@@ -8845,7 +8875,9 @@ components:
           description: The namespace of the pod.
         pod:
           type: string
-          description: The pod it starts, or the one it uses.
+          description: |-
+            The pod it uses, or the start of the name of the pod it starts; kube-apiserver adds the
+            rest.
         token:
           type: string
           description: Send this to `apply` to carry out exactly this plan.
@@ -11701,6 +11733,32 @@ components:
         reader:
           $ref: "#/components/schemas/FileReader"
           description: How the files are reached.
+    Fill:
+      oneOf:
+      - type: object
+        description: The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
+        required:
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - deployKey
+      - allOf:
+        - $ref: "#/components/schemas/S3Keys"
+          description: The keys of an S3 destination, under the names the change gives.
+        - type: object
+          required:
+          - kind
+          properties:
+            kind:
+              type: string
+              enum:
+              - s3Keys
+        description: The keys of an S3 destination, under the names the change gives.
+      description: |-
+        What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
+        in: a value the server makes, or one it reads as the person. The plan never holds it.
     Finding:
       oneOf:
       - type: object
@@ -16230,15 +16288,9 @@ components:
         description: The plan.
       - type: object
         required:
-        - token
-        - expiresAt
         - preview
         - risk
         properties:
-          expiresAt:
-            type: string
-            format: date-time
-            description: When the token stops working.
           gaps:
             type: array
             items:
@@ -16252,10 +16304,7 @@ components:
           risk:
             $ref: "#/components/schemas/Risk"
             description: How much the asked changes can hurt, which decides how they are confirmed.
-          token:
-            type: string
-            description: Send this to `apply` to carry out exactly this plan.
-      description: A plan and the token that applies it.
+      description: "A plan: the writes it makes, as the person reviews them and as `apply` takes them back."
     PlanTarget:
       type: object
       description: The object a planned write addresses.
@@ -16803,7 +16852,6 @@ components:
         description: "The plan creates a tools pod: what runs where, as whom, until when."
         required:
         - namespace
-        - pod
         - image
         - person
         - deadlineSeconds
@@ -16837,13 +16885,10 @@ components:
             description: Its image.
           namespace:
             type: string
-            description: Its namespace.
+            description: Its namespace. kube-apiserver names the pod when it is created.
           person:
             type: string
             description: "Who `kubectl` and `helm` act as: the person's user name."
-          pod:
-            type: string
-            description: Its name.
       - type: object
         description: The person's tools pod still runs; the terminal uses it, and nothing is written.
         required:
@@ -17110,6 +17155,11 @@ components:
           items:
             $ref: "#/components/schemas/FieldChange"
           description: The fields that change.
+        fill:
+          oneOf:
+          - $ref: "#/components/schemas/Fill"
+            description: The Secret values the apply fills in; the write holds a stand-in for each.
+          - type: "null"
         owners:
           type: array
           items:
@@ -17735,6 +17785,13 @@ components:
             description: |-
               Why the container log asked for cannot be read, on a [`Kind::LogUnavailable`]. A client
               tells the reason by this member, not by the wording of `detail`.
+          - type: "null"
+        unknown:
+          oneOf:
+          - $ref: "#/components/schemas/AppliedObject"
+            description: |-
+              The object whose write got no answer: the connection failed after the request was sent,
+              so kube-apiserver may or may not have written it. Read it to know.
           - type: "null"
         why:
           oneOf:
@@ -19536,6 +19593,30 @@ components:
             $ref: "#/components/schemas/SecretValue"
           propertyNames:
             type: string
+    ReviewedWrite:
+      type: object
+      description: One write of a plan, sent back to `apply` as the plan returned it.
+      required:
+      - target
+      - write
+      properties:
+        change:
+          type:
+          - integer
+          - "null"
+          description: For an object a `create` makes, the index of that change in the request.
+          minimum: 0
+        fill:
+          oneOf:
+          - $ref: "#/components/schemas/Fill"
+            description: The Secret values the apply fills in.
+          - type: "null"
+        target:
+          $ref: "#/components/schemas/PlanTarget"
+          description: The object.
+        write:
+          $ref: "#/components/schemas/PlannedWrite"
+          description: The write.
     Risk:
       type: object
       description: The risk of a plan's changes.
@@ -20312,6 +20393,23 @@ components:
             enum:
             - remove
       description: What to plan.
+    S3Keys:
+      type: object
+      description: The keys of an S3 destination a [`Fill`] copies.
+      required:
+      - destination
+      - accessKeyId
+      - secretAccessKey
+      properties:
+        accessKeyId:
+          type: string
+          description: The key the access key ID goes under.
+        destination:
+          type: string
+          description: The destination's name.
+        secretAccessKey:
+          type: string
+          description: The key the secret access key goes under.
     SeaweedAccessKey:
       type: object
       description: The access key services use, from an `S3Credentials` of the store.

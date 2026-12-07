@@ -473,6 +473,68 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
+    /// Given a cluster that refuses objects in a namespace that does not exist, when a new project
+    /// is applied, then the Namespace is written first and every write inside it is dry-run after
+    /// that and before it is sent.
+    #[tokio::test]
+    async fn a_new_projects_writes_are_each_dry_run_once_its_namespace_exists() {
+        let cluster = cluster();
+        cluster.update(|s| s.namespace_lifecycle = true);
+        let app = app(&cluster);
+        let (status, applied) = plan_and_apply(
+            &app,
+            "my-app",
+            json!([{"op": "createProject", "displayName": "My app"}]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let (writes, dry_runs) = cluster.inspect(|s| (s.writes.len(), s.dry_runs)).unwrap();
+        assert!(writes > 1, "{applied}");
+        assert_eq!(dry_runs, writes, "every write is dry-run first");
+    }
+
+    /// Given kube-apiserver made the new namespace's `default` ServiceAccount before the apply
+    /// reaches it, when the project is applied, then the dry run and the write patch its token
+    /// off instead of refusing the create.
+    #[tokio::test]
+    async fn a_new_project_whose_default_account_is_already_made_patches_it() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let changes = json!([{"op": "createProject", "displayName": "My app"}]);
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/my-app/plan",
+            Some(&json!({"changes": changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| {
+            s.dynamic.push(
+                serde_json::from_value(json!({"apiVersion": "v1", "kind": "ServiceAccount",
+                    "metadata": {"name": "default", "namespace": "my-app"}}))
+                .unwrap(),
+            );
+        });
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/my-app/apply",
+            Some(&crate::common::apply_body(&changes, &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        let account = writes
+            .iter()
+            .find(|w| w.target.kind == "ServiceAccount")
+            .expect("the default ServiceAccount is written");
+        assert!(
+            matches!(account.body, WriteBody::JsonPatch(_)),
+            "{account:?}"
+        );
+    }
+
     #[tokio::test]
     async fn a_new_project_is_one_created_namespace_with_the_label_and_shows_in_the_list() {
         let cluster = cluster();

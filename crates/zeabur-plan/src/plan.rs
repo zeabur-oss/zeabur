@@ -2108,66 +2108,6 @@ pub(crate) fn pod_spec_steps(kind: WorkloadKind) -> Vec<Step> {
         .collect()
 }
 
-/// What pins each object a plan writes, by `kind/name`, for the token.
-///
-/// A patch's first `test` pins it (the generation, else the `resourceVersion`), and for a deletion
-/// its `resourceVersion`, the precondition kube-apiserver checks. A patch that tests
-/// `metadata.finalizers` also pins them. Each object is keyed by its `apiVersion`, kind and name.
-#[must_use]
-pub fn versions(plan: &Plan) -> BTreeMap<String, String> {
-    plan.objects
-        .iter()
-        .filter_map(|o| {
-            let pin = match &o.write {
-                Write::Patch { operations } => operations
-                    .first()
-                    .and_then(|op| {
-                        let path = op.get("path")?.as_str()?;
-                        let value = op.get("value")?;
-                        (op.get("op")?.as_str()? == "test"
-                            && (path == "/metadata/generation"
-                                || path == "/metadata/resourceVersion"))
-                            .then(|| format!("{path}={value}"))
-                    })
-                    .map(|pin| match tested(operations, "/metadata/finalizers") {
-                        Some(finalizers) => format!("{pin} /metadata/finalizers={finalizers}"),
-                        None => pin,
-                    }),
-                Write::Delete {
-                    resource_version, ..
-                } => Some(format!(
-                    "/metadata/resourceVersion={}",
-                    json!(resource_version)
-                )),
-                Write::EphemeralContainers { operations } => operations.first().and_then(|op| {
-                    let value = op.get("value")?;
-                    (op.get("path")?.as_str()? == "/metadata/uid")
-                        .then(|| format!("/metadata/uid={value}"))
-                }),
-                Write::Create { .. } | Write::MergePatch { .. } => None,
-            };
-            pin.map(|pin| {
-                let key = format!(
-                    "{}/{}/{}",
-                    o.target.api_version, o.target.kind, o.target.name
-                );
-                (key, pin)
-            })
-        })
-        .collect()
-}
-
-/// The value a `test` operation of `operations` expects at `path`.
-fn tested<'v>(operations: &'v [Value], path: &str) -> Option<&'v Value> {
-    operations
-        .iter()
-        .find(|op| {
-            op.get("op").and_then(Value::as_str) == Some("test")
-                && op.get("path").and_then(Value::as_str) == Some(path)
-        })
-        .and_then(|op| op.get("value"))
-}
-
 /// The operations that set [`RESTARTED_AT`] to `now` in the metadata at `metadata`, testing the
 /// value it had when it was set before.
 fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<Value> {

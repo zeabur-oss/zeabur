@@ -1122,8 +1122,13 @@ impl<'a> Planner<'a> {
                 .iter()
                 .any(|field| operation.field.first() == Some(&Step::field(field)))
         });
-        for operation in operations {
+        for mut operation in operations {
             self.claim(index, &operation.field, &operation.shown)?;
+            if keys == Some(DataKind::Secret) {
+                // The write goes back through the browser at apply, so it carries no value read
+                // from the cluster; the `resourceVersion` test that leads the patch guards them.
+                operation.operations.retain(|op| !tests_secret_value(op));
+            }
             self.patch(index, operation.operations)?;
         }
         if let Some(data_kind) = keys
@@ -1139,6 +1144,16 @@ impl<'a> Planner<'a> {
         }
         Ok(())
     }
+}
+
+/// Whether `operation` tests a Secret's `data` or one of its values.
+fn tests_secret_value(operation: &Value) -> bool {
+    operation.get("op").and_then(Value::as_str) == Some("test")
+        && operation
+            .get("path")
+            .and_then(Value::as_str)
+            .and_then(|path| path.strip_prefix("/data"))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The first path where the merge patch `patch` gives a list, a map or a text where `stored` holds

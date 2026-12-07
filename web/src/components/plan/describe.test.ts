@@ -650,7 +650,6 @@ group("terminals", () => {
             image: "alpine/k8s",
             namespace: "shop",
             person: "alice",
-            pod: "zeabur-tools-1",
           },
         ],
       }),

@@ -47,6 +47,25 @@ pub(crate) async fn send(
     )
 }
 
+/// The apply request a person sends for the plan `planned` of `changes`: the changes and the
+/// planned writes, unchanged.
+pub(crate) fn apply_body(changes: &Value, planned: &Value) -> Value {
+    let writes: Vec<Value> = planned["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|o| {
+            json!({
+                "target": o["target"],
+                "write": o["write"],
+                "fill": o["fill"],
+                "change": o["change"],
+            })
+        })
+        .collect();
+    json!({"changes": changes, "writes": writes})
+}
+
 /// Plans `changes` for `project`, then applies the plan: the status and answer of the apply, or
 /// of the plan when planning failed.
 pub(crate) async fn plan_and_apply(
@@ -68,7 +87,7 @@ pub(crate) async fn plan_and_apply(
         app,
         "POST",
         &format!("/api/v1/projects/{project}/apply"),
-        Some(&json!({"token": planned["token"]})),
+        Some(&apply_body(&changes, &planned)),
     )
     .await
 }
@@ -87,7 +106,7 @@ pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Va
         app,
         "POST",
         &format!("/api/v1/projects/{project}/apply"),
-        Some(&json!({"token": planned["token"]})),
+        Some(&apply_body(&changes, &planned)),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");

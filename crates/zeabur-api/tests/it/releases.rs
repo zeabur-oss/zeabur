@@ -163,8 +163,8 @@ mod tests {
         assert!(matches!(&writes[1], WriteBody::JsonPatch(_)));
     }
 
-    /// The plan of a Secret's YAML edit shows no value: neither the one written nor the one its
-    /// `test` operation compares.
+    /// The plan of a Secret's YAML edit carries the values typed and none read from the cluster:
+    /// its write tests no value under `data`.
     #[tokio::test]
     async fn a_secret_yaml_edit_shows_no_value_in_the_plan() {
         let cluster = cluster();
@@ -182,18 +182,24 @@ mod tests {
         let text = operations.to_string();
         assert!(text.contains("aHVudGVyMw=="), "{text}");
         let shown = planned.to_string();
-        for value in [
-            "aHVudGVyMg==",
-            "aHVudGVyMw==",
-            "plain-typed-value",
-            "hunter",
-        ] {
-            assert!(!shown.contains(value), "the plan shows a Secret value");
+        for value in ["aHVudGVyMg==", "hunter2"] {
+            assert!(
+                !shown.contains(value),
+                "the plan shows a value read: {shown}"
+            );
         }
+        assert!(
+            operations
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|op| op["op"] != "test" || !op["path"].as_str().unwrap().starts_with("/data")),
+            "{text}"
+        );
     }
 
     /// A Secret's key changes are one merge patch of those keys: the Secret's values are not
-    /// read, and the plan shows none.
+    /// read, and the plan shows none of them.
     #[tokio::test]
     async fn a_secret_key_edit_is_a_merge_patch_that_reads_no_value() {
         let cluster = cluster();
@@ -212,8 +218,11 @@ mod tests {
         );
         assert_eq!(cluster.inspect(|s| s.secret_reads).unwrap(), 0);
         let shown = planned.to_string();
-        for value in ["aHVudGVyMw==", "hunter"] {
-            assert!(!shown.contains(value), "the plan shows a Secret value");
+        for value in ["aHVudGVyMg==", "hunter2"] {
+            assert!(
+                !shown.contains(value),
+                "the plan shows a value read: {shown}"
+            );
         }
     }
 

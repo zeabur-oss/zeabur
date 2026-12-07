@@ -39,8 +39,7 @@ use super::writes::{
 use crate::error::{ApiError, Problems, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, PlanKey, TokenError};
-use crate::projects::writes::token_problem;
+use crate::plan_token::{self as token, PlanKey, TokenError, token_problem};
 use crate::settings::{IdentitySettings, ServiceAddress};
 
 /// Sealed members' plans start with this, so a project's token never opens as one, nor the
@@ -1420,7 +1419,7 @@ mod tests {
             token::open_as::<Claims>(&key, PREFIX, &sealed).unwrap(),
             claims
         );
-        assert!(token::verify(&key, &sealed, 0).is_err());
+        assert!(token::open_as::<Claims>(&key, "v2.", &sealed).is_err());
     }
 
     #[test]

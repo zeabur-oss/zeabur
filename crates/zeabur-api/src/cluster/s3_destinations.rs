@@ -53,8 +53,7 @@ use zeabur_plan::{Change, PlanRequest};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError};
-use crate::projects::writes::token_problem;
+use crate::plan_token::{self as token, TokenError, token_problem};
 
 /// The namespace the destinations are kept in.
 pub const NAMESPACE: &str = "zeabur-s3-destinations";

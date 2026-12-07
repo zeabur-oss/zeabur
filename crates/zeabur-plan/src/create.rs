@@ -16,11 +16,10 @@
 //! [k8s-create]: https://kubernetes.io/docs/reference/using-api/api-concepts/#api-verbs
 
 use serde_json::{Map, Value, json};
-use zeabur_graph::manifest::HIDDEN;
 use zeabur_model::kernel::dns::is_rfc1035_label;
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_DATABASE};
 
-use crate::change::{Change, Plan, Target, Write};
+use crate::change::{Change, Target};
 use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
@@ -331,64 +330,6 @@ fn check_database_label(object: &Value) -> Result<(), PlanError> {
 
 fn group_of(api_version: &str) -> &str {
     api_version.rsplit_once('/').map_or("", |(group, _)| group)
-}
-
-impl Plan {
-    /// The plan as a person may see it: the values a write puts in a Secret are hidden, as the
-    /// objects before and after already show them. The writes themselves are made again from the
-    /// request when the plan is applied.
-    #[must_use]
-    pub fn without_secret_values(mut self) -> Self {
-        for object in &mut self.objects {
-            if !(object.target.api_version == "v1" && object.target.kind == "Secret") {
-                continue;
-            }
-            match &mut object.write {
-                Write::Create { body } => *body = zeabur_graph::manifest::clean(body),
-                Write::Patch { operations } => {
-                    for operation in operations {
-                        let secret =
-                            operation
-                                .get("path")
-                                .and_then(Value::as_str)
-                                .is_some_and(|path| {
-                                    ["/data", "/stringData"].iter().any(|field| {
-                                        path.strip_prefix(field).is_some_and(|rest| {
-                                            rest.is_empty() || rest.starts_with('/')
-                                        })
-                                    })
-                                });
-                        if let (true, Some(value)) = (secret, operation.get_mut("value")) {
-                            hide(value);
-                        }
-                    }
-                }
-                Write::MergePatch { body } => {
-                    // A removal (`null`) stays as it is: it carries no value.
-                    for field in ["data", "stringData"] {
-                        if let Some(data) = body.get_mut(field).and_then(Value::as_object_mut) {
-                            for value in data.values_mut() {
-                                if !value.is_null() {
-                                    *value = json!(HIDDEN);
-                                }
-                            }
-                        }
-                    }
-                }
-                Write::Delete { .. } | Write::EphemeralContainers { .. } => {}
-            }
-        }
-        self
-    }
-}
-
-fn hide(value: &mut Value) {
-    match value {
-        Value::Object(map) => map.values_mut().for_each(hide),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
-            *value = json!(HIDDEN);
-        }
-    }
 }
 
 #[cfg(test)]

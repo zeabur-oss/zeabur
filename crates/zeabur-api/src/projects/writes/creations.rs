@@ -187,15 +187,7 @@ pub(super) async fn dry_run(
 /// `problem` without any value a Secret in `plan` has once written, as written or base64: a
 /// message from kube-apiserver or a policy may quote the object, as a `422` to a patch does.
 pub(super) fn without_secret_values(problem: Problem, plan: &Plan) -> Problem {
-    let values = secret_values(plan);
-    if values.is_empty() {
-        return problem;
-    }
-    let Ok(mut json) = serde_json::to_value(&problem) else {
-        return problem;
-    };
-    scrub(&mut json, &values);
-    serde_json::from_value(json).unwrap_or(problem)
+    scrubbed(problem, secret_values(plan))
 }
 
 /// `plan` without any value a Secret in it has once written in the warnings of its objects, as
@@ -210,45 +202,106 @@ pub(super) fn warnings_without_secret_values(plan: &mut Plan) {
     }
 }
 
+/// `problem` without any value a Secret of `writes` holds once written, as
+/// [`without_secret_values`] for a plan: at apply, the writes are all there is.
+pub(crate) fn without_written_values(problem: Problem, writes: &[super::ReviewedWrite]) -> Problem {
+    let mut values = Vec::new();
+    for write in writes {
+        if is_secret(&write.target) {
+            written_values(&write.write, &mut values);
+        }
+    }
+    scrubbed(problem, values)
+}
+
+fn scrubbed(problem: Problem, mut values: Vec<String>) -> Problem {
+    values.retain(|v| !v.is_empty());
+    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    if values.is_empty() {
+        return problem;
+    }
+    let Ok(mut json) = serde_json::to_value(&problem) else {
+        return problem;
+    };
+    scrub(&mut json, &values);
+    serde_json::from_value(json).unwrap_or(problem)
+}
+
+fn is_secret(target: &zeabur_plan::Target) -> bool {
+    target.api_version == "v1" && target.kind == "Secret"
+}
+
 /// The values the Secrets of `plan` hold once written, as written and in or out of base64, the
 /// longest first: those of the object as planned and those of the write, which holds the values
 /// the apply fills in.
 fn secret_values(plan: &Plan) -> Vec<String> {
     let mut values: Vec<String> = Vec::new();
-    for object in &plan.objects {
-        if !(object.target.api_version == "v1" && object.target.kind == "Secret") {
-            continue;
-        }
-        let written = match &object.write {
-            Write::Create { body } | Write::MergePatch { body } => Some(body),
-            Write::Patch { .. } | Write::Delete { .. } | Write::EphemeralContainers { .. } => None,
-        };
-        // Edge: the bodies as the plan carries and sends them, any shape.
-        for (body, key) in std::iter::once(&object.raw_after)
-            .chain(written)
-            .flat_map(|body| [(body, "data"), (body, "stringData")])
-        {
-            for value in body
-                .get(key)
-                .and_then(Value::as_object)
-                .into_iter()
-                .flat_map(|m| m.values())
-                .filter_map(Value::as_str)
-            {
-                values.push(value.to_owned());
-                if key == "data" {
-                    if let Some(decoded) = decode(value) {
-                        values.push(decoded);
-                    }
-                } else {
-                    values.push(encode(value));
-                }
-            }
-        }
+    for object in plan.objects.iter().filter(|o| is_secret(&o.target)) {
+        body_values(&object.raw_after, &mut values);
+        written_values(&object.write, &mut values);
     }
     values.retain(|v| !v.is_empty());
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));
     values
+}
+
+/// The values `write` puts in a Secret: in a body's `data` and `stringData`, and in the value of
+/// a patch operation on either.
+fn written_values(write: &Write, values: &mut Vec<String>) {
+    match write {
+        Write::Create { body } | Write::MergePatch { body } => body_values(body, values),
+        Write::Patch { operations } => {
+            for operation in operations {
+                let Some(path) = operation.get("path").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(value) = operation.get("value") else {
+                    continue;
+                };
+                for key in ["data", "stringData"] {
+                    let Some(rest) = path.strip_prefix('/').and_then(|p| p.strip_prefix(key))
+                    else {
+                        continue;
+                    };
+                    if rest.is_empty() {
+                        body_values(&serde_json::json!({ key: value }), values);
+                    } else if rest.starts_with('/')
+                        && let Some(text) = value.as_str()
+                    {
+                        push_value(key, text, values);
+                    }
+                }
+            }
+        }
+        Write::Delete { .. } | Write::EphemeralContainers { .. } => {}
+    }
+}
+
+/// The values of `body`'s `data` and `stringData`. Edge: a body as the plan carries and sends
+/// it, any shape.
+fn body_values(body: &Value, values: &mut Vec<String>) {
+    for key in ["data", "stringData"] {
+        for value in body
+            .get(key)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|m| m.values())
+            .filter_map(Value::as_str)
+        {
+            push_value(key, value, values);
+        }
+    }
+}
+
+fn push_value(key: &str, value: &str, values: &mut Vec<String>) {
+    values.push(value.to_owned());
+    if key == "data" {
+        if let Some(decoded) = decode(value) {
+            values.push(decoded);
+        }
+    } else {
+        values.push(encode(value));
+    }
 }
 
 fn scrub(value: &mut Value, secrets: &[String]) {

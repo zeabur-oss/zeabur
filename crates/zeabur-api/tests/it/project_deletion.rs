@@ -14,7 +14,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, plan_and_apply, send};
+    use crate::common::{app, apply_body, plan_and_apply, send};
 
     fn namespace(name: &str, extra: &Value) -> Namespace {
         let mut object = json!({"apiVersion": "v1", "kind": "Namespace",
@@ -137,6 +137,39 @@ mod tests {
                 .any(|p| p["name"] == "shop"),
             "{list}"
         );
+    }
+
+    /// Given a deletion plan, when a database is made in the project before the apply, then the
+    /// apply is refused with `409` and nothing is deleted: the review did not show its loss.
+    #[tokio::test]
+    async fn a_database_made_after_the_plan_refuses_the_deletion() {
+        let cluster = cluster(namespace("shop", &json!({})));
+        let app = app(&cluster);
+        let changes = json!([{"op": "deleteProject"}]);
+        let (status, plan) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes": changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        cluster.update(|s| {
+            let mut late = database(&[]);
+            late.metadata.name = Some("late".to_owned());
+            late.metadata.uid = Some("late-uid".to_owned());
+            s.dynamic.push(late);
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&changes, &plan)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["type"], "/problems/changed", "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
     #[tokio::test]
@@ -463,7 +496,10 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(
+                &json!([{"op": "forceDeleteProject"}]),
+                &planned,
+            )),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");

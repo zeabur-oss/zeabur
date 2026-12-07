@@ -1241,15 +1241,16 @@ pub struct PlannedObject {
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub raw_after: Value,
-    /// The Secret values the apply fills in; the plan holds a stand-in for each.
-    #[serde(skip)]
-    #[cfg_attr(feature = "openapi", schema(ignore))]
+    /// The Secret values the apply fills in; the write holds a stand-in for each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
 }
 
 /// What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
 /// in: a value the server makes, or one it reads as the person. The plan never holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Fill {
     /// The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
     DeployKey,
@@ -1258,7 +1259,9 @@ pub enum Fill {
 }
 
 /// The keys of an S3 destination a [`Fill`] copies.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct S3Keys {
     /// The destination's name.
     pub destination: String,
@@ -1538,10 +1541,8 @@ pub enum Warning {
     /// The plan creates a tools pod: what runs where, as whom, until when.
     #[serde(rename_all = "camelCase")]
     ToolsPod {
-        /// Its namespace.
+        /// Its namespace. kube-apiserver names the pod when it is created.
         namespace: String,
-        /// Its name.
-        pod: String,
         /// Its image.
         image: String,
         /// Who `kubectl` and `helm` act as: the person's user name.

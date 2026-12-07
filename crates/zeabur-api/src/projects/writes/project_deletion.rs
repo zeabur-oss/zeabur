@@ -33,11 +33,11 @@ use zeabur_plan::json::{meta_of, read_at};
 use zeabur_plan::terminal::{self as plans, ToolsScope};
 use zeabur_plan::{
     BackupKind, BackupStore, DeletionInput, Input, Plan, PlanRequest, ProjectBackup, ProjectObject,
-    Reads, Warning,
+    Reads, Target, Warning,
 };
 
 use super::terminal::{self, Planner};
-use super::{Applied, plan_problem, refusal, refused, write_request};
+use super::{Applied, ReviewedWrite, plan_problem, refusal, refused, write_request};
 use crate::error::{ApiError, get_read, project_read, read_problem};
 use crate::projects::namespace::held_objects;
 use crate::projects::snapshot;
@@ -510,58 +510,81 @@ pub(super) async fn apply(
     planner: &Planner<'_>,
     cluster: &dyn Cluster,
     project: &str,
-    plan: &Plan,
+    writes: &[ReviewedWrite],
 ) -> Result<Vec<Applied>, ApiError> {
-    let writes: Vec<(zeabur_plan::Target, WriteRequest)> = plan
-        .objects
+    refuse_unreviewed(cluster, project, writes).await?;
+    let requests: Vec<(&Target, WriteRequest)> = writes
         .iter()
-        .map(|o| {
-            (
-                o.target.clone(),
-                write_request(project, &o.target, &o.write),
-            )
-        })
+        .map(|w| (&w.target, write_request(project, &w.target, &w.write)))
         .collect();
-    for (target, write) in &writes {
+    for (target, write) in &requests {
         let dry = WriteRequest {
             dry_run: true,
             ..write.clone()
         };
         if let Err(error) = cluster.write(&dry).await {
             let problem = refused(cluster, project, target, write, error).await;
-            return Err(ApiError::from(refusal(problem, plan, target, &[])));
+            return Err(ApiError::from(refusal(problem, writes, target, &[])));
         }
     }
-    let (databases, namespace): (Vec<_>, Vec<_>) = writes
+    let (databases, namespace): (Vec<_>, Vec<_>) = requests
         .into_iter()
         .partition(|(target, _)| target.namespaced());
     let mut applied = Vec::new();
     for (target, write) in &databases {
-        write_one(cluster, project, plan, target, write, &mut applied).await?;
+        write_one(cluster, project, writes, target, write, &mut applied).await?;
     }
-    let pending: Vec<&(zeabur_plan::Target, WriteRequest)> = databases.iter().collect();
+    let pending: Vec<&(&Target, WriteRequest)> = databases.iter().collect();
     wait_gone(cluster, project, &pending).await;
     for (target, write) in &namespace {
-        write_one(cluster, project, plan, target, write, &mut applied).await?;
+        write_one(cluster, project, writes, target, write, &mut applied).await?;
     }
     delete_tools_pods(planner, cluster, project).await;
     Ok(applied)
 }
 
+/// Refuses when the project has a database object the reviewed writes do not delete: one made
+/// after the plan, whose loss the review did not show.
+async fn refuse_unreviewed(
+    cluster: &dyn Cluster,
+    project: &str,
+    writes: &[ReviewedWrite],
+) -> Result<(), ApiError> {
+    let reviewed = |database: &ProjectObject| {
+        let name = meta_of(&database.object).name.unwrap_or_default();
+        writes.iter().any(|w| {
+            let group = w.target.api_version.rsplit_once('/').map_or("", |(g, _)| g);
+            group == database.resource.group
+                && w.target.plural == database.resource.resource
+                && w.target.name == name
+        })
+    };
+    let mut unreadable = Vec::new();
+    let databases = databases(cluster, project, &mut unreadable).await?;
+    let Some(database) = databases.iter().find(|d| !reviewed(d)) else {
+        return Ok(());
+    };
+    Err(ApiError::from(Problem::new(
+        Kind::Changed,
+        format!(
+            "{} {} was made in project {project} after the plan, so the review does not show its loss. Plan the deletion again.",
+            read_at::<String>(&database.object, "/kind").unwrap_or_default(),
+            meta_of(&database.object).name.unwrap_or_default()
+        ),
+    )))
+}
+
 async fn write_one(
     cluster: &dyn Cluster,
     project: &str,
-    plan: &Plan,
-    target: &zeabur_plan::Target,
+    writes: &[ReviewedWrite],
+    target: &Target,
     write: &WriteRequest,
     applied: &mut Vec<Applied>,
 ) -> Result<(), ApiError> {
     match cluster.write(write).await {
         Ok(written) => {
-            applied.push(Applied {
-                target: target.clone(),
-                resource_version: written.resource_version,
-            });
+            applied.push(Applied::of(target.clone(), written));
             Ok(())
         }
         Err(error)
@@ -571,18 +594,14 @@ async fn write_one(
         }
         Err(error) => {
             let problem = refused(cluster, project, target, write, error).await;
-            Err(ApiError::from(refusal(problem, plan, target, applied)))
+            Err(ApiError::from(refusal(problem, writes, target, applied)))
         }
     }
 }
 
 /// Waits until each of `deleted` is gone, or [`DATABASE_WAIT`] has passed. A failed watch ends
 /// the wait for that object.
-async fn wait_gone(
-    cluster: &dyn Cluster,
-    project: &str,
-    deleted: &[&(zeabur_plan::Target, WriteRequest)],
-) {
+async fn wait_gone(cluster: &dyn Cluster, project: &str, deleted: &[&(&Target, WriteRequest)]) {
     let gone = async {
         for (target, write) in deleted {
             let resource = write.target.resource();

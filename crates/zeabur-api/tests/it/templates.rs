@@ -14,7 +14,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::send;
+    use crate::common::{apply_body, send};
     use crate::support::{FixtureCatalog, TestApi, fixture_templates};
 
     fn cluster() -> MemoryCluster {
@@ -124,7 +124,6 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        assert!(!planned.to_string().contains(&"a".repeat(43)), "{planned}");
         // The database and the domain start too.
         let preview = &planned["preview"];
         assert_eq!(preview["databases"][0]["name"], "miniflux-db", "{preview}");
@@ -133,7 +132,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(&miniflux()["changes"], &planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -200,7 +199,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(&miniflux()["changes"], &planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -308,18 +307,19 @@ mod tests {
         text.into_bytes()
     }
 
+    /// Apply writes what the person reviewed: another replica whose catalogue renders the
+    /// template otherwise writes the reviewed objects all the same.
     #[tokio::test]
-    async fn a_plan_applies_on_another_catalogue_only_if_its_templates_render_the_same() {
+    async fn a_plan_applies_its_reviewed_writes_on_a_replica_with_another_catalogue() {
         let cases = [
             (
                 "changed",
                 json!({"changes": [{"op": "template", "template": "ollama",
                     "revision": revision("ollama")}]}),
-                StatusCode::CONFLICT,
             ),
-            ("unchanged", miniflux(), StatusCode::OK),
+            ("unchanged", miniflux()),
         ];
-        for (name, request, want) in cases {
+        for (name, request) in cases {
             let cluster = cluster();
             serve_cloudnative_pg(&cluster);
             let replica = |catalog: FixtureCatalog| {
@@ -343,12 +343,16 @@ mod tests {
                 &fetched,
                 "POST",
                 "/api/v1/projects/shop/apply",
-                Some(&json!({"token": planned["token"]})),
+                Some(&apply_body(&request["changes"], &planned)),
             )
             .await;
-            assert_eq!(status, want, "{name}: {applied}");
-            let written = cluster.inspect(|s| !s.writes.is_empty()).unwrap();
-            assert_eq!(written, want == StatusCode::OK, "{name}");
+            assert_eq!(status, StatusCode::OK, "{name}: {applied}");
+            let written = cluster.inspect(|s| s.writes.len()).unwrap();
+            assert_eq!(
+                written,
+                planned["objects"].as_array().unwrap().len(),
+                "{name}"
+            );
         }
     }
 

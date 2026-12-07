@@ -46,8 +46,7 @@ use zeabur_modules::alertmanager::{
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError};
-use crate::projects::writes::token_problem;
+use crate::plan_token::{self as token, TokenError, token_problem};
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";

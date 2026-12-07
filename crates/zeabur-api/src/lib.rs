@@ -9,7 +9,8 @@
 //! mean something inside the project graph, which the document holds whole.
 //!
 //! Every write to a project goes through `plan` and `apply` (see the `projects::writes` module):
-//! the plan token is the precondition of an apply, so writes need no `If-Match`, `412` or `428`. A
+//! the preconditions of the reviewed writes (`test` operations, uid and `resourceVersion`) are
+//! those of an apply, so writes need no `If-Match`, `412` or `428`. A
 //! rollback is a plan too (the `rollback` change), as are storage, probes, compute and YAML
 //! edits, adopting a namespace, letting it go and a project's details, so there is one write
 //! path. Zeabur's own settings are not a project's: a `PUT` writes their ConfigMap directly, as

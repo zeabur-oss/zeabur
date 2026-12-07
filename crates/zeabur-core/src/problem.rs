@@ -415,6 +415,10 @@ pub struct Problem {
     /// not one transaction, so these stay; a client can offer to delete exactly these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applied: Vec<AppliedObject>,
+    /// The object whose write got no answer: the connection failed after the request was sent,
+    /// so kube-apiserver may or may not have written it. Read it to know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<AppliedObject>,
 }
 
 /// Where in a request a problem lies.
@@ -446,6 +450,12 @@ pub struct AppliedObject {
     /// Its `resourceVersion` after the write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_version: Option<String>,
+    /// Its `uid` after the write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
+    /// Its `metadata.generation` after the write, for the kinds that keep one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<i64>,
 }
 
 /// Why a container's log cannot be read, from the kubelet's answer.
@@ -532,6 +542,7 @@ impl Problem {
             unavailable_log: None,
             at: None,
             applied: Vec::new(),
+            unknown: None,
         }
     }
 
@@ -656,6 +667,7 @@ impl Problem {
             unavailable_log: self.unavailable_log,
             at: self.at,
             applied: self.applied,
+            unknown: self.unknown,
             ..Self::new(kind, self.detail)
         }
     }
