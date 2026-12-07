@@ -15,6 +15,6 @@
     }
   ],
   "warnings": [
-    {"code": "httpOnly", "hostname": "www.example.test", "reason": "noIssuer"}
+    {"type": "httpOnly", "hostname": "www.example.test", "reason": "noIssuer"}
   ]
 }

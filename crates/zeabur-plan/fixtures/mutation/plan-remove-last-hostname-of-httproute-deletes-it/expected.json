@@ -6,7 +6,7 @@
     }
   ],
   "warnings": [
-    {"code": "routeDeleted", "route": {"kind": "HTTPRoute", "name": "web"}, "hostname": "old.example.test"}
+    {"type": "routeDeleted", "route": {"kind": "HTTPRoute", "name": "web"}, "hostname": "old.example.test"}
   ],
   "impact": [{"kind": "Deployment", "name": "web"}]
 }
