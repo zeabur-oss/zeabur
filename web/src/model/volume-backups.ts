@@ -1,17 +1,14 @@
-// A volume's backups with K8up: a Secret with the bucket's keys and the restic repository
-// password, the claim labelled for selection, and a `Schedule` that backs up that claim alone and
-// prunes by its retention.
-// https://docs.k8up.io/k8up/2.16/references/api-reference.html
+// A volume's backups with K8up. The server builds the changes that set a schedule up
+// (`planVolumeBackups`); this module reads schedules and builds the one-off changes.
 import type { Schemas } from "@/api/client"
-import { backupCron, DEFAULT_TIME, shiftTime } from "@/lib/backup-time"
+import { rules } from "@/api/rules"
+import { DEFAULT_TIME } from "@/lib/backup-time"
 import {
   backupName,
-  newPassword,
   targetProblems,
   type BackupTarget,
   type TargetProblem,
 } from "@/model/databases"
-import { AWS_KEYS, keysSecret } from "@/model/s3-destinations"
 import { providerState, type ProviderState } from "@/lib/status"
 
 type Change = Schemas.Change
@@ -20,60 +17,20 @@ type Schedule = Schemas.BackupSchedule
 type Service = Pick<Schemas.Service, "runAs" | "podSecurity">
 
 /** Who K8up's backup and prune pods run as: the service's own user. */
-export type BackupUser =
-  | { root: true }
-  | { root: false; user?: number; group?: number; fsGroup?: number }
+export type BackupUser = Schemas.BackupUser
 
 /** Root only when the service may run as root itself: it sets user 0, or it sets no user and
  * does not meet the restricted level. */
 export function backupUser(service: Service): BackupUser {
   const { user, group, fsGroup } = service.runAs ?? {}
-  if (user === 0 || (user == null && service.podSecurity !== "restricted")) return { root: true }
+  if (user === 0 || (user == null && service.podSecurity !== "restricted")) return { type: "root" }
   return {
-    root: false,
+    type: "user",
     ...(user == null ? {} : { user }),
     ...(group == null ? {} : { group }),
     ...(fsGroup == null ? {} : { fsGroup }),
   }
 }
-
-/** A PodConfig that K8up merges into its pods; the container's name is K8up's to set. */
-function restrictedPods(name: string, as: Extract<BackupUser, { root: false }>) {
-  return {
-    apiVersion: "k8up.io/v1",
-    kind: "PodConfig",
-    metadata: { name },
-    spec: {
-      template: {
-        spec: {
-          securityContext: {
-            runAsNonRoot: true,
-            ...(as.user === undefined ? {} : { runAsUser: as.user }),
-            ...(as.group === undefined ? {} : { runAsGroup: as.group }),
-            ...(as.fsGroup === undefined
-              ? {}
-              : { fsGroup: as.fsGroup, fsGroupChangePolicy: "OnRootMismatch" }),
-            seccompProfile: { type: "RuntimeDefault" },
-          },
-          containers: [
-            {
-              name: "backup",
-              securityContext: {
-                allowPrivilegeEscalation: false,
-                capabilities: { drop: ["ALL"] },
-              },
-            },
-          ],
-        },
-      },
-    },
-  }
-}
-
-/** K8up backs up only annotated claims when installed from the catalogue. */
-const BACKUP_ANNOTATION = "k8up.io/backup"
-/** The label a volume's `Schedule` selects its claim by, and Zeabur's restores carry. */
-const VOLUME_LABEL = "zeabur.com/backup-volume"
 
 export interface VolumeTarget extends BackupTarget {
   /** The newest backups to keep, whatever their age. */
@@ -99,7 +56,13 @@ const count = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= 
 
 export function volumeTargetProblems(target: VolumeTarget): TargetProblem[] {
   const problems = targetProblems(target)
-  if (!problems.includes("keep") && !(count(target.keepLast, 100) && count(target.keepWeekly, 520)))
+  if (
+    !problems.includes("keep") &&
+    !(
+      count(target.keepLast, rules["VolumeBackupForm.keepLast"].maximum) &&
+      count(target.keepWeekly, rules["VolumeBackupForm.keepWeekly"].maximum)
+    )
+  )
     problems.push("keep")
   return problems
 }
@@ -107,73 +70,31 @@ export function volumeTargetProblems(target: VolumeTarget): TargetProblem[] {
 /** A label value has at most 63 characters. */
 export const labelable = (claim: string) => claim.length <= 63
 
-const names = (claim: string) => ({ secret: `${claim}-backup`, schedule: `${claim}-backup` })
-
-/** The bucket and folder, as K8up's `bucket` field takes them: restic reads a path after it. */
-const repository = (target: VolumeTarget, project: string, claim: string) =>
-  `${target.bucket.trim()}/${target.path.trim().replace(/^\/+|\/+$/g, "") || `${project}/${claim}`}`
+const scheduleName = (claim: string) => `${claim}-backup`
 
 const create = (object: Record<string, unknown>): Change => ({
   op: "create",
   object: { ...object },
 })
 
-/** The writes that back `claim` up on a schedule, to `target`, as `as`. */
-export function scheduleVolumeBackups(
-  project: string,
-  claim: string,
-  target: VolumeTarget,
-  as: BackupUser,
-  password = newPassword,
-): Change[] {
-  const { secret, schedule } = names(claim)
-  const region = target.region.trim()
-  return [
-    keysSecret(secret, target, AWS_KEYS, {
-      RESTIC_PASSWORD: password(),
-      ...(region ? { AWS_DEFAULT_REGION: region } : {}),
-    }),
-    ...(as.root ? [] : [create(restrictedPods(schedule, as))]),
-    {
-      op: "labelVolume",
-      claim,
-      labels: { [VOLUME_LABEL]: claim },
-      annotations: { [BACKUP_ANNOTATION]: "true" },
-    },
-    create({
-      apiVersion: "k8up.io/v1",
-      kind: "Schedule",
-      metadata: { name: schedule },
-      spec: {
-        backend: {
-          repoPasswordSecretRef: { name: secret, key: "RESTIC_PASSWORD" },
-          s3: {
-            endpoint: target.endpoint.trim().replace(/\/+$/, ""),
-            bucket: repository(target, project, claim),
-            accessKeyIDSecretRef: { name: secret, key: "AWS_ACCESS_KEY_ID" },
-            secretAccessKeySecretRef: { name: secret, key: "AWS_SECRET_ACCESS_KEY" },
-          },
-          ...(region ? { envFrom: [{ secretRef: { name: secret } }] } : {}),
-        },
-        // Backup and prune pods run as the service does.
-        ...(as.root
-          ? { podSecurityContext: { runAsUser: 0 } }
-          : { podConfigRef: { name: schedule } }),
-        backup: {
-          schedule: backupCron(target.time),
-          labelSelectors: [{ matchLabels: { [VOLUME_LABEL]: claim } }],
-        },
-        prune: {
-          schedule: backupCron(shiftTime(target.time, 60)),
-          retention: {
-            keepLast: target.keepLast,
-            keepDaily: target.keepDays,
-            keepWeekly: target.keepWeekly,
-          },
-        },
-      },
-    }),
-  ]
+/** The form as `planVolumeBackups` takes it. */
+export function volumeBackupForm(target: VolumeTarget, as: BackupUser): Schemas.VolumeBackupForm {
+  const { endpoint, bucket, path, region, time, keepDays, keepLast, keepWeekly } = target
+  return {
+    endpoint,
+    bucket,
+    path,
+    region,
+    keys:
+      target.destination === undefined
+        ? { type: "typed", accessKey: target.accessKey, secretKey: target.secretKey }
+        : { type: "destination", name: target.destination },
+    time,
+    keepDays,
+    keepLast,
+    keepWeekly,
+    as,
+  }
 }
 
 const coversClaim = (schedule: Schedule, claim: string) =>
@@ -185,12 +106,12 @@ export function scheduleOf(
   claim: string,
 ): Schedule | undefined {
   const k8up = data.schedules.filter((s) => s.provider === "k8up" && coversClaim(s, claim))
-  return k8up.find((s) => s.name.endsWith(`/${names(claim).schedule}`)) ?? k8up[0]
+  return k8up.find((s) => s.name.endsWith(`/${scheduleName(claim)}`)) ?? k8up[0]
 }
 
 /** Whether `schedule` is the one made for `claim` alone, so stopping it stops nothing else. */
 export const ownSchedule = (schedule: Schedule, claim: string) =>
-  schedule.name.endsWith(`/${names(claim).schedule}`)
+  schedule.name.endsWith(`/${scheduleName(claim)}`)
 
 /** The deletes that stop `schedule`. The Secret stays: its password restores the backups taken. */
 export function stopVolumeBackups(schedule: Schedule): Change[] {

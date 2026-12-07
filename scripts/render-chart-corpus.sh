@@ -90,7 +90,7 @@ filter() {
 # own types; tests check the types against them.
 crd_names() {
   case $1 in
-  k8up) echo "backups.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
+  k8up) echo "backups.k8up.io podconfigs.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
   seaweedfs-operator) echo "buckets.seaweed.seaweedfs.com s3credentials.seaweed.seaweedfs.com s3identities.seaweed.seaweedfs.com s3policies.seaweed.seaweedfs.com s3policybindings.seaweed.seaweedfs.com seaweeds.seaweed.seaweedfs.com" ;;
   system-upgrade-controller) echo "plans.upgrade.cattle.io" ;;
   falco) echo "policyreports.wgpolicyk8s.io clusterpolicyreports.wgpolicyk8s.io" ;;

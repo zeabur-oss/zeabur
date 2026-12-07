@@ -65,6 +65,7 @@ pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;
 pub mod usage;
+pub mod volume_backups;
 pub mod volume_restores;
 pub mod writes;
 

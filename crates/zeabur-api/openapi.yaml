@@ -5067,6 +5067,45 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volumes/{claim}/backups/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
+        a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
+        annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+      operationId: planVolumeBackups
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claim
+        in: path
+        description: The claim
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VolumeBackupForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/volumes/{claim}/restores":
     get:
       tags:
@@ -6023,6 +6062,39 @@ components:
       - stays
       - goes
       - unknown
+    BackupKeys:
+      oneOf:
+      - type: object
+        description: Keys the person typed.
+        required:
+        - accessKey
+        - secretKey
+        - type
+        properties:
+          accessKey:
+            type: string
+            description: The access key ID.
+          secretKey:
+            type: string
+            description: The secret access key.
+          type:
+            type: string
+            enum:
+            - typed
+      - type: object
+        description: The keys of a saved S3 destination, which the apply copies.
+        required:
+        - name
+        - type
+        properties:
+          name:
+            type: string
+            description: The destination's name.
+          type:
+            type: string
+            enum:
+            - destination
+      description: The keys of the bucket.
     BackupKind:
       type: string
       description: What a backup covers.
@@ -6241,6 +6313,68 @@ components:
       - volume
       - database
       - namespace
+    BackupTime:
+      type: object
+      description: "When a backup runs, in UTC: daily, or weekly on `day`."
+      required:
+      - weekly
+      - day
+      - minute
+      properties:
+        day:
+          type: integer
+          format: int32
+          description: The day of a weekly backup, Sunday 0.
+          maximum: 6
+          minimum: 0
+        minute:
+          type: integer
+          format: int32
+          description: Minutes past midnight.
+          maximum: 1439
+          minimum: 0
+        weekly:
+          type: boolean
+          description: Weekly on `day`; daily when false.
+    BackupUser:
+      oneOf:
+      - type: object
+        description: Root, which reads every file.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - root
+      - type: object
+        description: "Not root: the service's user, group and `fsGroup`, the image's when absent."
+        required:
+        - type
+        properties:
+          fsGroup:
+            type:
+            - integer
+            - "null"
+            format: int64
+            description: The `fsGroup`.
+          group:
+            type:
+            - integer
+            - "null"
+            format: int64
+            description: The group ID.
+          type:
+            type: string
+            enum:
+            - user
+          user:
+            type:
+            - integer
+            - "null"
+            format: int64
+            description: The user ID.
+      description: "Who K8up's backup and prune pods run as: the service's own user."
     BackupVerdict:
       type: object
       description: "What the Backups tab says first: the state, how it shows, and the backup it is about."
@@ -23030,6 +23164,58 @@ components:
       enum:
       - compose
       - suggestion
+    VolumeBackupForm:
+      type: object
+      description: A schedule of backups of one claim, to an S3 bucket.
+      required:
+      - endpoint
+      - bucket
+      - keys
+      - time
+      - keepDays
+      - keepLast
+      - keepWeekly
+      - as
+      properties:
+        as:
+          $ref: "#/components/schemas/BackupUser"
+          description: Who the backup and prune pods run as.
+        bucket:
+          type: string
+          description: The bucket.
+        endpoint:
+          type: string
+          description: "The bucket's endpoint: an `http` or `https` URL."
+        keepDays:
+          type: integer
+          format: int32
+          description: One backup a day, for this many days.
+          maximum: 365
+          minimum: 1
+        keepLast:
+          type: integer
+          format: int32
+          description: The newest backups to keep, whatever their age.
+          maximum: 100
+          minimum: 0
+        keepWeekly:
+          type: integer
+          format: int32
+          description: One backup a week, for this many weeks.
+          maximum: 520
+          minimum: 0
+        keys:
+          $ref: "#/components/schemas/BackupKeys"
+          description: The bucket's keys.
+        path:
+          type: string
+          description: The folder in the bucket; `<project>/<claim>` when empty.
+        region:
+          type: string
+          description: The bucket's region; the store's default when empty.
+        time:
+          $ref: "#/components/schemas/BackupTime"
+          description: When the backups run.
     VolumeDeletion:
       type: object
       description: A volume that goes with the project.

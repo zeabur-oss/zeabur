@@ -7,12 +7,14 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { CoverageRow, ObjectName, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { VolumeRestore } from "@/components/volume-restore"
@@ -27,8 +29,8 @@ import {
   newVolumeTarget,
   scheduleOf,
   ownSchedule,
-  scheduleVolumeBackups,
   stopVolumeBackups,
+  volumeBackupForm,
   volumeTargetProblems,
   type VolumeTarget,
 } from "@/model/volume-backups"
@@ -44,9 +46,9 @@ type ProjectBackups = Schemas.ProjectBackups
 type Service = Schemas.Service
 
 const userNote = (t: Translate, user: BackupUser) =>
-  user.root
+  user.type === "root"
     ? t("backups.volume.root")
-    : user.user === undefined
+    : user.user == null
       ? t("backups.volume.imageUser")
       : t("backups.volume.user", user.user)
 
@@ -297,9 +299,10 @@ function ScheduleDrawer({
   const t = useT()
   const [target, setTarget] = useState<VolumeTarget>(newVolumeTarget)
   const [tried, setTried] = useState(false)
+  const [failure, setFailure] = useState<unknown>(undefined)
   const step = usePlanStep(project, onClose)
   const enforced = useQuery(namespaceQuery(project)).data?.podSecurity
-  const refused = user.root && enforced === "restricted"
+  const refused = user.type === "root" && enforced === "restricted"
   const problems = volumeTargetProblems(target)
   const set = (patch: Partial<VolumeTarget>) => setTarget((v) => ({ ...v, ...patch }))
   const errors = (problem: (typeof problems)[number]) =>
@@ -309,11 +312,12 @@ function ScheduleDrawer({
   const review = () => {
     setTried(true)
     if (refused || problems.length > 0) return
-    step.plan({
-      title: t("db.backup.plan", claim),
-      changes: scheduleVolumeBackups(project, claim, target, user),
-      notes: [t("backups.volume.password", `${claim}-backup`), userNote(t, user)],
-    })
+    const notes = [t("backups.volume.password", `${claim}-backup`), userNote(t, user)]
+    setFailure(undefined)
+    void zeabur
+      .planVolumeBackups(project, claim, volumeBackupForm(target, user))
+      .then(({ changes }) => step.plan({ title: t("db.backup.plan", claim), changes, notes }))
+      .catch(setFailure)
   }
   const count = (key: "keepLast" | "keepDays" | "keepWeekly", label: string) => (
     <FormField label={label} errors={key === "keepDays" ? errors("keep") : []}>
@@ -377,6 +381,7 @@ function ScheduleDrawer({
           {count("keepDays", t("backups.volume.keepDaily"))}
           {count("keepWeekly", t("backups.volume.keepWeekly"))}
         </S3Fields>
+        {failure ? <Problem error={failure} /> : null}
       </ReviewForm>
     </PlanDrawer>
   )
