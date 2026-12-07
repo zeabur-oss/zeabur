@@ -325,14 +325,10 @@ async fn place(
         .await
         .map_err(failed)?;
     if let Some(refused) = unreadable.into_iter().next() {
-        let mut problem = Problem::from_kubernetes(
-            refused.kubernetes,
-            &format!("{} in project {project}", refused.resource),
-        );
-        if let Some(read) = reads
-            .iter()
-            .find(|r| r.resource().key() == refused.resource)
-        {
+        let resource = refused.resource();
+        let mut problem =
+            Problem::from_kubernetes(refused, &format!("{resource} in project {project}"));
+        if let Some(read) = reads.iter().find(|r| r.resource().key() == resource) {
             problem.deny(list_read(read.group, read.resource, Some(project)));
         }
         return Err(problem.into());

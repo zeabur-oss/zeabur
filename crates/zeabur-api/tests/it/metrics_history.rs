@@ -13,7 +13,7 @@ mod tests {
     use secrecy::ExposeSecret as _;
     use serde_json::{Value, json};
     use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
 
@@ -102,8 +102,8 @@ mod tests {
         )
     }
 
-    fn store_missing(_: &str) -> Result<Value, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn store_missing(_: &str) -> Result<Value, Status> {
+        Err(Status::new(
             404,
             "NotFound",
             "services \"vmsingle-vm-victoria-metrics-k8s-stack\" not found",
@@ -111,8 +111,8 @@ mod tests {
     }
 
     /// The store itself refuses Dana, who may not use `services/proxy`.
-    fn store_refuses(_: &str) -> Result<Value, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn store_refuses(_: &str) -> Result<Value, Status> {
+        Err(Status::new(
             403,
             "Forbidden",
             "User \"dana\" cannot get resource \"services/proxy\"",

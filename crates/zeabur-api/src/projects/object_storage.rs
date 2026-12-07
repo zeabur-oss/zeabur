@@ -12,6 +12,7 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::seaweedfs::{self, ObjectStorage};
@@ -21,7 +22,6 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProviderState, read_all};
 use crate::projects::members::Members;
-use crate::views::UnreadableView;
 
 /// A project's object storage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -36,7 +36,7 @@ pub struct ProjectObjectStorage {
     /// The stores, by name.
     pub items: Vec<ObjectStorage>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The object storage of a project, read as the person.
@@ -119,6 +119,6 @@ async fn read(
         state,
         component: crate::cluster::modules::component(catalogue, &seaweedfs::MODULE),
         items,
-        unreadable,
+        errors: unreadable,
     })
 }

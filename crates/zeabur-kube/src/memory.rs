@@ -22,7 +22,7 @@ use kube::api::DynamicObject;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use zeabur_core::problem::{Denied, KubernetesStatus};
+use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 
 mod files;
@@ -113,13 +113,13 @@ pub struct State {
     /// Objects whose writes, dry runs included, admission refuses after the person's rights
     /// allowed them, as `kind/name`, with kube-apiserver's answer: a quota's `403` or a
     /// webhook's `400` or `403`.
-    pub admission_refusals: BTreeMap<String, KubernetesStatus>,
+    pub admission_refusals: BTreeMap<String, Status>,
     /// The `Warning` headers kube-apiserver sends with each write of an object, dry runs
     /// included, as `kind/name`.
     pub write_warnings: BTreeMap<String, Vec<String>>,
     /// Objects whose dry run passes but whose write is refused, as `kind/name`, with
     /// kube-apiserver's answer: what changed in the cluster between the two.
-    pub write_refusals: BTreeMap<String, KubernetesStatus>,
+    pub write_refusals: BTreeMap<String, Status>,
     /// `ResourceQuotas` per namespace.
     pub resource_quotas: BTreeMap<String, Vec<ResourceQuota>>,
     /// ReplicaSets per namespace.
@@ -196,10 +196,10 @@ pub struct Run {
 /// How a Service answers a `GET` through the service proxy: from the path and query, its JSON,
 /// or the status kube-apiserver passes on (`403` for a refused proxy, `503` when the Service has
 /// no ready endpoint).
-pub type ProxyAnswer = fn(&str) -> Result<Value, KubernetesStatus>;
+pub type ProxyAnswer = fn(&str) -> Result<Value, Status>;
 
 /// [`ProxyAnswer`] for a body that is text.
-pub type ProxyTextAnswer = fn(&str) -> Result<String, KubernetesStatus>;
+pub type ProxyTextAnswer = fn(&str) -> Result<String, Status>;
 
 /// A [`Cluster`] whose answers come from a [`State`] the test controls.
 #[derive(Debug, Clone, Default)]
@@ -210,7 +210,7 @@ pub struct MemoryCluster {
 }
 
 fn forbidden(what: &str) -> ClusterError {
-    ClusterError::Status(KubernetesStatus::new(
+    ClusterError::Status(Status::new(
         403,
         "Forbidden",
         format!("{what} is forbidden"),
@@ -218,11 +218,7 @@ fn forbidden(what: &str) -> ClusterError {
 }
 
 fn not_found(what: &str) -> ClusterError {
-    ClusterError::Status(KubernetesStatus::new(
-        404,
-        "NotFound",
-        format!("{what} not found"),
-    ))
+    ClusterError::Status(Status::new(404, "NotFound", format!("{what} not found")))
 }
 
 /// The built-in kinds the in-memory cluster serves from [`State`]'s typed fields.
@@ -285,7 +281,7 @@ fn in_namespace<T: Serialize>(
 
 impl State {
     /// What admission answers a write of `what` (`kind/name`), dry run or not.
-    fn refusal(&self, what: &str, dry_run: bool) -> Option<KubernetesStatus> {
+    fn refusal(&self, what: &str, dry_run: bool) -> Option<Status> {
         self.admission_refusals
             .get(what)
             .or_else(|| (!dry_run).then(|| self.write_refusals.get(what)).flatten())
@@ -653,10 +649,14 @@ impl MemoryCluster {
     fn allowed(&self, namespace: Option<&str>) -> Result<MutexGuard<'_, State>, ClusterError> {
         let state = self.lock()?;
         if let Some(seconds) = state.busy {
-            return Err(ClusterError::Status(KubernetesStatus {
-                retry_after_seconds: Some(seconds),
-                ..KubernetesStatus::new(429, "TooManyRequests", "too many requests")
-            }));
+            return Err(ClusterError::Status(
+                Status::new(429, "TooManyRequests", "too many requests").with_details(
+                    StatusDetails {
+                        retry_after_seconds: Some(seconds),
+                        ..StatusDetails::default()
+                    },
+                ),
+            ));
         }
         if state.forbid_everything
             || namespace.is_some_and(|n| state.forbidden_namespaces.contains(n))
@@ -664,7 +664,7 @@ impl MemoryCluster {
             return Err(forbidden(namespace.unwrap_or("the cluster")));
         }
         if namespace.is_some_and(|n| state.failing_namespaces.contains(n)) {
-            return Err(ClusterError::Status(KubernetesStatus::new(
+            return Err(ClusterError::Status(Status::new(
                 500,
                 "InternalError",
                 "etcdserver: request timed out",
@@ -718,11 +718,7 @@ impl Cluster for MemoryCluster {
                 }
                 objects.unreadable.push(Unreadable {
                     resource: resource.clone(),
-                    status: KubernetesStatus::new(
-                        403,
-                        "Forbidden",
-                        format!("{resource} is forbidden"),
-                    ),
+                    status: Status::new(403, "Forbidden", format!("{resource} is forbidden")),
                 });
             }
             drop(state);
@@ -791,7 +787,7 @@ impl Cluster for MemoryCluster {
             state.previous_logs.get(&key).cloned().ok_or_else(|| {
                 // The kubelet's refusal, as kube-apiserver passes it on.
                 let container = options.container.as_deref().unwrap_or(pod);
-                ClusterError::Status(KubernetesStatus::new(
+                ClusterError::Status(Status::new(
                     400,
                     "BadRequest",
                     format!("previous terminated container {container:?} in pod {pod:?} not found"),
@@ -1185,11 +1181,7 @@ impl Cluster for MemoryCluster {
                 let state = self.lock()?;
                 if let Some(rules) = state.access_rules.get(namespace) {
                     return rules.clone().ok_or_else(|| {
-                        ClusterError::Status(KubernetesStatus::new(
-                            500,
-                            "InternalError",
-                            "the review failed",
-                        ))
+                        ClusterError::Status(Status::new(500, "InternalError", "the review failed"))
                     });
                 }
                 (
@@ -1396,7 +1388,7 @@ impl Cluster for MemoryCluster {
             let mut object = match (&request.body, &current) {
                 (WriteBody::Delete(_), _) => return Err(not_applied()),
                 (WriteBody::Create(_), Some(_)) => {
-                    return Err(ClusterError::Status(KubernetesStatus::new(
+                    return Err(ClusterError::Status(Status::new(
                         409,
                         "AlreadyExists",
                         format!("{} \"{}\" already exists", target.plural, target.name),
@@ -1518,7 +1510,7 @@ impl Cluster for MemoryCluster {
                 return Err(not_found(&format!("serviceaccounts \"{name}\"")));
             }
             if seconds < 600 {
-                return Err(ClusterError::Status(KubernetesStatus::new(
+                return Err(ClusterError::Status(Status::new(
                     422,
                     "Invalid",
                     "spec.expirationSeconds: may not specify a duration less than 10 minutes",
@@ -1708,7 +1700,7 @@ where
 /// the kinds that keep one; refused (`400`) when its kind's schema does not know a field.
 fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
     if let Some(field) = unknown_field(&target.kind, body) {
-        return Err(ClusterError::Status(KubernetesStatus::new(
+        return Err(ClusterError::Status(Status::new(
             400,
             "BadRequest",
             format!(
@@ -1878,7 +1870,7 @@ fn check_preconditions(
         if let Some(wanted) = wanted
             && *wanted != field(name)
         {
-            return Err(ClusterError::Status(KubernetesStatus::new(
+            return Err(ClusterError::Status(Status::new(
                 409,
                 "Conflict",
                 format!(
@@ -1900,7 +1892,7 @@ fn check_preconditions(
 ///
 /// [k8s-patch-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
 fn not_applied() -> ClusterError {
-    ClusterError::Status(KubernetesStatus::new(
+    ClusterError::Status(Status::new(
         422,
         "Invalid",
         "the server rejected our request due to an error in our request",
@@ -1912,10 +1904,16 @@ fn not_applied() -> ClusterError {
 ///
 /// [k8s-patch-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
 fn invalid(why: &str) -> ClusterError {
-    ClusterError::Status(KubernetesStatus {
-        names_invalid_field: true,
-        ..KubernetesStatus::new(422, "Invalid", why)
-    })
+    ClusterError::Status(
+        Status::new(422, "Invalid", why).with_details(StatusDetails {
+            causes: vec![StatusCause {
+                reason: zeabur_model::status::FIELD_VALUE_INVALID.to_owned(),
+                message: why.to_owned(),
+                field: String::new(),
+            }],
+            ..StatusDetails::default()
+        }),
+    )
 }
 
 /// The first field of `object` that the schema of `kind` does not know, as strict field

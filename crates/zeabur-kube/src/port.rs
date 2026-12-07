@@ -25,7 +25,7 @@ use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
-use zeabur_core::problem::{Denied, KubernetesStatus, Problem};
+use zeabur_core::problem::{Denied, Problem, Status};
 use zeabur_model::http_route::HttpRoute;
 
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
@@ -855,7 +855,30 @@ pub struct Unreadable {
     /// The resource, as `group/resource` (`deployments.apps`, `secrets`).
     pub resource: String,
     /// kube-apiserver's answer.
-    pub status: KubernetesStatus,
+    pub status: Status,
+}
+
+impl Unreadable {
+    /// kube-apiserver's answer, naming the resource in `details` as `NewForbidden` does when the
+    /// answer did not.
+    #[must_use]
+    pub fn into_status(self) -> Status {
+        let Self { resource, status } = self;
+        if status.details.as_ref().is_some_and(|d| !d.kind.is_empty()) {
+            return status;
+        }
+        let (kind, group) = resource.split_once('.').unwrap_or((resource.as_str(), ""));
+        let mut details = status.details.clone().map(|d| *d).unwrap_or_default();
+        details.kind = kind.to_owned();
+        details.group = group.to_owned();
+        status.with_details(details)
+    }
+}
+
+impl From<Unreadable> for Status {
+    fn from(unreadable: Unreadable) -> Self {
+        unreadable.into_status()
+    }
 }
 
 /// Facts about the whole cluster, for capability detection.
@@ -904,7 +927,7 @@ pub struct ClusterFacts {
 pub enum ClusterError {
     /// kube-apiserver answered with an error status.
     #[error("kube-apiserver: {0:?}")]
-    Status(KubernetesStatus),
+    Status(Status),
     /// kube-apiserver could not be reached, or the connection failed.
     #[error("cannot reach kube-apiserver: {0}")]
     Transport(String),
@@ -939,13 +962,13 @@ impl ClusterError {
         }
     }
 
-    /// Whether kube-apiserver refused the person (see [`KubernetesStatus::is_refusal`]).
+    /// Whether kube-apiserver refused the person (see [`Status::is_refusal`]).
     #[must_use]
     pub const fn is_refused(&self) -> bool {
         matches!(self, Self::Status(status) if status.is_refusal())
     }
 
-    /// Whether kube-apiserver answered `404` (see [`KubernetesStatus::is_not_found`]); a name
+    /// Whether kube-apiserver answered `404` (see [`Status::is_not_found`]); a name
     /// refused before it was sent is not this.
     #[must_use]
     pub const fn is_not_found(&self) -> bool {

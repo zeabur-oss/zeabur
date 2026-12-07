@@ -11,7 +11,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::Settings;
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
@@ -384,7 +384,7 @@ mod tests {
     /// A store with kube-state-metrics: two pods at a quarter core and 100 MiB, one of which
     /// restarted at its fourth point after an out-of-memory kill.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn store(path: &str) -> Result<Value, KubernetesStatus> {
+    fn store(path: &str) -> Result<Value, Status> {
         if path == "/api/v1/status/buildinfo" {
             return Ok(json!({"status": "success", "data": {"version": "2.24.0"}}));
         }
@@ -402,7 +402,7 @@ mod tests {
     }
 
     /// The same store without kube-state-metrics: no restart counts at all.
-    fn store_without_ksm(path: &str) -> Result<Value, KubernetesStatus> {
+    fn store_without_ksm(path: &str) -> Result<Value, Status> {
         let (query, ..) = range_query(path);
         if query.contains("kube_pod") {
             return Ok(
@@ -412,8 +412,8 @@ mod tests {
         store(path)
     }
 
-    fn refused(_: &str) -> Result<Value, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn refused(_: &str) -> Result<Value, Status> {
+        Err(Status::new(
             403,
             "Forbidden",
             "services \"vmsingle-vm-victoria-metrics-k8s-stack:8428\" is forbidden: User \"alice\" \
@@ -421,8 +421,8 @@ mod tests {
         ))
     }
 
-    fn no_endpoints(_: &str) -> Result<Value, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn no_endpoints(_: &str) -> Result<Value, Status> {
+        Err(Status::new(
             503,
             "ServiceUnavailable",
             "no endpoints available for service \"vmsingle-vm-victoria-metrics-k8s-stack:8428\"",
@@ -638,7 +638,7 @@ mod tests {
     /// A store scraping node-exporter, whose node is at its address, and the kubelet: vps-1's
     /// filesystem and shop's one volume, both nearly full.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn disk_store(path: &str) -> Result<Value, KubernetesStatus> {
+    fn disk_store(path: &str) -> Result<Value, Status> {
         let query = instant_query(path);
         let series = |name: &str, labels: Value, value: u64| {
             let mut metric = labels;
@@ -666,7 +666,7 @@ mod tests {
 
     /// A store that scrapes neither.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn bare_store(_: &str) -> Result<Value, KubernetesStatus> {
+    fn bare_store(_: &str) -> Result<Value, Status> {
         Ok(vector(&json!([])))
     }
 

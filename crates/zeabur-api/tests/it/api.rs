@@ -14,7 +14,7 @@ mod tests {
     use http_body_util::BodyExt as _;
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Node, Pod, Secret};
     use zeabur_kube::k8s_openapi::api::events::v1::Event;
@@ -1626,7 +1626,7 @@ mod tests {
         cluster.update(|s| {
             s.facts.unreadable.push(zeabur_kube::Unreadable {
                 resource: "customresourcedefinitions.apiextensions.k8s.io".to_owned(),
-                status: KubernetesStatus::new(403, "Forbidden", "forbidden"),
+                status: Status::new(403, "Forbidden", "forbidden"),
             });
         });
         let (status, _, body) = call(app(&cluster), "GET", "/api/v1/cluster/capabilities").await;

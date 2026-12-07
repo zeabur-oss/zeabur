@@ -29,7 +29,7 @@ use kube::api::TypeMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -56,7 +56,6 @@ use crate::plan_token::{self as token, TokenError};
 use crate::projects::backups::{BackupProvider, ProviderState, provider};
 use crate::projects::namespace::Permission;
 use crate::projects::writes::token_problem;
-use crate::views::UnreadableView;
 
 /// Sealed plans of this module start with this, so no other plan's token opens as one.
 const PREFIX: &str = "b1.";
@@ -92,7 +91,7 @@ pub struct ClusterBackups {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_from: Option<String>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// The backup tools of the cluster: K8up for volumes and Velero for whole projects.
     pub providers: Vec<BackupProvider>,
     /// What the Backups tab says first.
@@ -536,7 +535,7 @@ pub(crate) enum Velero {
     /// kube-apiserver does not serve Velero's API, or no Deployment runs its server.
     NotInstalled,
     /// The person may not list Deployments in every namespace.
-    Refused(UnreadableView),
+    Refused(Status),
 }
 
 /// Finds Velero's server Deployments by their labels; Velero works in their namespace. Without
@@ -691,7 +690,7 @@ async fn reading<K>(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<Parsed<K>>, ApiError>
 where
     K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
@@ -730,7 +729,7 @@ where
 fn empty(
     namespace: Option<&str>,
     state: ProviderState,
-    unreadable: Vec<UnreadableView>,
+    unreadable: Vec<Status>,
     providers: Vec<BackupProvider>,
 ) -> ClusterBackups {
     ClusterBackups {
@@ -744,7 +743,7 @@ fn empty(
         can_change: Permission::Unknown,
         can_restore: Permission::Unknown,
         keys_from: None,
-        unreadable,
+        errors: unreadable,
         providers,
         verdict: Verdict::of(if state == ProviderState::Refused {
             VerdictState::Refused
@@ -833,7 +832,7 @@ async fn read_velero(
     cluster: &dyn Cluster,
     namespace: &str,
     k8up: ProviderState,
-    mut unreadable: Vec<UnreadableView>,
+    mut unreadable: Vec<Status>,
     providers: impl Fn(ProviderState) -> Vec<BackupProvider>,
 ) -> Result<ClusterBackups, ApiError> {
     let within = Some(namespace);
@@ -908,7 +907,7 @@ async fn read_velero(
         can_change,
         can_restore,
         keys_from,
-        unreadable,
+        errors: unreadable,
         providers: providers(ProviderState::Installed),
     })
 }
@@ -916,7 +915,7 @@ async fn read_velero(
 /// Whether K8up is installed, from a cluster-wide read of its schedules.
 async fn k8up_state(
     cluster: &dyn Cluster,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<ProviderState, ApiError> {
     let resource = k8up::SCHEDULES.resource();
     Ok(

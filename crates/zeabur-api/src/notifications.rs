@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_catalog::{engine, zeabur};
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -50,7 +50,6 @@ use crate::plan_token::{self as token, TokenError};
 use crate::projects::backups::ProviderState;
 use crate::projects::namespace::Permission;
 use crate::projects::writes::token_problem;
-use crate::views::UnreadableView;
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";
@@ -88,7 +87,7 @@ pub struct Notifications {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<ViewGap>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// Zeabur's alert rules on the cluster, which it writes with VictoriaMetrics.
@@ -330,7 +329,7 @@ async fn answer(
         can_change: Permission::Unknown,
         can_test: Permission::Unknown,
         unread: Vec::new(),
-        unreadable: Vec::new(),
+        errors: Vec::new(),
     };
     let objects = match crate::cluster::modules::read_in(cluster, &am::CONFIGS, Some(namespace))
         .await
@@ -344,7 +343,7 @@ async fn answer(
         zeabur_modules::Reading::Refused(refusal) => {
             unreadable.push(refusal);
             out.state = ProviderState::Refused;
-            out.unreadable = unreadable;
+            out.errors = unreadable;
             return Ok(out);
         }
     };
@@ -373,7 +372,7 @@ async fn answer(
     let secrets = permission(cluster, "", "secrets", namespace).await;
     out.can_change = configs.and(secrets);
     out.can_test = permission(cluster, "batch", "jobs", namespace).await;
-    out.unreadable = unreadable;
+    out.errors = unreadable;
     Ok(out)
 }
 

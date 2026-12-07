@@ -9,6 +9,7 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
@@ -22,7 +23,6 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::ProviderState;
-use crate::views::UnreadableView;
 
 /// A run and the pod that ran it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -178,7 +178,7 @@ pub struct ProjectBuilds {
     /// Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none.
     pub keel_webhook: String,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The project's Zeabur Builder `Build`s and their runs, with the pod of each run, read as the
@@ -257,14 +257,14 @@ async fn read(
         building: false,
         agent: None,
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
-        unreadable: Vec::new(),
+        errors: Vec::new(),
     };
     let builds = match crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)).await? {
         Reading::Objects(objects) => objects,
         Reading::NotInstalled => return Ok(answer(ProviderState::NotInstalled)),
         Reading::Refused(refusal) => {
             let mut out = answer(ProviderState::Refused);
-            out.unreadable.push(refusal);
+            out.errors.push(refusal);
             return Ok(out);
         }
     };
@@ -338,7 +338,7 @@ async fn read(
         builds,
         runs,
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
-        unreadable,
+        errors: unreadable,
     })
 }
 

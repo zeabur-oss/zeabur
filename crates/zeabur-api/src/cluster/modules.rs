@@ -2,7 +2,7 @@
 //!
 //! Modules declare the resources they read and never read themselves: this module reads them as
 //! the person, cluster-wide, discovery first (see `zeabur_kube::objects`), and hands a module the
-//! objects, "not installed", or the refusal as an [`crate::views::UnreadableView`].
+//! objects, "not installed", or the refusal as an [`zeabur_core::problem::Status`].
 
 use std::time::Duration;
 
@@ -22,7 +22,7 @@ const METRICS_DEADLINE: Duration = Duration::from_secs(5);
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
-) -> Result<zeabur_modules::Reading<crate::views::UnreadableView>, ClusterError> {
+) -> Result<zeabur_modules::Reading<zeabur_core::problem::Status>, ClusterError> {
     read_in(cluster, read, None).await
 }
 
@@ -35,7 +35,7 @@ pub(crate) async fn read_in(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-) -> Result<zeabur_modules::Reading<crate::views::UnreadableView>, ClusterError> {
+) -> Result<zeabur_modules::Reading<zeabur_core::problem::Status>, ClusterError> {
     let resource = read.resource();
     match cluster.list_objects(&resource, namespace).await {
         Ok(Some(objects)) => Ok(zeabur_modules::Reading::Objects(objects)),
@@ -55,7 +55,7 @@ pub(crate) async fn read_metrics(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-) -> Result<zeabur_modules::Reading<crate::views::UnreadableView>, ClusterError> {
+) -> Result<zeabur_modules::Reading<zeabur_core::problem::Status>, ClusterError> {
     tokio::time::timeout(METRICS_DEADLINE, read_in(cluster, read, namespace))
         .await
         .unwrap_or_else(|_| {

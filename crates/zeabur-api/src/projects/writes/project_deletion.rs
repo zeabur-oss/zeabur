@@ -80,11 +80,11 @@ pub(super) async fn compute(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let (snapshot, unread_objects) = snapshot(objects, read_at);
     let mut unreadable = Vec::new();
-    let services_unread = unread_objects.iter().any(|u| u.resource == "services");
+    let services_unread = unread_objects.iter().any(|u| u.resource() == "services");
     unreadable.extend(
         unread_objects
             .iter()
-            .filter(|u| u.resource == "services")
+            .filter(|u| u.resource() == "services")
             .map(|u| refused_list(u, Some(project))),
     );
     let databases = databases(cluster, project, &mut unreadable).await?;
@@ -351,7 +351,7 @@ async fn backups(
     )? {
         unreadable.extend(
             databases
-                .unreadable
+                .errors
                 .iter()
                 .map(|u| refused_list(u, Some(project))),
         );
@@ -404,11 +404,9 @@ async fn backups(
 
 /// The `list` right a partial read was refused, from its resource
 /// (`objectstores.barmancloud.cnpg.io`), in `namespace` or cluster-wide.
-fn refused_list(unread: &crate::views::UnreadableView, namespace: Option<&str>) -> Denied {
-    let (resource, group) = unread
-        .resource
-        .split_once('.')
-        .unwrap_or((unread.resource.as_str(), ""));
+fn refused_list(unread: &zeabur_core::problem::Status, namespace: Option<&str>) -> Denied {
+    let details = unread.details.as_deref().cloned().unwrap_or_default();
+    let (resource, group) = (details.kind.as_str(), details.group.as_str());
     Denied::new("list", group, resource, namespace, None)
 }
 

@@ -105,7 +105,7 @@ pub(crate) async fn get(
     for (project, backups) in read {
         match backups {
             Ok(backups) => {
-                if !backups.unreadable.is_empty() {
+                if !backups.errors.is_empty() {
                     unread.push(project.clone());
                 }
                 let targets = needing_a_look(backups.coverage);

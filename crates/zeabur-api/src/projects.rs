@@ -72,7 +72,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use futures_util::StreamExt as _;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
@@ -84,8 +84,7 @@ use crate::error::{ApiError, Problems, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::{
-    ProjectDocument, ProjectExtensions, ProjectList, ProjectSummary, ServiceSummary,
-    UnreadableView, WorkloadsRead,
+    ProjectDocument, ProjectExtensions, ProjectList, ProjectSummary, ServiceSummary, WorkloadsRead,
 };
 
 /// How many projects are read at the same time: adopted ones for their health, the others for
@@ -289,7 +288,7 @@ fn service_summary(service: &zeabur_model::Service) -> ServiceSummary {
 
 /// Builds the projection's input from what the cluster returned, as of `now` (the server's
 /// clock). Secrets arrive without values; only their key counts travel on.
-pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<UnreadableView>) {
+pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Status>) {
     let mut secret_key_counts = std::collections::BTreeMap::new();
     let secrets = objects
         .secrets
@@ -325,7 +324,7 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Unr
     let unreadable = objects
         .unreadable
         .into_iter()
-        .map(UnreadableView::from)
+        .map(zeabur_kube::Unreadable::into_status)
         .collect();
     (snapshot, unreadable)
 }
@@ -401,16 +400,13 @@ pub(crate) async fn read(
     let events: Vec<zeabur_gaps::Event> = match events {
         Ok(events) => events.iter().map(zeabur_gaps::Event::from_kube).collect(),
         Err(zeabur_kube::ClusterError::Status(status)) => {
-            unreadable.push(UnreadableView {
-                resource: "events.events.k8s.io".to_owned(),
-                kubernetes: status,
-            });
+            unreadable.push(crate::views::refused("events.k8s.io", "events", status));
             Vec::new()
         }
         Err(_) => Vec::new(),
     };
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
-    let services_readable = !unreadable.iter().any(|u| u.resource == "services");
+    let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
     let owners = job_owners(&snapshot);
     let namespace = zeabur_gaps::Namespace::new(&snapshot, &events, &http_routes)
         .services_readable(services_readable)
@@ -449,7 +445,7 @@ pub(crate) async fn read(
             id: id::project(project),
             health,
             project: projection,
-            unreadable,
+            errors: unreadable,
             extensions,
         },
         snapshot,
@@ -465,7 +461,7 @@ async fn node_addresses(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
     endpoints: &mut [zeabur_model::Endpoint],
-) -> Option<UnreadableView> {
+) -> Option<Status> {
     let has_node_port = endpoints
         .iter()
         .flat_map(|e| &e.ports)
@@ -478,10 +474,9 @@ async fn node_addresses(
             zeabur_graph::with_node_addresses(endpoints, &nodes, snapshot);
             None
         }
-        Err(zeabur_kube::ClusterError::Status(status)) => Some(UnreadableView {
-            resource: "nodes".to_owned(),
-            kubernetes: status,
-        }),
+        Err(zeabur_kube::ClusterError::Status(status)) => {
+            Some(crate::views::refused("", "nodes", status))
+        }
         Err(_) => None,
     }
 }

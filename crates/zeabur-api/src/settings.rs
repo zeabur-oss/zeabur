@@ -406,12 +406,11 @@ pub(crate) mod store {
     use serde::{Deserialize, Serialize};
     use serde_json::{Value, json};
     use utoipa::ToSchema;
-    use zeabur_core::problem::{Denied, Kind, KubernetesStatus, Problem};
+    use zeabur_core::problem::{Denied, Kind, Problem, Status, StatusDetails};
     use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
     use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use zeabur_kube::{
-        Cluster, ClusterError, ClusterExt as _, ObjectTarget, ServicePort, Unreadable, WriteBody,
-        WriteRequest,
+        Cluster, ClusterError, ClusterExt as _, ObjectTarget, ServicePort, WriteBody, WriteRequest,
     };
     use zeabur_model::Origin;
 
@@ -420,7 +419,6 @@ pub(crate) mod store {
     use crate::extract::Json;
     use crate::handlers::{AppState, Person};
     use crate::projects::namespace::Permission;
-    use crate::views::UnreadableView;
 
     /// Where the metrics store in use comes from.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -453,7 +451,7 @@ pub(crate) mod store {
         pub(crate) service: ServicePort,
         pub(crate) source: SettingSource,
         /// The settings ConfigMap, when it could not be read.
-        pub(crate) unreadable: Option<UnreadableView>,
+        pub(crate) errors: Option<Status>,
         /// The settings ConfigMap's `resourceVersion` and data, when it exists.
         pub(crate) stored: Option<ConfigMap>,
     }
@@ -474,7 +472,7 @@ pub(crate) mod store {
         /// The ConfigMap, when it exists and could be read.
         pub(crate) object: Option<ConfigMap>,
         /// The refusal, when it could not be read.
-        pub(crate) unreadable: Option<UnreadableView>,
+        pub(crate) errors: Option<Status>,
     }
 
     impl Stored {
@@ -508,11 +506,11 @@ pub(crate) mod store {
         match cluster.find::<ConfigMap>(Some(namespace), name).await {
             Ok(object) => Stored {
                 object,
-                unreadable: None,
+                errors: None,
             },
             Err(error) => Stored {
                 object: None,
-                unreadable: error.into_unreadable("configmaps").ok().map(Into::into),
+                errors: error.into_unreadable("configmaps").ok().map(Into::into),
             },
         }
     }
@@ -532,7 +530,7 @@ pub(crate) mod store {
                 SettingSource::Default
             },
             service: chosen.unwrap_or_else(|| settings.metrics_store.clone()),
-            unreadable: stored.unreadable,
+            errors: stored.errors,
             stored: stored.object,
         }
     }
@@ -637,7 +635,7 @@ pub(crate) mod store {
         Answer(Value),
         Failed {
             state: StoreState,
-            status: Option<KubernetesStatus>,
+            status: Option<Status>,
             message: String,
         },
     }
@@ -646,7 +644,7 @@ pub(crate) mod store {
     /// when it answered, and the words.
     pub(crate) struct ProxyFailure {
         pub(crate) state: StoreState,
-        pub(crate) status: Option<KubernetesStatus>,
+        pub(crate) status: Option<Status>,
         pub(crate) message: String,
     }
 
@@ -723,7 +721,7 @@ pub(crate) mod store {
     pub(crate) async fn probe(
         cluster: &dyn Cluster,
         service: &ServicePort,
-    ) -> (StoreState, Option<UnreadableView>, Option<String>) {
+    ) -> (StoreState, Option<Status>, Option<String>) {
         let path = zeabur_modules::prometheus_api::PROMETHEUS_HTTP.probe;
         match proxy_get(cluster, service, path).await {
             Proxied::Answer(answer)
@@ -751,11 +749,13 @@ pub(crate) mod store {
     }
 
     /// A refused proxy read, as an unreadable entry naming the Service.
-    pub(crate) fn proxy_refusal(service: &ServicePort, status: KubernetesStatus) -> UnreadableView {
-        UnreadableView::from(Unreadable {
-            resource: format!("services/proxy ({}/{})", service.namespace, service.name),
-            status,
-        })
+    pub(crate) fn proxy_refusal(service: &ServicePort, status: Status) -> Status {
+        let details = StatusDetails {
+            name: service.name.clone(),
+            kind: "services/proxy".to_owned(),
+            ..status.details.as_deref().cloned().unwrap_or_default()
+        };
+        status.with_details(details)
     }
 
     /// The metrics store setting.
@@ -782,7 +782,7 @@ pub(crate) mod store {
         #[serde(skip_serializing_if = "Option::is_none")]
         pub message: Option<String>,
         /// What could not be read: the settings ConfigMap, or the store through the proxy.
-        pub unreadable: Vec<UnreadableView>,
+        pub errors: Vec<Status>,
     }
 
     /// A change of the metrics store.
@@ -809,7 +809,7 @@ pub(crate) mod store {
             can_change,
             state,
             message,
-            unreadable: store.unreadable.into_iter().chain(refused).collect(),
+            errors: store.errors.into_iter().chain(refused).collect(),
         }
     }
 

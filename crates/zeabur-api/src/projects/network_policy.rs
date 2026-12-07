@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Snapshot, workloads};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
@@ -28,7 +28,6 @@ use zeabur_modules::network_policy::{
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::views::UnreadableView;
 
 /// The project's services as reachability sees them: their ids, pod template labels and ports, and
 /// the ports of the Kubernetes Services that select their pods.
@@ -115,7 +114,7 @@ pub(crate) async fn extension(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
     connections: &[Connection],
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<Reachability>, ApiError> {
     Ok(read(cluster, snapshot, connections, unreadable)
         .await?
@@ -132,7 +131,7 @@ pub(crate) async fn read(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
     connections: &[Connection],
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<Facts>, ApiError> {
     // A namespace the person cannot list stays unread, and a selector on its labels stays Limited.
     let (reading, namespaces) = futures_util::join!(

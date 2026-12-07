@@ -24,8 +24,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::KubernetesStatus;
-use zeabur_kube::Unreadable;
+use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
     Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service, WorkloadKind,
@@ -33,23 +32,18 @@ use zeabur_model::{
 
 use crate::projects::namespace::Permission;
 
-/// A kind the person could not read, and kube-apiserver's answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UnreadableView {
-    /// The resource (`secrets`, `deployments.apps`, …).
-    pub resource: String,
-    /// kube-apiserver's answer.
-    pub kubernetes: KubernetesStatus,
-}
-
-impl From<Unreadable> for UnreadableView {
-    fn from(u: Unreadable) -> Self {
-        Self {
-            resource: u.resource,
-            kubernetes: u.status,
-        }
+/// kube-apiserver's refusal of a list of `resource` in `group`, naming the resource in `details`
+/// as `NewForbidden` does when the answer did not.
+pub(crate) fn refused(group: &str, resource: &str, status: Status) -> Status {
+    zeabur_kube::Unreadable {
+        resource: if group.is_empty() {
+            resource.to_owned()
+        } else {
+            format!("{resource}.{group}")
+        },
+        status,
     }
+    .into_status()
 }
 
 /// An object of another product that Zeabur read but does not know the shape of.
@@ -355,7 +349,7 @@ pub struct ProjectDocument {
     #[serde(flatten)]
     pub project: Project,
     /// Kinds the person could not list; the projection is missing what they hide.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// What the integrations add, by module; a module whose API is not served adds nothing.
     pub extensions: ProjectExtensions,
 }
@@ -387,7 +381,7 @@ pub struct ServiceDocument {
     /// The Ingresses routing to them, in the order of `routeNames`.
     pub routes: Vec<Route>,
     /// Kinds the person could not list.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// One event about an object.
@@ -768,7 +762,7 @@ pub struct NodeList {
     /// Whether the nodes' disks could be read.
     pub disk: DiskState,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// The thresholds the nodes are judged by.
     pub thresholds: crate::cluster::node_health::NodeThresholds,
     /// Each kind of issue over every node that has it, worst first.
@@ -819,7 +813,7 @@ pub struct Upgrades {
     /// Nodes system-upgrade-controller is upgrading now.
     pub upgrading: Vec<String>,
     /// What could not be read (nodes, Plans); the rest is still right.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// What the integrations add, by module; a module whose component is not installed adds
     /// nothing.
     pub extensions: UpgradeExtensions,

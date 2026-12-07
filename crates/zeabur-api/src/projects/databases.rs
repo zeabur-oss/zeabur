@@ -28,6 +28,7 @@ use axum::extract::State;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::adapters::Conventions;
@@ -40,7 +41,6 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProviderState, read_all};
 use crate::projects::members::Members;
-use crate::views::UnreadableView;
 
 /// Whether an engine's operator, and its backup component, could be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -76,7 +76,7 @@ pub struct ProjectDatabases {
     /// The databases, by engine, then name.
     pub items: Vec<Database>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The databases of a project, read as the person, from every database operator this build
@@ -113,7 +113,7 @@ pub(crate) async fn read(
     let Found {
         operators,
         mut items,
-        unreadable,
+        errors: unreadable,
     } = read_found(cluster, catalogue, project, |_| true)
         .await
         .map_err(failed)?;
@@ -127,7 +127,7 @@ pub(crate) async fn read(
     Ok(ProjectDatabases {
         operators,
         items,
-        unreadable,
+        errors: unreadable,
     })
 }
 
@@ -135,7 +135,7 @@ pub(crate) async fn read(
 pub(crate) struct Found {
     pub operators: Vec<DatabaseOperator>,
     pub items: Vec<Database>,
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The databases of the providers `wanted` names, read as the person. The providers are read
@@ -222,7 +222,7 @@ pub(crate) async fn read_found(
     Ok(Found {
         operators,
         items,
-        unreadable,
+        errors: unreadable,
     })
 }
 
@@ -232,13 +232,7 @@ async fn read_one(
     cluster: &dyn Cluster,
     read: &Read,
     project: &str,
-) -> Result<
-    (
-        Result<Vec<DynamicObject>, ProviderState>,
-        Vec<UnreadableView>,
-    ),
-    zeabur_kube::ClusterError,
-> {
+) -> Result<(Result<Vec<DynamicObject>, ProviderState>, Vec<Status>), zeabur_kube::ClusterError> {
     let mut unreadable = Vec::new();
     let objects = read_all(cluster, [read], Some(project), &mut unreadable)
         .await?

@@ -10,6 +10,7 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_modules::Reading;
 use zeabur_modules::cert_manager::{self as cm, IssuerView};
 
@@ -17,7 +18,6 @@ use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::ProviderState;
-use crate::views::UnreadableView;
 
 /// The cluster's `ClusterIssuers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -31,7 +31,7 @@ pub struct ClusterIssuers {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The `ClusterIssuers`, each with its `Ready` condition. Read as the person.
@@ -58,6 +58,6 @@ pub(crate) async fn get(
         state: state_now,
         issuers,
         default: state.settings.domains.cluster_issuer.clone(),
-        unreadable,
+        errors: unreadable,
     }))
 }

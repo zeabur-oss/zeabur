@@ -10,7 +10,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_api::settings::IdentitySettings;
     use zeabur_core::names::MANAGE_VERB;
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{AccessRule, AccessRules, Identity, WriteBody};
@@ -393,7 +393,7 @@ mod tests {
         cluster.update(|s| {
             s.admission_refusals.insert(
                 "Namespace/shop".to_owned(),
-                KubernetesStatus::new(
+                Status::new(
                     403,
                     "Forbidden",
                     format!(

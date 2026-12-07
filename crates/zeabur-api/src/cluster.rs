@@ -84,7 +84,7 @@ use axum::extract::{RawQuery, State};
 use axum::http::HeaderMap;
 use capacity::Amount;
 use zeabur_catalog::versions::{self, Inputs, PlanStatus};
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
@@ -100,8 +100,8 @@ use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
     CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, MetricsState,
-    NodeCondition, NodeList, NodeTotals, NodeView, PodScan, Resources, Taint, UnreadableView,
-    UpgradeExtensions, Upgrades,
+    NodeCondition, NodeList, NodeTotals, NodeView, PodScan, Resources, Taint, UpgradeExtensions,
+    Upgrades,
 };
 
 /// The most pods or events a cluster-wide read takes.
@@ -143,7 +143,7 @@ fn refused(error: ClusterError, what: &str, rule: &str, read: Denied) -> ApiErro
 fn optional<T>(
     result: Result<T, ClusterError>,
     resource: &str,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<T>, ClusterError> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -451,9 +451,7 @@ fn usage_by_node(usage: Vec<(String, String, String)>) -> BTreeMap<String, Resou
 }
 
 /// metrics-server's node metrics, through its module.
-async fn node_metrics(
-    cluster: &dyn zeabur_kube::Cluster,
-) -> Result<Reading<UnreadableView>, ClusterError> {
+async fn node_metrics(cluster: &dyn zeabur_kube::Cluster) -> Result<Reading<Status>, ClusterError> {
     modules::read_metrics(cluster, &zeabur_modules::metrics_server::NODE_METRICS, None).await
 }
 
@@ -469,8 +467,8 @@ fn node_usage(objects: &[DynamicObject]) -> Result<Vec<(String, String, String)>
 
 /// Each node's usage, and whether it could be read; a refusal goes into `unreadable`.
 fn node_usage_read(
-    usage: Result<Reading<UnreadableView>, ClusterError>,
-    unreadable: &mut Vec<UnreadableView>,
+    usage: Result<Reading<Status>, ClusterError>,
+    unreadable: &mut Vec<Status>,
 ) -> (Option<BTreeMap<String, Resources>>, MetricsState) {
     match usage {
         Ok(Reading::Objects(objects)) => node_usage(&objects)
@@ -490,9 +488,9 @@ fn node_usage_read(
 /// read. A refusal of the pods' metrics or of namespaces goes into `unreadable`.
 fn pod_memory(
     pods: Option<&zeabur_kube::ClusterPods>,
-    metrics: Result<Reading<UnreadableView>, ClusterError>,
+    metrics: Result<Reading<Status>, ClusterError>,
     namespaces: Result<Vec<zeabur_kube::k8s_openapi::api::core::v1::Namespace>, ClusterError>,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<BTreeMap<String, memory_split::PodMemory>>, ApiError> {
     let namespaces = optional(namespaces, "namespaces", unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?;
@@ -600,7 +598,7 @@ pub(crate) async fn nodes(
 
     let mut items: Vec<NodeView> = nodes.iter().map(node_view).collect();
     let disk = asked.disks(|samples| disks::node_disks(samples, &nodes));
-    unreadable.extend(asked.unreadable);
+    unreadable.extend(asked.errors);
     let mut totals = NodeTotals::default();
     for item in &mut items {
         item.disk = disk.disks.get(&item.name).copied();
@@ -641,7 +639,7 @@ pub(crate) async fn nodes(
         unscheduled_pods: unscheduled,
         metrics,
         disk: disk.state,
-        unreadable,
+        errors: unreadable,
         thresholds: node_health::THRESHOLDS,
         attention: judged.attention,
         worst_first: judged.worst_first,
@@ -723,7 +721,7 @@ pub(crate) async fn upgrades(
         next_minor: assessment.next_minor,
         skew: assessment.skew,
         upgrading: assessment.upgrading,
-        unreadable,
+        errors: unreadable,
         extensions,
     }))
 }
@@ -731,7 +729,7 @@ pub(crate) async fn upgrades(
 /// system-upgrade-controller's Plans, through its module.
 async fn upgrade_plans(
     cluster: &dyn zeabur_kube::Cluster,
-) -> Result<Reading<UnreadableView>, ClusterError> {
+) -> Result<Reading<Status>, ClusterError> {
     modules::read(cluster, &zeabur_modules::system_upgrade_controller::PLANS).await
 }
 

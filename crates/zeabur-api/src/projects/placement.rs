@@ -14,6 +14,7 @@ use futures_util::StreamExt as _;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::format::placement::Placement as Declaration;
+use zeabur_core::problem::Status;
 use zeabur_graph::DeclaredObject;
 use zeabur_kube::{Cluster, ResourceRef, ServedResource};
 use zeabur_model::adapters::api_group;
@@ -23,7 +24,6 @@ use zeabur_model::readiness::GenericStatus;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::views::UnreadableView;
 
 /// How many declared kinds are read at the same time.
 const CONCURRENCY: usize = 8;
@@ -36,7 +36,7 @@ pub struct PlacementDocument {
     #[serde(flatten)]
     pub placement: ProjectPlacement,
     /// The kinds the person could not read; their objects are missing.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// Where each object of a project belongs: under a service, database or volume and on one of its
@@ -66,7 +66,7 @@ pub(crate) async fn get(
     super::owners::read(cluster.as_ref(), &mut snapshot).await;
     Ok(Json(PlacementDocument {
         placement: zeabur_graph::placement::place(&snapshot, &declarations),
-        unreadable,
+        errors: unreadable,
     }))
 }
 
@@ -75,7 +75,7 @@ async fn read(
     cluster: &dyn Cluster,
     namespace: &str,
     declarations: &[Declaration],
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Vec<DeclaredObject> {
     let kinds: BTreeSet<(&str, &str)> = declarations
         .iter()
@@ -126,10 +126,13 @@ async fn read(
                     object: value,
                 })
             })),
-            Err(zeabur_kube::ClusterError::Status(status)) => unreadable.push(UnreadableView {
-                resource: resource.key(),
-                kubernetes: status,
-            }),
+            Err(zeabur_kube::ClusterError::Status(status)) => {
+                unreadable.push(crate::views::refused(
+                    &resource.group,
+                    &resource.resource,
+                    status,
+                ));
+            }
             Ok(None) | Err(_) => {}
         }
     }

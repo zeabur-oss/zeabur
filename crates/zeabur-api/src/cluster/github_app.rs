@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::ByteString;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -56,7 +56,6 @@ use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
 use crate::projects::namespace::Permission;
 use crate::projects::writes::token_problem;
-use crate::views::UnreadableView;
 
 /// Zeabur Builder's namespace.
 pub const NAMESPACE: &str = "builder-system";
@@ -98,7 +97,7 @@ pub struct GitHubApp {
     /// Where people open GitHub, `https://github.com`.
     pub web_url: String,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The App, without its keys.
@@ -519,7 +518,7 @@ pub(crate) async fn get(
             let refusal = error
                 .into_unreadable(&resource.resource)
                 .map_err(|e| ApiError::from(e.into_problem("the GitHub App")))?;
-            unreadable.push(UnreadableView::from(refusal));
+            unreadable.push(zeabur_kube::Unreadable::into_status(refusal));
             Ok::<_, ApiError>(None)
         }
     };
@@ -562,7 +561,7 @@ pub(crate) async fn get(
         installations,
         installations_problem,
         web_url: state.settings.github.web_url.clone(),
-        unreadable,
+        errors: unreadable,
     }))
 }
 

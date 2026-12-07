@@ -10,7 +10,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -24,7 +24,6 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::projects::backups::ProviderState;
-use crate::views::UnreadableView;
 
 /// The requests the recommender suggests for one container.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -78,7 +77,7 @@ pub struct ProjectRecommendations {
     /// The Deployments and StatefulSets no autoscaler measures, which no controller owns.
     pub unmeasured: Vec<UnmeasuredWorkload>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// What the Vertical Pod Autoscaler's recommender suggests for each workload of a project, from
@@ -99,7 +98,7 @@ pub(crate) async fn get(
         state: ProviderState::Installed,
         measured: Vec::new(),
         unmeasured: Vec::new(),
-        unreadable: Vec::new(),
+        errors: Vec::new(),
     };
     let read = modules::read_in(cluster.as_ref(), &AUTOSCALERS, Some(&project))
         .await
@@ -112,7 +111,7 @@ pub(crate) async fn get(
         }
         Reading::Refused(refusal) => {
             out.state = ProviderState::Refused;
-            out.unreadable.push(refusal);
+            out.errors.push(refusal);
             return Ok(Json(out));
         }
     };
@@ -144,7 +143,7 @@ pub(crate) async fn get(
         .iter()
         .filter_map(|o| o.metadata.name.as_deref())
         .collect::<Vec<_>>();
-    for workload in workloads(cluster.as_ref(), &project, &mut out.unreadable).await? {
+    for workload in workloads(cluster.as_ref(), &project, &mut out.errors).await? {
         let measured = out.measured.iter().any(|m| m.workload == workload);
         if measured || names.contains(&workload.name.as_str()) {
             continue;
@@ -168,7 +167,7 @@ pub(crate) async fn get(
 async fn workloads(
     cluster: &dyn Cluster,
     project: &str,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<WorkloadRef>, ApiError> {
     let mut out = Vec::new();
     let deployments = cluster.list::<Deployment>(Some(project)).await;
@@ -190,7 +189,7 @@ async fn workloads(
 fn listed(
     read: Result<Vec<ObjectMeta>, zeabur_kube::ClusterError>,
     kind: WorkloadKind,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<WorkloadRef>, ApiError> {
     let resource = format!("{}s.apps", kind.segment());
     let metas = match read {

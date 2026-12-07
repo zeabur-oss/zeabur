@@ -4,7 +4,7 @@ use kube::Resource;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_identity_api::credential::{Credential, CredentialKind};
 use zeabur_identity_api::grant::Grant;
 use zeabur_identity_api::invitation::Invitation;
@@ -20,7 +20,7 @@ use super::{API_VERSION, DEPLOYMENT, GROUP, USER_PREFIX, VERSION};
 use crate::error::{ApiError, list_read, read_problem};
 use crate::projects::namespace::Permission;
 use crate::settings::IdentitySettings;
-use crate::views::{UndecodedView, UnreadableView};
+use crate::views::UndecodedView;
 
 /// One of Zeabur Identity's kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +98,7 @@ pub(crate) struct Directory {
     pub(crate) credentials: Vec<Credential>,
     pub(crate) invitations: Vec<Invitation>,
     pub(crate) grants: Vec<Grant>,
-    pub(crate) unreadable: Vec<UnreadableView>,
+    pub(crate) errors: Vec<Status>,
     /// Objects of a shape Zeabur does not know.
     pub(crate) undecoded: Vec<UndecodedView>,
     /// Each member's projects, by user name; `None` when the bindings were not read.
@@ -167,7 +167,7 @@ pub(crate) fn read_error(error: ClusterError, namespace: &str, kind: IdentityKin
 fn optional<O>(
     read: Result<Read<O>, ClusterError>,
     kind: IdentityKind,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
     undecoded: &mut Vec<UndecodedView>,
 ) -> Vec<O> {
     match read {
@@ -226,7 +226,7 @@ impl Directory {
             credentials,
             invitations,
             grants,
-            unreadable,
+            errors: unreadable,
             undecoded,
             projects: None,
         }))
@@ -426,7 +426,7 @@ impl Directory {
             default_role: super::access::ProjectRole::DEFAULT,
             api_tokens: Vec::new(),
             can_manage_tokens: Permission::Unknown,
-            unreadable: self.unreadable.clone(),
+            errors: self.errors.clone(),
             undecoded: self.undecoded.clone(),
         })
     }
@@ -704,7 +704,7 @@ pub struct MembersView {
     pub default_role: super::access::ProjectRole,
     /// Kinds the person may not read (invitations, grants, role bindings), whose parts are left
     /// out.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// Zeabur Identity's objects whose shape Zeabur does not know, which are left out of the
     /// members and invitations above.
     pub undecoded: Vec<UndecodedView>,
@@ -765,7 +765,7 @@ mod tests {
                 "spec": {"user": "ada", "client": "web", "audience": "zeabur", "authTime": 1_760_947_200,
                     "expiresAt": 2_000_000_000, "initialIdleExpiresAt": 2_000_000_000,
                     "initialHash": format!("sha256:{}", "0".repeat(64))}}))],
-            unreadable: Vec::new(),
+            errors: Vec::new(),
             undecoded: Vec::new(),
             projects: None,
         }

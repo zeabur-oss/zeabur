@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -56,7 +56,6 @@ use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
 use crate::projects::namespace::Permission;
 use crate::projects::writes::token_problem;
-use crate::views::UnreadableView;
 
 /// The namespace the destinations are kept in.
 pub const NAMESPACE: &str = "zeabur-s3-destinations";
@@ -80,7 +79,7 @@ pub struct S3Destinations {
     /// Whether the person may read the keys, which copying them into a project needs.
     pub can_use_keys: Permission,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// One S3 destination, without its keys.
@@ -334,7 +333,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<S3Destinations>,
         items,
         can_change,
         can_use_keys: permission(cluster, "get", "secrets").await,
-        unreadable,
+        errors: unreadable,
     }))
 }
 

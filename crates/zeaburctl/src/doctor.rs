@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use zeabur_api::gaps::GapList;
 use zeabur_api::projects::namespace::ProjectNamespace;
 use zeabur_api::resources::objects::{ObjectDocument, ObjectList};
-use zeabur_api::views::{CapabilityList, ProjectList, UnreadableView, Upgrades, WhoAmI};
+use zeabur_api::views::{CapabilityList, ProjectList, Upgrades, WhoAmI};
 use zeabur_catalog::versions::UpgradeState;
 use zeabur_catalog::{ComponentUpgrade, Suggestion};
 use zeabur_core::problem::{Kind, Problem};
@@ -444,7 +444,7 @@ fn cluster_version(answer: &Result<Upgrades, Box<Problem>>) -> Check {
             )),
         }
     }
-    unreadable(&mut check, &upgrades.unreadable);
+    unreadable(&mut check, &upgrades.errors);
     check
 }
 
@@ -534,10 +534,10 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
             None => check.add_fix(&how),
         }
     }
-    if gaps.items.is_empty() && !gaps.unreadable.is_empty() {
+    if gaps.items.is_empty() && !gaps.errors.is_empty() {
         check.status = Status::Skipped;
     }
-    unreadable(&mut check, &gaps.unreadable);
+    unreadable(&mut check, &gaps.errors);
     check
 }
 
@@ -724,11 +724,11 @@ fn zeabur_identity_issuer_trust() -> Check {
 }
 
 /// The reads a response names in `unreadable`, as findings.
-fn unreadable(check: &mut Check, refused: &[UnreadableView]) {
+fn unreadable(check: &mut Check, refused: &[zeabur_core::problem::Status]) {
     check.findings.extend(
         refused
             .iter()
-            .map(|r| format!("partly checked: needs list {}", r.resource)),
+            .map(|r| format!("partly checked: needs list {}", r.resource())),
     );
 }
 
@@ -783,7 +783,6 @@ mod tests {
     use axum::Router;
     use serde_json::{Value, json};
     use zeabur_api::access::SingleCluster;
-    use zeabur_core::problem::KubernetesStatus;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -890,7 +889,7 @@ mod tests {
         cluster.update(|s| {
             s.facts.unreadable.push(Unreadable {
                 resource: "customresourcedefinitions.apiextensions.k8s.io".to_owned(),
-                status: KubernetesStatus::new(403, "Forbidden", "forbidden"),
+                status: zeabur_core::problem::Status::new(403, "Forbidden", "forbidden"),
             });
         });
     }

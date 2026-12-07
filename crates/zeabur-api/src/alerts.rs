@@ -11,6 +11,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
 use zeabur_modules::Reading;
 use zeabur_modules::falco::{self, Alert};
@@ -19,7 +20,6 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::projects::backups::ProviderState;
-use crate::views::UnreadableView;
 
 /// Falco's recent alerts in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -34,7 +34,7 @@ pub struct RuntimeAlerts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<zeabur_model::ViewGap>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 async fn read(
@@ -53,20 +53,20 @@ async fn read(
                 state: ProviderState::Installed,
                 items: found.items,
                 unread: found.unread,
-                unreadable: Vec::new(),
+                errors: Vec::new(),
             }
         }
         Reading::NotInstalled => RuntimeAlerts {
             state: ProviderState::NotInstalled,
             items: Vec::new(),
             unread: Vec::new(),
-            unreadable: Vec::new(),
+            errors: Vec::new(),
         },
         Reading::Refused(refusal) => RuntimeAlerts {
             state: ProviderState::Refused,
             items: Vec::new(),
             unread: Vec::new(),
-            unreadable: vec![refusal],
+            errors: vec![refusal],
         },
     })
 }

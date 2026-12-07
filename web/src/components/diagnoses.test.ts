@@ -2,7 +2,7 @@ import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { logsReadable } from "@/api/logs-access"
-import { StatusCause } from "@/api/zeabur"
+import { PodCause } from "@/api/zeabur"
 import { diagnosisAction, type Diagnosis } from "@/components/diagnoses"
 import { en } from "@/i18n/en"
 import { statusOf } from "@/model/service"
@@ -106,7 +106,7 @@ describe("a diagnosis's action", () => {
 
 describe("the status's plain word", () => {
   test("has words for every cause the server names", () => {
-    for (const word of Object.values(StatusCause)) expect(en[`reason.${word}`], word).toBeTruthy()
+    for (const word of Object.values(PodCause)) expect(en[`reason.${word}`], word).toBeTruthy()
   })
 
   test("rests on the failing pod: running again after a recent crash, its restarts and last exit", () => {

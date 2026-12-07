@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
@@ -30,7 +31,6 @@ use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::databases;
-use crate::views::UnreadableView;
 
 /// Whether a provider's objects could be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -80,7 +80,7 @@ pub struct ProjectBackups {
     /// where the person may not list Secrets.
     pub keys_from: BTreeMap<String, String>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// What the cluster's Velero backups do for one project.
@@ -143,7 +143,7 @@ pub(crate) async fn read_all<const N: usize>(
     cluster: &dyn Cluster,
     reads: [&zeabur_modules::Read; N],
     namespace: Option<&str>,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Result<[Vec<DynamicObject>; N], ProviderState>, ClusterError> {
     let mut out: [Vec<DynamicObject>; N] = std::array::from_fn(|_| Vec::new());
     for (slot, read) in out.iter_mut().zip(reads) {
@@ -177,7 +177,7 @@ struct Gathered {
     findings: Vec<Findings>,
     providers: Vec<BackupProvider>,
     databases: Vec<Target>,
-    unreadable: Vec<UnreadableView>,
+    unreadable: Vec<Status>,
 }
 
 /// Velero's schedules and backups of `project` where its servers work. A project's backups are
@@ -188,7 +188,7 @@ async fn read_velero(
     names: &[String],
     velero_at: Velero,
     findings: &mut Vec<Findings>,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<ProviderState, ClusterError> {
     use zeabur_modules::velero;
     let namespaces = match velero_at {
@@ -299,7 +299,7 @@ async fn gather(
             && p.module.id != zeabur_modules::cloudnative_pg::MODULE.id
     })
     .await?;
-    g.unreadable.extend(other.unreadable);
+    g.unreadable.extend(other.errors);
     for database in &other.items {
         let refused = other
             .operators
@@ -321,7 +321,7 @@ async fn volumes(
     cluster: &dyn Cluster,
     project: &str,
     claims: &[ObjectMeta],
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<String>, ClusterError> {
     let stateful_sets = match cluster.list::<StatefulSet>(Some(project)).await {
         Ok(sets) => sets,
@@ -438,6 +438,6 @@ pub(crate) async fn read(
         schedules,
         providers,
         keys_from,
-        unreadable,
+        errors: unreadable,
     })
 }

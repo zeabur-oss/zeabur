@@ -6,7 +6,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::Origin;
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
@@ -15,7 +15,7 @@ use super::backups::{ProviderState, read_all};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::views::{UndecodedView, UnreadableView};
+use crate::views::UndecodedView;
 
 /// What a claim can be restored from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -34,7 +34,7 @@ pub struct VolumeRestores {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<Value>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// The K8up objects that do not read; each leaves out only itself.
     pub undecoded: Vec<UndecodedView>,
 }
@@ -42,7 +42,7 @@ pub struct VolumeRestores {
 async fn k8up_objects(
     cluster: &dyn Cluster,
     project: &str,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Result<[Vec<DynamicObject>; 3], ProviderState>, ApiError> {
     read_all(
         cluster,
@@ -73,7 +73,7 @@ pub(crate) async fn get(
         snapshots: Vec::new(),
         restores: Vec::new(),
         template: None,
-        unreadable,
+        errors: unreadable,
         undecoded: Vec::new(),
     };
     match found {

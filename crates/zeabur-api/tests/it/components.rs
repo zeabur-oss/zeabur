@@ -25,7 +25,7 @@ mod tests {
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use zeabur_api::cluster::catalog::{Fetch, Fetched};
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{ClusterFacts, DynamicObject, Identity, ServedResource, WriteBody};
@@ -990,7 +990,7 @@ mod tests {
         cluster.update(|s| {
             s.write_refusals.insert(
                 "HelmChart/cert-manager".to_owned(),
-                KubernetesStatus::new(
+                Status::new(
                     404,
                     "NotFound",
                     "helmcharts.helm.cattle.io \"cert-manager\" not found",

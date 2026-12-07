@@ -44,7 +44,7 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
@@ -55,7 +55,6 @@ use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::projects::namespace::Permission;
-use crate::views::UnreadableView;
 
 /// How many kinds are listed at the same time.
 const CONCURRENCY: usize = 8;
@@ -192,7 +191,7 @@ pub struct ObjectList {
     /// Every kind that controllers do not generate was read (`?all=true`).
     pub scanned: bool,
     /// Kinds the person may not list.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// One object as YAML.
@@ -264,7 +263,7 @@ fn summary(project: &str, resource: &ResourceRef, metadata: ObjectMeta) -> Objec
     }
 }
 
-fn unreadable(error: ClusterError, resource: &ResourceRef) -> Result<UnreadableView, ApiError> {
+fn unreadable(error: ClusterError, resource: &ResourceRef) -> Result<Status, ApiError> {
     error
         .into_unreadable(&resource.key())
         .map(Into::into)
@@ -413,7 +412,7 @@ pub(crate) async fn list(
         && lists_nothing(cluster, &project).await
     {
         return Err(ApiError::from(Problem {
-            kubernetes: refused.into_iter().next().map(|r| r.kubernetes),
+            kubernetes: refused.into_iter().next(),
             ..Problem::new(
                 Kind::Forbidden,
                 format!("You do not have permission to list anything in project {project}."),
@@ -425,7 +424,7 @@ pub(crate) async fn list(
         id: format!("projects/{project}/objects"),
         items: kinds.into_iter().map(|(k, _)| k).collect(),
         scanned: all,
-        unreadable: refused,
+        errors: refused,
     }))
 }
 

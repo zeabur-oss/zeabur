@@ -587,7 +587,7 @@ pub fn built_image(
         health: zeabur_model::Health::Fail,
         word,
         reason: Some(BUILD_FAILED.to_owned()),
-        cause: Some(zeabur_model::StatusCause::BuildFailed),
+        cause: Some(zeabur_model::PodCause::BuildFailed),
     };
     if build.latest_image.is_some() {
         if failed && service.status.health != zeabur_model::Health::Fail {

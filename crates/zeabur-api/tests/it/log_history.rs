@@ -13,7 +13,7 @@ mod tests {
     use secrecy::ExposeSecret as _;
     use serde_json::json;
     use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
 
@@ -80,12 +80,12 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "a `ProxyTextAnswer`, which may fail"
     )]
-    fn store(_: &str) -> Result<String, KubernetesStatus> {
+    fn store(_: &str) -> Result<String, Status> {
         Ok(LINES.to_owned())
     }
 
-    fn store_refuses(_: &str) -> Result<String, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn store_refuses(_: &str) -> Result<String, Status> {
+        Err(Status::new(
             403,
             "Forbidden",
             "services \"vlsingle-victoria-logs:9428\" is forbidden: User \"alice\" cannot get resource \"services/proxy\"",
@@ -94,9 +94,7 @@ mod tests {
 
     /// Zeabur without Zeabur Proxy, as `zeaburctl ui` runs it, over a cluster whose log store
     /// answers `answer`.
-    fn without_proxy(
-        answer: fn(&str) -> Result<String, KubernetesStatus>,
-    ) -> (Router, MemoryCluster) {
+    fn without_proxy(answer: fn(&str) -> Result<String, Status>) -> (Router, MemoryCluster) {
         let cluster = MemoryCluster::new(State::default());
         cluster.update(|s| {
             s.proxied_text.insert(STORE.to_owned(), answer);

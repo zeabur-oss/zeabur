@@ -24,6 +24,7 @@ mod provenance;
 pub mod readiness;
 mod reload;
 mod source;
+pub mod status;
 mod trace;
 mod verdict;
 mod view_gap;
@@ -41,7 +42,7 @@ pub use diagnosis::{
     IncidentKind, Message,
 };
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
-pub use health::{Health, ProjectHealth, ServiceStatus, StatusCause, StatusWord};
+pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
 pub use image_updates::{
     ImagePolicy, ImageUpdates, KEEL_ANNOTATIONS, KEEL_FORCE, KEEL_HOURLY, KEEL_MATCH_TAG,
@@ -59,6 +60,7 @@ pub use project::{
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
 pub use source::{ObjectRef, Origin, Source, SourceKind};
+pub use status::{AccessReview, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, CertificateState, DnsState, DomainCheck, DomainSetup, Hop,
     HopStatus, HopStep, RouteTrace, is_sslip, reads_as_address,
