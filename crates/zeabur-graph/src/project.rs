@@ -16,10 +16,10 @@ use zeabur_model::http_route::{
 };
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
-    Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, OpenedPort, Origin,
-    PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Quantities, Resource,
-    ResourceKind, Route, RouteMiddleware, RouteRule, RouteTls, Service, ServiceRole, WorkloadRef,
-    WorkloadSelector,
+    Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
+    OpenedPort, PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Quantities,
+    Resource, ResourceKind, Route, RouteMiddleware, RouteRule, RouteTls, Service, ServiceRole,
+    WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -211,7 +211,7 @@ pub fn endpoint(object: &KubeService) -> Endpoint {
         ports: ports(object),
         opens,
         provenance: provenance(&object.metadata),
-        origin: Origin::object("Service", name),
+        origin: ObjectReference::object("Service", name),
     }
 }
 
@@ -315,7 +315,7 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         tls,
         unread: Vec::new(),
         provenance: provenance(&object.metadata),
-        origin: Origin::object("Ingress", name),
+        origin: ObjectReference::object("Ingress", name),
     }
 }
 
@@ -384,7 +384,7 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         tls: Vec::new(),
         unread: object.unread.clone(),
         provenance: provenance(meta),
-        origin: Origin::object("HTTPRoute", &name),
+        origin: ObjectReference::object("HTTPRoute", &name),
         name,
     })
 }
@@ -462,7 +462,7 @@ fn http_route_rules(
                         path_type: Some(kind.clone()),
                         service: service.to_owned(),
                         port: backend.port.map(|p| p.to_string()),
-                        origin: Origin::field(
+                        origin: ObjectReference::field(
                             "HTTPRoute",
                             name,
                             format!("spec.rules[{r}].backendRefs[{b}]"),
@@ -707,7 +707,7 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
                 .as_ref()
                 .and_then(|l| l.get(LABEL_SHARED_VARIABLES))
                 .is_some_and(|v| v == "true"),
-            origin: Origin::object(kind.as_str(), name),
+            origin: ObjectReference::object(kind.as_str(), name),
         });
     };
     for object in &snapshot.config_maps {

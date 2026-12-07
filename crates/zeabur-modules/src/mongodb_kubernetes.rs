@@ -167,7 +167,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
     };
     Ok(Database {
         group: None,
-        origin: zeabur_model::Origin::complete(
+        origin: zeabur_model::ObjectReference::complete(
             "mongodbcommunity.mongodb.com/v1",
             "MongoDBCommunity",
             Some(namespace),

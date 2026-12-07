@@ -8,7 +8,7 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, DynamicObject};
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
 
 use super::backups::{ProviderState, read_all};
@@ -93,7 +93,12 @@ pub(crate) async fn get(
             out.undecoded = unread
                 .into_iter()
                 .map(|n| UndecodedView {
-                    origin: Origin::complete("k8up.io/v1", &n.kind, Some(&project), &n.name),
+                    origin: ObjectReference::complete(
+                        "k8up.io/v1",
+                        &n.kind,
+                        Some(&project),
+                        &n.name,
+                    ),
                     error: n.error,
                 })
                 .collect();

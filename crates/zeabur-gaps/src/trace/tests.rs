@@ -199,7 +199,7 @@ fn hops_that_could_not_be_checked_make_no_diagnosis() {
     let unknown = RouteTrace {
         kind: AddressKind::Domain,
         address: "shop.example.test".to_owned(),
-        via: Origin::object("Ingress", "web"),
+        via: ObjectReference::object("Ingress", "web"),
         hops: vec![
             hop(HopStep::Dns, HopStatus::Unknown, "notFound").with("host", "shop.example.test"),
             hop(HopStep::Certificate, HopStatus::Unknown, "secretMissing"),

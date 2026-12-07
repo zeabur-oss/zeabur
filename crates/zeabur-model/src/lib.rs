@@ -59,7 +59,7 @@ pub use project::{
 };
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
-pub use source::{ObjectRef, Origin, Source, SourceKind};
+pub use source::{ObjectRef, ObjectReference, Source, SourceKind};
 pub use trace::{
     AddressKind, CertificateCheck, CertificateState, DnsState, DomainCheck, DomainSetup, Hop,
     HopStatus, HopStep, RouteTrace, is_sslip, reads_as_address,

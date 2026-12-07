@@ -317,7 +317,7 @@ pub fn database(
     let backups = backups_of(namespace, cluster, &parsed, &name, backups);
     Ok(Database {
         group: None,
-        origin: zeabur_model::Origin::complete(
+        origin: zeabur_model::ObjectReference::complete(
             "psmdb.percona.com/v1",
             "PerconaServerMongoDB",
             Some(namespace),

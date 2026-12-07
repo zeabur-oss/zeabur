@@ -19,8 +19,8 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, 
 use k8s_openapi::jiff::Timestamp;
 use zeabur_model::adapters::selector;
 use zeabur_model::{
-    ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, LocalObjectRef, Origin,
-    PodSummary, StatusCause, WorkloadKind, WorkloadRef,
+    ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, LocalObjectRef,
+    ObjectReference, PodSummary, StatusCause, WorkloadKind, WorkloadRef,
 };
 
 use crate::snapshot::{Snapshot, name_of};
@@ -267,7 +267,7 @@ pub fn summary(namespace: &str, pod: &Pod, now: Option<Timestamp>) -> PodSummary
             .map(|c| container_status(c, true))
             .chain(statuses.iter().map(|c| container_status(c, false)))
             .collect(),
-        origin: Origin::object("Pod", name),
+        origin: ObjectReference::object("Pod", name),
     };
     let task = pod
         .metadata

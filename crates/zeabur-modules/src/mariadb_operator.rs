@@ -301,7 +301,7 @@ pub fn database(
     let image = filled(spec.image.as_ref());
     Ok(Database {
         group: None,
-        origin: zeabur_model::Origin::complete(
+        origin: zeabur_model::ObjectReference::complete(
             "k8s.mariadb.com/v1alpha1",
             "MariaDB",
             Some(namespace),

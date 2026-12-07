@@ -511,7 +511,12 @@ pub fn database(
     let archive_failure = archive_failure(conditions, store.as_ref());
     Ok(Database {
         group: None,
-        origin: zeabur_model::Origin::complete(OPERATOR, "Cluster", Some(namespace), &name),
+        origin: zeabur_model::ObjectReference::complete(
+            OPERATOR,
+            "Cluster",
+            Some(namespace),
+            &name,
+        ),
         engine: Engine::Postgresql,
         provider: MODULE.id.to_owned(),
         api_version: format!("{}/{}", CLUSTERS.group, CLUSTERS.version),

@@ -7,7 +7,7 @@ use crate::attribution::Attribution;
 use crate::is_false;
 use crate::kernel::quantity;
 use crate::provenance::Tool;
-use crate::source::{ObjectRef, Origin, Source};
+use crate::source::{ObjectRef, ObjectReference, Source};
 
 /// One container of a workload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +38,7 @@ pub struct Container {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<ContainerPort>,
     /// The container in its workload.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// A port a container declares (`containerPort`).
@@ -194,7 +194,7 @@ pub struct EnvVar {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_restart: Option<PendingRestart>,
     /// The entry in its workload.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// A variable's ConfigMap or Secret was written after the oldest running pod started.
@@ -247,7 +247,7 @@ pub struct ImportedEnv {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_restart: Option<PendingRestart>,
     /// The entry in its workload.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// Why an `envFrom` entry is read-only. Either way the way out is the same: override one
@@ -337,7 +337,7 @@ pub struct Mount {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
     /// The mount in its workload.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 impl Mount {

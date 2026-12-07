@@ -131,7 +131,7 @@ fn problem_tone(service: &Service, causes: &[&Diagnosis], now: Timestamp) -> Hea
 #[cfg(test)]
 mod tests {
     use zeabur_model::{
-        Classification, Fault, Message, Origin, Phase, PodSummary, Provenance, Replicas,
+        Classification, Fault, Message, ObjectReference, Phase, PodSummary, Provenance, Replicas,
         ServiceRole, ServiceStatus, StatusWord, WorkloadSummary,
     };
 
@@ -156,7 +156,7 @@ mod tests {
                     managed_by: None,
                     warn_before_edit: false,
                 },
-                origin: Origin::object(kind.as_str(), "web"),
+                origin: ObjectReference::object(kind.as_str(), "web"),
                 owner_references: Vec::new(),
             },
             status: ServiceStatus {
@@ -214,7 +214,7 @@ mod tests {
             node: None,
             terminating: false,
             container_statuses: Vec::new(),
-            origin: Origin::object("Pod", name),
+            origin: ObjectReference::object("Pod", name),
         }
     }
 

@@ -4,7 +4,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 pub use crate::kernel::message::Message;
-use crate::source::Origin;
+use crate::source::ObjectReference;
 
 /// What kind of failure a diagnosis explains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -60,7 +60,7 @@ pub struct Diagnosis {
     /// What to do about it, in one sentence.
     pub fix: Message,
     /// The status fields and events it rests on.
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<ObjectReference>,
     /// When it last happened, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_at: Option<Timestamp>,
@@ -258,7 +258,7 @@ pub struct Incident {
     /// The projects it reaches, sorted.
     pub projects: Vec<String>,
     /// The objects and fields it rests on.
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<ObjectReference>,
     /// Since when, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,

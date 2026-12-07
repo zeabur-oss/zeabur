@@ -44,7 +44,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{Message, Origin, WorkloadKind, WorkloadRef, id};
+use zeabur_model::{Message, ObjectReference, WorkloadKind, WorkloadRef, id};
 use zeabur_plan::{Change, PlanRequest, Release};
 
 use crate::error::{ApiError, Problems};
@@ -157,7 +157,7 @@ pub struct TimelineEntry {
     pub count: Option<i32>,
     /// The objects and fields it rests on: the events, the pod's container status.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<ObjectReference>,
     /// The changes that undo it, to send to `plan`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revert: Option<PlanRequest>,
@@ -283,7 +283,7 @@ fn writes(workload: Workload<'_>) -> Vec<TimelineEntry> {
                 fields,
                 release: None,
                 count: None,
-                evidence: vec![Origin::field(
+                evidence: vec![ObjectReference::field(
                     me.kind.as_str(),
                     &me.name,
                     "metadata.managedFields".to_owned(),
@@ -329,7 +329,7 @@ fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> 
                     current: release.current,
                 }),
                 count: None,
-                evidence: vec![Origin::object(
+                evidence: vec![ObjectReference::object(
                     if workload.kind == WorkloadKind::Deployment {
                         "ReplicaSet"
                     } else {
@@ -435,7 +435,7 @@ fn warnings(
                 }
             })
     };
-    let mut folded: BTreeMap<&str, (Timestamp, i32, &zeabur_gaps::Event, Vec<Origin>)> =
+    let mut folded: BTreeMap<&str, (Timestamp, i32, &zeabur_gaps::Event, Vec<ObjectReference>)> =
         BTreeMap::new();
     for event in events.iter().filter(|e| e.kind == "Warning" && about(e)) {
         let Some(at) = event.last_seen else {
@@ -536,7 +536,7 @@ fn terminations(workload: &WorkloadRef, pods: &[&Pod]) -> Vec<TimelineEntry> {
                     fields: Vec::new(),
                     release: None,
                     count: None,
-                    evidence: vec![Origin::field(
+                    evidence: vec![ObjectReference::field(
                         "Pod",
                         name,
                         format!("status.{list}[name={}].{field}.terminated", status.name),
@@ -754,8 +754,8 @@ mod tests {
 
     fn warning(reason: &str, note: &str, count: i32) -> zeabur_gaps::Event {
         zeabur_gaps::Event {
-            origin: Origin::object("Event", reason),
-            regarding: Some(Origin::object("Pod", "editor-5c8d9-q2w3e")),
+            origin: ObjectReference::object("Event", reason),
+            regarding: Some(ObjectReference::object("Pod", "editor-5c8d9-q2w3e")),
             kind: "Warning".to_owned(),
             reason: reason.to_owned(),
             note: note.to_owned(),

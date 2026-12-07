@@ -21,7 +21,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{DnsState, Origin};
+use zeabur_model::{DnsState, ObjectReference};
 
 use super::{
     CONFIG_MAP, DOMAIN_SUFFIXES_KEY, SettingSource, Settings, can_change, read_stored, write_key,
@@ -189,7 +189,7 @@ pub struct DomainsSetting {
     pub cluster_issuer: Option<String>,
     /// The ConfigMap a change is kept in; absent where Zeabur keeps no settings.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stored_in: Option<Origin>,
+    pub stored_in: Option<ObjectReference>,
     /// Whether the person may change them.
     pub can_change: Permission,
     /// What could not be read.
@@ -303,10 +303,9 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
         default: settings.domains.suffixes.clone(),
         target,
         cluster_issuer: settings.domains.cluster_issuer.clone(),
-        stored_in: settings
-            .namespace
-            .as_deref()
-            .map(|namespace| Origin::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)),
+        stored_in: settings.namespace.as_deref().map(|namespace| {
+            ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)
+        }),
         can_change,
         unreadable,
     }

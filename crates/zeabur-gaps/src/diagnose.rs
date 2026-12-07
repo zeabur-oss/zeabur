@@ -62,7 +62,7 @@ use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind, Health,
-    Message, Origin, PodSummary, Service, StatusWord, WorkloadKind,
+    Message, ObjectReference, PodSummary, Service, StatusWord, WorkloadKind,
 };
 
 use crate::event::Event;
@@ -337,7 +337,7 @@ struct Gathered {
     cause: Message,
     why: Message,
     fix: Message,
-    evidence: BTreeSet<Origin>,
+    evidence: BTreeSet<ObjectReference>,
     last: Option<Timestamp>,
 }
 
@@ -348,7 +348,7 @@ impl Found {
         container: &str,
         pod: &str,
         (cause, why, fix): (Message, Message, Message),
-        evidence: Vec<Origin>,
+        evidence: Vec<ObjectReference>,
         when: Option<Timestamp>,
     ) {
         let entry = self
@@ -423,13 +423,13 @@ fn recent(when: Option<Timestamp>, now: Option<Timestamp>) -> bool {
     }
 }
 
-fn status_field(pod: &PodSummary, status: &ContainerStatusSummary, rest: &str) -> Origin {
+fn status_field(pod: &PodSummary, status: &ContainerStatusSummary, rest: &str) -> ObjectReference {
     let list = if status.init {
         "initContainerStatuses"
     } else {
         "containerStatuses"
     };
-    Origin::field(
+    ObjectReference::field(
         "Pod",
         &pod.name,
         format!("status.{list}[name={}].{rest}", status.name),
@@ -760,13 +760,13 @@ fn run_failed(
             why = why.with("backoffLimit", limit.to_string());
             cause = cause.with("backoffLimit", limit.to_string());
             evidence.push(
-                Origin::field("Job", name, "spec.backoffLimit".to_owned())
+                ObjectReference::field("Job", name, "spec.backoffLimit".to_owned())
                     .with_value(limit.to_string()),
             );
         }
         if gave_up {
             evidence.push(
-                Origin::field("Job", name, "status.conditions[type=Failed]".to_owned())
+                ObjectReference::field("Job", name, "status.conditions[type=Failed]".to_owned())
                     .with_value("BackoffLimitExceeded"),
             );
         }
@@ -979,7 +979,7 @@ fn config_missing(
     let why = Message::new("diagnosis.configMissing.why").with("container", &status.name);
     let mut evidence = vec![status_field(pod, status, "state.waiting")];
     if let Some((kind, name, _)) = missing {
-        evidence.push(Origin::object(kind, name));
+        evidence.push(ObjectReference::object(kind, name));
     }
     found.add(
         DiagnosisKind::ConfigMissing,
@@ -1055,7 +1055,7 @@ fn volume_missing(
                 sentence("diagnosis.configMissing.why.volume"),
                 sentence("diagnosis.configMissing.fix.volume"),
             ),
-            vec![event.origin.clone(), Origin::object(kind, name)],
+            vec![event.origin.clone(), ObjectReference::object(kind, name)],
             event.last_seen,
         );
     }
@@ -1133,7 +1133,7 @@ fn unschedulable(found: &mut Found, service: &Service, pods: Vec<&Pod>) {
             "",
             pod_name,
             (cause, why, fix),
-            vec![Origin::field(
+            vec![ObjectReference::field(
                 "Pod",
                 pod_name,
                 "status.conditions[type=PodScheduled]".to_owned(),
@@ -1158,7 +1158,7 @@ fn quota_of(message: &str) -> Option<&str> {
 /// A quota that refuses the workload's pods; `events` are those about the workload.
 fn quota_blocked(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
     let (kind, name) = (workload.kind().as_str(), workload.name());
-    let mut add = |message: &str, evidence: Origin, when: Option<Timestamp>| {
+    let mut add = |message: &str, evidence: ObjectReference, when: Option<Timestamp>| {
         let Some(quota) = quota_of(message) else {
             return;
         };
@@ -1174,7 +1174,7 @@ fn quota_blocked(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
             "",
             "",
             (cause, why, fix),
-            vec![evidence, Origin::object("ResourceQuota", quota)],
+            vec![evidence, ObjectReference::object("ResourceQuota", quota)],
             when,
         );
     };
@@ -1187,7 +1187,7 @@ fn quota_blocked(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
         {
             add(
                 condition.message.as_deref().unwrap_or_default(),
-                Origin::field(
+                ObjectReference::field(
                     kind,
                     name,
                     "status.conditions[type=ReplicaFailure]".to_owned(),
@@ -1260,7 +1260,7 @@ fn pod_security_of(message: &str) -> Option<(&str, &str)> {
 /// Pod Security admission refusing the workload's pods; `events` are those about the workload.
 fn pod_security_refused(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
     let name = workload.name();
-    let mut add = |message: &str, evidence: Origin, when: Option<Timestamp>| {
+    let mut add = |message: &str, evidence: ObjectReference, when: Option<Timestamp>| {
         let Some((level, breaks)) = pod_security_of(message) else {
             return;
         };
@@ -1293,7 +1293,7 @@ fn pod_security_refused(found: &mut Found, workload: Workload<'_>, events: &[&Ev
         {
             add(
                 condition.message.as_deref().unwrap_or_default(),
-                Origin::field(
+                ObjectReference::field(
                     "Deployment",
                     name,
                     "status.conditions[type=ReplicaFailure]".to_owned(),
@@ -1388,9 +1388,9 @@ fn unexplained<'e, 's>(
     let mut fix = Message::new(&format!("diagnosis.unexplained.fix.{variant}"))
         .with("service", name)
         .with("stuck", stuck.to_string());
-    let mut evidence: Vec<Origin> = affected
+    let mut evidence: Vec<ObjectReference> = affected
         .iter()
-        .map(|pod| Origin::field("Pod", &pod.name, "status".to_owned()))
+        .map(|pod| ObjectReference::field("Pod", &pod.name, "status".to_owned()))
         .collect();
     let mut why = Message::new("diagnosis.unexplained.why.noEvent");
     let mut last_seen = None;

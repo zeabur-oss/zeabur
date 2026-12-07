@@ -30,7 +30,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{EnvVar, PodSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, LogOptions};
-use zeabur_model::{Message, Origin, Service, WorkloadKind, id};
+use zeabur_model::{Message, ObjectReference, Service, WorkloadKind, id};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -93,7 +93,7 @@ fn sentence(message: &Message) -> String {
     }
 }
 
-fn origin(origin: &Origin) -> String {
+fn origin(origin: &ObjectReference) -> String {
     let path = origin
         .field_path
         .as_ref()

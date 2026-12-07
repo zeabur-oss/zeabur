@@ -19,7 +19,7 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -64,7 +64,7 @@ impl StorageKind {
 #[serde(rename_all = "camelCase")]
 pub struct StorageClassView {
     /// The `StorageClass`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its name.
     pub name: String,
     /// `provisioner`.
@@ -87,7 +87,7 @@ pub struct StorageClassView {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimStorage {
     /// The PersistentVolumeClaim.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its name.
     pub claim: String,
     /// `spec.storageClassName`; absent when it names none.
@@ -212,7 +212,7 @@ pub(crate) fn is_default(class: &StorageClass) -> bool {
 fn view(class: &StorageClass) -> StorageClassView {
     let name = class.metadata.name.clone().unwrap_or_default();
     StorageClassView {
-        origin: Origin::complete("storage.k8s.io/v1", "StorageClass", None, &name),
+        origin: ObjectReference::complete("storage.k8s.io/v1", "StorageClass", None, &name),
         name,
         kind: StorageKind::of(&class.provisioner),
         provisioner: class.provisioner.clone(),
@@ -233,7 +233,7 @@ fn claim(project: &str, claim: &PersistentVolumeClaim) -> ClaimStorage {
     let name = claim.metadata.name.clone().unwrap_or_default();
     let spec = claim.spec.as_ref();
     ClaimStorage {
-        origin: Origin::complete("v1", "PersistentVolumeClaim", Some(project), &name),
+        origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
         claim: name,
         storage_class: spec.and_then(|s| s.storage_class_name.clone()),
         capacity: claim

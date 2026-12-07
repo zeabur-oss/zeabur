@@ -32,7 +32,7 @@ import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { serviceLink } from "@/lib/place"
-import { originOf, originRank, type Origin } from "@/model/origin"
+import { originOf, originRank, type ObjectReference } from "@/model/origin"
 import { mayAdoptNone, otherNamespaces, projectRank, readable } from "@/model/project"
 import {
   byHealth,
@@ -176,7 +176,7 @@ interface Problems {
   nodes: ClusterItem[]
   /** Cluster warnings that take nothing down yet: a count and a link. */
   notices: number
-  byOrigin: { origin: Origin; items: Found[] }[]
+  byOrigin: { origin: ObjectReference; items: Found[] }[]
   rolling: Found[]
   count: number
   health: Health
@@ -240,7 +240,7 @@ function useTroubledServices(adopted: ProjectItem[]) {
 }
 
 function groupServiceProblems(found: Found[], down: ReturnType<typeof takenDown>) {
-  const origins = new Map<Origin, Found[]>()
+  const origins = new Map<ObjectReference, Found[]>()
   const rolling: Found[] = []
   for (const f of found) {
     const status = statusOf(f.service)

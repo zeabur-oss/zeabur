@@ -21,7 +21,7 @@ use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_model::{Origin, ProjectDetails};
+use zeabur_model::{ObjectReference, ProjectDetails};
 use zeabur_modules::Reading;
 
 use super::capacity::{self, Amount};
@@ -46,7 +46,7 @@ pub struct Unlimited {
 #[serde(rename_all = "camelCase")]
 pub struct NamespaceUsage {
     /// Its Namespace.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The namespace.
     pub namespace: String,
     /// A project: the Namespace has the label `zeabur.com/project`. Absent when namespaces
@@ -246,7 +246,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
             totals.usage.add(sum.usage);
             totals.sampled += sum.sampled;
             NamespaceUsage {
-                origin: Origin::complete("v1", "Namespace", None, &namespace),
+                origin: ObjectReference::complete("v1", "Namespace", None, &namespace),
                 adopted: projects.as_ref().map(|p| p.contains_key(&namespace)),
                 system: is_system_namespace(&namespace),
                 display_name: projects

@@ -25,7 +25,7 @@
 //! [k8s-vap-errors]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/admission/plugin/policy/validating/dispatcher.go
 
 use zeabur_core::message::Message;
-use zeabur_core::origin::Origin;
+use zeabur_core::origin::ObjectReference;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ResourceQuota;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -156,7 +156,7 @@ async fn quota_exceeded(
         && let Some((resource, hard, used)) = exceeded(found, message)
     {
         let field = |part: &str| {
-            Origin::complete("v1", "ResourceQuota", Some(namespace), quota)
+            ObjectReference::complete("v1", "ResourceQuota", Some(namespace), quota)
                 .with_field(format!("status.{part}.{resource}"))
         };
         evidence.push(field("hard").with_value(&hard));
@@ -167,7 +167,7 @@ async fn quota_exceeded(
             .with("used", used);
     }
     if evidence.is_empty() {
-        evidence.push(Origin::complete(
+        evidence.push(ObjectReference::complete(
             "v1",
             "ResourceQuota",
             Some(namespace),

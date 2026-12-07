@@ -13,7 +13,7 @@ use futures_util::{Stream, StreamExt as _};
 use utoipa::IntoParams;
 use zeabur_core::problem::{Kind, MEDIA_TYPE as PROBLEM, Problem};
 use zeabur_kube::{ClusterError, LogOptions, unavailable_log};
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 use zeabur_telemetry::Feature;
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -77,13 +77,13 @@ impl LogQuery {
         }
     }
 
-    fn origin(&self, project: &str, pod: &str) -> Origin {
-        Origin {
+    fn origin(&self, project: &str, pod: &str) -> ObjectReference {
+        ObjectReference {
             field_path: self
                 .container
                 .as_ref()
                 .map(|c| format!("spec.containers{{{c}}}")),
-            ..Origin::complete("v1", "Pod", Some(project), pod)
+            ..ObjectReference::complete("v1", "Pod", Some(project), pod)
         }
     }
 }

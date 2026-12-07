@@ -49,7 +49,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
 use zeabur_model::readiness::{self, GenericStatus, Readiness};
-use zeabur_model::{Origin, Provenance};
+use zeabur_model::{ObjectReference, Provenance};
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
@@ -222,7 +222,7 @@ pub struct ObjectDocument {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_data: Option<BTreeMap<String, String>>,
     /// The object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The tool that manages it, if any.
     pub provenance: Provenance,
     /// Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it.
@@ -542,7 +542,7 @@ pub(crate) async fn get(
         readiness,
         failed_condition: failed_condition.flatten(),
         secret_data,
-        origin: Origin::complete(
+        origin: ObjectReference::complete(
             &reference.api_version(),
             &reference.kind,
             Some(&project),

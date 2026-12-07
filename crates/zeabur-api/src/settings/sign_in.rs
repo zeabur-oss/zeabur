@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::Cluster;
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 
 use super::store::{Stored, can_change_config_map, read_config_map, write_config_map_key};
 use crate::error::{ApiError, Problems};
@@ -66,7 +66,7 @@ pub struct SignInSetting {
     /// Admin accounts sign in only with a device-bound passkey.
     pub admin_aal3: bool,
     /// The ConfigMap the settings are kept in.
-    pub stored_in: Origin,
+    pub stored_in: ObjectReference,
     /// Whether the person may change them, as far as their RBAC rules in that namespace tell.
     pub can_change: Permission,
     /// Whether the person is an admin account with a device-bound passkey, which turning on
@@ -115,7 +115,7 @@ async fn view(cluster: &dyn Cluster, namespace: &str) -> SignInSetting {
         id: "settings/sign-in".to_owned(),
         teams,
         admin_aal3,
-        stored_in: Origin::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP),
+        stored_in: ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP),
         can_change,
         device_bound_passkey: device_bound_passkey.unwrap_or(false),
         unreadable: stored.unreadable.into_iter().collect(),

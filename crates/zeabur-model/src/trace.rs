@@ -4,7 +4,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::diagnosis::Message;
-use crate::source::Origin;
+use crate::source::ObjectReference;
 
 /// What kind of address a trace follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ pub struct Hop {
     pub message: Message,
     /// The objects and fields it rests on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<ObjectReference>,
 }
 
 /// The way to one address of a service.
@@ -87,7 +87,7 @@ pub struct RouteTrace {
     /// The domain (`*` for a rule without a host) or the Service's DNS name, with its port.
     pub address: String,
     /// The object that makes the address: the Ingress, `HTTPRoute` or Service.
-    pub via: Origin,
+    pub via: ObjectReference,
     /// The hops, in the order traffic takes them.
     pub hops: Vec<Hop>,
     /// `failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`.

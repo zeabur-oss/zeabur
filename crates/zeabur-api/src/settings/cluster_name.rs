@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::Cluster;
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 
 use super::{
     CLUSTER_NAME_KEY, CONFIG_MAP, Settings, can_change, parse_cluster_name, read_stored, write_key,
@@ -129,7 +129,7 @@ pub struct ClusterNameSetting {
     /// The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a person's
     /// computer).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stored_in: Option<Origin>,
+    pub stored_in: Option<ObjectReference>,
     /// Whether the person may change it, as far as their RBAC rules in that namespace tell.
     pub can_change: Permission,
     /// The settings ConfigMap, when it could not be read.
@@ -154,10 +154,9 @@ async fn view(cluster: &dyn Cluster, settings: &Settings) -> ClusterNameSetting 
             .get(CLUSTER_NAME_KEY)
             .and_then(|text| parse_cluster_name(text).ok()),
         default: settings.cluster_name.clone(),
-        stored_in: settings
-            .namespace
-            .as_deref()
-            .map(|namespace| Origin::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)),
+        stored_in: settings.namespace.as_deref().map(|namespace| {
+            ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)
+        }),
         can_change,
         unreadable: stored.unreadable.into_iter().collect(),
     }

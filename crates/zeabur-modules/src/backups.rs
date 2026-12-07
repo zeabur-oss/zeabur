@@ -17,7 +17,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, WorkloadRef};
+use zeabur_model::{Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, WorkloadRef};
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -414,7 +414,7 @@ pub fn gaps(
                 Gap {
                     rule: DATABASE_WITHOUT_BACKUP.to_owned(),
                     severity: Severity::Warning,
-                    subject: Origin::object("Cluster", name),
+                    subject: ObjectReference::object("Cluster", name),
                     service: None,
                     message: Message::new("gap.databaseWithoutBackup").with("database", name),
                     fix: form_fix("backups.scheduledBackup", "database", name),
@@ -428,7 +428,7 @@ pub fn gaps(
                 Gap {
                     rule: VOLUME_WITHOUT_BACKUP.to_owned(),
                     severity: Severity::Advice,
-                    subject: Origin::object("PersistentVolumeClaim", name),
+                    subject: ObjectReference::object("PersistentVolumeClaim", name),
                     service: None,
                     message: Message::new("gap.volumeWithoutBackup").with("claim", name),
                     fix,

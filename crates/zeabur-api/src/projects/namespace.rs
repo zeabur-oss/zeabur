@@ -46,7 +46,7 @@ use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
 use zeabur_core::problem::{Denied, Problem};
 use zeabur_kube::{AccessRules, Cluster, ClusterError, ResourceRef};
-use zeabur_model::{Origin, PodSecurityLevel, ProjectBuildLimits, ProjectDetails};
+use zeabur_model::{ObjectReference, PodSecurityLevel, ProjectBuildLimits, ProjectDetails};
 
 use crate::account::{AccountRole, role};
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -91,7 +91,7 @@ impl From<Result<bool, ClusterError>> for Permission {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectNamespace {
     /// The Namespace.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its name.
     pub name: String,
     /// It carries Zeabur's project label.
@@ -183,7 +183,7 @@ pub(crate) async fn get(
         role(cluster.as_ref(), &project, read_only),
     );
     Ok(Json(ProjectNamespace {
-        origin: Origin::complete("v1", "Namespace", None, &project),
+        origin: ObjectReference::complete("v1", "Namespace", None, &project),
         adopted: metadata
             .labels
             .as_ref()

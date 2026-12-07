@@ -5,7 +5,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::provenance::Provenance;
-use crate::source::Origin;
+use crate::source::ObjectReference;
 
 /// One pod of a workload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +48,7 @@ pub struct PodSummary {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub container_statuses: Vec<ContainerStatusSummary>,
     /// The Pod object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// One container's state in a pod [k8s-container-states].
@@ -270,7 +270,7 @@ pub struct WorkloadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<TaskSchedule>,
     /// The workload object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its `metadata.ownerReferences`.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]

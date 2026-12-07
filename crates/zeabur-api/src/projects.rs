@@ -78,7 +78,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects};
-use zeabur_model::{Origin, ProjectDetails, ProjectHealth, id};
+use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
 
 use crate::error::{ApiError, Problems, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -128,7 +128,7 @@ pub(crate) async fn list(
                 .is_some_and(|labels| labels.contains_key(LABEL_PROJECT));
             Some(ProjectSummary {
                 id: id::project(&name),
-                origin: Origin::complete("v1", "Namespace", None, &name),
+                origin: ObjectReference::complete("v1", "Namespace", None, &name),
                 system: is_system_namespace(&name),
                 details: ProjectDetails::from_annotations(namespace.metadata.annotations.as_ref()),
                 name,

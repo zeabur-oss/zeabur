@@ -3,7 +3,7 @@
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 
-export const origin = (kind: string, name: string): Schemas.Origin => ({ kind, name })
+export const origin = (kind: string, name: string): Schemas.ObjectReference => ({ kind, name })
 
 export const pod = (over: Partial<Schemas.PodSummary> = {}): Schemas.PodSummary => ({
   containers: [],

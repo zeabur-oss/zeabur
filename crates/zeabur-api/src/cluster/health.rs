@@ -32,7 +32,7 @@ use zeabur_core::problem::Kind;
 use zeabur_kube::k8s_openapi::api::coordination::v1::Lease;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{ClusterError, ClusterExt as _, ResourceRef};
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 
 use crate::error::ApiError;
 use crate::views::{ClusterHealth, FailingCheck, LeaderLease};
@@ -78,7 +78,7 @@ fn leader(component: &str, lease: &Lease, now: Timestamp) -> LeaderLease {
         _ => false,
     };
     LeaderLease {
-        origin: Origin::complete(
+        origin: ObjectReference::complete(
             "coordination.k8s.io/v1",
             "Lease",
             Some("kube-system"),

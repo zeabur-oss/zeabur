@@ -45,7 +45,7 @@ use zeabur_kube::{
     Cluster, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest,
 };
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
 use zeabur_modules::velero::cluster as v;
 use zeabur_plan::{Change, PlanRequest};
@@ -101,7 +101,7 @@ pub struct S3Destination {
     /// system's.
     pub ca_cert: String,
     /// The ConfigMap.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// A destination's fields, and its keys.
@@ -301,7 +301,7 @@ fn destination(object: &DynamicObject) -> Option<S3Destination> {
         region: text(object, "region"),
         prefix: text(object, "prefix"),
         ca_cert: text(object, CA_CERT),
-        origin: Origin::complete("v1", "ConfigMap", Some(NAMESPACE), &name),
+        origin: ObjectReference::complete("v1", "ConfigMap", Some(NAMESPACE), &name),
         name,
     })
 }

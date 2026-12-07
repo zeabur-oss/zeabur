@@ -438,7 +438,7 @@ pub struct Restored {
 #[serde(rename_all = "camelCase")]
 pub struct Database {
     /// The object it is read from.
-    pub origin: zeabur_model::Origin,
+    pub origin: zeabur_model::ObjectReference,
     /// The engine.
     pub engine: Engine,
     /// The provider (module id).
@@ -542,7 +542,7 @@ impl Database {
         let read = &provider.clusters;
         Self {
             group: None,
-            origin: zeabur_model::Origin::complete(
+            origin: zeabur_model::ObjectReference::complete(
                 &format!("{}/{}", read.group, read.version),
                 read.kind,
                 Some(namespace),

@@ -89,7 +89,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject};
-use zeabur_model::{Health, Origin};
+use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::Reading;
 
 use crate::error::{ApiError, Problems, list_read, list_read_of_key};
@@ -369,7 +369,7 @@ fn node_view(node: &Node) -> NodeView {
     let spec = node.spec.as_ref();
     NodeView {
         id: format!("cluster/nodes/{name}"),
-        origin: Origin::complete("v1", "Node", None, &name),
+        origin: ObjectReference::complete("v1", "Node", None, &name),
         name,
         roles: roles(node.metadata.labels.as_ref()),
         ready,

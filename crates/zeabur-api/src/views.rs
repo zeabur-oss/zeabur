@@ -9,9 +9,9 @@
 //! - **A list returns `{items}`** with every item, wrapped so that fields can be added next to
 //!   them. Event lists return the newest `limit` and count every match in `totalSize` (see the
 //!   `query` module).
-//! - **Every value names the object it came from** with one type, [`Origin`]: the projection's
-//!   values, events, logs, ConfigMaps, Secrets and projects alike. Responses that stand alone carry
-//!   a complete reference (`apiVersion`, `kind`, `namespace`, `name`).
+//! - **Every value names the object it came from** with one type, [`ObjectReference`]: the
+//!   projection's values, events, logs, ConfigMaps, Secrets and projects alike. Responses that
+//!   stand alone carry a complete reference (`apiVersion`, `kind`, `namespace`, `name`).
 //!
 //! Every top-level node also has an `id` in the shape of its API path ([`zeabur_model::id`]), and
 //! times are absolute RFC 3339 strings, never relative ("3m ago"), so that a client can compare and
@@ -28,7 +28,8 @@ use zeabur_core::problem::KubernetesStatus;
 use zeabur_kube::Unreadable;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
-    Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service, WorkloadKind,
+    Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth, Route, Service,
+    WorkloadKind,
 };
 
 use crate::projects::namespace::Permission;
@@ -57,7 +58,7 @@ impl From<Unreadable> for UnreadableView {
 #[serde(rename_all = "camelCase")]
 pub struct UndecodedView {
     /// The object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Why it does not decode.
     pub error: String,
 }
@@ -234,7 +235,7 @@ pub struct FailingCheck {
 #[serde(rename_all = "camelCase")]
 pub struct LeaderLease {
     /// The Lease.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// `kube-scheduler` or `kube-controller-manager`.
     pub component: String,
     /// The leading replica, as it names itself.
@@ -270,7 +271,7 @@ pub struct ProjectSummary {
     /// `projects/<name>`.
     pub id: String,
     /// The namespace.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The project's name: its namespace's name.
     pub name: String,
     /// Whether the namespace carries Zeabur's project label. Any namespace can be opened; adopting
@@ -397,10 +398,10 @@ pub struct EventView {
     /// `projects/<project>/events/<name>`.
     pub id: String,
     /// The Event object itself.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The object the event is about.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub regarding: Option<Origin>,
+    pub regarding: Option<ObjectReference>,
     /// `Normal` or `Warning`.
     pub r#type: String,
     /// Machine-readable reason (`BackOff`, `Pulled`, …).
@@ -464,7 +465,7 @@ pub struct EventList {
 #[serde(rename_all = "camelCase")]
 pub struct LogSnapshot {
     /// The pod (and container, as `fieldPath`).
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The lines, oldest first.
     pub lines: Vec<String>,
 }
@@ -476,7 +477,7 @@ pub struct ConfigMapView {
     /// `projects/<project>/resources/configmap/<name>`.
     pub id: String,
     /// The ConfigMap.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its text values.
     pub data: BTreeMap<String, String>,
     /// Keys holding binary data (not shown).
@@ -506,7 +507,7 @@ pub struct SecretValue {
 #[serde(rename_all = "camelCase")]
 pub struct RevealedSecret {
     /// The Secret.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its values by key.
     pub values: BTreeMap<String, SecretValue>,
 }
@@ -575,7 +576,7 @@ pub struct NodeView {
     /// `cluster/nodes/<name>`.
     pub id: String,
     /// The Node.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its name.
     pub name: String,
     /// Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;

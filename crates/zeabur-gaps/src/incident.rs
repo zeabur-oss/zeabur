@@ -58,7 +58,7 @@ use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
 use zeabur_model::{
     AffectedService, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident, IncidentKind, Message,
-    Origin, Project, Service, WorkloadKind,
+    ObjectReference, Project, Service, WorkloadKind,
 };
 
 use crate::IngressClassFact;
@@ -104,7 +104,7 @@ pub struct Component {
     /// What it does.
     pub kind: ComponentKind,
     /// Its workload, as a complete reference.
-    pub workload: Origin,
+    pub workload: ObjectReference,
     /// Replicas it wants.
     pub desired: i32,
     /// Replicas ready.
@@ -226,8 +226,8 @@ pub fn components(deployments: &[Deployment], daemon_sets: &[DaemonSet]) -> Vec<
     out
 }
 
-fn complete(api_version: &str, kind: &str, meta: &ObjectMeta) -> Origin {
-    Origin::complete(
+fn complete(api_version: &str, kind: &str, meta: &ObjectMeta) -> ObjectReference {
+    ObjectReference::complete(
         api_version,
         kind,
         meta.namespace.as_deref(),
@@ -592,7 +592,7 @@ fn node_incident(node: &NodeState, projects: &[Reach<'_>], wide: &Wide<'_>) -> I
         domains: Vec::new(),
         projects: namespaces.into_iter().collect(),
         evidence: vec![
-            Origin::complete("v1", "Node", None, &node.name)
+            ObjectReference::complete("v1", "Node", None, &node.name)
                 .with_field("status.conditions[type=Ready]".to_owned())
                 .with_value(node.status.clone()),
         ],
@@ -698,7 +698,7 @@ mod tests {
     fn down(kind: ComponentKind) -> Component {
         Component {
             kind,
-            workload: Origin::complete("apps/v1", "Deployment", Some("system"), "x"),
+            workload: ObjectReference::complete("apps/v1", "Deployment", Some("system"), "x"),
             desired: 1,
             ready: 0,
             ingress_controllers: vec!["k8s.io/ingress-nginx".to_owned()],

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct Origin {
+pub struct ObjectReference {
     /// The object's `apiVersion`, when the response stands alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_version: Option<String>,
@@ -40,7 +40,7 @@ pub struct Origin {
     pub value: Option<String>,
 }
 
-impl Origin {
+impl ObjectReference {
     /// The object `kind`/`name` of the projected namespace, as a whole.
     #[must_use]
     pub fn object(kind: &str, name: &str) -> Self {

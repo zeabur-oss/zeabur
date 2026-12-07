@@ -8344,7 +8344,7 @@ components:
             The one node the PersistentVolume's node affinity names, by
             `kubernetes.io/hostname`.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The PersistentVolumeClaim.
         pinned:
           type:
@@ -8720,7 +8720,7 @@ components:
           description: The name chosen in the settings; absent when none is.
         storedIn:
           oneOf:
-          - $ref: "#/components/schemas/Origin"
+          - $ref: "#/components/schemas/ObjectReference"
             description: |-
               The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a person's
               computer).
@@ -9524,7 +9524,7 @@ components:
           type: string
           description: "`projects/<project>/resources/configmap/<name>`."
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The ConfigMap.
     ConfigReload:
       type: object
@@ -9576,7 +9576,7 @@ components:
         deployments:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: Its Deployments, when found.
         id:
           type: string
@@ -9704,7 +9704,7 @@ components:
           type: string
           description: The container's name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The container in its workload.
         ports:
           type: array
@@ -10151,7 +10151,7 @@ components:
             The object as written, without `status` and `managedFields`: what an edit (turning
             backups on) starts from, so the edit changes only what it adds.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The object it is read from.
         phase:
           type:
@@ -10699,7 +10699,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: The status fields and events it rests on.
         fault:
           $ref: "#/components/schemas/Fault"
@@ -10935,7 +10935,7 @@ components:
           description: Whether they were chosen on the cluster page or come from the install.
         storedIn:
           oneOf:
-          - $ref: "#/components/schemas/Origin"
+          - $ref: "#/components/schemas/ObjectReference"
             description: The ConfigMap a change is kept in; absent where Zeabur keeps no settings.
           - type: "null"
         suffixes:
@@ -11010,7 +11010,7 @@ components:
               (`<service>-public-<port>`): the Service port it opens.
           - type: "null"
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Service object.
         ports:
           type: array
@@ -11122,7 +11122,7 @@ components:
           type: string
           description: The variable's name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The entry in its workload.
         pendingRestart:
           oneOf:
@@ -11222,14 +11222,14 @@ components:
           type: string
           description: What happened, as the component reported it.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Event object itself.
         reason:
           type: string
           description: Machine-readable reason (`BackOff`, `Pulled`, …).
         regarding:
           oneOf:
-          - $ref: "#/components/schemas/Origin"
+          - $ref: "#/components/schemas/ObjectReference"
             description: The object the event is about.
           - type: "null"
         reporter:
@@ -11331,7 +11331,7 @@ components:
           format: date-time
           description: When it happened.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The report result it was read from.
         output:
           type: string
@@ -12010,7 +12010,7 @@ components:
           $ref: "#/components/schemas/GapSeverity"
           description: How much it matters.
         subject:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The object, or field of it, the finding is about.
     GapList:
       type: object
@@ -12601,7 +12601,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: The objects and fields it rests on.
         expected:
           type:
@@ -12879,7 +12879,7 @@ components:
             is missing, or its key count was not read).
           minimum: 0
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The entry in its workload.
         pendingRestart:
           oneOf:
@@ -12932,7 +12932,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: The objects and fields it rests on.
         fault:
           $ref: "#/components/schemas/Fault"
@@ -13158,7 +13158,7 @@ components:
           type: boolean
           description: Whether it is for someone who cannot sign in yet (no credential).
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Invitation`.
         username:
           type: string
@@ -13416,7 +13416,7 @@ components:
           - "null"
           description: The leading replica, as it names itself.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Lease.
         renewedAt:
           type:
@@ -13450,7 +13450,7 @@ components:
           format: date-time
           description: When it last signed in, where recorded.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Credential`.
         provider:
           type: string
@@ -13579,7 +13579,7 @@ components:
             type: string
           description: The lines, oldest first.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The pod (and container, as `fieldPath`).
     MaintenanceApplied:
       type: object
@@ -13712,7 +13712,7 @@ components:
             The suggestion for each container; empty until the recommender has measured the
             pods.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: Its autoscaler.
         workload:
           $ref: "#/components/schemas/WorkloadRef"
@@ -13987,7 +13987,7 @@ components:
               $ref: "#/components/schemas/LinkedAccountView"
             description: Linked GitHub or Google accounts.
           origin:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
             description: The `User`.
           passkeys:
             type: array
@@ -14252,7 +14252,7 @@ components:
           description: Whether the store answers, as the person.
         storedIn:
           oneOf:
-          - $ref: "#/components/schemas/Origin"
+          - $ref: "#/components/schemas/ObjectReference"
             description: |-
               The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a
               person's computer).
@@ -14308,7 +14308,7 @@ components:
             description: The ConfigMap, Secret or PVC the volume reads.
           - type: "null"
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The mount in its workload.
         readOnly:
           type: boolean
@@ -14423,7 +14423,7 @@ components:
           type: string
           description: The namespace.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: Its Namespace.
         pods:
           type: integer
@@ -15134,7 +15134,7 @@ components:
           type: string
           description: Its name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Node.
         osImage:
           type: string
@@ -15465,7 +15465,7 @@ components:
           type: string
           description: "`projects/<p>/objects/<group>/<version>/<resource>/<name>`."
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The object.
         provenance:
           $ref: "#/components/schemas/Provenance"
@@ -15641,6 +15641,58 @@ components:
         name:
           type: string
           description: The object's name.
+    ObjectReference:
+      type: object
+      description: |-
+        Where a value is *declared* or read from: the Kubernetes object and the field inside it.
+
+        Every value the API returns carries one, so a client can always show which object to open,
+        and a change plan knows which field it writes. It is the one provenance type of the API: the
+        projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
+
+        Inside a project document `apiVersion` and `namespace` are left out: every object is in the
+        project's namespace, and the kind names one API group. Responses that stand alone (an event,
+        a log, a ConfigMap) carry both, so the reference is complete without its context; that is
+        Kubernetes' `ObjectReference` shape [k8s-api-conventions].
+
+        `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
+        addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
+
+        [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
+      required:
+      - kind
+      - name
+      properties:
+        apiVersion:
+          type:
+          - string
+          - "null"
+          description: The object's `apiVersion`, when the response stands alone.
+        fieldPath:
+          type:
+          - string
+          - "null"
+          description: The field inside the object, absent when the value is the object as a whole.
+        kind:
+          type: string
+          description: The object's kind, such as `Deployment`.
+        name:
+          type: string
+          description: The object's name.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: >-
+            The object's namespace, when the response stands alone and the object is
+            namespaced.
+        value:
+          type:
+          - string
+          - "null"
+          description: |-
+            The value read at that field, as evidence names it (`4` at a quota's
+            `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
     ObjectSummary:
       type: object
       description: One object in a listing.
@@ -15752,58 +15804,6 @@ components:
         service:
           type: string
           description: The Service.
-    Origin:
-      type: object
-      description: |-
-        Where a value is *declared* or read from: the Kubernetes object and the field inside it.
-
-        Every value the API returns carries one, so a client can always show which object to open,
-        and a change plan knows which field it writes. It is the one provenance type of the API: the
-        projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
-
-        Inside a project document `apiVersion` and `namespace` are left out: every object is in the
-        project's namespace, and the kind names one API group. Responses that stand alone (an event,
-        a log, a ConfigMap) carry both, so the reference is complete without its context; that is
-        Kubernetes' `ObjectReference` shape [k8s-api-conventions].
-
-        `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
-        addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
-
-        [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
-      required:
-      - kind
-      - name
-      properties:
-        apiVersion:
-          type:
-          - string
-          - "null"
-          description: The object's `apiVersion`, when the response stands alone.
-        fieldPath:
-          type:
-          - string
-          - "null"
-          description: The field inside the object, absent when the value is the object as a whole.
-        kind:
-          type: string
-          description: The object's kind, such as `Deployment`.
-        name:
-          type: string
-          description: The object's name.
-        namespace:
-          type:
-          - string
-          - "null"
-          description: >-
-            The object's namespace, when the response stands alone and the object is
-            namespaced.
-        value:
-          type:
-          - string
-          - "null"
-          description: |-
-            The value read at that field, as evidence names it (`4` at a quota's
-            `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
     OtherResource:
       type: object
       description: An object that belongs to no root.
@@ -15950,7 +15950,7 @@ components:
           format: date-time
           description: When it last signed in, where Zeabur Identity records it.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Credential`.
         synced:
           type: boolean
@@ -15981,7 +15981,7 @@ components:
           format: date-time
           description: When it last signed in, where recorded.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Credential`.
         secondFactor:
           type: boolean
@@ -17359,7 +17359,7 @@ components:
           - "null"
           description: The node it runs on, once scheduled.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Pod object.
         phase:
           type: string
@@ -17408,7 +17408,7 @@ components:
           description: Memory, the working set, in bytes.
           minimum: 0
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: Its `PodMetrics`.
         pod:
           type: string
@@ -17441,7 +17441,7 @@ components:
             format: int32
             description: The node port, for `NodePort` and `LoadBalancer` Services.
           origin:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
             description: The port in its Service.
           port:
             type: integer
@@ -17723,7 +17723,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: The objects and fields it rests on.
         fields:
           type: array
@@ -18448,7 +18448,7 @@ components:
             type: string
             description: Its name.
           origin:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
             description: The Namespace.
           podSecurity:
             oneOf:
@@ -18660,7 +18660,7 @@ components:
             type: string
             description: "The project's name: its namespace's name."
           origin:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
             description: The namespace.
           read:
             oneOf:
@@ -19472,7 +19472,7 @@ components:
           type: string
           description: The resource's name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The resource object.
         provenance:
           $ref: "#/components/schemas/Provenance"
@@ -19564,7 +19564,7 @@ components:
       - values
       properties:
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Secret.
         values:
           type: object
@@ -19731,7 +19731,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: The status fields it rests on.
         id:
           type: string
@@ -19870,7 +19870,7 @@ components:
           type: string
           description: The Ingress's or `HTTPRoute`'s name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The Ingress object.
         provenance:
           $ref: "#/components/schemas/Provenance"
@@ -19972,7 +19972,7 @@ components:
           - "null"
           description: The host it matches; absent matches every host.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The backend in its Ingress.
         path:
           type:
@@ -20042,7 +20042,7 @@ components:
           $ref: "#/components/schemas/HopStatus"
           description: "`failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`."
         via:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: "The object that makes the address: the Ingress, `HTTPRoute` or Service."
     RouteTraceView:
       allOf:
@@ -20153,7 +20153,7 @@ components:
           type: string
           description: Its name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The ConfigMap.
         prefix:
           type: string
@@ -20402,7 +20402,7 @@ components:
           format: int64
           description: The objects stored, as last counted.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Bucket` object.
         phase:
           type:
@@ -20458,7 +20458,7 @@ components:
         iam:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: "Its IAM objects: identities, credentials, policies and policy bindings, by kind and name."
         image:
           type:
@@ -20481,7 +20481,7 @@ components:
           type: object
           description: The object as written, without `status` and `managedFields`.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Seaweed` object.
         pods:
           type: array
@@ -21203,7 +21203,7 @@ components:
           type: string
           description: "`settings/sign-in`."
         storedIn:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The ConfigMap the settings are kept in.
         teams:
           $ref: "#/components/schemas/Teams"
@@ -21307,7 +21307,7 @@ components:
           type: string
           description: Its name.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `StorageClass`.
         provisioner:
           type: string
@@ -21962,7 +21962,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
           description: "The objects and fields it rests on: the events, the pod's container status."
         fields:
           type: array
@@ -22166,7 +22166,7 @@ components:
           type: string
           description: Why it does not decode.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The object.
     Unlimited:
       type: object
@@ -22478,7 +22478,7 @@ components:
           type: string
           description: The artifact's manifest digest, for the `archiveDigest` change.
         origin:
-          $ref: "#/components/schemas/Origin"
+          $ref: "#/components/schemas/ObjectReference"
           description: The `Build`.
         size:
           type: integer
@@ -23460,7 +23460,7 @@ components:
             type: string
             description: The workload's namespace.
           origin:
-            $ref: "#/components/schemas/Origin"
+            $ref: "#/components/schemas/ObjectReference"
             description: The workload object.
           ownerReferences:
             type: array

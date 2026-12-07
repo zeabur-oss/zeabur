@@ -4,11 +4,11 @@ import type { Schemas } from "@/api/client"
 
 type Diagnosis = Schemas.Diagnosis
 
-export type Origin = Schemas.FaultOrigin
+export type ObjectReference = Schemas.FaultOrigin
 export type Fixer = Schemas.Fixer | "unknown"
 
 export interface ProblemOrigin {
-  origin: Origin
+  origin: ObjectReference
   fixer: Fixer
 }
 
@@ -41,7 +41,7 @@ export function originOf(d: Diagnosis): ProblemOrigin {
   }
 }
 
-export const originRank: Record<Origin, number> = {
+export const originRank: Record<ObjectReference, number> = {
   cluster: 0,
   component: 1,
   zeabur: 2,

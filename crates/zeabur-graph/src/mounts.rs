@@ -3,7 +3,7 @@
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret, Volume, VolumeMount,
 };
-use zeabur_model::{Mount, MountCategory, NamespaceAttribution, ObjectRef, Origin};
+use zeabur_model::{Mount, MountCategory, NamespaceAttribution, ObjectRef, ObjectReference};
 
 use crate::snapshot::{ByName, Snapshot, name_of};
 use crate::workload::{Workload, find_container};
@@ -58,7 +58,7 @@ pub(crate) fn mounts_in(
 }
 
 /// A mount of unknown kind, until its volume is found.
-fn new_mount(mount: &VolumeMount, origin: Origin) -> Mount {
+fn new_mount(mount: &VolumeMount, origin: ObjectReference) -> Mount {
     Mount {
         name: mount.name.clone(),
         mount_path: mount.mount_path.clone(),

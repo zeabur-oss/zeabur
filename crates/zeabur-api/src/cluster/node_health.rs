@@ -359,7 +359,7 @@ pub fn worst(nodes: &[NodeView], worst_first: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use zeabur_model::Origin;
+    use zeabur_model::ObjectReference;
 
     use super::*;
     use crate::views::{NodeCondition, Resources};
@@ -369,7 +369,7 @@ mod tests {
     fn node(name: &str) -> NodeView {
         NodeView {
             id: format!("cluster/nodes/{name}"),
-            origin: Origin::complete("v1", "Node", None, name),
+            origin: ObjectReference::complete("v1", "Node", None, name),
             name: name.to_owned(),
             roles: Vec::new(),
             ready: "True".to_owned(),
