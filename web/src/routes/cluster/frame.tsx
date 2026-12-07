@@ -2,7 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
-import { clusterQuery, upgradesQuery } from "@/api/queries"
+import {
+  clusterNameQuery,
+  clusterQuery,
+  metricsStoreQuery,
+  signInSettingQuery,
+  upgradesQuery,
+} from "@/api/queries"
 import { OpenClusterKubectl } from "@/components/dock/open-in-terminal"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
@@ -20,6 +26,7 @@ const paths = {
   notifications: "/cluster/notifications",
   components: "/cluster/components",
   github: "/cluster/github-app",
+  settings: "/cluster/settings",
 } as const
 
 export type ClusterTab = keyof typeof paths
@@ -27,6 +34,7 @@ export type ClusterTab = keyof typeof paths
 export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: ReactNode }) {
   const t = useT()
   const navigate = useNavigate()
+  const settings = useMayChangeSettings()
   return (
     <Tabs
       value={tab}
@@ -43,6 +51,9 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
             <TabsTrigger value="notifications">{t("notify.title")}</TabsTrigger>
             <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
             <TabsTrigger value="github">{t("cluster.github")}</TabsTrigger>
+            {settings || tab === "settings" ? (
+              <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>
+            ) : null}
           </TabsList>
         </PageColumn>
       </header>
@@ -111,4 +122,12 @@ function Heading() {
       ) : null}
     </PageHeader>
   )
+}
+
+/** Whether the person may change any of the cluster's settings, as the access reviews say. */
+function useMayChangeSettings(): boolean {
+  const name = useQuery(clusterNameQuery).data
+  const signIn = useQuery(signInSettingQuery).data
+  const store = useQuery(metricsStoreQuery).data
+  return [name, signIn, store].some((setting) => setting?.canChange === "allowed")
 }

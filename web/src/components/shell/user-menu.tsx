@@ -10,7 +10,14 @@ import SignOutIcon from "~icons/ph/sign-out"
 import SunIcon from "~icons/ph/sun"
 import UserCircleIcon from "~icons/ph/user-circle"
 
-import { clusterNameQuery, clusterQuery, sessionQuery, whoamiQuery } from "@/api/queries"
+import {
+  capabilitiesQuery,
+  clusterNameQuery,
+  clusterQuery,
+  sessionQuery,
+  whoamiQuery,
+  zeaburQuery,
+} from "@/api/queries"
 import { signOut } from "@/auth/session"
 import { usePages } from "@/components/gate"
 import { clusterPages } from "@/model/pages"
@@ -122,6 +129,7 @@ export function ContextMenu() {
             </MenuItem>
           </>
         ) : null}
+        <Versions />
       </MenuContent>
     </Menu>
   )
@@ -149,9 +157,30 @@ function RenameCluster() {
   const setting = useQuery(clusterNameQuery).data
   if (!setting?.storedIn || setting.canChange !== "allowed") return null
   return (
-    <MenuItem render={<Link to="/settings" hash="settings-cluster-name" />}>
+    <MenuItem render={<Link to="/cluster/settings" hash="settings-cluster-name" />}>
       <PencilSimpleIcon aria-hidden="true" />
       {t("shell.renameCluster")}
     </MenuItem>
+  )
+}
+
+/** Which Zeabur and catalog this cluster runs, for bug reports. */
+function Versions() {
+  const t = useT()
+  const zeabur = useQuery(zeaburQuery).data
+  const catalog = useQuery(capabilitiesQuery).data?.catalogueCommit
+  if (!zeabur) return null
+  return (
+    <>
+      <MenuSeparator />
+      <p className="flex flex-col px-2.5 py-1.5 text-xs text-tertiary" translate="no">
+        <span>Zeabur v{zeabur.version}</span>
+        {catalog ? (
+          <span>
+            {t("shell.catalog")} <span className="font-mono">{catalog.slice(0, 12)}</span>
+          </span>
+        ) : null}
+      </p>
+    </>
   )
 }

@@ -12,6 +12,7 @@
     { "file": "src/routes/account.tsx", "exports": ["AccountPage"] },
     { "file": "src/routes/cluster/backups.tsx", "exports": ["BackupsPage"] },
     { "file": "src/routes/cluster/components.tsx", "exports": ["ComponentsPage"] },
+    { "file": "src/routes/cluster/settings.tsx", "exports": ["ClusterSettingsPage"] },
     {
       "file": "src/routes/cluster/github-app.tsx",
       "exports": ["GitHubAppPage", "GitHubAppContinuePage"]

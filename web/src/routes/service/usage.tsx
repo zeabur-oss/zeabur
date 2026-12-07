@@ -615,7 +615,11 @@ function HistoryBody({
           >
             {t("usage.installVm")}
           </OpenComponentButton>
-          <Link to="/settings" className="font-medium text-foreground hover:underline">
+          <Link
+            to="/cluster/settings"
+            hash="settings-metrics-store"
+            className="font-medium text-foreground hover:underline"
+          >
             {t("usage.chooseStore")}
           </Link>
           <Hint label={t("usage.history")}>{t("usage.needsStoreHint", store)}</Hint>

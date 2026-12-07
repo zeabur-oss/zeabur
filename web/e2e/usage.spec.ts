@@ -130,7 +130,7 @@ test("history in each state: no store, not allowed, not answering, no samples", 
   await expect(panel).toContainText("History needs a metrics store.")
   await expect(panel.getByRole("link", { name: "Choose another store" })).toHaveAttribute(
     "href",
-    "/settings",
+    "/cluster/settings#settings-metrics-store",
   )
 
   await page.unroute(historyPath)
@@ -215,7 +215,7 @@ test("the metrics store setting says where it is kept, who may change it, and sa
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(setting) })
     }
   })
-  await page.goto("/settings")
+  await page.goto("/cluster/settings")
   const panel = page.getByRole("region", { name: "Usage history" })
   await expect(panel).toContainText("Not found")
   await expect(panel).toContainText("Usually only cluster administrators can change this.")
