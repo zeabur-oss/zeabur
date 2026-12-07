@@ -925,6 +925,69 @@ fn owner_uid(write: &ClusterWrite) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
+/// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or
+/// grant is refused when the object, read now as the person, belongs to another member than
+/// `username`.
+async fn present(
+    cluster: &dyn Cluster,
+    username: &str,
+    writes: Vec<ClusterWrite>,
+) -> Result<Vec<ClusterWrite>, ApiError> {
+    let mut kept = Vec::with_capacity(writes.len());
+    for (index, write) in writes.into_iter().enumerate() {
+        if !matches!(write.write, Write::Delete { .. }) {
+            kept.push(write);
+            continue;
+        }
+        let target = &write.target;
+        let (_, version) = target
+            .api_version
+            .rsplit_once('/')
+            .unwrap_or(("", target.api_version.as_str()));
+        let resource = ResourceRef::new(target.group(), version, &target.plural, &target.kind);
+        let namespace = (!target.namespace.is_empty()).then_some(target.namespace.as_str());
+        let found = match cluster.get_object(&resource, namespace, &target.name).await {
+            Ok(found) => found,
+            Err(error) if error.code() == Some(404) => None,
+            Err(error) => {
+                return Err(read_problem(
+                    error,
+                    &format!("{} {}", target.kind, target.name),
+                    Denied::new(
+                        "get",
+                        target.group(),
+                        &target.plural,
+                        namespace,
+                        Some(&target.name),
+                    ),
+                ));
+            }
+        };
+        let Some(found) = found else {
+            continue;
+        };
+        let member_owned = target.group() == super::GROUP
+            && matches!(
+                target.plural.as_str(),
+                "invitations" | "credentials" | "grants"
+            );
+        if member_owned
+            && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username)
+        {
+            return Err(ApiError::from(Problem::new(
+                Kind::BadRequest,
+                format!(
+                    "Write {index} ({} {} {}) is not one this apply makes: it deletes another \
+                     member's object.",
+                    target.api_version, target.plural, target.name
+                ),
+            )));
+        }
+        kept.push(write);
+    }
+    Ok(kept)
+}
+
 /// Dry-runs `writes`, then writes them, as the person.
 async fn send(cluster: &dyn Cluster, writes: &[ClusterWrite]) -> Result<(), ApiError> {
     let requests: Vec<WriteRequest> = writes
@@ -956,8 +1019,9 @@ pub(crate) async fn apply(
 ) -> Result<Json<MemberApplied>, ApiError> {
     let cluster = cluster.as_ref();
     let namespace = state.settings.identity.namespace.as_str();
-    let MemberApply { change, mut writes } = apply;
+    let MemberApply { change, writes } = apply;
     crate::writes::in_scope(&writes, |w| out_of_scope(namespace, &change, w))?;
+    let mut writes = present(cluster, username_of(&change), writes).await?;
     let mut later = writes
         .iter()
         .position(|w| owner_uid(w) == Some(FILLED_AT_APPLY))

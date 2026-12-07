@@ -873,6 +873,54 @@ mod tests {
         assert_eq!(writes(&cluster).len(), 0);
     }
 
+    #[tokio::test]
+    async fn a_deletion_of_an_object_already_gone_is_done_and_another_members_object_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let invite = json!({"op": "invite", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("inv-bob"));
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": invite, "writes": plan["writes"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let made = writes(&cluster);
+        assert_eq!(made.len(), 1, "{made:?}");
+        assert!(made[0].starts_with("create Invitation/"), "{made:?}");
+
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let remove = json!({"op": "remove", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&remove)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let mut writes_sent = plan["writes"].clone();
+        writes_sent.as_array_mut().unwrap().insert(
+            0,
+            json!({
+                "target": {"apiVersion": "identity.zeabur.com/v1alpha1", "kind": "Credential",
+                           "plural": "credentials", "namespace": NS, "name": "ada-1"},
+                "write": {"type": "delete", "uid": "uid-ada-1"}
+            }),
+        );
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": remove, "writes": writes_sent})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(writes(&cluster).len(), 0);
+    }
+
     /// Turning on AAL3 needs a device-bound passkey of your own, so you can still sign in after.
     #[tokio::test]
     async fn aal3_turns_on_only_for_an_admin_with_a_device_bound_passkey() {
