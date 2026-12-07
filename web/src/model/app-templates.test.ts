@@ -87,7 +87,7 @@ const template = (patch: Partial<AppTemplate>): AppTemplate => ({
   labels: { "app.kubernetes.io/instance": "miniflux" },
   requires: [],
   services: [],
-  requests: { cpuMillicores: 150, memoryBytes: 320 * 2 ** 20 },
+  requests: { cpu: "150m", memory: "320Mi" },
   inputs: [],
   summary: "",
   risks: [],

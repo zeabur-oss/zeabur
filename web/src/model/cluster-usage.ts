@@ -1,23 +1,26 @@
 // What each namespace's pods use across the cluster (`GET /cluster/usage`), grouped as the
 // cluster page shows it: projects, other namespaces, and those Kubernetes keeps for itself.
 import type { Schemas } from "@/api/client"
+import { memoryOf, millicoresOf } from "@/lib/amount"
 
 export type ClusterUsage = Schemas.ClusterUsage
 export type NamespaceUsage = Schemas.NamespaceUsage
 export type Resource = "cpu" | "memory"
 
-const field = { cpu: "cpuMillicores", memory: "memoryBytes" } as const
+const amount = (list: Schemas.ResourceList, resource: Resource) =>
+  (resource === "cpu" ? millicoresOf(list) : memoryOf(list)) ?? 0
 
 /** What a row leads with: measured use when metrics-server answered, else what pods reserve. */
 export function lead(item: NamespaceUsage, resource: Resource): number {
-  return (item.usage ?? item.requests)[field[resource]]
+  return amount(item.usage ?? item.requests, resource)
 }
 
-export const reserved = (item: NamespaceUsage, resource: Resource) => item.requests[field[resource]]
+export const reserved = (item: NamespaceUsage, resource: Resource) =>
+  amount(item.requests, resource)
 
 /** The most the namespace's pods may use together; unknown while any pod sets no limit. */
 export function maximum(item: NamespaceUsage, resource: Resource): number | undefined {
-  return item.pods > 0 && item.unlimited[resource] === 0 ? item.limits[field[resource]] : undefined
+  return item.pods > 0 && item.unlimited[resource] === 0 ? amount(item.limits, resource) : undefined
 }
 
 const byLead = (resource: Resource) => (a: NamespaceUsage, b: NamespaceUsage) =>

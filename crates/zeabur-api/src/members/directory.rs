@@ -13,7 +13,7 @@ use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
-use zeabur_model::{AccessReview, Origin};
+use zeabur_model::{AccessReview, ObjectReference};
 
 use super::access::ProjectGrant;
 use super::{API_VERSION, DEPLOYMENT, GROUP, USER_PREFIX, VERSION};
@@ -259,7 +259,7 @@ impl Directory {
         let mut linked = Vec::new();
         let mut password = None;
         for credential in self.credentials.iter().filter(|c| mine(&c.spec.user)) {
-            let origin = Origin::complete(
+            let origin = ObjectReference::complete(
                 API_VERSION,
                 "Credential",
                 Some(namespace),
@@ -344,7 +344,7 @@ impl Directory {
                 .filter(|i| mine(&i.spec.user))
                 .count(),
             you: is_you,
-            origin: Origin::complete(API_VERSION, "User", Some(namespace), &username),
+            origin: ObjectReference::complete(API_VERSION, "User", Some(namespace), &username),
             username,
         }
     }
@@ -372,7 +372,7 @@ impl Directory {
             created_at: invitation.created(),
             new_member: self.user(username).is_none()
                 || !self.credentials.iter().any(|c| &c.spec.user == username),
-            origin: Origin::complete(
+            origin: ObjectReference::complete(
                 API_VERSION,
                 "Invitation",
                 Some(namespace),
@@ -544,7 +544,7 @@ pub struct PasskeyView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authenticator: Option<String>,
     /// The `Credential`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// An account at an upstream provider, such as GitHub or Google, linked for everyday sign-in.
@@ -562,7 +562,7 @@ pub struct LinkedAccountView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<Timestamp>,
     /// The `Credential`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// A password, with or without a second factor. A member has at most one.
@@ -580,7 +580,7 @@ pub struct PasswordView {
     /// Whether sign-in asks for an authenticator code after the password.
     pub second_factor: bool,
     /// The `Credential`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// What a member may do in the cluster, as far as Zeabur Identity grants it.
@@ -634,7 +634,7 @@ pub struct MemberView {
     #[serde(flatten)]
     pub actions: MemberActions,
     /// The `User`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// What the person asking may do to a member.
@@ -667,7 +667,7 @@ pub struct InvitationView {
     /// Whether it is for someone who cannot sign in yet (no credential).
     pub new_member: bool,
     /// The `Invitation`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// Everyone who can sign in, and the links waiting to be used.

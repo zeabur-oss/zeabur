@@ -389,10 +389,11 @@ mod tests {
             let service = service(&projected, "web");
             prop_assert_eq!(service.workload.replicas.as_ref().map(|r| r.desired), Some(replicas));
             let resources = service.containers[0].resources.clone().unwrap();
-            prop_assert_eq!(resources.requests.cpu, Some(format!("{cpu}m")));
-            prop_assert_eq!(resources.requests.memory, Some(format!("{memory}Mi")));
-            prop_assert_eq!(resources.limits.memory, Some(format!("{}Mi", memory + headroom)));
-            prop_assert_eq!(resources.limits.cpu, None);
+            let written = |list: &zeabur_model::ResourceList, name: &str| list.get(name).map(str::to_owned);
+            prop_assert_eq!(written(&resources.requests, "cpu"), Some(format!("{cpu}m")));
+            prop_assert_eq!(written(&resources.requests, "memory"), Some(format!("{memory}Mi")));
+            prop_assert_eq!(written(&resources.limits, "memory"), Some(format!("{}Mi", memory + headroom)));
+            prop_assert_eq!(resources.limits.get("cpu"), None);
             prop_assert_eq!(literal_env(&projected, "other"), literal_env(&before, "other"));
             prop_assert_eq!(projected.connections, before.connections);
         }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attribution::WorkloadRef;
 use crate::diagnosis::Message;
-use crate::source::Origin;
+use crate::source::ObjectReference;
 
 /// How much a gap matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -132,7 +132,7 @@ pub struct Gap {
     /// How much it matters.
     pub severity: Severity,
     /// The object, or field of it, the finding is about.
-    pub subject: Origin,
+    pub subject: ObjectReference,
     /// The service it concerns, by id, when it concerns one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,

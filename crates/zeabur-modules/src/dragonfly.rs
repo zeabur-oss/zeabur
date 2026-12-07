@@ -94,7 +94,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
     let storage_class = claim.and_then(|c| filled(c.storage_class_name.as_ref()));
     Ok(Database {
         group: None,
-        origin: zeabur_model::Origin::complete(
+        origin: zeabur_model::ObjectReference::complete(
             "dragonflydb.io/v1alpha1",
             "Dragonfly",
             Some(namespace),

@@ -38,6 +38,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
+import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
 import { resourceOf } from "@/lib/status"
 
 const ROWS_SHOWN = 8
@@ -112,7 +113,7 @@ function NotShown({ error }: { error: Error }) {
   )
 }
 
-type Allocatable = { cpuMillicores: number; memoryBytes: number } | undefined
+type Allocatable = Readonly<Record<string, string>> | undefined
 
 function scaleOf(data: ClusterUsage, resource: Resource, allocatable: Allocatable): Scale {
   const top = (r: Resource) =>
@@ -122,8 +123,8 @@ function scaleOf(data: ClusterUsage, resource: Resource, allocatable: Allocatabl
     measured: data.metrics === "available",
     top: { cpu: top("cpu"), memory: top("memory") },
     cluster: {
-      cpu: allocatable?.cpuMillicores || undefined,
-      memory: allocatable?.memoryBytes || undefined,
+      cpu: millicoresOf(allocatable) || undefined,
+      memory: memoryOf(allocatable) || undefined,
     },
   }
 }
@@ -281,7 +282,7 @@ function Rows({ items, scale, label }: { items: NamespaceUsage[]; scale: Scale; 
 function NamespaceRow({ item, scale }: { item: NamespaceUsage; scale: Scale }) {
   const t = useT()
   const project = item.adopted === true
-  const unmeasured = item.usage ? item.pods - (item.usage.pods ?? 0) : 0
+  const unmeasured = item.usage ? item.pods - (podsOf(item.usage) ?? 0) : 0
   const meta = [
     t("clusterUsage.pods", item.pods),
     unmeasured > 0 ? t("clusterUsage.notMeasured", unmeasured) : "",

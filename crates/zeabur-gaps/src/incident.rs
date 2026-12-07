@@ -57,8 +57,8 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
 use zeabur_model::{
-    AffectedService, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident, IncidentKind, Message,
-    Origin, Project, Service, WorkloadKind,
+    AffectedService, DiagnosisKind, Fault, FaultLayer, Fixer, Incident, IncidentKind, Message,
+    ObjectReference, Project, Service, WorkloadKind,
 };
 
 use crate::IngressClassFact;
@@ -104,7 +104,7 @@ pub struct Component {
     /// What it does.
     pub kind: ComponentKind,
     /// Its workload, as a complete reference.
-    pub workload: Origin,
+    pub workload: ObjectReference,
     /// Replicas it wants.
     pub desired: i32,
     /// Replicas ready.
@@ -226,8 +226,8 @@ pub fn components(deployments: &[Deployment], daemon_sets: &[DaemonSet]) -> Vec<
     out
 }
 
-fn complete(api_version: &str, kind: &str, meta: &ObjectMeta) -> Origin {
-    Origin::complete(
+fn complete(api_version: &str, kind: &str, meta: &ObjectMeta) -> ObjectReference {
+    ObjectReference::complete(
         api_version,
         kind,
         meta.namespace.as_deref(),
@@ -477,7 +477,7 @@ fn component_incident(
         cause: sentence("cause"),
         why: sentence("why"),
         fix: sentence("fix"),
-        fault: Fault::new(FaultOrigin::Component, Fixer::ComponentOwner).of(component.kind.name()),
+        fault: Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of(component.kind.name()),
         services: services.into_iter().collect(),
         domains: domains.into_iter().collect(),
         projects: namespaces.into_iter().collect(),
@@ -586,13 +586,13 @@ fn node_incident(node: &NodeState, projects: &[Reach<'_>], wide: &Wide<'_>) -> I
         cause: sentence("cause"),
         why: sentence("why"),
         fix: sentence("fix"),
-        fault: Fault::new(FaultOrigin::Cluster, Fixer::ClusterAdmin)
+        fault: Fault::new(FaultLayer::Cluster, Fixer::ClusterAdmin)
             .of(format!("node/{}", node.name)),
         services: services.into_iter().collect(),
         domains: Vec::new(),
         projects: namespaces.into_iter().collect(),
         evidence: vec![
-            Origin::complete("v1", "Node", None, &node.name)
+            ObjectReference::complete("v1", "Node", None, &node.name)
                 .with_field("status.conditions[type=Ready]".to_owned())
                 .with_value(node.status.clone()),
         ],
@@ -698,7 +698,7 @@ mod tests {
     fn down(kind: ComponentKind) -> Component {
         Component {
             kind,
-            workload: Origin::complete("apps/v1", "Deployment", Some("system"), "x"),
+            workload: ObjectReference::complete("apps/v1", "Deployment", Some("system"), "x"),
             desired: 1,
             ready: 0,
             ingress_controllers: vec!["k8s.io/ingress-nginx".to_owned()],
@@ -719,7 +719,7 @@ mod tests {
             fix: Message::new("diagnosis.crashLoop.fix"),
             evidence: Vec::new(),
             last_seen_at: None,
-            fault: Fault::new(FaultOrigin::Code, Fixer::You),
+            fault: Fault::new(FaultLayer::Code, Fixer::You),
             incident: None,
             group: zeabur_model::DiagnosisGroup::of(
                 DiagnosisKind::CrashLoop,

@@ -2,15 +2,15 @@
 
 use k8s_openapi::api::events::v1::Event as KubeEvent;
 use k8s_openapi::jiff::Timestamp;
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 
 /// One Kubernetes event, reduced to what a diagnosis needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     /// The Event object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The object it is about; `field_path` names the container, as `spec.containers{web}`.
-    pub regarding: Option<Origin>,
+    pub regarding: Option<ObjectReference>,
     /// `Normal` or `Warning`.
     pub kind: String,
     /// The machine-readable reason, such as `Unhealthy` or `Failed`.
@@ -30,11 +30,11 @@ impl Event {
     pub fn from_kube(event: &KubeEvent) -> Self {
         let name = event.metadata.name.as_deref().unwrap_or_default();
         Self {
-            origin: Origin::object("Event", name),
+            origin: ObjectReference::object("Event", name),
             regarding: event.regarding.as_ref().and_then(|r| {
-                Some(Origin {
+                Some(ObjectReference {
                     field_path: r.field_path.clone(),
-                    ..Origin::object(r.kind.as_deref()?, r.name.as_deref()?)
+                    ..ObjectReference::object(r.kind.as_deref()?, r.name.as_deref()?)
                 })
             }),
             kind: event.type_.clone().unwrap_or_default(),

@@ -14,8 +14,8 @@ use k8s_openapi::{Metadata, Resource};
 use zeabur_model::adapters::provenance::is_helm_release_secret;
 use zeabur_model::adapters::{api_group, error_pages, selector};
 use zeabur_model::{
-    Attribution, LocalObjectRef, NamespaceAttribution, Origin, Ownership, Relation, RelationKind,
-    WorkloadRef,
+    Attribution, LocalObjectRef, NamespaceAttribution, ObjectReference, Ownership, Relation,
+    RelationKind, WorkloadRef,
 };
 
 use crate::ownership::{ObjectKey, OwnerGraph};
@@ -170,7 +170,7 @@ fn relation(
     workload: &WorkloadRef,
     object: LocalObjectRef,
     how: RelationKind,
-    origin: Origin,
+    origin: ObjectReference,
 ) -> Relation {
     Relation {
         workload: workload.clone(),
@@ -408,7 +408,7 @@ fn selector_relations(
                 &workload.reference(),
                 LocalObjectRef::of::<KubeService>(name),
                 RelationKind::Selector,
-                Origin::field("Service", name, "spec.selector".to_owned()),
+                ObjectReference::field("Service", name, "spec.selector".to_owned()),
             ));
         }
     }
@@ -446,7 +446,7 @@ fn route_relations(
                         workload,
                         LocalObjectRef::of::<Ingress>(name),
                         RelationKind::Route,
-                        Origin::field("Ingress", name, path.clone()),
+                        ObjectReference::field("Ingress", name, path.clone()),
                     )
                 }),
         );
@@ -475,7 +475,7 @@ fn scale_target_relations(
                     &workload.reference(),
                     LocalObjectRef::of::<HorizontalPodAutoscaler>(name),
                     RelationKind::ScaleTarget,
-                    Origin::field(
+                    ObjectReference::field(
                         HorizontalPodAutoscaler::KIND,
                         name,
                         "spec.scaleTargetRef".to_owned(),
@@ -501,7 +501,11 @@ fn budget_relations(all: &[Workload<'_>], budget: &PodDisruptionBudget, out: &mu
                     &workload.reference(),
                     LocalObjectRef::of::<PodDisruptionBudget>(name),
                     RelationKind::Selector,
-                    Origin::field(PodDisruptionBudget::KIND, name, "spec.selector".to_owned()),
+                    ObjectReference::field(
+                        PodDisruptionBudget::KIND,
+                        name,
+                        "spec.selector".to_owned(),
+                    ),
                 )
             }),
     );
@@ -526,7 +530,7 @@ fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relat
                 workload,
                 LocalObjectRef::new(&key.group, &key.kind, &key.name),
                 RelationKind::Owner,
-                Origin::field(&key.kind, &key.name, "metadata.ownerReferences".to_owned()),
+                ObjectReference::field(&key.kind, &key.name, "metadata.ownerReferences".to_owned()),
             ));
         }
     }

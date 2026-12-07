@@ -412,7 +412,7 @@ pub(crate) mod store {
     use zeabur_kube::{
         Cluster, ClusterError, ClusterExt as _, ObjectTarget, ServicePort, WriteBody, WriteRequest,
     };
-    use zeabur_model::{AccessReview, Origin};
+    use zeabur_model::{AccessReview, ObjectReference};
 
     use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
     use crate::error::{ApiError, Problems, read_problem};
@@ -772,7 +772,7 @@ pub(crate) mod store {
         /// The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a
         /// person's computer).
         #[serde(skip_serializing_if = "Option::is_none")]
-        pub stored_in: Option<Origin>,
+        pub stored_in: Option<ObjectReference>,
         /// Whether the person may change it, as far as their RBAC rules in that namespace tell.
         pub can_change: AccessReview,
         /// Whether the store answers, as the person.
@@ -801,10 +801,9 @@ pub(crate) mod store {
             service: store.service.to_string(),
             default: settings.metrics_store.to_string(),
             source: store.source,
-            stored_in: settings
-                .namespace
-                .as_deref()
-                .map(|namespace| Origin::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)),
+            stored_in: settings.namespace.as_deref().map(|namespace| {
+                ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)
+            }),
             can_change,
             state,
             message,

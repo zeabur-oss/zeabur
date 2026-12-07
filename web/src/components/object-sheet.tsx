@@ -25,7 +25,7 @@ import { serviceOfPod, type Service } from "@/model/service"
 
 /** For a pod of a service, the controller that starts a new one after a delete. */
 function useReplacedBy(project: string, address: ObjectAddress): string | undefined {
-  const isPod = address.resource === "pods" && address.group === ""
+  const isPod = (address.resource === "pods" || address.resource === "Pod") && address.group === ""
   const services = useQuery({ ...projectQuery(project), enabled: isPod }).data?.services
   const controller = isPod && services ? serviceOfPod(services, address.name) : undefined
   return controller ? `${controller.kind} ${controller.name}` : undefined

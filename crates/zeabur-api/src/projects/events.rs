@@ -12,7 +12,7 @@ use utoipa::IntoParams;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
-use zeabur_model::{Origin, id};
+use zeabur_model::{ObjectReference, id};
 
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -126,9 +126,9 @@ pub(crate) fn last_seen(event: &Event) -> Option<zeabur_kube::k8s_openapi::jiff:
 
 pub(crate) fn event_view(project: &str, event: &Event) -> EventView {
     let regarding = event.regarding.as_ref().and_then(|r| {
-        Some(Origin {
+        Some(ObjectReference {
             field_path: r.field_path.clone(),
-            ..Origin::complete(
+            ..ObjectReference::complete(
                 r.api_version.as_deref().unwrap_or("v1"),
                 r.kind.as_deref()?,
                 r.namespace.as_deref(),
@@ -150,7 +150,7 @@ pub(crate) fn event_view(project: &str, event: &Event) -> EventView {
     let note = event.note.clone().unwrap_or_default();
     EventView {
         id: id::event(project, name),
-        origin: Origin::complete("events.k8s.io/v1", "Event", Some(project), name),
+        origin: ObjectReference::complete("events.k8s.io/v1", "Event", Some(project), name),
         regarding,
         warning: (r#type == "Warning").then(|| WarningKind::of(&reason, &note)),
         r#type,

@@ -9,9 +9,9 @@
 //! - **A list returns `{items}`** with every item, wrapped so that fields can be added next to
 //!   them. Event lists return the newest `limit` and count every match in `totalSize` (see the
 //!   `query` module).
-//! - **Every value names the object it came from** with one type, [`Origin`]: the projection's
-//!   values, events, logs, ConfigMaps, Secrets and projects alike. Responses that stand alone carry
-//!   a complete reference (`apiVersion`, `kind`, `namespace`, `name`).
+//! - **Every value names the object it came from** with one type, [`ObjectReference`]: the
+//!   projection's values, events, logs, ConfigMaps, Secrets and projects alike. Responses that
+//!   stand alone carry a complete reference (`apiVersion`, `kind`, `namespace`, `name`).
 //!
 //! Every top-level node also has an `id` in the shape of its API path ([`zeabur_model::id`]), and
 //! times are absolute RFC 3339 strings, never relative ("3m ago"), so that a client can compare and
@@ -27,8 +27,8 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
-    AccessReview, Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service,
-    WorkloadKind,
+    AccessReview, Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth,
+    ResourceList, Route, Service, WorkloadKind,
 };
 
 /// kube-apiserver's refusal of a list of `resource` in `group`, naming the resource in `details`
@@ -217,7 +217,7 @@ pub struct FailingCheck {
 #[serde(rename_all = "camelCase")]
 pub struct LeaderLease {
     /// The Lease.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// `kube-scheduler` or `kube-controller-manager`.
     pub component: String,
     /// The leading replica, as it names itself.
@@ -253,7 +253,7 @@ pub struct ProjectSummary {
     /// `projects/<name>`.
     pub id: String,
     /// The namespace.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The project's name: its namespace's name.
     pub name: String,
     /// Whether the namespace carries Zeabur's project label. Any namespace can be opened; adopting
@@ -380,10 +380,10 @@ pub struct EventView {
     /// `projects/<project>/events/<name>`.
     pub id: String,
     /// The Event object itself.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The object the event is about.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub regarding: Option<Origin>,
+    pub regarding: Option<ObjectReference>,
     /// `Normal` or `Warning`.
     pub r#type: String,
     /// Machine-readable reason (`BackOff`, `Pulled`, …).
@@ -447,7 +447,7 @@ pub struct EventList {
 #[serde(rename_all = "camelCase")]
 pub struct LogSnapshot {
     /// The pod (and container, as `fieldPath`).
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The lines, oldest first.
     pub lines: Vec<String>,
 }
@@ -459,7 +459,7 @@ pub struct ConfigMapView {
     /// `projects/<project>/resources/configmap/<name>`.
     pub id: String,
     /// The ConfigMap.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its text values.
     pub data: BTreeMap<String, String>,
     /// Keys holding binary data (not shown).
@@ -489,7 +489,7 @@ pub struct SecretValue {
 #[serde(rename_all = "camelCase")]
 pub struct RevealedSecret {
     /// The Secret.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its values by key.
     pub values: BTreeMap<String, SecretValue>,
 }
@@ -504,19 +504,6 @@ pub struct CapabilityList {
     pub items: Vec<zeabur_catalog::Capability>,
     /// How many capabilities exist.
     pub installed: usize,
-}
-
-/// CPU, memory and pods in plain units.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Resources {
-    /// CPU in millicores (1000 is one core).
-    pub cpu_millicores: u64,
-    /// Memory in bytes.
-    pub memory_bytes: u64,
-    /// Pods; only where a count of pods applies.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pods: Option<u64>,
 }
 
 /// A node condition that is not as it should be: `Ready` not `True`, or a pressure that is
@@ -556,7 +543,7 @@ pub struct NodeView {
     /// `cluster/nodes/<name>`.
     pub id: String,
     /// The Node.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// Its name.
     pub name: String,
     /// Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
@@ -581,16 +568,16 @@ pub struct NodeView {
     /// The container runtime (`containerd://2.1.4-k3s1`).
     pub container_runtime: String,
     /// What pods may use: capacity less what is reserved for the system.
-    pub allocatable: Resources,
+    pub allocatable: ResourceList,
     /// The machine's capacity.
-    pub capacity: Resources,
+    pub capacity: ResourceList,
     /// What the pods placed here request, with their count; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub requests: Option<Resources>,
+    pub requests: Option<ResourceList>,
     /// What the pods placed here may use at most (containers without a limit add nothing);
     /// absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub limits: Option<Resources>,
+    pub limits: Option<ResourceList>,
     /// The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
     /// mirrors, finished pods and those in `pinnedPods`); absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -604,7 +591,7 @@ pub struct NodeView {
     pub pinned_pods: Option<u64>,
     /// What it uses now, from metrics-server (approximate, for autoscaling); absent without it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Resources>,
+    pub usage: Option<ResourceList>,
     /// Its memory by who uses it, from metrics-server; absent without node and pod metrics, or
     /// when pods or namespaces cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -674,20 +661,20 @@ pub enum DiskState {
 }
 
 /// The cluster's totals over every node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeTotals {
     /// Allocatable.
-    pub allocatable: Resources,
+    pub allocatable: ResourceList,
     /// Requested; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub requests: Option<Resources>,
+    pub requests: Option<ResourceList>,
     /// Limits; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub limits: Option<Resources>,
+    pub limits: Option<ResourceList>,
     /// In use; absent without metrics-server.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Resources>,
+    pub usage: Option<ResourceList>,
     /// The nodes' root filesystems together; absent when none could be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disk: Option<DiskUsage>,

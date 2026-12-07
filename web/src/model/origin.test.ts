@@ -15,7 +15,7 @@ describe("originOf", () => {
   test("takes the server's fault when there is one", () => {
     expect(
       originOf(
-        diagnosis({ kind: "unreachable", fault: { origin: "component", fixer: "clusterAdmin" } }),
+        diagnosis({ kind: "unreachable", fault: { layer: "component", fixer: "clusterAdmin" } }),
       ),
     ).toStrictEqual({ origin: "component", fixer: "clusterAdmin" })
   })

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::provenance::Provenance;
-use crate::source::Origin;
+use crate::source::ObjectReference;
 use crate::status::Status;
 
 /// The application protocol a Service port speaks.
@@ -80,7 +80,7 @@ pub struct Port {
     #[serde(default)]
     pub addresses: Vec<PortAddress>,
     /// The port in its Service.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// Where clients connect to a Service port: a host and a port, an IPv6 host in brackets.
@@ -137,7 +137,7 @@ pub struct Endpoint {
     /// The tool that manages the Service, if any.
     pub provenance: Provenance,
     /// The Service object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// The Service port that a public port opens.
@@ -213,7 +213,7 @@ pub struct Route {
     /// The tool that manages the Ingress, if any.
     pub provenance: Provenance,
     /// The Ingress object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// The Secret an Ingress names for one HTTPS host.
@@ -268,5 +268,5 @@ pub struct RouteRule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
     /// The backend in its Ingress.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }

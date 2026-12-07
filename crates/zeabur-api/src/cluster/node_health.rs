@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_model::Health;
+use zeabur_model::{Health, ResourceList};
 
 use crate::views::{DiskUsage, NodeView};
 
@@ -175,8 +175,8 @@ pub(crate) fn disk_share(disk: Option<&DiskUsage>) -> Option<f64> {
 /// a small server that makes a healthy node read above 100%.
 fn memory_share(node: &NodeView) -> Option<f64> {
     share(
-        node.usage.map(|u| u.memory_bytes),
-        node.capacity.memory_bytes,
+        node.usage.as_ref().and_then(ResourceList::memory_bytes),
+        node.capacity.memory_bytes().unwrap_or(0),
     )
 }
 
@@ -234,17 +234,20 @@ pub fn issues(node: &NodeView) -> Vec<NodeIssue> {
             issue(NodeIssueKind::Cordoned, Health::Warn, None)
         });
     }
-    if let Some(requests) = node.requests {
+    if let Some(requests) = &node.requests {
         let reserved = [
             (
                 NodeIssueKind::ReservedMemory,
-                share(Some(requests.memory_bytes), node.allocatable.memory_bytes),
+                share(
+                    requests.memory_bytes(),
+                    node.allocatable.memory_bytes().unwrap_or(0),
+                ),
             ),
             (
                 NodeIssueKind::ReservedCpu,
                 share(
-                    Some(requests.cpu_millicores),
-                    node.allocatable.cpu_millicores,
+                    requests.cpu_millicores(),
+                    node.allocatable.cpu_millicores().unwrap_or(0),
                 ),
             ),
         ];
@@ -359,17 +362,17 @@ pub fn worst(nodes: &[NodeView], worst_first: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use zeabur_model::Origin;
+    use zeabur_model::ObjectReference;
 
     use super::*;
-    use crate::views::{NodeCondition, Resources};
+    use crate::views::NodeCondition;
 
     const GIB: u64 = 1 << 30;
 
     fn node(name: &str) -> NodeView {
         NodeView {
             id: format!("cluster/nodes/{name}"),
-            origin: Origin::complete("v1", "Node", None, name),
+            origin: ObjectReference::complete("v1", "Node", None, name),
             name: name.to_owned(),
             roles: Vec::new(),
             ready: "True".to_owned(),
@@ -381,16 +384,8 @@ mod tests {
             kernel_version: String::new(),
             architecture: String::new(),
             container_runtime: String::new(),
-            allocatable: Resources {
-                cpu_millicores: 4000,
-                memory_bytes: 8 * GIB,
-                pods: None,
-            },
-            capacity: Resources {
-                cpu_millicores: 4000,
-                memory_bytes: 8 * GIB,
-                pods: None,
-            },
+            allocatable: ResourceList::amounts(4000, 8 * GIB),
+            capacity: ResourceList::amounts(4000, 8 * GIB),
             requests: None,
             limits: None,
             movable_pods: None,
@@ -413,17 +408,13 @@ mod tests {
 
     fn small_server() -> NodeView {
         let mut n = node("a");
-        n.capacity.memory_bytes = 3915 * MIB;
-        n.allocatable.memory_bytes = 1835 * MIB;
+        n.capacity = ResourceList::amounts(4000, 3915 * MIB);
+        n.allocatable = ResourceList::amounts(4000, 1835 * MIB);
         n
     }
 
     fn memory_used(mut node: NodeView, bytes: u64) -> NodeView {
-        node.usage = Some(Resources {
-            cpu_millicores: 0,
-            memory_bytes: bytes,
-            pods: None,
-        });
+        node.usage = Some(ResourceList::amounts(0, bytes));
         node
     }
 
@@ -452,11 +443,7 @@ mod tests {
     #[test]
     fn memory_nearly_full_leads_with_use_not_with_what_pods_reserve() {
         let mut used = memory_used(node("a"), 8 * GIB / 100 * 91);
-        used.requests = Some(Resources {
-            cpu_millicores: 100,
-            memory_bytes: GIB,
-            pods: Some(1),
-        });
+        used.requests = Some(ResourceList::amounts(100, GIB).with_pods(1));
         let found = issues(&used);
         assert_eq!(
             found.iter().map(|i| (i.kind, i.health)).collect::<Vec<_>>(),
@@ -545,11 +532,7 @@ mod tests {
     #[test]
     fn reservations_above_the_tight_share_only_limit_new_pods() {
         let mut tight = node("a");
-        tight.requests = Some(Resources {
-            cpu_millicores: 3900,
-            memory_bytes: 4 * GIB,
-            pods: Some(10),
-        });
+        tight.requests = Some(ResourceList::amounts(3900, 4 * GIB).with_pods(10));
         let found = issues(&tight);
         assert_eq!(
             found.iter().map(|i| i.kind).collect::<Vec<_>>(),

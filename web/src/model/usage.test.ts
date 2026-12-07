@@ -60,13 +60,13 @@ describe("requests and limits", () => {
       containers: [
         container({
           name: "a",
-          resources: { requests: { cpuMillicores: 100 }, limits: { memoryBytes: 256 * MiB } },
+          resources: { requests: { cpu: "100m" }, limits: { memory: "256Mi" } },
         }),
-        container({ name: "b", resources: { requests: { cpuMillicores: 50 } } }),
+        container({ name: "b", resources: { requests: { cpu: "50m" } } }),
         container({
           name: "init",
           init: true,
-          resources: { limits: { memoryBytes: 1024 * MiB } },
+          resources: { limits: { memory: "1Gi" } },
         }),
       ],
     }
@@ -78,8 +78,8 @@ describe("requests and limits", () => {
 
 describe("live usage", () => {
   const web = service([pod("web-1"), pod("web-2", { ready: false })], {
-    requests: { cpuMillicores: 100, memoryBytes: 128 * MiB },
-    limits: { memoryBytes: 256 * MiB },
+    requests: { cpu: "100m", memory: "128Mi" },
+    limits: { memory: "256Mi" },
   })
 
   test("a replica metrics-server has no sample of counts in no total", () => {

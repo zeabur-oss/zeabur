@@ -16,7 +16,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_model::{Health, Origin};
+use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::Reading;
 
 use crate::cluster::{disks, modules, node_health};
@@ -42,7 +42,7 @@ pub struct ContainerUsage {
 #[serde(rename_all = "camelCase")]
 pub struct PodUsage {
     /// Its `PodMetrics`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The pod.
     pub pod: String,
     /// CPU, in millicores.
@@ -133,7 +133,7 @@ fn view(project: &str, pod: zeabur_modules::metrics_server::PodUsage) -> PodUsag
         })
         .collect();
     PodUsage {
-        origin: Origin::complete(
+        origin: ObjectReference::complete(
             "metrics.k8s.io/v1beta1",
             "PodMetrics",
             Some(project),

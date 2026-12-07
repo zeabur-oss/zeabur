@@ -624,9 +624,9 @@ pub fn restore_template(schedule: &K8upSchedule, claim: &str) -> Result<Value, s
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeabur_model::ObjectReference;
 
     use super::*;
-    use crate::backups::ObjectLink;
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -967,18 +967,11 @@ mod tests {
             "spec": {}
         }));
         let found = findings("shop", &[schedule], &[backup], &[]);
-        let link = |resource: &str, name: &str| ObjectLink {
-            namespace: "shop".to_owned(),
-            group: "k8up.io".to_owned(),
-            version: "v1".to_owned(),
-            resource: resource.to_owned(),
-            name: name.to_owned(),
+        let link = |kind: &str, name: &str| {
+            ObjectReference::complete("k8up.io/v1", kind, Some("shop"), name)
         };
-        assert_eq!(
-            found.schedules[0].object,
-            Some(link("schedules", "nightly"))
-        );
-        assert_eq!(found.runs[0].object, Some(link("backups", "nightly-1")));
+        assert_eq!(found.schedules[0].object, Some(link("Schedule", "nightly")));
+        assert_eq!(found.runs[0].object, Some(link("Backup", "nightly-1")));
         assert_eq!(found.runs[0].error, None);
     }
 

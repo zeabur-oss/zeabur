@@ -27,7 +27,9 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Workload;
 use zeabur_kube::k8s_openapi::api::apps::v1::DeploymentCondition;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
-use zeabur_model::{Diagnosis, DiagnosisKind, Message, Origin, WorkloadKind, WorkloadRef, id};
+use zeabur_model::{
+    Diagnosis, DiagnosisKind, Message, ObjectReference, WorkloadKind, WorkloadRef, id,
+};
 use zeabur_plan::{Change, PlanRequest, Release};
 
 use crate::error::{ApiError, Problems};
@@ -110,7 +112,7 @@ pub struct RolloutProgress {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnoses: Vec<Diagnosis>,
     /// The status fields it rests on.
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<ObjectReference>,
     /// The changes that return to the release before, to send to `plan`; while it is not done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<PlanRequest>,
@@ -202,10 +204,10 @@ pub(crate) fn progress(
     RolloutStatus,
     Option<StuckReason>,
     Vec<Diagnosis>,
-    Vec<Origin>,
+    Vec<ObjectReference>,
 ) {
     let kind = workload.kind().as_str();
-    let on = |path: &str| Origin::field(kind, workload.name(), path.to_owned());
+    let on = |path: &str| ObjectReference::field(kind, workload.name(), path.to_owned());
     let mine: Vec<Diagnosis> = diagnoses
         .iter()
         .filter(|d| d.pods.is_empty() || d.pods.iter().any(|p| new_pods.contains(p)))

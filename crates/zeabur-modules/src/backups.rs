@@ -17,7 +17,9 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, Status, WorkloadRef};
+use zeabur_model::{
+    Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, Status, WorkloadRef,
+};
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -64,24 +66,6 @@ pub enum Outcome {
     Unknown,
 }
 
-/// Where one object is on the Objects page: the project (its namespace) and the object's API
-/// resource and name. The server names it, so the interface does not rebuild it from a kind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = ObjectLink)]
-pub struct ObjectLink {
-    /// The object's namespace, the project it opens in.
-    pub namespace: String,
-    /// The API group; empty for the core group.
-    pub group: String,
-    /// The version.
-    pub version: String,
-    /// The plural resource name.
-    pub resource: String,
-    /// The object's name.
-    pub name: String,
-}
-
 /// One backup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -110,7 +94,7 @@ pub struct Run {
     pub restore_from: Option<String>,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub object: Option<ObjectLink>,
+    pub object: Option<ObjectReference>,
     /// Why the object could not be read: `422 Invalid` when it does not match its definition.
     /// Every other field is then empty or unknown, and the run counts for no target and for no
     /// restore.
@@ -177,7 +161,7 @@ pub struct Schedule {
     /// The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub object: Option<ObjectLink>,
+    pub object: Option<ObjectReference>,
     /// Why the object could not be read: `422 Invalid` when it does not match its definition.
     /// Every other field is then empty, and the schedule covers no target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -465,7 +449,7 @@ pub fn gaps(
                 Gap {
                     rule: DATABASE_WITHOUT_BACKUP.to_owned(),
                     severity: Severity::Warning,
-                    subject: Origin::object("Cluster", name),
+                    subject: ObjectReference::object("Cluster", name),
                     service: None,
                     message: Message::new("gap.databaseWithoutBackup").with("database", name),
                     fix: form_fix("backups.scheduledBackup", "database", name),
@@ -479,7 +463,7 @@ pub fn gaps(
                 Gap {
                     rule: VOLUME_WITHOUT_BACKUP.to_owned(),
                     severity: Severity::Advice,
-                    subject: Origin::object("PersistentVolumeClaim", name),
+                    subject: ObjectReference::object("PersistentVolumeClaim", name),
                     service: None,
                     message: Message::new("gap.volumeWithoutBackup").with("claim", name),
                     fix,

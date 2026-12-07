@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 
 use super::oci_push::{MAX_LAYER, PushError, Target};
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -29,7 +29,7 @@ use crate::handlers::{AppState, Person};
 #[serde(rename_all = "camelCase")]
 pub struct UploadedSource {
     /// The `Build`.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The artifact's manifest digest, for the `archiveDigest` change.
     pub digest: String,
     /// The tag it was pushed under.
@@ -90,7 +90,7 @@ pub(crate) async fn upload(
         .await
         .map_err(|e| push_problem(&e))?;
     Ok(Json(UploadedSource {
-        origin: Origin::complete(
+        origin: ObjectReference::complete(
             "builder.zeabur.com/v1alpha1",
             "Build",
             Some(&project),

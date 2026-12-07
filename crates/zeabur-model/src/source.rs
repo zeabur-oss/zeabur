@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::is_false;
-pub use crate::kernel::origin::Origin;
+pub use crate::kernel::origin::{Evidence, ObjectReference};
 
 /// What an environment variable's value is read from.
 ///

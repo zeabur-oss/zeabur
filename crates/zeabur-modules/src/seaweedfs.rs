@@ -106,7 +106,7 @@ pub const CREDENTIALS: Read = Read {
 #[schema(as = SeaweedBucket)]
 pub struct Bucket {
     /// The `Bucket` object.
-    pub origin: zeabur_model::Origin,
+    pub origin: zeabur_model::ObjectReference,
     /// The object's name.
     pub name: String,
     /// The S3 bucket name.
@@ -152,7 +152,7 @@ pub struct AccessKey {
 #[schema(as = SeaweedObjectStorage)]
 pub struct ObjectStorage {
     /// The `Seaweed` object.
-    pub origin: zeabur_model::Origin,
+    pub origin: zeabur_model::ObjectReference,
     /// Its name.
     pub name: String,
     /// How it is.
@@ -177,7 +177,7 @@ pub struct ObjectStorage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
     /// Its IAM objects: identities, credentials, policies and policy bindings, by kind and name.
-    pub iam: Vec<zeabur_model::Origin>,
+    pub iam: Vec<zeabur_model::ObjectReference>,
     /// Where to connect, inside the cluster, and the Secret with the access key. Absent until the
     /// store has an access key.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -292,7 +292,12 @@ fn bucket(namespace: &str, located: &Located<'_, crd::Bucket>) -> Bucket {
     let status = located.kind.status.as_ref();
     let usage = status.and_then(|s| s.usage.as_ref());
     Bucket {
-        origin: zeabur_model::Origin::complete(API_VERSION, "Bucket", Some(namespace), &name),
+        origin: zeabur_model::ObjectReference::complete(
+            API_VERSION,
+            "Bucket",
+            Some(namespace),
+            &name,
+        ),
         s3_name: filled(status.and_then(|s| s.bucket_name.as_ref()))
             .or_else(|| filled(spec.name.as_ref()))
             .unwrap_or_else(|| name.clone()),
@@ -498,8 +503,8 @@ fn iam_origins(
     identities: &[Located<'_, crd::S3Identity>],
     policies: &[Located<'_, crd::S3Policy>],
     bindings: &[Located<'_, crd::S3PolicyBinding>],
-) -> Vec<zeabur_model::Origin> {
-    let mut objects: Vec<zeabur_model::Origin> = [
+) -> Vec<zeabur_model::ObjectReference> {
+    let mut objects: Vec<zeabur_model::ObjectReference> = [
         (
             "S3Credentials",
             credentials
@@ -526,7 +531,7 @@ fn iam_origins(
             .into_iter()
             .filter(|(_, store)| store.as_deref() == Some(name))
             .filter_map(move |(object, _)| {
-                Some(zeabur_model::Origin::complete(
+                Some(zeabur_model::ObjectReference::complete(
                     API_VERSION,
                     kind,
                     Some(namespace),
@@ -634,7 +639,12 @@ pub fn object_storage(
         .then(|| ready_message(&listed))
         .flatten();
     Ok(ObjectStorage {
-        origin: zeabur_model::Origin::complete(API_VERSION, "Seaweed", Some(namespace), &name),
+        origin: zeabur_model::ObjectReference::complete(
+            API_VERSION,
+            "Seaweed",
+            Some(namespace),
+            &name,
+        ),
         state,
         message,
         members,
@@ -662,7 +672,12 @@ impl ObjectStorage {
     pub fn unreadable(namespace: &str, seaweed: &DynamicObject, error: &NotReadable) -> Self {
         let name = name_of(seaweed);
         Self {
-            origin: zeabur_model::Origin::complete(API_VERSION, "Seaweed", Some(namespace), &name),
+            origin: zeabur_model::ObjectReference::complete(
+                API_VERSION,
+                "Seaweed",
+                Some(namespace),
+                &name,
+            ),
             state: State::Unknown,
             message: Some(error.to_string()),
             members: 0,

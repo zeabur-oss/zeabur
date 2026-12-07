@@ -30,7 +30,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    DiagnosisKind, Endpoint, Health, HttpRouteExt, Message, Origin, Service, WorkloadKind,
+    DiagnosisKind, Endpoint, Evidence, Health, HttpRouteExt, Message, ObjectReference, Service,
+    WorkloadKind,
 };
 
 use super::{Found, truncate};
@@ -48,7 +49,7 @@ pub(super) struct Traffic<'a> {
     services_readable: bool,
     /// By backend name, the Ingresses that send to it and the field that says so, in the order
     /// of the Ingresses and their backends.
-    ingresses: BTreeMap<&'a str, Vec<(String, Origin)>>,
+    ingresses: BTreeMap<&'a str, Vec<(String, ObjectReference)>>,
     /// The `HTTPRoutes`, as given.
     routes: &'a [HttpRoute],
     /// By Service name, the positions in `routes` of those that send to it
@@ -57,7 +58,7 @@ pub(super) struct Traffic<'a> {
     /// By workload name, the workloads whose variables name it as a host
     /// ([`zeabur_graph::names_host`]) and the variable's field, in the order of the workloads,
     /// their containers and their variables.
-    hosts: BTreeMap<String, Vec<(WorkloadKind, &'a str, Origin)>>,
+    hosts: BTreeMap<String, Vec<(WorkloadKind, &'a str, ObjectReference)>>,
 }
 
 impl<'a> Traffic<'a> {
@@ -67,13 +68,13 @@ impl<'a> Traffic<'a> {
         workloads: &[Workload<'a>],
         http_routes: &'a [HttpRoute],
     ) -> Self {
-        let mut ingresses: BTreeMap<&str, Vec<(String, Origin)>> = BTreeMap::new();
+        let mut ingresses: BTreeMap<&str, Vec<(String, ObjectReference)>> = BTreeMap::new();
         for ingress in &snapshot.ingresses {
             let ingress_name = ingress.metadata.name.as_deref().unwrap_or_default();
             for (backend, path) in ingress_backends(ingress) {
                 ingresses.entry(backend).or_default().push((
                     ingress_name.to_owned(),
-                    Origin::field("Ingress", ingress_name, path),
+                    ObjectReference::field("Ingress", ingress_name, path),
                 ));
             }
         }
@@ -88,7 +89,8 @@ impl<'a> Traffic<'a> {
         }
         // Only a workload's name is ever looked up, so each value is read once against them.
         let names: BTreeMap<&str, &str> = workloads.iter().map(|w| (w.name(), w.name())).collect();
-        let mut hosts: BTreeMap<String, Vec<(WorkloadKind, &str, Origin)>> = BTreeMap::new();
+        let mut hosts: BTreeMap<String, Vec<(WorkloadKind, &str, ObjectReference)>> =
+            BTreeMap::new();
         for &other in workloads {
             let containers = other.pod_spec().into_iter().flat_map(|spec| {
                 spec.init_containers
@@ -136,7 +138,7 @@ impl<'a> Traffic<'a> {
     /// `HTTPRoute` backends, then other workloads' variables naming it as a host. Each with the
     /// name of what sends and the field that says so. None when the Services could not be
     /// listed.
-    fn senders(&self, workload: Workload<'_>) -> Vec<(String, Origin)> {
+    fn senders(&self, workload: Workload<'_>) -> Vec<(String, ObjectReference)> {
         let name = workload.name();
         if !self.services_readable || self.endpoints.contains_key(name) {
             return Vec::new();
@@ -146,7 +148,7 @@ impl<'a> Traffic<'a> {
             let route_name = route.metadata.name.as_deref().unwrap_or_default();
             (
                 route_name.to_owned(),
-                Origin::field("HTTPRoute", route_name, "spec.rules".to_owned()),
+                ObjectReference::field("HTTPRoute", route_name, "spec.rules".to_owned()),
             )
         }));
         out.extend(
@@ -238,7 +240,7 @@ pub(super) fn unreachable(
     }
     let name = workload.name();
     let ports = declared(workload);
-    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Origin>, when| {
+    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>, when| {
         let sentence = |part: &str| {
             params.iter().fold(
                 Message::new(&format!("diagnosis.unreachable.{part}.{cause}"))
@@ -267,7 +269,10 @@ pub(super) fn unreachable(
             add(
                 "noService",
                 &[("from", from.clone())],
-                senders.into_iter().map(|(_, origin)| origin).collect(),
+                senders
+                    .into_iter()
+                    .map(|(_, origin)| origin.into())
+                    .collect(),
                 None,
             );
         }
@@ -285,7 +290,7 @@ pub(super) fn unreachable(
                         ("targetPort", target),
                         ("ports", describe(&ports)),
                     ],
-                    vec![port.origin.clone()],
+                    vec![port.origin.clone().into()],
                     None,
                 );
             }
@@ -301,7 +306,7 @@ pub(super) fn unreachable(
         add(
             "noReadyEndpoints",
             &[("endpoint", service.endpoint_names.join(", "))],
-            endpoints.iter().map(|e| e.origin.clone()).collect(),
+            endpoints.iter().map(|e| e.origin.clone().into()).collect(),
             None,
         );
     }
@@ -314,7 +319,7 @@ pub(super) fn unreachable(
 /// An `HTTPRoute` to the service that a parent did not accept, or whose backends it did not
 /// resolve.
 fn refused_route(
-    add: &mut impl FnMut(&str, &[(&str, String)], Vec<Origin>, Option<k8s_openapi::jiff::Timestamp>),
+    add: &mut impl FnMut(&str, &[(&str, String)], Vec<Evidence>, Option<k8s_openapi::jiff::Timestamp>),
     route: &HttpRoute,
 ) {
     let route_name = route.metadata.name.as_deref().unwrap_or_default();
@@ -328,7 +333,7 @@ fn refused_route(
         // The controller's message names what it could not resolve ("service port 8081 not
         // found"); some leave it empty.
         let message = condition.message.as_deref().unwrap_or_default();
-        let origin = Origin::field("HTTPRoute", route_name, "status.parents".to_owned());
+        let origin = ObjectReference::field("HTTPRoute", route_name, "status.parents".to_owned());
         add(
             "routeNotAccepted",
             &[
@@ -337,7 +342,7 @@ fn refused_route(
                 ("reason", condition.reason.clone().unwrap_or_default()),
             ],
             vec![if message.is_empty() {
-                origin
+                origin.into()
             } else {
                 origin.with_value(truncate(message))
             }],

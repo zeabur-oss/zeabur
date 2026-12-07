@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
-use zeabur_model::{Origin, ResourceKind, id};
+use zeabur_model::{ObjectReference, ResourceKind, id};
 
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -38,7 +38,7 @@ pub(crate) async fn config_maps(
             let name = cm.metadata.name.as_deref().unwrap_or_default();
             ConfigMapView {
                 id: id::resource(&project, ResourceKind::ConfigMap, name),
-                origin: Origin::complete("v1", "ConfigMap", Some(&project), name),
+                origin: ObjectReference::complete("v1", "ConfigMap", Some(&project), name),
                 data: cm.data.unwrap_or_default(),
                 binary_keys: cm.binary_data.unwrap_or_default().into_keys().collect(),
             }
@@ -66,7 +66,7 @@ pub(crate) async fn reveal_secret(
         )
     })?;
     let body = RevealedSecret {
-        origin: Origin::complete("v1", "Secret", Some(&project), &name),
+        origin: ObjectReference::complete("v1", "Secret", Some(&project), &name),
         values: values
             .into_iter()
             .map(|(key, bytes)| (key, secret_value(bytes)))

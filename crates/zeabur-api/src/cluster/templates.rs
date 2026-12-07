@@ -18,6 +18,7 @@ use zeabur_catalog::templates::{Reference, TemplateInput, TemplateService};
 use zeabur_catalog::{Component, RenderError};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ServedResource;
+use zeabur_model::ResourceList;
 
 use crate::cluster::capacity::Amount;
 use crate::cluster::catalog::Current;
@@ -57,7 +58,7 @@ pub struct TemplateView {
     /// Its services.
     pub services: Vec<TemplateService>,
     /// What its services request in all: what the scheduler must find free.
-    pub requests: Requests,
+    pub requests: ResourceList,
     /// What a person gives or the browser generates.
     pub inputs: Vec<TemplateInput>,
     /// What to know before deploying it, in one paragraph, in English; empty when it has none.
@@ -75,16 +76,6 @@ pub struct TemplateView {
     pub needs_cluster_issuer: bool,
     /// What its pods use when idle; absent until Zeabur Catalog has measured it.
     pub idle: Option<zeabur_catalog::IdleUse>,
-}
-
-/// CPU and memory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Requests {
-    /// Millicores.
-    pub cpu_millicores: u64,
-    /// Bytes.
-    pub memory_bytes: u64,
 }
 
 /// A component a template needs.
@@ -256,10 +247,7 @@ fn view(
             .iter()
             .map(|r| requirement(&current.components, r, served))
             .collect(),
-        requests: Requests {
-            cpu_millicores: requests.cpu,
-            memory_bytes: requests.memory,
-        },
+        requests: ResourceList::amounts(requests.cpu, requests.memory),
         idle: current.templates.idle(&template.id),
         id: template.id,
         name: template.name,

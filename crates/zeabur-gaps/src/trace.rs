@@ -50,8 +50,8 @@ use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::{
     AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
-    DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
-    Origin, RouteTrace, Service, is_sslip, reads_as_address,
+    DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
+    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::fault;
@@ -338,7 +338,7 @@ trait HopExt {
     fn with(self, name: &str, value: impl Into<String>) -> Self;
     fn expected(self, value: impl Into<String>) -> Self;
     fn saw(self, value: impl Into<String>) -> Self;
-    fn evidence(self, origin: Origin) -> Self;
+    fn evidence(self, origin: impl Into<Evidence>) -> Self;
 }
 
 impl HopExt for Hop {
@@ -354,8 +354,8 @@ impl HopExt for Hop {
         self.saw = Some(value.into());
         self
     }
-    fn evidence(mut self, origin: Origin) -> Self {
-        self.evidence.push(origin);
+    fn evidence(mut self, origin: impl Into<Evidence>) -> Self {
+        self.evidence.push(origin.into());
         self
     }
 }
@@ -386,7 +386,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
                     .with("route", name)
                     .saw(lb.join(", "))
             });
-            let origin = Origin::field("Ingress", name, route.field.clone());
+            let origin = ObjectReference::field("Ingress", name, route.field.clone());
             let port = route.backend.port.as_ref().map(|p| {
                 p.number
                     .map_or_else(|| p.name.clone().unwrap_or_default(), |n| n.to_string())
@@ -402,7 +402,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             let mut trace = finish(
                 AddressKind::Domain,
                 host.unwrap_or_else(|| "*".to_owned()),
-                Origin::object("Ingress", name),
+                ObjectReference::object("Ingress", name),
                 hops,
             );
             trace.domain = domain;
@@ -431,12 +431,12 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
                     dns(input, h, &mut hops);
                 }
                 hops.push(accepted(route));
-                let origin = Origin::field("HTTPRoute", &name, "spec.rules".to_owned());
+                let origin = ObjectReference::field("HTTPRoute", &name, "spec.rules".to_owned());
                 backend_hops(input, service, backend, None, &origin, &mut hops);
                 out.push(finish(
                     AddressKind::Domain,
                     host.clone().unwrap_or_else(|| "*".to_owned()),
-                    Origin::object("HTTPRoute", &name),
+                    ObjectReference::object("HTTPRoute", &name),
                     hops,
                 ));
             }
@@ -444,7 +444,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
     }
     for endpoint in &service.endpoint_names {
         let mut hops = Vec::new();
-        let origin = Origin::object("Service", endpoint);
+        let origin = ObjectReference::object("Service", endpoint);
         backend_hops(input, service, endpoint, None, &origin, &mut hops);
         out.push(finish(
             AddressKind::Private,
@@ -456,7 +456,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
     out
 }
 
-fn finish(kind: AddressKind, address: String, via: Origin, hops: Vec<Hop>) -> RouteTrace {
+fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Hop>) -> RouteTrace {
     let status = if hops.iter().any(|h| h.status == HopStatus::Failed) {
         HopStatus::Failed
     } else if hops.iter().any(|h| h.status == HopStatus::Unknown) {
@@ -504,7 +504,8 @@ fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) -> Option<Vec<St
 fn address(input: &TraceInput<'_>, ingress: &Ingress, resolved: Option<&[String]>) -> Hop {
     let name = ingress.metadata.name.as_deref().unwrap_or_default();
     let lb = load_balancer(ingress);
-    let evidence = Origin::field("Ingress", name, "status.loadBalancer.ingress".to_owned());
+    let evidence =
+        ObjectReference::field("Ingress", name, "status.loadBalancer.ingress".to_owned());
     if lb.is_empty() {
         return hop(HopStep::Address, HopStatus::Unknown, "noStatus")
             .with("route", name)
@@ -534,7 +535,7 @@ fn address(input: &TraceInput<'_>, ingress: &Ingress, resolved: Option<&[String]
 fn controller(input: &TraceInput<'_>, ingress: &Ingress) -> Hop {
     let name = ingress.metadata.name.as_deref().unwrap_or_default();
     let class = class_of(ingress);
-    let evidence = Origin::field("Ingress", name, "spec.ingressClassName".to_owned());
+    let evidence = ObjectReference::field("Ingress", name, "spec.ingressClassName".to_owned());
     let controller_name = match (&class, input.classes) {
         (_, None) => {
             return hop(HopStep::Controller, HopStatus::Unknown, "classesUnreadable")
@@ -739,7 +740,7 @@ fn certificate(
             )
             .with("host", host)
             .with("route", name)
-            .evidence(Origin::field("Ingress", name, field)),
+            .evidence(ObjectReference::field("Ingress", name, field)),
             not_checked(),
         ));
     };
@@ -758,7 +759,7 @@ fn certificate(
         let certificate_name = certificate.metadata.name.as_deref().unwrap_or_default();
         let ready = certificate.condition("Ready");
         let issuing = certificate.condition("Issuing");
-        let origin = Origin::complete(
+        let origin = ObjectReference::complete(
             "cert-manager.io/v1",
             "Certificate",
             Some(&input.snapshot.namespace),
@@ -846,14 +847,15 @@ fn certificate(
         .any(|s| s.metadata.name.as_deref() == Some(secret));
     Some(if present {
         (
-            base(HopStatus::Unknown, "notChecked").evidence(Origin::object("Secret", secret)),
+            base(HopStatus::Unknown, "notChecked")
+                .evidence(ObjectReference::object("Secret", secret)),
             not_checked(),
         )
     } else {
         (
             base(HopStatus::Unknown, "secretMissing")
                 .expected(secret)
-                .evidence(Origin::field("Ingress", name, field)),
+                .evidence(ObjectReference::field("Ingress", name, field)),
             not_checked(),
         )
     })
@@ -861,7 +863,7 @@ fn certificate(
 
 fn accepted(route: &HttpRoute) -> Hop {
     let name = route.route_name();
-    let evidence = Origin::field("HTTPRoute", name, "status.parents".to_owned());
+    let evidence = ObjectReference::field("HTTPRoute", name, "status.parents".to_owned());
     let conditions: Vec<_> = route
         .gateway_parent_statuses()
         .flat_map(|p| p.conditions.iter().flatten())
@@ -908,7 +910,7 @@ fn backend_hops(
     service: &Service,
     backend: &str,
     port: Option<&str>,
-    via: &Origin,
+    via: &ObjectReference,
     hops: &mut Vec<Hop>,
 ) {
     let base = |status, variant| {
@@ -955,7 +957,7 @@ fn backend_hops(
         Vec::new()
     } else if !selects {
         hops.push(
-            base(HopStatus::Failed, "selectsOther").evidence(Origin::field(
+            base(HopStatus::Failed, "selectsOther").evidence(ObjectReference::field(
                 "Service",
                 backend,
                 "spec.selector".to_owned(),
@@ -963,7 +965,7 @@ fn backend_hops(
         );
         Vec::new()
     } else {
-        hops.push(base(HopStatus::Ok, "ok").evidence(Origin::object("Service", backend)));
+        hops.push(base(HopStatus::Ok, "ok").evidence(ObjectReference::object("Service", backend)));
         object
             .map_or_else(Vec::new, |o| zeabur_graph::endpoint(o).ports)
             .into_iter()

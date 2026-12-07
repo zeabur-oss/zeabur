@@ -31,7 +31,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{EnvVar, PodSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, LogOptions};
-use zeabur_model::{Message, Origin, Service, WorkloadKind, id};
+use zeabur_model::{Evidence, Message, ObjectReference, Service, WorkloadKind, id};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -93,16 +93,20 @@ fn sentence(message: &Message) -> String {
     }
 }
 
-fn origin(origin: &Origin) -> String {
+fn origin(origin: &ObjectReference) -> String {
     let path = origin
         .field_path
         .as_ref()
         .map_or_else(String::new, |path| format!(" `{path}`"));
-    let value = origin
+    format!("{}/{}{path}", origin.kind, origin.name)
+}
+
+fn evidence_line(evidence: &Evidence) -> String {
+    let value = evidence
         .value
         .as_ref()
         .map_or_else(String::new, |value| format!(" = `{value}`"));
-    format!("{}/{}{path}{value}", origin.kind, origin.name)
+    format!("{}{value}", origin(&evidence.object))
 }
 
 /// A code fence longer than any run of backticks in `text`.
@@ -169,7 +173,7 @@ fn problems(out: &mut Doc, service: &Service) {
             } else {
                 format!(" (pods {})", d.pods.join(", "))
             },
-            word(&d.fault.origin),
+            word(&d.fault.layer),
             d.fault
                 .component
                 .as_ref()
@@ -183,7 +187,7 @@ fn problems(out: &mut Doc, service: &Service) {
             out.line(format!("  - part of incident `{incident}`"));
         }
         for e in &d.evidence {
-            out.line(format!("  - evidence: {}", origin(e)));
+            out.line(format!("  - evidence: {}", evidence_line(e)));
         }
     }
 }

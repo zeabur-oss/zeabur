@@ -11,7 +11,7 @@ use zeabur_model::adapters::group::group_with;
 use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Reason, Status};
 use zeabur_model::{
-    Classification, Origin, Phase, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
+    Classification, ObjectReference, Phase, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
     WorkloadRef, WorkloadSummary,
 };
 
@@ -128,8 +128,8 @@ impl<'a> Workload<'a> {
     }
 
     /// The field `path` of this workload.
-    pub(crate) fn origin(self, path: String) -> Origin {
-        Origin::field(self.kind().as_str(), self.name(), path)
+    pub(crate) fn origin(self, path: String) -> ObjectReference {
+        ObjectReference::field(self.kind().as_str(), self.name(), path)
     }
 }
 
@@ -520,7 +520,7 @@ pub fn summarise_with(
         provenance: provenance(workload.meta()),
         documentation: documentation(workload.meta().annotations.as_ref()).map(str::to_owned),
         schedule: schedule(workload),
-        origin: Origin::object(workload.kind().as_str(), workload.name()),
+        origin: ObjectReference::object(workload.kind().as_str(), workload.name()),
         owner_references: workload.meta().owner_references.clone().unwrap_or_default(),
     }
 }

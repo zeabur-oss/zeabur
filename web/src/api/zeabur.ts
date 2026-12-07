@@ -2101,20 +2101,54 @@ export type Status = {
 }
 
 /**
- * Where one object is on the Objects page: the project (its namespace) and the object's API
- * resource and name. The server names it, so the interface does not rebuild it from a kind.
+ * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
+ *
+ * Every value the API returns carries one, so a client can always show which object to open,
+ * and a change plan knows which field it writes. It is the one provenance type of the API: the
+ * projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
+ *
+ * Inside a project document `apiVersion` and `namespace` are left out: every object is in the
+ * project's namespace, and the kind names one API group. Responses that stand alone (an event,
+ * a log, a ConfigMap) carry both, so the reference is complete without its context; that is
+ * Kubernetes' `ObjectReference` shape [k8s-api-conventions].
+ *
+ * `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
+ * addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
+ *
+ * [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
  */
-export type ObjectLink = {
-  /** The API group; empty for the core group. */
-  group: string
+export type ObjectReference = {
+  /**
+   * The object's `apiVersion`, when the response stands alone.
+   * @nullable
+   */
+  apiVersion?: string | null
+  /**
+   * The field inside the object, absent when the value is the object as a whole.
+   * @nullable
+   */
+  fieldPath?: string | null
+  /** The object's kind, such as `Deployment`. */
+  kind: string
   /** The object's name. */
   name: string
-  /** The object's namespace, the project it opens in. */
-  namespace: string
-  /** The plural resource name. */
-  resource: string
-  /** The version. */
-  version: string
+  /**
+   * The object's namespace, when the response stands alone and the object is namespaced.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The object's `metadata.resourceVersion`, where the response names one version of it, such
+   * as the version an apply wrote.
+   * @nullable
+   */
+  resourceVersion?: string | null
+  /**
+   * The object's `metadata.uid`, where the response names one object instance, such as an
+   * object an apply wrote.
+   * @nullable
+   */
+  uid?: string | null
 }
 
 /**
@@ -2182,7 +2216,7 @@ export type BackupRun = {
   message?: string | null
   /** The provider's object name. */
   name: string
-  object?: ObjectLink | null
+  object?: ObjectReference | null
   /** How it went. */
   outcome: BackupOutcome
   /** The provider (module id). */
@@ -2337,7 +2371,7 @@ export type BackupSchedule = {
    * @nullable
    */
   note?: string | null
-  object?: ObjectLink | null
+  object?: ObjectReference | null
   /** The schedule is paused or suspended. */
   paused: boolean
   /** The provider (module id). */
@@ -3166,51 +3200,6 @@ export type Citation = {
 }
 
 /**
- * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
- *
- * Every value the API returns carries one, so a client can always show which object to open,
- * and a change plan knows which field it writes. It is the one provenance type of the API: the
- * projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
- *
- * Inside a project document `apiVersion` and `namespace` are left out: every object is in the
- * project's namespace, and the kind names one API group. Responses that stand alone (an event,
- * a log, a ConfigMap) carry both, so the reference is complete without its context; that is
- * Kubernetes' `ObjectReference` shape [k8s-api-conventions].
- *
- * `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
- * addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
- *
- * [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
- */
-export type Origin = {
-  /**
-   * The object's `apiVersion`, when the response stands alone.
-   * @nullable
-   */
-  apiVersion?: string | null
-  /**
-   * The field inside the object, absent when the value is the object as a whole.
-   * @nullable
-   */
-  fieldPath?: string | null
-  /** The object's kind, such as `Deployment`. */
-  kind: string
-  /** The object's name. */
-  name: string
-  /**
-   * The object's namespace, when the response stands alone and the object is namespaced.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * The value read at that field, as evidence names it (`4` at a quota's
-   * `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
-   * @nullable
-   */
-  value?: string | null
-}
-
-/**
  * Where one claim's data is.
  */
 export type ClaimStorage = {
@@ -3227,7 +3216,7 @@ export type ClaimStorage = {
    */
   node?: string | null
   /** The PersistentVolumeClaim. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * Whether the PersistentVolume may be used only on some nodes (a required node affinity);
    * absent when it could not be read or there is none yet.
@@ -3437,7 +3426,7 @@ export type VeleroBackup = {
   /** The namespaces it covers; empty for every namespace. */
   namespaces: string[]
   /** Where its object is on the Objects page. */
-  object: ObjectLink
+  object: ObjectReference
   /** How it went. */
   outcome: BackupOutcome
   /**
@@ -3568,7 +3557,7 @@ export type VeleroRestore = {
   /** The namespaces it restores; empty for every namespace of the backup. */
   namespaces: string[]
   /** Where its object is on the Objects page. */
-  object: ObjectLink
+  object: ObjectReference
   /** How it went. */
   outcome: BackupOutcome
   /**
@@ -3624,7 +3613,7 @@ export type VeleroSchedule = {
   /** The namespaces it covers; empty for every namespace. */
   namespaces: string[]
   /** Where its object is on the Objects page. */
-  object: ObjectLink
+  object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
   /**
@@ -3727,10 +3716,10 @@ export type EventView = {
   /** What happened, as the component reported it. */
   note: string
   /** The Event object itself. */
-  origin: Origin
+  origin: ObjectReference
   /** Machine-readable reason (`BackOff`, `Pulled`, …). */
   reason: string
-  regarding?: Origin | null
+  regarding?: ObjectReference | null
   /**
    * The component that reported it.
    * @nullable
@@ -3791,7 +3780,7 @@ export type LeaderLease = {
    */
   holder?: string | null
   /** The Lease. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * When the leader last renewed the lease.
    * @nullable
@@ -3914,7 +3903,7 @@ export type ClusterNameSetting = {
    * @nullable
    */
   name?: string | null
-  storedIn?: Origin | null
+  storedIn?: ObjectReference | null
 }
 
 /**
@@ -4490,26 +4479,14 @@ export type ClusterToolsPlan = {
 }
 
 /**
- * CPU, memory and pods in plain units.
+ * Amounts of resources by name, core/v1 `ResourceList` [k8s-resource-list].
+ *
+ * Each of `cpu`, `memory`, `pods` and the like is a quantity string. A list Zeabur adds up
+ * writes each total in canonical form (`1500m`, `8Gi`).
+ *
+ * [k8s-resource-list]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#resources
  */
-export type Resources = {
-  /**
-   * CPU in millicores (1000 is one core).
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Memory in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /**
-   * Pods; only where a count of pods applies.
-   * @minimum 0
-   * @nullable
-   */
-  pods?: number | null
-}
+export type ResourceList = { [key: string]: string }
 
 /**
  * How many pods set no limit, for each resource.
@@ -4543,23 +4520,23 @@ export type NamespaceUsage = {
    */
   displayName?: string | null
   /** What those pods may use at most; a pod without a limit adds nothing. */
-  limits: Resources
+  limits: ResourceList
   /** The namespace. */
   namespace: string
   /** Its Namespace. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * Its unfinished pods that were read.
    * @minimum 0
    */
   pods: number
   /** What those pods reserve. */
-  requests: Resources
+  requests: ResourceList
   /** A namespace Kubernetes keeps for itself (`kube-` prefix). */
   system: boolean
   /** Pods that set no limit. */
   unlimited: Unlimited
-  usage?: Resources | null
+  usage?: ResourceList | null
 }
 
 /**
@@ -4590,10 +4567,10 @@ export const PodScan = {
  */
 export type UsageTotals = {
   /** Limits. */
-  limits: Resources
+  limits: ResourceList
   /** Reserved. */
-  requests: Resources
-  usage?: Resources | null
+  requests: ResourceList
+  usage?: ResourceList | null
 }
 
 /**
@@ -5178,7 +5155,7 @@ export type ConfigMapView = {
   /** `projects/<project>/resources/configmap/<name>`. */
   id: string
   /** The ConfigMap. */
-  origin: Origin
+  origin: ObjectReference
 }
 
 /**
@@ -5232,7 +5209,7 @@ export const ReloaderState = {
  */
 export type ConfigReloadView = {
   /** Its Deployments, when found. */
-  deployments: Origin[]
+  deployments: ObjectReference[]
   /** `cluster/config-reload`. */
   id: string
   /** Whether Reloader runs. */
@@ -5370,7 +5347,7 @@ export type EnvVar = {
   /** The variable's name. */
   name: string
   /** The entry in its workload. */
-  origin: Origin
+  origin: ObjectReference
   pendingRestart?: PendingRestart | null
   /** Where the value is read from. */
   source: ValueSource
@@ -5410,7 +5387,7 @@ export type ImportedEnv = {
    */
   keyCount?: number | null
   /** The entry in its workload. */
-  origin: Origin
+  origin: ObjectReference
   pendingRestart?: PendingRestart | null
   /**
    * The prefix added to every imported name.
@@ -5461,7 +5438,7 @@ export type Mount = {
   name: string
   object?: ObjectRef | null
   /** The mount in its workload. */
-  origin: Origin
+  origin: ObjectReference
   /** Mounted read-only. */
   readOnly?: boolean
   /**
@@ -5561,34 +5538,6 @@ export type Probes = {
 }
 
 /**
- * CPU and memory as Kubernetes quantity strings, such as `250m` and `512Mi`, and as numbers.
- */
-export type Quantities = {
-  /**
-   * CPU.
-   * @nullable
-   */
-  cpu?: string | null
-  /**
-   * CPU in millicores, rounded up; absent when `cpu` is absent or not a quantity.
-   * @minimum 0
-   * @nullable
-   */
-  cpuMillicores?: number | null
-  /**
-   * Memory.
-   * @nullable
-   */
-  memory?: string | null
-  /**
-   * Memory in bytes, rounded up; absent when `memory` is absent or not a quantity.
-   * @minimum 0
-   * @nullable
-   */
-  memoryBytes?: number | null
-}
-
-/**
  * A container's `resources`, as written: requests are what the scheduler reserves, limits what
  * the kubelet enforces [k8s-resources].
  *
@@ -5596,9 +5545,9 @@ export type Quantities = {
  */
 export type ContainerResources = {
   /** What the kubelet enforces. */
-  limits?: Quantities
+  limits?: ResourceList
   /** What the scheduler reserves. */
-  requests?: Quantities
+  requests?: ResourceList
 }
 
 /**
@@ -5621,7 +5570,7 @@ export type Container = {
   /** The container's name. */
   name: string
   /** The container in its workload. */
-  origin: Origin
+  origin: ObjectReference
   /** The ports it declares, in order. */
   ports?: ContainerPort[]
   probes?: Probes | null
@@ -6010,7 +5959,7 @@ export type PodSummary = {
    */
   node?: string | null
   /** The Pod object. */
-  origin: Origin
+  origin: ObjectReference
   /** `Pending`, `Running`, `Succeeded`, `Failed` or `Unknown`, as the kubelet reports it. */
   phase: string
   /** Whether every container is ready. */
@@ -6124,7 +6073,7 @@ export type Database = {
    */
   object: DatabaseObject
   /** The object it is read from. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * The operator's own words for it (`Cluster in healthy state`, `ready`).
    * @nullable
@@ -6268,6 +6217,18 @@ export type ProblemAt = {
 }
 
 /**
+ * What a conclusion rests on: the object and field it read, and the value read there (`4` at a
+ * quota's `status.hard.requests.cpu`), when the value is what matters.
+ */
+export type Evidence = ObjectReference & {
+  /**
+   * The value read at that field.
+   * @nullable
+   */
+  value?: string | null
+}
+
+/**
  * The values it names, such as the container and the exit code.
  */
 export type MessageParams = { [key: string]: string }
@@ -6340,7 +6301,7 @@ export type Problem = {
   /** What happened, in plain language, for this occurrence. */
   detail: string
   /** The objects and fields it rests on. */
-  evidence?: Origin[]
+  evidence?: Evidence[]
   /** The fields kube-apiserver found invalid, so a form can mark them. */
   fields?: StatusCause[]
   /** What to do about it. */
@@ -6444,11 +6405,11 @@ export const Fixer = {
 } as const
 
 /**
- * Where the cause of a failure lies, so a cluster's fault never reads as the reader's.
+ * The layer the cause of a failure lies in, so a cluster's fault never reads as the reader's.
  */
-export type FaultOrigin = (typeof FaultOrigin)[keyof typeof FaultOrigin]
+export type FaultLayer = (typeof FaultLayer)[keyof typeof FaultLayer]
 
-export const FaultOrigin = {
+export const FaultLayer = {
   code: "code",
   configuration: "configuration",
   cluster: "cluster",
@@ -6463,8 +6424,8 @@ export const FaultOrigin = {
  */
 export type Fault = {
   /**
-   * The component or upstream service, for [`FaultOrigin::Component`] and
-   * [`FaultOrigin::Upstream`]. A component is named as Zeabur Catalog names it: the
+   * The component or upstream service, for [`FaultLayer::Component`] and
+   * [`FaultLayer::Upstream`]. A component is named as Zeabur Catalog names it: the
    * component (`cert-manager`, `metrics-server`), or the capability (`ingress`) when any of its
    * components can serve it. Otherwise `cluster-dns`, `node/<name>`, or a registry's host.
    * @nullable
@@ -6472,8 +6433,8 @@ export type Fault = {
   component?: string | null
   /** Who can fix it. */
   fixer: Fixer
-  /** Where the cause lies. */
-  origin: FaultOrigin
+  /** The layer the cause lies in. */
+  layer: FaultLayer
 }
 
 /**
@@ -6504,7 +6465,7 @@ export type Diagnosis = {
    */
   container?: string
   /** The status fields and events it rests on. */
-  evidence: Origin[]
+  evidence: Evidence[]
   /** Where the cause lies and who can remove it. */
   fault?: Fault
   /** What to do about it, in one sentence. */
@@ -6685,7 +6646,7 @@ export type DomainsSetting = {
   id: string
   /** Whether they were chosen on the cluster page or come from the install. */
   source: SettingSource
-  storedIn?: Origin | null
+  storedIn?: ObjectReference | null
   /** The suffixes in use, the default first, each with its check. */
   suffixes: SuffixCheck[]
   /**
@@ -6803,7 +6764,7 @@ export type Port = ProtocolInference & {
    */
   nodePort?: number | null
   /** The port in its Service. */
-  origin: Origin
+  origin: ObjectReference
   /** The Service port. */
   port: number
   /**
@@ -6840,7 +6801,7 @@ export type Endpoint = {
   name: string
   opens?: OpenedPort | null
   /** The Service object. */
-  origin: Origin
+  origin: ObjectReference
   /** The ports. */
   ports: Port[]
   /** The tool that manages the Service, if any. */
@@ -6947,7 +6908,7 @@ export type FalcoAlert = {
    */
   happenedAt?: string | null
   /** The report result it was read from. */
-  origin: Origin
+  origin: ObjectReference
   /** Falco's own sentence, with every field it names. */
   output: string
   /**
@@ -7315,7 +7276,7 @@ export type Gap = {
   /** How much it matters. */
   severity: GapSeverity
   /** The object, or field of it, the finding is about. */
-  subject: Origin
+  subject: ObjectReference
 }
 
 /**
@@ -7708,7 +7669,7 @@ export const HopStep = {
  */
 export type Hop = {
   /** The objects and fields it rests on. */
-  evidence?: Origin[]
+  evidence?: Evidence[]
   /**
    * The value it should have, as Kubernetes or DNS writes it, when one is known.
    * @nullable
@@ -7832,7 +7793,7 @@ export type Incident = {
   /** The public domains it reaches, sorted. */
   domains: string[]
   /** The objects and fields it rests on. */
-  evidence: Origin[]
+  evidence: Evidence[]
   /** Where it lies and who can fix it. */
   fault: Fault
   /** What to do, and who does it. */
@@ -7920,7 +7881,7 @@ export type InvitationView = {
   /** Whether it is for someone who cannot sign in yet (no credential). */
   newMember: boolean
   /** The `Invitation`. */
-  origin: Origin
+  origin: ObjectReference
   /** Who it enrols a passkey for. */
   username: string
 }
@@ -8016,7 +7977,7 @@ export type LinkedAccountView = {
    */
   lastUsedAt?: string | null
   /** The `Credential`. */
-  origin: Origin
+  origin: ObjectReference
   /** `GitHub`, `Google`, or the upstream issuer of another provider. */
   provider: string
 }
@@ -8109,7 +8070,7 @@ export type LogSnapshot = {
   /** The lines, oldest first. */
   lines: string[]
   /** The pod (and container, as `fieldPath`). */
-  origin: Origin
+  origin: ObjectReference
 }
 
 /**
@@ -8243,7 +8204,7 @@ export type MeasuredWorkload = {
   /** The suggestion for each container; empty until the recommender has measured the pods. */
   containers: SuggestedRequests[]
   /** Its autoscaler. */
-  origin: Origin
+  origin: ObjectReference
   /** The workload. */
   workload: WorkloadRef
 }
@@ -8460,7 +8421,7 @@ export type PasskeyView = {
    */
   lastUsedAt?: string | null
   /** The `Credential`. */
-  origin: Origin
+  origin: ObjectReference
   /** Whether it may be synced to the owner's other devices (the authenticator's BE flag). */
   synced: boolean
 }
@@ -8482,7 +8443,7 @@ export type PasswordView = {
    */
   lastUsedAt?: string | null
   /** The `Credential`. */
-  origin: Origin
+  origin: ObjectReference
   /** Whether sign-in asks for an authenticator code after the password. */
   secondFactor: boolean
 }
@@ -8515,7 +8476,7 @@ export type MemberView = MemberActions & {
   /** Linked GitHub or Google accounts. */
   linked: LinkedAccountView[]
   /** The `User`. */
-  origin: Origin
+  origin: ObjectReference
   /** Passkeys, oldest first. */
   passkeys: PasskeyView[]
   password?: PasswordView | null
@@ -8670,7 +8631,7 @@ export type MetricsStoreSetting = {
   source: SettingSource
   /** Whether the store answers, as the person. */
   state: StoreState
-  storedIn?: Origin | null
+  storedIn?: ObjectReference | null
 }
 
 /**
@@ -8912,11 +8873,11 @@ export type Taint = {
  */
 export type NodeView = {
   /** What pods may use: capacity less what is reserved for the system. */
-  allocatable: Resources
+  allocatable: ResourceList
   /** The CPU architecture (`arm64`, `amd64`). */
   architecture: string
   /** The machine's capacity. */
-  capacity: Resources
+  capacity: ResourceList
   /** The container runtime (`containerd://2.1.4-k3s1`). */
   containerRuntime: string
   /** Cordoned: new pods are not scheduled here (`spec.unschedulable`). */
@@ -8941,7 +8902,7 @@ export type NodeView = {
    * @nullable
    */
   leavingPods?: number | null
-  limits?: Resources | null
+  limits?: ResourceList | null
   memory?: MemorySplit | null
   /**
    * The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
@@ -8953,7 +8914,7 @@ export type NodeView = {
   /** Its name. */
   name: string
   /** The Node. */
-  origin: Origin
+  origin: ObjectReference
   /** The operating system image. */
   osImage: string
   /**
@@ -8967,7 +8928,7 @@ export type NodeView = {
   problems: NodeCondition[]
   /** The `Ready` condition: `True`, `False` or `Unknown`. */
   ready: string
-  requests?: Resources | null
+  requests?: ResourceList | null
   /**
    * Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
    * empty for a plain worker.
@@ -8975,7 +8936,7 @@ export type NodeView = {
   roles: string[]
   /** Its taints. */
   taints: Taint[]
-  usage?: Resources | null
+  usage?: ResourceList | null
 }
 
 /**
@@ -9008,11 +8969,11 @@ export type NodeThresholds = {
  */
 export type NodeTotals = {
   /** Allocatable. */
-  allocatable: Resources
+  allocatable: ResourceList
   disk?: DiskUsage | null
-  limits?: Resources | null
-  requests?: Resources | null
-  usage?: Resources | null
+  limits?: ResourceList | null
+  requests?: ResourceList | null
+  usage?: ResourceList | null
 }
 
 /**
@@ -9447,7 +9408,7 @@ export type ObjectDocument = {
   /** `projects/<p>/objects/<group>/<version>/<resource>/<name>`. */
   id: string
   /** The object. */
-  origin: Origin
+  origin: ObjectReference
   /** The tool that manages it, if any. */
   provenance: Provenance
   readiness?: ObjectReadiness | null
@@ -10045,7 +10006,7 @@ export type PodUsage = {
    */
   memoryBytes: number
   /** Its `PodMetrics`. */
-  origin: Origin
+  origin: ObjectReference
   /** The pod. */
   pod: string
 }
@@ -10110,7 +10071,7 @@ export type Resource = {
   /** The resource's name. */
   name: string
   /** The resource object. */
-  origin: Origin
+  origin: ObjectReference
   /** The tool that manages the resource, if any. */
   provenance: Provenance
   /** A ConfigMap or Secret of shared variables, labelled `zeabur.com/shared-variables: "true"`. */
@@ -10151,7 +10112,7 @@ export type RouteRule = {
    */
   host?: string | null
   /** The backend in its Ingress. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * The path it matches; absent for the default backend.
    * @nullable
@@ -10225,7 +10186,7 @@ export type Route = {
   /** The Ingress's or `HTTPRoute`'s name. */
   name: string
   /** The Ingress object. */
-  origin: Origin
+  origin: ObjectReference
   /** The tool that manages the Ingress, if any. */
   provenance: Provenance
   /**
@@ -10325,7 +10286,7 @@ export type WorkloadSummary = Classification & {
   /** The workload's namespace. */
   namespace: string
   /** The workload object. */
-  origin: Origin
+  origin: ObjectReference
   /** Its `metadata.ownerReferences`. */
   ownerReferences?: WorkloadSummaryOwnerReferencesItem[]
   /** The status badge. */
@@ -11051,7 +11012,7 @@ export type ProjectSummary = ProjectDetails & {
   /** The project's name: its namespace's name. */
   name: string
   /** The namespace. */
-  origin: Origin
+  origin: ObjectReference
   read?: WorkloadsRead | null
   /**
    * Its services with their health, from the same read as `health`: sorted by kind, then
@@ -11129,7 +11090,7 @@ export type ProjectNamespace = ProjectDetails &
     /** Its name. */
     name: string
     /** The Namespace. */
-    origin: Origin
+    origin: ObjectReference
     podSecurity?: PodSecurityLevel | null
     /**
      * You may write nothing in the project: the namespace's rules review has no write verb.
@@ -11185,7 +11146,7 @@ export type SeaweedBucket = {
    */
   objects?: number | null
   /** The `Bucket` object. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * `Pending`, `Ready`, `Failed` or `Terminating`, as the operator says.
    * @nullable
@@ -11224,7 +11185,7 @@ export type SeaweedObjectStorage = {
    */
   errors?: Status[]
   /** Its IAM objects: identities, credentials, policies and policy bindings, by kind and name. */
-  iam: Origin[]
+  iam: ObjectReference[]
   /**
    * The `SeaweedFS` image.
    * @nullable
@@ -11242,7 +11203,7 @@ export type SeaweedObjectStorage = {
   /** The object as written, without `status` and `managedFields`. */
   object: SeaweedObjectStorageObject
   /** The `Seaweed` object. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * The pods it owns, by name, along owner references; empty when they
    * cannot be read.
@@ -11342,7 +11303,7 @@ export type StorageClassView = {
   /** Its name. */
   name: string
   /** The `StorageClass`. */
-  origin: Origin
+  origin: ObjectReference
   /** `provisioner`. */
   provisioner: string
   /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
@@ -11529,22 +11490,6 @@ export type ReleaseRef = {
 }
 
 /**
- * CPU and memory.
- */
-export type Requests = {
-  /**
-   * Millicores.
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-}
-
-/**
  * Whether a component a template needs is there.
  */
 export type RequirementState = (typeof RequirementState)[keyof typeof RequirementState]
@@ -11592,7 +11537,7 @@ export type RevealedSecretValues = { [key: string]: SecretValue }
  */
 export type RevealedSecret = {
   /** The Secret. */
-  origin: Origin
+  origin: ObjectReference
   /** Its values by key. */
   values: RevealedSecretValues
 }
@@ -11649,7 +11594,7 @@ export type RolloutProgress = {
   /** Reads the person was refused. */
   errors: Status[]
   /** The status fields it rests on. */
-  evidence: Origin[]
+  evidence: ObjectReference[]
   /** `projects/<project>/services/<kind>/<name>/rollout`. */
   id: string
   /** `rollout.<progressing|done|paused|waitsForDeletion>` or `rollout.stuck.<reason>`. */
@@ -11689,7 +11634,7 @@ export type RouteTrace = {
   /** `failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`. */
   status: HopStatus
   /** The object that makes the address: the Ingress, `HTTPRoute` or Service. */
-  via: Origin
+  via: ObjectReference
 }
 
 /**
@@ -11743,7 +11688,7 @@ export type S3Destination = {
   /** Its name. */
   name: string
   /** The ConfigMap. */
-  origin: Origin
+  origin: ObjectReference
   /** A folder in the bucket that backups go under; empty for the bucket's root. */
   prefix: string
   /** The region; empty when the service takes any. */
@@ -12065,7 +12010,7 @@ export type SignInSetting = {
   /** `settings/sign-in`. */
   id: string
   /** The ConfigMap the settings are kept in. */
-  storedIn: Origin
+  storedIn: ObjectReference
   /** How many teams share the cluster. */
   teams: Teams
 }
@@ -12264,7 +12209,7 @@ export type TemplateView = {
   /** It routes a domain: a deploy gives one. */
   needsDomain: boolean
   /** What its services request in all: what the scheduler must find free. */
-  requests: Requests
+  requests: ResourceList
   /** The components it needs, and whether each one is there. */
   requires: Requirement[]
   /** The template's revision, which a `template` change made from this view names. */
@@ -12346,7 +12291,7 @@ export type TimelineEntry = {
    */
   count?: number | null
   /** The objects and fields it rests on: the events, the pod's container status. */
-  evidence?: Origin[]
+  evidence?: ObjectReference[]
   /** The fields the manager owns, for a write. */
   fields?: string[]
   /** What it records. */
@@ -12528,7 +12473,7 @@ export type UploadedSource = {
   /** The artifact's manifest digest, for the `archiveDigest` change. */
   digest: string
   /** The `Build`. */
-  origin: Origin
+  origin: ObjectReference
   /**
    * The compressed size.
    * @minimum 0

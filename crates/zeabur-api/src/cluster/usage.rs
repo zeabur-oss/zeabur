@@ -22,7 +22,7 @@ use zeabur_core::problem::Status;
 use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_model::{Origin, ProjectDetails};
+use zeabur_model::{ObjectReference, ProjectDetails, ResourceList};
 use zeabur_modules::Reading;
 
 use super::capacity::{self, Amount};
@@ -30,7 +30,7 @@ use super::{WIDE_LIMIT, modules, optional, refused};
 use crate::error::{ApiError, Problems, list_read};
 use crate::extract::Json;
 use crate::handlers::Person;
-use crate::views::{MetricsState, PodScan, Resources};
+use crate::views::{MetricsState, PodScan};
 
 /// How many pods set no limit, for each resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
@@ -47,7 +47,7 @@ pub struct Unlimited {
 #[serde(rename_all = "camelCase")]
 pub struct NamespaceUsage {
     /// Its Namespace.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The namespace.
     pub namespace: String,
     /// A project: the Namespace has the label `zeabur.com/project`. Absent when namespaces
@@ -62,15 +62,15 @@ pub struct NamespaceUsage {
     /// Its unfinished pods that were read.
     pub pods: u64,
     /// What those pods reserve.
-    pub requests: Resources,
+    pub requests: ResourceList,
     /// What those pods may use at most; a pod without a limit adds nothing.
-    pub limits: Resources,
+    pub limits: ResourceList,
     /// Pods that set no limit.
     pub unlimited: Unlimited,
     /// What its pods use now, with `pods` the number measured; absent unless `metrics` is
     /// `available`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Resources>,
+    pub usage: Option<ResourceList>,
 }
 
 /// Every namespace together.
@@ -78,12 +78,12 @@ pub struct NamespaceUsage {
 #[serde(rename_all = "camelCase")]
 pub struct UsageTotals {
     /// Reserved.
-    pub requests: Resources,
+    pub requests: ResourceList,
     /// Limits.
-    pub limits: Resources,
+    pub limits: ResourceList,
     /// In use; absent unless `metrics` is `available`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Resources>,
+    pub usage: Option<ResourceList>,
 }
 
 /// What each namespace reserves and uses.
@@ -122,11 +122,11 @@ struct Sum {
     sampled: u64,
 }
 
-const fn resources(amount: Amount, pods: Option<u64>) -> Resources {
-    Resources {
-        cpu_millicores: amount.cpu,
-        memory_bytes: amount.memory,
-        pods,
+fn resources(amount: Amount, pods: Option<u64>) -> ResourceList {
+    let list = ResourceList::amounts(amount.cpu, amount.memory);
+    match pods {
+        Some(pods) => list.with_pods(pods),
+        None => list,
     }
 }
 
@@ -247,7 +247,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
             totals.usage.add(sum.usage);
             totals.sampled += sum.sampled;
             NamespaceUsage {
-                origin: Origin::complete("v1", "Namespace", None, &namespace),
+                origin: ObjectReference::complete("v1", "Namespace", None, &namespace),
                 adopted: projects.as_ref().map(|p| p.contains_key(&namespace)),
                 system: is_system_namespace(&namespace),
                 display_name: projects

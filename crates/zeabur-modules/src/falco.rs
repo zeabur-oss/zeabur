@@ -20,7 +20,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::{Origin, Status};
+use zeabur_model::{ObjectReference, Status};
 
 use self::crd::{PolicyResult, Report};
 use crate::{Module, Read};
@@ -116,7 +116,7 @@ pub struct Alert {
     /// Falco's event source (`syscall`, `k8s_audit`).
     pub source: String,
     /// The report result it was read from.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// What a list of reports gives: the alerts, newest first, and the reports that did not read.
@@ -156,7 +156,7 @@ fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
                 continue;
             }
         };
-        let origin = Origin::complete(
+        let origin = ObjectReference::complete(
             &format!("{}/{}", POLICY_REPORTS.group, POLICY_REPORTS.version),
             kind,
             object.metadata.namespace.as_deref(),
@@ -182,7 +182,7 @@ fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
     }
 }
 
-fn alert(result: &PolicyResult, origin: Origin) -> Alert {
+fn alert(result: &PolicyResult, origin: ObjectReference) -> Alert {
     let filled = |text: Option<&String>| text.filter(|s| !s.is_empty()).cloned();
     let property = |key: &str| {
         result
