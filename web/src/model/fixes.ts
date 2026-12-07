@@ -16,9 +16,9 @@ type FixValues = Schemas.FixValues
 export type FixTemplate = (gap: Gap, project: Project, t: Translate) => PlanAsk | undefined
 
 /** The fix's workload and values when the values are of the kind `set`. */
-function valuesOf<S extends FixValues["set"]>(gap: Gap, set: S) {
+function valuesOf<S extends FixValues["type"]>(gap: Gap, set: S) {
   const { workload, values } = gap.fix
-  return workload && values?.set === set
+  return workload && values?.type === set
     ? { workload, values: values as Extract<FixValues, { set: S }> }
     : undefined
 }

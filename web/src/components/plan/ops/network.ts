@@ -55,7 +55,7 @@ export const networkOps: OpsOf<
   egressLimit: { sentence: limitSentence, action: limitAction },
   certificate: {
     sentence: (t, c) =>
-      c.certificate.from === "own"
+      c.certificate.type === "own"
         ? t("confirm.certificateOwn", c.hostname)
         : t("confirm.certificateIssuer", c.hostname, c.certificate.name),
     action: (t) => t("action.useCertificate"),

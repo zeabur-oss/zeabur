@@ -229,7 +229,7 @@ impl AlertmanagerChannelKind {
 /// A channel's settings, secrets included. They go into the channel's Secret and spec; Zeabur
 /// never shows them again.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum AlertmanagerChannelSettings {
     /// A Slack incoming webhook.
     Slack {

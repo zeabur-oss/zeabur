@@ -450,7 +450,7 @@ mod tests {
         let warnings = planned["warnings"].as_array().unwrap();
         let warning = warnings
             .iter()
-            .find(|w| w["code"] == "someNodes")
+            .find(|w| w["type"] == "someNodes")
             .unwrap_or_else(|| panic!("{warnings:?}"));
         assert_eq!(warning["template"], "mattermost");
         assert_eq!(warning["others"], json!(["arm64"]));
@@ -470,7 +470,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|w| w["code"] == "someNodes"),
+                .any(|w| w["type"] == "someNodes"),
             "{planned}"
         );
     }

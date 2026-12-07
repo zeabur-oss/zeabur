@@ -7,7 +7,7 @@ export function useHeadline() {
   const t = useT()
   const word = useStatusWord()
   const trouble = (what: Trouble) => {
-    switch (what.as) {
+    switch (what.type) {
       case "reason":
         return t(`reason.${what.word}`)
       case "status":
@@ -26,5 +26,5 @@ export function useHeadline() {
   }
   // Running, deploying and stopped say the status word the header and the project's cards use.
   return (headline: Headline, status: Status): string =>
-    headline.as === "problem" ? t("verdict.problem", trouble(headline.trouble)) : word(status)
+    headline.type === "problem" ? t("verdict.problem", trouble(headline.trouble)) : word(status)
 }

@@ -4,7 +4,7 @@ import { AlertmanagerChannelKind } from "@/api/zeabur"
 import { fits } from "@/model/rules"
 
 type Settings = Schemas.AlertmanagerChannelSettings
-export type ChannelKind = Settings["kind"]
+export type ChannelKind = Settings["type"]
 export type Event = Schemas.AlertmanagerEvent
 
 const NAME = rules["NotificationsPlanRequest.add.name"]
@@ -14,8 +14,8 @@ export const KINDS = Object.values(AlertmanagerChannelKind).filter(
   (kind): kind is ChannelKind => kind !== "other",
 )
 
-type Of<K extends ChannelKind> = Extract<Settings, { kind: K }>
-type FieldsOf<K extends ChannelKind> = Exclude<keyof Of<K>, "kind">
+type Of<K extends ChannelKind> = Extract<Settings, { type: K }>
+type FieldsOf<K extends ChannelKind> = Exclude<keyof Of<K>, "type">
 export type Field = { [K in ChannelKind]: FieldsOf<K> }[ChannelKind]
 
 /** The fields of each kind, in order, each with whether the schema lets it stay empty. */
@@ -106,12 +106,12 @@ export function settingsOf(form: ChannelForm): Settings {
   switch (form.kind) {
     case "slack":
     case "discord":
-      return { kind: form.kind, webhookUrl: v("webhookUrl") }
+      return { type: form.kind, webhookUrl: v("webhookUrl") }
     case "telegram":
-      return { kind: "telegram", botToken: v("botToken"), chatId: Number(v("chatId")) }
+      return { type: "telegram", botToken: v("botToken"), chatId: Number(v("chatId")) }
     case "email":
       return {
-        kind: "email",
+        type: "email",
         to: v("to"),
         from: v("from"),
         smarthost: v("smarthost"),
@@ -119,9 +119,9 @@ export function settingsOf(form: ChannelForm): Settings {
         password: form.values.password ?? "",
       }
     case "webhook":
-      return { kind: "webhook", url: v("url"), bearerToken: v("bearerToken") }
+      return { type: "webhook", url: v("url"), bearerToken: v("bearerToken") }
     case "ntfy":
-      return { kind: "ntfy", server: v("server"), topic: v("topic"), accessToken: v("accessToken") }
+      return { type: "ntfy", server: v("server"), topic: v("topic"), accessToken: v("accessToken") }
   }
 }
 

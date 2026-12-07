@@ -6,7 +6,7 @@
     }
   ],
   "warnings": [
-    {"code": "routeDeleted", "route": {"kind": "Ingress", "name": "shop"}, "hostname": "shop.example.test"}
+    {"type": "routeDeleted", "route": {"kind": "Ingress", "name": "shop"}, "hostname": "shop.example.test"}
   ],
   "impact": [{"kind": "Deployment", "name": "web"}]
 }

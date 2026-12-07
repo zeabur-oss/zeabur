@@ -12,7 +12,7 @@
   ],
   "warnings": [
     {
-      "code": "deletesDependents",
+      "type": "deletesDependents",
       "target": {"kind": "Deployment", "name": "web"},
       "dependents": [
         {"kind": "ReplicaSet", "name": "web-7d9f"},

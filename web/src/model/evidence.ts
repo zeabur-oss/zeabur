@@ -3,7 +3,7 @@ import type { Translate } from "@/i18n"
 import type { Edge, Evidence } from "@/model/connections"
 
 function evidenceText(evidence: Evidence, t: Translate): string {
-  switch (evidence.basis) {
+  switch (evidence.type) {
     case "route":
       return t("edge.route")
     case "sharedObject":

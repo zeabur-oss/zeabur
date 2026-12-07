@@ -29,7 +29,7 @@ describe("in Taipei, UTC+8", () => {
 
   test("a local Sunday 03:00 is Saturday 19:00 UTC", () => {
     expect(updateOf(undefined, { policy: "patch", when: "weekly", day: 0, hour: 3 }, now)).toEqual({
-      kind: "image",
+      type: "image",
       policy: "patch",
       window: { day: "saturday", hour: 19 },
     })
@@ -39,7 +39,7 @@ describe("in Taipei, UTC+8", () => {
     const updates = {
       allowed: ["patch" as const],
       setting: {
-        kind: "image" as const,
+        type: "image" as const,
         policy: "patch" as const,
         window: { day: "saturday" as const, hour: 19 },
       },
@@ -47,7 +47,7 @@ describe("in Taipei, UTC+8", () => {
     const form = formOf(updates, now)
     expect(form).toEqual({ policy: "patch", when: "weekly", day: 0, hour: 3 })
     expect(updateOf(updates, { ...form, hour: 4 }, now)).toEqual({
-      kind: "image",
+      type: "image",
       policy: "patch",
       window: { day: "saturday", hour: 20 },
     })
@@ -55,7 +55,7 @@ describe("in Taipei, UTC+8", () => {
 
   test("a daily window has no day", () => {
     expect(updateOf(undefined, { policy: "minor", when: "daily", day: 2, hour: 9 }, now)).toEqual({
-      kind: "image",
+      type: "image",
       policy: "minor",
       window: { day: undefined, hour: 1 },
     })
@@ -81,7 +81,7 @@ describe("in India, UTC+5:30", () => {
     }
     const update = updateOf(undefined, form, now)
     expect(update).toEqual({
-      kind: "image",
+      type: "image",
       policy: "patch",
       window: { day: "saturday", hour: 21 },
     })
@@ -95,20 +95,20 @@ describe("in India, UTC+5:30", () => {
 
 test("checked every hour sends no window, and off turns it off", () => {
   expect(updateOf(undefined, { policy: "sameTag", when: "hourly", day: 0, hour: 3 }, now)).toEqual({
-    kind: "image",
+    type: "image",
     policy: "sameTag",
   })
   expect(updateOf(undefined, { policy: "off", when: "weekly", day: 0, hour: 3 }, now)).toEqual({
-    kind: "off",
+    type: "off",
   })
 })
 
 test("every stored setting reads into the form and saves back unchanged", () => {
-  expect(updateOf(undefined, formOf(undefined, now), now)).toEqual({ kind: "off" })
-  const settings: Extract<Schemas.UpdateSetting, { kind: "image" }>[] = [
-    { kind: "image", policy: "sameTag" },
-    { kind: "image", policy: "minor", window: { hour: 21 } },
-    { kind: "image", policy: "patch", window: { day: "wednesday", hour: 0 } },
+  expect(updateOf(undefined, formOf(undefined, now), now)).toEqual({ type: "off" })
+  const settings: Extract<Schemas.UpdateSetting, { type: "image" }>[] = [
+    { type: "image", policy: "sameTag" },
+    { type: "image", policy: "minor", window: { hour: 21 } },
+    { type: "image", policy: "patch", window: { day: "wednesday", hour: 0 } },
   ]
   for (const setting of settings) {
     const updates = { allowed: ["patch" as const], setting }
@@ -119,7 +119,7 @@ test("every stored setting reads into the form and saves back unchanged", () => 
 test("a setting written outside Zeabur stays until another option replaces it", () => {
   const updates = {
     allowed: [],
-    setting: { kind: "other" as const, policy: "glob:build-*" },
+    setting: { type: "other" as const, policy: "glob:build-*" },
   }
   const form = formOf(updates, now)
   expect(form.policy).toBe("other")
@@ -127,15 +127,15 @@ test("a setting written outside Zeabur stays until another option replaces it", 
     "Keel updates this service with its glob:build-* policy, set outside Zeabur. Pick another option to replace it.",
   )
   expect(updateOf(updates, form, now)).toBeUndefined()
-  expect(updateOf(updates, { ...form, policy: "off" }, now)).toEqual({ kind: "off" })
+  expect(updateOf(updates, { ...form, policy: "off" }, now)).toEqual({ type: "off" })
 })
 
 test("new builds left on a service no longer built from source can be turned off", () => {
-  const updates = { allowed: ["patch" as const], setting: { kind: "newBuilds" as const } }
+  const updates = { allowed: ["patch" as const], setting: { type: "newBuilds" as const } }
   const form = formOf(updates, now)
   expect(form.policy).toBe("other")
   expect(updateOf(updates, form, now)).toBeUndefined()
-  expect(updateOf(updates, { ...form, policy: "off" }, now)).toEqual({ kind: "off" })
+  expect(updateOf(updates, { ...form, policy: "off" }, now)).toEqual({ type: "off" })
 })
 
 test("an image's tag, with a registry port and a digest", () => {
@@ -175,7 +175,7 @@ describe("in Los Angeles, the week daylight saving ends", () => {
     const updates = {
       allowed: ["patch" as const, "minor" as const],
       setting: {
-        kind: "image" as const,
+        type: "image" as const,
         policy: "patch" as const,
         window: { day: "sunday" as const, hour: 1 },
       },
@@ -183,7 +183,7 @@ describe("in Los Angeles, the week daylight saving ends", () => {
     const form = formOf(updates, week)
     expect(updateOf(updates, form, week)).toEqual(updates.setting)
     expect(updateOf(updates, { ...form, policy: "minor" }, week)).toEqual({
-      kind: "image",
+      type: "image",
       policy: "minor",
       window: { day: "sunday", hour: 1 },
     })
@@ -193,11 +193,11 @@ describe("in Los Angeles, the week daylight saving ends", () => {
 test("a digest-pinned image with updates on can still turn them off", () => {
   const updates = {
     allowed: [],
-    setting: { kind: "image" as const, policy: "minor" as const },
+    setting: { type: "image" as const, policy: "minor" as const },
   }
   expect(policyChoices(updates)).toEqual(["minor"])
   const form = formOf(updates, now)
   expect(updateOf(updates, { ...form, policy: "off" }, now)).toEqual({
-    kind: "off",
+    type: "off",
   })
 })

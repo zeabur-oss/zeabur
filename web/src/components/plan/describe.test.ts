@@ -67,7 +67,7 @@ const configMapEdit = (translate: Translate) =>
     },
     plan({
       impact: [api, web, worker],
-      warnings: [{ code: "restartNeeded", workloads: [api] }],
+      warnings: [{ type: "restartNeeded", workloads: [api] }],
     }),
     pods({}),
   )
@@ -133,8 +133,8 @@ group("describe", () => {
       plan({
         impact: [api, web, worker],
         warnings: [
-          { code: "reloaderRestarts", workloads: [web, worker], confirmed: true },
-          { code: "restartNeeded", workloads: [api] },
+          { type: "reloaderRestarts", workloads: [web, worker], confirmed: true },
+          { type: "restartNeeded", workloads: [api] },
         ],
       }),
       pods({}),
@@ -227,7 +227,7 @@ group("describe", () => {
       { changes: [{ op: "rollback", workload: api, revision: 5 }] },
       plan({
         objects: [templated("api")],
-        warnings: [{ code: "configNotRolledBack", workload: api }],
+        warnings: [{ type: "configNotRolledBack", workload: api }],
       }),
       pods({ api: { desired: 1, ready: 1 } }),
     )
@@ -621,7 +621,7 @@ group("terminals", () => {
       plan({
         warnings: [
           {
-            code: "debugContainerStays",
+            type: "debugContainerStays",
             container: "zeabur-debug-1",
             image: "busybox",
             pod: "api-1",
@@ -643,7 +643,7 @@ group("terminals", () => {
       plan({
         warnings: [
           {
-            code: "toolsPod",
+            type: "toolsPod",
             credentialExpiresAt: expires,
             deadlineSeconds: 1800,
             graceSeconds: 60,
@@ -674,7 +674,7 @@ group("restartRuleApplies", () => {
     }
     expect(restartRuleApplies(plan({ objects: [env] }))).toBe(true)
     expect(
-      restartRuleApplies(plan({ warnings: [{ code: "restartNeeded", workloads: [api] }] })),
+      restartRuleApplies(plan({ warnings: [{ type: "restartNeeded", workloads: [api] }] })),
     ).toBe(true)
     expect(restartRuleApplies(plan({ objects: [templated("api")] }))).toBe(false)
     expect(restartRuleApplies(plan())).toBe(false)
@@ -773,8 +773,8 @@ group("changing or stopping a service's build", () => {
 group("a deleted claim's data", () => {
   const warning = (
     reclaimPolicy?: string,
-  ): Extract<Schemas.PlanWarning, { code: "claimDataMayBeLost" }> => ({
-    code: "claimDataMayBeLost",
+  ): Extract<Schemas.PlanWarning, { type: "claimDataMayBeLost" }> => ({
+    type: "claimDataMayBeLost",
     claim: "web-data",
     volume: reclaimPolicy ? "pvc-1" : undefined,
     reclaimPolicy,

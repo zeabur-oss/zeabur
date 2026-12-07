@@ -20,7 +20,7 @@
   ],
   "warnings": [
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Ingress",
         "name": "public"
@@ -28,7 +28,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Service",
         "name": "frontend"
@@ -36,7 +36,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "ConfigMap",
         "name": "settings"
@@ -44,7 +44,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Secret",
         "name": "blog-cert"
@@ -52,7 +52,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Secret",
         "name": "keys"
@@ -60,7 +60,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "PersistentVolumeClaim",
         "name": "posts"
@@ -68,7 +68,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Secret",
         "name": "sealed"

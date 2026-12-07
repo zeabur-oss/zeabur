@@ -32,6 +32,6 @@
     }
   ],
   "warnings": [
-    {"code": "ownCertificate", "hostname": "shop.example.test", "notAfter": "2027-01-01T00:00:00Z"}
+    {"type": "ownCertificate", "hostname": "shop.example.test", "notAfter": "2027-01-01T00:00:00Z"}
   ]
 }

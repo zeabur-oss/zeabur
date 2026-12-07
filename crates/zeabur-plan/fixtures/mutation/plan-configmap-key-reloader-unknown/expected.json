@@ -1,7 +1,7 @@
 {
   "warnings": [
     {
-      "code": "reloaderRestarts",
+      "type": "reloaderRestarts",
       "workloads": [
         {
           "kind": "Deployment",
@@ -15,7 +15,7 @@
       "confirmed": false
     },
     {
-      "code": "restartNeeded",
+      "type": "restartNeeded",
       "workloads": [
         {
           "kind": "Deployment",

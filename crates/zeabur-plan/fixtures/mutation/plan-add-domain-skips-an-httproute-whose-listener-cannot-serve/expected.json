@@ -43,7 +43,7 @@
   ],
   "warnings": [
     {
-      "code": "httpOnly",
+      "type": "httpOnly",
       "hostname": "web.other.test",
       "reason": "noIssuer"
     }

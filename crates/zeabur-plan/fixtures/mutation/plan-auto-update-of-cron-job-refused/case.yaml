@@ -3,4 +3,4 @@ operation: mutation.plan
 params:
   request:
     changes:
-      - {op: autoUpdate, workload: {kind: CronJob, name: report}, update: {kind: image, policy: patch}}
+      - {op: autoUpdate, workload: {kind: CronJob, name: report}, update: {type: image, policy: patch}}

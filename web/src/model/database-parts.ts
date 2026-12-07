@@ -106,7 +106,7 @@ export function databaseEdges(project: Project, databases: Database[]): Edge[] {
         from: serviceId(service),
         to: databaseNodeId(database),
         inferred: false,
-        evidence: [{ basis: "sharedObject", object: { kind: "Secret", name: secret } }],
+        evidence: [{ type: "sharedObject", object: { kind: "Secret", name: secret } }],
       })
     }
   }

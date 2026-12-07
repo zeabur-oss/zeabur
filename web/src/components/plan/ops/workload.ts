@@ -98,7 +98,7 @@ function resourcesSentence(
 }
 
 function autoUpdateSentence(t: Translate, service: string, update: Schemas.Update): string {
-  switch (update.kind) {
+  switch (update.type) {
     case "off":
       return t("confirm.autoUpdateOff", service)
     case "newBuilds":
@@ -166,7 +166,7 @@ export const workloadOps: OpsOf<
   autoUpdate: {
     sentence: (t, c) => autoUpdateSentence(t, c.workload.name, c.update),
     action: (t, c) => {
-      switch (c.update.kind) {
+      switch (c.update.type) {
         case "off":
           return t("action.autoUpdateOff")
         case "newBuilds":

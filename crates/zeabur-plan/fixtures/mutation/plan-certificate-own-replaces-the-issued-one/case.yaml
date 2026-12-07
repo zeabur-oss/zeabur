@@ -7,4 +7,4 @@ params:
       - op: certificate
         route: {kind: Ingress, name: shop}
         hostname: shop.example.test
-        certificate: {from: own, certificate: "PEM", key: "PEM"}
+        certificate: {type: own, certificate: "PEM", key: "PEM"}

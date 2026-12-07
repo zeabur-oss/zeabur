@@ -8,7 +8,7 @@ import { addressesOf, verdictOf } from "@/model/verdict"
 type Route = Schemas.RouteTraceView
 type DomainCheck = Schemas.DomainCheck
 
-const running: Schemas.ServiceVerdict = { tone: "ok", headline: { as: "running" } }
+const running: Schemas.ServiceVerdict = { tone: "ok", headline: { type: "running" } }
 
 const route = (
   address: string,
@@ -54,7 +54,7 @@ describe("verdictOf", () => {
       }),
     ).toEqual({
       tone: "ok",
-      headline: { as: "running" },
+      headline: { type: "running" },
       reach: { as: "reachable", browser: false, domains: ["shop.example.com"] },
     })
   })
@@ -78,7 +78,7 @@ describe("verdictOf", () => {
     const verdict = verdictOf({
       verdict: {
         tone: "fail",
-        headline: { as: "problem", trouble: { as: "reason", word: "crashing" } },
+        headline: { type: "problem", trouble: { type: "reason", word: "crashing" } },
       },
       said: said({ rollout: { as: "card" } }),
       routes: [route("shop.example.com", "failed")],
@@ -86,8 +86,8 @@ describe("verdictOf", () => {
     })
     expect(verdict.tone).toBe("fail")
     expect(verdict.headline).toEqual({
-      as: "problem",
-      trouble: { as: "reason", word: "crashing" },
+      type: "problem",
+      trouble: { type: "reason", word: "crashing" },
     })
   })
 
@@ -99,18 +99,18 @@ describe("verdictOf", () => {
       checks: none,
     })
     expect(verdict.tone).toBe("progress")
-    expect(verdict.headline).toEqual({ as: "deploying" })
+    expect(verdict.headline).toEqual({ type: "deploying" })
   })
 
   test("a stopped service's domains are not judged", () => {
     expect(
       verdictOf({
-        verdict: { tone: "idle", headline: { as: "stopped" } },
+        verdict: { tone: "idle", headline: { type: "stopped" } },
         said: said(),
         routes: [route("shop.example.com", "failed")],
         checks: none,
       }),
-    ).toEqual({ tone: "idle", headline: { as: "stopped" } })
+    ).toEqual({ tone: "idle", headline: { type: "stopped" } })
   })
 
   test("a running service with a domain that fails is a problem naming the domain", () => {
@@ -122,8 +122,8 @@ describe("verdictOf", () => {
     })
     expect(verdict.tone).toBe("fail")
     expect(verdict.headline).toEqual({
-      as: "problem",
-      trouble: { as: "unreachable", domain: "shop.example.com" },
+      type: "problem",
+      trouble: { type: "unreachable", domain: "shop.example.com" },
     })
     expect(verdict.reach).toBeUndefined()
   })
@@ -132,7 +132,7 @@ describe("verdictOf", () => {
     const verdict = verdictOf({
       verdict: {
         tone: "fail",
-        headline: { as: "problem", trouble: { as: "reason", word: "imagePull" } },
+        headline: { type: "problem", trouble: { type: "reason", word: "imagePull" } },
       },
       said: said({ waiting: new Map([["shop.example.com", "cause"]]) }),
       routes: [route("shop.example.com", "failed")],
@@ -149,7 +149,7 @@ describe("verdictOf", () => {
       routes,
       checks: browser("unreachable"),
     })
-    expect(verdict.headline).toEqual({ as: "running" })
+    expect(verdict.headline).toEqual({ type: "running" })
     expect(verdict.reach).toEqual({ as: "issuing", browser: false, domains: ["shop.example.com"] })
   })
 
@@ -176,8 +176,8 @@ describe("verdictOf", () => {
       checks: none,
     })
     expect(verdict.headline).toEqual({
-      as: "problem",
-      trouble: { as: "unreachable", domain: "shop.example.com" },
+      type: "problem",
+      trouble: { type: "unreachable", domain: "shop.example.com" },
     })
     expect(verdict.reach).toEqual({ as: "invalid", browser: false, domains: ["shop.example.com"] })
   })
@@ -222,15 +222,15 @@ describe("verdictOf", () => {
       verdictOf({ verdict: running, said: said(), routes: [r], checks })
     expect(of(withDomain(route("shop.example.com", "unknown"), missing))).toMatchObject({
       tone: "fail",
-      headline: { as: "problem", trouble: { as: "notSetUp", domain: "shop.example.com" } },
+      headline: { type: "problem", trouble: { type: "notSetUp", domain: "shop.example.com" } },
     })
     expect(of(withDomain(route("shop.example.com", "unknown"), elsewhere))).toMatchObject({
       tone: "warn",
-      headline: { as: "problem", trouble: { as: "elsewhere", domain: "shop.example.com" } },
+      headline: { type: "problem", trouble: { type: "elsewhere", domain: "shop.example.com" } },
     })
     expect(of(route("shop.example.com", "unknown"), browser("unreachable"))).toMatchObject({
       tone: "warn",
-      headline: { as: "problem", trouble: { as: "unreachable", domain: "shop.example.com" } },
+      headline: { type: "problem", trouble: { type: "unreachable", domain: "shop.example.com" } },
     })
   })
 

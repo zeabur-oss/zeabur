@@ -133,7 +133,7 @@ export function VariablesTab({
   const named = new Map<string, string[]>()
   for (const edge of edges)
     for (const evidence of edge.evidence)
-      if (evidence.basis === "envValue") {
+      if (evidence.type === "envValue") {
         const key = `${evidence.container}/${evidence.variable}`
         named.set(key, [...(named.get(key) ?? []), evidence.service])
       }

@@ -230,7 +230,7 @@ async fn deleting_a_cloudnative_pg_database_takes_what_it_owns_and_what_zeabur_m
     assert_eq!(status, StatusCode::OK, "{planned}");
     let warnings = planned["warnings"].as_array().unwrap();
     assert!(
-        warnings.contains(&json!({"code": "deletesDependents",
+        warnings.contains(&json!({"type": "deletesDependents",
             "target": {"kind": "Cluster", "name": "db"},
             "dependents": [{"kind": "Pod", "name": "db-1"}]})),
         "{planned}"
@@ -238,7 +238,7 @@ async fn deleting_a_cloudnative_pg_database_takes_what_it_owns_and_what_zeabur_m
     let named = |object: &Value| object["name"].as_str().unwrap_or_default().to_owned();
     let owned: Vec<String> = warnings
         .iter()
-        .find(|w| w["code"] == "deletesOwned")
+        .find(|w| w["type"] == "deletesOwned")
         .map_or_else(Vec::new, |w| {
             w["objects"].as_array().unwrap().iter().map(named).collect()
         });

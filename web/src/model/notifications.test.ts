@@ -31,7 +31,7 @@ describe("notification channels", () => {
     expect(missing(form({ kind: "ntfy", values: { topic: "alerts" } }))).toEqual([])
     expect(
       settingsOf(form({ kind: "telegram", values: { botToken: " 1:a ", chatId: "-100" } })),
-    ).toEqual({ kind: "telegram", botToken: "1:a", chatId: -100 })
+    ).toEqual({ type: "telegram", botToken: "1:a", chatId: -100 })
   })
 
   test("an edit keeps stored fields left empty, but ntfy's topic goes with its server", () => {

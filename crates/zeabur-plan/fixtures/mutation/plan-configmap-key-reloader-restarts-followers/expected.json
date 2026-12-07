@@ -9,7 +9,7 @@
   ],
   "warnings": [
     {
-      "code": "reloaderRestarts",
+      "type": "reloaderRestarts",
       "workloads": [
         {
           "kind": "Deployment",
@@ -23,7 +23,7 @@
       "confirmed": true
     },
     {
-      "code": "restartNeeded",
+      "type": "restartNeeded",
       "workloads": [
         {
           "kind": "Deployment",

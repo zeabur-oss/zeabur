@@ -6,6 +6,6 @@
     }
   ],
   "warnings": [
-    {"code": "httpOnly", "hostname": "*.example.test", "reason": "wildcardNeedsDns01"}
+    {"type": "httpOnly", "hostname": "*.example.test", "reason": "wildcardNeedsDns01"}
   ]
 }

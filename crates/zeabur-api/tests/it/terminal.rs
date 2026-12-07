@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(write["type"], "ephemeralContainers");
         assert_eq!(write["operations"][0]["path"], "/metadata/uid");
         let warning = &planned["warnings"][0];
-        assert_eq!(warning["code"], "debugContainerStays");
+        assert_eq!(warning["type"], "debugContainerStays");
         assert_eq!(warning["target"], "api");
         let name = warning["container"].as_str().unwrap().to_owned();
         assert!(name.starts_with("zeabur-debug-"));
@@ -250,7 +250,7 @@ mod tests {
         let (status, planned) = plan(&app, debug()).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         assert_eq!(planned["objects"], json!([]));
-        assert_eq!(planned["warnings"][0]["code"], "debugContainerReused");
+        assert_eq!(planned["warnings"][0]["type"], "debugContainerReused");
         assert_eq!(planned["warnings"][0]["container"], "zeabur-debug-abcdef");
 
         let address = serve(app).await;
@@ -289,7 +289,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["code"] == "rightsMissing")
+            .find(|w| w["type"] == "rightsMissing")
             .unwrap();
         assert_eq!(missing["rights"][0]["verb"], "patch");
         assert_eq!(missing["rights"][0]["resource"], "pods/ephemeralcontainers");
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{planned}");
         assert!(!planned.to_string().contains("secret-token"));
         let tools = &planned["warnings"][0];
-        assert_eq!(tools["code"], "toolsPod");
+        assert_eq!(tools["type"], "toolsPod");
         assert_eq!(tools["namespace"], TERMINALS);
         assert_eq!(tools["person"], "alice@example.com");
         assert_eq!(tools["deadlineSeconds"], 1800);
@@ -383,7 +383,7 @@ mod tests {
 
         let (_, again) = plan(&app, json!({"op": "clusterTools"})).await;
         assert_eq!(again["objects"], json!([]));
-        assert_eq!(again["warnings"][0]["code"], "toolsPodReused");
+        assert_eq!(again["warnings"][0]["type"], "toolsPodReused");
 
         let (_, listed) = send(&app, "GET", "/api/v1/projects/shop/tools", None).await;
         assert_eq!(listed["available"], true);

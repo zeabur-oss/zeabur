@@ -12,7 +12,7 @@ const deletion: Schemas.Change = {
 
 const warnings: Schemas.PlanWarning[] = [
   {
-    code: "deletesOwned",
+    type: "deletesOwned",
     target: { kind: "Deployment", name: "web" },
     objects: [
       { kind: "Service", name: "web" },
@@ -20,12 +20,12 @@ const warnings: Schemas.PlanWarning[] = [
     ],
   },
   {
-    code: "stays",
+    type: "stays",
     object: { kind: "PersistentVolumeClaim", name: "web-data" },
     reason: "notSelected",
   },
   {
-    code: "stays",
+    type: "stays",
     object: { kind: "Secret", name: "shared" },
     reason: "shared",
     workloads: [{ kind: "Deployment", name: "api" }],
@@ -43,7 +43,7 @@ describe("offeredOf", () => {
 
   it("keeps a chosen certificate Secret on the list while its Ingress stays", () => {
     const kept: Schemas.PlanWarning = {
-      code: "stays",
+      type: "stays",
       object: { kind: "Secret", name: "web-tls" },
       reason: "usedByRoute",
       owner: { kind: "Ingress", name: "web" },

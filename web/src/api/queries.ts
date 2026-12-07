@@ -274,17 +274,17 @@ export const zeaburQuery = queryOptions({
 })
 
 /** How often a page left open asks whether a newer Zeabur is out. */
-const UPDATE_EVERY = 60 * 60_000
+const UPGRADE_EVERY = 60 * 60_000
 
 /** Whether a newer Zeabur is out. A page asks the server when it opens, and again every hour
  * while it stays open. The server asks GitHub at most once an hour. */
-export const updateQuery = (enabled: boolean) =>
+export const upgradeQuery = (enabled: boolean) =>
   queryOptions({
-    queryKey: ["cluster", "zeabur", "update"],
-    queryFn: ({ signal }) => zeabur.getZeaburUpdate({ signal }),
+    queryKey: ["cluster", "zeabur", "upgrade"],
+    queryFn: ({ signal }) => zeabur.getZeaburUpgrade({ signal }),
     enabled,
-    staleTime: UPDATE_EVERY,
-    refetchInterval: UPDATE_EVERY,
+    staleTime: UPGRADE_EVERY,
+    refetchInterval: UPGRADE_EVERY,
     retry: false,
   })
 

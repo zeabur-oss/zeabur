@@ -124,7 +124,7 @@ impl ClusterRights {
 pub struct ZeaburVersion {
     /// Zeabur's version, such as `0.1.1`; in local mode, `zeaburctl`'s.
     pub version: String,
-    /// Whether the interface compares it with GitHub's releases (`GET /cluster/zeabur/update`).
+    /// Whether the interface compares it with GitHub's releases (`GET /cluster/zeabur/upgrade`).
     pub update_check: bool,
     /// How Zeabur was installed; absent when the person may not read what tells.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,7 +135,7 @@ pub struct ZeaburVersion {
 /// server read them last.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ZeaburUpdate {
+pub struct ZeaburUpgrade {
     /// Absent when none is out, or while the update check is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub newer: Option<ZeaburNewer>,

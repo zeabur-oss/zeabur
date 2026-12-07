@@ -1,7 +1,7 @@
 //! Zeabur's releases on GitHub and which of them is newer than a running version: the update
 //! check of the server and of `zeaburctl` (docs/reference/telemetry.mdx, "Update check").
 //!
-//! [`ask`] makes one request. The server keeps its answer for an hour (`cluster::update`), and
+//! [`ask`] makes one request. The server keeps its answer for an hour (`cluster::upgrade`), and
 //! `zeaburctl` asks on each command.
 
 use std::time::{Duration, SystemTime};

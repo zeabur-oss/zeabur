@@ -50,7 +50,7 @@ export function restartRuleApplies(plan: Plan): boolean {
       o.changes.some((c) => c.path.startsWith("spec.template.") && !c.path.endsWith("restartedAt")),
   )
   return (
-    own || plan.warnings.some((w) => w.code === "restartNeeded" || w.code === "reloaderRestarts")
+    own || plan.warnings.some((w) => w.type === "restartNeeded" || w.type === "reloaderRestarts")
   )
 }
 
@@ -160,7 +160,7 @@ export function describe(
       said.push(workload)
     }
   for (const change of ask.changes) if (change.op === "scale") said.push(change.workload)
-  const waiting = plan.warnings.flatMap((w) => (w.code === "restartNeeded" ? w.workloads : []))
+  const waiting = plan.warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
   said.push(...waiting)
   const data = ask.changes.find((c) => c.op === "data")
   const dataName = data?.op === "data" ? data.name : undefined
@@ -174,10 +174,10 @@ export function describe(
             : t("confirm.keepsOld", names, waiting.length),
       ),
     )
-  const reloader = plan.warnings.find((w) => w.code === "reloaderRestarts")
-  const reloaded = reloader?.code === "reloaderRestarts" ? reloader.workloads : []
+  const reloader = plan.warnings.find((w) => w.type === "reloaderRestarts")
+  const reloaded = reloader?.type === "reloaderRestarts" ? reloader.workloads : []
   said.push(...reloaded)
-  if (reloader?.code === "reloaderRestarts")
+  if (reloader?.type === "reloaderRestarts")
     lines.push(
       named(
         reloaded.map((w) => w.name),
@@ -377,7 +377,7 @@ const minutes = (seconds: number) => Math.max(1, Math.ceil(seconds / 60))
 /** What a debug container or tools pod plan means for the person, in sentences. */
 export function terminalLines(t: Translate, plan: Pick<Plan, "warnings">): string[] {
   return plan.warnings.flatMap((w) => {
-    switch (w.code) {
+    switch (w.type) {
       case "debugContainerStays":
         return [t("confirm.debugStays")]
       case "debugContainerReused":
@@ -400,8 +400,8 @@ export function terminalLines(t: Translate, plan: Pick<Plan, "warnings">): strin
   })
 }
 
-function hasWarning(plan: Plan, code: Schemas.PlanWarning["code"]): boolean {
-  return plan.warnings.some((w) => w.code === code)
+function hasWarning(plan: Plan, code: Schemas.PlanWarning["type"]): boolean {
+  return plan.warnings.some((w) => w.type === code)
 }
 
 /** The undo toast's title: the one change's sentence, or what the many do, counted. */
@@ -481,7 +481,7 @@ export function failureOf(t: Translate, locale: Locale, problem: Schemas.Problem
  * (the default of a dynamically provisioned volume), and when an admin can still recover it. */
 export function claimDataSaid(
   t: Translate,
-  warning: Extract<Schemas.PlanWarning, { code: "claimDataMayBeLost" }>,
+  warning: Extract<Schemas.PlanWarning, { type: "claimDataMayBeLost" }>,
 ): { text: string; kept: boolean } {
   switch (warning.reclaimPolicy) {
     case "Retain":

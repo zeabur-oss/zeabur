@@ -7,7 +7,7 @@
     }
   ],
   "warnings": [
-    {"code": "claimDataMayBeLost", "claim": "data", "volume": "pv-data", "reclaimPolicy": "Delete"},
-    {"code": "stillUsed", "target": {"kind": "PersistentVolumeClaim", "name": "data"}, "workloads": [{"kind": "Deployment", "name": "db"}]}
+    {"type": "claimDataMayBeLost", "claim": "data", "volume": "pv-data", "reclaimPolicy": "Delete"},
+    {"type": "stillUsed", "target": {"kind": "PersistentVolumeClaim", "name": "data"}, "workloads": [{"kind": "Deployment", "name": "db"}]}
   ]
 }

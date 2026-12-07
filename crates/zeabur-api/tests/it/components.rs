@@ -745,7 +745,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["kind"] == "edited")
+            .find(|w| w["type"] == "edited")
             .expect("an edited warning");
         assert_eq!(edited["chart"], "cert-manager");
         assert_eq!(edited["managers"], json!(["kubectl-edit"]));
@@ -784,7 +784,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|w| w["kind"] != "edited"),
+                .all(|w| w["type"] != "edited"),
             "{plan}"
         );
     }
@@ -812,7 +812,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|w| w["kind"] != "edited"),
+                .all(|w| w["type"] != "edited"),
             "{plan}"
         );
     }
@@ -1695,7 +1695,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["kind"] == "edited")
+            .find(|w| w["type"] == "edited")
             .expect("an edited warning");
         let config: Value = serde_saphyr::from_str(edited["config"].as_str().unwrap()).unwrap();
         // Only the person's edit moves into the config: cloudnative-pg's value stays the catalog's.
@@ -1985,7 +1985,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(states(&plan), ["cert-manager pending", "issuers pending"]);
         assert!(plan["warnings"].as_array().unwrap().contains(&json!({
-            "kind": "unchanged",
+            "type": "unchanged",
             "component": "traefik",
             "values": BOUNCER,
         })));

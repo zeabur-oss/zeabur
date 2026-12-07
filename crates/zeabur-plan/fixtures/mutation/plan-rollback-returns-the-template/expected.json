@@ -115,7 +115,7 @@
   ],
   "warnings": [
     {
-      "code": "configNotRolledBack",
+      "type": "configNotRolledBack",
       "workload": {
         "kind": "Deployment",
         "name": "web"

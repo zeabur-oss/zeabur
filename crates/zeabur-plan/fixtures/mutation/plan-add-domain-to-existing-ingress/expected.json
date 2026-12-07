@@ -44,7 +44,7 @@
   ],
   "warnings": [
     {
-      "code": "httpOnly",
+      "type": "httpOnly",
       "hostname": "www.example.test",
       "reason": "noIssuer"
     }

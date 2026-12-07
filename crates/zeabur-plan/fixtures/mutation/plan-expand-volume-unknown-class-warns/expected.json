@@ -42,7 +42,7 @@
   "warnings": [
     {
       "claim": "data-postgresql-0",
-      "code": "storageClassUnknown"
+      "type": "storageClassUnknown"
     }
   ]
 }

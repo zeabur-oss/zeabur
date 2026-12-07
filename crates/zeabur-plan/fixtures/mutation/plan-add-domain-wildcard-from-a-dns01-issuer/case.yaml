@@ -8,4 +8,4 @@ params:
       - op: addDomain
         workload: {kind: Deployment, name: web}
         hostname: "*.example.test"
-        certificate: {from: issuer, name: letsencrypt-dns}
+        certificate: {type: issuer, name: letsencrypt-dns}

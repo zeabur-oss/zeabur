@@ -59,7 +59,7 @@
   ],
   "warnings": [
     {
-      "code": "restartNeeded",
+      "type": "restartNeeded",
       "workloads": [
         {
           "kind": "Deployment",

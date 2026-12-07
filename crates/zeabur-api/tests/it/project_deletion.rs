@@ -83,7 +83,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["code"] == "deletesProject")
+            .find(|w| w["type"] == "deletesProject")
             .unwrap_or_else(|| panic!("no deletesProject in {plan}"))
     }
 
@@ -216,7 +216,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["code"] == "rightsMissing")
+            .find(|w| w["type"] == "rightsMissing")
             .unwrap_or_else(|| panic!("{plan}"));
         assert!(
             rights["rights"]
@@ -257,7 +257,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["code"] == "rightsMissing")
+            .find(|w| w["type"] == "rightsMissing")
             .unwrap_or_else(|| panic!("{plan}"));
         assert!(
             rights["rights"]
@@ -437,7 +437,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|w| w["code"] == "removesFinalizers"
+                .any(|w| w["type"] == "removesFinalizers"
                     && w["objects"]
                         == json!([{"kind": "Cluster", "name": "db",
                         "finalizers": ["cnpg.io/cleanup"], "kubernetes": false,
@@ -483,7 +483,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["code"] == "rightsMissing")
+            .find(|w| w["type"] == "rightsMissing")
             .unwrap_or_else(|| panic!("{plan}"));
         assert!(
             rights["rights"].as_array().unwrap().iter().any(|r| {

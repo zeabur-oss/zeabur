@@ -73,7 +73,7 @@ pub struct ProjectBackups {
 
 /// What the cluster's Velero backups do for one project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(tag = "as", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClusterCoverage {
     /// Velero is not installed.
     NoVelero,

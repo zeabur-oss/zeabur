@@ -3,7 +3,7 @@ import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import type { Schemas } from "@/api/client"
-import { updateQuery, zeaburQuery } from "@/api/queries"
+import { upgradeQuery, zeaburQuery } from "@/api/queries"
 import { Command } from "@/components/bits"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -27,12 +27,12 @@ export function useNewer(): {
 } {
   const { data: zeabur } = useQuery(zeaburQuery)
   const on = zeabur?.updateCheck === true
-  const { data: update } = useQuery(updateQuery(on))
+  const { data: upgrade } = useQuery(upgradeQuery(on))
   // A cached answer says nothing once the check is turned off.
   return {
     zeabur,
-    newer: (on && update?.newer) || undefined,
-    checked: on && update !== undefined,
+    newer: (on && upgrade?.newer) || undefined,
+    checked: on && upgrade !== undefined,
   }
 }
 

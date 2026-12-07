@@ -86,7 +86,7 @@
   ],
   "warnings": [
     {
-      "code": "deletesOwned",
+      "type": "deletesOwned",
       "objects": [
         {
           "kind": "Ingress",
@@ -119,7 +119,7 @@
       }
     },
     {
-      "code": "deletesDependents",
+      "type": "deletesDependents",
       "dependents": [
         {
           "kind": "Certificate",
@@ -136,7 +136,7 @@
       }
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "ConfigMap",
         "name": "web-notes"
@@ -144,7 +144,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "PersistentVolumeClaim",
         "name": "web-data"
@@ -152,7 +152,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "ConfigMap",
         "name": "shared-config"
@@ -166,7 +166,7 @@
       ]
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Secret",
         "name": "shared-env"
@@ -180,7 +180,7 @@
       ]
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Secret",
         "name": "pg-app"

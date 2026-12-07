@@ -72,7 +72,7 @@
   ],
   "warnings": [
     {
-      "code": "domainMoved",
+      "type": "domainMoved",
       "from": {
         "kind": "HTTPRoute",
         "name": "web-www"

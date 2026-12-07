@@ -107,16 +107,16 @@ export type AccountView = {
  */
 export type CertificateSource =
   | {
-      from: "issuer"
       /** The `ClusterIssuer`. */
       name: string
+      type: "issuer"
     }
   | {
       /** The certificate, then its intermediates, PEM. */
       certificate: string
-      from: "own"
       /** Its private key, PEM. It is never shown again. */
       key: string
+      type: "own"
     }
 
 /**
@@ -477,12 +477,12 @@ export type AlertmanagerChannel = {
  */
 export type AlertmanagerChannelSettings =
   | {
-      kind: "slack"
+      type: "slack"
       /** `https://hooks.slack.com/services/…`. */
       webhookUrl: string
     }
   | {
-      kind: "discord"
+      type: "discord"
       /** `https://discord.com/api/webhooks/…`. */
       webhookUrl: string
     }
@@ -491,36 +491,36 @@ export type AlertmanagerChannelSettings =
       botToken: string
       /** The chat to post in. */
       chatId: number
-      kind: "telegram"
+      type: "telegram"
     }
   | {
       /** The sender's address. */
       from: string
-      kind: "email"
       /** The SMTP password. */
       password?: string
       /** The SMTP server, `host:port`. */
       smarthost: string
       /** The address to send to. */
       to: string
+      type: "email"
       /** The SMTP user; empty for none. */
       username?: string
     }
   | {
       /** Sent as `Authorization: Bearer …`; empty for none. */
       bearerToken?: string
-      kind: "webhook"
+      type: "webhook"
       /** The URL, `https://…` or `http://…`. */
       url: string
     }
   | {
       /** An access token for a protected topic; empty for none. */
       accessToken?: string
-      kind: "ntfy"
       /** The ntfy server; `https://ntfy.sh` when empty. */
       server?: string
       /** The topic. */
       topic: string
+      type: "ntfy"
     }
 
 /**
@@ -1123,19 +1123,19 @@ export type UpdateWindow = {
  */
 export type Update =
   | {
-      kind: "off"
+      type: "off"
     }
   | {
       /** The `Build` whose new images Keel is told of. */
       build: string
-      kind: "newBuilds"
+      type: "newBuilds"
       /** Keel's native webhook, `…/v1/webhooks/native`. */
       webhook: string
     }
   | {
-      kind: "image"
       /** Which versions. */
       policy: ImagePolicy
+      type: "image"
       window?: UpdateWindow | null
     }
 
@@ -2051,24 +2051,24 @@ export type S3Keys = {
  */
 export type Fill =
   | {
-      kind: "deployKey"
+      type: "deployKey"
     }
   | (S3Keys & {
-      kind: "s3Keys"
+      type: "s3Keys"
     })
   | {
       /** The destination's name. */
       destination: string
       /** The `stringData` key. */
       key: string
-      kind: "s3CredentialsFile"
+      type: "s3CredentialsFile"
     }
   | {
       /** The `stringData` keys. */
       keys: string[]
-      kind: "sealed"
       /** The sealed values. */
       sealed: string
+      type: "sealed"
     }
 
 /**
@@ -3787,16 +3787,15 @@ export type ClusterBackups = {
  */
 export type ClusterCoverage =
   | {
-      as: "noVelero"
+      type: "noVelero"
     }
   | {
-      as: "notCovered"
+      type: "notCovered"
     }
   | {
-      as: "waiting"
+      type: "waiting"
     }
   | {
-      as: "last"
       /**
        * When it finished, else when it started.
        * @nullable
@@ -3804,6 +3803,7 @@ export type ClusterCoverage =
       at?: string | null
       /** How it went. */
       outcome: BackupOutcome
+      type: "last"
     }
 
 /**
@@ -4235,36 +4235,35 @@ export type HeldBy = {
  */
 export type PlanWarning =
   | {
-      code: "restartNeeded"
+      type: "restartNeeded"
       /** The workloads. */
       workloads: WorkloadRef[]
     }
   | {
-      code: "reloaderRestarts"
       /**
        * Whether Reloader was seen running in the cluster; `false` when that could not be
        * read with the person's rights.
        */
       confirmed: boolean
+      type: "reloaderRestarts"
       /** The workloads. */
       workloads: WorkloadRef[]
     }
   | {
-      code: "tlsHostChanged"
       /** The new hostname. */
       hostname: string
       /** The route. */
       route: string
+      type: "tlsHostChanged"
     }
   | {
-      code: "httpsCertificate"
       /** The hostname. */
       hostname: string
       /** The `ClusterIssuer` or `Issuer` the Ingress names. */
       issuer: string
+      type: "httpsCertificate"
     }
   | {
-      code: "someNodes"
       /** The architectures of nodes it does not run on. */
       others: string[]
       /**
@@ -4274,25 +4273,25 @@ export type PlanWarning =
       selected: boolean
       /** The template's id. */
       template: string
+      type: "someNodes"
     }
   | {
-      code: "ownCertificate"
       /** The hostname. */
       hostname: string
       /** When the certificate expires. */
       notAfter: string
+      type: "ownCertificate"
     }
   | {
-      code: "issuerShared"
       /** The other hostnames listed for HTTPS. */
       hostnames: string[]
       /** The issuer. */
       issuer: string
       /** The Ingress. */
       route: string
+      type: "issuerShared"
     }
   | {
-      code: "httpOnly"
       /** The hostname. */
       hostname: string
       /** Why. */
@@ -4302,53 +4301,54 @@ export type PlanWarning =
        * @nullable
        */
       route?: string | null
+      type: "httpOnly"
     }
   | {
-      code: "nodeCapacityUnknown"
+      type: "nodeCapacityUnknown"
     }
   | {
-      code: "configNotRolledBack"
+      type: "configNotRolledBack"
       /** The workload. */
       workload: WorkloadRef
     }
   | {
       /** The claim. */
       claim: string
-      code: "storageClassUnknown"
+      type: "storageClassUnknown"
     }
   | {
-      code: "readWriteOnceShared"
+      type: "readWriteOnceShared"
       /** The workload. */
       workload: WorkloadRef
     }
   | {
-      code: "readWriteOncePodShared"
+      type: "readWriteOncePodShared"
       /** The workload. */
       workload: WorkloadRef
     }
   | {
-      code: "deletesDependents"
       /** What goes with it, owners before what they own. */
       dependents: ObjectName[]
       /** The deleted object. */
       target: ObjectName
+      type: "deletesDependents"
     }
   | {
-      code: "podReplaced"
       /** Its controller. */
       owner: ObjectName
       /** The Pod. */
       pod: string
+      type: "podReplaced"
     }
   | {
       /** The claim. */
       claim: string
-      code: "claimDataMayBeLost"
       /**
        * The volume's `persistentVolumeReclaimPolicy`; absent when it could not be read.
        * @nullable
        */
       reclaimPolicy?: string | null
+      type: "claimDataMayBeLost"
       /**
        * Its PersistentVolume; absent while the claim is not bound.
        * @nullable
@@ -4356,14 +4356,13 @@ export type PlanWarning =
       volume?: string | null
     }
   | {
-      code: "deletesOwned"
       /** The objects, in the order they are deleted. */
       objects: ObjectName[]
       /** The deleted workload. */
       target: ObjectName
+      type: "deletesOwned"
     }
   | {
-      code: "stays"
       /**
        * The other database that names it, for `usedByDatabase`.
        * @nullable
@@ -4380,25 +4379,25 @@ export type PlanWarning =
       /** Why. */
       reason: KeptReason
       tool?: Tool | null
+      type: "stays"
       /** The other workloads that use it, for `shared`. */
       workloads?: WorkloadRef[]
     }
   | {
-      code: "madeUnlisted"
       /** The label of what Zeabur made for the database, as `<key>=<value>`. */
       label: string
       /** The resources not listed, as `<plural>` or `<plural>.<group>`. */
       resources: string[]
+      type: "madeUnlisted"
     }
   | {
-      code: "stillUsed"
       /** The deleted object. */
       target: ObjectName
+      type: "stillUsed"
       /** The workloads. */
       workloads: WorkloadRef[]
     }
   | {
-      code: "networkPolicyRemoved"
       /** Connections it blocked or limited that become allowed. */
       connectionsOpened: ConnectionRef[]
       /** Services nothing limits sending once it is gone. */
@@ -4407,9 +4406,9 @@ export type PlanWarning =
       ingressOpened: WorkloadRef[]
       /** The policy. */
       policy: string
+      type: "networkPolicyRemoved"
     }
   | {
-      code: "debugContainerStays"
       /** The debug container. */
       container: string
       /** Its image. */
@@ -4418,23 +4417,23 @@ export type PlanWarning =
       pod: string
       /** The container whose processes it shares. */
       target: string
+      type: "debugContainerStays"
     }
   | {
-      code: "debugContainerReused"
       /** The debug container. */
       container: string
       /** The pod. */
       pod: string
       /** The container whose processes it shares. */
       target: string
+      type: "debugContainerReused"
     }
   | {
-      code: "rightsMissing"
       /** Each right, as kube-apiserver would name it in a refusal. */
       rights: Denied[]
+      type: "rightsMissing"
     }
   | {
-      code: "toolsPod"
       /**
        * When the credential written into the pod expires; `kubectl` is refused from then until
        * a terminal opens again with a fresh one.
@@ -4451,82 +4450,83 @@ export type PlanWarning =
       namespace: string
       /** Who `kubectl` and `helm` act as: the person's user name. */
       person: string
+      type: "toolsPod"
     }
   | {
-      code: "toolsPodReused"
       /** Its namespace. */
       namespace: string
       /** Its name. */
       pod: string
+      type: "toolsPodReused"
     }
   | {
-      code: "domainMoved"
       /** The route it leaves. */
       from: ObjectName
       /** The hostname. */
       hostname: string
       /** Its new route. */
       to: ObjectName
+      type: "domainMoved"
     }
   | {
-      code: "routeDeleted"
       /** The hostname. */
       hostname: string
       /** The route. */
       route: ObjectName
+      type: "routeDeleted"
     }
   | {
-      code: "permanentRedirect"
       /** The hostname that redirects. */
       hostname: string
+      type: "permanentRedirect"
     }
   | {
-      code: "publicPort"
       dataStore?: DataStore | null
       /** `fail` for a data store, `warn` for any other service. */
       health: Health
       /** The port on the internet. */
       port: number
+      type: "publicPort"
       /** The workload. */
       workload: WorkloadRef
     }
   | {
-      code: "publicPortBlocked"
       /** The policies that isolate its pods, by name. */
       policies: string[]
       /** The port. */
       port: number
+      type: "publicPortBlocked"
       /** The workload. */
       workload: WorkloadRef
     }
   | {
-      code: "passwordOverHttp"
       /** Its hostnames without HTTPS. */
       hostnames: string[]
       /** The Ingress. */
       route: string
+      type: "passwordOverHttp"
     }
   | {
-      code: "taskImageCopied"
       /** The service. */
       from: WorkloadRef
       /** The image. */
       image: string
+      type: "taskImageCopied"
     }
   | (ProjectDeletion & {
-      code: "deletesProject"
+      type: "deletesProject"
     })
   | {
-      code: "removesFinalizers"
       /** The objects, with the finalizers removed. */
       objects: HeldBy[]
+      type: "removesFinalizers"
     }
   | {
-      code: "recreated"
       /** The objects. */
       objects: ObjectName[]
       /** The tool. */
       tool: Tool
+      type: "recreated"
     }
 
 /**
@@ -4898,26 +4898,25 @@ export type ComponentWarning =
   | {
       /** The component. */
       component: string
-      kind: "untested"
+      type: "untested"
     }
   | {
       /** The component. */
       component: string
-      kind: "privileged"
       /** `baseline` or `privileged`. */
       level: PodSecurityLevel
+      type: "privileged"
     }
   | {
       /** The component. */
       component: string
-      kind: "unchanged"
+      type: "unchanged"
       /** The values to add to it, YAML. */
       values: string
     }
   | {
       /** The component. */
       component: string
-      kind: "someNodes"
       /** The architectures of nodes it does not run on. */
       others: string[]
       /**
@@ -4925,6 +4924,7 @@ export type ComponentWarning =
        * it does not run on.
        */
       selected: boolean
+      type: "someNodes"
     }
   | {
       /** The `HelmChart`, in `kube-system`. */
@@ -4937,9 +4937,9 @@ export type ComponentWarning =
        * them. A person applies it as `zeabur-settings`.
        */
       config: string
-      kind: "edited"
       /** The field managers that own `spec.valuesContent`, such as `kubectl-edit`. */
       managers: string[]
+      type: "edited"
     }
 
 /**
@@ -5104,57 +5104,57 @@ export const Counterpart = {
  */
 export type Finding =
   | {
-      code: "privileged"
+      type: "privileged"
     }
   | {
-      code: "hostNetwork"
+      type: "hostNetwork"
     }
   | {
-      code: "hostPid"
+      type: "hostPid"
     }
   | {
       /** The capabilities. */
       capabilities: string[]
-      code: "capAdd"
+      type: "capAdd"
     }
   | {
-      code: "devices"
+      type: "devices"
     }
   | {
-      code: "dockerSocket"
       /** The path on the host. */
       source: string
+      type: "dockerSocket"
     }
   | {
-      code: "hostPath"
       /** The path on the host. */
       source: string
       /** Where it was mounted. */
       target: string
+      type: "hostPath"
     }
   | {
-      code: "build"
       /** The build context. */
       context: string
+      type: "build"
     }
   | {
-      code: "healthcheck"
+      type: "healthcheck"
     }
   | {
-      code: "udpPort"
       /**
        * The port.
        * @minimum 0
        */
       port: number
+      type: "udpPort"
     }
   | {
-      code: "sharedVolume"
+      type: "sharedVolume"
       /** The volume's name in the Compose file. */
       volume: string
     }
   | {
-      code: "renamed"
+      type: "renamed"
     }
 
 /**
@@ -5334,16 +5334,16 @@ export type ObjectRef = {
  */
 export type ConnectionEvidence =
   | {
-      basis: "sharedObject"
       /** The Secret or ConfigMap. */
       object: ObjectRef
+      type: "sharedObject"
     }
   | {
-      basis: "envValue"
       /** The caller's container. */
       container: string
       /** The Kubernetes Service named. */
       service: string
+      type: "envValue"
       /** The variable. */
       variable: string
     }
@@ -5469,12 +5469,12 @@ export type ReadOnlyReason =
   | {
       /** The field manager. */
       manager: string
-      reason: "listManagedBy"
+      type: "listManagedBy"
     }
   | {
-      reason: "sourceManagedBy"
       /** The tool. */
       tool: Tool
+      type: "sourceManagedBy"
     }
 
 /**
@@ -7343,7 +7343,7 @@ export type FixValues =
       limits: { [key: string]: string }
       /** Requests, by resource (`cpu`, `memory`). */
       requests: { [key: string]: string }
-      set: "resources"
+      type: "resources"
     }
   | {
       /** The container. */
@@ -7352,16 +7352,16 @@ export type FixValues =
       periodSeconds: number
       /** The port. */
       port: number
-      set: "tcpReadiness"
+      type: "tcpReadiness"
     }
   | {
       /** The container. */
       container: string
       /** Where the container sees the disk. */
       mountPath: string
-      set: "volume"
       /** The disk's size, a Kubernetes quantity. */
       size: string
+      type: "volume"
     }
 
 /**
@@ -7638,20 +7638,20 @@ export type GitUrlScheme = string
  */
 export type Trouble =
   | {
-      as: "reason"
+      type: "reason"
       /** The word. */
       word: PodCause
     }
   | {
-      as: "status"
+      type: "status"
       /** The status word. */
       word: StatusWord
     }
   | {
-      as: "healthCheck"
+      type: "healthCheck"
     }
   | {
-      as: "quota"
+      type: "quota"
     }
 
 /**
@@ -7659,21 +7659,21 @@ export type Trouble =
  */
 export type Headline =
   | {
-      as: "running"
+      type: "running"
     }
   | {
-      as: "deploying"
+      type: "deploying"
     }
   | {
-      as: "stopped"
+      type: "stopped"
     }
   | {
-      as: "problem"
       /** What is wrong. */
       trouble: Trouble
+      type: "problem"
     }
   | {
-      as: "status"
+      type: "status"
       /** The status word. */
       word: StatusWord
     }
@@ -7822,16 +7822,15 @@ export type ImageInspection = {
  */
 export type UpdateSetting =
   | {
-      kind: "image"
       /** Which versions. */
       policy: ImagePolicy
+      type: "image"
       window?: UpdateWindow | null
     }
   | {
-      kind: "newBuilds"
+      type: "newBuilds"
     }
   | {
-      kind: "other"
       /** `keel.sh/policy`. */
       policy: string
       /**
@@ -7839,6 +7838,7 @@ export type UpdateSetting =
        * @nullable
        */
       schedule?: string | null
+      type: "other"
     }
 
 /**
@@ -8194,34 +8194,34 @@ export type MaintenanceApply = {
  */
 export type RemovalWarning =
   | {
-      kind: "onlyNode"
+      type: "onlyNode"
     }
   | {
-      kind: "lastControlPlane"
+      type: "lastControlPlane"
     }
   | {
-      kind: "fewControlPlanes"
       /**
        * The control-plane nodes left.
        * @minimum 0
        */
       left: number
+      type: "fewControlPlanes"
     }
   | {
-      kind: "podsLeft"
       /**
        * How many.
        * @minimum 0
        */
       pods: number
+      type: "podsLeft"
     }
   | {
-      kind: "localVolumes"
       /**
        * How many.
        * @minimum 0
        */
       pods: number
+      type: "localVolumes"
     }
 
 /**
@@ -12572,7 +12572,7 @@ export type ZeaburNewer = {
  * Whether a newer Zeabur than [`ZeaburVersion::version`] is out, from GitHub's releases as the
  * server read them last.
  */
-export type ZeaburUpdate = {
+export type ZeaburUpgrade = {
   newer?: ZeaburNewer | null
 }
 
@@ -12581,7 +12581,7 @@ export type ZeaburUpdate = {
  */
 export type ZeaburVersion = {
   installedBy?: InstallMethod | null
-  /** Whether the interface compares it with GitHub's releases (`GET /cluster/zeabur/update`). */
+  /** Whether the interface compares it with GitHub's releases (`GET /cluster/zeabur/upgrade`). */
   updateCheck: boolean
   /** Zeabur's version, such as `0.1.1`; in local mode, `zeaburctl`'s. */
   version: string
@@ -14004,18 +14004,18 @@ export const getZeabur = async (
   })
 }
 
-export const getGetZeaburUpdateUrl = () => {
-  return `/api/v1/cluster/zeabur/update`
+export const getGetZeaburUpgradeUrl = () => {
+  return `/api/v1/cluster/zeabur/upgrade`
 }
 
 /**
  * @summary Whether a newer release than the running Zeabur is out. While the update check is off, the
 answer is that none is, and GitHub is not asked.
  */
-export const getZeaburUpdate = async (
+export const getZeaburUpgrade = async (
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ZeaburUpdate> => {
-  return zeaburFetch<ZeaburUpdate>(getGetZeaburUpdateUrl(), {
+): Promise<ZeaburUpgrade> => {
+  return zeaburFetch<ZeaburUpgrade>(getGetZeaburUpgradeUrl(), {
     ...options,
     method: "GET",
   })

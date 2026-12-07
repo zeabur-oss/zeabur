@@ -12,6 +12,6 @@
     }
   ],
   "warnings": [
-    {"code": "httpOnly", "hostname": "www.example.test", "reason": "certificatesElsewhere", "route": "shop"}
+    {"type": "httpOnly", "hostname": "www.example.test", "reason": "certificatesElsewhere", "route": "shop"}
   ]
 }

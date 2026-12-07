@@ -4,6 +4,6 @@
     {"target": {"kind": "NetworkPolicy", "name": "web-egress-limit"}, "write": {"type": "delete", "uid": "np-web", "resourceVersion": "52"}}
   ],
   "warnings": [
-    {"code": "deletesOwned", "target": {"kind": "Deployment", "name": "web"}, "objects": [{"kind": "NetworkPolicy", "name": "web-egress-limit"}]}
+    {"type": "deletesOwned", "target": {"kind": "Deployment", "name": "web"}, "objects": [{"kind": "NetworkPolicy", "name": "web-egress-limit"}]}
   ]
 }

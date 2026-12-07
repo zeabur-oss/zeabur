@@ -72,11 +72,11 @@ function sourceOf(
 ): Schemas.CertificateSource | undefined {
   if (c.source === "own") {
     const ok = !blocked && pemProblems(c.certificate, c.key).length === 0
-    return ok ? { from: "own", certificate: c.certificate, key: c.key } : undefined
+    return ok ? { type: "own", certificate: c.certificate, key: c.key } : undefined
   }
   const name = c.issuer.trim()
   const fits = c.chosen === undefined || canIssue(c.chosen, host)
-  return name && fits && !unchanged(c) ? { from: "issuer", name } : undefined
+  return name && fits && !unchanged(c) ? { type: "issuer", name } : undefined
 }
 
 /** Where one domain of an Ingress gets its certificate: an issuer, or the person's own. */

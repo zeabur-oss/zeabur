@@ -1548,20 +1548,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/zeabur/update:
+  /api/v1/cluster/zeabur/upgrade:
     get:
       tags:
       - cluster
       summary: |-
         Whether a newer release than the running Zeabur is out. While the update check is off, the
         answer is that none is, and GitHub is not asked.
-      operationId: getZeaburUpdate
+      operationId: getZeaburUpgrade
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ZeaburUpdate"
+                $ref: "#/components/schemas/ZeaburUpgrade"
         "401":
           content:
             application/problem+json:
@@ -5609,9 +5609,9 @@ components:
         description: A Slack incoming webhook.
         required:
         - webhookUrl
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - slack
@@ -5622,9 +5622,9 @@ components:
         description: A Discord webhook.
         required:
         - webhookUrl
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - discord
@@ -5636,7 +5636,7 @@ components:
         required:
         - botToken
         - chatId
-        - kind
+        - type
         properties:
           botToken:
             type: string
@@ -5645,7 +5645,7 @@ components:
             type: integer
             format: int64
             description: The chat to post in.
-          kind:
+          type:
             type: string
             enum:
             - telegram
@@ -5655,15 +5655,11 @@ components:
         - to
         - from
         - smarthost
-        - kind
+        - type
         properties:
           from:
             type: string
             description: The sender's address.
-          kind:
-            type: string
-            enum:
-            - email
           password:
             type: string
             description: The SMTP password.
@@ -5673,6 +5669,10 @@ components:
           to:
             type: string
             description: The address to send to.
+          type:
+            type: string
+            enum:
+            - email
           username:
             type: string
             description: The SMTP user; empty for none.
@@ -5680,12 +5680,12 @@ components:
         description: Alertmanager's JSON, posted to a URL.
         required:
         - url
-        - kind
+        - type
         properties:
           bearerToken:
             type: string
             description: "Sent as `Authorization: Bearer …`; empty for none."
-          kind:
+          type:
             type: string
             enum:
             - webhook
@@ -5696,21 +5696,21 @@ components:
         description: An ntfy topic.
         required:
         - topic
-        - kind
+        - type
         properties:
           accessToken:
             type: string
             description: An access token for a protected topic; empty for none.
-          kind:
-            type: string
-            enum:
-            - ntfy
           server:
             type: string
             description: The ntfy server; `https://ntfy.sh` when empty.
           topic:
             type: string
             description: The topic.
+          type:
+            type: string
+            enum:
+            - ntfy
       description: |-
         A channel's settings, secrets included. They go into the channel's Secret and spec; Zeabur
         never shows them again.
@@ -7060,15 +7060,15 @@ components:
         description: cert-manager issues and renews it through this `ClusterIssuer`.
         required:
         - name
-        - from
+        - type
         properties:
-          from:
-            type: string
-            enum:
-            - issuer
           name:
             type: string
             description: The `ClusterIssuer`.
+          type:
+            type: string
+            enum:
+            - issuer
       - type: object
         description: >-
           The person's own certificate, kept in a `kubernetes.io/tls` Secret. Nothing
@@ -7076,18 +7076,18 @@ components:
         required:
         - certificate
         - key
-        - from
+        - type
         properties:
           certificate:
             type: string
             description: The certificate, then its intermediates, PEM.
-          from:
-            type: string
-            enum:
-            - own
           key:
             type: string
             description: Its private key, PEM. It is never shown again.
+          type:
+            type: string
+            enum:
+            - own
       description: Where the certificate of a hostname comes from.
     Change:
       oneOf:
@@ -8568,27 +8568,27 @@ components:
       - type: object
         description: Velero is not installed.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - noVelero
       - type: object
         description: No active Velero schedule covers the project.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - notCovered
       - type: object
         description: A schedule covers it, and no backup of it has run yet.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - waiting
@@ -8596,12 +8596,8 @@ components:
         description: The newest Velero backup of the project.
         required:
         - outcome
-        - as
+        - type
         properties:
-          as:
-            type: string
-            enum:
-            - last
           at:
             type:
             - string
@@ -8611,6 +8607,10 @@ components:
           outcome:
             $ref: "#/components/schemas/BackupOutcome"
             description: How it went.
+          type:
+            type: string
+            enum:
+            - last
       description: What the cluster's Velero backups do for one project.
     ClusterEventList:
       type: object
@@ -9313,12 +9313,12 @@ components:
           platform.
         required:
         - component
-        - kind
+        - type
         properties:
           component:
             type: string
             description: The component.
-          kind:
+          type:
             type: string
             enum:
             - untested
@@ -9329,18 +9329,18 @@ components:
         required:
         - component
         - level
-        - kind
+        - type
         properties:
           component:
             type: string
             description: The component.
-          kind:
-            type: string
-            enum:
-            - privileged
           level:
             $ref: "#/components/schemas/PodSecurityLevel"
             description: "`baseline` or `privileged`."
+          type:
+            type: string
+            enum:
+            - privileged
       - type: object
         description: |-
           Another tool installed or configured a component the install adds values to, so Zeabur
@@ -9348,12 +9348,12 @@ components:
         required:
         - component
         - values
-        - kind
+        - type
         properties:
           component:
             type: string
             description: The component.
-          kind:
+          type:
             type: string
             enum:
             - unchanged
@@ -9366,15 +9366,11 @@ components:
         - component
         - others
         - selected
-        - kind
+        - type
         properties:
           component:
             type: string
             description: The component.
-          kind:
-            type: string
-            enum:
-            - someNodes
           others:
             type: array
             items:
@@ -9385,6 +9381,10 @@ components:
             description: |-
               Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
               it does not run on.
+          type:
+            type: string
+            enum:
+            - someNodes
       - type: object
         description: |-
           Someone changed the values in a chart's `HelmChart`, and owns `spec.valuesContent`, so
@@ -9395,7 +9395,7 @@ components:
         - chart
         - managers
         - config
-        - kind
+        - type
         properties:
           chart:
             type: string
@@ -9409,15 +9409,15 @@ components:
               The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
               already there with the difference between the `HelmChart`'s values and Zeabur's over
               them. A person applies it as `zeabur-settings`.
-          kind:
-            type: string
-            enum:
-            - edited
           managers:
             type: array
             items:
               type: string
             description: The field managers that own `spec.valuesContent`, such as `kubectl-edit`.
+          type:
+            type: string
+            enum:
+            - edited
       description: What to know before installing.
     ComposeRequest:
       type: object
@@ -9713,15 +9713,15 @@ components:
           store's address or credentials.
         required:
         - object
-        - basis
+        - type
         properties:
-          basis:
-            type: string
-            enum:
-            - sharedObject
           object:
             $ref: "#/components/schemas/ObjectRef"
             description: The Secret or ConfigMap.
+          type:
+            type: string
+            enum:
+            - sharedObject
       - type: object
         description: |-
           A literal variable's value names a Kubernetes Service that selects the target's pods,
@@ -9730,18 +9730,18 @@ components:
         - container
         - variable
         - service
-        - basis
+        - type
         properties:
-          basis:
-            type: string
-            enum:
-            - envValue
           container:
             type: string
             description: The caller's container.
           service:
             type: string
             description: The Kubernetes Service named.
+          type:
+            type: string
+            enum:
+            - envValue
           variable:
             type: string
             description: The variable.
@@ -11803,9 +11803,9 @@ components:
       - type: object
         description: The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
         required:
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - deployKey
@@ -11814,9 +11814,9 @@ components:
           description: The keys of an S3 destination, under the names the change gives.
         - type: object
           required:
-          - kind
+          - type
           properties:
-            kind:
+            type:
               type: string
               enum:
               - s3Keys
@@ -11828,7 +11828,7 @@ components:
         required:
         - destination
         - key
-        - kind
+        - type
         properties:
           destination:
             type: string
@@ -11836,7 +11836,7 @@ components:
           key:
             type: string
             description: The `stringData` key.
-          kind:
+          type:
             type: string
             enum:
             - s3CredentialsFile
@@ -11848,20 +11848,20 @@ components:
         required:
         - keys
         - sealed
-        - kind
+        - type
         properties:
           keys:
             type: array
             items:
               type: string
             description: The `stringData` keys.
-          kind:
-            type: string
-            enum:
-            - sealed
           sealed:
             type: string
             description: The sealed values.
+          type:
+            type: string
+            enum:
+            - sealed
       description: |-
         What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
         in: a value the server makes, or one it reads as the person. The plan never holds it.
@@ -11870,27 +11870,27 @@ components:
       - type: object
         description: "`privileged: true`."
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - privileged
       - type: object
         description: "`network_mode: host`."
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - hostNetwork
       - type: object
         description: "`pid: host`."
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - hostPid
@@ -11898,23 +11898,23 @@ components:
         description: "`cap_add`."
         required:
         - capabilities
-        - code
+        - type
         properties:
           capabilities:
             type: array
             items:
               type: string
             description: The capabilities.
-          code:
+          type:
             type: string
             enum:
             - capAdd
       - type: object
         description: "`devices`."
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - devices
@@ -11922,51 +11922,51 @@ components:
         description: A mount of the Docker socket.
         required:
         - source
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - dockerSocket
           source:
             type: string
             description: The path on the host.
+          type:
+            type: string
+            enum:
+            - dockerSocket
       - type: object
         description: A mount of another host path; nothing is mounted there.
         required:
         - source
         - target
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - hostPath
           source:
             type: string
             description: The path on the host.
           target:
             type: string
             description: Where it was mounted.
+          type:
+            type: string
+            enum:
+            - hostPath
       - type: object
         description: "`build:`. With an image the image is run; without one the service is not made."
         required:
         - context
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - build
           context:
             type: string
             description: The build context.
+          type:
+            type: string
+            enum:
+            - build
       - type: object
         description: "`healthcheck`; Zeabur checks the first port instead."
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - healthcheck
@@ -11974,24 +11974,24 @@ components:
         description: A UDP port, which a Kubernetes Service from this form does not carry.
         required:
         - port
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - udpPort
           port:
             type: integer
             format: int32
             description: The port.
             minimum: 0
+          type:
+            type: string
+            enum:
+            - udpPort
       - type: object
         description: A volume other services mount too; each gets a volume of its own.
         required:
         - volume
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - sharedVolume
@@ -12001,9 +12001,9 @@ components:
       - type: object
         description: The Compose name is not a DNS label; other services reach it by the new name.
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - renamed
@@ -12054,7 +12054,7 @@ components:
         - container
         - requests
         - limits
-        - set
+        - type
         properties:
           container:
             type: string
@@ -12073,7 +12073,7 @@ components:
               type: string
             propertyNames:
               type: string
-          set:
+          type:
             type: string
             enum:
             - resources
@@ -12083,7 +12083,7 @@ components:
         - container
         - port
         - periodSeconds
-        - set
+        - type
         properties:
           container:
             type: string
@@ -12096,7 +12096,7 @@ components:
             type: integer
             format: int32
             description: The port.
-          set:
+          type:
             type: string
             enum:
             - tcpReadiness
@@ -12106,7 +12106,7 @@ components:
         - container
         - mountPath
         - size
-        - set
+        - type
         properties:
           container:
             type: string
@@ -12114,13 +12114,13 @@ components:
           mountPath:
             type: string
             description: Where the container sees the disk.
-          set:
-            type: string
-            enum:
-            - volume
           size:
             type: string
             description: The disk's size, a Kubernetes quantity.
+          type:
+            type: string
+            enum:
+            - volume
       description: The values a fix's plan sets in one container.
     Fixer:
       type: string
@@ -12555,27 +12555,27 @@ components:
       - type: object
         description: It runs and nothing is wrong.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - running
       - type: object
         description: A rollout is under way.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - deploying
       - type: object
         description: It is scaled to zero.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - stopped
@@ -12583,22 +12583,22 @@ components:
         description: Something is wrong.
         required:
         - trouble
-        - as
+        - type
         properties:
-          as:
-            type: string
-            enum:
-            - problem
           trouble:
             $ref: "#/components/schemas/Trouble"
             description: What is wrong.
+          type:
+            type: string
+            enum:
+            - problem
       - type: object
         description: "The word of a task or of an idle service: completed, scheduled, paused."
         required:
         - word
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - status
@@ -16317,9 +16317,9 @@ components:
           running container reads only when it starts: restart them for the change to take effect.
         required:
         - workloads
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - restartNeeded
@@ -16335,17 +16335,17 @@ components:
         required:
         - workloads
         - confirmed
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - reloaderRestarts
           confirmed:
             type: boolean
             description: |-
               Whether Reloader was seen running in the cluster; `false` when that could not be
               read with the person's rights.
+          type:
+            type: string
+            enum:
+            - reloaderRestarts
           workloads:
             type: array
             items:
@@ -16358,18 +16358,18 @@ components:
         required:
         - route
         - hostname
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - tlsHostChanged
           hostname:
             type: string
             description: The new hostname.
           route:
             type: string
             description: The route.
+          type:
+            type: string
+            enum:
+            - tlsHostChanged
       - type: object
         description: |-
           The new hostname is listed for HTTPS on an Ingress cert-manager watches: once applied,
@@ -16377,30 +16377,26 @@ components:
         required:
         - hostname
         - issuer
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - httpsCertificate
           hostname:
             type: string
             description: The hostname.
           issuer:
             type: string
             description: The `ClusterIssuer` or `Issuer` the Ingress names.
+          type:
+            type: string
+            enum:
+            - httpsCertificate
       - type: object
         description: The template runs on some of the nodes' architectures only.
         required:
         - template
         - others
         - selected
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - someNodes
           others:
             type: array
             items:
@@ -16414,17 +16410,17 @@ components:
           template:
             type: string
             description: The template's id.
+          type:
+            type: string
+            enum:
+            - someNodes
       - type: object
         description: The hostname is served with the person's own certificate, which nothing renews.
         required:
         - hostname
         - notAfter
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - ownCertificate
           hostname:
             type: string
             description: The hostname.
@@ -16432,6 +16428,10 @@ components:
             type: string
             format: date-time
             description: When the certificate expires.
+          type:
+            type: string
+            enum:
+            - ownCertificate
       - type: object
         description: |-
           The issuer is set on the whole Ingress, so these other hostnames also get their
@@ -16440,12 +16440,8 @@ components:
         - route
         - issuer
         - hostnames
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - issuerShared
           hostnames:
             type: array
             items:
@@ -16457,17 +16453,17 @@ components:
           route:
             type: string
             description: The Ingress.
+          type:
+            type: string
+            enum:
+            - issuerShared
       - type: object
         description: The new hostname is served over HTTP only.
         required:
         - hostname
         - reason
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - httpOnly
           hostname:
             type: string
             description: The hostname.
@@ -16479,14 +16475,18 @@ components:
             - string
             - "null"
             description: The Ingress whose certificates come from elsewhere, for `certificatesElsewhere`.
+          type:
+            type: string
+            enum:
+            - httpOnly
       - type: object
         description: >-
           The nodes could not be read, so a build limit was not checked against the
           largest node.
         required:
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - nodeCapacityUnknown
@@ -16496,9 +16496,9 @@ components:
           keep their current contents.
         required:
         - workload
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - configNotRolledBack
@@ -16511,12 +16511,12 @@ components:
           kube-apiserver answers.
         required:
         - claim
-        - code
+        - type
         properties:
           claim:
             type: string
             description: The claim.
-          code:
+          type:
             type: string
             enum:
             - storageClassUnknown
@@ -16526,9 +16526,9 @@ components:
           it only while they run on one node.
         required:
         - workload
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - readWriteOnceShared
@@ -16541,9 +16541,9 @@ components:
           one at a time can use it.
         required:
         - workload
-        - code
+        - type
         properties:
-          code:
+          type:
             type: string
             enum:
             - readWriteOncePodShared
@@ -16559,12 +16559,8 @@ components:
         required:
         - target
         - dependents
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - deletesDependents
           dependents:
             type: array
             items:
@@ -16573,23 +16569,27 @@ components:
           target:
             $ref: "#/components/schemas/ObjectName"
             description: The deleted object.
+          type:
+            type: string
+            enum:
+            - deletesDependents
       - type: object
         description: The deleted Pod belongs to a controller, which starts a new one in its place.
         required:
         - pod
         - owner
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - podReplaced
           owner:
             $ref: "#/components/schemas/ObjectName"
             description: Its controller.
           pod:
             type: string
             description: The Pod.
+          type:
+            type: string
+            enum:
+            - podReplaced
       - type: object
         description: |-
           Deleting the claim may lose its data: what happens to its PersistentVolume is the volume's
@@ -16599,20 +16599,20 @@ components:
           [k8s-reclaim]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming
         required:
         - claim
-        - code
+        - type
         properties:
           claim:
             type: string
             description: The claim.
-          code:
-            type: string
-            enum:
-            - claimDataMayBeLost
           reclaimPolicy:
             type:
             - string
             - "null"
             description: The volume's `persistentVolumeReclaimPolicy`; absent when it could not be read.
+          type:
+            type: string
+            enum:
+            - claimDataMayBeLost
           volume:
             type:
             - string
@@ -16625,12 +16625,8 @@ components:
         required:
         - target
         - objects
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - deletesOwned
           objects:
             type: array
             items:
@@ -16639,17 +16635,17 @@ components:
           target:
             $ref: "#/components/schemas/ObjectName"
             description: The deleted workload.
+          type:
+            type: string
+            enum:
+            - deletesOwned
       - type: object
         description: The deleted service uses or made this object, and it stays.
         required:
         - object
         - reason
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - stays
           database:
             type:
             - string
@@ -16680,6 +16676,10 @@ components:
             - $ref: "#/components/schemas/Tool"
               description: The tool that manages it, for `managed`.
             - type: "null"
+          type:
+            type: string
+            enum:
+            - stays
           workloads:
             type: array
             items:
@@ -16692,12 +16692,8 @@ components:
         required:
         - label
         - resources
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - madeUnlisted
           label:
             type: string
             description: The label of what Zeabur made for the database, as `<key>=<value>`.
@@ -16706,6 +16702,10 @@ components:
             items:
               type: string
             description: The resources not listed, as `<plural>` or `<plural>.<group>`.
+          type:
+            type: string
+            enum:
+            - madeUnlisted
       - type: object
         description: |-
           These workloads still use the deleted ConfigMap, Secret or claim: their pods that start
@@ -16716,15 +16716,15 @@ components:
         required:
         - target
         - workloads
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - stillUsed
           target:
             $ref: "#/components/schemas/ObjectName"
             description: The deleted object.
+          type:
+            type: string
+            enum:
+            - stillUsed
           workloads:
             type: array
             items:
@@ -16739,12 +16739,8 @@ components:
         - ingressOpened
         - egressOpened
         - connectionsOpened
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - networkPolicyRemoved
           connectionsOpened:
             type: array
             items:
@@ -16763,6 +16759,10 @@ components:
           policy:
             type: string
             description: The policy.
+          type:
+            type: string
+            enum:
+            - networkPolicyRemoved
       - type: object
         description: |-
           The plan adds this debug container to the pod. Kubernetes cannot remove an ephemeral
@@ -16773,12 +16773,8 @@ components:
         - container
         - target
         - image
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - debugContainerStays
           container:
             type: string
             description: The debug container.
@@ -16791,6 +16787,10 @@ components:
           target:
             type: string
             description: The container whose processes it shares.
+          type:
+            type: string
+            enum:
+            - debugContainerStays
       - type: object
         description: |-
           A debug container of Zeabur's still runs (or is starting) for this container; the
@@ -16799,12 +16799,8 @@ components:
         - pod
         - container
         - target
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - debugContainerReused
           container:
             type: string
             description: The debug container.
@@ -16814,23 +16810,27 @@ components:
           target:
             type: string
             description: The container whose processes it shares.
+          type:
+            type: string
+            enum:
+            - debugContainerReused
       - type: object
         description: |-
           The person's credential lacks rights the plan needs: kube-apiserver will refuse it unless
           an administrator grants them (or the person acts as one).
         required:
         - rights
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - rightsMissing
           rights:
             type: array
             items:
               $ref: "#/components/schemas/Denied"
             description: Each right, as kube-apiserver would name it in a refusal.
+          type:
+            type: string
+            enum:
+            - rightsMissing
       - type: object
         description: "The plan creates a tools pod: what runs where, as whom, until when."
         required:
@@ -16839,12 +16839,8 @@ components:
         - person
         - deadlineSeconds
         - graceSeconds
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - toolsPod
           credentialExpiresAt:
             type:
             - string
@@ -16872,23 +16868,27 @@ components:
           person:
             type: string
             description: "Who `kubectl` and `helm` act as: the person's user name."
+          type:
+            type: string
+            enum:
+            - toolsPod
       - type: object
         description: The person's tools pod still runs; the terminal uses it, and nothing is written.
         required:
         - namespace
         - pod
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - toolsPodReused
           namespace:
             type: string
             description: Its namespace.
           pod:
             type: string
             description: Its name.
+          type:
+            type: string
+            enum:
+            - toolsPodReused
       - type: object
         description: |-
           The hostname moved to a route of its own: for its own certificate, or for a redirect or
@@ -16897,12 +16897,8 @@ components:
         - hostname
         - from
         - to
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - domainMoved
           from:
             $ref: "#/components/schemas/ObjectName"
             description: The route it leaves.
@@ -16912,38 +16908,42 @@ components:
           to:
             $ref: "#/components/schemas/ObjectName"
             description: Its new route.
+          type:
+            type: string
+            enum:
+            - domainMoved
       - type: object
         description: The hostname was the route's last, so the route is deleted with it.
         required:
         - route
         - hostname
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - routeDeleted
           hostname:
             type: string
             description: The hostname.
           route:
             $ref: "#/components/schemas/ObjectName"
             description: The route.
+          type:
+            type: string
+            enum:
+            - routeDeleted
       - type: object
         description: |-
           Browsers keep a permanent redirect: after it stops, visitors who saw it still go to the
           other hostname until their browser forgets it.
         required:
         - hostname
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - permanentRedirect
           hostname:
             type: string
             description: The hostname that redirects.
+          type:
+            type: string
+            enum:
+            - permanentRedirect
       - type: object
         description: |-
           Anyone on the internet can connect to the port: no password of Zeabur's stands in front
@@ -16952,12 +16952,8 @@ components:
         - workload
         - port
         - health
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - publicPort
           dataStore:
             oneOf:
             - $ref: "#/components/schemas/DataStore"
@@ -16970,6 +16966,10 @@ components:
             type: integer
             format: int32
             description: The port on the internet.
+          type:
+            type: string
+            enum:
+            - publicPort
           workload:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
@@ -16982,12 +16982,8 @@ components:
         - workload
         - port
         - policies
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - publicPortBlocked
           policies:
             type: array
             items:
@@ -16997,6 +16993,10 @@ components:
             type: integer
             format: int32
             description: The port.
+          type:
+            type: string
+            enum:
+            - publicPortBlocked
           workload:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
@@ -17007,12 +17007,8 @@ components:
         required:
         - route
         - hostnames
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - passwordOverHttp
           hostnames:
             type: array
             items:
@@ -17021,6 +17017,10 @@ components:
           route:
             type: string
             description: The Ingress.
+          type:
+            type: string
+            enum:
+            - passwordOverHttp
       - type: object
         description: |-
           The new task runs the service's image as it is now; a later change to the service's
@@ -17028,18 +17028,18 @@ components:
         required:
         - from
         - image
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - taskImageCopied
           from:
             $ref: "#/components/schemas/WorkloadRef"
             description: The service.
           image:
             type: string
             description: The image.
+          type:
+            type: string
+            enum:
+            - taskImageCopied
       - allOf:
         - $ref: "#/components/schemas/ProjectDeletion"
           description: |-
@@ -17047,9 +17047,9 @@ components:
             happens to the data of each volume.
         - type: object
           required:
-          - code
+          - type
           properties:
-            code:
+            type:
               type: string
               enum:
               - deletesProject
@@ -17063,17 +17063,17 @@ components:
           cloud disk, may stay.
         required:
         - objects
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - removesFinalizers
           objects:
             type: array
             items:
               $ref: "#/components/schemas/HeldBy"
             description: The objects, with the finalizers removed.
+          type:
+            type: string
+            enum:
+            - removesFinalizers
       - type: object
         description: |-
           Helm, Argo CD or Flux manages these objects of the deleted project: if the tool still
@@ -17081,12 +17081,8 @@ components:
         required:
         - tool
         - objects
-        - code
+        - type
         properties:
-          code:
-            type: string
-            enum:
-            - recreated
           objects:
             type: array
             items:
@@ -17095,6 +17091,10 @@ components:
           tool:
             $ref: "#/components/schemas/Tool"
             description: The tool.
+          type:
+            type: string
+            enum:
+            - recreated
       description: Something a person should know before applying.
     PlannedObject:
       type: object
@@ -18864,12 +18864,12 @@ components:
           entry takes the whole list from that manager and its next apply conflicts.
         required:
         - manager
-        - reason
+        - type
         properties:
           manager:
             type: string
             description: The field manager.
-          reason:
+          type:
             type: string
             enum:
             - listManagedBy
@@ -18879,15 +18879,15 @@ components:
           sync.
         required:
         - tool
-        - reason
+        - type
         properties:
-          reason:
-            type: string
-            enum:
-            - sourceManagedBy
           tool:
             $ref: "#/components/schemas/Tool"
             description: The tool.
+          type:
+            type: string
+            enum:
+            - sourceManagedBy
       description: |-
         Why an `envFrom` entry is read-only. Either way the way out is the same: override one
         variable with a same-named `env` entry, which takes precedence and leaves the import alone.
@@ -19308,18 +19308,18 @@ components:
       - type: object
         description: It is the cluster's only node.
         required:
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - onlyNode
       - type: object
         description: It is the last control-plane node.
         required:
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - lastControlPlane
@@ -19329,47 +19329,47 @@ components:
           plane.
         required:
         - left
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - fewControlPlanes
           left:
             type: integer
             format: int64
             description: The control-plane nodes left.
             minimum: 0
+          type:
+            type: string
+            enum:
+            - fewControlPlanes
       - type: object
         description: Pods that `kubectl drain` would move are still on it.
         required:
         - pods
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - podsLeft
           pods:
             type: integer
             format: int64
             description: How many.
             minimum: 0
+          type:
+            type: string
+            enum:
+            - podsLeft
       - type: object
         description: Pods on it use a volume that only this node has.
         required:
         - pods
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - localVolumes
           pods:
             type: integer
             format: int64
             description: How many.
             minimum: 0
+          type:
+            type: string
+            enum:
+            - localVolumes
       description: >-
         Why removing a node may hurt. The plan shows each one; apply removes the node
         anyway.
@@ -22115,9 +22115,9 @@ components:
         description: The word for the reason of a failing pod, or for a diagnosis.
         required:
         - word
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - reason
@@ -22128,9 +22128,9 @@ components:
         description: The status word, when no reason or diagnosis has a word.
         required:
         - word
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - status
@@ -22140,18 +22140,18 @@ components:
       - type: object
         description: A health check keeps failing.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - healthCheck
       - type: object
         description: A `ResourceQuota` keeps its pods from being created.
         required:
-        - as
+        - type
         properties:
-          as:
+          type:
             type: string
             enum:
             - quota
@@ -22228,9 +22228,9 @@ components:
       - type: object
         description: "None: the person deploys each image."
         required:
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - "off"
@@ -22239,12 +22239,12 @@ components:
         required:
         - build
         - webhook
-        - kind
+        - type
         properties:
           build:
             type: string
             description: The `Build` whose new images Keel is told of.
-          kind:
+          type:
             type: string
             enum:
             - newBuilds
@@ -22255,15 +22255,15 @@ components:
         description: New tags of the image in its registry, which Keel looks for itself.
         required:
         - policy
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - image
           policy:
             $ref: "#/components/schemas/ImagePolicy"
             description: Which versions.
+          type:
+            type: string
+            enum:
+            - image
           window:
             oneOf:
             - $ref: "#/components/schemas/UpdateWindow"
@@ -22276,15 +22276,15 @@ components:
         description: Keel looks for new image tags itself, as Zeabur's setting writes it.
         required:
         - policy
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - image
           policy:
             $ref: "#/components/schemas/ImagePolicy"
             description: Which versions.
+          type:
+            type: string
+            enum:
+            - image
           window:
             oneOf:
             - $ref: "#/components/schemas/UpdateWindow"
@@ -22295,9 +22295,9 @@ components:
           Keel moves it to each image it is told of (`force`, without polling): Zeabur's setting
           for a service built from source.
         required:
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - newBuilds
@@ -22305,12 +22305,8 @@ components:
         description: Annotations Zeabur does not write, shown as they are.
         required:
         - policy
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - other
           policy:
             type: string
             description: "`keel.sh/policy`."
@@ -22319,6 +22315,10 @@ components:
             - string
             - "null"
             description: "`keel.sh/pollSchedule`, when set."
+          type:
+            type: string
+            enum:
+            - other
       description: What Keel does with a workload now, by its annotations.
     UpdateWindow:
       type: object
@@ -23819,7 +23819,7 @@ components:
         version:
           type: string
           description: The tag without its `v`, such as `0.1.2`.
-    ZeaburUpdate:
+    ZeaburUpgrade:
       type: object
       description: |-
         Whether a newer Zeabur than [`ZeaburVersion::version`] is out, from GitHub's releases as the
@@ -23846,7 +23846,7 @@ components:
           type: boolean
           description: >-
             Whether the interface compares it with GitHub's releases (`GET
-            /cluster/zeabur/update`).
+            /cluster/zeabur/upgrade`).
         version:
           type: string
           description: Zeabur's version, such as `0.1.1`; in local mode, `zeaburctl`'s.

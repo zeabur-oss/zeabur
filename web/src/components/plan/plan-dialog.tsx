@@ -399,7 +399,7 @@ function Readers({
   go: (href: string) => void
 }) {
   const t = useT()
-  const waiting = plan.warnings.flatMap((w) => (w.code === "restartNeeded" ? w.workloads : []))
+  const waiting = plan.warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
   const [one] = waiting
   if (!one || ask.changes.some((c) => c.op === "restart")) return null
   const restarts = waiting.map((workload): Schemas.Change => ({
@@ -433,7 +433,7 @@ function Readers({
 }
 
 /** Warnings the plain sentences already say. */
-const sentenced = new Set<Schemas.PlanWarning["code"]>([
+const sentenced = new Set<Schemas.PlanWarning["type"]>([
   "restartNeeded",
   "reloaderRestarts",
   "configNotRolledBack",
@@ -445,7 +445,7 @@ const sentenced = new Set<Schemas.PlanWarning["code"]>([
 
 /** A database open to the internet is worse than the other high risks. */
 function alertVariant(warnings: Schemas.PlanWarning[]): "destructive" | "warn" {
-  return warnings.some((w) => w.code === "publicPort" && w.dataStore) ? "destructive" : "warn"
+  return warnings.some((w) => w.type === "publicPort" && w.dataStore) ? "destructive" : "warn"
 }
 
 function PlanBody({
@@ -509,7 +509,7 @@ function PlanBody({
       <PlanPreview
         preview={plan.preview}
         warnedClaims={plan.warnings.flatMap((w) =>
-          w.code === "claimDataMayBeLost" ? [w.claim] : [],
+          w.type === "claimDataMayBeLost" ? [w.claim] : [],
         )}
         said={description.said}
         rollouts={!description.outcomes}
@@ -630,8 +630,8 @@ function names(t: Translate, workloads: Schemas.WorkloadRef[]): string {
 /** The warnings the plain sentences do not say; a project's deletion has its own section. */
 function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Said[] {
   return warnings.flatMap((w): Said[] => {
-    if (sentenced.has(w.code) || w.code === "deletesProject") return []
-    if (w.code === "removesFinalizers")
+    if (sentenced.has(w.type) || w.type === "deletesProject") return []
+    if (w.type === "removesFinalizers")
       return [
         namedText(
           t,
@@ -645,7 +645,7 @@ function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Said[] {
           ? [{ text: t("warn.kubernetesFinalizers"), health: "fail" as const }]
           : []),
       ]
-    if (w.code === "recreated")
+    if (w.type === "recreated")
       return [
         namedText(
           t,
@@ -659,7 +659,7 @@ function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Said[] {
 
 type WorkloadsWarning = Extract<
   Schemas.PlanWarning,
-  { code: "restartNeeded" | "reloaderRestarts" | "stillUsed" }
+  { type: "restartNeeded" | "reloaderRestarts" | "stillUsed" }
 >
 
 const workloadCodes = new Set<string>(["restartNeeded", "reloaderRestarts", "stillUsed"])
@@ -674,11 +674,11 @@ function warningText(
   t: Translate,
   warning: Exclude<
     Schemas.PlanWarning,
-    { code: "recreated" | "deletesProject" | "removesFinalizers" }
+    { type: "recreated" | "deletesProject" | "removesFinalizers" }
   >,
 ): Said {
-  if (workloadCodes.has(warning.code)) return workloadsText(t, warning as WorkloadsWarning)
-  switch (warning.code) {
+  if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
+  switch (warning.type) {
     case "deletesDependents":
       return namedText(
         t,
@@ -711,7 +711,7 @@ function warningText(
 }
 
 function healthOf(warning: Schemas.PlanWarning): Said["health"] {
-  switch (warning.code) {
+  switch (warning.type) {
     case "httpsCertificate":
       return "ok"
     case "taskImageCopied":
@@ -727,7 +727,7 @@ function healthOf(warning: Schemas.PlanWarning): Said["health"] {
 
 function staysSentence(
   t: Translate,
-  warning: Extract<Schemas.PlanWarning, { code: "stays" }>,
+  warning: Extract<Schemas.PlanWarning, { type: "stays" }>,
 ): string {
   const object = `${kindName(t, warning.object.kind)} ${warning.object.name}`
   const owner = warning.owner ? `${kindName(t, warning.owner.kind)} ${warning.owner.name}` : ""
@@ -752,7 +752,7 @@ function warningSentence(
   warning: Exclude<
     Schemas.PlanWarning,
     {
-      code:
+      type:
         | "deletesDependents"
         | "deletesOwned"
         | "stays"
@@ -765,7 +765,7 @@ function warningSentence(
     }
   >,
 ): string {
-  switch (warning.code) {
+  switch (warning.type) {
     case "restartNeeded":
       return t("warn.restartNeeded", names(t, warning.workloads))
     case "reloaderRestarts":
@@ -812,7 +812,7 @@ function warningSentence(
 
 function networkPolicyRemovedSentence(
   t: Translate,
-  warning: Extract<Schemas.PlanWarning, { code: "networkPolicyRemoved" }>,
+  warning: Extract<Schemas.PlanWarning, { type: "networkPolicyRemoved" }>,
 ): string {
   return t("common.sentences", [
     warning.ingressOpened.length > 0
@@ -835,7 +835,7 @@ function networkPolicyRemovedSentence(
 
 function httpOnlySentence(
   t: Translate,
-  warning: Extract<Schemas.PlanWarning, { code: "httpOnly" }>,
+  warning: Extract<Schemas.PlanWarning, { type: "httpOnly" }>,
 ): string {
   switch (warning.reason) {
     case "certificatesElsewhere":
@@ -852,11 +852,11 @@ function routeWarning(
   warning: Extract<
     Schemas.PlanWarning,
     {
-      code: "ownCertificate" | "issuerShared" | "routeDeleted" | "domainMoved"
+      type: "ownCertificate" | "issuerShared" | "routeDeleted" | "domainMoved"
     }
   >,
 ): string {
-  switch (warning.code) {
+  switch (warning.type) {
     case "ownCertificate":
       return t("warn.ownCertificate", warning.hostname, warning.notAfter.slice(0, 10))
     case "issuerShared":
@@ -887,7 +887,7 @@ function accessWarning(
   warning: Extract<
     Schemas.PlanWarning,
     {
-      code:
+      type:
         | "taskImageCopied"
         | "permanentRedirect"
         | "passwordOverHttp"
@@ -901,7 +901,7 @@ function accessWarning(
     }
   >,
 ): string {
-  switch (warning.code) {
+  switch (warning.type) {
     case "madeUnlisted":
       return t("warn.madeUnlisted", warning.label)
     case "taskImageCopied":

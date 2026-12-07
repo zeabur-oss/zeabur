@@ -42,7 +42,7 @@
   ],
   "warnings": [
     {
-      "code": "deletesOwned",
+      "type": "deletesOwned",
       "objects": [
         {
           "kind": "Ingress",
@@ -59,7 +59,7 @@
       }
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "PersistentVolumeClaim",
         "name": "webui-data"
@@ -67,7 +67,7 @@
       "reason": "notSelected"
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "Secret",
         "name": "app-secrets"

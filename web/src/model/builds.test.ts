@@ -187,8 +187,8 @@ describe("reasonKey", () => {
 test("the build switch is on only when Keel takes every new build", () => {
   const updating = (setting: Schemas.UpdateSetting | null) =>
     serviceOf({ imageUpdates: { allowed: [], setting } })
-  expect(takesNewBuilds(updating({ kind: "newBuilds" }))).toBe(true)
-  expect(takesNewBuilds(updating({ kind: "other", policy: "force" }))).toBe(true)
-  expect(takesNewBuilds(updating({ kind: "image", policy: "sameTag" }))).toBe(false)
+  expect(takesNewBuilds(updating({ type: "newBuilds" }))).toBe(true)
+  expect(takesNewBuilds(updating({ type: "other", policy: "force" }))).toBe(true)
+  expect(takesNewBuilds(updating({ type: "image", policy: "sameTag" }))).toBe(false)
   expect(takesNewBuilds(updating(null))).toBe(false)
 })
