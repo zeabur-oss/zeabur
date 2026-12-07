@@ -957,7 +957,7 @@ fn owner_uid(write: &ClusterWrite) -> Option<&str> {
 
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or
 /// grant is refused when the object, read now as the person, belongs to another member than
-/// `username`.
+/// `username`, and one of a ServiceAccount when it is not a Zeabur API token.
 async fn present(
     cluster: &dyn Cluster,
     username: &str,
@@ -996,6 +996,22 @@ async fn present(
         let Some(found) = found else {
             continue;
         };
+        if target.is("", "serviceaccounts")
+            && found
+                .metadata
+                .labels
+                .as_ref()
+                .and_then(|labels| labels.get(api_token::LABEL))
+                != Some(&target.name)
+        {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!(
+                    "ServiceAccount {} in {} is not a Zeabur API token.",
+                    target.name, target.namespace
+                ),
+            )));
+        }
         let member_owned = target.group() == super::GROUP
             && matches!(
                 target.plural.as_str(),

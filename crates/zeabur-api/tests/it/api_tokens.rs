@@ -385,6 +385,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_delete_of_a_service_account_that_is_no_api_token_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let delete = json!({
+            "target": {"apiVersion": "v1", "kind": "ServiceAccount",
+                       "plural": "serviceaccounts", "namespace": TOKENS, "name": "default"},
+            "write": {"type": "delete", "uid": "uid-default"}
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": {"op": "deleteToken", "name": "default"}, "writes": [delete]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()).unwrap(), 0);
+    }
+
+    #[tokio::test]
     async fn renewing_issues_another_token_for_the_same_account_and_records_its_expiry() {
         let cluster = signed_in("zeabur:ada");
         let (status, ..) = change(&cluster, create("ci", &json!([]), 3600)).await;
