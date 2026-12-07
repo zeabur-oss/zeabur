@@ -863,8 +863,40 @@ pub(crate) async fn apply(
     Json(apply): Json<S3DestinationsApply>,
 ) -> Result<Json<S3DestinationsApplied>, ApiError> {
     crate::writes::in_scope(&apply.writes, out_of_scope)?;
+    new_copies(cluster.as_ref(), &apply).await?;
     let written = crate::writes::apply(&state, cluster.as_ref(), apply.writes).await?;
     Ok(Json(S3DestinationsApplied { written }))
+}
+
+/// Refuses a rotation when a copy it would write appeared after the plan: the writes test only
+/// the copies the plan found, so they would leave the new one on the old keys.
+async fn new_copies(cluster: &dyn Cluster, apply: &S3DestinationsApply) -> Result<(), ApiError> {
+    let S3DestinationsPlanRequest::Save(fields) = &apply.request else {
+        return Ok(());
+    };
+    if fields.access_key_id.trim().is_empty() || fields.secret_access_key.trim().is_empty() {
+        return Ok(());
+    }
+    let written: Vec<(&str, &str)> = apply
+        .writes
+        .iter()
+        .map(|w| (w.target.namespace.as_str(), w.target.name.as_str()))
+        .collect();
+    let copies = copies(cluster, &fields.name).await?.unwrap_or_default();
+    match copies.iter().find(|copy| {
+        rotate(copy, "", "").is_ok()
+            && !written.contains(&(copy.namespace.as_str(), copy.name.as_str()))
+    }) {
+        Some(copy) => Err(ApiError::from(Problem::new(
+            Kind::Changed,
+            format!(
+                "Secret {} in {} took the keys of S3 destination {} after the plan was made; \
+                 make the plan again.",
+                copy.name, copy.namespace, fields.name
+            ),
+        ))),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

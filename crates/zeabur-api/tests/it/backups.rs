@@ -939,7 +939,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_whole_cluster_backup_offers_the_projects_it_holds_that_are_gone() {
+    async fn a_whole_cluster_backup_offers_the_projects_it_holds_that_are_gone_until_one_is_made() {
         let cluster = with_shop();
         cluster.update(|s| {
             s.dynamic.push(object(json!({
@@ -959,6 +959,13 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{gone}");
         assert_eq!(gone["items"], json!(["blog", "wiki"]));
+
+        let blog = json!({"op": "restore", "backup": "zeabur-all", "namespace": "blog"});
+        let (status, planned) = plan(&app, &blog).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| s.namespaces.push(namespace("blog", &json!({}))));
+        let (status, problem) = apply(&app, &blog, &planned).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
 
         let (planned, _) = applied(
             &app,

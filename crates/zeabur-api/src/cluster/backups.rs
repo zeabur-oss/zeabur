@@ -1979,6 +1979,19 @@ pub(crate) async fn apply(
             )));
         }
     }
+    // A restore under the project's own name was planned while its namespace was gone; nothing
+    // it writes sees a namespace made since, so that is checked again.
+    if let BackupsPlanRequest::Restore {
+        namespace: source, ..
+    } = &apply.request
+        && created(&apply.writes, &ResourceRef::of::<Namespace>()).is_none()
+        && namespace_object(cluster, source).await?.is_some()
+    {
+        return Err(ApiError::from(Problem::new(
+            Kind::Changed,
+            format!("Namespace {source} was made after the plan was made; make the plan again."),
+        )));
+    }
     let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
     let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
     let modifier = created(&apply.writes, &ResourceRef::of::<ConfigMap>()).cloned();

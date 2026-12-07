@@ -411,6 +411,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_copy_made_after_the_rotation_plan_stops_the_rotation() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        copied_twice(&app).await;
+        let (status, planned) = send(&app, "POST", &format!("{BASE}/plan"), Some(&rotate())).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        applied(&app, "/api/v1/projects/shop", &copy("more-s3")).await;
+        let body = json!({"request": rotate(), "writes": planned["writes"]});
+        let (status, problem) = send(&app, "POST", &format!("{BASE}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains("more-s3"),
+            "{problem}"
+        );
+    }
+
+    #[tokio::test]
     async fn typing_other_keys_into_a_copy_keeps_a_rotation_from_replacing_them() {
         let cluster = cluster();
         let app = app(&cluster);
