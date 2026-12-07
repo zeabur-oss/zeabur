@@ -30,8 +30,7 @@ import {
 } from "@/components/members/dialogs"
 import { Problem } from "@/components/problem"
 import { GatedMenuItem, GateTip, gateOf } from "@/components/gate"
-import { RefusedSome } from "@/components/refused"
-import { Undecoded } from "@/components/undecoded"
+import { RefusedSome, Unusable } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
 import {
@@ -159,8 +158,8 @@ function MembersBody({
           </EmptyHeader>
         </Empty>
       )}
-      <RefusedSome unreadable={data.unreadable} />
-      <Undecoded undecoded={data.undecoded} />
+      <RefusedSome errors={data.errors} />
+      <Unusable errors={data.errors} />
       <Pending invitations={data.invitations} />
       <ApiTokenList
         tokens={data.apiTokens}

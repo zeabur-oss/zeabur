@@ -41,7 +41,7 @@ export const useDatabases = (project: string) => useQuery(databasesQuery(project
 /** Engines whose operator is installed and readable, and which Zeabur creates databases of. */
 export const installedEngines = (data: Schemas.ProjectDatabases) =>
   creatable(data.operators)
-    .filter((o) => o.state === "installed")
+    .filter((o) => !o.error)
     .map((o) => o.engine)
 
 export function DatabaseState({

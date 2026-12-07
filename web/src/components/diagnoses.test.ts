@@ -8,7 +8,7 @@ import { en } from "@/i18n/en"
 import { statusOf } from "@/model/service"
 import { service as serviceOf } from "@/test/fixtures"
 
-const withLogs = (canReadLogs: Schemas.Permission) => ({ canReadLogs })
+const withLogs = (canReadLogs: Schemas.AccessReview) => ({ canReadLogs })
 
 const diagnosis = (kind: Diagnosis["kind"], cause: string): Diagnosis => ({
   kind,
@@ -42,8 +42,8 @@ describe("a diagnosis's action", () => {
       pod: "web-1",
     })
     expect(diagnosisAction(diagnosis("outOfMemory", "x"), false).tab).toBe("compute")
-    expect(logsReadable(withLogs("denied"))).toBe(false)
-    expect(logsReadable(withLogs("unknown"))).toBe(true)
+    expect(logsReadable(withLogs({ allowed: false, denied: true }))).toBe(false)
+    expect(logsReadable(withLogs({ allowed: false }))).toBe(true)
     expect(logsReadable(undefined)).toBe(true)
   })
 

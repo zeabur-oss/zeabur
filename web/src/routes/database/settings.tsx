@@ -29,6 +29,7 @@ import { ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { unreadAsWhole } from "@/lib/status"
 
 const parts = ["compute", "storage"] as const
 
@@ -46,7 +47,7 @@ export function DatabaseSettings({
   onMode: (mode?: ServiceMode) => void
 }) {
   const t = useT()
-  if (database.unmanaged || database.unreadable)
+  if (database.unmanaged || unreadAsWhole(database.errors))
     return <DatabaseYaml project={project} database={database} />
   return (
     <div className="flex flex-col gap-6">

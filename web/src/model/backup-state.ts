@@ -7,7 +7,7 @@ type Run = Schemas.BackupRun
 
 /** A target's newest kept backup that read and finished, for its time. */
 export const finishedOf = (coverage: Coverage): Run | undefined =>
-  coverage.points.find((r) => !r.unreadable && r.outcome !== "running")
+  coverage.points.find((r) => !r.error && r.outcome !== "running")
 
 export type StateBadge =
   | { pill: true; health: Health; label: string; dot: boolean }
@@ -45,7 +45,7 @@ export function stateBadge(t: Translate, coverage: Coverage): StateBadge {
       return {
         pill: false,
         label:
-          coverage.points.find((r) => !r.unreadable)?.outcome === "running"
+          coverage.points.find((r) => !r.error)?.outcome === "running"
             ? t("backups.running")
             : t("backups.noRun"),
       }

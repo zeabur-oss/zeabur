@@ -18,7 +18,7 @@ function emptyTab(kind: Schemas.WorkloadKind, name: string): string {
     id: name,
     items: [],
     truncated: false,
-    unreadable: [],
+    errors: [],
   })
   return renderToStaticMarkup(
     createElement(

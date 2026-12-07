@@ -3,6 +3,7 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { parseRepository } from "@/model/git-service"
+import { resourceOf } from "@/lib/status"
 
 /** Cluster → GitHub, where GitHub sends the browser back after making the App. */
 export const CALLBACK_PATH = "/cluster/github-app"
@@ -54,9 +55,9 @@ export function connectStep(
   project: string,
 ): ConnectStep | undefined {
   if (!data) return undefined
-  if (data.canChange === "denied") return { step: "ask" }
+  if (data.canChange.denied) return { step: "ask" }
   if (!data.app)
-    return data.unreadable.some((u) => u.resource === "secrets")
+    return data.errors.some((e) => resourceOf(e) === "secrets")
       ? { step: "ask" }
       : { step: "create" }
   if (!data.installations) return { step: "problem" }

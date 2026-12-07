@@ -183,7 +183,7 @@ const ALERTS_SHOWN = 3
 function AlertsCard({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const data = useQuery(projectAlertsQuery(project)).data
-  const alerts = data?.state === "installed" ? alertsFor(data.items, service) : []
+  const alerts = data && !data.error ? alertsFor(data.items, service) : []
   if (alerts.length === 0) return null
   return (
     <Container
@@ -414,8 +414,8 @@ function buildWhy(
   const { service, build, run, failed, waiting } = at
   if (!failed) return waiting ? t("builds.waitingUpload", service.name) : t("overview.building")
   if (build?.outOfMemory) return t("builds.reason.OutOfMemory")
-  const refused = build?.refused
-  return (refused ? t(`builds.refused.${refused}`) : undefined) ?? failureText(build, run)
+  const refused = build?.rejectedCredentials
+  return (refused ? t(`builds.rejected.${refused}`) : undefined) ?? failureText(build, run)
 }
 
 function Summary({

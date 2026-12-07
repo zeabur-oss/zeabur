@@ -13,7 +13,7 @@ import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { anyOpen, type Answers, type Page } from "@/model/pages"
 
-type Permission = Schemas.Permission
+type Permission = Schemas.AccessReview
 
 /** What a control does, for the sentence that says it is closed. */
 export type Action =
@@ -61,24 +61,24 @@ export type Gate = { open: true } | { open: false; action: Action; ask: Asked }
 
 const open: Gate = { open: true }
 
-/** Only a definite denial closes an action: `unknown` (another authorizer may allow it) and an
+/** Only a definite denial closes an action: an undecided review (another authorizer may allow it) and an
  * answer not yet read stay open, and the plan's dry run decides. */
 export function gateOf(action: Action, permission: Permission | undefined, ask: Asked): Gate {
-  if (permission !== "denied") return open
+  if (!permission?.denied) return open
   return { open: false, action, ask }
 }
 
 /** A change in a project: denied when the project is read-only for the person, unknown when that
  * is not known. */
 export const projectPermission = (readOnly: boolean | null | undefined): Permission =>
-  readOnly === true ? "denied" : readOnly === false ? "allowed" : "unknown"
+  readOnly === true ? { allowed: false, denied: true } : { allowed: readOnly === false }
 
 /** A change of one object: denied when the project is read-only or the object's own review says
  * no. */
 export const objectPermission = (
   readOnly: boolean | null | undefined,
   own: Permission | undefined,
-): Permission | undefined => (readOnly === true ? "denied" : own)
+): Permission | undefined => (readOnly === true ? { allowed: false, denied: true } : own)
 
 /** Whether the person may do `action` in `project`: a change is closed when the project is
  * read-only for them, a read when its own review refuses it; otherwise the plan's dry run

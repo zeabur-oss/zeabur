@@ -16,20 +16,20 @@ type Schedule = Schemas.VeleroSchedule
 
 /** The location Zeabur edits: the default one, else the one named `default`. */
 export function mainLocation(data: Data): Location | undefined {
-  const readable = data.locations.filter((l) => !l.unreadable)
+  const readable = data.locations.filter((l) => !l.error)
   return readable.find((l) => l.default) ?? readable.find((l) => l.name === "default")
 }
 
 /** The objects that do not match their definition, with why, as the page names them. */
-export function unreadableObjects(data: Data): { name: string; error: string }[] {
+export function unreadableObjects(data: Data): { name: string; error: Schemas.Status }[] {
   return [...data.locations, ...data.schedules, ...data.backups, ...data.restores].flatMap((o) =>
-    o.unreadable ? [{ name: o.name, error: o.unreadable }] : [],
+    o.error ? [{ name: o.name, error: o.error }] : [],
   )
 }
 
 /** The schedule Zeabur set up; another one is shown, not edited. */
 export function mainSchedule(data: Data): Schedule | undefined {
-  return data.schedules.find((s) => s.zeabur && !s.unreadable)
+  return data.schedules.find((s) => s.zeabur && !s.error)
 }
 
 /** How a location shows: the state the server worked out, never its reachability alone. */

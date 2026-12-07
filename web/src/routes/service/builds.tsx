@@ -257,7 +257,7 @@ function Refused({
   })
   return (
     <div className="mt-1 flex max-w-prose flex-col gap-2">
-      <p className="text-sm text-fail-strong">{t(`builds.refused.${kind}`)}</p>
+      <p className="text-sm text-fail-strong">{t(`builds.rejected.${kind}`)}</p>
       {kind === "deployKey" ? (
         show.data ? (
           <FormField label={t("add.deployKeyPublic")}>
@@ -314,7 +314,7 @@ function Summary({
   const failedRun = !problem && latest?.phase === "Failed" ? latest : undefined
   const failure =
     problem?.message ?? (build.ready === "False" && !failedRun ? build.message : undefined)
-  const refused = build.refused
+  const refused = build.rejectedCredentials
   const waiting = build.awaitingUpload && !build.latestImage
   return (
     <SummaryCard aria-label={t("builds.status", build.name)}>

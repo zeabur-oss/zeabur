@@ -38,16 +38,18 @@ const storage: ProjectStorage = {
   id: "projects/shop/storage",
   classes: [longhorn, localPath],
   claims: [],
-  unreadable: [],
+  errors: [],
 }
 
 const refused: ProjectStorage = {
   ...storage,
   classes: [],
-  unreadable: [
+  errors: [
     {
-      resource: "storageclasses.storage.k8s.io",
-      kubernetes: { code: 403, reason: "Forbidden", message: "forbidden" },
+      code: 403,
+      reason: "Forbidden",
+      message: "forbidden",
+      details: { kind: "storageclasses", group: "storage.k8s.io" },
     },
   ],
 }

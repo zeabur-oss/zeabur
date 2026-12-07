@@ -76,7 +76,7 @@ const rollout = (more: Partial<Rollout>): Rollout => ({
   oldReady: 1,
   revision: 5,
   evidence: [],
-  unreadable: [],
+  errors: [],
   ...more,
 })
 

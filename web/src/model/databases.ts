@@ -36,6 +36,7 @@ import {
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, keysSecret, needsKeys, type S3Target } from "@/model/s3-destinations"
 import type { Event, Health } from "@/model/service"
+import { unreadAsWhole } from "@/lib/status"
 
 export type Database = Schemas.Database
 export type Engine = Schemas.DatabaseEngine
@@ -713,7 +714,7 @@ export const backsUp = (engine: Engine): engine is BackupEngine => engine !== "d
 export const asksForBackups = (database: Database) =>
   backsUp(database.engine) &&
   !database.unmanaged &&
-  !database.unreadable &&
+  !unreadAsWhole(database.errors) &&
   !database.backups.store?.inUse
 
 /** The operators Zeabur creates databases with: not those whose databases it
@@ -1468,12 +1469,12 @@ export const stateHealth: Record<Schemas.DatabaseState, Health> = {
 export const backupsOn = (database: Database) => database.backups.store?.inUse === true
 
 /** The newest run that read, if any. */
-export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.unreadable)
+export const lastRun = (database: Database) => database.backups.runs.find((r) => !r.error)
 
 /** Whether a field of the database or its store that says how backups are set up does not read,
  * so no backup change is made over it. */
 export const backupFieldsUnknown = (database: Database) =>
-  (database.backups.unread?.length ?? 0) > 0
+  (database.backups.errors?.length ?? 0) > 0
 
 const SCHEMES: Record<Engine, string> = {
   postgresql: "postgresql",

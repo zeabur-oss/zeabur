@@ -26,6 +26,7 @@ import {
 } from "@/model/object-storage"
 import { chosenClass } from "@/model/storage"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { isNotInstalled, isRefused } from "@/lib/status"
 
 type Data = Schemas.ProjectObjectStorage
 
@@ -74,13 +75,13 @@ export function ObjectStorageRow({ project, store }: { project: string; store: O
 /** Why stores cannot be listed or created: no operator, or no right to read them. */
 export function ObjectStorageNotes({ data }: { data: Data }) {
   const t = useT()
-  if (data.state === "refused")
+  if (isRefused(data.error))
     return (
       <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
         {t("s3.refused")}
       </p>
     )
-  if (data.state !== "not-installed") return null
+  if (!isNotInstalled(data.error)) return null
   return (
     <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
       {t("s3.noOperator")}
@@ -104,7 +105,7 @@ export function NewObjectStorageButton({
 }) {
   const t = useT()
   const gate = useGate(project, "changeObjectStorage")
-  if (data.state !== "installed") return null
+  if (data.error) return null
   return (
     <OpenButton
       gate={gate}

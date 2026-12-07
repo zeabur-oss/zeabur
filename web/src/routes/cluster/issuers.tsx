@@ -5,12 +5,13 @@ import { Link } from "@tanstack/react-router"
 import type { Schemas } from "@/api/client"
 import { clusterIssuersQuery } from "@/api/queries"
 import { StatusPill } from "@/components/status"
-import { Gaps } from "@/components/view-gaps"
+import { Unusable } from "@/components/refused"
 import { useT } from "@/i18n"
 import { solverLabel } from "@/model/cluster-issuers"
 import { Section } from "@/routes/cluster/section"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { isNotInstalled } from "@/lib/status"
 
 type Data = Schemas.ClusterIssuers
 
@@ -20,8 +21,8 @@ export function IssuersSection() {
   const t = useT()
   const issuers = useQuery(clusterIssuersQuery)
   const data = issuers.data
-  if (!data || data.state === "refused") return null
-  const installed = data.state === "installed"
+  if (!data || (data.error && !isNotInstalled(data.error))) return null
+  const installed = !data.error
   return (
     <Section
       id="cluster-certificates"
@@ -48,11 +49,7 @@ function Installed({ data }: { data: Data }) {
     <>
       <Verdict data={data} />
       {data.issuers.length > 0 ? <List data={data} /> : null}
-      <Gaps
-        gaps={data.issuers.flatMap((issuer) =>
-          (issuer.unread ?? []).map((gap) => ({ ...gap, object: issuer.name })),
-        )}
-      />
+      <Unusable errors={[...data.errors, ...data.issuers.flatMap((i) => i.errors ?? [])]} />
     </>
   )
 }

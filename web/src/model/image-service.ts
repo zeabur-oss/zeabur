@@ -204,18 +204,20 @@ export const createImageService = (form: ImageService): Change[] => [
 ]
 
 /** What a person may create, by kind, as the creatable list hints; absent kinds are unknown. */
-export type Rights = (group: string, resource: string) => Schemas.ObjectAccess
+export type Rights = (group: string, resource: string) => Schemas.AccessReview
 
 export function rightsOf(
   list: { items: Pick<Schemas.CreatableKind, "group" | "resource" | "access">[] } | undefined,
 ): Rights {
   return (group, resource) =>
-    list?.items.find((k) => k.group === group && k.resource === resource)?.access ?? "unknown"
+    list?.items.find((k) => k.group === group && k.resource === resource)?.access ?? {
+      allowed: false,
+    }
 }
 
 /** Which parts of the form the person's rights allow; `denied` hides, `unknown` offers. */
 export function imageOptions(rights: Rights) {
-  const may = (group: string, resource: string) => rights(group, resource) !== "denied"
+  const may = (group: string, resource: string) => !rights(group, resource).denied
   return {
     deploy: may("apps", "deployments"),
     port: may("", "services"),

@@ -18,7 +18,7 @@ const YamlEditor = lazy(() =>
   import("@/components/yaml-editor").then((m) => ({ default: m.YamlEditor })),
 )
 
-type Can = { edit?: Schemas.Permission; delete?: Schemas.Permission }
+type Can = { edit?: Schemas.AccessReview; delete?: Schemas.AccessReview }
 
 /** Kinds Kubernetes makes on its own or that a plan cannot edit as a whole. */
 const readOnlyResources = new Set(["pods", "events", "replicasets", "controllerrevisions"])

@@ -147,7 +147,7 @@ function ClusterItem({ place, source }: { place: string; source?: string }) {
 function RenameCluster() {
   const t = useT()
   const setting = useQuery(clusterNameQuery).data
-  if (!setting?.storedIn || setting.canChange !== "allowed") return null
+  if (!setting?.storedIn || !setting.canChange.allowed) return null
   return (
     <MenuItem render={<Link to="/settings" hash="settings-cluster-name" />}>
       <PencilSimpleIcon aria-hidden="true" />

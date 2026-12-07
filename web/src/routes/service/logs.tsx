@@ -46,6 +46,7 @@ import {
 } from "@zeabur-oss/design-system/components/empty"
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { resourceOf } from "@/lib/status"
 
 type Severity = "error" | "warn" | "info" | "debug"
 
@@ -411,7 +412,7 @@ function HistoryRefused({ history }: { history: Schemas.LogHistory }) {
       <Refused
         refusal="unreadable"
         what={t("logs.whatHistory")}
-        missing={history.unreadable.map((u) => `get ${u.resource}`)}
+        missing={history.errors.map((e) => `get ${resourceOf(e)}`)}
       >
         <p className="type-meta text-muted-foreground">{t(HISTORY_HINTS[history.source.via])}</p>
       </Refused>

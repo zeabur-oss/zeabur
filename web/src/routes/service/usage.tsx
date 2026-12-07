@@ -42,6 +42,7 @@ import { Meter } from "@zeabur-oss/design-system/components/meter"
 import { SummaryCardAside } from "@zeabur-oss/design-system/components/summary-card"
 import { useStorage } from "@/components/storage-class"
 import { canGrow } from "@/model/storage"
+import { resourceOf } from "@/lib/status"
 
 const HistoryChart = lazy(() => import("@/routes/service/history-chart"))
 
@@ -626,7 +627,7 @@ function HistoryBody({
         <Refused
           refusal="unreadable"
           what={t("usage.whatHistory")}
-          missing={history.unreadable.map((u) => `get ${u.resource}`)}
+          missing={history.errors.map((e) => `get ${resourceOf(e)}`)}
           line
         >
           <p className="type-meta text-muted-foreground">

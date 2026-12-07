@@ -566,15 +566,19 @@ describe("a terminal in the database", () => {
 describe("operator names", () => {
   test("name MongoDB Controllers for Kubernetes apart from the Percona Operator", () => {
     const operator = (module: string) =>
-      ({ engine: "mongodb", module, state: "refused" }) as Schemas.DatabaseOperator
+      ({
+        engine: "mongodb",
+        module,
+        error: { code: 403, reason: "Forbidden", message: "forbidden" },
+      }) as Schemas.DatabaseOperator
     expect(operatorName(operator("percona-server-mongodb"))).toBe("MongoDB")
     expect(operatorName(operator("mongodb-kubernetes"))).toBe("MongoDB Controllers for Kubernetes")
   })
 
   test("leave an operator whose databases Zeabur does not create out of creating", () => {
     const operators = [
-      { engine: "mongodb", module: "mongodb-kubernetes", state: "installed", unmanaged: true },
-      { engine: "mongodb", module: "percona-server-mongodb", state: "not-installed" },
+      { engine: "mongodb", module: "mongodb-kubernetes", unmanaged: true },
+      { engine: "mongodb", module: "percona-server-mongodb" },
     ] as Schemas.DatabaseOperator[]
     expect(creatable(operators).map((o) => o.module)).toEqual(["percona-server-mongodb"])
   })
@@ -1490,11 +1494,18 @@ describe("backup fields that do not read", () => {
       object: { ...postgres.object, spec: { instances: 1, plugins: "oops" } },
       backups: {
         ...postgres.backups,
-        unread: [
+        errors: [
           {
-            path: "spec.plugins",
-            version: "postgresql.cnpg.io/v1",
-            reason: { type: "unread", error: "invalid type" },
+            code: 422,
+            reason: "Invalid",
+            message: "invalid",
+            details: {
+              kind: "Cluster",
+              name: "pg",
+              causes: [
+                { reason: "FieldValueInvalid", field: "spec.plugins", message: "invalid type" },
+              ],
+            },
           },
         ],
       },
@@ -1520,7 +1531,12 @@ describe("backup fields that do not read", () => {
       ...postgres,
       backups: {
         ...postgres.backups,
-        runs: [{ ...postgres.backups.runs[0], unreadable: "invalid type" }],
+        runs: [
+          {
+            ...postgres.backups.runs[0],
+            error: { code: 422, reason: "Invalid", message: "invalid type" },
+          },
+        ],
       },
     } as Database
     expect(backupFieldsUnknown(odd)).toBe(false)

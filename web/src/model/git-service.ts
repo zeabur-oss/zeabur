@@ -11,6 +11,7 @@ import {
   type ImageService,
 } from "@/model/image-service"
 import type { Profile } from "@/model/pod-security"
+import { isNotInstalled } from "@/lib/status"
 
 type Change = Schemas.Change
 
@@ -409,13 +410,13 @@ export function gitNeeds({
   capabilities,
   registry,
 }: {
-  builds: Pick<Schemas.ProjectBuilds, "state" | "component"> | undefined
+  builds: Pick<Schemas.ProjectBuilds, "error" | "component"> | undefined
   capabilities: Schemas.Capability[] | undefined
   /** `""` when Zeabur has no registry setting; `undefined` while unknown. */
   registry: string | undefined
 }): GitNeeds | undefined {
   const install: Schemas.ComponentRef[] = []
-  if (builds?.state === "not-installed" && builds.component) install.push(builds.component)
+  if (builds && isNotInstalled(builds.error) && builds.component) install.push(builds.component)
   const keel = missingKeel(capabilities)
   if (keel?.install) install.push(keel.install)
   const keelUnavailable = keel !== undefined && !keel.install

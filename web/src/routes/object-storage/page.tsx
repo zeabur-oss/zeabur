@@ -19,13 +19,12 @@ import { ConnectServices } from "@/components/connect"
 import { CopyText } from "@/components/copy-text"
 import { NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
-import { Gaps } from "@/components/view-gaps"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { Column } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { RefusedKinds, Unusable } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import {
   CardRow,
@@ -69,6 +68,7 @@ import {
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
+import { isRefused } from "@/lib/status"
 
 const route = getRouteApi("/projects/$project/object-storage/$name")
 
@@ -105,8 +105,8 @@ export function ObjectStoragePage() {
   if (!store)
     return (
       <Column>
-        {query.data.state === "refused" ? (
-          <RefusedKinds unreadable={query.data.unreadable} />
+        {isRefused(query.data.error) ? (
+          <RefusedKinds errors={query.data.errors} />
         ) : (
           <p className="text-sm text-muted-foreground">{t("s3.notFound")}</p>
         )}
@@ -271,7 +271,7 @@ function Overview({
         <WarningIcon aria-hidden="true" />
         <AlertDescription>{t("s3.oneCopy")}</AlertDescription>
       </Alert>
-      <Gaps gaps={store.unread ?? []} />
+      <Unusable errors={store.errors} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} store={store} />
       <Buckets project={project} store={store} onFiles={onFiles} />

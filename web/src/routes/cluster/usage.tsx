@@ -38,6 +38,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
+import { resourceOf } from "@/lib/status"
 
 const ROWS_SHOWN = 8
 const SERVICES_SHOWN = 5
@@ -200,7 +201,7 @@ function Notes({ data }: { data: ClusterUsage }) {
   if (data.metrics !== "available") lines.push(t(`clusterUsage.unknown.${data.metrics}`))
   if (data.podScan === "partial") lines.push(t("cluster.partialPods", data.podsScanned))
   const metricsRefused = data.metrics === "unreadable"
-  const namespacesRefused = data.unreadable.some((u) => u.resource === "namespaces")
+  const namespacesRefused = data.errors.some((e) => resourceOf(e) === "namespaces")
   return (
     <>
       {lines.length > 0 ? (

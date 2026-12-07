@@ -106,7 +106,7 @@ function refusal(response: Response, body: unknown): ApiError {
   const retryAfter =
     status === 429 || status === 503
       ? (retryAfterSeconds(response.headers.get("retry-after")) ??
-        problem.kubernetes?.retryAfterSeconds ??
+        problem.kubernetes?.details?.retryAfterSeconds ??
         undefined)
       : undefined
   return new ApiError(status, problem, retryAfter)

@@ -181,7 +181,7 @@ export const zhCN: Messages = {
   "refused.terminal": "打开终端",
   "refused.reveal": "显示机密变量的值",
   "refused.listThese": "列出这些对象",
-  "undecoded.line": "有些对象没有显示：此版本的 Zeabur 无法读取这些对象。",
+  "unusable.line": "有些对象没有显示：Zeabur 读不到这些对象。",
   "status.ready": "就绪",
   "status.rollingOut": "部署中",
   "status.failing": "异常",
@@ -725,9 +725,9 @@ export const zhCN: Messages = {
   "builds.word.sourceFailed": "无法获取源代码",
   "builds.word.builderMissing": "找不到构建器",
   "builds.word.retrying": "重试中",
-  "builds.refused.deployKey":
+  "builds.rejected.deployKey":
     "Git 主机不接受部署密钥。请将此密钥添加到仓库的部署密钥，且不要授予写入权限。",
-  "builds.refused.token": "Git 主机不接受访问令牌。确认令牌仍能读取仓库。",
+  "builds.rejected.token": "Git 主机不接受访问令牌。确认令牌仍能读取仓库。",
   "builds.showKey": "显示部署密钥",
   "builds.defaultBranch": "默认分支",
   "builds.since": (ago, commit) =>
@@ -2320,7 +2320,7 @@ export const zhCN: Messages = {
   "clusterBackups.verdict.failed": "上一次备份没有完成。",
   "clusterBackups.verdict.running": "正在备份。",
   "clusterBackups.verdict.ok": "备份按设置的时间运行。",
-  "clusterBackups.verdict.unreadable": "无法判断备份的状况，部分 Velero 对象的内容无法解析。",
+  "clusterBackups.verdict.unknown": "无法判断备份的状况：有些 Velero 对象读不到。",
   "clusterBackups.sizeUnknown": "无法判断大小：部分卷备份的内容无法解析",
   "clusterBackups.unreadable": (names) => `无法判断：${names} 的内容无法解析`,
   "clusterBackups.lastGood": "上一次完整备份",
@@ -3079,10 +3079,7 @@ export const zhCN: Messages = {
   "db.backup.unmanaged":
     "此数据库由 MongoDB Controllers for Kubernetes 运行，但这套控制器不提供 MongoDBCommunity 数据库的备份，Zeabur 无法备份或还原此数据库。",
   "db.backup.none": "没有备份",
-  "db.gap.unset": (field, version) => `${field} 没有设置（${version}）`,
-  "db.gap.unread": (field, version, error) => `${field} 无法解析（${version}）：${error}`,
   "db.backup.unknown": "Zeabur 无法判断备份的设置方式，所以不会改动。无法解析的字段列在上方。",
-  "db.gap.title": "Zeabur 无法判断",
   "db.backup.last": "上次备份",
   "db.backup.noRun": "还没有备份",
   "db.backup.setUp": "设置备份",

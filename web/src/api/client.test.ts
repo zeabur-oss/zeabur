@@ -59,7 +59,7 @@ describe("Retry-After", () => {
         code: 503,
         reason: "ServiceUnavailable",
         message: "busy",
-        retryAfterSeconds: 7,
+        details: { retryAfterSeconds: 7 },
       },
     }
     expect((await caught(answer(refused(503, {}, status)))).retryAfter).toBe(7)
