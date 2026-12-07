@@ -1,7 +1,6 @@
 //! What a plan reads before it deletes an object: what goes with it, the volume a claim
 //! leaves behind, and what deleting a NetworkPolicy opens.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
@@ -26,31 +25,30 @@ const USERS: [&str; 6] = [
     "cronjobs.batch",
 ];
 
-/// `request` with each `delete` that names its resource by kind, as an [`ObjectReference`]
-/// does, named by the resource's plural instead, from the cluster's discovery. A plural is
-/// lowercase [k8s-names], so a resource with an uppercase letter is a kind. A kind the cluster
-/// does not serve stays, and reading the object fails as for any unknown resource.
+/// `request` with each `delete` and `edit` that names its resource by kind, as an
+/// [`ObjectReference`] does, named by the resource's plural instead, from the cluster's discovery.
+/// A plural is lowercase [k8s-names], so a resource with an uppercase letter is a kind. A kind the
+/// cluster does not serve stays, and reading the object fails as for any unknown resource.
 ///
 /// [`ObjectReference`]: zeabur_model::ObjectReference
 /// [k8s-names]: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-pub(super) async fn with_plurals<'a>(
+pub(super) async fn with_plurals(
     cluster: &dyn Cluster,
-    request: &'a PlanRequest,
-) -> Result<Cow<'a, PlanRequest>, ApiError> {
+    mut request: PlanRequest,
+) -> Result<PlanRequest, ApiError> {
     let by_kind = |c: &Change| {
-        matches!(c, Change::Delete { resource, .. }
+        matches!(c, Change::Delete { resource, .. } | Change::Edit { resource, .. }
             if resource.resource.chars().any(|ch| ch.is_ascii_uppercase()))
     };
     if !request.changes.iter().any(by_kind) {
-        return Ok(Cow::Borrowed(request));
+        return Ok(request);
     }
     let served = cluster
         .served_resources()
         .await
         .map_err(|e| ApiError::from(e.into_problem("the cluster's APIs")))?;
-    let mut out = request.clone();
-    for change in &mut out.changes {
-        if let Change::Delete { resource, .. } = change
+    for change in &mut request.changes {
+        if let Change::Delete { resource, .. } | Change::Edit { resource, .. } = change
             && let Some(found) = served.iter().find(|s| {
                 let (group, version, kind) =
                     (&resource.group, &resource.version, &resource.resource);
@@ -60,7 +58,7 @@ pub(super) async fn with_plurals<'a>(
             resource.resource.clone_from(&found.resource);
         }
     }
-    Ok(Cow::Owned(out))
+    Ok(request)
 }
 
 /// Refuses deleting a workload with what only it uses (`owned`) when the person may not list

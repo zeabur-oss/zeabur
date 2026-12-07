@@ -373,7 +373,6 @@ async fn compute_any(
         .await
         .map(none)
     } else {
-        let request = &*with_plurals(cluster, request).await?;
         compute(cluster, project, request, now, read_at, settings).await
     }
 }
@@ -421,6 +420,7 @@ pub(crate) async fn plan(
         state.settings.domains.cluster_issuer.as_deref(),
         request.clone(),
     )?;
+    let opened = with_plurals(cluster.as_ref(), opened).await?;
     let placed = if placements.is_empty() {
         Vec::new()
     } else {
@@ -596,6 +596,7 @@ async fn apply_claims(
         claims.request.clone(),
         claims.templates.as_deref(),
     )?;
+    let opened = with_plurals(cluster.as_ref(), opened).await?;
     let (mut plan, _) = compute_any(
         &planner,
         cluster.as_ref(),
