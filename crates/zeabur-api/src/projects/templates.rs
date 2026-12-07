@@ -31,7 +31,7 @@ pub(crate) struct Opened {
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
     /// The template of each opened change that creates a Secret of generated inputs, by the
-    /// change's index: the apply fills in their values ([`Fill::Generated`]).
+    /// change's index: the apply fills in their values ([`zeabur_plan::Fill::Generated`]).
     pub(crate) generated: BTreeMap<usize, String>,
 }
 
