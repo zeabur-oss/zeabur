@@ -14,6 +14,7 @@ const PARTS: Partial<Record<Change["op"], DraftPart>> = {
   certificate: "networking",
   redirect: "networking",
   basicAuth: "networking",
+  ipAllow: "networking",
   maintenance: "networking",
   errorPages: "networking",
   errorPageHtml: "networking",
@@ -74,6 +75,7 @@ const keys: Keys = {
   redirect: hostKey,
   maintenance: hostKey,
   basicAuth: routeKey,
+  ipAllow: routeKey,
   errorPages: routeKey,
   errorPageHtml: (c) => c.op,
   pageServer: (c) => c.op,
@@ -157,8 +159,8 @@ export function stagedDomains(
   return { added, edits }
 }
 
-/** The staged changes of a domain's certificate, redirect, password and pages drawers that touch
- * `host` of `route`. A password and error pages are the whole route's. */
+/** The staged changes of a domain's certificate, redirect, password, allow list and pages drawers
+ * that touch `host` of `route`. A password, an allow list and error pages are the whole route's. */
 export function stagedSettings(changes: readonly Change[], route: string, host: string): Change[] {
   return changes.filter((change) => {
     switch (change.op) {
@@ -167,6 +169,7 @@ export function stagedSettings(changes: readonly Change[], route: string, host: 
       case "maintenance":
         return change.route.name === route && change.hostname === host
       case "basicAuth":
+      case "ipAllow":
       case "errorPages":
         return change.route.name === route
       default:
