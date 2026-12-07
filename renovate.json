@@ -15,12 +15,14 @@
   ],
   "packageRules": [
     {
-      "description": "The desktop's gtk must stay the one Tauri's wry and tao link; it moves with tauri.",
+      "description": "The desktop's gtk, windows and webview2-com must stay the versions Tauri's wry and tao link; they move with tauri.",
       "matchManagers": [
         "cargo"
       ],
       "matchPackageNames": [
-        "gtk"
+        "gtk",
+        "windows",
+        "webview2-com"
       ],
       "enabled": false
     },
