@@ -24,6 +24,7 @@ mod provenance;
 pub mod readiness;
 mod reload;
 mod source;
+pub mod table;
 mod trace;
 mod verdict;
 mod view_gap;

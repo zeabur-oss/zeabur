@@ -24,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zeabur_core::problem::{Denied, KubernetesStatus};
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
 
 mod files;
 
@@ -91,6 +92,9 @@ pub struct State {
     pub served: Vec<ServedResource>,
     /// Objects of the resources in `served`, as JSON with `apiVersion` and `kind`.
     pub dynamic: Vec<DynamicObject>,
+    /// The `additionalPrinterColumns` of a served custom resource's CRD, by resource key
+    /// (`widgets.example.com`); a resource not here has none, and its Table shows `Age`.
+    pub printer_columns: BTreeMap<String, Vec<PrinterColumn>>,
     /// Cluster-wide reads refused with `403 Forbidden`, by resource as [`ResourceRef::key`]
     /// names it: `nodes`, `pods`, `nodes.metrics.k8s.io`, `events.events.k8s.io`,
     /// `plans.upgrade.cattle.io`.
@@ -178,6 +182,119 @@ pub struct State {
     pub max_token_seconds: Option<i64>,
     /// Every token issued, as `namespace/name` of its ServiceAccount and the seconds asked for.
     pub issued_tokens: Vec<(String, i64)>,
+}
+
+/// A column a CRD declares in `additionalPrinterColumns`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrinterColumn {
+    /// The heading.
+    pub name: String,
+    /// The OpenAPI type of its cells.
+    pub type_: String,
+    /// The path of its value: field names, `[*]` and `[?(@.field == "value")]` (see
+    /// [`json_path`]).
+    pub json_path: String,
+    /// `0` for a column `kubectl get` prints.
+    pub priority: i32,
+}
+
+/// The Table rendering of `items`, as kube-apiserver renders a custom resource: `Name`, then
+/// `columns`, or `Age` when there are none. A `date` cell is the time since it, against `now`.
+fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) -> Table {
+    let age = [PrinterColumn {
+        name: "Age".to_owned(),
+        type_: "date".to_owned(),
+        json_path: ".metadata.creationTimestamp".to_owned(),
+        priority: 0,
+    }];
+    let columns = if columns.is_empty() {
+        &age[..]
+    } else {
+        columns
+    };
+    let mut column_definitions = vec![TableColumnDefinition {
+        name: "Name".to_owned(),
+        type_: "string".to_owned(),
+        format: "name".to_owned(),
+        ..TableColumnDefinition::default()
+    }];
+    column_definitions.extend(columns.iter().map(|c| TableColumnDefinition {
+        name: c.name.clone(),
+        type_: c.type_.clone(),
+        priority: c.priority,
+        ..TableColumnDefinition::default()
+    }));
+    let rows = items
+        .iter()
+        .map(|item| {
+            let value = serde_json::to_value(item).unwrap_or_default();
+            let name = item.metadata.name.clone().unwrap_or_default();
+            let mut cells = vec![Some(name.clone())];
+            cells.extend(columns.iter().map(|column| {
+                let found = json_path(&value, &column.json_path)?;
+                match found {
+                    Value::String(text) if column.type_ == "date" => {
+                        let at = text.parse::<k8s_openapi::jiff::Timestamp>().ok()?;
+                        Some(human_duration(now.saturating_sub(at.as_second())))
+                    }
+                    Value::String(text) => Some(text.clone()),
+                    Value::Null => None,
+                    other @ (Value::Bool(_)
+                    | Value::Number(_)
+                    | Value::Array(_)
+                    | Value::Object(_)) => Some(other.to_string()),
+                }
+            }));
+            TableRow {
+                name,
+                uid: item.metadata.uid.clone().unwrap_or_default(),
+                cells,
+            }
+        })
+        .collect();
+    Table {
+        column_definitions,
+        rows,
+    }
+}
+
+/// The value at `path` in `value`, for the JSON paths printer columns use: `.field`, `[*]`,
+/// `[?(@.field == "value")]`. A list gives its first match, as kube-apiserver prints a column.
+fn json_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+    let mut at = value;
+    let mut rest = path;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("[*]") {
+            at = at.get(0)?;
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("[?(@.") {
+            let (filter, after) = after.split_once(")]")?;
+            let (field, wanted) = filter.split_once("==")?;
+            let wanted = wanted.trim().trim_matches('"');
+            at = at
+                .as_array()?
+                .iter()
+                .find(|item| item.get(field.trim()).and_then(Value::as_str) == Some(wanted))?;
+            rest = after;
+        } else {
+            let after = rest.strip_prefix('.')?;
+            let end = after.find(['.', '[']).unwrap_or(after.len());
+            let (field, next) = after.split_at_checked(end)?;
+            at = at.get(field)?;
+            rest = next;
+        }
+    }
+    Some(at)
+}
+
+/// `seconds` as `kubectl get` prints an age: `45s`, `12m`, `5h`, `3d`.
+fn human_duration(seconds: i64) -> String {
+    match seconds.max(0) {
+        s @ 0..120 => format!("{s}s"),
+        s @ 120..10_800 => format!("{}m", s / 60),
+        s @ 10_800..172_800 => format!("{}h", s / 3600),
+        s => format!("{}d", s / 86_400),
+    }
 }
 
 /// A command [`Cluster::run`] ran.
@@ -1147,6 +1264,24 @@ impl Cluster for MemoryCluster {
                 .readable(resource, namespace)?
                 .objects_of(resource, namespace)?;
             Ok(Some(RawList::of(resource, &items)?.objects()?))
+        })
+    }
+
+    fn list_table<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: &'a str,
+    ) -> Answer<'a, Option<Table>> {
+        Box::pin(async move {
+            let Some(items) = self.list_objects(resource, Some(namespace)).await? else {
+                return Ok(None);
+            };
+            let state = self.lock()?;
+            let columns = state
+                .printer_columns
+                .get(&resource.key())
+                .map_or(&[][..], Vec::as_slice);
+            Ok(Some(render_table(&items, columns, state.now)))
         })
     }
 

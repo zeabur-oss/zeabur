@@ -14,6 +14,7 @@ use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use zeabur_core::problem::Denied;
+use zeabur_model::table::Table;
 
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
@@ -218,6 +219,15 @@ impl<C: Cluster> Cluster for Recording<C> {
     ) -> Answer<'a, Option<Vec<DynamicObject>>> {
         self.note(scoped("list_objects", resource, namespace));
         self.inner.list_objects(resource, namespace)
+    }
+
+    fn list_table<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: &'a str,
+    ) -> Answer<'a, Option<Table>> {
+        self.note(scoped("list_table", resource, Some(namespace)));
+        self.inner.list_table(resource, namespace)
     }
 
     fn list_metadata<'a>(

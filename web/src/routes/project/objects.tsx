@@ -11,7 +11,7 @@ import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
 
 import type { Schemas } from "@/api/client"
-import { objectsQuery, refreshObjects } from "@/api/queries"
+import { objectsQuery, placementQuery, refreshObjects } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
@@ -24,6 +24,7 @@ import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
+import { OtherResources } from "@/routes/project/other-resources"
 import {
   Empty,
   EmptyDescription,
@@ -56,7 +57,11 @@ type Row =
 const HEAD = 40
 const ITEM = 34
 /** Estimates: a refusal row grows when its details open, and the list measures it. */
-const sizes: Record<Row["type"], number> = { kind: HEAD, object: ITEM, refused: 46 }
+const sizes: Record<Row["type"], number> = {
+  kind: HEAD,
+  object: ITEM,
+  refused: 46,
+}
 
 /** As `unreadable` names a kind. */
 const resourceKey = (kind: Pick<Kind, "group" | "resource">) =>
@@ -82,10 +87,17 @@ export function ObjectsPage() {
     ...objectsQuery(project, { kinds: pinned }),
     enabled: base.isSuccess && pinned.length > 0,
   })
-  const scanned = useQuery({ ...objectsQuery(project, { all: true }), enabled: base.isSuccess })
+  const scanned = useQuery({
+    ...objectsQuery(project, { all: true }),
+    enabled: base.isSuccess,
+  })
+  const placement = useQuery(placementQuery(project))
 
   const set = (patch: { q?: string; object?: string; generated?: boolean; empty?: boolean }) =>
-    void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
+    void navigate({
+      search: (previous) => ({ ...previous, ...patch }),
+      replace: !patch.object,
+    })
   const address = search.object ? parseObjectKey(search.object) : undefined
 
   const reads = [pinnedRead, scanned]
@@ -125,26 +137,35 @@ export function ObjectsPage() {
         ) : base.isError ? (
           <Problem error={base.error} />
         ) : (
-          <ObjectList
-            kinds={[...kinds.values()]}
-            unreadable={[...unreadable.values()]}
-            loading={loading}
-            pins={pins}
-            scanning={scanned.isFetching}
-            updated={updated}
-            refreshing={base.isFetching}
-            query={query}
-            onQuery={(value) => {
-              setQuery(value)
-              set({ q: value || undefined })
-            }}
-            generated={search.generated ?? false}
-            onGenerated={(value) => set({ generated: value || undefined })}
-            empty={search.empty ?? false}
-            onEmpty={(value) => set({ empty: value || undefined })}
-            onRefresh={() => void refreshObjects(project)}
-            onOpen={(key) => set({ object: key })}
-          />
+          <>
+            {placement.data ? (
+              <OtherResources
+                placement={placement.data}
+                kinds={[...kinds.values()]}
+                onOpen={(key) => set({ object: key })}
+              />
+            ) : null}
+            <ObjectList
+              kinds={[...kinds.values()]}
+              unreadable={[...unreadable.values()]}
+              loading={loading}
+              pins={pins}
+              scanning={scanned.isFetching}
+              updated={updated}
+              refreshing={base.isFetching}
+              query={query}
+              onQuery={(value) => {
+                setQuery(value)
+                set({ q: value || undefined })
+              }}
+              generated={search.generated ?? false}
+              onGenerated={(value) => set({ generated: value || undefined })}
+              empty={search.empty ?? false}
+              onEmpty={(value) => set({ empty: value || undefined })}
+              onRefresh={() => void refreshObjects(project)}
+              onOpen={(key) => set({ object: key })}
+            />
+          </>
         )}
       </PageColumn>
       {address ? (
@@ -153,7 +174,9 @@ export function ObjectsPage() {
             project={project}
             address={address}
             onClose={() =>
-              void navigate({ search: (previous) => ({ ...previous, object: undefined }) })
+              void navigate({
+                search: (previous) => ({ ...previous, object: undefined }),
+              })
             }
           />
         </Suspense>

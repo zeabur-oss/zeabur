@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::LocalObjectRef;
 use crate::readiness::Status;
+use crate::table::{Table, TableColumnDefinition};
 
 /// The objects of a project, placed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +16,47 @@ pub struct ProjectPlacement {
     pub roots: Vec<PlacedRoot>,
     /// The objects that belong to no root, in object order.
     pub other: Vec<OtherResource>,
+    /// The columns `kubectl get` prints for each kind in [`ProjectPlacement::other`]; a kind that
+    /// was not read as a Table has none.
+    pub columns: Vec<KindColumns>,
+}
+
+impl ProjectPlacement {
+    /// Adds the columns of the kind `api_version` `kind` and each of its objects' cells from
+    /// `table`, the kind's list in Table form.
+    pub fn add_table(&mut self, api_version: &str, kind: &str, table: Table) {
+        let table = table.printed();
+        let mut any = false;
+        for item in &mut self.other {
+            if item.api_version != api_version || item.object.kind != kind {
+                continue;
+            }
+            if let Some(row) = table.rows.iter().find(|r| r.name == item.object.name) {
+                item.cells.clone_from(&row.cells);
+                any = true;
+            }
+        }
+        if any {
+            self.columns.push(KindColumns {
+                api_version: api_version.to_owned(),
+                kind: kind.to_owned(),
+                columns: table.column_definitions,
+            });
+        }
+    }
+}
+
+/// The columns of one kind of Other resources.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct KindColumns {
+    /// The kind's `apiVersion`.
+    pub api_version: String,
+    /// The kind.
+    pub kind: String,
+    /// Its CRD's printer columns after `Name`, or `Age` when it declares none.
+    pub columns: Vec<TableColumnDefinition>,
 }
 
 /// A service, database or volume and its tabs.
@@ -139,6 +181,9 @@ pub struct OtherResource {
     pub api_version: String,
     /// Its state; `None` when Zeabur cannot judge it.
     pub state: Option<Status>,
+    /// Its value in each of its kind's [`KindColumns`], as `kubectl get` prints it; `None` for
+    /// `<none>`. Empty when its kind has no columns.
+    pub cells: Vec<Option<String>>,
 }
 
 /// The worse of two states: failed, then in progress, then current. An unknown state is never
