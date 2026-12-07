@@ -533,6 +533,10 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
+        readiness: Some(
+            readiness::generic(&object.metadata, &generic_status(conditions)).readiness,
+        ),
+        conditions: databases::conditions(object),
         message: filled(status.phase_reason.as_ref()),
         phase,
         members,
@@ -1511,5 +1515,24 @@ mod tests {
         );
         assert!(db.backups.ready);
         assert_eq!(db.backups.errors, []);
+    }
+
+    #[test]
+    fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in databases::cases::conditions() {
+            let status = databases::cases::with(
+                serde_json::json!({"phase": "Cluster in healthy state"}),
+                conditions.as_ref(),
+            );
+            let cluster = object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "pg", "namespace": "shop"},
+                "spec": {"instances": 1},
+                "status": status
+            }));
+            let db = database("shop", &cluster, &[], &[], &[]);
+            assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
+            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+        }
     }
 }

@@ -22,7 +22,7 @@ import { PHONE, useMedia } from "@/lib/media"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import { stateHealth, type Database } from "@/model/databases"
+import { dbWord, type Database } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
 import {
   domainsOf,
@@ -91,7 +91,7 @@ export function ServicesTable({
   const needle = query.trim().toLowerCase()
   const words = ({ service, database }: Row) =>
     database
-      ? [database.name, database.kind, engineVersion(database), t(`db.state.${database.state}`)]
+      ? [database.name, database.kind, engineVersion(database), t(dbWord(database.status))]
       : [
           service.name,
           service.kind,
@@ -419,7 +419,7 @@ function DatabaseLine({
           counts={{ ready: database.ready, desired: database.members }}
         />
       </td>
-      <Restarts count={rowRestarts({ database })} health={stateHealth[database.state]} />
+      <Restarts count={rowRestarts({ database })} health={database.status.health} />
       {live ? (
         <>
           <td className="px-3 py-2 text-right">{dash}</td>
@@ -448,7 +448,7 @@ function ServiceLines({ project, data, rows }: { project: string; data: Project;
     if (database)
       return {
         link: databaseLink(project, database),
-        said: t(`db.state.${database.state}`),
+        said: t(dbWord(database.status)),
         fact: t("attention.ready", database.ready, database.members),
       }
     const status = statusOf(service)

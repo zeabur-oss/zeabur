@@ -4,7 +4,7 @@
 // database; the project's pages show those as the database, not as services.
 import type { Edge } from "@/model/connections"
 import { connected } from "@/model/connect"
-import { engineName, stateHealth, type Database } from "@/model/databases"
+import { engineName, type Database } from "@/model/databases"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { serviceId, type Claim, type Health, type Project, type Service } from "@/model/service"
 import { parseQuantity } from "@/lib/amount"
@@ -64,7 +64,7 @@ export function databaseNodes(databases: Database[], claims: Claim[] = []): Data
   return databases.map((database) => ({
     id: databaseNodeId(database),
     database,
-    health: stateHealth[database.state],
+    health: database.status.health,
     volumes: database.claims.map((name) => ({
       name,
       size: database.storage ?? claims.find((c) => c.name === name)?.size,

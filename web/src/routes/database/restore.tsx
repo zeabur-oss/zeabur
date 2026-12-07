@@ -115,7 +115,7 @@ function MadeStep({
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const targets = useTargets(project)
   const copy = all.find((d) => d.name === made)
-  const changes = copy?.state === "ready" ? pointServices(database, copy, targets) : []
+  const changes = copy?.status.word === "ready" ? pointServices(database, copy, targets) : []
   const repoint = () =>
     step.plan({
       title: t("db.restored.pointTitle", made),
@@ -123,7 +123,7 @@ function MadeStep({
       notes: [t("db.restored.keep", database.name)],
     })
   const status =
-    copy?.state !== "ready"
+    copy?.status.word !== "ready"
       ? t("db.restore.making", made)
       : changes.length === 0
         ? t("db.restored.noReaders", database.name)
@@ -404,7 +404,7 @@ export function Restored({ project, database }: { project: string; database: Dat
         />
       ) : null}
       {copies
-        .filter((c) => c.state === "ready")
+        .filter((c) => c.status.word === "ready")
         .map((copy) => (
           <Kin
             key={copy.name}
@@ -457,7 +457,7 @@ function Kin({
     })
   const status = readerStatus(t, here, otherName, changes.length, services)
   const point =
-    here.state === "ready" && changes.length > 0 ? (
+    here.status.word === "ready" && changes.length > 0 ? (
       <GateTip gate={gate}>
         <Button variant="secondary" size="sm" onClick={plan}>
           {t("db.restored.point")}
@@ -497,7 +497,7 @@ function readerStatus(
   readers: number,
   services: string[],
 ) {
-  if (here.state !== "ready") return t("db.restored.waiting", here.name)
+  if (here.status.word !== "ready") return t("db.restored.waiting", here.name)
   if (readers === 0) return t("db.restored.noReaders", otherName)
   return t("db.restored.readers", otherName, t("common.list", services))
 }

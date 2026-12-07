@@ -85,7 +85,7 @@ import {
   newBackupTarget,
   presetOf,
   serverContainer,
-  stateHealth,
+  dbWord,
   targetProblems,
   type BackupTarget,
   type Database,
@@ -469,8 +469,8 @@ function Overview({
       <Restored project={project} database={database} />
       <SummaryCard>
         <SummaryCardMain>
-          <SummaryCardStatus tone={stateHealth[database.state]}>
-            <SummaryCardWord>{t(`db.state.${database.state}`)}</SummaryCardWord>
+          <SummaryCardStatus tone={database.status.health}>
+            <SummaryCardWord>{t(dbWord(database.status))}</SummaryCardWord>
             <ReplicaCount
               project={project}
               pods={database.pods}
@@ -500,7 +500,7 @@ function Overview({
             </SummaryCardFact>
           </SummaryCardFacts>
         </SummaryCardMain>
-        {database.message && database.state !== "ready" ? (
+        {database.message && database.status.word !== "ready" ? (
           <SummaryCardAside>
             <p className="type-meta text-muted-foreground">{t("db.fact.operator")}</p>
             <p className="text-sm wrap-anywhere">{database.message}</p>

@@ -19,7 +19,7 @@ const failing = (name: string, fields: Partial<Schemas.Service> = {}) =>
 test("a failing database makes the project fail, as in the projects list", () => {
   const health = projectHealth(
     [service(), service({ name: "api" })],
-    [database({ state: "failed" })],
+    [database({ status: { health: "fail", word: "failed" } })],
   )
   expect(health).toEqual({
     services: 3,
@@ -42,7 +42,9 @@ test("a failing database's own workload is not counted a second time", () => {
     ownerReferences: [{ uid: "m", controller: true }],
   })
   const shown = withoutDatabases(project({ owners: [psmdb], services: [service(), rs0] }))
-  const health = projectHealth(shown.services, [database({ name: "mongo", state: "failed" })])
+  const health = projectHealth(shown.services, [
+    database({ name: "mongo", status: { health: "fail", word: "failed" } }),
+  ])
   expect([health.services, health.failing]).toEqual([2, 1])
 })
 
@@ -57,19 +59,25 @@ test("a CronJob's run is not counted, as in the projects list", () => {
 test("a paused or unknown database counts as healthy, like an idle service", () => {
   const health = projectHealth(
     [],
-    [database({ name: "a", state: "paused" }), database({ name: "b", state: "unknown" })],
+    [
+      database({ name: "a", status: { health: "idle", word: "paused" } }),
+      database({ name: "b", status: { health: "idle", word: "unknown" } }),
+    ],
   )
   expect([health.services, health.healthy, health.worst]).toEqual([2, 2, "ok"])
 })
 
 test("a database starting keeps a fine project in progress", () => {
-  expect(projectHealth([service()], [database({ state: "progressing" })]).worst).toBe("progress")
+  expect(
+    projectHealth([service()], [database({ status: { health: "progress", word: "rollingOut" } })])
+      .worst,
+  ).toBe("progress")
 })
 
 test("databases are rows next to the workloads, sorted by status with them", () => {
   const rows = rowsOf(
     [service({ name: "web" })],
-    [database({ name: "orders", state: "degraded" })],
+    [database({ name: "orders", status: { health: "warn", word: "degraded" } })],
   ).toSorted((a, b) => compareRows("status", a, b))
   expect(rows.map(rowName)).toEqual(["orders", "web"])
   expect(rowNeedsAttention(rows[0])).toBe(true)

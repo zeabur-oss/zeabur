@@ -28,7 +28,7 @@ import {
   creatable,
   presetResources,
   sizePresets,
-  stateHealth,
+  dbWord,
   versions,
   type Database,
   type Engine,
@@ -56,17 +56,17 @@ export function DatabaseState({
   counts?: boolean
 }) {
   const t = useT()
-  const word = t(`db.state.${database.state}`)
+  const word = t(dbWord(database.status))
   if (counts)
     return (
-      <StatusPill health={stateHealth[database.state]} size={size}>
+      <StatusPill health={database.status.health} size={size}>
         {word}
         <span className="opacity-70">{`${database.ready}/${database.members}`}</span>
       </StatusPill>
     )
   return (
-    <StatusPill health={stateHealth[database.state]} size={size}>
-      {database.state === "ready" || database.members <= 1
+    <StatusPill health={database.status.health} size={size}>
+      {database.status.word === "ready" || database.members <= 1
         ? word
         : `${word}${t("common.sep")}${t("db.membersReady", database.ready, database.members)}`}
     </StatusPill>

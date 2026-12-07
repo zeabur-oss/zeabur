@@ -38,7 +38,7 @@ import {
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { useQuantityFormat } from "@/lib/quantity"
-import { stateHealth } from "@/model/databases"
+import { dbWord } from "@/model/databases"
 import {
   bucketProblem,
   connectable,
@@ -242,8 +242,8 @@ function Overview({
     <div className="flex flex-col gap-7">
       <SummaryCard>
         <SummaryCardMain>
-          <SummaryCardStatus tone={stateHealth[store.state]}>
-            <SummaryCardWord>{t(`db.state.${store.state}`)}</SummaryCardWord>
+          <SummaryCardStatus tone={store.status.health}>
+            <SummaryCardWord>{t(dbWord(store.status))}</SummaryCardWord>
           </SummaryCardStatus>
           <SummaryCardFacts>
             <SummaryCardFact label={t("s3.fact.parts")}>
@@ -260,7 +260,7 @@ function Overview({
             <SummaryCardFact label={t("s3.fact.buckets")}>{store.buckets.length}</SummaryCardFact>
           </SummaryCardFacts>
         </SummaryCardMain>
-        {store.message && store.state !== "ready" ? (
+        {store.message && store.status.word !== "ready" ? (
           <SummaryCardAside>
             <p className="type-meta text-muted-foreground">{t("db.fact.operator")}</p>
             <p className="text-sm wrap-anywhere">{store.message}</p>

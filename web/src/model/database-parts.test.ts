@@ -17,7 +17,7 @@ const mongo = {
   kind: "PerconaServerMongoDB",
   engine: "mongodb",
   name: "mongo",
-  state: "ready",
+  status: { health: "ok", word: "ready" },
   version: "7.0.43-23",
   claims: ["mongod-data-mongo-rs0-0"],
   app: {
@@ -32,7 +32,7 @@ const pg = {
   kind: "Cluster",
   engine: "postgresql",
   name: "pg",
-  state: "ready",
+  status: { health: "ok", word: "ready" },
   version: "17.2",
   storage: "5Gi",
   claims: ["pg-1"],

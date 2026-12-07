@@ -6032,6 +6032,78 @@ export type PodSummary = {
 }
 
 /**
+ * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
+ * `Current` result are Zeabur's names for the kstatus messages.
+ */
+export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
+
+export const ReadinessReason = {
+  latestGenerationNotObserved: "latestGenerationNotObserved",
+  noGeneration: "noGeneration",
+  noObservedGeneration: "noObservedGeneration",
+  lessReplicas: "lessReplicas",
+  lessReady: "lessReady",
+  lessUpdated: "lessUpdated",
+  lessAvailable: "lessAvailable",
+  lessCurrent: "lessCurrent",
+  extraPods: "extraPods",
+  partitionRollout: "partitionRollout",
+  revisionMismatch: "revisionMismatch",
+  replicaSetNotAvailable: "replicaSetNotAvailable",
+  deploymentNotAvailable: "deploymentNotAvailable",
+  noDesiredNumber: "noDesiredNumber",
+  progressDeadlineExceeded: "progressDeadlineExceeded",
+  podNotScheduled: "podNotScheduled",
+  podUnschedulable: "podUnschedulable",
+  podPending: "podPending",
+  podRunningNotReady: "podRunningNotReady",
+  podNotObserved: "podNotObserved",
+  podPhaseUnknown: "podPhaseUnknown",
+  containerCrashLooping: "containerCrashLooping",
+  jobNotStarted: "jobNotStarted",
+  jobFailed: "jobFailed",
+  available: "available",
+  onDelete: "onDelete",
+  partitionRolledOut: "partitionRolledOut",
+  podReady: "podReady",
+  podCompleted: "podCompleted",
+  jobComplete: "jobComplete",
+  jobRunning: "jobRunning",
+  terminating: "terminating",
+  reconciling: "reconciling",
+  stalled: "stalled",
+  conditionFailed: "conditionFailed",
+  notReady: "notReady",
+  ready: "ready",
+  noReadyCondition: "noReadyCondition",
+  namesNotAccepted: "namesNotAccepted",
+  notEstablished: "notEstablished",
+  installing: "installing",
+  established: "established",
+} as const
+
+/**
+ * The kstatus status of an object.
+ */
+export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
+
+export const ReadinessStatus = {
+  current: "current",
+  inProgress: "inProgress",
+  failed: "failed",
+} as const
+
+/**
+ * The [`Status`] of an object and why.
+ */
+export type ObjectReadiness = {
+  /** Why. */
+  reason: ReadinessReason
+  /** The status. */
+  status: ReadinessStatus
+}
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6051,18 +6123,44 @@ export type DatabaseRestored = {
 }
 
 /**
- * How a database is, from its operator's status.
+ * What a service is doing, in one word for a person. An open set: clients must show an unknown
+ * value by its [`Health`].
  */
-export type DatabaseState = (typeof DatabaseState)[keyof typeof DatabaseState]
+export type StatusWord = (typeof StatusWord)[keyof typeof StatusWord]
 
-export const DatabaseState = {
+export const StatusWord = {
   ready: "ready",
-  progressing: "progressing",
+  rollingOut: "rollingOut",
+  failing: "failing",
   degraded: "degraded",
-  failed: "failed",
+  scheduled: "scheduled",
   paused: "paused",
+  failed: "failed",
+  rolloutStuck: "rolloutStuck",
+  scaledToZero: "scaledToZero",
+  completed: "completed",
   unknown: "unknown",
+  building: "building",
+  waitingUpload: "waitingUpload",
 } as const
+
+/**
+ * A service's health, the word for it, and why when a pod keeps failing.
+ */
+export type ServiceStatus = {
+  cause?: PodCause | null
+  /** What its status dot shows. */
+  health: Health
+  /**
+   * The first failing pod's reason, as `kubectl get pods` shows it (`CrashLoopBackOff`), or,
+   * for a pod that runs again after a recent crash, how that crash ended (`Error`); absent
+   * when no pod fails or the kubelet gives no reason.
+   * @nullable
+   */
+  reason?: string | null
+  /** The word for it. */
+  word: StatusWord
+}
 
 /**
  * One database cluster.
@@ -6082,6 +6180,8 @@ export type Database = {
    * empty when they cannot be read.
    */
   claims: string[]
+  /** Its `status.conditions`, as the operator writes them. */
+  conditions: Condition[]
   /** Where and as whom to connect. */
   connection: DatabaseConnection
   /**
@@ -6145,6 +6245,7 @@ export type Database = {
   primary?: string | null
   /** The provider (module id). */
   provider: string
+  readiness?: ObjectReadiness | null
   /** Members ready. */
   ready: number
   /** The object's plural resource name. */
@@ -6155,8 +6256,8 @@ export type Database = {
    */
   resources?: DatabaseResources
   restored?: DatabaseRestored | null
-  /** How it is. */
-  state: DatabaseState
+  /** How it is, for its status dot and word. */
+  status: ServiceStatus
   /**
    * The size of each member's volume, as asked for.
    * @nullable
@@ -7554,28 +7655,6 @@ export type GitRepositoryPathSegment = string
  * @pattern ^(https?|ssh)$
  */
 export type GitUrlScheme = string
-
-/**
- * What a service is doing, in one word for a person. An open set: clients must show an unknown
- * value by its [`Health`].
- */
-export type StatusWord = (typeof StatusWord)[keyof typeof StatusWord]
-
-export const StatusWord = {
-  ready: "ready",
-  rollingOut: "rollingOut",
-  failing: "failing",
-  degraded: "degraded",
-  scheduled: "scheduled",
-  paused: "paused",
-  failed: "failed",
-  rolloutStuck: "rolloutStuck",
-  scaledToZero: "scaledToZero",
-  completed: "completed",
-  unknown: "unknown",
-  building: "building",
-  waitingUpload: "waitingUpload",
-} as const
 
 /**
  * What is wrong, in a few words.
@@ -9305,78 +9384,6 @@ export type ObjectDocumentSecretData = { [key: string]: string } | null
 export type ObjectDocumentStatus = { [key: string]: unknown } | null
 
 /**
- * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
- * `Current` result are Zeabur's names for the kstatus messages.
- */
-export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
-
-export const ReadinessReason = {
-  latestGenerationNotObserved: "latestGenerationNotObserved",
-  noGeneration: "noGeneration",
-  noObservedGeneration: "noObservedGeneration",
-  lessReplicas: "lessReplicas",
-  lessReady: "lessReady",
-  lessUpdated: "lessUpdated",
-  lessAvailable: "lessAvailable",
-  lessCurrent: "lessCurrent",
-  extraPods: "extraPods",
-  partitionRollout: "partitionRollout",
-  revisionMismatch: "revisionMismatch",
-  replicaSetNotAvailable: "replicaSetNotAvailable",
-  deploymentNotAvailable: "deploymentNotAvailable",
-  noDesiredNumber: "noDesiredNumber",
-  progressDeadlineExceeded: "progressDeadlineExceeded",
-  podNotScheduled: "podNotScheduled",
-  podUnschedulable: "podUnschedulable",
-  podPending: "podPending",
-  podRunningNotReady: "podRunningNotReady",
-  podNotObserved: "podNotObserved",
-  podPhaseUnknown: "podPhaseUnknown",
-  containerCrashLooping: "containerCrashLooping",
-  jobNotStarted: "jobNotStarted",
-  jobFailed: "jobFailed",
-  available: "available",
-  onDelete: "onDelete",
-  partitionRolledOut: "partitionRolledOut",
-  podReady: "podReady",
-  podCompleted: "podCompleted",
-  jobComplete: "jobComplete",
-  jobRunning: "jobRunning",
-  terminating: "terminating",
-  reconciling: "reconciling",
-  stalled: "stalled",
-  conditionFailed: "conditionFailed",
-  notReady: "notReady",
-  ready: "ready",
-  noReadyCondition: "noReadyCondition",
-  namesNotAccepted: "namesNotAccepted",
-  notEstablished: "notEstablished",
-  installing: "installing",
-  established: "established",
-} as const
-
-/**
- * The kstatus status of an object.
- */
-export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
-
-export const ReadinessStatus = {
-  current: "current",
-  inProgress: "inProgress",
-  failed: "failed",
-} as const
-
-/**
- * The [`Status`] of an object and why.
- */
-export type ObjectReadiness = {
-  /** Why. */
-  reason: ReadinessReason
-  /** The status. */
-  status: ReadinessStatus
-}
-
-/**
  * One object as YAML.
  */
 export type ObjectDocument = {
@@ -10321,24 +10328,6 @@ export type WorkloadSelector = {
 }
 
 /**
- * A service's health, the word for it, and why when a pod keeps failing.
- */
-export type ServiceStatus = {
-  cause?: PodCause | null
-  /** What its status dot shows. */
-  health: Health
-  /**
-   * The first failing pod's reason, as `kubectl get pods` shows it (`CrashLoopBackOff`), or,
-   * for a pod that runs again after a recent crash, how that crash ended (`Error`); absent
-   * when no pod fails or the kubelet gives no reason.
-   * @nullable
-   */
-  reason?: string | null
-  /** The word for it. */
-  word: StatusWord
-}
-
-/**
  * A service's verdict, from its status, its diagnoses and its pods.
  */
 export type ServiceVerdict = {
@@ -11146,6 +11135,8 @@ export type SeaweedObjectStorage = {
   accessKey?: SeaweedAccessKey | null
   /** Its buckets, by name. */
   buckets: SeaweedBucket[]
+  /** Its `status.conditions`, as the operator writes them. */
+  conditions: Condition[]
   connection?: DatabaseConnection | null
   /**
    * When it was created.
@@ -11182,10 +11173,11 @@ export type SeaweedObjectStorage = {
    * cannot be read.
    */
   pods: PodSummary[]
+  readiness?: ObjectReadiness | null
   /** Pods ready. */
   ready: number
-  /** How it is. */
-  state: DatabaseState
+  /** How it is, for its status dot and word. */
+  status: ServiceStatus
   /**
    * The size of each volume server's disk, as asked for.
    * @nullable

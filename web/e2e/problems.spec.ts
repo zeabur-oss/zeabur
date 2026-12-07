@@ -231,7 +231,8 @@ test("a folder whose files cannot be counted can still be left undeleted", async
         origin: origin("Seaweed", "files"),
         pods: [],
         ready: 0,
-        state: "unknown",
+        status: { health: "idle", word: "unknown" },
+        conditions: [],
       },
     ],
   })

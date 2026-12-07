@@ -36,7 +36,7 @@ import {
 } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, keysSecret, needsKeys, type S3Target } from "@/model/s3-destinations"
-import type { Event, Health } from "@/model/service"
+import type { Event } from "@/model/service"
 import { unreadAsWhole } from "@/lib/status"
 
 export type Database = Schemas.Database
@@ -1452,13 +1452,19 @@ export function removeBackupSummary(t: Translate, run: Schemas.BackupRun) {
   }
 }
 
-export const stateHealth: Record<Schemas.DatabaseState, Health> = {
-  ready: "ok",
-  progressing: "progress",
-  degraded: "warn",
-  failed: "fail",
-  paused: "idle",
-  unknown: "idle",
+/** The key of the database name for the word of `status`; a word a database never gets reads as unknown. */
+export const dbWord = (status: Schemas.ServiceStatus) => {
+  switch (status.word) {
+    case "ready":
+    case "degraded":
+    case "failed":
+    case "paused":
+      return `db.state.${status.word}` as const
+    case "rollingOut":
+      return "db.state.progressing" as const
+    default:
+      return "db.state.unknown" as const
+  }
 }
 
 /** Whether backups can be taken now: a target is set and in use. */

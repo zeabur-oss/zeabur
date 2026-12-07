@@ -71,7 +71,7 @@ pub struct DatabaseOperator {
 }
 
 /// A project's databases.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDatabases {
     /// One per operator this build knows.

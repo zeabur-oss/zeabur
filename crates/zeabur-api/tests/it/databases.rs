@@ -394,7 +394,8 @@ mod tests {
         let events = named(&answer, "events");
         assert_eq!(events["engine"], "mongodb");
         assert_eq!(events["unmanaged"], true);
-        assert_eq!(events["state"], "ready");
+        assert_eq!(events["status"], json!({"health": "ok", "word": "ready"}));
+        assert_eq!(events["readiness"], Value::Null);
         assert_eq!(events["pods"][0]["name"], "events-0");
         assert_eq!(events["connection"]["host"], "events-svc.shop.svc");
         assert_eq!(events["connection"]["secret"], "events-admin-app");

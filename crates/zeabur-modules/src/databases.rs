@@ -22,7 +22,8 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::Status;
+use zeabur_model::readiness::{Condition, GenericStatus, Readiness};
+use zeabur_model::{ServiceStatus, Status, StatusWord};
 
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::{Module, Read};
@@ -247,10 +248,9 @@ impl DatabaseProvider {
     }
 }
 
-/// How a database is, from its operator's status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = DatabaseState)]
+/// How a database is: the server's own conclusion from its readiness, or its operator's phase,
+/// joined with its member counts and a pause. Sent as the [`ServiceStatus`] of [`State::status`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// Every member is ready.
     Ready,
@@ -276,6 +276,24 @@ impl State {
             Self::Degraded => zeabur_model::Health::Warn,
             Self::Failed => zeabur_model::Health::Fail,
             Self::Paused | Self::Unknown => zeabur_model::Health::Idle,
+        }
+    }
+
+    /// The status a database in this state sends: the same shape a service sends.
+    #[must_use]
+    pub const fn status(self) -> ServiceStatus {
+        ServiceStatus {
+            health: self.health(),
+            word: match self {
+                Self::Ready => StatusWord::Ready,
+                Self::Progressing => StatusWord::RollingOut,
+                Self::Degraded => StatusWord::Degraded,
+                Self::Failed => StatusWord::Failed,
+                Self::Paused => StatusWord::Paused,
+                Self::Unknown => StatusWord::Unknown,
+            },
+            reason: None,
+            cause: None,
         }
     }
 }
@@ -433,7 +451,7 @@ pub struct Restored {
 }
 
 /// One database cluster.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Database {
     /// The object it is read from.
@@ -458,8 +476,15 @@ pub struct Database {
     /// ([`zeabur_model::adapters::group::group_with`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
-    /// How it is.
+    /// How it is, for its status dot and word.
+    #[serde(rename = "status", serialize_with = "serialize_status")]
+    #[schema(value_type = ServiceStatus)]
     pub state: State,
+    /// Its kstatus readiness; `None` for an operator that writes only a phase.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
+    /// Its `status.conditions`, as the operator writes them.
+    pub conditions: Vec<Condition>,
     /// The operator's own words for it (`Cluster in healthy state`, `ready`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
@@ -554,6 +579,8 @@ impl Database {
             kind: read.kind.to_owned(),
             resource: read.resource.to_owned(),
             state: State::Unknown,
+            readiness: None,
+            conditions: Vec::new(),
             phase: None,
             message: Some(error.to_string()),
             members: 0,
@@ -733,6 +760,28 @@ pub(crate) fn tag(image: &str) -> Option<&str> {
     last.split_once(':').map(|(_, tag)| tag)
 }
 
+/// Serializes a [`State`] as its [`ServiceStatus`].
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's serialize_with passes a reference"
+)]
+pub(crate) fn serialize_status<S: serde::Serializer>(
+    state: &State,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    state.status().serialize(serializer)
+}
+
+/// The `status.conditions` of `object`, as its operator writes them.
+#[must_use]
+pub(crate) fn conditions(object: &DynamicObject) -> Vec<Condition> {
+    object
+        .data
+        .get("status")
+        .and_then(|status| GenericStatus::deserialize(status).ok())
+        .map_or_else(Vec::new, |status| status.conditions)
+}
+
 /// The state of a database from what members are ready, once the operator says it is serving.
 pub(crate) const fn by_members(members: i64, ready: i64) -> State {
     if ready <= 0 {
@@ -741,6 +790,46 @@ pub(crate) const fn by_members(members: i64, ready: i64) -> State {
         State::Degraded
     } else {
         State::Ready
+    }
+}
+
+/// A known reason, an unknown reason and no conditions, for each operator's tests.
+#[cfg(test)]
+pub(crate) mod cases {
+    use serde_json::{Value, json};
+    use zeabur_model::readiness::{Condition, Reason, Status};
+
+    /// `status.conditions` to write, none in the last case, and the readiness the kstatus
+    /// generic rule gives each.
+    pub(crate) fn conditions() -> [(Option<Value>, (Status, Reason)); 3] {
+        let ready = |status: &str, reason: &str| {
+            json!([{"type": "Ready", "status": status, "reason": reason, "message": "m",
+                "lastTransitionTime": "2026-10-22T16:02:02Z"}])
+        };
+        [
+            (
+                Some(ready("True", "Available")),
+                (Status::Current, Reason::Ready),
+            ),
+            (
+                Some(ready("False", "SomethingNew")),
+                (Status::InProgress, Reason::NotReady),
+            ),
+            (None, (Status::Current, Reason::NoReadyCondition)),
+        ]
+    }
+
+    /// `status` with the case's conditions.
+    pub(crate) fn with(mut status: Value, conditions: Option<&Value>) -> Value {
+        if let Some(conditions) = conditions {
+            status["conditions"] = conditions.clone();
+        }
+        status
+    }
+
+    /// The conditions the API sends: as written, or none.
+    pub(crate) fn sent(conditions: Option<&Value>) -> Vec<Condition> {
+        conditions.map_or_else(Vec::new, |c| serde_json::from_value(c.clone()).unwrap())
     }
 }
 

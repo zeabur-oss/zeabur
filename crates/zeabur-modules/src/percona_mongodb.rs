@@ -331,6 +331,8 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state: state(word, members, ready),
+        readiness: None,
+        conditions: databases::conditions(cluster),
         phase: word.and_then(wire_name),
         message: status.and_then(|s| filled(s.message.as_ref())),
         members,
@@ -674,5 +676,16 @@ mod tests {
         assert_eq!(db.version.as_deref(), Some("8.0.32-14"));
         assert_eq!(db.backups.runs[0].name, "backup1");
         assert_eq!(db.backups.runs[0].error, None);
+    }
+
+    #[test]
+    fn a_state_gives_no_readiness_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in databases::cases::conditions() {
+            let status = databases::cases::with(json!({"state": "ready"}), conditions.as_ref());
+            let spec = json!({"replsets": [{"name": "rs0", "size": 1}]});
+            let db = database("shop", &cluster(spec, Some(status)), &[]);
+            assert_eq!(db.readiness, None, "{readiness:?}");
+            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+        }
     }
 }
