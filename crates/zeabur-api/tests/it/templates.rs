@@ -134,13 +134,16 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{applied}");
         let password = cluster
             .inspect(|s| {
-                s.writes.iter().find_map(|w| match &w.body {
-                    WriteBody::Create(body) if body["metadata"]["name"] == "miniflux-secrets" => {
-                        body["stringData"]["admin-password"]
-                            .as_str()
-                            .map(str::to_owned)
+                s.writes.iter().find_map(|w| {
+                    let WriteBody::Create(body) = &w.body else {
+                        return None;
+                    };
+                    if body["metadata"]["name"] != "miniflux-secrets" {
+                        return None;
                     }
-                    _ => None,
+                    body["stringData"]["admin-password"]
+                        .as_str()
+                        .map(str::to_owned)
                 })
             })
             .unwrap()
