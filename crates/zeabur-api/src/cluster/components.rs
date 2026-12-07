@@ -2309,7 +2309,8 @@ fn relabels(desired: &DynamicObject, found: &DynamicObject) -> bool {
 }
 
 /// What kube-apiserver warns about applying `body` to `target`, from a dry run; none when it
-/// refuses, which the apply's own dry run reports.
+/// refuses, which the apply's own dry run reports. The dry run is forced, so a field another
+/// manager owns does not hide the warnings of a write the person may take over.
 #[expect(
     clippy::disallowed_types,
     reason = "chart values and component objects of any kind"
@@ -2324,7 +2325,7 @@ async fn warnings(
     let dry_run = send(
         cluster,
         target.clone(),
-        WriteBody::Apply(body),
+        apply_body(FIELD_MANAGER, body, true),
         true,
         Denied::new(
             "patch",

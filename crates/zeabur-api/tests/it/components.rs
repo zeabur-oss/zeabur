@@ -1258,6 +1258,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_namespace_whose_level_kubectl_set_keeps_it_when_its_pods_break_the_declared_one() {
+        let cluster = cluster();
+        let namespace = serde_json::from_value(json!({
+            "metadata": {"name": "cert-manager",
+                         "labels": {"pod-security.kubernetes.io/enforce": "privileged"},
+                         "managedFields": [{"manager": "kubectl", "operation": "Update",
+                             "apiVersion": "v1", "fieldsType": "FieldsV1", "fieldsV1": {
+                                 "f:metadata": {"f:labels": {
+                                     "f:pod-security.kubernetes.io/enforce": {}}}}}]},
+        }))
+        .unwrap();
+        cluster.update(|s| {
+            s.namespaces.push(namespace);
+            s.write_warnings.insert(
+                "Namespace/cert-manager".to_owned(),
+                vec![
+                    "existing pods in namespace \"cert-manager\" violate the new PodSecurity \
+                     enforce level \"restricted:latest\""
+                        .to_owned(),
+                ],
+            );
+        });
+        let app = app(&cluster, false);
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        let namespace = plan["steps"][0]["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == "Namespace")
+            .unwrap();
+        assert!(namespace.get("conflicts").is_none(), "{namespace}");
+        assert!(
+            namespace["yaml"]
+                .as_str()
+                .unwrap()
+                .contains("enforce: privileged"),
+            "{namespace}"
+        );
+        call(&app, "apply", "install", "0.7.3").await;
+        assert_eq!(enforce(&cluster), "privileged");
+    }
+
+    #[tokio::test]
     async fn a_namespace_whose_pods_meet_the_declared_level_gets_it() {
         let cluster = cluster();
         privileged_cert_manager(&cluster);
