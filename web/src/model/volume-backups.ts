@@ -1,14 +1,9 @@
-// A volume's backups with K8up. The server builds the changes that set a schedule up
-// (`planVolumeBackups`); this module reads schedules and builds the one-off changes.
+// A volume's backups with K8up. The server builds the changes that set a schedule up, stop it
+// and back up now; this module reads schedules.
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { DEFAULT_TIME } from "@/lib/backup-time"
-import {
-  backupName,
-  targetProblems,
-  type BackupTarget,
-  type TargetProblem,
-} from "@/model/databases"
+import { targetProblems, type BackupTarget, type TargetProblem } from "@/model/databases"
 import { providerState, type ProviderState } from "@/lib/status"
 
 type Change = Schemas.Change
@@ -72,11 +67,6 @@ export const labelable = (claim: string) => claim.length <= 63
 
 const scheduleName = (claim: string) => `${claim}-backup`
 
-const create = (object: Record<string, unknown>): Change => ({
-  op: "create",
-  object: { ...object },
-})
-
 /** The form as `planVolumeBackups` takes it. */
 export function volumeBackupForm(target: VolumeTarget, as: BackupUser): Schemas.VolumeBackupForm {
   const { endpoint, bucket, path, region, time, keepDays, keepLast, keepWeekly } = target
@@ -112,27 +102,6 @@ export function scheduleOf(
 /** Whether `schedule` is the one made for `claim` alone, so stopping it stops nothing else. */
 export const ownSchedule = (schedule: Schedule, claim: string) =>
   schedule.name.endsWith(`/${scheduleName(claim)}`)
-
-/** The deletes that stop `schedule`. The Secret stays: its password restores the backups taken. */
-export function stopVolumeBackups(schedule: Schedule): Change[] {
-  const name = schedule.name.slice(schedule.name.indexOf("/") + 1)
-  const runNow = schedule.runNow as { spec?: { podConfigRef?: { name?: string } } } | undefined
-  const podConfig = runNow?.spec?.podConfigRef?.name
-  const k8up = (resource: string) => ({ group: "k8up.io", version: "v1", resource })
-  return [
-    { op: "delete", resource: k8up("schedules"), name },
-    ...(podConfig
-      ? [{ op: "delete" as const, resource: k8up("podconfigs"), name: podConfig }]
-      : []),
-  ]
-}
-
-/** One backup of `claim` now, as its schedule would take it. */
-export function backUpVolumeNow(schedule: Schedule, claim: string, now: Date): Change[] {
-  const object = schedule.runNow as Record<string, unknown> | undefined
-  if (!object) return []
-  return [create({ ...object, metadata: { name: backupName(claim, now) } })]
-}
 
 export const k8upOf = (data: ProjectBackups) => data.providers.find((p) => p.module === "k8up")
 

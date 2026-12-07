@@ -5067,6 +5067,43 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volumes/{claim}/backups/now/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The change that backs `claim` up now, read as the person: a `Backup` that runs once the
+        schedule that covers the claim, as the project's backups show it. Nothing is written.
+      operationId: planVolumeBackupNow
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claim
+        in: path
+        description: The claim
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/volumes/{claim}/backups/plan":
     post:
       tags:
@@ -5102,6 +5139,44 @@ paths:
               schema:
                 $ref: "#/components/schemas/Draft"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volumes/{claim}/backups/stop/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
+        `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
+        backups taken. Nothing is written.
+      operationId: planStopVolumeBackups
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claim
+        in: path
+        description: The claim
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -6263,13 +6338,6 @@ components:
             format: int64
           propertyNames:
             type: string
-        runNow:
-          type:
-          - object
-          - "null"
-          description: |-
-            The object that runs it once, without `metadata`: for K8up, a `Backup` with the schedule's
-            backup spec and backend.
         targets:
           type: array
           items:

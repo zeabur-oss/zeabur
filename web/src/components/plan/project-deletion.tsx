@@ -2,16 +2,18 @@
 // for a backup's; the person comes back to delete once it has run.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { CoverageRow, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { bounded } from "@/components/plan/groups"
 import type { PlanAsk } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT, type Translate } from "@/i18n"
 import { backUpNow, backUpNowSummary, canBackUpNow } from "@/model/databases"
@@ -22,7 +24,7 @@ import {
   recentBackup,
   restoreAfterDeletion,
 } from "@/model/project-deletion"
-import { backUpVolumeNow, scheduleOf } from "@/model/volume-backups"
+import { scheduleOf } from "@/model/volume-backups"
 
 type DeletesProject = Extract<Schemas.PlanWarning, { type: "deletesProject" }>
 type Target = Schemas.BackupTarget
@@ -144,12 +146,14 @@ function Deletion({
   const databases = useQuery(databasesQuery(project)).data?.items ?? []
   const now = new Date()
   const { staying } = backupFates(deletion.backups)
-  const backUp = (ask: PlanAsk) => (
-    <Button variant="outline" size="xs" onClick={() => reopen(ask)}>
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const backUpButton = (onClick: () => void) => (
+    <Button variant="outline" size="xs" onClick={onClick}>
       <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
       {t("deletion.backUpFirst")}
     </Button>
   )
+  const backUp = (ask: PlanAsk) => backUpButton(() => reopen(ask))
   const databaseAction = (name: string, coverage: Coverage): ReactNode => {
     const database = databases.find((d) => d.name === name)
     if (recentBackup(lastOf(coverage)) || !database) return null
@@ -162,9 +166,14 @@ function Deletion({
   }
   const volumeAction = (claim: string, coverage: Coverage): ReactNode => {
     const schedule = backups ? scheduleOf(backups, claim) : undefined
-    if (recentBackup(lastOf(coverage)) || !schedule) return null
-    const changes = backUpVolumeNow(schedule, claim, now)
-    return changes.length > 0 ? backUp({ title: t("deletion.backUpVolume", claim), changes }) : null
+    if (recentBackup(lastOf(coverage)) || !schedule || schedule.error) return null
+    return backUpButton(() => {
+      setFailure(undefined)
+      void zeabur
+        .planVolumeBackupNow(project, claim)
+        .then(({ changes }) => reopen({ title: t("deletion.backUpVolume", claim), changes }))
+        .catch(setFailure)
+    })
   }
   return (
     <div className="mt-4 flex flex-col gap-4">
@@ -209,6 +218,7 @@ function Deletion({
             })}
           </ul>
         ) : null}
+        {failure ? <Problem error={failure} /> : null}
         {deletion.toolsPods.length > 0 ? (
           <p className="type-meta text-muted-foreground">{t("deletion.toolsPods")}</p>
         ) : null}

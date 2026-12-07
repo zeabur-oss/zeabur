@@ -20,12 +20,6 @@ use zeabur_model::{
     Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the object is the provider's own kind, sent for the run as it is"
-)]
-type ProviderObject = serde_json::Value;
-
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -158,12 +152,6 @@ pub struct Schedule {
     /// `yearly`), when the provider counts them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retention: BTreeMap<String, i64>,
-    /// The object that runs it once, without `metadata`: for K8up, a `Backup` with the schedule's
-    /// backup spec and backend.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<Object>)]
-    // Edge: the object is the provider's own kind, sent for the run as it is.
-    pub run_now: Option<ProviderObject>,
     /// The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
