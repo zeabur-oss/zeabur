@@ -1,6 +1,7 @@
-//! A failed request or read, as Kubernetes answers it: `meta/v1` `Status`, `StatusDetails` and
-//! `StatusCause` [api-conventions], and the answer of an access review
-//! (`authorization.k8s.io/v1` `SubjectAccessReviewStatus`).
+//! A failed request or read, and the answer of an access review, as Kubernetes gives them.
+//!
+//! `meta/v1` `Status`, `StatusDetails` and `StatusCause` [api-conventions], and
+//! `authorization.k8s.io/v1` `SubjectAccessReviewStatus`.
 //!
 //! A read that kube-apiserver refuses keeps its answer. A failure Zeabur finds itself (an absent
 //! API, an operator's object that does not read) is built the way
@@ -358,16 +359,10 @@ impl AccessReview {
     /// Allowed when both are; denied when either is denied; otherwise not known.
     #[must_use]
     pub fn and(self, other: Self) -> Self {
-        if self.allowed && other.allowed {
-            Self::allowed()
-        } else if !self.allowed && self.denied {
+        if self.denied || (!other.denied && !self.allowed) {
             self
-        } else if !other.allowed && other.denied {
-            other
-        } else if self.allowed {
-            other
         } else {
-            self
+            other
         }
     }
 

@@ -27,6 +27,7 @@ use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Problem, Status};
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::table::Table;
 
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 
@@ -250,6 +251,14 @@ pub trait Cluster: Send + Sync {
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<DynamicObject>>>;
+
+    /// The objects of `resource` in `namespace` as kube-apiserver's Table rendering, the columns
+    /// `kubectl get` prints; `None` when its API is not installed.
+    fn list_table<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: &'a str,
+    ) -> Answer<'a, Option<Table>>;
 
     /// Only the metadata of the objects of `resource` in `namespace` (every namespace when
     /// `None`), as `kubectl get` reads it for a table; `None` when its API is not installed.
@@ -868,9 +877,9 @@ impl Unreadable {
             return status;
         }
         let (kind, group) = resource.split_once('.').unwrap_or((resource.as_str(), ""));
-        let mut details = status.details.clone().map(|d| *d).unwrap_or_default();
-        details.kind = kind.to_owned();
-        details.group = group.to_owned();
+        let mut details = status.details.as_deref().cloned().unwrap_or_default();
+        kind.clone_into(&mut details.kind);
+        group.clone_into(&mut details.group);
         status.with_details(details)
     }
 }

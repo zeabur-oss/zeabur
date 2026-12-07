@@ -15,6 +15,7 @@ import {
 import { route as cluster } from "@/routes/cluster/layout.route"
 import { route as clusterNotifications } from "@/routes/cluster/notifications.route"
 import { route as clusterOverview } from "@/routes/cluster/page.route"
+import { route as clusterSettings } from "@/routes/cluster/settings.route"
 import { route as database } from "@/routes/database/page.route"
 import { route as home } from "@/routes/home.route"
 import { route as members } from "@/routes/members.route"
@@ -44,6 +45,8 @@ import { route as settings } from "@/routes/settings.route"
 //                                              the way back to that project's Git form)
 //   /cluster/github-app/continue               sends the App's manifest to GitHub (?state=…); the
 //                                              server lets this page's forms go to GitHub
+//   /cluster/settings                          the cluster's name, sign-in and usage history
+//                                              store, for those who may change one
 //   /projects                                  every project and namespace
 //   /projects/$project                         the project: its problems, then its services as a
 //                                              map or a list (?view=map|list, ?service=… quick look)
@@ -60,7 +63,7 @@ import { route as settings } from "@/routes/settings.route"
 //                                              events|settings (Overview when absent), and
 //                                              Settings' YAML view (?mode=yaml)
 //   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|events|settings, Files with ?bucket= and ?prefix=
-//   /settings                                  preferences, the signed-in person, About
+//   /settings                                  personal preferences: language and theme
 //   /account                                   your account: who you are, your role in each
 //                                              project, a link to manage how you sign in
 //   /members                                   everyone Zeabur Identity signs in: invite, setup
@@ -75,6 +78,7 @@ export const router = createRouter({
       clusterOverview,
       clusterBackups,
       clusterNotifications,
+      clusterSettings,
       components,
       gitHubApp,
       gitHubAppContinue,

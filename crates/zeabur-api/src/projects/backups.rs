@@ -305,7 +305,7 @@ async fn gather(
             ..Findings::default()
         })
     });
-    g.findings.extend(refused.collect::<Vec<_>>());
+    g.findings.extend(refused);
 
     Ok(g)
 }

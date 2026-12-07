@@ -26,6 +26,7 @@ use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostPar
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::table::Table;
 
 use crate::gateway_class::GatewayClass;
 use crate::helm_controller::helmcharts::HelmChart;
@@ -847,6 +848,17 @@ impl Cluster for UserClient {
         bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
             objects::list_objects(self.kube(), resource, namespace).await
+        })
+    }
+
+    fn list_table<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: &'a str,
+    ) -> Answer<'a, Option<Table>> {
+        bounded(self.deadline, async move {
+            names::namespace(namespace)?;
+            objects::list_table(self.kube(), resource, namespace).await
         })
     }
 

@@ -738,7 +738,7 @@ mod tests {
             None
         );
         let json = serde_json::to_value(Problem::from_kubernetes(busy, "pods")).unwrap();
-        assert_eq!(json["kubernetes"]["retryAfterSeconds"], 3);
+        assert_eq!(json["kubernetes"]["details"]["retryAfterSeconds"], 3);
         assert!(json.get("reason").is_none());
     }
 

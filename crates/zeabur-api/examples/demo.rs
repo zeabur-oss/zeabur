@@ -115,7 +115,7 @@ use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::memory::{MemoryCluster, State};
+use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
 use zeabur_kube::{
     Cluster, ClusterFacts, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
@@ -788,6 +788,7 @@ fn state() -> State {
             namespace("zeabur-api-tokens", false),
         ],
         objects,
+        printer_columns: printer_columns(),
         events: data.events,
         nodes: data.nodes,
         replica_sets: data.replica_sets,
@@ -1628,6 +1629,54 @@ fn deleting(state: &mut State) {
 }
 
 /// K8up, unless `ZEABUR_DEMO_K8UP` is `none`.
+/// The `additionalPrinterColumns` of the CRDs in the upstream charts: k8up's `Restore` and the
+/// External Secrets Operator's `ExternalSecret`.
+fn printer_columns() -> BTreeMap<String, Vec<PrinterColumn>> {
+    let column = |name: &str, type_: &str, json_path: &str| PrinterColumn {
+        name: name.to_owned(),
+        type_: type_.to_owned(),
+        json_path: json_path.to_owned(),
+        priority: 0,
+    };
+    BTreeMap::from([
+        (
+            "restores.k8up.io".to_owned(),
+            vec![
+                column(
+                    "Schedule Ref",
+                    "string",
+                    r#".metadata.ownerReferences[?(@.kind == "Schedule")].name"#,
+                ),
+                column(
+                    "Completion",
+                    "string",
+                    r#".status.conditions[?(@.type == "Completed")].reason"#,
+                ),
+                column("Age", "date", ".metadata.creationTimestamp"),
+            ],
+        ),
+        (
+            "externalsecrets.external-secrets.io".to_owned(),
+            vec![
+                column("StoreType", "string", ".spec.secretStoreRef.kind"),
+                column("Store", "string", ".spec.secretStoreRef.name"),
+                column("Refresh Interval", "string", ".spec.refreshInterval"),
+                column(
+                    "Status",
+                    "string",
+                    r#".status.conditions[?(@.type=="Ready")].reason"#,
+                ),
+                column(
+                    "Ready",
+                    "string",
+                    r#".status.conditions[?(@.type=="Ready")].status"#,
+                ),
+                column("Last Sync", "date", ".status.refreshTime"),
+            ],
+        ),
+    ])
+}
+
 fn k8up_installed() -> bool {
     std::env::var("ZEABUR_DEMO_K8UP").unwrap_or_default() != "none"
 }

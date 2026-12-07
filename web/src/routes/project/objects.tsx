@@ -24,6 +24,7 @@ import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
+import { OtherResources } from "@/routes/project/other-resources"
 import {
   Empty,
   EmptyDescription,
@@ -126,26 +127,33 @@ export function ObjectsPage() {
         ) : base.isError ? (
           <Problem error={base.error} />
         ) : (
-          <ObjectList
-            kinds={[...kinds.values()]}
-            unreadable={[...unreadable.values()]}
-            loading={loading}
-            pins={pins}
-            scanning={scanned.isFetching}
-            updated={updated}
-            refreshing={base.isFetching}
-            query={query}
-            onQuery={(value) => {
-              setQuery(value)
-              set({ q: value || undefined })
-            }}
-            generated={search.generated ?? false}
-            onGenerated={(value) => set({ generated: value || undefined })}
-            empty={search.empty ?? false}
-            onEmpty={(value) => set({ empty: value || undefined })}
-            onRefresh={() => void refreshObjects(project)}
-            onOpen={(key) => set({ object: key })}
-          />
+          <>
+            <OtherResources
+              project={project}
+              kinds={[...kinds.values()]}
+              onOpen={(key) => set({ object: key })}
+            />
+            <ObjectList
+              kinds={[...kinds.values()]}
+              unreadable={[...unreadable.values()]}
+              loading={loading}
+              pins={pins}
+              scanning={scanned.isFetching}
+              updated={updated}
+              refreshing={base.isFetching}
+              query={query}
+              onQuery={(value) => {
+                setQuery(value)
+                set({ q: value || undefined })
+              }}
+              generated={search.generated ?? false}
+              onGenerated={(value) => set({ generated: value || undefined })}
+              empty={search.empty ?? false}
+              onEmpty={(value) => set({ empty: value || undefined })}
+              onRefresh={() => void refreshObjects(project)}
+              onOpen={(key) => set({ object: key })}
+            />
+          </>
         )}
       </PageColumn>
       {address ? (

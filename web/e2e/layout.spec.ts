@@ -128,7 +128,7 @@ for (const width of [1440, 1960]) {
 }
 
 test("every settings card starts its values at one left edge", async ({ page }) => {
-  await page.goto("/settings")
+  await page.goto("/cluster/settings")
   const cards = page.locator("main section")
   await expect(
     page.getByRole("region", { name: "Usage history" }).locator("dd").first(),

@@ -34,8 +34,6 @@ use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
-/// The `apiVersion` the views read, named in a gap.
-
 /// The module.
 pub static MODULE: Module = Module {
     id: "seaweedfs-operator",

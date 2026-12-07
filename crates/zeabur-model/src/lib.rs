@@ -25,6 +25,7 @@ pub mod readiness;
 mod reload;
 mod source;
 pub mod status;
+pub mod table;
 mod trace;
 mod verdict;
 mod workload;

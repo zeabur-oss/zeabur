@@ -423,7 +423,7 @@ mod tests {
             .iter()
             .find(|o| o["module"] == "moco")
             .unwrap();
-        assert_eq!(crate::read_error(&moco), "");
+        assert_eq!(crate::read_error(moco), "");
         assert_eq!(moco["backupsError"]["reason"], "Forbidden");
         let mysql = named(&answer, "mysql");
         assert_eq!(mysql["backups"]["runs"], json!([]));
@@ -543,7 +543,7 @@ mod tests {
             .iter()
             .find(|o| o["module"] == "mongodb-kubernetes")
             .unwrap();
-        assert_eq!(crate::read_error(&operator), "Forbidden");
+        assert_eq!(crate::read_error(operator), "Forbidden");
         assert!(
             answer["errors"]
                 .as_array()

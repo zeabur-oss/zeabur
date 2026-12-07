@@ -1529,7 +1529,7 @@ mod tests {
             .iter()
             .find(|p| p["module"] == "velero")
             .unwrap();
-        assert_eq!(crate::read_error(&velero), "NotFound", "{project}");
+        assert_eq!(crate::read_error(velero), "NotFound", "{project}");
     }
 
     #[tokio::test]
