@@ -811,7 +811,7 @@ mod tests {
         let cluster = with_shop();
         let _velero = backup_store(&cluster).await;
         let app = app(&cluster);
-        let request = json!({"op": "restore", "backup": "zeabur-1", "namespace": "shop", "into": "shop-copy"});
+        let request = json!({"op": "restore", "backup": "zeabur-1", "namespace": "shop", "into": " shop-copy "});
         let (planned, done) = applied(&app, &request).await;
         let copy = &planned["copy"];
         assert_eq!(copy["sameName"], false);

@@ -1924,7 +1924,7 @@ fn out_of_scope(
             )
     } else if target.is("", "namespaces") {
         creates
-            && matches!(request, BackupsPlanRequest::Restore { into: Some(into), .. } if *into == target.name)
+            && matches!(request, BackupsPlanRequest::Restore { into: Some(into), .. } if into.trim() == target.name)
     } else {
         routes().iter().any(|r| target.is(&r.group, &r.resource))
             && matches!(request, BackupsPlanRequest::MoveDomains { from, to }
