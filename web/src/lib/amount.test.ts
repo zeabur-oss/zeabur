@@ -83,6 +83,17 @@ describe("a ResourceList", () => {
     expect(millicoresOf({ cpu: "2" })).toBe(2000)
   })
 
+  test("reads every Kubernetes quantity form and rounds up as the server does", () => {
+    expect(millicoresOf({ cpu: "1e3" })).toBe(1_000_000)
+    expect(millicoresOf({ cpu: "0.1" })).toBe(100)
+    expect(millicoresOf({ cpu: "1500000n" })).toBe(2)
+    expect(millicoresOf({ cpu: "250u" })).toBe(1)
+    expect(memoryOf({ memory: "400m" })).toBe(1)
+    expect(memoryOf({ memory: "1.5Gi" })).toBe(1.5 * 2 ** 30)
+    expect(memoryOf({ memory: "5E-1" })).toBe(1)
+    expect(memoryOf({ memory: "128M" })).toBe(128e6)
+  })
+
   test("has no amount for what is absent or not a quantity", () => {
     expect(millicoresOf(undefined)).toBeUndefined()
     expect(memoryOf({ cpu: "1" })).toBeUndefined()

@@ -88,19 +88,51 @@ export function aboveLimit(request: string, limit: string, dimension: Dimension)
 
 type ResourceList = Readonly<Record<string, string>>
 
-/** The `cpu` of a core/v1 ResourceList in millicores; `undefined` when absent or not an amount. */
+const quantityPattern =
+  /^\+?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+)|(n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei))?$/
+const decimalPower: Record<string, number> = {
+  n: -9,
+  u: -6,
+  m: -3,
+  k: 3,
+  M: 6,
+  G: 9,
+  T: 12,
+  P: 15,
+  E: 18,
+}
+const binaryPower: Record<string, number> = { Ki: 10, Mi: 20, Gi: 30, Ti: 40, Pi: 50, Ei: 60 }
+
+/** A Kubernetes quantity [k8s-quantity] in units of 10^`exponent`, rounded up, as the server
+ * reads it; `undefined` when it is not one.
+ *
+ * [k8s-quantity]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/quantity/ */
+function quantity(text: string, exponent: number): number | undefined {
+  const match = quantityPattern.exec(text.trim())
+  const [, whole = "", fraction = "", decimal, suffix = ""] = match ?? []
+  if (!match || whole + fraction === "") return undefined
+  const shift =
+    (decimal === undefined ? (decimalPower[suffix] ?? 0) : Number(decimal)) -
+    fraction.length -
+    exponent
+  if (Math.abs(shift) > 60) return undefined
+  const value = BigInt(whole + fraction) * 2n ** BigInt(binaryPower[suffix] ?? 0)
+  const divisor = 10n ** BigInt(Math.max(-shift, 0))
+  const scaled = (value * 10n ** BigInt(Math.max(shift, 0)) + divisor - 1n) / divisor
+  return Number(scaled)
+}
+
+/** The `cpu` of a core/v1 ResourceList in millicores; `undefined` when absent or not a quantity. */
 export function millicoresOf(list: ResourceList | null | undefined): number | undefined {
-  const cores = list?.cpu === undefined ? undefined : parseAmount(list.cpu, "cpu")
-  return cores === undefined ? undefined : Math.round(cores * 1000)
+  return list?.cpu === undefined ? undefined : quantity(list.cpu, -3)
 }
 
-/** The `memory` of a core/v1 ResourceList in bytes; `undefined` when absent or not an amount. */
+/** The `memory` of a core/v1 ResourceList in bytes; `undefined` when absent or not a quantity. */
 export function memoryOf(list: ResourceList | null | undefined): number | undefined {
-  return list?.memory === undefined ? undefined : parseAmount(list.memory, "bytes")
+  return list?.memory === undefined ? undefined : quantity(list.memory, 0)
 }
 
-/** The `pods` of a core/v1 ResourceList; `undefined` when absent. */
+/** The `pods` of a core/v1 ResourceList; `undefined` when absent or not a quantity. */
 export function podsOf(list: ResourceList | null | undefined): number | undefined {
-  const pods = list?.pods === undefined ? NaN : Number(list.pods)
-  return Number.isInteger(pods) ? pods : undefined
+  return list?.pods === undefined ? undefined : quantity(list.pods, 0)
 }
