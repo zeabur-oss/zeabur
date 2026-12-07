@@ -969,7 +969,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn domains_come_back_from_the_backup_unless_another_project_serves_them() {
+    async fn domains_come_back_from_the_backup_unless_another_project_serves_them_at_plan_or_apply()
+    {
         let cluster = with_shop();
         cluster.update(|s| {
             s.namespaces.push(namespace("shop-copy", &json!({})));
@@ -1013,6 +1014,23 @@ mod tests {
             .find(|r| r["name"] == done["restore"])
             .unwrap();
         assert_eq!(listed["resources"][0], "ingresses.networking.k8s.io");
+
+        let (status, planned) = plan(&app, &home).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.ingresses
+                .push(ingress("taken", "shop", "blog.example.com", &json!({})));
+        });
+        let (status, problem) = apply(&app, &home, &planned).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap()
+                .contains("shop serves blog.example.com"),
+            "{problem}"
+        );
 
         let (status, problem) = plan(
             &app,

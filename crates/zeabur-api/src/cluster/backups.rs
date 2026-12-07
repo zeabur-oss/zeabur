@@ -1486,6 +1486,27 @@ async fn held_elsewhere(
     Ok(held)
 }
 
+/// The hostnames the routes of `source` in `backup` serve; refused when there are none.
+async fn backup_hosts(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    backup: &str,
+    source: &str,
+) -> Result<Vec<String>, ApiError> {
+    let mut hosts = Vec::new();
+    for route in backup_download::routes(state, cluster, backup, source).await? {
+        hosts.extend(route.hosts());
+    }
+    hosts.sort();
+    hosts.dedup();
+    if hosts.is_empty() {
+        return Err(invalid(format!(
+            "Backup {backup} holds no domains of {source}."
+        )));
+    }
+    Ok(hosts)
+}
+
 /// The restore of only the routes of `source` in `backup` into `to`, named `made`; nothing
 /// while another project serves one of their hostnames.
 #[expect(
@@ -1509,17 +1530,7 @@ async fn attach_writes(
             format!("There is no namespace {to}."),
         ))
     })?;
-    let mut hosts = Vec::new();
-    for route in backup_download::routes(state, cluster, backup, source).await? {
-        hosts.extend(route.hosts());
-    }
-    hosts.sort();
-    hosts.dedup();
-    if hosts.is_empty() {
-        return Err(invalid(format!(
-            "Backup {backup} holds no domains of {source}."
-        )));
-    }
+    let hosts = backup_hosts(state, cluster, backup, source).await?;
     computed.held = held_elsewhere(cluster, &hosts, to).await?;
     computed.moved.0 = hosts;
     if !computed.held.is_empty() {
@@ -1948,6 +1959,26 @@ pub(crate) async fn apply(
     crate::writes::in_scope(&apply.writes, |w| {
         out_of_scope(&namespace, &apply.request, w)
     })?;
+    // A restore of routes cannot see in its dry run a project that started serving one of the
+    // hostnames since the plan, so they are checked again.
+    if let BackupsPlanRequest::AttachDomains {
+        backup,
+        namespace: source,
+        to,
+    } = &apply.request
+        && !apply.writes.is_empty()
+    {
+        let hosts = backup_hosts(&state, cluster, backup, source).await?;
+        if let Some(held) = held_elsewhere(cluster, &hosts, to).await?.first() {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!(
+                    "{} serves {}; move its domains first.",
+                    held.project, held.host
+                ),
+            )));
+        }
+    }
     let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
     let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
     let modifier = created(&apply.writes, &ResourceRef::of::<ConfigMap>()).cloned();
