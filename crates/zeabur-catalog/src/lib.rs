@@ -526,7 +526,7 @@ mod tests {
         let a_too_new = component("a-too-new", &["k3s"], ">=1.37.0-0");
         let a_rke2 = component("a-rke2", &["rke2"], ">=1.34.0-0");
         let c = component("c", &["k3s"], ">=1.34.0-0");
-        assert_eq!(offered(&[c.clone(), b.clone()]).as_deref(), Some("b"));
+        assert_eq!(offered(&[c.clone(), b]).as_deref(), Some("b"));
         assert_eq!(
             offered(&[a_too_new.clone(), a_rke2.clone(), c]).as_deref(),
             Some("c")
