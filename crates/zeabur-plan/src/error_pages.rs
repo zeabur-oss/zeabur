@@ -43,7 +43,7 @@ use zeabur_model::adapters::error_pages::{
 use zeabur_model::adapters::traefik;
 use zeabur_model::http_route::{HttpRoute, HttpRouteRulesBackendRefs};
 
-use crate::access::{middleware_resource, owner_of, redirect_rule};
+use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
 use crate::fields::Step;
@@ -53,6 +53,7 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::read_http_route;
+use crate::route_backend::{Feature, backend, unsupported};
 use crate::rules::route_name;
 
 /// The prefix of the Traefik annotations on an Ingress that set up its router.
@@ -235,11 +236,12 @@ impl Planner<'_> {
     }
 
     pub(crate) fn error_pages(&mut self, route: &RouteRef, enabled: bool) -> Result<(), PlanError> {
-        if route.kind == RouteKind::HttpRoute {
-            return Err(error(
-                ErrorKind::Invalid,
-                "error_pages_need_ingress",
-                "Gateway API has no filter for error pages; add them to a domain on an Ingress.",
+        let writer = backend(route.kind);
+        if !writer.supports(Feature::ErrorPages) {
+            return Err(unsupported(
+                Feature::ErrorPages,
+                writer,
+                "Gateway API has no filter for error pages. Add them to a domain on an Ingress.",
             ));
         }
         let object = self.checked_route(route, "")?;
@@ -290,54 +292,20 @@ impl Planner<'_> {
         enabled: bool,
     ) -> Result<(), PlanError> {
         let object = self.checked_route(route, hostname)?;
-        let shown = match route.kind {
-            RouteKind::Ingress => self.maintenance_ingress(&route.name, hostname).is_some(),
-            RouteKind::HttpRoute => {
-                shows_maintenance(&read_http_route(&object)?, self.page_server().ok().as_ref())
-            }
-        };
+        let writer = backend(route.kind);
+        let shown = writer.in_maintenance(self, &route.name, hostname, &object)?;
         match (enabled, shown) {
-            (true, true) => {
-                return Err(error(
-                    ErrorKind::Conflict,
-                    "in_maintenance",
-                    format!("{hostname} already shows the maintenance page."),
-                ));
-            }
-            (false, false) => {
-                return Err(error(
-                    ErrorKind::NotFound,
-                    "not_in_maintenance",
-                    format!("{hostname} does not show the maintenance page."),
-                ));
-            }
-            _ => {}
-        }
-        match (route.kind, enabled) {
-            (RouteKind::Ingress, true) => {
-                let server = self.page_server()?;
-                self.refuse_without_traefik(&object, &route.name)?;
-                self.start_ingress_maintenance(&route.name, &object, hostname, &server)
-            }
-            (RouteKind::Ingress, false) => self.end_maintenance_ingress(route, hostname),
-            (RouteKind::HttpRoute, true) => {
-                if redirect_rule(&read_http_route(&object)?).is_some() {
-                    return Err(error(
-                        ErrorKind::Conflict,
-                        "redirecting",
-                        format!(
-                            "{hostname} redirects, so nobody would see the maintenance page; stop the redirect first."
-                        ),
-                    ));
-                }
-                let server = self.page_server()?;
-                let (name, object) = self.own_http_route(&route.name, object, hostname)?;
-                self.weigh_backends(&name, &object, &server)
-            }
-            (RouteKind::HttpRoute, false) => {
-                let server = self.page_server().ok();
-                self.restore_backends(&route.name, &object, server.as_ref())
-            }
+            (true, true) => Err(error(
+                ErrorKind::Conflict,
+                "in_maintenance",
+                format!("{hostname} already shows the maintenance page."),
+            )),
+            (false, false) => Err(error(
+                ErrorKind::NotFound,
+                "not_in_maintenance",
+                format!("{hostname} does not show the maintenance page."),
+            )),
+            _ => writer.maintenance(self, &route.name, hostname, object, enabled),
         }
     }
 
@@ -360,7 +328,16 @@ impl Planner<'_> {
         if route.kind != RouteKind::Ingress {
             return Ok(());
         }
-        self.maintenance_ingress(&route.name, hostname)
+        self.delete_maintenance_ingress(&route.name, hostname)
+    }
+
+    /// Deletes the maintenance Ingress of Ingress `owner` for `hostname`, when it has one.
+    pub(crate) fn delete_maintenance_ingress(
+        &mut self,
+        owner: &str,
+        hostname: &str,
+    ) -> Result<(), PlanError> {
+        self.maintenance_ingress(owner, hostname)
             .map_or(Ok(()), |name| {
                 self.delete(&RouteKind::Ingress.resource(), &name, None)
             })
@@ -370,7 +347,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn start_ingress_maintenance(
+    pub(crate) fn start_ingress_maintenance(
         &mut self,
         ingress: &str,
         object: &Value,
@@ -500,7 +477,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn weigh_backends(
+    pub(crate) fn weigh_backends(
         &mut self,
         name: &str,
         object: &Value,
@@ -559,7 +536,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn restore_backends(
+    pub(crate) fn restore_backends(
         &mut self,
         name: &str,
         object: &Value,
