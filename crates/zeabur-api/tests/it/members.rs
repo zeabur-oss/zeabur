@@ -874,6 +874,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_apply_refuses_to_remove_or_demote_the_person_who_sends_it() {
+        let other = signed_in("zeabur:bob");
+        let planner = TestApi::new(&other).with_settings(settings()).router();
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        for (change, key) in [
+            (
+                json!({"op": "remove", "username": "ada"}),
+                "members.removeSelf",
+            ),
+            (
+                json!({"op": "access", "username": "ada", "admin": false, "projects": []}),
+                "members.demoteSelf",
+            ),
+        ] {
+            let (status, plan) =
+                send(&planner, "POST", "/api/v1/members/plan", Some(&change)).await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            let (status, body) = send(
+                &app,
+                "POST",
+                "/api/v1/members/apply",
+                Some(&json!({"change": change, "writes": plan["writes"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            assert_eq!(body["summary"]["key"], key);
+        }
+        assert_eq!(writes(&cluster).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_invitation_planned_before_another_one_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let invite = json!({"op": "invite", "username": "bob"});
+        let (_, first) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        let (_, second) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        let apply = |plan: &Value| json!({"change": invite, "writes": plan["writes"]});
+        let (status, body) =
+            send(&app, "POST", "/api/v1/members/apply", Some(&apply(&first))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let made = writes(&cluster);
+        let (status, body) =
+            send(&app, "POST", "/api/v1/members/apply", Some(&apply(&second))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(writes(&cluster), made);
+    }
+
+    #[tokio::test]
     async fn a_deletion_of_an_object_already_gone_is_done_and_another_members_object_is_refused() {
         let cluster = signed_in("zeabur:ada");
         let app = TestApi::new(&cluster).with_settings(settings()).router();

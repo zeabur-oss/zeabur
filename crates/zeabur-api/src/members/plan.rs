@@ -8,13 +8,15 @@
 //!
 //! API tokens ([`super::tokens`]) are planned the same way.
 
+use std::collections::BTreeSet;
+
 use axum::extract::State;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_identity_api::user::{AccountType, User};
+use zeabur_identity_api::user::User;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -24,7 +26,7 @@ use zeabur_plan::{FILLED_AT_APPLY, Write, api_token};
 use super::USER_PREFIX;
 use super::access::{self, Binding, Holder, ProjectGrant, RBAC_GROUP, Step};
 use super::directory::{IdentityKind, Named, setup_links};
-use super::handlers::{directory, issuer_of, you};
+use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
     INVITE_SECONDS, SetupLinkView, admin_patch, bad, is_username, link, made_invitation, new_user,
@@ -393,18 +395,43 @@ async fn registry_of(
     }))
 }
 
-fn is_admin(user: &User) -> bool {
-    user.spec.account_type == AccountType::Admin
-}
-
 /// Reads what `change` needs and works out its writes; writes nothing. `person` is who asks, as
 /// Kubernetes sees them.
+/// Refuses a change that removes `person` or takes away their admin rights.
+fn own_change(person: &str, change: &MemberChange) -> Result<(), ApiError> {
+    let own = |username: &str| person == format!("{USER_PREFIX}{}", username.trim());
+    match change {
+        MemberChange::Remove { username } if own(username) => Err(refuse(
+            "You cannot remove yourself.",
+            "Ask another admin to remove you.",
+            "members.removeSelf",
+        )),
+        MemberChange::Access {
+            username,
+            admin: false,
+            ..
+        } if own(username) => Err(refuse(
+            "You cannot take away your own admin rights.",
+            "Ask another admin to change your access.",
+            "members.demoteSelf",
+        )),
+        MemberChange::Invite { .. }
+        | MemberChange::Access { .. }
+        | MemberChange::Remove { .. }
+        | MemberChange::CreateToken { .. }
+        | MemberChange::TokenAccess { .. }
+        | MemberChange::RenewToken { .. }
+        | MemberChange::DeleteToken { .. } => Ok(()),
+    }
+}
+
 async fn compute(
     state: &AppState,
     cluster: &dyn Cluster,
     person: &str,
     change: &MemberChange,
 ) -> Result<Computed, ApiError> {
+    own_change(person, change)?;
     let identity = &state.settings.identity;
     let registry = registry_namespace(cluster, state.settings.builds.registry.as_deref()).await?;
     let registry = registry.as_deref();
@@ -689,17 +716,9 @@ async fn access_change(
     projects: &[ProjectGrant],
 ) -> Result<Computed, ApiError> {
     let namespace = identity.namespace.as_str();
-    let me = you(cluster).await;
     let Some(user) = user_object(cluster, namespace, username).await? else {
         return Err(no_member(username));
     };
-    if is_admin(&user) && !admin && me == format!("{USER_PREFIX}{username}") {
-        return Err(refuse(
-            "You cannot take away your own admin rights.",
-            "Ask another admin to change your access.",
-            "members.demoteSelf",
-        ));
-    }
     let mut computed = Computed::default();
     // What is taken away goes first, so a failure half-way never leaves more than was asked.
     if !admin {
@@ -726,14 +745,6 @@ async fn remove(
     username: &str,
 ) -> Result<Computed, ApiError> {
     let namespace = identity.namespace.as_str();
-    let me = you(cluster).await;
-    if me == format!("{USER_PREFIX}{username}") {
-        return Err(refuse(
-            "You cannot remove yourself.",
-            "Ask another admin to remove you.",
-            "members.removeSelf",
-        ));
-    }
     let directory = directory(cluster, namespace).await?;
     let Some(user) = directory.user(username) else {
         return Err(no_member(username));
@@ -933,7 +944,7 @@ async fn present(
     username: &str,
     writes: Vec<ClusterWrite>,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
-    let mut kept = Vec::with_capacity(writes.len());
+    let mut kept = Vec::new();
     for (index, write) in writes.into_iter().enumerate() {
         if !matches!(write.write, Write::Delete { .. }) {
             kept.push(write);
@@ -1021,6 +1032,14 @@ pub(crate) async fn apply(
     let namespace = state.settings.identity.namespace.as_str();
     let MemberApply { change, writes } = apply;
     crate::writes::in_scope(&writes, |w| out_of_scope(namespace, &change, w))?;
+    let person = cluster
+        .whoami()
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+    own_change(&person.username, &change)?;
+    if matches!(change, MemberChange::Invite { .. }) {
+        current_invitations(cluster, namespace, username_of(&change), &writes).await?;
+    }
     let mut writes = present(cluster, username_of(&change), writes).await?;
     let mut later = writes
         .iter()
@@ -1061,6 +1080,40 @@ pub(crate) async fn apply(
         | MemberChange::DeleteToken { .. } => None,
     };
     Ok(Json(MemberApplied { issued }))
+}
+
+/// Refuses an invitation plan made before another invitation of `username`: its link would stay
+/// working beside the new one.
+async fn current_invitations(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    username: &str,
+    writes: &[ClusterWrite],
+) -> Result<(), ApiError> {
+    if user_object(cluster, namespace, username).await?.is_none() {
+        return Ok(());
+    }
+    let deleted: BTreeSet<&str> = writes
+        .iter()
+        .filter(|w| {
+            w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Delete { .. })
+        })
+        .map(|w| w.target.name.as_str())
+        .collect();
+    let directory = directory(cluster, namespace).await?;
+    if directory
+        .invitations
+        .iter()
+        .any(|i| i.spec.user == username && !deleted.contains(i.name()))
+    {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!(
+                "{username} got another invitation after this plan was made. Plan the invitation again."
+            ),
+        )));
+    }
+    Ok(())
 }
 
 /// Requests a token for `name`, then records its expiry; a failed record does not hide the token.
