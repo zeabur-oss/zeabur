@@ -17,8 +17,8 @@ use zeabur_model::http_route::{
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
-    OpenedPort, PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Quantities,
-    Resource, ResourceKind, Route, RouteMiddleware, RouteRule, RouteTls, Service, ServiceRole,
+    OpenedPort, PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Resource,
+    ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls, Service, ServiceRole,
     WorkloadRef, WorkloadSelector,
 };
 
@@ -617,7 +617,7 @@ fn container_port(port: &k8s_openapi::api::core::v1::ContainerPort) -> zeabur_mo
 /// neither.
 fn container_resources(resources: &ResourceRequirements) -> Option<ContainerResources> {
     let pick = |map: Option<&BTreeMap<String, Quantity>>| {
-        Quantities::new(
+        ResourceList::written(
             map.and_then(|m| m.get("cpu")).map(|q| q.0.clone()),
             map.and_then(|m| m.get("memory")).map(|q| q.0.clone()),
         )

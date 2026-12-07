@@ -115,7 +115,7 @@ const STARTING_MEMORY_LIMIT: &str = "256Mi";
 /// limit stays unset when the container sets none.
 fn starting_resources(container: &Container) -> FixValues {
     let set = container.resources.clone().unwrap_or_default();
-    let or = |value: Option<String>, start: &str| Some(value.unwrap_or_else(|| start.to_owned()));
+    let or = |value: Option<&str>, start: &str| Some(value.unwrap_or(start).to_owned());
     let amounts = |entries: [(&str, Option<String>); 2]| -> BTreeMap<String, String> {
         entries
             .into_iter()
@@ -125,12 +125,15 @@ fn starting_resources(container: &Container) -> FixValues {
     FixValues::Resources {
         container: container.name.clone(),
         requests: amounts([
-            ("cpu", or(set.requests.cpu, STARTING_CPU)),
-            ("memory", or(set.requests.memory, STARTING_MEMORY)),
+            ("cpu", or(set.requests.get("cpu"), STARTING_CPU)),
+            ("memory", or(set.requests.get("memory"), STARTING_MEMORY)),
         ]),
         limits: amounts([
-            ("cpu", set.limits.cpu),
-            ("memory", or(set.limits.memory, STARTING_MEMORY_LIMIT)),
+            ("cpu", set.limits.get("cpu").map(str::to_owned)),
+            (
+                "memory",
+                or(set.limits.get("memory"), STARTING_MEMORY_LIMIT),
+            ),
         ]),
     }
 }
@@ -203,9 +206,12 @@ impl Rule for ResourceLimits {
             for container in service.containers.iter().filter(|c| !c.init) {
                 let resources = container.resources.clone().unwrap_or_default();
                 let missing: Vec<&str> = [
-                    ("requests.cpu", resources.requests.cpu.is_none()),
-                    ("requests.memory", resources.requests.memory.is_none()),
-                    ("limits.memory", resources.limits.memory.is_none()),
+                    ("requests.cpu", resources.requests.get("cpu").is_none()),
+                    (
+                        "requests.memory",
+                        resources.requests.get("memory").is_none(),
+                    ),
+                    ("limits.memory", resources.limits.get("memory").is_none()),
                 ]
                 .into_iter()
                 .filter_map(|(field, absent)| absent.then_some(field))

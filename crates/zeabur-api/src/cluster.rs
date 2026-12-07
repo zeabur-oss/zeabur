@@ -89,7 +89,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject};
-use zeabur_model::{Health, ObjectReference};
+use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
 
 use crate::error::{ApiError, Problems, list_read, list_read_of_key};
@@ -100,7 +100,7 @@ use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
     CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, MetricsState,
-    NodeCondition, NodeList, NodeTotals, NodeView, PodScan, Resources, Taint, UnreadableView,
+    NodeCondition, NodeList, NodeTotals, NodeView, PodScan, Taint, UnreadableView,
     UpgradeExtensions, Upgrades,
 };
 
@@ -286,20 +286,13 @@ pub(crate) async fn capabilities(
     }))
 }
 
-fn quantity(map: Option<&BTreeMap<String, Quantity>>, key: &str) -> Option<String> {
-    map.and_then(|m| m.get(key)).map(|q| q.0.clone())
-}
-
-fn resources(map: Option<&BTreeMap<String, Quantity>>) -> Resources {
-    Resources {
-        cpu_millicores: quantity(map, "cpu")
-            .and_then(|q| capacity::millicores(&q))
-            .unwrap_or(0),
-        memory_bytes: quantity(map, "memory")
-            .and_then(|q| capacity::bytes(&q))
-            .unwrap_or(0),
-        pods: quantity(map, "pods").and_then(|q| q.trim().parse().ok()),
-    }
+fn resources(map: Option<&BTreeMap<String, Quantity>>) -> ResourceList {
+    ResourceList(
+        map.into_iter()
+            .flatten()
+            .map(|(name, q)| (name.clone(), q.0.clone()))
+            .collect(),
+    )
 }
 
 /// Roles from `node-role.kubernetes.io/<role>` label keys and the legacy `kubernetes.io/role`
@@ -405,20 +398,26 @@ fn node_view(node: &Node) -> NodeView {
     }
 }
 
-const fn plus(a: Option<Resources>, b: Option<Resources>) -> Option<Resources> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(Resources {
-            cpu_millicores: a.cpu_millicores.saturating_add(b.cpu_millicores),
-            memory_bytes: a.memory_bytes.saturating_add(b.memory_bytes),
-            pods: match (a.pods, b.pods) {
-                (Some(x), Some(y)) => Some(x.saturating_add(y)),
-                (x, None) => x,
-                (None, y) => y,
-            },
-        }),
+/// CPU, memory and pods of both lists added up.
+fn plus(a: Option<ResourceList>, b: Option<ResourceList>) -> Option<ResourceList> {
+    let (a, b) = match (a, b) {
+        (Some(a), Some(b)) => (a, b),
+        (x, None) => return x,
+        (None, y) => return y,
+    };
+    let add = |read: fn(&ResourceList) -> Option<u64>| match (read(&a), read(&b)) {
+        (Some(x), Some(y)) => Some(x.saturating_add(y)),
         (x, None) => x,
         (None, y) => y,
-    }
+    };
+    let sum = ResourceList::amounts(
+        add(ResourceList::cpu_millicores).unwrap_or(0),
+        add(ResourceList::memory_bytes).unwrap_or(0),
+    );
+    Some(match add(ResourceList::pods) {
+        Some(pods) => sum.with_pods(pods),
+        None => sum,
+    })
 }
 
 const fn disk_plus(a: Option<DiskUsage>, b: Option<DiskUsage>) -> Option<DiskUsage> {
@@ -434,17 +433,16 @@ const fn disk_plus(a: Option<DiskUsage>, b: Option<DiskUsage>) -> Option<DiskUsa
 }
 
 /// Each node's usage from metrics-server's quantities.
-fn usage_by_node(usage: Vec<(String, String, String)>) -> BTreeMap<String, Resources> {
+fn usage_by_node(usage: Vec<(String, String, String)>) -> BTreeMap<String, ResourceList> {
     usage
         .into_iter()
         .map(|(node, cpu, memory)| {
             (
                 node,
-                Resources {
-                    cpu_millicores: capacity::millicores(&cpu).unwrap_or(0),
-                    memory_bytes: capacity::bytes(&memory).unwrap_or(0),
-                    pods: None,
-                },
+                ResourceList::amounts(
+                    capacity::millicores(&cpu).unwrap_or(0),
+                    capacity::bytes(&memory).unwrap_or(0),
+                ),
             )
         })
         .collect()
@@ -471,7 +469,7 @@ fn node_usage(objects: &[DynamicObject]) -> Result<Vec<(String, String, String)>
 fn node_usage_read(
     usage: Result<Reading<UnreadableView>, ClusterError>,
     unreadable: &mut Vec<UnreadableView>,
-) -> (Option<BTreeMap<String, Resources>>, MetricsState) {
+) -> (Option<BTreeMap<String, ResourceList>>, MetricsState) {
     match usage {
         Ok(Reading::Objects(objects)) => node_usage(&objects)
             .map_or((None, MetricsState::Unavailable), |usage| {
@@ -607,28 +605,21 @@ pub(crate) async fn nodes(
         totals.disk = disk_plus(totals.disk, item.disk);
         if pods.is_some() {
             let (requests, limits, count) = sums.get(&item.name).copied().unwrap_or_default();
-            item.requests = Some(Resources {
-                cpu_millicores: requests.cpu,
-                memory_bytes: requests.memory,
-                pods: Some(count),
-            });
-            item.limits = Some(Resources {
-                cpu_millicores: limits.cpu,
-                memory_bytes: limits.memory,
-                pods: None,
-            });
+            item.requests =
+                Some(ResourceList::amounts(requests.cpu, requests.memory).with_pods(count));
+            item.limits = Some(ResourceList::amounts(limits.cpu, limits.memory));
             let counts = movable.get(&item.name).copied().unwrap_or_default();
             item.movable_pods = Some(counts.moving);
             item.leaving_pods = Some(counts.leaving);
             item.pinned_pods = Some(counts.pinned);
         }
-        item.usage = usage.as_ref().and_then(|u| u.get(&item.name).copied());
+        item.usage = usage.as_ref().and_then(|u| u.get(&item.name).cloned());
         item.memory = memory_split::of(item, pod_memory.as_ref());
         totals.allocatable =
-            plus(Some(totals.allocatable), Some(item.allocatable)).unwrap_or_default();
-        totals.requests = plus(totals.requests, item.requests);
-        totals.limits = plus(totals.limits, item.limits);
-        totals.usage = plus(totals.usage, item.usage);
+            plus(Some(totals.allocatable), Some(item.allocatable.clone())).unwrap_or_default();
+        totals.requests = plus(totals.requests, item.requests.clone());
+        totals.limits = plus(totals.limits, item.limits.clone());
+        totals.usage = plus(totals.usage, item.usage.clone());
     }
     items.sort_by(|a, b| a.name.cmp(&b.name));
     let judged = node_health::judge(&mut items);

@@ -566,7 +566,7 @@ fn memory_limit<'a>(service: &'a Service, container: &str) -> Option<&'a str> {
         .iter()
         .find(|c| c.name == container)
         .and_then(|c| c.resources.as_ref())
-        .and_then(|r| r.limits.memory.as_deref())
+        .and_then(|r| r.limits.get("memory"))
 }
 
 fn out_of_memory(

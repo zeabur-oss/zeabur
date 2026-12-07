@@ -4406,26 +4406,14 @@ export type ClusterToolsPlan = {
 }
 
 /**
- * CPU, memory and pods in plain units.
+ * Amounts of resources by name, core/v1 `ResourceList` [k8s-resource-list].
+ *
+ * Each of `cpu`, `memory`, `pods` and the like is a quantity string. A list Zeabur adds up
+ * writes each total in canonical form (`1500m`, `8Gi`).
+ *
+ * [k8s-resource-list]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#resources
  */
-export type Resources = {
-  /**
-   * CPU in millicores (1000 is one core).
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Memory in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /**
-   * Pods; only where a count of pods applies.
-   * @minimum 0
-   * @nullable
-   */
-  pods?: number | null
-}
+export type ResourceList = { [key: string]: string }
 
 /**
  * How many pods set no limit, for each resource.
@@ -4459,7 +4447,7 @@ export type NamespaceUsage = {
    */
   displayName?: string | null
   /** What those pods may use at most; a pod without a limit adds nothing. */
-  limits: Resources
+  limits: ResourceList
   /** The namespace. */
   namespace: string
   /** Its Namespace. */
@@ -4470,12 +4458,12 @@ export type NamespaceUsage = {
    */
   pods: number
   /** What those pods reserve. */
-  requests: Resources
+  requests: ResourceList
   /** A namespace Kubernetes keeps for itself (`kube-` prefix). */
   system: boolean
   /** Pods that set no limit. */
   unlimited: Unlimited
-  usage?: Resources | null
+  usage?: ResourceList | null
 }
 
 /**
@@ -4506,10 +4494,10 @@ export const PodScan = {
  */
 export type UsageTotals = {
   /** Limits. */
-  limits: Resources
+  limits: ResourceList
   /** Reserved. */
-  requests: Resources
-  usage?: Resources | null
+  requests: ResourceList
+  usage?: ResourceList | null
 }
 
 /**
@@ -5477,34 +5465,6 @@ export type Probes = {
 }
 
 /**
- * CPU and memory as Kubernetes quantity strings, such as `250m` and `512Mi`, and as numbers.
- */
-export type Quantities = {
-  /**
-   * CPU.
-   * @nullable
-   */
-  cpu?: string | null
-  /**
-   * CPU in millicores, rounded up; absent when `cpu` is absent or not a quantity.
-   * @minimum 0
-   * @nullable
-   */
-  cpuMillicores?: number | null
-  /**
-   * Memory.
-   * @nullable
-   */
-  memory?: string | null
-  /**
-   * Memory in bytes, rounded up; absent when `memory` is absent or not a quantity.
-   * @minimum 0
-   * @nullable
-   */
-  memoryBytes?: number | null
-}
-
-/**
  * A container's `resources`, as written: requests are what the scheduler reserves, limits what
  * the kubelet enforces [k8s-resources].
  *
@@ -5512,9 +5472,9 @@ export type Quantities = {
  */
 export type ContainerResources = {
   /** What the kubelet enforces. */
-  limits?: Quantities
+  limits?: ResourceList
   /** What the scheduler reserves. */
-  requests?: Quantities
+  requests?: ResourceList
 }
 
 /**
@@ -8891,11 +8851,11 @@ export type Taint = {
  */
 export type NodeView = {
   /** What pods may use: capacity less what is reserved for the system. */
-  allocatable: Resources
+  allocatable: ResourceList
   /** The CPU architecture (`arm64`, `amd64`). */
   architecture: string
   /** The machine's capacity. */
-  capacity: Resources
+  capacity: ResourceList
   /** The container runtime (`containerd://2.1.4-k3s1`). */
   containerRuntime: string
   /** Cordoned: new pods are not scheduled here (`spec.unschedulable`). */
@@ -8920,7 +8880,7 @@ export type NodeView = {
    * @nullable
    */
   leavingPods?: number | null
-  limits?: Resources | null
+  limits?: ResourceList | null
   memory?: MemorySplit | null
   /**
    * The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
@@ -8946,7 +8906,7 @@ export type NodeView = {
   problems: NodeCondition[]
   /** The `Ready` condition: `True`, `False` or `Unknown`. */
   ready: string
-  requests?: Resources | null
+  requests?: ResourceList | null
   /**
    * Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
    * empty for a plain worker.
@@ -8954,7 +8914,7 @@ export type NodeView = {
   roles: string[]
   /** Its taints. */
   taints: Taint[]
-  usage?: Resources | null
+  usage?: ResourceList | null
 }
 
 /**
@@ -8987,11 +8947,11 @@ export type NodeThresholds = {
  */
 export type NodeTotals = {
   /** Allocatable. */
-  allocatable: Resources
+  allocatable: ResourceList
   disk?: DiskUsage | null
-  limits?: Resources | null
-  requests?: Resources | null
-  usage?: Resources | null
+  limits?: ResourceList | null
+  requests?: ResourceList | null
+  usage?: ResourceList | null
 }
 
 /**
@@ -11574,22 +11534,6 @@ export type ReleaseRef = {
 }
 
 /**
- * CPU and memory.
- */
-export type Requests = {
-  /**
-   * Millicores.
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-}
-
-/**
  * Whether a component a template needs is there.
  */
 export type RequirementState = (typeof RequirementState)[keyof typeof RequirementState]
@@ -12309,7 +12253,7 @@ export type TemplateView = {
   /** It routes a domain: a deploy gives one. */
   needsDomain: boolean
   /** What its services request in all: what the scheduler must find free. */
-  requests: Requests
+  requests: ResourceList
   /** The components it needs, and whether each one is there. */
   requires: Requirement[]
   /** The template's revision, which a `template` change made from this view names. */

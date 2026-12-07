@@ -28,8 +28,8 @@ use zeabur_core::problem::KubernetesStatus;
 use zeabur_kube::Unreadable;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
-    Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth, Route, Service,
-    WorkloadKind,
+    Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth, ResourceList, Route,
+    Service, WorkloadKind,
 };
 
 use crate::projects::namespace::Permission;
@@ -526,19 +526,6 @@ pub struct CapabilityList {
     pub recommended: usize,
 }
 
-/// CPU, memory and pods in plain units.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Resources {
-    /// CPU in millicores (1000 is one core).
-    pub cpu_millicores: u64,
-    /// Memory in bytes.
-    pub memory_bytes: u64,
-    /// Pods; only where a count of pods applies.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pods: Option<u64>,
-}
-
 /// A node condition that is not as it should be: `Ready` not `True`, or a pressure that is
 /// `True`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -601,16 +588,16 @@ pub struct NodeView {
     /// The container runtime (`containerd://2.1.4-k3s1`).
     pub container_runtime: String,
     /// What pods may use: capacity less what is reserved for the system.
-    pub allocatable: Resources,
+    pub allocatable: ResourceList,
     /// The machine's capacity.
-    pub capacity: Resources,
+    pub capacity: ResourceList,
     /// What the pods placed here request, with their count; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub requests: Option<Resources>,
+    pub requests: Option<ResourceList>,
     /// What the pods placed here may use at most (containers without a limit add nothing);
     /// absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub limits: Option<Resources>,
+    pub limits: Option<ResourceList>,
     /// The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
     /// mirrors, finished pods and those in `pinnedPods`); absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -624,7 +611,7 @@ pub struct NodeView {
     pub pinned_pods: Option<u64>,
     /// What it uses now, from metrics-server (approximate, for autoscaling); absent without it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Resources>,
+    pub usage: Option<ResourceList>,
     /// Its memory by who uses it, from metrics-server; absent without node and pod metrics, or
     /// when pods or namespaces cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -694,20 +681,20 @@ pub enum DiskState {
 }
 
 /// The cluster's totals over every node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeTotals {
     /// Allocatable.
-    pub allocatable: Resources,
+    pub allocatable: ResourceList,
     /// Requested; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub requests: Option<Resources>,
+    pub requests: Option<ResourceList>,
     /// Limits; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub limits: Option<Resources>,
+    pub limits: Option<ResourceList>,
     /// In use; absent without metrics-server.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Resources>,
+    pub usage: Option<ResourceList>,
     /// The nodes' root filesystems together; absent when none could be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disk: Option<DiskUsage>,

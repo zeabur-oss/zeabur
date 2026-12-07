@@ -31,8 +31,8 @@ import { Forbidden } from "@/routes/cluster/forbidden"
 import { NodeDialog, NodeMenu, type NodeOpen } from "@/routes/cluster/node-maintenance"
 import { Section } from "@/routes/cluster/section"
 import { Meter, MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
+import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
 
-type Resources = Schemas.Resources
 type NodeView = Schemas.NodeView
 type Thresholds = Schemas.NodeThresholds
 type IssueKind = Schemas.NodeIssueKind
@@ -170,18 +170,18 @@ export function NodesSection() {
               <Total
                 title={t("cluster.cpu")}
                 tight={data.thresholds.tight}
-                allocatable={data.totals.allocatable.cpuMillicores}
-                requests={data.totals.requests?.cpuMillicores}
-                limits={data.totals.limits?.cpuMillicores}
-                usage={data.totals.usage?.cpuMillicores}
+                allocatable={millicoresOf(data.totals.allocatable) ?? 0}
+                requests={millicoresOf(data.totals.requests)}
+                limits={millicoresOf(data.totals.limits)}
+                usage={millicoresOf(data.totals.usage)}
                 format={(m) => t("cluster.cores", cores(m))}
               />
               <Total
                 title={t("cluster.memory")}
-                allocatable={data.totals.allocatable.memoryBytes}
-                requests={data.totals.requests?.memoryBytes}
-                limits={data.totals.limits?.memoryBytes}
-                usage={data.totals.usage?.memoryBytes}
+                allocatable={memoryOf(data.totals.allocatable) ?? 0}
+                requests={memoryOf(data.totals.requests)}
+                limits={memoryOf(data.totals.limits)}
+                usage={memoryOf(data.totals.usage)}
                 format={memory}
                 thresholds={data.thresholds.memory}
                 tight={data.thresholds.tight}
@@ -199,8 +199,8 @@ export function NodesSection() {
               <Total
                 title={t("cluster.pods")}
                 tight={data.thresholds.tight}
-                allocatable={data.totals.allocatable.pods ?? 0}
-                requests={data.totals.requests?.pods ?? undefined}
+                allocatable={podsOf(data.totals.allocatable) ?? 0}
+                requests={podsOf(data.totals.requests)}
                 format={plain}
                 describe={(placed, room) => t("cluster.podsOf", placed, room)}
               />
@@ -461,10 +461,6 @@ function NodeRow({
       </div>
     )
   }
-  const pick = (r: Resources | null | undefined, of: (r: Resources) => number) =>
-    r ? of(r) : undefined
-  const cpu = (r: Resources) => r.cpuMillicores
-  const mem = (r: Resources) => r.memoryBytes
   return (
     <li
       id={`node-${node.name}`}
@@ -523,18 +519,18 @@ function NodeRow({
       <div className="grid w-full grid-cols-2 items-start gap-x-4 gap-y-3 sm:flex sm:w-auto sm:gap-x-6">
         {gauge(
           t("cluster.cpu"),
-          node.allocatable.cpuMillicores,
+          millicoresOf(node.allocatable) ?? 0,
           (m) => t("cluster.cores", cores(m)),
           {
-            requests: pick(node.requests, cpu),
-            usage: pick(node.usage, cpu),
-            maximum: pick(node.limits, cpu),
+            requests: millicoresOf(node.requests),
+            usage: millicoresOf(node.usage),
+            maximum: millicoresOf(node.limits),
           },
         )}
-        {gauge(t("cluster.memory"), node.allocatable.memoryBytes, memory, {
-          requests: pick(node.requests, mem),
-          usage: pick(node.usage, mem),
-          maximum: pick(node.limits, mem),
+        {gauge(t("cluster.memory"), memoryOf(node.allocatable) ?? 0, memory, {
+          requests: memoryOf(node.requests),
+          usage: memoryOf(node.usage),
+          maximum: memoryOf(node.limits),
           thresholds: thresholds.memory,
         })}
         {node.disk ? (
@@ -548,8 +544,8 @@ function NodeRow({
         <div className="flex flex-col gap-1 type-meta sm:w-16">
           <span className="text-muted-foreground">{t("pod.pods")}</span>
           <span>
-            {node.requests?.pods ?? <span className="text-muted-foreground">—</span>}
-            <span className="text-muted-foreground">/{node.allocatable.pods ?? "—"}</span>
+            {podsOf(node.requests) ?? <span className="text-muted-foreground">—</span>}
+            <span className="text-muted-foreground">/{podsOf(node.allocatable) ?? "—"}</span>
           </span>
         </div>
       </div>
@@ -588,8 +584,8 @@ function MemorySplit({ node }: { node: NodeView }) {
         <p className="type-meta text-muted-foreground">
           {t(
             "node.memory.requests",
-            memory(node.requests.memoryBytes),
-            memory(node.allocatable.memoryBytes),
+            memory(memoryOf(node.requests) ?? 0),
+            memory(memoryOf(node.allocatable) ?? 0),
           )}
         </p>
       ) : null}

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attribution::Attribution;
 use crate::is_false;
-use crate::kernel::quantity;
+use crate::kernel::quantity::{self, ResourceList};
 use crate::provenance::Tool;
 use crate::source::{ObjectRef, ObjectReference, Source};
 
@@ -128,49 +128,11 @@ pub enum ProbeHandler {
 #[serde(rename_all = "camelCase")]
 pub struct ContainerResources {
     /// What the scheduler reserves.
-    #[serde(default, skip_serializing_if = "Quantities::is_empty")]
-    pub requests: Quantities,
+    #[serde(default, skip_serializing_if = "ResourceList::is_empty")]
+    pub requests: ResourceList,
     /// What the kubelet enforces.
-    #[serde(default, skip_serializing_if = "Quantities::is_empty")]
-    pub limits: Quantities,
-}
-
-/// CPU and memory as Kubernetes quantity strings, such as `250m` and `512Mi`, and as numbers.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Quantities {
-    /// CPU.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu: Option<String>,
-    /// Memory.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<String>,
-    /// CPU in millicores, rounded up; absent when `cpu` is absent or not a quantity.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu_millicores: Option<u64>,
-    /// Memory in bytes, rounded up; absent when `memory` is absent or not a quantity.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_bytes: Option<u64>,
-}
-
-impl Quantities {
-    /// The quantities as written, with their numbers.
-    #[must_use]
-    pub fn new(cpu: Option<String>, memory: Option<String>) -> Self {
-        Self {
-            cpu_millicores: cpu.as_deref().and_then(quantity::millicores),
-            memory_bytes: memory.as_deref().and_then(quantity::bytes),
-            cpu,
-            memory,
-        }
-    }
-
-    /// Neither CPU nor memory is set.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.cpu.is_none() && self.memory.is_none()
-    }
+    #[serde(default, skip_serializing_if = "ResourceList::is_empty")]
+    pub limits: ResourceList,
 }
 
 /// One `env` entry.
@@ -345,23 +307,5 @@ impl Mount {
     pub fn set_size(&mut self, size: Option<String>) {
         self.size_bytes = size.as_deref().and_then(quantity::bytes);
         self.size = size;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quantities_carry_their_numbers_and_none_for_what_is_not_one() {
-        let q = Quantities::new(Some("250m".to_owned()), Some("1.5Gi".to_owned()));
-        assert_eq!(q.cpu_millicores, Some(250));
-        assert_eq!(q.memory_bytes, Some(3 << 29));
-        let odd = Quantities::new(Some("a lot".to_owned()), None);
-        assert_eq!(
-            (odd.cpu.as_deref(), odd.cpu_millicores),
-            (Some("a lot"), None)
-        );
-        assert_eq!(odd.memory_bytes, None);
     }
 }

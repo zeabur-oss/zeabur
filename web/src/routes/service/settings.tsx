@@ -20,7 +20,7 @@ import { busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
 import { suggestionFor, type Requests } from "@/model/recommendation"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { FormField } from "@/components/form-field"
-import { aboveLimit, isAmount, type Dimension } from "@/lib/amount"
+import { aboveLimit, memoryOf, isAmount, millicoresOf, type Dimension } from "@/lib/amount"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { useHold } from "@/components/plan/draft"
 
@@ -266,15 +266,15 @@ function LargestNode() {
   const t = useT()
   const { cores, memory } = useQuantityFormat()
   const nodes = useQuery(nodesQuery)
-  const largest = nodes.data?.items.reduce<Schemas.Resources | undefined>(
+  const largest = nodes.data?.items.reduce<Schemas.ResourceList | undefined>(
     (best, node) =>
-      !best || node.allocatable.memoryBytes > best.memoryBytes ? node.allocatable : best,
+      !best || (memoryOf(node.allocatable) ?? 0) > (memoryOf(best) ?? 0) ? node.allocatable : best,
     undefined,
   )
   if (!largest) return null
   return (
     <p className="type-meta text-muted-foreground">
-      {t("form.largestNode", cores(largest.cpuMillicores), memory(largest.memoryBytes))}
+      {t("form.largestNode", cores(millicoresOf(largest) ?? 0), memory(memoryOf(largest) ?? 0))}
     </p>
   )
 }

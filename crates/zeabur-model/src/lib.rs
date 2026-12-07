@@ -34,7 +34,7 @@ pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownersh
 pub use build_limits::{ProjectBuildLimits, is_build_quantity};
 pub use container::{
     Container, ContainerPort, ContainerResources, EnvVar, ImportedEnv, Mount, MountCategory,
-    PendingRestart, ProbeHandler, ProbeSummary, Probes, Quantities, ReadOnlyReason,
+    PendingRestart, ProbeHandler, ProbeSummary, Probes, ReadOnlyReason,
 };
 pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon};
 pub use diagnosis::{
@@ -48,6 +48,7 @@ pub use image_updates::{
     ImagePolicy, ImageUpdates, KEEL_ANNOTATIONS, KEEL_FORCE, KEEL_HOURLY, KEEL_MATCH_TAG,
     KEEL_POLICY, KEEL_POLL, KEEL_POLL_SCHEDULE, KEEL_TRIGGER, UpdateSetting, UpdateWindow, Weekday,
 };
+pub use kernel::quantity::ResourceList;
 pub use network::{
     Endpoint, InferredFrom, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol,
     ProtocolInference, Route, RouteMiddleware, RouteRule, RouteTls,

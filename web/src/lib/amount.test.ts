@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
-import { aboveLimit, exactBytes, isAmount, kubeAmount, parseAmount, toKube } from "@/lib/amount"
+import {
+  aboveLimit,
+  memoryOf,
+  exactBytes,
+  isAmount,
+  kubeAmount,
+  millicoresOf,
+  parseAmount,
+  podsOf,
+  toKube,
+} from "@/lib/amount"
 
 describe("CPU", () => {
   test("reads Kubernetes millicores and plain cores alike", () => {
@@ -61,5 +71,21 @@ describe("a reservation above its limit", () => {
     expect(aboveLimit("512Mi", "", "bytes")).toBe(false)
     expect(aboveLimit("", "256Mi", "bytes")).toBe(false)
     expect(aboveLimit("lots", "256Mi", "bytes")).toBe(false)
+  })
+})
+
+describe("a ResourceList", () => {
+  test("reads each amount the way Kubernetes writes it", () => {
+    const list = { cpu: "3920m", memory: "8029384Ki", pods: "110", "ephemeral-storage": "50Gi" }
+    expect(millicoresOf(list)).toBe(3920)
+    expect(memoryOf(list)).toBe(8029384 * 1024)
+    expect(podsOf(list)).toBe(110)
+    expect(millicoresOf({ cpu: "2" })).toBe(2000)
+  })
+
+  test("has no amount for what is absent or not a quantity", () => {
+    expect(millicoresOf(undefined)).toBeUndefined()
+    expect(memoryOf({ cpu: "1" })).toBeUndefined()
+    expect(podsOf({ pods: "many" })).toBeUndefined()
   })
 })

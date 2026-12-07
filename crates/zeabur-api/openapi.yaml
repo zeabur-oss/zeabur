@@ -9720,10 +9720,10 @@ components:
         [k8s-resources]: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
       properties:
         limits:
-          $ref: "#/components/schemas/Quantities"
+          $ref: "#/components/schemas/ResourceList"
           description: What the kubelet enforces.
         requests:
-          $ref: "#/components/schemas/Quantities"
+          $ref: "#/components/schemas/ResourceList"
           description: What the scheduler reserves.
     ContainerStatusSummary:
       type: object
@@ -14393,7 +14393,7 @@ components:
           - "null"
           description: A project's display name, when it has one.
         limits:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: What those pods may use at most; a pod without a limit adds nothing.
         namespace:
           type: string
@@ -14407,7 +14407,7 @@ components:
           description: Its unfinished pods that were read.
           minimum: 0
         requests:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: What those pods reserve.
         system:
           type: boolean
@@ -14417,7 +14417,7 @@ components:
           description: Pods that set no limit.
         usage:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: |-
               What its pods use now, with `pods` the number measured; absent unless `metrics` is
               `available`.
@@ -14991,7 +14991,7 @@ components:
       - allocatable
       properties:
         allocatable:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: Allocatable.
         disk:
           oneOf:
@@ -15000,17 +15000,17 @@ components:
           - type: "null"
         limits:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: Limits; absent when pods cannot be listed.
           - type: "null"
         requests:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: Requested; absent when pods cannot be listed.
           - type: "null"
         usage:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: In use; absent without metrics-server.
           - type: "null"
     NodeView:
@@ -15035,13 +15035,13 @@ components:
       - issues
       properties:
         allocatable:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: "What pods may use: capacity less what is reserved for the system."
         architecture:
           type: string
           description: The CPU architecture (`arm64`, `amd64`).
         capacity:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: The machine's capacity.
         containerRuntime:
           type: string
@@ -15085,7 +15085,7 @@ components:
           minimum: 0
         limits:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: |-
               What the pods placed here may use at most (containers without a limit add nothing);
               absent when pods cannot be listed.
@@ -15134,7 +15134,7 @@ components:
           description: "The `Ready` condition: `True`, `False` or `Unknown`."
         requests:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: >-
               What the pods placed here request, with their count; absent when pods cannot be
               listed.
@@ -15153,7 +15153,7 @@ components:
           description: Its taints.
         usage:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: >-
               What it uses now, from metrics-server (approximate, for autoscaling); absent
               without it.
@@ -18789,36 +18789,6 @@ components:
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
-    Quantities:
-      type: object
-      description: >-
-        CPU and memory as Kubernetes quantity strings, such as `250m` and `512Mi`, and
-        as numbers.
-      properties:
-        cpu:
-          type:
-          - string
-          - "null"
-          description: CPU.
-        cpuMillicores:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: CPU in millicores, rounded up; absent when `cpu` is absent or not a quantity.
-          minimum: 0
-        memory:
-          type:
-          - string
-          - "null"
-          description: Memory.
-        memoryBytes:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: Memory in bytes, rounded up; absent when `memory` is absent or not a quantity.
-          minimum: 0
     ReadOnlyReason:
       oneOf:
       - type: object
@@ -19346,23 +19316,6 @@ components:
           type: integer
           format: int32
           description: Ready (or, for a Job, succeeded) pods.
-    Requests:
-      type: object
-      description: CPU and memory.
-      required:
-      - cpuMillicores
-      - memoryBytes
-      properties:
-        cpuMillicores:
-          type: integer
-          format: int64
-          description: Millicores.
-          minimum: 0
-        memoryBytes:
-          type: integer
-          format: int64
-          description: Bytes.
-          minimum: 0
     Requirement:
       type: object
       description: A component a template needs.
@@ -19445,6 +19398,19 @@ components:
       - PersistentVolumeClaim
       - Secret
       - Service
+    ResourceList:
+      type: object
+      description: |-
+        Amounts of resources by name, core/v1 `ResourceList` [k8s-resource-list].
+
+        Each of `cpu`, `memory`, `pods` and the like is a quantity string. A list Zeabur adds up
+        writes each total in canonical form (`1500m`, `8Gi`).
+
+        [k8s-resource-list]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#resources
+      additionalProperties:
+        type: string
+      propertyNames:
+        type: string
     ResourceRef:
       type: object
       description: A namespaced resource, as a request path names it.
@@ -19461,30 +19427,6 @@ components:
         version:
           type: string
           description: The version.
-    Resources:
-      type: object
-      description: CPU, memory and pods in plain units.
-      required:
-      - cpuMillicores
-      - memoryBytes
-      properties:
-        cpuMillicores:
-          type: integer
-          format: int64
-          description: CPU in millicores (1000 is one core).
-          minimum: 0
-        memoryBytes:
-          type: integer
-          format: int64
-          description: Memory in bytes.
-          minimum: 0
-        pods:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: Pods; only where a count of pods applies.
-          minimum: 0
     RestoreCopy:
       type: object
       description: What a project restore reports.
@@ -21800,7 +21742,7 @@ components:
           type: boolean
           description: "It routes a domain: a deploy gives one."
         requests:
-          $ref: "#/components/schemas/Requests"
+          $ref: "#/components/schemas/ResourceList"
           description: "What its services request in all: what the scheduler must find free."
         requires:
           type: array
@@ -22452,14 +22394,14 @@ components:
       - limits
       properties:
         limits:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: Limits.
         requests:
-          $ref: "#/components/schemas/Resources"
+          $ref: "#/components/schemas/ResourceList"
           description: Reserved.
         usage:
           oneOf:
-          - $ref: "#/components/schemas/Resources"
+          - $ref: "#/components/schemas/ResourceList"
             description: In use; absent unless `metrics` is `available`.
           - type: "null"
     ValueSource:

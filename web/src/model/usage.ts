@@ -8,6 +8,7 @@
 // [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
 import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
+import { memoryOf, millicoresOf } from "@/lib/amount"
 
 export type ProjectUsage = Schemas.ProjectUsage
 export type ServiceHistory = Schemas.ServiceHistory
@@ -53,12 +54,12 @@ export function templateAmounts(service: Service): { requests: Amount; limits: A
   }
   return {
     requests: {
-      cpu: some((c) => c.resources?.requests?.cpuMillicores ?? undefined),
-      memory: some((c) => c.resources?.requests?.memoryBytes ?? undefined),
+      cpu: some((c) => millicoresOf(c.resources?.requests)),
+      memory: some((c) => memoryOf(c.resources?.requests)),
     },
     limits: {
-      cpu: all((c) => c.resources?.limits?.cpuMillicores ?? undefined),
-      memory: all((c) => c.resources?.limits?.memoryBytes ?? undefined),
+      cpu: all((c) => millicoresOf(c.resources?.limits)),
+      memory: all((c) => memoryOf(c.resources?.limits)),
     },
   }
 }

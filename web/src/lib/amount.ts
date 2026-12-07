@@ -85,3 +85,22 @@ export function aboveLimit(request: string, limit: string, dimension: Dimension)
   const most = parseAmount(limit, dimension)
   return reserved !== undefined && most !== undefined && reserved > most
 }
+
+type ResourceList = Readonly<Record<string, string>>
+
+/** The `cpu` of a core/v1 ResourceList in millicores; `undefined` when absent or not an amount. */
+export function millicoresOf(list: ResourceList | null | undefined): number | undefined {
+  const cores = list?.cpu === undefined ? undefined : parseAmount(list.cpu, "cpu")
+  return cores === undefined ? undefined : Math.round(cores * 1000)
+}
+
+/** The `memory` of a core/v1 ResourceList in bytes; `undefined` when absent or not an amount. */
+export function memoryOf(list: ResourceList | null | undefined): number | undefined {
+  return list?.memory === undefined ? undefined : parseAmount(list.memory, "bytes")
+}
+
+/** The `pods` of a core/v1 ResourceList; `undefined` when absent. */
+export function podsOf(list: ResourceList | null | undefined): number | undefined {
+  const pods = list?.pods === undefined ? NaN : Number(list.pods)
+  return Number.isInteger(pods) ? pods : undefined
+}

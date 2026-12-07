@@ -2,6 +2,7 @@
 // (`GET /cluster/nodes`: `thresholds`, each node's `issues`).
 import type { Schemas } from "@/api/client"
 import type { Health } from "@/model/service"
+import { memoryOf } from "@/lib/amount"
 
 type NodeView = Schemas.NodeView
 type DiskUsage = Schemas.DiskUsage
@@ -18,7 +19,7 @@ export const diskShare = (disk: DiskUsage | null | undefined) =>
   disk ? share(disk.capacityBytes - disk.availableBytes, disk.capacityBytes) : undefined
 
 export function memoryUsed(node: NodeView): number | undefined {
-  return share(node.usage?.memoryBytes, node.allocatable.memoryBytes)
+  return share(memoryOf(node.usage), memoryOf(node.allocatable) ?? 0)
 }
 
 /** The parts of a node's memory, in this order: the system, Zeabur's components, the services

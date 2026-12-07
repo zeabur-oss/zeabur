@@ -81,9 +81,9 @@ pub(crate) fn of(
     node: &NodeView,
     pods: Option<&BTreeMap<String, PodMemory>>,
 ) -> Option<MemorySplit> {
-    let used = node.usage?.memory_bytes;
+    let used = node.usage.as_ref()?.memory_bytes()?;
     let pods = pods?.get(&node.name).copied().unwrap_or_default();
-    Some(split(node.capacity.memory_bytes, used, pods))
+    Some(split(node.capacity.memory_bytes().unwrap_or(0), used, pods))
 }
 
 #[cfg(test)]
