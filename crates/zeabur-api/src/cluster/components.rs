@@ -2123,19 +2123,6 @@ fn apply_body(field_manager: &'static str, body: Value, force: bool) -> WriteBod
     }
 }
 
-/// Field managers of controllers that write their fields again from a source of their own: Flux's
-/// kustomize-controller [flux-kustomize] and helm-controller [flux-helm], and Argo CD's
-/// application controller with server-side apply [argocd-ssa].
-///
-/// [flux-kustomize]: https://github.com/fluxcd/kustomize-controller/blob/main/main.go
-/// [flux-helm]: https://github.com/fluxcd/helm-controller/blob/main/main.go
-/// [argocd-ssa]: https://github.com/argoproj/argo-cd/blob/master/common/common.go
-const CONTROLLERS: [&str; 3] = [
-    "kustomize-controller",
-    "helm-controller",
-    "argocd-controller",
-];
-
 /// The fields of `found` that another manager owns with another value than `body`, from a dry
 /// run of Zeabur's apply: kube-apiserver refuses it with `409 Conflict` and a
 /// `FieldManagerConflict` cause for each field [k8s-conflict-error]. None when the dry run
@@ -2179,7 +2166,7 @@ async fn conflicts(
                 field: c.field.clone(),
                 now: yaml_at(found.as_ref(), &c.field),
                 zeabur: yaml_at(body.as_ref(), &c.field),
-                controller: CONTROLLERS.contains(&manager.as_str()),
+                controller: zeabur_plan::fields::reapplying_tool(&manager).is_some(),
                 manager,
             })
         })

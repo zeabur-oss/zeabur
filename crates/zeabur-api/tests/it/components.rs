@@ -860,6 +860,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_field_argo_cds_application_controller_owns_is_marked_as_written_back() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.3").await;
+        chart_version_set_by(&cluster, "argocd-application-controller");
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(chart_conflicts(&plan).0[0]["controller"], true, "{plan}");
+    }
+
+    #[tokio::test]
     async fn a_field_another_manager_owns_with_zeaburs_value_is_no_conflict() {
         let cluster = cluster();
         let app = app(&cluster, false);
