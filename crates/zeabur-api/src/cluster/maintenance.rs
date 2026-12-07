@@ -303,7 +303,7 @@ fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<Value>> {
 fn out_of_scope(name: &str, action: NodeAction, write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
     if !target.is("", "nodes") || target.name != name {
-        return Some("it is not a write of this node");
+        return Some("the write targets a different node");
     }
     let made = match action {
         NodeAction::Remove => matches!(write.write, Write::Delete { .. }),

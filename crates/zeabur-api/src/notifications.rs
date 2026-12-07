@@ -860,7 +860,7 @@ fn out_of_scope(
 ) -> Option<&'static str> {
     let target = &write.target;
     if target.namespace != namespace {
-        return Some("it is not in this namespace");
+        return Some("the write targets a different namespace");
     }
     let rules = am::RULES.resource();
     let fits = match &write.write {
@@ -876,7 +876,7 @@ fn out_of_scope(
         }
         Write::MergePatch { .. } | Write::EphemeralContainers { .. } => false,
     };
-    (!fits).then_some("a channel is not made of that write")
+    (!fits).then_some("a notifications plan does not make that write")
 }
 
 async fn apply_in(
