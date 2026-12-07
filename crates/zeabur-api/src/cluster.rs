@@ -573,8 +573,13 @@ pub(crate) async fn nodes(
     let (usage, metrics) = node_usage_read(usage, &mut unreadable);
 
     let movable = match &pods {
-        Some(pods) => maintenance::node_pods(cluster.as_ref(), &nodes, &pods.pods).await,
-        None => BTreeMap::new(),
+        Some(pods) => optional(
+            maintenance::node_pods(cluster.as_ref(), &nodes, &pods.pods).await,
+            "persistentvolumes",
+            &mut unreadable,
+        )
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's PersistentVolumes")))?,
+        None => None,
     };
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
     let mut unscheduled = 0;
@@ -612,10 +617,12 @@ pub(crate) async fn nodes(
                 memory_bytes: limits.memory,
                 pods: None,
             });
-            let counts = movable.get(&item.name).copied().unwrap_or_default();
-            item.movable_pods = Some(counts.moving);
-            item.leaving_pods = Some(counts.leaving);
-            item.pinned_pods = Some(counts.pinned);
+            if let Some(movable) = &movable {
+                let counts = movable.get(&item.name).copied().unwrap_or_default();
+                item.movable_pods = Some(counts.moving);
+                item.leaving_pods = Some(counts.leaving);
+                item.pinned_pods = Some(counts.pinned);
+            }
         }
         item.usage = usage.as_ref().and_then(|u| u.get(&item.name).copied());
         item.memory = memory_split::of(item, pod_memory.as_ref());

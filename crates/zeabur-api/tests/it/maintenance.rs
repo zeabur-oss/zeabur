@@ -201,9 +201,17 @@ mod tests {
         });
         assert_eq!(
             vps3_counts(&app).await,
-            (json!(3), json!(0)),
-            "without PersistentVolumes every pod counts as movable"
+            (Value::Null, Value::Null),
+            "without PersistentVolumes no pod is known to be movable or pinned"
         );
+        let (_, nodes) = send(&app, "GET", "/api/v1/cluster/nodes", None).await;
+        let refused: Vec<&str> = nodes["unreadable"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["resource"].as_str().unwrap())
+            .collect();
+        assert!(refused.contains(&"persistentvolumes"), "{nodes}");
     }
 
     #[tokio::test]

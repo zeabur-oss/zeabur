@@ -4,6 +4,7 @@ import { buildsQuery } from "@/api/queries"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner, type PlanAsk } from "@/components/plan/planner"
 import { useT, type Translate } from "@/i18n"
+import { useNow } from "@/lib/page-visible"
 import type { Service } from "@/model/service"
 import { portChange, wrongPort, type PortOffer, type WrongPort } from "@/model/wrong-port"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -19,7 +20,8 @@ export function wrongPortWords(t: Translate, wrong: WrongPort) {
 
 export function useWrongPort(project: string, service: Service): WrongPort | undefined {
   const builds = useQuery(buildsQuery(project)).data?.builds ?? []
-  return wrongPort(service, builds, Date.now())
+  const now = useNow(15_000)
+  return wrongPort(service, builds, now)
 }
 
 export const offerAsk = (t: Translate, service: Service, offer: PortOffer): PlanAsk => ({
