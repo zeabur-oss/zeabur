@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796512735,
-        "narHash": "sha256-jzFWCq92fxjF+NUm53DonhI8kkSnjQNEtc5Fy50j+fA=",
+        "lastModified": 1796628790,
+        "narHash": "sha256-oOPHX0dIQbs9p3104A3zXhnhtkOpNxe4YkPpSfjn+L8=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "19bee73807767ef06c3a9b08a91ac6c5ccc251e4",
+        "rev": "50b3887af96f1bd73a84328f8f88ce2adc42602d",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.0",
+        "ref": "v0.7.3",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,46 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-2PExxyAPq+/okyt+f2qXx68IMwsyMoGbK9oTtFbI1zY=",
+        "narHash": "sha256-RRTE1wAbdbEglMAO+j8qAqHdTNtvsRqvh3zkcckVj/c=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/api-v2.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/api-v2.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-k7eSPC+MvCJy47wD6LXt/ZvEjYce+tawKdyPI05kGHs=",
+        "narHash": "sha256-fLnW4sHfL6BRnIpVRVg4SSpS/WIW7JrblqAFdIRnxms=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz"
-      }
-    },
-    "fenix": {
-      "inputs": {
-        "nixpkgs": [
-          "zhtw-mcp",
-          "nixpkgs"
-        ],
-        "rust-analyzer-src": "rust-analyzer-src"
-      },
-      "locked": {
-        "lastModified": 1782900513,
-        "narHash": "sha256-GHrsl1+ysDFgmDQtQSqWS7TiYD2Q58VlwLvnf1+crJM=",
-        "rev": "16810aa8f4ad89ca480b1513774e8b6f485fe368",
-        "revCount": 2708,
-        "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/nix-community/fenix/0.1.2708%2Brev-16810aa8f4ad89ca480b1513774e8b6f485fe368/019f1d68-8b55-7783-bed1-d5926f21ae52/source.tar.gz"
-      },
-      "original": {
-        "type": "tarball",
-        "url": "https://flakehub.com/f/nix-community/fenix/0.1"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/bundle.tar.gz"
       }
     },
     "flake-utils": {
@@ -155,25 +134,7 @@
         "catalog-bundle": "catalog-bundle",
         "nixpkgs": "nixpkgs",
         "oss": "oss",
-        "rust-overlay": "rust-overlay_2",
-        "zhtw-mcp": "zhtw-mcp"
-      }
-    },
-    "rust-analyzer-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1782864348,
-        "narHash": "sha256-NVYhLbaefeIUftPlo3kS6qr0xd8eFJRodEiaHrvFKR4=",
-        "owner": "rust-lang",
-        "repo": "rust-analyzer",
-        "rev": "0d381ca097a8e0375a19387874d952c0a230ac4f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "rust-lang",
-        "ref": "nightly",
-        "repo": "rust-analyzer",
-        "type": "github"
+        "rust-overlay": "rust-overlay_2"
       }
     },
     "rust-overlay": {
@@ -184,11 +145,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796466421,
-        "narHash": "sha256-INKS/ZtvjXLYYer6IiYuZWTOlThOO5mYU5YprZkA4jc=",
+        "lastModified": 1796551691,
+        "narHash": "sha256-6bXEjVZ9ZLtXiCQEyTBYIllCpCq3DokJT1bHLCYoWbw=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "3c1261f35bbe790053bfd44c4878ff968f70842e",
+        "rev": "3634862b2b099c01fad1fad1be7896458f22a279",
         "type": "github"
       },
       "original": {
@@ -229,28 +190,6 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
-        "type": "github"
-      }
-    },
-    "zhtw-mcp": {
-      "inputs": {
-        "fenix": "fenix",
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795474589,
-        "narHash": "sha256-Sj4K18Qtb+ibshlYWuI2XqnkNAQvFrsQAVwbKe5GWzU=",
-        "owner": "sysprog21",
-        "repo": "zhtw-mcp",
-        "rev": "37995816d042b58b3670a63fdd673cd556a2ce20",
-        "type": "github"
-      },
-      "original": {
-        "owner": "sysprog21",
-        "repo": "zhtw-mcp",
-        "rev": "37995816d042b58b3670a63fdd673cd556a2ce20",
         "type": "github"
       }
     }

@@ -97,7 +97,7 @@ export function ContextMenu() {
             </span>
           ) : null}
         </div>
-        <MenuItem render={<Link to="/account" />}>
+        <MenuItem render={<Link to="/settings" />}>
           <UserCircleIcon aria-hidden="true" />
           {t("shell.account")}
         </MenuItem>

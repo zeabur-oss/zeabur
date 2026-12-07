@@ -485,7 +485,7 @@ function AddDeviceBoundPasskey() {
           <span className="sr-only">{t("common.newTab")}</span>
         </a>
       ) : (
-        <Link to="/account" className="text-foreground hover:underline">
+        <Link to="/settings" className="text-foreground hover:underline">
           {t("settings.adminAal3AddPasskey")}
         </Link>
       )}

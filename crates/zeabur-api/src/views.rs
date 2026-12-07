@@ -522,8 +522,6 @@ pub struct CapabilityList {
     pub items: Vec<zeabur_catalog::Capability>,
     /// How many capabilities exist.
     pub installed: usize,
-    /// How many missing capabilities the catalogue recommends.
-    pub recommended: usize,
 }
 
 /// A node condition that is not as it should be: `Ready` not `True`, or a pressure that is

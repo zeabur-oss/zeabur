@@ -343,7 +343,6 @@ mod tests {
             homepage: String::new(),
             license: String::new(),
             summary: BTreeMap::new(),
-            defaults: BTreeMap::new(),
             distributions: Vec::new(),
             kube_version: String::new(),
             detection: Detection {
