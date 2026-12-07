@@ -222,6 +222,19 @@ why. Add a row before introducing a new concept.
 | Compatible (security that lets a container run as root) | 相容 | 兼容 | Pod Security `baseline`, which a new project enforces |
 | raw error (the folded raw answer under an error or a diagnosis) | 原始錯誤 | 原始错误 | Holds the API's own code, reason and message, the replica and exit code, and the link to the problem type's page. Sections have no Kubernetes-details disclosure |
 
+## API terms
+
+One shape per concept in the API, named as Kubernetes names it. Add a row before an API type
+names a concept again.
+
+| Concept | Schema | Shape | Not |
+|---|---|---|---|
+| A Kubernetes object, or a field in it | `ObjectReference` | core/v1 `ObjectReference`: `apiVersion`, `kind`, `namespace`, `name`, `uid`, `resourceVersion`, `fieldPath` | `origin` as a type, `ObjectLink`, `Applied`, a `plural` field. A link to the Objects page uses the kind; the route resolves it |
+| What a conclusion rests on | `Evidence` | An `ObjectReference` and the `value` read at it | A value on `ObjectReference` |
+| Why something could not be read or done | `Status` | metav1 `Status`: `code`, `reason`, `message`, `details` | Lists of names, `unreadable`, `refused` |
+| Whether the person may do something | `AccessReview` | `SubjectAccessReviewStatus`: `allowed`, `denied`, `reason`, `evaluationError` | Booleans with other names |
+| The layer a failure's cause lies in | `FaultLayer` | `code`, `configuration`, `cluster`, `component`, `upstream`, `zeabur`, `unknown` | `origin` |
+
 ## Catalogues
 
 UI strings live in typed TypeScript catalogues. `web/src/i18n/en.ts` is the source. The other
