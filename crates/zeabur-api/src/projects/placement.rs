@@ -8,7 +8,8 @@
 //! `unreadable`.
 //!
 //! Each kind with objects in Other resources is then listed once more as kube-apiserver's Table
-//! rendering, for the columns `kubectl get` prints; a kind that cannot be read so has none.
+//! rendering, for the columns `kubectl get` prints; a kind that cannot be read so has none, and a
+//! refused read is named in `unreadable`.
 
 use std::collections::BTreeSet;
 
@@ -83,7 +84,14 @@ pub(crate) async fn get(
     if served.is_empty() && !placement.other.is_empty() {
         served = cluster.served_resources().await.unwrap_or_default();
     }
-    add_columns(cluster.as_ref(), &project, &served, &mut placement).await;
+    add_columns(
+        cluster.as_ref(),
+        &project,
+        &served,
+        &mut placement,
+        &mut unreadable,
+    )
+    .await;
     Ok(Json(PlacementDocument {
         placement,
         unreadable,
@@ -106,6 +114,7 @@ async fn add_columns(
     namespace: &str,
     served: &[ServedResource],
     placement: &mut ProjectPlacement,
+    unreadable: &mut Vec<UnreadableView>,
 ) {
     let kinds: BTreeSet<(String, String)> = placement
         .other
@@ -119,14 +128,19 @@ async fn add_columns(
         }))
         .map(|(api_version, kind, resource)| async move {
             let table = cluster.list_table(&resource, namespace).await;
-            (api_version, kind, table)
+            (api_version, kind, resource, table)
         })
         .buffered(CONCURRENCY)
         .collect()
         .await;
-    for (api_version, kind, table) in tables {
-        if let Ok(Some(table)) = table {
-            placement.add_table(&api_version, &kind, table);
+    for (api_version, kind, resource, table) in tables {
+        match table {
+            Ok(Some(table)) => placement.add_table(&api_version, &kind, table),
+            Err(zeabur_kube::ClusterError::Status(status)) => unreadable.push(UnreadableView {
+                resource: resource.key(),
+                kubernetes: status,
+            }),
+            Ok(None) | Err(_) => {}
         }
     }
 }
