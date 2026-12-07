@@ -5,3 +5,8 @@ export function docsUrl(locale: Locale, page: string, anchor?: string): string {
   const hash = anchor ? `#${encodeURIComponent(anchor)}` : ""
   return `https://oss.zeabur.com${docsPrefix(locale)}/docs/zeabur/${page}/${hash}`
 }
+
+/** The Markdown copy of a docs page, which an agent reads more easily than the HTML. */
+export function docsMarkdownUrl(locale: Locale, page: string): string {
+  return `https://oss.zeabur.com${docsPrefix(locale)}/docs/zeabur/${page}.md`
+}

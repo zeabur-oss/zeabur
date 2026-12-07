@@ -1196,6 +1196,15 @@ export const zhCN: Messages = {
   "settings.language": "语言",
   "settings.languageHint": "来自集群的消息保持英文。",
   "settings.theme": "主题",
+  "settings.timeZone": "时区",
+  "settings.timeZoneBrowser": (zone) => `这台设备（${zone}）`,
+  "settings.timeZoneHint": "kubectl 和大部分日志都用 UTC 显示时间。",
+  "settings.terminal": "从终端使用",
+  "settings.terminalLead":
+    "用一个通过 Zeabur Identity 登录的 kubeconfig，kubectl、zeaburctl ui 和 zeaburctl up 就会以你自己的身份操作。Claude Code 或 Codex 这类 Coding Agent 可以替你写这个 kubeconfig，粘贴这段提示词即可：",
+  "settings.terminalPrompt": (origin, page) =>
+    `按照 ${page} 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig。\nZeabur 开源版在 ${origin}。\n按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只用来读取这些值，不要复制到新的 kubeconfig 中。\n最后用新的 kubeconfig 运行 kubectl auth whoami，让我在浏览器中登录，再把输出的结果给我看。`,
+  "settings.terminalSteps": "自己设置的步骤",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "组件",
   "settings.filter": "筛选",
@@ -3406,7 +3415,6 @@ export const zhCN: Messages = {
   // 账号与成员（Zeabur Identity）
   "shell.account": "账号",
   "shell.members": "成员",
-  "account.title": "账号",
   "account.you": "你",
   "account.username": "用户名",
   "account.role": "角色",
