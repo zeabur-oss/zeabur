@@ -58,6 +58,9 @@ export function edgesOf(project: Document): Edge[] {
   return edges
 }
 
+/** An edge from a public domain to the service it routes to. */
+export const isDomainEdge = (edge: Edge) => edge.from.startsWith("domain:")
+
 export function neighboursOf(edges: Edge[], service: Service) {
   const id = serviceId(service)
   return {

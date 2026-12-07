@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
-import { verdictOf } from "@/model/verdict"
+import { addressesOf, verdictOf } from "@/model/verdict"
 
 type Route = Schemas.RouteTraceView
 type DomainCheck = Schemas.DomainCheck
@@ -208,5 +208,45 @@ describe("verdictOf", () => {
       browser: false,
       domains: ["shop.example.com"],
     })
+  })
+
+  test("a running service is never fine next to a domain that is not", () => {
+    const missing: DomainCheck = { dns: "missing", target: ["203.0.113.10"], setup: "invalid" }
+    const elsewhere: DomainCheck = {
+      dns: "elsewhere",
+      target: ["203.0.113.10"],
+      resolved: ["198.51.100.7"],
+      setup: "elsewhere",
+    }
+    const of = (r: Route, checks = none) =>
+      verdictOf({ verdict: running, said: said(), routes: [r], checks })
+    expect(of(withDomain(route("shop.example.com", "unknown"), missing))).toMatchObject({
+      tone: "fail",
+      headline: { as: "problem", trouble: { as: "notSetUp", domain: "shop.example.com" } },
+    })
+    expect(of(withDomain(route("shop.example.com", "unknown"), elsewhere))).toMatchObject({
+      tone: "warn",
+      headline: { as: "problem", trouble: { as: "elsewhere", domain: "shop.example.com" } },
+    })
+    expect(of(route("shop.example.com", "unknown"), browser("unreachable"))).toMatchObject({
+      tone: "warn",
+      headline: { as: "problem", trouble: { as: "unreachable", domain: "shop.example.com" } },
+    })
+  })
+
+  test("the addresses list the worst domain first and private addresses last", () => {
+    const missing: DomainCheck = { dns: "missing", target: ["203.0.113.10"], setup: "invalid" }
+    const routes = [
+      route("web.shop.svc.cluster.local", "ok", "private"),
+      route("shop.example.com", "ok"),
+      withDomain(route("www.example.com", "unknown"), missing),
+      route("api.example.com", "failed"),
+    ]
+    expect(addressesOf(routes, new Map(), none).map((r) => r.address)).toEqual([
+      "www.example.com",
+      "api.example.com",
+      "shop.example.com",
+      "web.shop.svc.cluster.local",
+    ])
   })
 })

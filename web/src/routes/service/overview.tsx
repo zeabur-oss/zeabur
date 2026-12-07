@@ -1,4 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
@@ -7,7 +8,6 @@ import BookOpenIcon from "~icons/ph/book-open"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
 import GitBranchIcon from "~icons/ph/git-branch"
-import GlobeIcon from "~icons/ph/globe"
 import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
 import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
@@ -15,13 +15,12 @@ import { AlertList, RecentNote } from "@/components/alerts"
 import { CopyButton, More } from "@/components/bits"
 import { Diagnoses } from "@/components/diagnoses"
 import { useWrongPort } from "@/components/wrong-port"
-import { EventList } from "@/components/events"
 import { ReplicaCount, Started } from "@/components/pods"
 import { RouteLine } from "@/components/route-trace"
 import { ServiceIcon } from "@/components/service-icon"
 import { useBrowserChecks } from "@/components/browser-check"
 import { useStatusFacts } from "@/components/status"
-import { ReachLine, reachSetup, useHeadline } from "@/components/verdict"
+import { useHeadline } from "@/components/verdict"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
@@ -49,10 +48,10 @@ import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { kindName } from "@/i18n/kind-name"
 import { failureText, runsOf, type Build, type BuildRun } from "@/model/builds"
-import { neighboursOf, type Edge } from "@/model/connections"
+import { isDomainEdge, neighboursOf, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import { overviewOf, type Overview } from "@/model/overview"
-import { verdictOf, type Verdict } from "@/model/verdict"
+import { ADDRESSES_SHOWN, addressesOf, verdictOf, type Verdict } from "@/model/verdict"
 import {
   imageParts,
   isHealthy,
@@ -72,6 +71,7 @@ import { UsageGlance } from "@/routes/service/usage"
 type OnTab = (place: ServicePlace, pod?: string) => void
 type RolloutProgress = Schemas.RolloutProgress
 type ServiceTrace = Schemas.ServiceTrace
+type Route = Schemas.RouteTraceView
 
 /** Health first, then each cause once with what it takes down, then how the service is reached. */
 export function OverviewTab({
@@ -109,15 +109,11 @@ export function OverviewTab({
   const wrong = useWrongPort(project, service)
   const browser = useBrowserChecks()
   const routes = trace.data?.routes ?? []
-  const verdict = verdictOf({
-    verdict: service.verdict,
-    said,
-    routes,
-    checks: (address) => {
-      const route = routes.find((r) => r.kind === "domain" && r.address === address)
-      return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
-    },
-  })
+  const checks = (address: string) => {
+    const route = routes.find((r) => r.kind === "domain" && r.address === address)
+    return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
+  }
+  const verdict = verdictOf({ verdict: service.verdict, said, routes, checks })
   return (
     <div className="flex flex-col gap-5">
       <Summary
@@ -125,6 +121,17 @@ export function OverviewTab({
         service={service}
         verdict={verdict}
         explained={diagnosed || said.rollout.as === "card"}
+        addresses={
+          <Addresses
+            project={project}
+            service={service}
+            trace={trace}
+            routes={addressesOf(routes, said.waiting, checks)}
+            waiting={said.waiting}
+            onTab={onTab}
+          />
+        }
+        warnings={said.warnings.length}
         onTab={onTab}
       />
       {diagnosed ? (
@@ -142,38 +149,9 @@ export function OverviewTab({
       {said.rollout.as === "card" && rollout.data && !buildSays(service) ? (
         <Rollout project={project} service={service} data={rollout.data} />
       ) : null}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-5">
-        <Reachability
-          project={project}
-          service={service}
-          trace={trace}
-          waiting={said.waiting}
-          onTab={onTab}
-        />
-        <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
-          <WarningsCard warnings={said.warnings} onTab={onTab} />
-          <AlertsCard project={project} service={service} />
-          <ConnectionsCard project={project} service={service} services={services} edges={edges} />
-        </div>
-      </div>
+      <AlertsCard project={project} service={service} />
+      <ConnectionsCard project={project} service={service} services={services} edges={edges} />
     </div>
-  )
-}
-
-/** The last few warning events. */
-function WarningsCard({ warnings, onTab }: { warnings: Event[]; onTab: OnTab }) {
-  const t = useT()
-  if (warnings.length === 0) return null
-  return (
-    <Container
-      title={t("overview.warnings")}
-      titleAction={<More onClick={() => onTab("events")}>{t("common.all")}</More>}
-      variant="list"
-    >
-      <div className="px-4">
-        <EventList events={warnings} limit={3} compact plain />
-      </div>
-    </Container>
   )
 }
 
@@ -423,6 +401,8 @@ function Summary({
   service,
   verdict,
   explained,
+  addresses,
+  warnings,
   onTab,
 }: {
   project: string
@@ -430,6 +410,10 @@ function Summary({
   verdict: Verdict
   /** A diagnosis or a rollout below already says what is missing. */
   explained: boolean
+  /** Each domain and private address with its state. */
+  addresses: ReactNode
+  /** How many warning events no cause explains. */
+  warnings: number
   onTab: OnTab
 }) {
   const t = useT()
@@ -437,7 +421,6 @@ function Summary({
   const status = statusOf(service)
   const facts = useStatusFacts()(undefined, status.pod)
   const term = status.pod?.running ? undefined : status.reason
-  const setup = verdict.reach ? reachSetup(verdict.reach) : undefined
   const buildSaid = buildSays(service)
   return (
     <SummaryCard aria-label={t("common.status")}>
@@ -450,12 +433,7 @@ function Summary({
             <Replicas project={project} service={service} onTab={onTab} />
           ) : null}
         </SummaryCardStatus>
-        {verdict.reach ? (
-          <ReachLine
-            reach={verdict.reach}
-            more={setup ? <More onClick={() => onTab("networking")}>{t(setup)}</More> : undefined}
-          />
-        ) : null}
+        {addresses}
         <Started pods={service.pods} created={service.createdAt} />
         {buildSaid ? <BuildLine project={project} service={service} onTab={onTab} /> : null}
         {(facts || term) && !isHealthy(status) && !buildSaid ? (
@@ -465,6 +443,13 @@ function Summary({
           </p>
         ) : null}
         {!isHealthy(status) && !explained && !buildSaid ? <Exceptions service={service} /> : null}
+        {warnings > 0 ? (
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
+            {t("overview.warnings", warnings)}
+            <More onClick={() => onTab("deployments")}>{t("overview.seeDeployments")}</More>
+          </p>
+        ) : null}
+
         {status.unchecked ? (
           <p className="mt-2 flex max-w-prose flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-secondary">
             {t("status.uncheckedWhy")}
@@ -634,74 +619,76 @@ function Replicas({
   )
 }
 
-function Reachability({
+/** Each address with its state, worst first; Networking holds the rest and their records. */
+function Addresses({
   project,
   service,
   trace,
+  routes,
   waiting,
   onTab,
 }: {
   project: string
   service: Service
   trace: UseQueryResult<ServiceTrace>
+  routes: Route[]
   waiting: Overview["waiting"]
   onTab: OnTab
 }) {
   const t = useT()
   const planner = usePlanner(project)
-  const routes = trace.data?.routes ?? []
-  if (trace.isSuccess && routes.length === 0) return null
+  if (trace.isPending) return <LoadingRows label={t("common.loading")} rows={1} />
+  if (trace.isError) return <Problem error={trace.error} />
+  if (routes.length === 0) return null
+  const shown = routes.slice(0, ADDRESSES_SHOWN)
+  const more = routes.length - shown.length
   return (
-    <Container
-      title={t("tab.networking")}
-      titleAction={<More onClick={() => onTab("networking")}>{t("overview.manage")}</More>}
-      variant="list"
-    >
-      {trace.isPending ? (
-        <div className="px-4 py-3">
-          <LoadingRows label={t("common.loading")} rows={2} />
-        </div>
-      ) : trace.isError ? (
-        <div className="px-4 py-3">
-          <Problem error={trace.error} />
-        </div>
+    <div className="my-2 flex w-full flex-col gap-2">
+      <ul className="flex flex-col gap-3" aria-label={t("tab.networking")}>
+        {shown.map((route) => {
+          const fix = route.fix
+          const waits = waiting.get(route.address)
+          return (
+            <RouteLine
+              key={`${route.kind}/${route.address}`}
+              route={route}
+              waiting={
+                waits === "cause"
+                  ? t("trace.waiting", service.name)
+                  : waits === "stopped"
+                    ? t("trace.stopped", service.name)
+                    : waits === "noReplica"
+                      ? t("trace.noReplica")
+                      : undefined
+              }
+              fix={
+                waits
+                  ? undefined
+                  : trace.data?.diagnoses.find((d) => d.cause.params?.address === route.address)
+                      ?.fix
+              }
+              onFix={
+                fix && !waits
+                  ? () =>
+                      void planner.plan({
+                        title: t("trace.fixTitle", route.address),
+                        changes: fix.changes,
+                        service: { kind: service.kind, name: service.name },
+                      })
+                  : undefined
+              }
+              onSetup={() => onTab("networking")}
+            />
+          )
+        })}
+      </ul>
+      {more > 0 ? (
+        <span className="text-sm">
+          <More onClick={() => onTab("networking")}>{t("verdict.more", more)}</More>
+        </span>
       ) : null}
-      {routes.map((route) => {
-        const fix = route.fix
-        const waits = waiting.get(route.address)
-        return (
-          <RouteLine
-            key={`${route.kind}/${route.address}`}
-            route={route}
-            waiting={
-              waits === "cause"
-                ? t("trace.waiting", service.name)
-                : waits === "stopped"
-                  ? t("trace.stopped", service.name)
-                  : waits === "noReplica"
-                    ? t("trace.noReplica")
-                    : undefined
-            }
-            fix={
-              waits
-                ? undefined
-                : trace.data?.diagnoses.find((d) => d.cause.params?.address === route.address)?.fix
-            }
-            onFix={
-              fix && !waits
-                ? () =>
-                    void planner.plan({
-                      title: t("trace.fixTitle", route.address),
-                      changes: fix.changes,
-                      service: { kind: service.kind, name: service.name },
-                    })
-                : undefined
-            }
-          />
-        )
-      })}
       {planner.dialog}
-    </Container>
+    </div>
   )
 }
 
@@ -717,7 +704,8 @@ function ConnectionsCard({
   edges: Edge[]
 }) {
   const t = useT()
-  const { upstream, downstream } = neighboursOf(edges, service)
+  const between = edges.filter((e) => !isDomainEdge(e))
+  const { upstream, downstream } = neighboursOf(between, service)
   if (upstream.length + downstream.length === 0) return null
   const row = (edge: Edge, direction: "out" | "in") => {
     const otherId = direction === "out" ? edge.to : edge.from
@@ -736,9 +724,8 @@ function ConnectionsCard({
             {other.name}
           </Link>
         ) : (
-          <span className="flex shrink-0 items-center gap-2 font-mono text-xs" translate="no">
-            <GlobeIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-            {otherId.replace(/^domain:/, "")}
+          <span className="shrink-0 font-mono text-xs" translate="no">
+            {otherId}
           </span>
         )}
         <span
