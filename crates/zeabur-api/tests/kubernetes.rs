@@ -778,8 +778,8 @@ mod tests {
 
     /// A person who may `list` and `patch` a Secret but not `get` it can set and remove one key,
     /// and the other keys stay: a key change is a merge patch of that key, which reads nothing. The
-    /// plan shows no value, and a YAML edit of that Secret is refused with the denied `get`. A
-    /// ConfigMap's keys edit the same way.
+    /// plan shows no value read from the cluster, and a YAML edit of that Secret is refused with
+    /// the denied `get`. A ConfigMap's keys edit the same way.
     ///
     /// `list` and `watch` return a Secret's values as `get` does [k8s-rbac-secrets], so a Role with
     /// `list` and `patch` but not `get` is the person who cannot read them.
@@ -817,9 +817,14 @@ mod tests {
                 "changes": [{"op": "set", "key": "password", "value": "hunter3"}]}]),
         )
         .await;
-        for value in ["hunter3", "aHVudGVyMw==", "hunter2", "aHVudGVyMg=="] {
+        // The value typed comes back in the write; the one read from the cluster never shows.
+        for value in ["hunter2", "aHVudGVyMg=="] {
             assert!(!plan.to_string().contains(value), "{value} in {plan}");
         }
+        assert_eq!(
+            plan["objects"][0]["after"]["data"]["password"], "(hidden)",
+            "{plan}"
+        );
         planned_and_applied(
             &app,
             &ns,
