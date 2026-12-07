@@ -378,19 +378,14 @@ async fn moved(cluster: &dyn Cluster, target: &ObjectTarget, operations: &Value)
 /// Whether every `test` operation of a JSON Patch holds on `object`: the value at its path equals
 /// the one it names [rfc6902-test].
 ///
-/// Edge: the patch and the object stay `serde_json::Value`, as the plan carries them.
-///
 /// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
-pub(crate) fn tests_hold(operations: &serde_json::Value, object: &serde_json::Value) -> bool {
+pub(crate) fn tests_hold(operations: &Value, object: &Value) -> bool {
     operations.as_array().is_none_or(|operations| {
         operations
             .iter()
-            .filter(|op| op.get("op").and_then(serde_json::Value::as_str) == Some("test"))
+            .filter(|op| op.get("op").and_then(Value::as_str) == Some("test"))
             .all(|op| {
-                let path = op
-                    .get("path")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
+                let path = op.get("path").and_then(Value::as_str).unwrap_or("");
                 object.pointer(path) == op.get("value")
             })
     })
@@ -637,13 +632,19 @@ pub(crate) async fn apply(
             .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
         open_sealed(&*plan_key(state)?, &person, (state.clock)(), &mut writes)?;
     }
-    let requests: Vec<WriteRequest> = writes
+    // kube-apiserver refuses a dry run in a namespace that does not exist yet, so a Namespace
+    // created is sent first, on its own.
+    let (namespaces, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) = writes
         .iter()
-        .map(|w| request(&w.target.object(), &w.write))
-        .collect();
-    match send(cluster, &requests).await {
-        Ok(_) => {}
-        Err(refused) => return Err(problem(cluster, &requests, refused).await),
+        .partition(|w| w.target.is("", "namespaces") && matches!(w.write, Write::Create { .. }));
+    for step in [namespaces, rest] {
+        let requests: Vec<WriteRequest> = step
+            .iter()
+            .map(|w| request(&w.target.object(), &w.write))
+            .collect();
+        if let Err(refused) = send(cluster, &requests).await {
+            return Err(problem(cluster, &requests, refused).await);
+        }
     }
     Ok(writes
         .iter()

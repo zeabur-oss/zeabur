@@ -4,8 +4,8 @@
 //! | Route | What it does |
 //! |---|---|
 //! | `GET /api/v1/cluster/s3-destinations` | the destinations, without their keys, and what the person may do with them |
-//! | `POST /api/v1/cluster/s3-destinations/plan` | what saving or removing a destination writes, and a token; writes nothing |
-//! | `POST /api/v1/cluster/s3-destinations/apply` | carries out that plan by its token |
+//! | `POST /api/v1/cluster/s3-destinations/plan` | what saving or removing a destination writes; writes nothing |
+//! | `POST /api/v1/cluster/s3-destinations/apply` | writes those writes, as the plan returned them |
 //!
 //! A destination is two objects named after it in the namespace [`NAMESPACE`], both labelled
 //! [`LABEL`]: a ConfigMap with the endpoint, the bucket, the region, the folder and the CA
@@ -25,10 +25,10 @@
 //! Secrets. It names the other copies, and says when the person may not list Secrets in every
 //! namespace, so copies were not looked for.
 //!
-//! The plan token is sealed, so the keys a person types travel in it unreadable. It binds the
-//! person, the request and the `resourceVersion` of every object the plan reads. Apply reads
-//! them again, refuses when one moved, dry-runs every write, then writes. A plan's YAML never
-//! holds a key.
+//! The plan returns its writes and the apply sends them back (see [`crate::writes`]): each patch
+//! tests the `resourceVersion` the plan read, so kube-apiserver refuses a write to an object that
+//! changed since, and the apply refuses a write outside the destinations and their copies. A
+//! plan's YAML never holds a key.
 
 use std::collections::BTreeMap;
 
@@ -40,29 +40,24 @@ use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions, ResourceRef, WriteBody,
-    WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::Origin;
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
 use zeabur_modules::velero::cluster as v;
-use zeabur_plan::{Change, PlanRequest};
+use zeabur_plan::{Change, PlanRequest, Write};
 
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::projects::namespace::Permission;
 use crate::views::UnreadableView;
+use crate::writes::{ClusterWrite, WriteTarget};
 
 /// The namespace the destinations are kept in.
 pub const NAMESPACE: &str = "zeabur-s3-destinations";
 pub use zeabur_model::kernel::s3::{KEYS, LABEL};
 const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
-const PREFIX: &str = "s3d1.";
 const CA_CERT: &str = "caCert";
 const HIDDEN: &str = "(hidden)";
 
@@ -147,50 +142,13 @@ pub enum S3DestinationsPlanRequest {
     },
 }
 
-/// What a write does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum S3DestinationWriteAction {
-    /// Creates the object.
-    Create,
-    /// Changes it.
-    Patch,
-    /// Deletes it.
-    Delete,
-}
-
-/// One object a plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct S3DestinationWrite {
-    /// What it does.
-    pub action: S3DestinationWriteAction,
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace; empty for a Namespace.
-    pub namespace: String,
-    /// Whether it is a copy of a destination's keys in another namespace.
-    pub copy: bool,
-    /// The object as it is, YAML; absent for a creation and for a Secret.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_yaml: Option<String>,
-    /// The object as it will be, YAML, a Secret's values hidden; absent for a deletion.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_yaml: Option<String>,
-}
-
-/// A plan, and the token that applies it.
+/// A plan.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct S3DestinationsPlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
-    /// The writes, in order; empty when nothing changes.
-    pub writes: Vec<S3DestinationWrite>,
+    /// The writes, in order; empty when nothing changes. Send them to `apply` unchanged. A
+    /// Secret outside [`NAMESPACE`] is a copy of the keys.
+    pub writes: Vec<ClusterWrite>,
     /// Copies of the keys that the plan leaves with the old keys.
     pub kept_copies: Vec<KeptCopy>,
     /// The person may not list Secrets in every namespace, so the plan did not look for copies.
@@ -220,11 +178,13 @@ pub enum CopyKept {
     UnknownKeys,
 }
 
-/// The token of a plan to apply.
+/// A plan to carry out.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct S3DestinationsApply {
-    /// The token `plan` returned.
-    pub token: String,
+    /// The request the plan was made from.
+    pub request: S3DestinationsPlanRequest,
+    /// The writes the plan returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// What an apply wrote.
@@ -232,15 +192,6 @@ pub struct S3DestinationsApply {
 pub struct S3DestinationsApplied {
     /// The objects written, `Kind/name`.
     pub written: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    request: S3DestinationsPlanRequest,
-    versions: BTreeMap<String, String>,
-    expires_at: i64,
 }
 
 fn namespaces() -> ResourceRef {
@@ -542,25 +493,13 @@ fn secret(name: &str, access: &str, secret: &str) -> Secret {
     }
 }
 
-/// One write of a plan. `body`, `before` and `shown` are JSON: the write sends the body, and the
-/// plan shows the other two as YAML.
-struct Planned {
-    target: ObjectTarget,
-    body: WriteBody,
-    action: S3DestinationWriteAction,
-    before: Option<Value>,
-    shown: Option<Value>,
-}
-
-fn own(resource: &ResourceRef, name: &str) -> ObjectTarget {
-    resource.target(
-        if *resource == namespaces() {
-            ""
-        } else {
-            NAMESPACE
-        },
-        name,
-    )
+fn own(resource: &ResourceRef, name: &str) -> WriteTarget {
+    let namespace = if *resource == namespaces() {
+        ""
+    } else {
+        NAMESPACE
+    };
+    WriteTarget::of(resource, namespace, name)
 }
 
 fn version(object: Option<&DynamicObject>) -> String {
@@ -569,14 +508,8 @@ fn version(object: Option<&DynamicObject>) -> String {
         .unwrap_or_default()
 }
 
-fn create(resource: &ResourceRef, name: &str, body: Value, shown: Value) -> Planned {
-    Planned {
-        target: own(resource, name),
-        body: WriteBody::Create(body),
-        action: S3DestinationWriteAction::Create,
-        before: None,
-        shown: Some(shown),
-    }
+fn create(resource: &ResourceRef, name: &str, body: Value, shown: &Value) -> ClusterWrite {
+    ClusterWrite::create(own(resource, name), body, shown)
 }
 
 fn patch(
@@ -584,39 +517,35 @@ fn patch(
     before: &DynamicObject,
     path: &str,
     value: &Value,
-    shown: Value,
-) -> Result<Planned, ApiError> {
+    shown: &Value,
+) -> Result<ClusterWrite, ApiError> {
     let name = before.metadata.name.as_deref().unwrap_or_default();
-    Ok(Planned {
-        target: own(resource, name),
-        body: WriteBody::JsonPatch(json!([
-            {"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))},
-            {"op": "add", "path": path, "value": value},
-        ])),
-        action: S3DestinationWriteAction::Patch,
-        before: (!resource.is_secret())
-            .then(|| to_json(before))
-            .transpose()?,
-        shown: Some(shown),
-    })
+    let operations = vec![
+        json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
+        json!({"op": "add", "path": path, "value": value}),
+    ];
+    let before = (!resource.is_secret())
+        .then(|| to_json(before))
+        .transpose()?;
+    Ok(ClusterWrite::new(
+        own(resource, name),
+        Write::Patch { operations },
+        before.as_ref(),
+        Some(shown),
+    ))
 }
 
-fn delete(resource: &ResourceRef, before: &DynamicObject) -> Result<Planned, ApiError> {
+fn delete(resource: &ResourceRef, before: &DynamicObject) -> Result<ClusterWrite, ApiError> {
     let metadata = &before.metadata;
-    Ok(Planned {
-        target: own(resource, metadata.name.as_deref().unwrap_or_default()),
-        body: WriteBody::Delete(Preconditions {
-            uid: metadata.uid.clone(),
-            resource_version: metadata.resource_version.clone(),
-            grace_period_seconds: None,
-            foreground: false,
-        }),
-        action: S3DestinationWriteAction::Delete,
-        before: (!resource.is_secret())
-            .then(|| to_json(before))
-            .transpose()?,
-        shown: None,
-    })
+    let mut write = ClusterWrite::delete(
+        own(resource, metadata.name.as_deref().unwrap_or_default()),
+        metadata.uid.clone(),
+        metadata.resource_version.clone(),
+    );
+    if !resource.is_secret() {
+        write.before_yaml = crate::writes::yaml(&to_json(before)?);
+    }
+    Ok(write)
 }
 
 /// A copy of a destination's keys in another namespace.
@@ -670,7 +599,7 @@ async fn copies(cluster: &dyn Cluster, name: &str) -> Result<Option<Vec<Copy>>, 
 }
 
 /// The write that puts the keys into `copy`, or why there is none.
-fn rotate(copy: &Copy, access: &str, key: &str) -> Result<Planned, CopyKept> {
+fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept> {
     if !copy.writable {
         return Err(CopyKept::Denied);
     }
@@ -696,25 +625,27 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<Planned, CopyKept> {
         ),
         _ => return Err(CopyKept::UnknownKeys),
     };
-    Ok(Planned {
-        target: secrets().target(&copy.namespace, &copy.name),
-        body: WriteBody::JsonPatch(json!([
-            {"op": "test", "path": "/metadata/resourceVersion", "value": copy.version},
-            {"op": "add", "path": "/stringData", "value": data},
-        ])),
-        action: S3DestinationWriteAction::Patch,
-        before: None,
-        shown: serde_json::to_value(Secret {
-            metadata: ObjectMeta {
-                name: Some(copy.name.clone()),
-                namespace: Some(copy.namespace.clone()),
-                ..ObjectMeta::default()
-            },
-            string_data: Some(shown),
-            ..Secret::default()
-        })
-        .ok(),
+    let shown = serde_json::to_value(Secret {
+        metadata: ObjectMeta {
+            name: Some(copy.name.clone()),
+            namespace: Some(copy.namespace.clone()),
+            ..ObjectMeta::default()
+        },
+        string_data: Some(shown),
+        ..Secret::default()
     })
+    .ok();
+    Ok(ClusterWrite::new(
+        WriteTarget::of(&secrets(), &copy.namespace, &copy.name),
+        Write::Patch {
+            operations: vec![
+                json!({"op": "test", "path": "/metadata/resourceVersion", "value": copy.version}),
+                json!({"op": "add", "path": "/stringData", "value": data}),
+            ],
+        },
+        None,
+        shown.as_ref(),
+    ))
 }
 
 /// What a plan reads: the namespace, and the destination's ConfigMap and Secret.
@@ -745,20 +676,12 @@ impl Current {
         })
     }
 
-    fn versions(&self) -> BTreeMap<String, String> {
-        BTreeMap::from([
-            ("Namespace".to_owned(), version(self.namespace.as_ref())),
-            ("ConfigMap".to_owned(), version(self.config_map.as_ref())),
-            ("Secret".to_owned(), version(self.secret.as_ref())),
-        ])
-    }
-
     fn save(
         &self,
         fields: &S3DestinationFields,
         copies: Option<&[Copy]>,
         kept: &mut Vec<KeptCopy>,
-    ) -> Result<Vec<Planned>, ApiError> {
+    ) -> Result<Vec<ClusterWrite>, ApiError> {
         if let Some(problem) = fields_problem(fields) {
             return Err(invalid(problem));
         }
@@ -785,17 +708,17 @@ impl Current {
                 &namespaces(),
                 NAMESPACE,
                 namespace.clone(),
-                namespace,
+                &namespace,
             ));
         }
         let wanted = config_map(fields);
         let after = to_json(&wanted)?;
         match &self.config_map {
-            None => writes.push(create(&config_maps(), &fields.name, after.clone(), after)),
+            None => writes.push(create(&config_maps(), &fields.name, after.clone(), &after)),
             Some(before) if Some(data_of(before)) == wanted.data => {}
             Some(before) => {
                 let data = to_json(&wanted.data)?;
-                writes.push(patch(&config_maps(), before, "/data", &data, after)?);
+                writes.push(patch(&config_maps(), before, "/data", &data, &after)?);
             }
         }
         if let Some((access, key)) = keys {
@@ -805,14 +728,14 @@ impl Current {
                     &secrets(),
                     &fields.name,
                     to_json(&secret(&fields.name, access, key))?,
-                    shown,
+                    &shown,
                 ),
                 Some(before) => patch(
                     &secrets(),
                     before,
                     "/stringData",
                     &json!({ACCESS_KEY_ID: access, SECRET_ACCESS_KEY: key}),
-                    shown,
+                    &shown,
                 )?,
             });
             for copy in copies.unwrap_or_default() {
@@ -829,7 +752,7 @@ impl Current {
         Ok(writes)
     }
 
-    fn remove(&self, name: &str) -> Result<Vec<Planned>, ApiError> {
+    fn remove(&self, name: &str) -> Result<Vec<ClusterWrite>, ApiError> {
         let config_map = self.config_map.as_ref().ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::NotFound,
@@ -849,8 +772,7 @@ impl Current {
 
 /// What a plan reads and writes.
 struct Computed {
-    versions: BTreeMap<String, String>,
-    writes: Vec<Planned>,
+    writes: Vec<ClusterWrite>,
     kept: Vec<KeptCopy>,
     copies_unknown: bool,
 }
@@ -864,7 +786,6 @@ async fn compute(
         S3DestinationsPlanRequest::Remove { name } => name,
     };
     let current = Current::read(cluster, name).await?;
-    let mut versions = current.versions();
     let mut kept = Vec::new();
     let mut copies_unknown = false;
     let writes = match request {
@@ -877,39 +798,19 @@ async fn compute(
                 Some(Vec::new())
             };
             copies_unknown = found.is_none();
-            versions.extend(found.iter().flatten().map(|copy| {
-                (
-                    format!("Secret/{}/{}", copy.namespace, copy.name),
-                    copy.version.clone(),
-                )
-            }));
             current.save(fields, found.as_deref(), &mut kept)?
         }
         S3DestinationsPlanRequest::Remove { name } => current.remove(name)?,
     };
     Ok(Computed {
-        versions,
         writes,
         kept,
         copies_unknown,
     })
 }
 
-fn yaml(object: &Value) -> Option<String> {
-    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
-}
-
-fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        ))
-    })
-}
-
-/// Works out what saving or removing a destination writes, and a token to apply it; writes
-/// nothing. The keys never appear in the answer.
+/// Works out what saving or removing a destination writes; writes nothing. The keys never appear
+/// in its YAML.
 #[utoipa::path(post, path = "/api/v1/cluster/s3-destinations/plan", tag = "cluster",
     operation_id = "planS3Destinations", request_body = S3DestinationsPlanRequest,
     responses((status = 200, body = S3DestinationsPlan),
@@ -917,85 +818,43 @@ fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError
               Problems<404>,
               Problems<422>))]
 pub(crate) async fn plan(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Json(request): Json<S3DestinationsPlanRequest>,
 ) -> Result<Json<S3DestinationsPlan>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let Computed {
-        versions,
         writes,
         kept,
         copies_unknown,
     } = compute(cluster.as_ref(), &request).await?;
-    let expires_at = token::expiry((state.clock)())?;
-    let claims = Claims {
-        person: identity.username,
-        groups: identity.groups,
-        request,
-        versions,
-        expires_at: expires_at.as_second(),
-    };
-    let token = token::sign_as(&sealing, PREFIX, &claims).map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
-        ))
-    })?;
     Ok(Json(S3DestinationsPlan {
-        token,
-        expires_at,
-        writes: writes
-            .iter()
-            .map(|w| S3DestinationWrite {
-                action: w.action,
-                kind: w.target.kind.clone(),
-                name: w.target.name.clone(),
-                namespace: w.target.namespace.clone(),
-                copy: w.target.kind == "Secret" && w.target.namespace != NAMESPACE,
-                before_yaml: w.before.as_ref().and_then(yaml),
-                after_yaml: w.shown.as_ref().and_then(yaml),
-            })
-            .collect(),
+        writes,
         kept_copies: kept,
         copies_unknown,
     }))
 }
 
-async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(), ApiError> {
-    let request = WriteRequest {
-        target: write.target.clone(),
-        body: write.body.clone(),
-        dry_run,
-    };
-    let verb = match write.action {
-        S3DestinationWriteAction::Create => "create",
-        S3DestinationWriteAction::Patch => "patch",
-        S3DestinationWriteAction::Delete => "delete",
-    };
+/// Why `write` is not one a destinations plan makes, if it is not: a Namespace other than
+/// [`NAMESPACE`], an object outside it other than the patch of a copy of the keys, or a kind a
+/// destination is not made of.
+fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
-    let denied = Denied::new(
-        verb,
-        "",
-        &target.plural,
-        target.namespace(),
-        (write.action != S3DestinationWriteAction::Create).then_some(target.name.as_str()),
-    );
-    cluster.write(&request).await.map(|_| ()).map_err(|error| {
-        read_problem(
-            error,
-            &format!("{} {} in {}", target.kind, target.name, target.namespace),
-            denied,
-        )
-    })
+    let fits = if target.is("", "namespaces") {
+        target.name == NAMESPACE && matches!(write.write, Write::Create { .. })
+    } else if target.namespace == NAMESPACE {
+        (target.is("", "configmaps") || target.is("", "secrets"))
+            && matches!(
+                write.write,
+                Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
+            )
+    } else {
+        target.is("", "secrets") && matches!(write.write, Write::Patch { .. })
+    };
+    (!fits).then_some("a destinations plan does not make that write")
 }
 
-/// Carries out a destinations plan by its token: checks it, dry-runs every write, then writes.
-/// A Namespace the plan creates is written before the others are dry-run.
+/// Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
+/// every write, then writes. A Namespace the plan creates is written before the others are
+/// dry-run.
 #[utoipa::path(post, path = "/api/v1/cluster/s3-destinations/apply", tag = "cluster",
     operation_id = "applyS3Destinations", request_body = S3DestinationsApply,
     responses((status = 200, body = S3DestinationsApplied),
@@ -1006,54 +865,11 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Json(request): Json<S3DestinationsApply>,
+    Json(apply): Json<S3DestinationsApply>,
 ) -> Result<Json<S3DestinationsApplied>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let claims: Claims = token::open_as(&sealing, PREFIX, &request.token).map_err(token_problem)?;
-    if (state.clock)().as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
-    }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Forbidden,
-            "Someone else made this plan, or you made it with other group memberships.",
-        )));
-    }
-    let Computed {
-        versions, writes, ..
-    } = compute(cluster.as_ref(), &claims.request).await?;
-    if versions != claims.versions {
-        return Err(ApiError::from(Problem::new(
-            Kind::Changed,
-            "The destination or a copy of its keys changed after the plan was made.",
-        )));
-    }
-    // kube-apiserver refuses a dry run of an object in a namespace that does not exist yet, so
-    // the Namespace is dry-run and written before the objects in it.
-    let (namespaces, rest): (Vec<&Planned>, Vec<&Planned>) =
-        writes.iter().partition(|w| w.target.kind == "Namespace");
-    for (dry_run, group) in [
-        (true, &namespaces),
-        (false, &namespaces),
-        (true, &rest),
-        (false, &rest),
-    ] {
-        for write in group {
-            send(cluster.as_ref(), write, dry_run).await?;
-        }
-    }
-    Ok(Json(S3DestinationsApplied {
-        written: writes
-            .iter()
-            .map(|w| format!("{}/{}", w.target.kind, w.target.name))
-            .collect(),
-    }))
+    crate::writes::in_scope(&apply.writes, out_of_scope)?;
+    let written = crate::writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    Ok(Json(S3DestinationsApplied { written }))
 }
 
 #[cfg(test)]
