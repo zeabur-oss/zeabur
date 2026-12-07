@@ -434,6 +434,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_token_binding_that_names_another_subject_or_role_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let (status, ..) = change(&cluster, create("ci", &json!([]), 3600)).await;
+        assert_eq!(status, StatusCode::OK);
+        let written = cluster.inspect(|s| s.writes.len()).unwrap();
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let binding = |subject: &str, role: &str| {
+            json!({
+                "target": {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                           "plural": "rolebindings", "namespace": "shop",
+                           "name": "zeabur-api-token-ci"},
+                "write": {"type": "create", "body": {
+                    "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                    "metadata": {"name": "zeabur-api-token-ci", "namespace": "shop"},
+                    "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
+                                "name": role},
+                    "subjects": [{"kind": "ServiceAccount", "name": subject,
+                                  "namespace": TOKENS}]}}
+            })
+        };
+        let access = json!({"op": "tokenAccess", "name": "ci", "projects": []});
+        for write in [
+            binding("default", "zeabur-project-developer"),
+            binding("ci", "cluster-admin"),
+        ] {
+            let (status, body) = send(
+                &app,
+                "POST",
+                "/api/v1/members/apply",
+                Some(&json!({"change": access, "writes": [write]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        }
+        assert_eq!(cluster.inspect(|s| s.writes.len()).unwrap(), written);
+    }
+
+    #[tokio::test]
     async fn renewing_issues_another_token_for_the_same_account_and_records_its_expiry() {
         let cluster = signed_in("zeabur:ada");
         let (status, ..) = change(&cluster, create("ci", &json!([]), 3600)).await;

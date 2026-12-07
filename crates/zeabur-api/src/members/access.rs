@@ -148,7 +148,7 @@ impl Holder {
         }
     }
 
-    fn subjects(&self) -> Vec<Subject> {
+    pub(crate) fn subjects(&self) -> Vec<Subject> {
         let subject = match self {
             Self::Member(username) => Subject {
                 api_group: Some(RBAC_GROUP.to_owned()),

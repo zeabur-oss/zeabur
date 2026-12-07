@@ -18,13 +18,13 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::user::User;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
-use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
+use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
 use zeabur_plan::{FILLED_AT_APPLY, Write, api_token};
 
 use super::USER_PREFIX;
-use super::access::{self, Binding, Holder, ProjectGrant, RBAC_GROUP, Step};
+use super::access::{self, Binding, Holder, ProjectGrant, ProjectRole, RBAC_GROUP, Step};
 use super::directory::{IdentityKind, Named, setup_links};
 use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
@@ -893,10 +893,17 @@ fn out_of_scope(
                 _ => false,
             }
     } else if target.is(RBAC_GROUP, "clusterrolebindings") {
-        target.name == holder.binding_name() && (creates || deletes)
+        target.name == holder.binding_name()
+            && (deletes || binds_alone(write, &holder, &[access::BASELINE_ROLE]))
     } else if target.is(RBAC_GROUP, "rolebindings") {
-        (target.name == holder.binding_name() || target.name == holder.registry_binding_name())
-            && (creates || deletes)
+        let roles: &[&str] = if target.name == holder.binding_name() {
+            &ProjectRole::ALL.map(ProjectRole::cluster_role)
+        } else if target.name == holder.registry_binding_name() {
+            &[access::REGISTRY_ROLE]
+        } else {
+            &[]
+        };
+        !roles.is_empty() && (deletes || binds_alone(write, &holder, roles))
     } else if is_token_request(write) {
         target.namespace == api_token::NAMESPACE
             && target.name == name
@@ -920,6 +927,25 @@ fn out_of_scope(
             }
     };
     (!fits).then_some("a member plan does not make that write")
+}
+
+/// Whether `write` creates a binding that gives `holder`, and no one else, one of `roles`.
+fn binds_alone(write: &ClusterWrite, holder: &Holder, roles: &[&str]) -> bool {
+    let Write::Create { body } = &write.write else {
+        return false;
+    };
+    let subjects = body
+        .get("subjects")
+        .and_then(|subjects| serde_json::from_value::<Vec<Subject>>(subjects.clone()).ok());
+    let role = body
+        .get("roleRef")
+        .and_then(|role| serde_json::from_value::<RoleRef>(role.clone()).ok());
+    subjects == Some(holder.subjects())
+        && role.is_some_and(|role| {
+            role.api_group == RBAC_GROUP
+                && role.kind == "ClusterRole"
+                && roles.contains(&role.name.as_str())
+        })
 }
 
 fn is_token_request(write: &ClusterWrite) -> bool {
@@ -1228,7 +1254,6 @@ mod tests {
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
 
     use super::*;
-    use crate::members::access::ProjectRole;
 
     fn binding(project: &str, role: ProjectRole) -> Binding {
         Binding {
