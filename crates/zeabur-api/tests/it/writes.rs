@@ -1,23 +1,20 @@
 //! Plan, then apply, against an in-memory cluster: a plan writes nothing; an apply carries out
-//! exactly the plan, dry runs first, and refuses a token that was altered, has expired, belongs
-//! to someone else or no longer matches the objects; of many applies of one plan, one wins.
+//! exactly the reviewed writes, dry runs first, and refuses a write outside the project or one
+//! whose object changed since the plan; of many applies of one plan, one wins.
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
 
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
-    use zeabur_api::plan_token::LIFETIME_SECONDS;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
-    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
 
-    use crate::common::{app, send};
+    use crate::common::{app, apply_body, send};
     use crate::support::TestApi;
 
     fn deployment(name: &str, labels: &Value) -> Deployment {
@@ -93,12 +90,11 @@ mod tests {
         );
         assert_eq!(object["changes"][0]["before"], "production");
         assert_eq!(object["changes"][0]["after"], "maintenance");
-        assert!(planned["expiresAt"].as_str().unwrap().ends_with('Z'));
 
         let (status, applied) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -172,7 +168,7 @@ mod tests {
         let (status, applied) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&request["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -206,7 +202,7 @@ mod tests {
         let (status, applied) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&request["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -270,7 +266,7 @@ mod tests {
         let (status, applied) = post(
             app,
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -287,95 +283,137 @@ mod tests {
         let (status, problem) = post(
             app,
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
     }
 
+    /// Given a create at an api version the cluster serves but discovery does not prefer, when its
+    /// plan is applied unchanged, then the write is sent at that version.
     #[tokio::test]
-    async fn an_altered_token_is_refused() {
+    async fn a_create_at_another_served_version_applies() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(zeabur_kube::ServedResource {
+                verbs: ["create", "get", "list", "patch"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ..zeabur_kube::ServedResource::readable(
+                    "example.com",
+                    "v1",
+                    "widgets",
+                    "Widget",
+                    true,
+                )
+            });
+        });
+        let app = app(&cluster);
+        let changes = json!({"changes": [{"op": "create", "object": {
+            "apiVersion": "example.com/v1beta1", "kind": "Widget", "metadata": {"name": "old"}}}]});
+        let planned = plan(&app, &changes).await;
+        let (status, applied) = post(
+            app,
+            "/api/v1/projects/shop/apply",
+            &apply_body(&changes["changes"], &planned),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        assert_eq!(writes[0].target.api_version, "example.com/v1beta1");
+    }
+
+    /// Given reviewed writes altered to reach outside the project, when they are applied, then
+    /// the first one outside is refused by its index and reason, and nothing is sent.
+    #[tokio::test]
+    async fn a_write_outside_the_project_is_refused_before_anything_is_sent() {
         let cluster = cluster();
         let app = app(&cluster);
-        let planned = plan(&app, &set_env("web")).await;
-        let token = planned["token"].as_str().unwrap();
-        let mut altered = token.to_owned();
-        let last = altered.pop().unwrap();
-        altered.push(if last == 'A' { 'B' } else { 'A' });
-        let (status, problem) = post(
-            app.clone(),
-            "/api/v1/projects/shop/apply",
-            &json!({"token": altered}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(problem["kind"], "bad-request");
-        // A token made by another server (another key) is refused the same way.
-        let (status, _) = post(
-            crate::common::app(&cluster),
-            "/api/v1/projects/shop/apply",
-            &json!({"token": token}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        // A token for another project is refused.
-        let (status, _) = post(
-            app.clone(),
-            "/api/v1/projects/other/apply",
-            &json!({"token": token}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-    }
-
-    /// Given a plan made at a fixed time, when it is applied once its lifetime has passed, then
-    /// it is refused with the problem the interface shows as an expired review (`failureOf` in
-    /// web/src/components/plan/describe.ts: kind `plan-expired`) and nothing is written; a
-    /// moment earlier the same token applies.
-    #[tokio::test]
-    async fn a_plan_applied_after_its_lifetime_is_refused_as_expired() {
-        static NOW: AtomicI64 = AtomicI64::new(1_792_022_400); // 2026-10-15T00:00:00Z
-        fn clock() -> Timestamp {
-            Timestamp::from_second(NOW.load(Ordering::SeqCst)).unwrap()
+        let env = set_env("web");
+        let planned = plan(&app, &env).await;
+        let config = json!({"changes": [{"op": "create", "object": {"apiVersion": "v1",
+            "kind": "ConfigMap", "metadata": {"name": "settings"}}}]});
+        let created = plan(&app, &config).await;
+        let dry_runs = cluster.inspect(|s| s.dry_runs).unwrap();
+        let cases = [
+            (
+                &env,
+                &planned,
+                "/writes/0/target/plural",
+                json!("statefulsets"),
+                "the plural is not of that kind",
+            ),
+            (
+                &env,
+                &planned,
+                "/writes/0/target/apiVersion",
+                json!("batch/v1"),
+                "the cluster does not serve that group and plural",
+            ),
+            (
+                &env,
+                &planned,
+                "/writes/0/target",
+                json!({"apiVersion": "v1", "kind": "Namespace", "plural": "namespaces", "name": "other"}),
+                "it is neither in the project's namespace nor the project's Namespace",
+            ),
+            (
+                &env,
+                &planned,
+                "/writes/0/target",
+                json!({"apiVersion": "v1", "kind": "Node", "plural": "nodes", "name": "node-1"}),
+                "it is neither in the project's namespace nor the project's Namespace",
+            ),
+            (
+                &config,
+                &created,
+                "/writes/0/write/body/metadata/name",
+                json!("other"),
+                "its body names another object",
+            ),
+            (
+                &config,
+                &created,
+                "/writes/0/write/body/metadata/namespace",
+                json!("kube-system"),
+                "its body names another namespace",
+            ),
+        ];
+        for (request, planned, pointer, value, reason) in cases {
+            let mut body = apply_body(&request["changes"], planned);
+            let (parent, key) = pointer.rsplit_once('/').unwrap();
+            body.pointer_mut(parent).unwrap()[key] = value;
+            let (status, problem) = post(app.clone(), "/api/v1/projects/shop/apply", &body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{pointer}: {problem}");
+            assert!(
+                problem["detail"].as_str().unwrap().contains(reason),
+                "{pointer}: {problem}"
+            );
         }
-        let cluster = cluster();
-        let app = TestApi::new(&cluster).with_clock(clock).router();
-        let planned = plan(&app, &set_env("web")).await;
-        assert_eq!(planned["expiresAt"], "2026-10-15T00:10:00Z");
-        let token = json!({"token": planned["token"]});
-
-        NOW.fetch_add(LIFETIME_SECONDS, Ordering::SeqCst);
-        let (status, problem) = post(app.clone(), "/api/v1/projects/shop/apply", &token).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
-        assert_eq!(problem["kind"], "plan-expired");
-        assert_eq!(problem["type"], "/problems/plan-expired");
         assert_eq!(
             cluster.inspect(|s| (s.writes.len(), s.dry_runs)),
-            Some((0, 0))
+            Some((0, dry_runs))
         );
-
-        NOW.fetch_sub(1, Ordering::SeqCst);
-        let (status, applied) = post(app, "/api/v1/projects/shop/apply", &token).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
     }
 
-    /// The refusal is Zeabur's own: it stays `forbidden`.
+    /// Given a write whose answer is lost after the cluster took it, when the plan is applied,
+    /// then the problem names that write as unknown rather than written or refused.
     #[tokio::test]
-    async fn a_plan_is_applied_only_by_the_person_who_made_it() {
+    async fn a_write_whose_answer_is_lost_is_unknown() {
         let cluster = cluster();
-        let app = keyed(&cluster);
+        let app =
+            app(&zeabur_kube::recording::Recording::new(cluster.clone()).losing_answers_to("web"));
         let planned = plan(&app, &set_env("web")).await;
-        cluster.update(|s| s.identity.username = "mallory".to_owned());
         let (status, problem) = post(
-            app.clone(),
+            app,
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(problem["type"], "/problems/forbidden");
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+        assert_eq!(problem["unknown"]["name"], "web", "{problem}");
+        assert!(problem.get("applied").is_none(), "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
     }
 
     #[tokio::test]
@@ -390,7 +428,7 @@ mod tests {
         let (status, problem) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -402,7 +440,7 @@ mod tests {
         let cluster = cluster();
         let app = app(&cluster);
         let planned = plan(&app, &set_env("web")).await;
-        let body = json!({"token": planned["token"]});
+        let body = apply_body(&set_env("web")["changes"], &planned);
         let applies = (0..64).map(|_| {
             let app = app.clone();
             let body = body.clone();
@@ -484,8 +522,8 @@ mod tests {
     }
 
     /// Given a plan, when Argo CD takes over the field it changes before the apply, then the
-    /// apply is refused with `409` and `managedBy: "Argo CD"`, which the interface reads instead
-    /// of the wording of `detail`, and nothing is written.
+    /// apply is refused with `409` and nothing is written; the plan made again is refused with
+    /// `managedBy: "Argo CD"`, which the interface reads instead of the wording of `detail`.
     #[tokio::test]
     async fn an_apply_refused_for_a_managing_tool_names_the_tool() {
         let cluster = cluster();
@@ -508,13 +546,18 @@ mod tests {
                         "k:{\"name\":\"MODE\"}": {".": {}, "f:value": {}}}}}}}}}
             }]))
             .unwrap();
+            web.metadata.resource_version = Some("50".to_owned());
         });
         let (status, problem) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+        let (status, problem) =
+            post(app.clone(), "/api/v1/projects/shop/plan", &set_env("web")).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert_eq!(problem["managedBy"], "Argo CD", "{problem}");
         assert_eq!(problem["type"], "/problems/managed");
@@ -533,7 +576,7 @@ mod tests {
         let (status, problem) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -592,7 +635,7 @@ mod tests {
         let (status, problem) = post(
             app,
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&request["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
@@ -622,7 +665,7 @@ mod tests {
         let (status, problem) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -666,7 +709,7 @@ mod tests {
         let (status, problem) = post(
             app,
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&set_env("web")["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
@@ -729,7 +772,7 @@ mod tests {
             let (status, problem) = post(
                 app,
                 "/api/v1/projects/shop/apply",
-                &json!({"token": planned["token"]}),
+                &apply_body(&set_env("web")["changes"], &planned),
             )
             .await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
@@ -792,7 +835,10 @@ mod tests {
             let (status, applied) = post(
                 app.clone(),
                 "/api/v1/projects/shop/apply",
-                &json!({"token": planned["token"]}),
+                &apply_body(
+                    &json!({"changes": [{"op": "create", "object": object}]})["changes"],
+                    &planned,
+                ),
             )
             .await;
             assert_eq!(status, StatusCode::OK, "{applied}");
@@ -835,7 +881,10 @@ mod tests {
             let (status, applied) = post(
                 app.clone(),
                 "/api/v1/projects/shop/apply",
-                &json!({"token": planned["token"]}),
+                &apply_body(
+                    &json!({"changes": [{"op": "create", "object": object}]})["changes"],
+                    &planned,
+                ),
             )
             .await;
             assert_eq!(status, StatusCode::OK, "{applied}");
@@ -881,7 +930,10 @@ mod tests {
         let (status, applied) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(
+                &json!({"changes": [{"op": "create", "object": policy}]})["changes"],
+                &planned,
+            ),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -904,7 +956,7 @@ mod tests {
         let (status, applied) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&undo["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -942,7 +994,7 @@ mod tests {
         let (status, problem) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&delete(&deployments(), "web", None)["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -968,7 +1020,7 @@ mod tests {
         let (status, problem) = post(
             app.clone(),
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&delete(&deployments(), "web", None)["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -1087,7 +1139,7 @@ mod tests {
         let (status, applied) = post(
             app,
             "/api/v1/projects/shop/apply",
-            &json!({"token": planned["token"]}),
+            &apply_body(&delete(&mongodbs(), "mongo", None)["changes"], &planned),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");

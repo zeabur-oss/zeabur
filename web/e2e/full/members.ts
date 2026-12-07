@@ -49,8 +49,12 @@ export async function invite(page: Page, username: string, projects: Grant[]): P
   return link.url
 }
 
-/** A plan's token, or a problem. */
-type Answer = { token?: string; kind?: string; why?: { params?: Record<string, string> } }
+/** A plan's planned objects, or a problem. */
+type Answer = {
+  objects?: { target: unknown; write: unknown; fill?: unknown; change?: unknown }[]
+  kind?: string
+  why?: { params?: Record<string, string> }
+}
 
 /** Plans `changes` in `project` and applies the plan, with Zeabur's API from the page. */
 export async function planAndApply(page: Page, project: string, changes: unknown[]) {
@@ -67,7 +71,13 @@ export async function planAndApply(page: Page, project: string, changes: unknown
       }
       const plan = await post("plan", { changes })
       if (plan.status !== 200) return { stage: "plan", ...plan }
-      return { stage: "apply", ...(await post("apply", { token: plan.body.token })) }
+      const writes = (plan.body.objects ?? []).map(({ target, write, fill, change }) => ({
+        target,
+        write,
+        fill,
+        change,
+      }))
+      return { stage: "apply", ...(await post("apply", { changes, writes })) }
     },
     { project, changes },
   )

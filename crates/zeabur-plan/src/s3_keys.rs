@@ -416,15 +416,4 @@ mod tests {
         let refused = plan(Input::new(&snapshot, "2026-12-01T00:00:00Z"), &typed).unwrap_err();
         assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
     }
-
-    /// The plan answer hides the values of the merge patch, `stringData` included.
-    #[test]
-    fn the_plan_answer_hides_the_values_of_a_copy() {
-        let planned = copy_into(&existing(), backups())
-            .unwrap()
-            .without_secret_values();
-        let text = serde_json::to_string(&planned.objects[0].write).unwrap();
-        assert!(text.contains("stringData"), "{text}");
-        assert!(!text.contains("\"pw\""), "{text}");
-    }
 }

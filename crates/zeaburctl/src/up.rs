@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 use zeabur_api::projects::backups::ProviderState;
 use zeabur_api::projects::builds::{ProjectBuild, ProjectBuilds};
 use zeabur_api::projects::source_upload::UploadedSource;
-use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse};
+use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, reviewed};
 use zeabur_api::views::ProjectList;
 use zeabur_core::problem::Problem;
 use zeabur_kube::{Cluster, UserClient, ZeaburInfo};
@@ -277,13 +277,16 @@ async fn plan_and_apply(api: &Zeabur, project: &str, changes: Vec<Change>) -> Re
     let planned: PlanResponse = api
         .post(
             &format!("/api/v1/projects/{project}/plan"),
-            &PlanRequest { changes },
+            &PlanRequest {
+                changes: changes.clone(),
+            },
         )
         .await?;
     api.post::<_, ApplyResponse>(
         &format!("/api/v1/projects/{project}/apply"),
         &ApplyRequest {
-            token: planned.token,
+            changes,
+            writes: reviewed(&planned.plan),
             via: None,
         },
     )

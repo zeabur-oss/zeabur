@@ -16,7 +16,7 @@ mod tests {
     use zeabur_kube::{Identity, NamespaceObjects};
     use zeabur_telemetry::Submitted;
 
-    use crate::common::send;
+    use crate::common::{apply_body, send};
     use crate::support::TestApi;
 
     type Reports = Arc<Mutex<Vec<Report>>>;
@@ -71,9 +71,9 @@ mod tests {
         planned
     }
 
-    async fn apply(app: &Router, planned: &Value) -> StatusCode {
-        let token = json!({"token": planned["token"]});
-        send(app, "POST", "/api/v1/projects/shop/apply", Some(&token))
+    async fn apply(app: &Router, request: &Value, planned: &Value) -> StatusCode {
+        let body = apply_body(&request["changes"], planned);
+        send(app, "POST", "/api/v1/projects/shop/apply", Some(&body))
             .await
             .0
     }
@@ -94,7 +94,7 @@ mod tests {
              "metadata": {"name": "settings"}}},
         ]});
         let planned = plan(&app, &changes).await;
-        assert_eq!(apply(&app, &planned).await, StatusCode::OK);
+        assert_eq!(apply(&app, &changes, &planned).await, StatusCode::OK);
         assert_eq!(results(&reports), [Submitted::Accepted]);
         assert_eq!(reports.lock().unwrap()[0].user, "alice");
     }
@@ -107,7 +107,10 @@ mod tests {
             s.forbidden_writes.insert("Deployment/web".to_owned());
         });
         let planned = plan(&app, &scale(2)).await;
-        assert_eq!(apply(&app, &planned).await, StatusCode::FORBIDDEN);
+        assert_eq!(
+            apply(&app, &scale(2), &planned).await,
+            StatusCode::FORBIDDEN
+        );
         assert_eq!(results(&reports), [Submitted::Forbidden]);
     }
 
@@ -120,7 +123,7 @@ mod tests {
             let web = &mut state.objects.get_mut("shop").unwrap().deployments[0];
             web.metadata.generation = Some(2);
         });
-        assert_eq!(apply(&app, &planned).await, StatusCode::CONFLICT);
+        assert_eq!(apply(&app, &scale(2), &planned).await, StatusCode::CONFLICT);
         assert_eq!(results(&reports), [Submitted::Conflict]);
     }
 
@@ -129,8 +132,9 @@ mod tests {
         let cluster = cluster();
         let (app, reports) = api(&cluster);
         let planned = plan(&app, &scale(2)).await;
-        let token = json!({"token": planned["token"]});
-        let (status, _) = send(&app, "POST", "/api/v1/projects/other/apply", Some(&token)).await;
+        let mut body = apply_body(&scale(2)["changes"], &planned);
+        body["writes"][0]["target"]["plural"] = json!("nonexistent");
+        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(results(&reports), [Submitted::Other]);
         assert!(cluster.inspect(|state| state.writes.is_empty()).unwrap());
@@ -141,7 +145,7 @@ mod tests {
         let cluster = cluster();
         let (app, _) = api(&cluster);
         let planned = plan(&app, &scale(2)).await;
-        assert_eq!(apply(&app, &planned).await, StatusCode::OK);
+        assert_eq!(apply(&app, &scale(2), &planned).await, StatusCode::OK);
         let reads = || cluster.inspect(|state| state.object_reads).unwrap();
         let after_apply = reads();
         tokio::time::sleep(Duration::from_mins(5)).await;

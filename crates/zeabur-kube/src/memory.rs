@@ -134,6 +134,8 @@ pub struct State {
     pub storage_classes: Option<Vec<StorageClass>>,
     /// How many `metadata.uid` values creations were given.
     pub uids: u64,
+    /// How many names were made from a `metadata.generateName`.
+    pub generated_names: u64,
     /// Pods, as `namespace/pod`, in which running a command is refused with `403 Forbidden`.
     pub exec_refused: BTreeSet<String>,
     /// Where a port-forward to a pod's port, as `namespace/pod:port`, connects on this machine.
@@ -360,6 +362,7 @@ pub fn builtin_resources() -> Vec<ServedResource> {
         r("", "persistentvolumeclaims", "PersistentVolumeClaim", true),
         r("", "pods", "Pod", true),
         r("", "secrets", "Secret", true),
+        r("", "serviceaccounts", "ServiceAccount", true),
         r("", "services", "Service", true),
         r("apps", "daemonsets", "DaemonSet", true),
         r("apps", "deployments", "Deployment", true),
@@ -732,6 +735,43 @@ impl MemoryCluster {
     /// Reads the state.
     pub fn inspect<T>(&self, read: impl FnOnce(&State) -> T) -> Option<T> {
         self.state.lock().ok().map(|state| read(&state))
+    }
+
+    /// `request` under a name made from its body's `metadata.generateName` when it creates an
+    /// object with no `metadata.name`, as kube-apiserver makes one. A dry run stores nothing, so
+    /// it keeps the prefix as its name.
+    fn named(&self, request: &WriteRequest) -> Result<Option<WriteRequest>, ClusterError> {
+        let WriteBody::Create(body) = &request.body else {
+            return Ok(None);
+        };
+        if request.dry_run {
+            return Ok(None);
+        }
+        let Some(prefix) = body
+            .pointer("/metadata/generateName")
+            .and_then(Value::as_str)
+            .filter(|_| body.pointer("/metadata/name").is_none())
+        else {
+            return Ok(None);
+        };
+        let count = {
+            let mut state = self.lock()?;
+            state.generated_names = state.generated_names.saturating_add(1);
+            state.generated_names
+        };
+        let name = format!("{prefix}{count:05}");
+        let mut body = body.clone();
+        if let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut) {
+            metadata.insert("name".to_owned(), Value::String(name.clone()));
+        }
+        Ok(Some(WriteRequest {
+            target: ObjectTarget {
+                name,
+                ..request.target.clone()
+            },
+            body: WriteBody::Create(body),
+            ..request.clone()
+        }))
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, State>, ClusterError> {
@@ -1474,6 +1514,9 @@ impl Cluster for MemoryCluster {
     #[expect(clippy::too_many_lines, reason = "the steps of one write, in order")]
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
         Box::pin(async move {
+            if let Some(named) = self.named(request)? {
+                return self.write(&named).await;
+            }
             let target = &request.target;
             // kube-apiserver authorises a request for `namespaces/{name}` in namespace `name`
             // (`RequestInfoFactory`, k8s.io/apiserver/pkg/endpoints/request/requestinfo.go).

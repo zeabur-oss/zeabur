@@ -524,8 +524,6 @@ pub struct ToolsPod<'a> {
     pub grace_seconds: i64,
     /// Its container's requests and limits.
     pub resources: &'a ToolsResources,
-    /// When the plan was made; names the pod, so the plan and its apply name it alike.
-    pub made_at: &'a str,
 }
 
 /// Whether `pod` is a tools pod for `scope` of the person whose [`person_key`] is `key`.
@@ -578,12 +576,7 @@ pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
 )]
 pub fn tools_pod_body_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Value {
     let key = person_key(request.person);
-    let digest = sha256(format!("{}\n{}", request.person, request.made_at).as_bytes());
-    let name = format!(
-        "{}{key}-{}",
-        conventions.tools_prefix,
-        hex(digest.get(..3).unwrap_or_default())
-    );
+    let generate_name = format!("{}{key}-", conventions.tools_prefix);
     let home = TOOLS_HOME;
     let mut annotations = BTreeMap::from([(
         conventions.tools_person_annotation.to_string(),
@@ -637,7 +630,7 @@ pub fn tools_pod_body_with(request: &ToolsPod<'_>, conventions: &Conventions) ->
     };
     value_of(&Pod {
         metadata: ObjectMeta {
-            name: Some(name),
+            generate_name: Some(generate_name),
             namespace: Some(request.namespace.to_owned()),
             labels: Some(labels),
             annotations: Some(annotations),
@@ -751,7 +744,8 @@ pub fn tools_pod(request: &ToolsPod<'_>) -> Plan {
 #[must_use]
 pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan {
     let body = tools_pod_body_with(request, conventions);
-    let name = meta_of(&body).name.unwrap_or_default();
+    // kube-apiserver adds the suffix that makes the name, so the plan names the prefix.
+    let name = meta_of(&body).generate_name.unwrap_or_default();
     let after = shown(&body);
     Plan {
         objects: vec![PlannedObject {
@@ -772,7 +766,6 @@ pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan
         impact: Vec::new(),
         warnings: vec![Warning::ToolsPod {
             namespace: request.namespace.to_owned(),
-            pod: name,
             image: request.image.to_owned(),
             person: request.person.to_owned(),
             credential_expires_at: request.credential_expires_at,
@@ -998,7 +991,6 @@ mod tests {
             deadline_seconds: 1800,
             grace_seconds: 60,
             resources: Box::leak(Box::new(ToolsResources::default())),
-            made_at: "2026-10-21T00:00:00Z",
         }
     }
 
@@ -1114,7 +1106,12 @@ mod tests {
         };
         let body = tools_pod_body_with(&tools("alice"), &conventions);
         let meta = &body["metadata"];
-        assert!(meta["name"].as_str().unwrap().starts_with("example-tools-"));
+        assert!(
+            meta["generateName"]
+                .as_str()
+                .unwrap()
+                .starts_with("example-tools-")
+        );
         assert_eq!(meta["labels"]["app.kubernetes.io/name"], "example-tools");
         assert_eq!(meta["labels"]["app.kubernetes.io/managed-by"], "example");
         assert_eq!(meta["labels"]["example.com/tools"], "true");

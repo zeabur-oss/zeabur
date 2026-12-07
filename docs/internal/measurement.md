@@ -13,8 +13,8 @@ One apply is one event, whatever it changes and however many objects it writes. 
 was does not matter to the question, so the event does not say.
 
 `result` is the class of the HTTP status the person got, whether the apply stopped before or
-during the writes. A plan that someone else's change made stale is `conflict`. A plan token that
-is expired, altered or malformed names no person, so it sends nothing. Zeabur OSS reads nothing
+during the writes. A plan that someone else's change made stale is `conflict`. An apply that fails
+before Zeabur OSS knows who sent it names no person, so it sends nothing. Zeabur OSS reads nothing
 after it answers.
 
 Every event also carries `zeabur_version` and `mode`; `app_change_submitted` carries the per-day

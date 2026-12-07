@@ -15,7 +15,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::{app, send};
+    use crate::common::{app, apply_body, send};
 
     const SECRET_KEY: &str = "very-secret-access-key";
     const BASE: &str = "/api/v1/cluster/s3-destinations";
@@ -59,7 +59,11 @@ mod tests {
             app,
             "POST",
             &format!("{base}/apply"),
-            Some(&json!({"token": planned["token"]})),
+            Some(&if base.starts_with("/api/v1/projects/") {
+                apply_body(&request["changes"], &planned)
+            } else {
+                json!({"token": planned["token"]})
+            }),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{done}");

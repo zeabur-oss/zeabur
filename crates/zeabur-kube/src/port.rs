@@ -948,6 +948,13 @@ impl ClusterError {
         }
     }
 
+    /// Whether a write's answer was lost: the connection failed, or the answer could not be read,
+    /// so kube-apiserver may or may not have made the write.
+    #[must_use]
+    pub const fn is_lost(&self) -> bool {
+        matches!(self, Self::Transport(_) | Self::Decode(_))
+    }
+
     /// Whether kube-apiserver refused the person (see [`KubernetesStatus::is_refusal`]).
     #[must_use]
     pub const fn is_refused(&self) -> bool {

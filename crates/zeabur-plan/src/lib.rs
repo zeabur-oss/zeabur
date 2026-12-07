@@ -35,7 +35,6 @@ mod settings;
 mod shared;
 mod tasks;
 pub mod terminal;
-pub mod token;
 
 pub use built_service::{
     BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, GIT_HOST_PATTERN,
@@ -62,7 +61,7 @@ pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, owned, workload_of};
 pub use plan::{
     ClusterFacts, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
-    Reads, StorageClassInfo, Words, plan, plan_with, versions,
+    Reads, StorageClassInfo, Words, plan, plan_with,
 };
 pub use project::{DEFAULT_ACCOUNT, project_namespace};
 pub use project_deletion::{

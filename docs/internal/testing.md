@@ -72,7 +72,7 @@ Removing or weakening one of these tests needs another test of the same promise 
 - A write never takes over a field Helm, Argo CD or Flux owns.
 - A plan's JSON Patch `test` operations refuse a stale write (`409`); of concurrent applies of one
   plan, exactly one wins.
-- A plan token is refused when altered, expired, or used for another project.
+- An apply refuses a write outside its project before it sends any write.
 - A refusal by RBAC is told apart from a component that is not installed.
 - Data-loss bugs found before stay fixed (editing one key of a Secret the person cannot read
   keeps the other keys).

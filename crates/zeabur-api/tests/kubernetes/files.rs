@@ -17,7 +17,7 @@ use zeabur_api::access::SingleCluster;
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Secret};
 use zeabur_test_support::sandbox::{Sandbox, create};
 
-use crate::common::send;
+use crate::common::{apply_body, send};
 
 /// Long enough for a node to pull an image and provision a volume.
 const WAIT: Duration = Duration::from_secs(180);
@@ -394,7 +394,10 @@ async fn an_image_without_tar_has_its_volume_read_through_a_debug_container() {
         &app,
         "POST",
         &format!("/api/v1/projects/{ns}/apply"),
-        Some(&json!({"token": planned["token"]})),
+        Some(&apply_body(
+            &json!([{"op": "debugContainer", "pod": "paused"}]),
+            &planned,
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");

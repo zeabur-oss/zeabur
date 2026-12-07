@@ -21,7 +21,6 @@ import {
 } from "@/components/plan/describe"
 import { bounded, type MountsOf } from "@/components/plan/groups"
 import { PlanGroups } from "@/components/plan/groups-view"
-import { COUNTDOWN_FROM_SECONDS, clock, useSecondsLeft } from "@/components/plan/expiry"
 import { KubeWarnings, objectWarnings } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
@@ -110,8 +109,6 @@ function usePlan(
       c.mounts.filter((m) => m.category === "persistent").map((m) => m.mountPath),
     )
   const level = plan.data?.risk.level
-  const left = useSecondsLeft(plan.data?.expiresAt)
-  const expired = left !== undefined && left <= 0
   const description = plan.data ? describe(t, ask, plan.data, podsOf, mountsOf) : undefined
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
@@ -124,7 +121,7 @@ function usePlan(
     if (!plan.data) return
     void carryOut({
       project,
-      token: plan.data.token,
+      plan: plan.data,
       ask,
       t,
       locale,
@@ -221,17 +218,7 @@ function usePlan(
       ) : null}
     </>
   )
-  const countdown =
-    plan.data && left !== undefined && left < COUNTDOWN_FROM_SECONDS ? (
-      <span className="type-meta text-muted-foreground tabular-nums">
-        {expired ? t("plan.expired") : t("plan.expiresIn", clock(left))}
-      </span>
-    ) : null
-  const action = expired ? (
-    <Button size="sm" onClick={() => void plan.refetch()}>
-      {t("plan.replan")}
-    </Button>
-  ) : (
+  const action = (
     <Button
       size="sm"
       variant={level === "high" ? "destructive" : "default"}
@@ -241,12 +228,12 @@ function usePlan(
       {description?.action ?? actionOf(t, ask)}
     </Button>
   )
-  return { light, cancel, conclusion, content, countdown, action }
+  return { light, cancel, conclusion, content, action }
 }
 
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { light, cancel, conclusion, content, countdown, action } = usePlan(props)
+  const { light, cancel, conclusion, content, action } = usePlan(props)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
       <DialogContent variant={light ? "compact" : "wide"}>
@@ -263,7 +250,6 @@ export function PlanDialog(props: PlanProps) {
         {conclusion}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{content}</div>
         <div className="flex flex-wrap items-center gap-2 border-t px-5 py-3">
-          {countdown}
           <span className="ml-auto flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
@@ -280,7 +266,7 @@ export function PlanDialog(props: PlanProps) {
  * Back returns to the form. */
 export function PlanStep({ footer, ...props }: PlanProps & { footer: HTMLElement | null }) {
   const t = useT()
-  const { cancel, conclusion, content, countdown, action } = usePlan(props, true)
+  const { cancel, conclusion, content, action } = usePlan(props, true)
   return (
     <div className="flex flex-col gap-4">
       {conclusion}
@@ -292,7 +278,6 @@ export function PlanStep({ footer, ...props }: PlanProps & { footer: HTMLElement
                 <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
                 {t("plan.back")}
               </Button>
-              {countdown}
               <span className="ml-auto">{action}</span>
             </div>,
             footer,
