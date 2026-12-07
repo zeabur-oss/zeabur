@@ -883,20 +883,20 @@ async fn new_copies(cluster: &dyn Cluster, apply: &S3DestinationsApply) -> Resul
         .map(|w| (w.target.namespace.as_str(), w.target.name.as_str()))
         .collect();
     let copies = copies(cluster, &fields.name).await?.unwrap_or_default();
-    match copies.iter().find(|copy| {
+    let Some(copy) = copies.iter().find(|copy| {
         rotate(copy, "", "").is_ok()
             && !written.contains(&(copy.namespace.as_str(), copy.name.as_str()))
-    }) {
-        Some(copy) => Err(ApiError::from(Problem::new(
-            Kind::Changed,
-            format!(
-                "Secret {} in {} took the keys of S3 destination {} after the plan was made; \
-                 make the plan again.",
-                copy.name, copy.namespace, fields.name
-            ),
-        ))),
-        None => Ok(()),
-    }
+    }) else {
+        return Ok(());
+    };
+    Err(ApiError::from(Problem::new(
+        Kind::Changed,
+        format!(
+            "Secret {} in {} took the keys of S3 destination {} after the plan was made; \
+             make the plan again.",
+            copy.name, copy.namespace, fields.name
+        ),
+    )))
 }
 
 #[cfg(test)]
