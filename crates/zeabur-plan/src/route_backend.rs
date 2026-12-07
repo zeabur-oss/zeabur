@@ -15,7 +15,9 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
 use zeabur_model::GATEWAY_GROUP;
 
+use crate::access::redirect_rule;
 use crate::change::{CertificateSource, GatewayParent, RouteKind};
+use crate::error_pages::shows_maintenance;
 use crate::fields::Step;
 use crate::json::{add, meta_of, remove, replace, test};
 use crate::plan::{
@@ -30,6 +32,8 @@ pub(crate) enum Feature {
     ChosenCertificate,
     /// A password the route asks for.
     BasicAuth,
+    /// Pages the route shows in place of an error of its backend.
+    ErrorPages,
 }
 
 impl Feature {
@@ -37,6 +41,7 @@ impl Feature {
         match self {
             Self::ChosenCertificate => "a chosen certificate",
             Self::BasicAuth => "basic auth",
+            Self::ErrorPages => "error pages",
         }
     }
 }
@@ -136,6 +141,34 @@ pub(crate) trait RouteBackend: Sync {
         object: Value,
         redirect: &Redirect<'_>,
     ) -> Result<(), PlanError>;
+
+    /// Whether `hostname` of route `name` shows the maintenance page.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn in_maintenance(
+        &self,
+        planner: &Planner<'_>,
+        name: &str,
+        hostname: &str,
+        object: &Value,
+    ) -> Result<bool, PlanError>;
+
+    /// Shows the maintenance page on `hostname` of route `name`, or stops it when `enabled` is
+    /// false.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn maintenance(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        hostname: &str,
+        object: Value,
+        enabled: bool,
+    ) -> Result<(), PlanError>;
 }
 
 /// A redirect of one hostname of a route.
@@ -167,7 +200,7 @@ impl RouteBackend for TraefikIngress {
 
     fn supports(&self, feature: Feature) -> bool {
         match feature {
-            Feature::ChosenCertificate | Feature::BasicAuth => true,
+            Feature::ChosenCertificate | Feature::BasicAuth | Feature::ErrorPages => true,
         }
     }
 
@@ -358,6 +391,42 @@ impl RouteBackend for TraefikIngress {
         planner.refuse_without_traefik(&object, name)?;
         planner.redirect_ingress(name, &object, redirect)
     }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn in_maintenance(
+        &self,
+        planner: &Planner<'_>,
+        name: &str,
+        hostname: &str,
+        _object: &Value,
+    ) -> Result<bool, PlanError> {
+        Ok(planner.maintenance_ingress(name, hostname).is_some())
+    }
+
+    /// A maintenance Ingress, owned by the Ingress, that sends `hostname` to the page server.
+    /// Needs Traefik.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn maintenance(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        hostname: &str,
+        object: Value,
+        enabled: bool,
+    ) -> Result<(), PlanError> {
+        if !enabled {
+            return planner.delete_maintenance_ingress(name, hostname);
+        }
+        let server = planner.page_server()?;
+        planner.refuse_without_traefik(&object, name)?;
+        planner.start_ingress_maintenance(name, &object, hostname, &server)
+    }
 }
 
 impl RouteBackend for GatewayApi {
@@ -367,7 +436,7 @@ impl RouteBackend for GatewayApi {
 
     fn supports(&self, feature: Feature) -> bool {
         match feature {
-            Feature::ChosenCertificate | Feature::BasicAuth => false,
+            Feature::ChosenCertificate | Feature::BasicAuth | Feature::ErrorPages => false,
         }
     }
 
@@ -504,6 +573,55 @@ impl RouteBackend for GatewayApi {
     ) -> Result<(), PlanError> {
         let (name, object) = planner.own_http_route(name, object, redirect.hostname)?;
         planner.redirect_http_route(&name, &object, redirect)
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn in_maintenance(
+        &self,
+        planner: &Planner<'_>,
+        _name: &str,
+        _hostname: &str,
+        object: &Value,
+    ) -> Result<bool, PlanError> {
+        Ok(shows_maintenance(
+            &read_http_route(object)?,
+            planner.page_server().ok().as_ref(),
+        ))
+    }
+
+    /// The page server's backend weighs all, on a route of the hostname's own; a redirect would
+    /// hide it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn maintenance(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        hostname: &str,
+        object: Value,
+        enabled: bool,
+    ) -> Result<(), PlanError> {
+        if !enabled {
+            let server = planner.page_server().ok();
+            return planner.restore_backends(name, &object, server.as_ref());
+        }
+        if redirect_rule(&read_http_route(&object)?).is_some() {
+            return Err(error(
+                ErrorKind::Conflict,
+                "redirecting",
+                format!(
+                    "{hostname} redirects, so nobody would see the maintenance page; stop the redirect first."
+                ),
+            ));
+        }
+        let server = planner.page_server()?;
+        let (name, object) = planner.own_http_route(name, object, hostname)?;
+        planner.weigh_backends(&name, &object, &server)
     }
 }
 
