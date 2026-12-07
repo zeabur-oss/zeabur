@@ -1349,14 +1349,13 @@ export const en = {
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.conflicts":
-    "Other tools changed these fields. Zeabur writes this object only after it takes the fields over, which puts its own values back.",
-  "components.takingOver":
-    "Zeabur takes these fields over from the tools that changed them and writes its own values.",
+    "Other tools changed these fields. Zeabur writes this object only after you take the fields over, which replaces their values with Zeabur's.",
+  "components.takingOver": "Zeabur takes these fields over and writes its values.",
   "components.conflictOwner": (manager: string) => `set by ${manager}`,
-  "components.conflictNow": "Now",
-  "components.conflictZeabur": "Zeabur writes",
+  "components.conflictNow": "Current value",
+  "components.conflictZeabur": "Zeabur's value",
   "components.conflictController": (managers: string) =>
-    `${managers} writes these fields again from its own source, so Zeabur's values won't stay. Change them in that source, or install the component with Flux or Argo CD as described below.`,
+    `${managers} writes these fields back when it syncs, so Zeabur's values won't stay. Change them in the repository it syncs from, or install the component with Flux or Argo CD as described below.`,
   "components.takeOver": "Take over fields",
   "components.steps": "Steps",
   "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,

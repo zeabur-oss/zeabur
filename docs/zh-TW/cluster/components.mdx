@@ -62,7 +62,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zeabur OSS 不會改掉這個 `HelmChartConfig`：在那裡設的值，Zeabur OSS 安裝或升級元件時會保留，**設定值**欄位也會顯示它。
 
-不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur OSS 會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur OSS 要寫入的欄位，那一步會顯示**失敗**，對話框會列出每個欄位、設定它的工具、目前的值，以及 Zeabur OSS 要寫入的值。想保留的修改，請先搬到 `HelmChartConfig`。接著按**接管欄位**再安裝，Zeabur OSS 會寫入自己的值，之後由它管理這些欄位。如果欄位是 Flux 或 Argo CD 設的，它會再寫回去，請改到它讀取的儲存庫。
+不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur OSS 會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur OSS 要寫入的欄位，那一步會顯示**失敗**，對話框會列出每個欄位、設定它的工具、目前的值，以及 Zeabur OSS 要寫入的值。想保留的修改，請先搬到 `HelmChartConfig`。接著按**接管欄位**再安裝，Zeabur OSS 會寫入自己的值。如果欄位是 Flux 或 Argo CD 設的，它同步時會再寫回去，請改它同步的儲存庫。
 
 ## 用 zeaburctl 安裝
 

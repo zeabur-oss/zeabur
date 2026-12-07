@@ -1241,13 +1241,13 @@ export const zhCN: Messages = {
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
   "components.conflicts":
-    "其他工具改过这些字段。Zeabur 要先接管这些字段，才能写入这个对象，并换回自己的值。",
-  "components.takingOver": "Zeabur 会从改过这些字段的工具接管它们，并写入自己的值。",
+    "其他工具改过这些字段。接管字段后，Zeabur 才会写入这个对象，并改成 Zeabur 要写入的值。",
+  "components.takingOver": "Zeabur 会接管这些字段，改成它要写入的值。",
   "components.conflictOwner": (manager) => `由 ${manager} 设置`,
-  "components.conflictNow": "当前的值",
+  "components.conflictNow": "当前值",
   "components.conflictZeabur": "Zeabur 要写入的值",
   "components.conflictController": (managers) =>
-    `${managers} 会从自己的来源把这些字段写回去，Zeabur 写入的值不会保留。请到那个来源修改，或按下方说明改用 Flux 或 Argo CD 安装组件。`,
+    `${managers} 同步时会把这些字段写回去，Zeabur 写入的值不会保留。请修改它同步的仓库，或按下方说明改用 Flux 或 Argo CD 安装组件。`,
   "components.takeOver": "接管字段",
   "components.steps": "步骤",
   "components.rewrite": (name) => `会继续运行，只移除 ${name} 添加的设置。`,
