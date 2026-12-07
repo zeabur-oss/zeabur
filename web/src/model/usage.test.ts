@@ -8,6 +8,7 @@ import {
   notesFor,
   outOfMemory,
   podsAtEnd,
+  seriesOf,
   serviceUsage,
   sumUsage,
   templateAmounts,
@@ -190,6 +191,35 @@ describe("history", () => {
     expect(podsAtEnd(series)).toBe(1)
     expect(podsAtEnd([{ pod: "a", values: [1, null] }])).toBe(1)
     expect(podsAtEnd([])).toBe(0)
+  })
+
+  test("samples are placed on the range's steps, each pod a line, without a sample a gap", () => {
+    const at = (second: number) => new Date(second * 1000).toISOString()
+    const sample = (pod: string, second: number, usage: Record<string, string>) => ({
+      metadata: { name: pod },
+      timestamp: at(second),
+      window: "120s",
+      usage,
+    })
+    const { times, cpu, memory } = seriesOf({
+      id: "projects/shop/services/deployment/web/metrics",
+      state: "available",
+      source: { service: "observability/vm:8428", via: "service-proxy" },
+      range: "1h",
+      step: 1_800,
+      end: at(7_200),
+      items: [
+        sample("web-b", 3_600, { cpu: "500000n", memory: "1Mi" }),
+        sample("web-a", 5_400, { memory: "2048" }),
+      ],
+      errors: [],
+    })
+    expect(times).toStrictEqual([3_600, 5_400, 7_200])
+    expect(cpu).toStrictEqual([{ pod: "web-b", values: [0.5, null, null] }])
+    expect(memory).toStrictEqual([
+      { pod: "web-a", values: [null, 2048, null] },
+      { pod: "web-b", values: [1_048_576, null, null] },
+    ])
   })
 
   test("current replicas take the palette in order, replaced ones the grey", () => {

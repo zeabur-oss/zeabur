@@ -288,6 +288,35 @@ mod tests {
         assert_eq!(answer["builds"]["registry"], "zot.zot.svc:5000");
     }
 
+    /// The build options form's answer is a draft whose changes plan.
+    #[tokio::test]
+    async fn the_build_options_are_a_draft_that_plans() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let mut build = build();
+            build["metadata"]["namespace"] = json!("shop");
+            build["metadata"]["resourceVersion"] = json!("4");
+            s.dynamic.push(serde_json::from_value(build).unwrap());
+        });
+        let app = git_app(&cluster);
+        let form = json!({"directory": "web", "dockerfile": "",
+                          "set": [{"name": "NPM_TOKEN", "value": "t0ken"}]});
+        let (status, draft) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/builds/site/options",
+            Some(&form),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{draft}");
+        assert_eq!(draft["notes"], json!([]));
+        assert!(!draft["changes"].as_array().unwrap().is_empty(), "{draft}");
+        let request = json!({"changes": draft["changes"]});
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+    }
+
     fn waiting_service(cluster: &MemoryCluster, run_phase: Option<&str>) {
         waiting_service_with(cluster, run_phase, None);
     }

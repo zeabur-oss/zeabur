@@ -288,7 +288,7 @@ macro_rules! handlers {
             projects::usage::volumes,
             projects::recommendations::get,
             projects::storage::get,
-            services::history::get,
+            services::metrics::get,
             services::logs::history,
             settings::store::get_setting,
             settings::store::set,

@@ -1,7 +1,7 @@
 //! The changes that give a `Build` new options: `POST /projects/{p}/builds/{build}/options`.
 //!
 //! The options form sends the directory, the Dockerfile, the variables to remove and the ones to
-//! set. The answer is the changes to plan, which read the `Build` as it is now:
+//! set. The answer is a draft of the changes to plan, which read the `Build` as it is now:
 //!
 //! - a `buildOptions` change for the paths and for the variables that read from the `Build`'s
 //!   Secret, `<build>-build-env`;
@@ -11,7 +11,7 @@
 //! Nothing is written.
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
@@ -19,7 +19,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild};
 use zeabur_plan::{
-    BuildOptionsChange, Change, DataEdit, DataKind, EnvEdit, EnvValueFrom, NameValue,
+    BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, NameValue,
     SERVICE_LABEL, variables_name,
 };
 
@@ -41,13 +41,6 @@ pub struct BuildOptionsForm {
     /// The variables to set, each with its value.
     #[serde(default)]
     pub set: Vec<NameValue>,
-}
-
-/// The changes to plan.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BuildOptionsChanges {
-    /// Empty when the form changes nothing.
-    pub changes: Vec<Change>,
 }
 
 /// A path inside the repository as the `Build` takes it: no `./` or `/` in front, no `/` behind.
@@ -191,13 +184,13 @@ pub(crate) fn changes_for(
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("build" = String, Path, description = "The `Build`'s name")),
     request_body = BuildOptionsForm,
-    responses((status = 200, body = BuildOptionsChanges), Problems<404>))]
+    responses((status = 200, body = Draft), Problems<404>))]
 pub(crate) async fn options(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, name)): Path<(String, String)>,
     Json(form): Json<BuildOptionsForm>,
-) -> Result<Json<BuildOptionsChanges>, ApiError> {
+) -> Result<Json<Draft>, ApiError> {
     let missing = || {
         ApiError::from(Problem::new(
             Kind::NotFound,
@@ -217,9 +210,7 @@ pub(crate) async fn options(
         .into_iter()
         .find(|b| b.name == name)
         .ok_or_else(missing)?;
-    Ok(Json(BuildOptionsChanges {
-        changes: changes_for(&build, &form)?,
-    }))
+    Ok(Json(Draft::of(changes_for(&build, &form)?)))
 }
 
 #[cfg(test)]

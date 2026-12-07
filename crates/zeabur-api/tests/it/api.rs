@@ -178,6 +178,20 @@ mod tests {
         serde_json::from_str(body).unwrap()
     }
 
+    /// Asserts `draft` is a `Draft` whose changes plan without a problem.
+    async fn plans_cleanly(cluster: &MemoryCluster, draft: &Value) {
+        assert!(draft["notes"].is_array(), "{draft}");
+        let request = json!({"changes": draft["changes"]});
+        let (status, plan) = crate::common::send(
+            &app(cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+    }
+
     fn names(list: &Value) -> Vec<String> {
         list["items"]
             .as_array()
@@ -675,9 +689,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_isolation_changes_create_and_delete_the_projects_policies() {
+    async fn the_isolation_drafts_create_and_delete_the_projects_policies_and_plan() {
         let cluster = cluster();
         let isolate = get(&cluster, "/api/v1/projects/shop/network-policy/isolate").await;
+        plans_cleanly(&cluster, &isolate).await;
         assert_eq!(isolate["changes"][0]["op"], "create");
         assert_eq!(
             isolate["changes"][0]["object"]["metadata"]["name"],
@@ -696,6 +711,7 @@ mod tests {
             allow["changes"][0]["object"]["metadata"]["name"],
             "zeabur-allow-from-blog"
         );
+        plans_cleanly(&cluster, &allow).await;
         let disallow = get(
             &cluster,
             "/api/v1/projects/shop/network-policy/disallow?policy=zeabur-allow-from-blog",
@@ -707,6 +723,25 @@ mod tests {
             disallow["changes"][0]["resource"]["resource"],
             "networkpolicies"
         );
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "networking.k8s.io",
+                "v1",
+                "networkpolicies",
+                "NetworkPolicy",
+                true,
+            ));
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+                    "metadata": {"name": "zeabur-allow-from-blog", "namespace": "shop",
+                        "resourceVersion": "3"},
+                    "spec": {"podSelector": {}}
+                }))
+                .unwrap(),
+            );
+        });
+        plans_cleanly(&cluster, &disallow).await;
         for url in [
             "/api/v1/projects/shop/network-policy/allow",
             "/api/v1/projects/shop/network-policy/allow?from=shop",
@@ -719,17 +754,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_private_address_is_a_cluster_ip_service() {
+    async fn a_private_address_is_a_draft_that_creates_a_cluster_ip_service() {
         let cluster = cluster();
-        let address = get(
+        let draft = get(
             &cluster,
             "/api/v1/projects/shop/services/Deployment/web/private-address?port=8080",
         )
         .await;
-        assert_eq!(address["address"], "web.shop.svc:8080");
-        assert_eq!(address["object"]["kind"], "Service");
-        assert_eq!(address["object"]["spec"]["type"], "ClusterIP");
-        assert_eq!(address["object"]["spec"]["selector"]["app"], "web");
+        assert_eq!(
+            draft["notes"][0],
+            json!({"type": "privateAddress", "address": "web.shop.svc:8080"})
+        );
+        let created = &draft["changes"][0];
+        assert_eq!(created["op"], "create");
+        assert_eq!(created["object"]["kind"], "Service");
+        assert_eq!(created["object"]["spec"]["type"], "ClusterIP");
+        assert_eq!(created["object"]["spec"]["selector"]["app"], "web");
+        plans_cleanly(&cluster, &draft).await;
         for url in [
             "/api/v1/projects/shop/services/deployment/web/private-address?port=0",
             "/api/v1/projects/shop/services/deployment/web/private-address",
@@ -2218,7 +2259,7 @@ mod tests {
         own::<ConfigMapList>(&mut expected);
         own::<RevealedSecret>(&mut expected);
         own::<zeabur_api::projects::usage::ProjectUsage>(&mut expected);
-        own::<zeabur_api::services::history::ServiceHistory>(&mut expected);
+        own::<zeabur_api::services::metrics::ServiceMetrics>(&mut expected);
         own::<zeabur_api::settings::MetricsStoreSetting>(&mut expected);
         own::<zeabur_api::settings::MetricsStoreChange>(&mut expected);
         own::<zeabur_core::problem::Problem>(&mut expected);
@@ -2486,6 +2527,47 @@ mod tests {
             variant("BackupsPlanRequest", "restore")["into"]["maxLength"],
             zeabur_modules::velero::cluster::NAMESPACE_MAX
         );
+    }
+
+    /// Every change draft answers with one `Draft`, and the shapes it replaced are gone; usage
+    /// over time is `getServiceMetrics`.
+    #[test]
+    fn change_drafts_share_one_shape() {
+        let description = serde_json::to_value(zeabur_api::openapi()).unwrap();
+        let schemas = &description["components"]["schemas"];
+        for gone in ["ServiceYaml", "PrivateAddress", "ServiceHistory"] {
+            assert!(schemas.get(gone).is_none(), "{gone} is still described");
+        }
+        let operations: Vec<&Value> = description["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|path| path.as_object().unwrap().values())
+            .collect();
+        let answer = |id: &str| {
+            operations.iter().find(|o| o["operationId"] == id).map(|o| {
+                o["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].clone()
+            })
+        };
+        assert_eq!(answer("getServiceHistory"), None);
+        assert_eq!(
+            answer("getServiceMetrics"),
+            Some(json!("#/components/schemas/ServiceMetrics"))
+        );
+        for id in [
+            "getAllowChanges",
+            "getDisallowChanges",
+            "getIsolationChanges",
+            "previewBuildOptions",
+            "previewImageService",
+            "getPrivateAddress",
+        ] {
+            assert_eq!(
+                answer(id),
+                Some(json!("#/components/schemas/Draft")),
+                "{id}"
+            );
+        }
     }
 
     fn described_schemas() -> Value {

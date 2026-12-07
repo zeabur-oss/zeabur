@@ -2942,14 +2942,6 @@ export const BuildGitAccess = {
 } as const
 
 /**
- * The changes to plan.
- */
-export type BuildOptionsChanges = {
-  /** Empty when the form changes nothing. */
-  changes: Change[]
-}
-
-/**
  * What the options form holds.
  */
 export type BuildOptionsForm = {
@@ -6789,6 +6781,34 @@ export type DomainsSetting = {
 }
 
 /**
+ * A note of a draft. An open set.
+ */
+export type DraftNote =
+  | {
+      /** `<service>.<namespace>.svc:<port>`. */
+      address: string
+      type: "privateAddress"
+    }
+  | {
+      /** Each port, as `8080` or `53/UDP`. */
+      ports: string[]
+      type: "otherPorts"
+    }
+
+/**
+ * Changes to plan, with notes.
+ */
+export type Draft = {
+  /**
+   * The changes, as `POST /api/v1/projects/{project}/plan` takes them; empty when there is
+   * nothing to change.
+   */
+  changes: Change[]
+  /** What the changes do not say themselves. */
+  notes: DraftNote[]
+}
+
+/**
  * The drain flag that leaves Zeabur's terminal pods out.
  */
 export type DrainPodSelector = string
@@ -7961,14 +7981,6 @@ export type InvitationView = {
   origin: ObjectReference
   /** Who it enrols a passkey for. */
   username: string
-}
-
-/**
- * The changes to plan.
- */
-export type IsolationChanges = {
-  /** One change. */
-  changes: Change[]
 }
 
 /**
@@ -9877,6 +9889,33 @@ export type PlanResponse = Plan & {
 }
 
 /**
+ * The name of the pod a sample is of.
+ */
+export type SampleMetadata = {
+  /** The pod's name. */
+  name: string
+}
+
+/**
+ * What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
+ *
+ * [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
+ */
+export type PodSample = {
+  /** The pod. */
+  metadata: SampleMetadata
+  /** The end of the window the sample covers. */
+  timestamp: string
+  /**
+   * `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
+   * in bytes), each left out when the store has no value.
+   */
+  usage: ResourceList
+  /** How long CPU is averaged over, as `120s`. */
+  window: string
+}
+
+/**
  * What one pod uses, the sum of its containers.
  */
 export type PodUsage = {
@@ -9904,26 +9943,6 @@ export type PodUsage = {
 export type PresetList = {
   /** Isolate first, then allow the ingress controller, then one per other service. */
   items: NetworkPolicyPreset[]
-}
-
-/**
- * The Service to create.
- */
-export type PrivateAddressObject = { [key: string]: unknown }
-
-/**
- * The Service that gives a workload a private address.
- */
-export type PrivateAddress = {
-  /** The address inside the cluster: `<service>.<namespace>.svc:<port>`. */
-  address: string
-  /**
-   * The other ports the containers declare, which the Service also has, as `8080` or
-   * `53/UDP`.
-   */
-  also: string[]
-  /** The Service to create. */
-  object: PrivateAddressObject
 }
 
 /**
@@ -11229,16 +11248,6 @@ export type PrometheusRestart = {
 }
 
 /**
- * One pod's values, one per time of the range; `null` where it had no sample.
- */
-export type PrometheusSeries = {
-  /** The pod. */
-  pod: string
-  /** The values. */
-  values: (number | null)[]
-}
-
-/**
  * Text inside a block.
  */
 export type ReadmeInline =
@@ -11712,20 +11721,20 @@ export type ServiceDocument = Service & {
 }
 
 /**
- * A service's CPU, memory and restarts over a range, one value per pod and time.
+ * A service's CPU, memory and restarts over a range, one sample per pod and time.
  */
-export type ServiceHistory = {
-  /**
-   * CPU per pod, in millicores; every pod the store knows in the range, also those replaced
-   * since.
-   */
-  cpu: PrometheusSeries[]
+export type ServiceMetrics = {
+  /** The time of the range's last step: the range is `range` long and ends here. */
+  end: string
   /** The settings ConfigMap or the store, when the person may not read it. */
   errors: Status[]
-  /** `projects/{project}/services/{kind}/{name}/history`. */
+  /** `projects/{project}/services/{kind}/{name}/metrics`. */
   id: string
-  /** Memory per pod, the working set's highest in each step, in bytes. */
-  memory: PrometheusSeries[]
+  /**
+   * The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
+   * store knows in the range, also those replaced since. A time without a sample has no item.
+   */
+  items: PodSample[]
   /**
    * kube-apiserver's or the store's words when it did not answer.
    * @nullable
@@ -11743,10 +11752,8 @@ export type ServiceHistory = {
   source: HistorySource
   /** Whether the store answered. */
   state: StoreState
-  /** Seconds between two times. */
+  /** Seconds between two samples of a pod. */
   step: number
-  /** The times of the values (Unix seconds), oldest first. */
-  times: number[]
 }
 
 /**
@@ -11766,14 +11773,6 @@ export type ServiceTrace = {
   ingressAddresses: string[]
   /** Its domains, by route and host, then its private addresses. */
   routes: RouteTraceView[]
-}
-
-/**
- * The objects as YAML documents, in the order a plan creates them.
- */
-export type ServiceYaml = {
-  /** One document per object, separated by `---`. */
-  yaml: string
 }
 
 /**
@@ -12813,11 +12812,6 @@ export type FollowPodLogsParams = {
   timestamps?: boolean
 }
 
-export type GetServiceHistoryParams = {
-  /** `1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min). */
-  range?: string
-}
-
 export type GetServiceLogHistoryParams = {
   /** `1h` (the default), `6h`, `24h` or `7d`. */
   range?: string
@@ -12828,6 +12822,11 @@ export type GetServiceLogHistoryParams = {
    * @minimum 0
    */
   limit?: number
+}
+
+export type GetServiceMetricsParams = {
+  /** `1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min). */
+  range?: string
 }
 
 export type GetPrivateAddressParams = {
@@ -14242,8 +14241,8 @@ export const previewBuildOptions = async (
   build: string,
   buildOptionsForm: BuildOptionsForm,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<BuildOptionsChanges> => {
-  return zeaburFetch<BuildOptionsChanges>(getPreviewBuildOptionsUrl(project, build), {
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPreviewBuildOptionsUrl(project, build), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
@@ -14508,12 +14507,16 @@ export const getPreviewImageServiceUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/image-service/yaml`
 }
 
+/**
+ * @summary A draft that creates each object of the service (`create`), in the order a plan creates
+them. Secret values are in the objects, as the form gave them.
+ */
 export const previewImageService = async (
   project: ProjectName,
   imageServiceChange: ImageServiceChange,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ServiceYaml> => {
-  return zeaburFetch<ServiceYaml>(getPreviewImageServiceUrl(project), {
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPreviewImageServiceUrl(project), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
@@ -14635,8 +14638,8 @@ export const getAllowChanges = async (
   project: ProjectName,
   params: GetAllowChangesParams,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IsolationChanges> => {
-  return zeaburFetch<IsolationChanges>(getGetAllowChangesUrl(project, params), {
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getGetAllowChangesUrl(project, params), {
     ...options,
     method: "GET",
   })
@@ -14668,8 +14671,8 @@ export const getDisallowChanges = async (
   project: ProjectName,
   params: GetDisallowChangesParams,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IsolationChanges> => {
-  return zeaburFetch<IsolationChanges>(getGetDisallowChangesUrl(project, params), {
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getGetDisallowChangesUrl(project, params), {
     ...options,
     method: "GET",
   })
@@ -14686,8 +14689,8 @@ export const getGetIsolationChangesUrl = (project: ProjectName) => {
 export const getIsolationChanges = async (
   project: ProjectName,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IsolationChanges> => {
-  return zeaburFetch<IsolationChanges>(getGetIsolationChangesUrl(project), {
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getGetIsolationChangesUrl(project), {
     ...options,
     method: "GET",
   })
@@ -15665,50 +15668,6 @@ export const getServiceEvidence = async (
   })
 }
 
-export const getGetServiceHistoryUrl = (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  params?: GetServiceHistoryParams,
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/history?${stringifiedParams}`
-    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/history`
-}
-
-/**
- * @summary What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
-as you: CPU (millicores) and memory (the working set, bytes) per pod, and restarts when the
-store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
-are included. Always `200` once the parameters are valid: `state` says when there is no
-store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
-Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
-which project members have; otherwise it is `get` on the store's `services/proxy`, which is
-reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
- */
-export const getServiceHistory = async (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  params?: GetServiceHistoryParams,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ServiceHistory> => {
-  return zeaburFetch<ServiceHistory>(getGetServiceHistoryUrl(project, kind, name, params), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetServiceLogHistoryUrl = (
   project: ProjectName,
   kind: string,
@@ -15751,6 +15710,50 @@ export const getServiceLogHistory = async (
   })
 }
 
+export const getGetServiceMetricsUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceMetricsParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/metrics?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/metrics`
+}
+
+/**
+ * @summary What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
+as you: CPU (nanocores) and memory (the working set, bytes) per pod, and restarts when the
+store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
+are included. Always `200` once the parameters are valid: `state` says when there is no
+store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
+Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
+which project members have; otherwise it is `get` on the store's `services/proxy`, which is
+reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
+ */
+export const getServiceMetrics = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceMetricsParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceMetrics> => {
+  return zeaburFetch<ServiceMetrics>(getGetServiceMetricsUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetPrivateAddressUrl = (
   project: ProjectName,
   kind: string,
@@ -15774,8 +15777,7 @@ export const getGetPrivateAddressUrl = (
 
 /**
  * @summary The ClusterIP Service that gives a workload a private address on one port, to plan as a new
-object (`create`), with the same Service as YAML and a `kubectl apply` command. Nothing is
-written.
+object (`create`), with its address and the other ports it has as notes. Nothing is written.
  */
 export const getPrivateAddress = async (
   project: ProjectName,
@@ -15783,8 +15785,8 @@ export const getPrivateAddress = async (
   name: string,
   params: GetPrivateAddressParams,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<PrivateAddress> => {
-  return zeaburFetch<PrivateAddress>(getGetPrivateAddressUrl(project, kind, name, params), {
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getGetPrivateAddressUrl(project, kind, name, params), {
     ...options,
     method: "GET",
   })

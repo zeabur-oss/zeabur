@@ -28,6 +28,7 @@ import {
   podsAtEnd,
   ranges,
   replaced,
+  seriesOf,
   sumUsage,
   templateAmounts,
   total,
@@ -35,7 +36,8 @@ import {
   type Amount,
   type Measured,
   type Note,
-  type ServiceHistory,
+  type Series,
+  type ServiceMetrics,
 } from "@/model/usage"
 import type { Guide } from "@/routes/service/history-chart"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
@@ -598,7 +600,7 @@ function HistoryBody({
   split,
 }: {
   service: Service
-  history: ServiceHistory
+  history: ServiceMetrics
   split: "replica" | "total"
 }) {
   const t = useT()
@@ -655,7 +657,8 @@ function HistoryBody({
     case "available":
       break
   }
-  if (!hasValues(history.memory) && !hasValues(history.cpu)) {
+  const { times, cpu, memory } = seriesOf(history)
+  if (!hasValues(memory) && !hasValues(cpu)) {
     return (
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         {t("usage.noSeries", service.name, t(`usage.rangeLong.${range}`))}
@@ -664,8 +667,8 @@ function HistoryBody({
     )
   }
   const { requests, limits } = templateAmounts(service)
-  const gone = replaced(history, service)
-  const pods = podsAtEnd(history.memory)
+  const gone = replaced(memory, service)
+  const pods = podsAtEnd(memory)
   const guides = (kind: "cpu" | "memory"): Guide[] => {
     const many = split === "total" ? Math.max(pods, 1) : 1
     const request = kind === "cpu" ? requests.cpu : requests.memory
@@ -676,11 +679,11 @@ function HistoryBody({
     ]
   }
   const series = (kind: "cpu" | "memory") => {
-    const all = kind === "cpu" ? history.cpu : history.memory
+    const all = kind === "cpu" ? cpu : memory
     return split === "total" ? [total(all)] : all
   }
   const restarts = history.restarts ?? []
-  const span = history.step * Math.max(history.times.length - 1, 1)
+  const span = history.step * Math.max(times.length - 1, 1)
   const stepText =
     history.step < 60
       ? t("usage.stepSeconds", history.step)
@@ -697,7 +700,7 @@ function HistoryBody({
         fallback={<Skeleton className="h-44 w-full" aria-label={t("usage.loadingChart")} />}
       >
         <HistoryChart
-          times={history.times}
+          times={times}
           series={series(kind)}
           gone={gone}
           guides={guides(kind)}
@@ -758,7 +761,7 @@ function HistoryBody({
   )
 }
 
-function Legend({ series, gone }: { series: ServiceHistory["memory"]; gone: Set<string> }) {
+function Legend({ series, gone }: { series: Series[]; gone: Set<string> }) {
   const t = useT()
   const strokes = colours(series, gone)
   const goneCount = series.filter((s) => gone.has(s.pod)).length

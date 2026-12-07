@@ -740,7 +740,7 @@ export const historyQuery = (
   queryOptions({
     queryKey: ["project", project, "history", kind, name, range],
     queryFn: async ({ signal }) =>
-      await zeabur.getServiceHistory(project, kind.toLowerCase(), name, { range }, { signal }),
+      await zeabur.getServiceMetrics(project, kind.toLowerCase(), name, { range }, { signal }),
     staleTime: range === "1h" ? 10_000 : 5 * 60_000,
     refetchInterval: range === "1h" ? 30_000 : false,
     refetchIntervalInBackground: false,

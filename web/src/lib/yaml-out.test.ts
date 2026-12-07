@@ -37,6 +37,12 @@ describe("toYaml", () => {
     expect(text).toBe('a: "true"\nb: "8080"\nc: ""\nd: "x: y"\ne: "#tag"\nf: ok value\n')
   })
 
+  test("a value that starts or ends like YAML syntax stays a string", () => {
+    expect(
+      toYaml([{ a: "prefix:", b: "a:b", c: "- value", d: "-", e: "? x", f: "-v", g: "x\ty" }]),
+    ).toBe('a: "prefix:"\nb: a:b\nc: "- value"\nd: "-"\ne: "? x"\nf: -v\ng: "x\\ty"\n')
+  })
+
   test("separates documents and parses", () => {
     const text = toYaml([{ a: 1 }, { b: [1, "two"] }])
     expect(text).toBe("a: 1\n---\nb:\n- 1\n- two\n")

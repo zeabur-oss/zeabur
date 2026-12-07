@@ -1,7 +1,8 @@
 //! The private address of a workload that has none: the `ClusterIP` Service `GET
 //! /projects/{p}/services/{kind}/{name}/private-address?port=` makes, as `kubectl expose` would.
 //!
-//! Nothing is written. The client plans the object as a new object (`create`).
+//! Nothing is written. The answer is a draft: the Service as a new object (`create`), with the
+//! address and the other ports as notes.
 //!
 //! - **Name.** The workload's name, as a Service name: a DNS label that starts with a letter, so
 //!   `api.worker` is `api-worker`, a name that starts with a digit gets `svc-` and a name past 63
@@ -16,8 +17,6 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{RawQuery, State};
-use serde::Serialize;
-use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Container, ContainerPort, Service as KubeService, ServicePort, ServiceSpec,
@@ -25,7 +24,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::WorkloadKind;
-use zeabur_plan::SERVICE_LABEL;
+use zeabur_plan::{Change, Draft, DraftNote, SERVICE_LABEL};
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -45,20 +44,6 @@ const LABEL_MAX: usize = 63;
 pub(crate) struct PrivateAddressQuery {
     /// The port the app answers on, 1 to 65535.
     port: i32,
-}
-
-/// The Service that gives a workload a private address.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PrivateAddress {
-    /// The address inside the cluster: `<service>.<namespace>.svc:<port>`.
-    pub address: String,
-    /// The Service to create.
-    #[schema(value_type = Object)]
-    pub object: KubeService,
-    /// The other ports the containers declare, which the Service also has, as `8080` or
-    /// `53/UDP`.
-    pub also: Vec<String>,
 }
 
 /// A port a container declares, once per number and protocol.
@@ -179,21 +164,20 @@ fn refused(detail: String) -> ApiError {
 }
 
 /// The ClusterIP Service that gives a workload a private address on one port, to plan as a new
-/// object (`create`), with the same Service as YAML and a `kubectl apply` command. Nothing is
-/// written.
+/// object (`create`), with its address and the other ports it has as notes. Nothing is written.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/private-address", tag = "services",
     operation_id = "getPrivateAddress",
     params(("project" = crate::rules::ProjectName, Path),
            ("kind" = String, Path, description = "deployment, statefulset or daemonset; any case"),
            ("name" = String, Path),
            PrivateAddressQuery),
-    responses((status = 200, body = PrivateAddress), Problems<404>, Problems<422>))]
+    responses((status = 200, body = Draft), Problems<404>, Problems<422>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, kind, name)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
-) -> Result<Json<PrivateAddress>, ApiError> {
+) -> Result<Json<Draft>, ApiError> {
     let missing = || {
         ApiError::from(Problem::new(
             Kind::NotFound,
@@ -234,7 +218,7 @@ pub(crate) async fn get(
         .pod_spec()
         .map_or_default(|spec| spec.containers.clone());
     let object = build(&name, &containers, labels, port);
-    let also = declared(&containers)
+    let others: Vec<String> = declared(&containers)
         .into_iter()
         .filter(|p| p.container_port != port || protocol(p).is_some())
         .map(|p| {
@@ -244,10 +228,21 @@ pub(crate) async fn get(
             )
         })
         .collect();
-    Ok(Json(PrivateAddress {
+    let object = serde_json::to_value(object).map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            format!("Zeabur could not write the Service as JSON: {e}"),
+        ))
+    })?;
+    let mut notes = vec![DraftNote::PrivateAddress {
         address: format!("{}.{project}.svc:{}", service_name(&name), port),
-        object,
-        also,
+    }];
+    if !others.is_empty() {
+        notes.push(DraftNote::OtherPorts { ports: others });
+    }
+    Ok(Json(Draft {
+        changes: vec![Change::Create { object, yaml: None }],
+        notes,
     }))
 }
 

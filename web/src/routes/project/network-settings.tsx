@@ -13,7 +13,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-type Ask = (title: string, changes: Promise<Schemas.IsolationChanges>) => void
+type Ask = (title: string, changes: Promise<Schemas.Draft>) => void
 type Allowed = Schemas.NetworkPolicyAllowedNamespace
 
 /** Whether other projects can reach this one, and the projects let in. */

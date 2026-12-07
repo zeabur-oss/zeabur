@@ -4,7 +4,7 @@
 //! # Who can see it
 //!
 //! VictoriaLogs keeps every namespace's lines and has no notion of people. So it is read the way
-//! usage history is read (see [`crate::services::history`]).
+//! usage history is read (see [`crate::services::metrics`]).
 //!
 //! - Through Zeabur Proxy (`crates/zeabur-proxy`), when Zeabur has one. Zeabur hands it the
 //!   person's token, the proxy asks kube-apiserver whether they may `get` `logs.proxy.zeabur.com`
@@ -25,7 +25,7 @@ use zeabur_modules::prometheus_api::{PrometheusRange, pod_pattern};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
-use crate::services::history::{HistorySource, HistoryVia};
+use crate::services::metrics::{HistorySource, HistoryVia};
 use crate::services::store::{LOGS, Source, fetch, read};
 use crate::settings::StoreState;
 

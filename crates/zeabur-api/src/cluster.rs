@@ -43,7 +43,7 @@
 //! ```
 //!
 //! Disk use also needs the metrics store, which a Role in its own namespace grants (`get` on
-//! `services/proxy`, see `crate::services::history` for who should have it).
+//! `services/proxy`, see `crate::services::metrics` for who should have it).
 //!
 //! # Bounded reads
 //!

@@ -1,5 +1,6 @@
 //! The changes that isolate a project and let other projects in, as the network settings plan
-//! them. Each answer is the changes to plan; nothing is written, and the plan checks the rights.
+//! them. Each answer is a draft of the changes to plan; nothing is written, and the plan checks the
+//! rights.
 //!
 //! - `GET /projects/{p}/network-policy/isolate`: create the project's own policy.
 //! - `GET /projects/{p}/network-policy/allow?from=`: create the policy that lets the namespace
@@ -7,23 +8,14 @@
 //! - `GET /projects/{p}/network-policy/disallow?policy=`: delete that policy.
 
 use axum::extract::RawQuery;
-use serde::Serialize;
-use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::isolation::{allow_from, project_policy};
-use zeabur_plan::{Change, ResourceRef};
+use zeabur_plan::{Change, Draft, ResourceRef};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-
-/// The changes to plan.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-pub struct IsolationChanges {
-    /// One change.
-    pub changes: Vec<Change>,
-}
 
 /// The query of [`allow`] (for the description; parsed by hand like the other queries).
 #[expect(
@@ -72,17 +64,12 @@ fn policies() -> ResourceRef {
 #[utoipa::path(get, path = "/api/v1/projects/{project}/network-policy/isolate", tag = "projects",
     operation_id = "getIsolationChanges",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = IsolationChanges)))]
-pub(crate) async fn isolate(
-    _person: Person,
-    Path(project): Path<String>,
-) -> Json<IsolationChanges> {
-    Json(IsolationChanges {
-        changes: vec![Change::Create {
-            object: serde_json::to_value(project_policy(&project)).unwrap_or_default(),
-            yaml: None,
-        }],
-    })
+    responses((status = 200, body = Draft)))]
+pub(crate) async fn isolate(_person: Person, Path(project): Path<String>) -> Json<Draft> {
+    Json(Draft::of(vec![Change::Create {
+        object: serde_json::to_value(project_policy(&project)).unwrap_or_default(),
+        yaml: None,
+    }]))
 }
 
 /// The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
@@ -91,24 +78,22 @@ pub(crate) async fn isolate(
     operation_id = "getAllowChanges",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            AllowQuery),
-    responses((status = 200, body = IsolationChanges), Problems<422>))]
+    responses((status = 200, body = Draft), Problems<422>))]
 pub(crate) async fn allow(
     _person: Person,
     Path(project): Path<String>,
     RawQuery(query): RawQuery,
-) -> Result<Json<IsolationChanges>, ApiError> {
+) -> Result<Json<Draft>, ApiError> {
     let from = query_value(query.as_deref(), "from");
     if !is_dns_label(&from) || from == project {
         return Err(refused(format!(
             "{from:?} is not the name of another namespace."
         )));
     }
-    Ok(Json(IsolationChanges {
-        changes: vec![Change::Create {
-            object: serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
-            yaml: None,
-        }],
-    }))
+    Ok(Json(Draft::of(vec![Change::Create {
+        object: serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
+        yaml: None,
+    }])))
 }
 
 /// Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is written.
@@ -116,25 +101,23 @@ pub(crate) async fn allow(
     operation_id = "getDisallowChanges",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            DisallowQuery),
-    responses((status = 200, body = IsolationChanges), Problems<422>))]
+    responses((status = 200, body = Draft), Problems<422>))]
 pub(crate) async fn disallow(
     _person: Person,
     Path(_project): Path<String>,
     RawQuery(query): RawQuery,
-) -> Result<Json<IsolationChanges>, ApiError> {
+) -> Result<Json<Draft>, ApiError> {
     let policy = query_value(query.as_deref(), "policy");
     if !is_dns_subdomain(&policy) {
         return Err(refused(format!("{policy:?} is not the name of a policy.")));
     }
-    Ok(Json(IsolationChanges {
-        changes: vec![Change::Delete {
-            resource: policies(),
-            name: policy,
-            resource_version: None,
-            owned: false,
-            with: None,
-        }],
-    }))
+    Ok(Json(Draft::of(vec![Change::Delete {
+        resource: policies(),
+        name: policy,
+        resource_version: None,
+        owned: false,
+        with: None,
+    }])))
 }
 
 #[cfg(test)]

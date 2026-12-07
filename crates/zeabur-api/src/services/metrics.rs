@@ -23,11 +23,15 @@
 //! [k8s-authn-filter]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/filters/authentication.go
 //! [k8s-bootstrap-policy]: https://github.com/kubernetes/kubernetes/blob/master/plugin/pkg/auth/authorizer/rbac/bootstrappolicy/policy.go
 
+use std::collections::BTreeMap;
+
 use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_model::ResourceList;
 use zeabur_modules::prometheus_api::{
     self, PrometheusRange, PrometheusRestart, PrometheusSeries, QUERY_RANGE, Query,
 };
@@ -59,11 +63,11 @@ pub enum HistoryVia {
     ServiceProxy,
 }
 
-/// A service's CPU, memory and restarts over a range, one value per pod and time.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+/// A service's CPU, memory and restarts over a range, one sample per pod and time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ServiceHistory {
-    /// `projects/{project}/services/{kind}/{name}/history`.
+pub struct ServiceMetrics {
+    /// `projects/{project}/services/{kind}/{name}/metrics`.
     pub id: String,
     /// Whether the store answered.
     pub state: StoreState,
@@ -71,15 +75,13 @@ pub struct ServiceHistory {
     pub source: HistorySource,
     /// The range.
     pub range: PrometheusRange,
-    /// Seconds between two times.
+    /// Seconds between two samples of a pod.
     pub step: i64,
-    /// The times of the values (Unix seconds), oldest first.
-    pub times: Vec<i64>,
-    /// CPU per pod, in millicores; every pod the store knows in the range, also those replaced
-    /// since.
-    pub cpu: Vec<PrometheusSeries>,
-    /// Memory per pod, the working set's highest in each step, in bytes.
-    pub memory: Vec<PrometheusSeries>,
+    /// The time of the range's last step: the range is `range` long and ends here.
+    pub end: Timestamp,
+    /// The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
+    /// store knows in the range, also those replaced since. A time without a sample has no item.
+    pub items: Vec<PodSample>,
     /// Restarts, oldest first; absent when the store has no restart counts (it does not scrape
     /// kube-state-metrics), which is not the same as none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -89,6 +91,30 @@ pub struct ServiceHistory {
     pub message: Option<String>,
     /// The settings ConfigMap or the store, when the person may not read it.
     pub errors: Vec<Status>,
+}
+
+/// What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
+///
+/// [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PodSample {
+    /// The pod.
+    pub metadata: SampleMetadata,
+    /// The end of the window the sample covers.
+    pub timestamp: Timestamp,
+    /// How long CPU is averaged over, as `120s`.
+    pub window: String,
+    /// `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
+    /// in bytes), each left out when the store has no value.
+    pub usage: ResourceList,
+}
+
+/// The name of the pod a sample is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SampleMetadata {
+    /// The pod's name.
+    pub name: String,
 }
 
 /// The parameters of a history (for the description; parsed by hand).
@@ -140,6 +166,58 @@ async fn query(
         .map_err(|error| Missed::Failed(StoreState::Unavailable, None, error.message))
 }
 
+/// A value as a whole number for a quantity; values are never negative.
+const fn whole(value: f64) -> u64 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "nanocores and bytes are not negative and fit a u64"
+    )]
+    let whole = value.round().max(0.0) as u64;
+    whole
+}
+
+/// One pod's values of one query, when the store has the pod.
+type Values<'a> = Option<&'a [Option<f64>]>;
+
+/// The samples of `cpu` (nanocores) and `memory` (bytes) on `times`, by pod and then time.
+fn samples(
+    cpu: &[PrometheusSeries],
+    memory: &[PrometheusSeries],
+    times: &[i64],
+    window: i64,
+) -> Vec<PodSample> {
+    let mut pods: BTreeMap<&str, (Values<'_>, Values<'_>)> = BTreeMap::new();
+    for series in cpu {
+        pods.entry(&series.pod).or_default().0 = Some(&series.values);
+    }
+    for series in memory {
+        pods.entry(&series.pod).or_default().1 = Some(&series.values);
+    }
+    let at = |values: Values<'_>, i: usize| values.and_then(|v| v.get(i).copied().flatten());
+    pods.into_iter()
+        .flat_map(|(pod, (cpu, memory))| {
+            times.iter().enumerate().filter_map(move |(i, &time)| {
+                let usage = ResourceList::written(
+                    at(cpu, i).map(|v| format!("{}n", whole(v))),
+                    at(memory, i).map(|v| whole(v).to_string()),
+                );
+                if usage.is_empty() {
+                    return None;
+                }
+                Some(PodSample {
+                    metadata: SampleMetadata {
+                        name: pod.to_owned(),
+                    },
+                    timestamp: Timestamp::from_second(time).ok()?,
+                    window: format!("{window}s"),
+                    usage,
+                })
+            })
+        })
+        .collect()
+}
+
 /// CPU, memory and restarts (`None` when the store keeps no restart counts).
 type Readings = (
     Vec<PrometheusSeries>,
@@ -182,20 +260,20 @@ async fn read_all(
 }
 
 /// What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
-/// as you: CPU (millicores) and memory (the working set, bytes) per pod, and restarts when the
+/// as you: CPU (nanocores) and memory (the working set, bytes) per pod, and restarts when the
 /// store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
 /// are included. Always `200` once the parameters are valid: `state` says when there is no
 /// store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
 /// Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
 /// which project members have; otherwise it is `get` on the store's `services/proxy`, which is
 /// reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
-#[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/history",
-    tag = "services", operation_id = "getServiceHistory",
+#[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/metrics",
+    tag = "services", operation_id = "getServiceMetrics",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("kind" = String, Path, description = "`deployment`, `statefulset`, `daemonset`, `job` or `cronjob` (any case)"),
            ("name" = String, Path),
            HistoryParams),
-    responses((status = 200, body = ServiceHistory),
+    responses((status = 200, body = ServiceMetrics),
               Problems<400>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
@@ -203,7 +281,7 @@ pub(crate) async fn get(
     Credential(handoff): Credential,
     Path((project, kind, name)): Path<(String, String, String)>,
     RawQuery(raw): RawQuery,
-) -> Result<Json<ServiceHistory>, ApiError> {
+) -> Result<Json<ServiceMetrics>, ApiError> {
     let range = range(raw.as_deref())?;
     if !zeabur_core::dns::is_dns_label(&project) {
         return Err(ApiError::from(Problem::new(
@@ -223,9 +301,13 @@ pub(crate) async fn get(
     let store = metrics_store(cluster.as_ref(), &state.settings).await;
     let times = range.times((state.clock)().as_second());
     let queries = prometheus_api::queries(&project, &pods, range);
-    let mut history = ServiceHistory {
+    let end = times
+        .last()
+        .and_then(|&t| Timestamp::from_second(t).ok())
+        .unwrap_or_default();
+    let mut metrics = ServiceMetrics {
         id: format!(
-            "projects/{project}/services/{}/{name}/history",
+            "projects/{project}/services/{}/{name}/metrics",
             kind.to_ascii_lowercase()
         ),
         state: StoreState::Available,
@@ -235,9 +317,8 @@ pub(crate) async fn get(
         },
         range,
         step: range.step(),
-        times: Vec::new(),
-        cpu: Vec::new(),
-        memory: Vec::new(),
+        end,
+        items: Vec::new(),
         restarts: None,
         message: None,
         errors: store.errors.clone().into_iter().collect(),
@@ -257,21 +338,19 @@ pub(crate) async fn get(
     })
     .await;
     if proxied {
-        history.source.via = HistoryVia::ZeaburProxy;
+        metrics.source.via = HistoryVia::ZeaburProxy;
     }
     let (cpu, memory, restarts) = match readings {
         Ok(readings) => readings,
         Err(missed) => {
             let (state, refusal, message) = missed.into_failure();
-            history.state = state;
-            history.message = Some(message);
-            history.errors.extend(refusal);
-            return Ok(Json(history));
+            metrics.state = state;
+            metrics.message = Some(message);
+            metrics.errors.extend(refusal);
+            return Ok(Json(metrics));
         }
     };
-    history.restarts = restarts;
-    history.times = times;
-    history.cpu = cpu;
-    history.memory = memory;
-    Ok(Json(history))
+    metrics.restarts = restarts;
+    metrics.items = samples(&cpu, &memory, &times, queries.cpu_window);
+    Ok(Json(metrics))
 }
