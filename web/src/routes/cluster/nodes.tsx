@@ -418,6 +418,56 @@ function MemoryParts({ parts }: { parts: number[] }) {
   )
 }
 
+/** A node's name, state, roles, versions and the notes that belong to it. */
+function NodeName({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew }) {
+  const t = useT()
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-semibold" translate="no">
+          {node.name}
+        </span>
+        <NodePills node={node} />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 type-meta text-muted-foreground">
+        <span>{node.roles.length > 0 ? node.roles.join(", ") : t("cluster.worker")}</span>
+        <KubeletVersion version={node.kubeletVersion} skew={skew} />
+        <Tooltip
+          content={[node.osImage, node.kernelVersion, node.containerRuntime].join(t("common.sep"))}
+        >
+          <span translate="no">{node.architecture}</span>
+        </Tooltip>
+      </div>
+      {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
+        <p className="type-meta text-muted-foreground">
+          {t("node.pinnedLeft", node.pinnedPods ?? 0)}
+        </p>
+      ) : null}
+      {memoryPressure(node) ? (
+        <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The kubelet's version, coloured when the nodes' versions differ or one is unsupported. */
+function KubeletVersion({ version, skew }: { version: string; skew?: Schemas.NodeSkew }) {
+  const t = useT()
+  const tone = skew && (skew.unsupported ? "text-fail-strong" : "text-warn-strong")
+  const why = !skew
+    ? t("cluster.kubelet")
+    : skew.unsupported
+      ? t("cluster.skewUnsupported")
+      : t("cluster.skewMixed")
+  return (
+    <Tooltip content={why}>
+      <span className={cn("type-mono", tone)} translate="no">
+        {version}
+      </span>
+    </Tooltip>
+  )
+}
+
 function NodeRow({
   node,
   skew,
@@ -438,51 +488,7 @@ function NodeRow({
       className="@container flex scroll-mt-20 flex-col gap-3 rounded-lg border border-rule p-4"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold" translate="no">
-              {node.name}
-            </span>
-            <NodePills node={node} />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 type-meta text-muted-foreground">
-            <span>{node.roles.length > 0 ? node.roles.join(", ") : t("cluster.worker")}</span>
-            <Tooltip
-              content={
-                skew
-                  ? skew.unsupported
-                    ? t("cluster.skewUnsupported")
-                    : t("cluster.skewMixed")
-                  : t("cluster.kubelet")
-              }
-            >
-              <span
-                className={cn(
-                  "type-mono",
-                  skew && (skew.unsupported ? "text-fail-strong" : "text-warn-strong"),
-                )}
-                translate="no"
-              >
-                {node.kubeletVersion}
-              </span>
-            </Tooltip>
-            <Tooltip
-              content={[node.osImage, node.kernelVersion, node.containerRuntime].join(
-                t("common.sep"),
-              )}
-            >
-              <span translate="no">{node.architecture}</span>
-            </Tooltip>
-          </div>
-          {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
-            <p className="type-meta text-muted-foreground">
-              {t("node.pinnedLeft", node.pinnedPods ?? 0)}
-            </p>
-          ) : null}
-          {memoryPressure(node) ? (
-            <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
-          ) : null}
-        </div>
+        <NodeName node={node} skew={skew} />
         <div className="-my-1 flex shrink-0 items-center">
           <NodeShells node={node.name} />
           <NodeMenu node={node} onOpen={setAction} />
@@ -569,7 +575,6 @@ function Gauge({
   count?: boolean
 }) {
   const t = useT()
-  const { memory, percent } = useQuantityFormat()
   const bar = fill({
     allocatable,
     requests: numbers.requests,
@@ -589,59 +594,18 @@ function Gauge({
   ]
     .filter(Boolean)
     .join(", ")
-  const said = parts
-    ? MEMORY_PARTS.map((part, i) => t(`node.memory.${part}`, memory(parts[i] ?? 0)))
-    : undefined
-  const used = parts ? parts.slice(0, 3).reduce((sum, part) => sum + part, 0) : 0
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 type-meta">
         <span className="text-muted-foreground">{title}</span>
-        <span className="flex items-baseline gap-2 tabular-nums">
-          {bar.reserved !== undefined && bar.reserved >= thresholds.tight ? (
-            <span className="text-warn-strong">
-              {t("cluster.reservedShare", percent(bar.reserved))}
-            </span>
-          ) : null}
-          {count ? (
-            <span>
-              {numbers.requests ?? <span className="text-muted-foreground">—</span>}
-              <span className="text-muted-foreground">/{allocatable || "—"}</span>
-            </span>
-          ) : bar.lead !== undefined ? (
-            <span className={figureTone(bar.health)}>{percent(bar.lead)}</span>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
-        </span>
+        <GaugeFigure
+          bar={bar}
+          tight={thresholds.tight}
+          count={count ? [numbers.requests, allocatable] : undefined}
+        />
       </div>
-      {parts && said ? (
-        <Popover>
-          <PopoverTrigger
-            openOnHover
-            delay={150}
-            aria-label={t("node.memory.parts")}
-            className="relative block w-full cursor-help"
-          >
-            <MeterStack
-              size="sm"
-              parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]}
-              label={[label, ...said].join(t("common.sep"))}
-            />
-            {bar.mark ? (
-              <div
-                aria-hidden
-                className="absolute -inset-y-px left-(--mark) w-0.5 bg-foreground"
-                style={{ "--mark": `${Math.min(bar.mark, 1) * 100}%` } as React.CSSProperties}
-              />
-            ) : null}
-          </PopoverTrigger>
-          <PopoverContent side="top" align="center" className="w-auto">
-            <div className="px-2 py-1.5 type-meta">
-              <MemoryParts parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]} />
-            </div>
-          </PopoverContent>
-        </Popover>
+      {parts ? (
+        <MemoryBar parts={parts} allocatable={allocatable} mark={bar.mark} label={label} />
       ) : (
         <Meter
           size="sm"
@@ -652,5 +616,82 @@ function Gauge({
         />
       )}
     </div>
+  )
+}
+
+/** The share on the right of a gauge's title, or `requests/allocatable` for a count. */
+function GaugeFigure({
+  bar,
+  tight,
+  count,
+}: {
+  bar: ReturnType<typeof fill>
+  tight: number
+  count?: [number | undefined, number]
+}) {
+  const t = useT()
+  const { percent } = useQuantityFormat()
+  return (
+    <span className="flex items-baseline gap-2 tabular-nums">
+      {bar.reserved !== undefined && bar.reserved >= tight ? (
+        <span className="text-warn-strong">
+          {t("cluster.reservedShare", percent(bar.reserved))}
+        </span>
+      ) : null}
+      {count ? (
+        <span>
+          {count[0] ?? <span className="text-muted-foreground">—</span>}
+          <span className="text-muted-foreground">/{count[1] || "—"}</span>
+        </span>
+      ) : bar.lead !== undefined ? (
+        <span className={figureTone(bar.health)}>{percent(bar.lead)}</span>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )}
+    </span>
+  )
+}
+
+/** Memory split into system, Zeabur's components, services and free, over what is allocatable;
+ * the key opens on hover or tap. */
+function MemoryBar({
+  parts,
+  allocatable,
+  mark,
+  label,
+}: {
+  parts: number[]
+  allocatable: number
+  mark?: number
+  label: string
+}) {
+  const t = useT()
+  const { memory } = useQuantityFormat()
+  const used = parts.slice(0, 3).reduce((sum, part) => sum + part, 0)
+  const shown = [...parts.slice(0, 3), Math.max(allocatable - used, 0)]
+  const said = MEMORY_PARTS.map((part, i) => t(`node.memory.${part}`, memory(shown[i] ?? 0)))
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={150}
+        aria-label={t("node.memory.parts")}
+        className="relative block w-full cursor-help"
+      >
+        <MeterStack size="sm" parts={shown} label={[label, ...said].join(t("common.sep"))} />
+        {mark ? (
+          <div
+            aria-hidden
+            className="absolute -inset-y-px left-(--mark) w-0.5 bg-foreground"
+            style={{ "--mark": `${Math.min(mark, 1) * 100}%` } as React.CSSProperties}
+          />
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent side="top" align="center" className="w-auto">
+        <div className="px-2 py-1.5 type-meta">
+          <MemoryParts parts={shown} />
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
