@@ -10,8 +10,13 @@ result out. Any implementation, in any language, can run them.
 Each crate keeps the cases it is tested with, so a packaged crate carries them:
 `crates/zeabur-graph/fixtures/{graph,projection}`, `crates/zeabur-plan/fixtures/mutation`,
 `crates/zeabur-gaps/fixtures/gaps` and `crates/zeabur-modules/fixtures/modules`. This directory
-keeps the format, the operations, the chart corpus (`charts/`) and the CRDs of the kinds that
-`zeabur-modules` reads and writes (`crds/`).
+keeps the format, the operations, the chart corpus (`charts/`), the CRDs of the kinds that
+`zeabur-modules` reads and writes (`crds/`) and the scenes (`scenes/`).
+
+A scene is not a case: `scenes/<scene>/objects.yaml` holds the objects of one namespace as a real
+cluster wrote them, read by `zeabur_test_support::scene` for the API tests, the demo and the
+browser tests. `make.sh` makes the state on a VM's cluster; `cargo xtask capture-scene <scene>
+--description <text>` writes it, with every time as an offset from the capture, and `scene.yaml`.
 
 ```
 crates/<crate>/fixtures/<area>/<case>/

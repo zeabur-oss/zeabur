@@ -1,0 +1,2750 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "4"
+  creationTimestamp: now-1m18s
+  generation: 4
+  name: web
+  namespace: crashloop
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 2
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: web
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: web
+    spec:
+      containers:
+      - image: nginx:1.27-alpine
+        imagePullPolicy: IfNotPresent
+        name: web
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  availableReplicas: 2
+  conditions:
+  - lastTransitionTime: now-1m15s
+    lastUpdateTime: now-1m15s
+    message: Deployment has minimum availability.
+    reason: MinimumReplicasAvailable
+    status: "True"
+    type: Available
+  - lastTransitionTime: now-1m18s
+    lastUpdateTime: now-55s
+    message: ReplicaSet "web-5968759884" has successfully progressed.
+    reason: NewReplicaSetAvailable
+    status: "True"
+    type: Progressing
+  observedGeneration: 4
+  readyReplicas: 2
+  replicas: 2
+  updatedReplicas: 2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "1"
+  creationTimestamp: now-1m18s
+  generation: 1
+  name: worker
+  namespace: crashloop
+  uid: aeae38d9-bc6d-4370-aea0-56fdef41e798
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: worker
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: worker
+    spec:
+      containers:
+      - command:
+        - sh
+        - -c
+        - echo connecting to queue; echo queue unreachable >&2; exit 1
+        image: busybox:1.37
+        imagePullPolicy: IfNotPresent
+        name: worker
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  conditions:
+  - lastTransitionTime: now-1m17s
+    lastUpdateTime: now-1m17s
+    message: Deployment does not have minimum availability.
+    reason: MinimumReplicasUnavailable
+    status: "False"
+    type: Available
+  - lastTransitionTime: now-1m17s
+    lastUpdateTime: now-1m17s
+    message: ReplicaSet "worker-7bf454dc4b" is progressing.
+    reason: ReplicaSetUpdated
+    status: "True"
+    type: Progressing
+  observedGeneration: 1
+  replicas: 1
+  unavailableReplicas: 1
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  annotations:
+    deployment.kubernetes.io/desired-replicas: "2"
+    deployment.kubernetes.io/max-replicas: "3"
+    deployment.kubernetes.io/revision: "4"
+    deployment.kubernetes.io/revision-history: "1"
+  creationTimestamp: now-1m18s
+  generation: 5
+  labels:
+    app: web
+    pod-template-hash: "5968759884"
+  name: web-5968759884
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Deployment
+    name: web
+    uid: 76827343-a3b9-417d-91c8-12334cf5c399
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+      pod-template-hash: "5968759884"
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: web
+        pod-template-hash: "5968759884"
+    spec:
+      containers:
+      - image: nginx:1.27-alpine
+        imagePullPolicy: IfNotPresent
+        name: web
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  availableReplicas: 2
+  fullyLabeledReplicas: 2
+  observedGeneration: 5
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  annotations:
+    deployment.kubernetes.io/desired-replicas: "2"
+    deployment.kubernetes.io/max-replicas: "3"
+    deployment.kubernetes.io/revision: "3"
+  creationTimestamp: now-1m6s
+  generation: 4
+  labels:
+    app: web
+    pod-template-hash: 7f9969f6cd
+  name: web-7f9969f6cd
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Deployment
+    name: web
+    uid: 76827343-a3b9-417d-91c8-12334cf5c399
+  uid: 1248d2d7-8e21-4ca9-bb3f-e58a53c0b2e0
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: web
+      pod-template-hash: 7f9969f6cd
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: web
+        pod-template-hash: 7f9969f6cd
+    spec:
+      containers:
+      - image: nginx:1.29-alpine
+        imagePullPolicy: IfNotPresent
+        name: web
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  observedGeneration: 4
+  replicas: 0
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  annotations:
+    deployment.kubernetes.io/desired-replicas: "2"
+    deployment.kubernetes.io/max-replicas: "3"
+    deployment.kubernetes.io/revision: "2"
+  creationTimestamp: now-1m15s
+  generation: 4
+  labels:
+    app: web
+    pod-template-hash: f6b4bd6df
+  name: web-f6b4bd6df
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Deployment
+    name: web
+    uid: 76827343-a3b9-417d-91c8-12334cf5c399
+  uid: 213c7dae-d66a-4e6e-aedf-6de33a2994a4
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: web
+      pod-template-hash: f6b4bd6df
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: web
+        pod-template-hash: f6b4bd6df
+    spec:
+      containers:
+      - image: nginx:1.28-alpine
+        imagePullPolicy: IfNotPresent
+        name: web
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  observedGeneration: 4
+  replicas: 0
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  annotations:
+    deployment.kubernetes.io/desired-replicas: "1"
+    deployment.kubernetes.io/max-replicas: "2"
+    deployment.kubernetes.io/revision: "1"
+  creationTimestamp: now-1m17s
+  generation: 1
+  labels:
+    app: worker
+    pod-template-hash: 7bf454dc4b
+  name: worker-7bf454dc4b
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Deployment
+    name: worker
+    uid: aeae38d9-bc6d-4370-aea0-56fdef41e798
+  uid: cc3448ea-423d-4bfb-9e0d-9df5809b7a3c
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+      pod-template-hash: 7bf454dc4b
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: worker
+        pod-template-hash: 7bf454dc4b
+    spec:
+      containers:
+      - command:
+        - sh
+        - -c
+        - echo connecting to queue; echo queue unreachable >&2; exit 1
+        image: busybox:1.37
+        imagePullPolicy: IfNotPresent
+        name: worker
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  fullyLabeledReplicas: 1
+  observedGeneration: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: now-56s
+  generateName: web-5968759884-
+  labels:
+    app: web
+    pod-template-hash: "5968759884"
+  name: web-5968759884-bgr7v
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: ReplicaSet
+    name: web-5968759884
+    uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+  uid: 1fa89f43-71fd-4c39-9665-2eb3f32fa7d5
+spec:
+  containers:
+  - image: nginx:1.27-alpine
+    imagePullPolicy: IfNotPresent
+    name: web
+    ports:
+    - containerPort: 80
+      protocol: TCP
+    resources: {}
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      name: kube-api-access-xmc6g
+      readOnly: true
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: true
+  nodeName: k3d-scene-server-0
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - name: kube-api-access-xmc6g
+    projected:
+      defaultMode: 420
+      sources:
+      - serviceAccountToken:
+          expirationSeconds: 3607
+          path: token
+      - configMap:
+          items:
+          - key: ca.crt
+            path: ca.crt
+          name: kube-root-ca.crt
+      - downwardAPI:
+          items:
+          - fieldRef:
+              apiVersion: v1
+              fieldPath: metadata.namespace
+            path: namespace
+status:
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: now-55s
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: now-56s
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: now-55s
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: now-55s
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: now-56s
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - containerID: containerd://ed8bea2e7963a4f89efd00cf7f7ed48fc9ee1611dc102ef11301af90c182ebff
+    image: docker.io/library/nginx:1.27-alpine
+    imageID: >-
+      docker.io/library/nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    lastState: {}
+    name: web
+    ready: true
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: now-56s
+    volumeMounts:
+    - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      name: kube-api-access-xmc6g
+      readOnly: true
+      recursiveReadOnly: Disabled
+  hostIP: "172.18.0.2"
+  hostIPs:
+  - ip: "172.18.0.2"
+  phase: Running
+  podIP: "10.42.0.17"
+  podIPs:
+  - ip: "10.42.0.17"
+  qosClass: BestEffort
+  startTime: now-56s
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: now-57s
+  generateName: web-5968759884-
+  labels:
+    app: web
+    pod-template-hash: "5968759884"
+  name: web-5968759884-fljln
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: ReplicaSet
+    name: web-5968759884
+    uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+  uid: 7bbc3f03-362d-44a1-9769-f4b6c2e93132
+spec:
+  containers:
+  - image: nginx:1.27-alpine
+    imagePullPolicy: IfNotPresent
+    name: web
+    ports:
+    - containerPort: 80
+      protocol: TCP
+    resources: {}
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      name: kube-api-access-qbhws
+      readOnly: true
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: true
+  nodeName: k3d-scene-server-0
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - name: kube-api-access-qbhws
+    projected:
+      defaultMode: 420
+      sources:
+      - serviceAccountToken:
+          expirationSeconds: 3607
+          path: token
+      - configMap:
+          items:
+          - key: ca.crt
+            path: ca.crt
+          name: kube-root-ca.crt
+      - downwardAPI:
+          items:
+          - fieldRef:
+              apiVersion: v1
+              fieldPath: metadata.namespace
+            path: namespace
+status:
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: now-56s
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: now-57s
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: now-56s
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: now-56s
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: now-57s
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - containerID: containerd://1a52feb442e9903959a4983372daecdbbe5fc9b03dc5c867f297acaa4bbcb559
+    image: docker.io/library/nginx:1.27-alpine
+    imageID: >-
+      docker.io/library/nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    lastState: {}
+    name: web
+    ready: true
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: now-57s
+    volumeMounts:
+    - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      name: kube-api-access-qbhws
+      readOnly: true
+      recursiveReadOnly: Disabled
+  hostIP: "172.18.0.2"
+  hostIPs:
+  - ip: "172.18.0.2"
+  phase: Running
+  podIP: "10.42.0.16"
+  podIPs:
+  - ip: "10.42.0.16"
+  qosClass: BestEffort
+  startTime: now-57s
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: now-1m17s
+  generateName: worker-7bf454dc4b-
+  labels:
+    app: worker
+    pod-template-hash: 7bf454dc4b
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: ReplicaSet
+    name: worker-7bf454dc4b
+    uid: cc3448ea-423d-4bfb-9e0d-9df5809b7a3c
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+spec:
+  containers:
+  - command:
+    - sh
+    - -c
+    - echo connecting to queue; echo queue unreachable >&2; exit 1
+    image: busybox:1.37
+    imagePullPolicy: IfNotPresent
+    name: worker
+    resources: {}
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      name: kube-api-access-vc2qj
+      readOnly: true
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: true
+  nodeName: k3d-scene-server-0
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - name: kube-api-access-vc2qj
+    projected:
+      defaultMode: 420
+      sources:
+      - serviceAccountToken:
+          expirationSeconds: 3607
+          path: token
+      - configMap:
+          items:
+          - key: ca.crt
+            path: ca.crt
+          name: kube-root-ca.crt
+      - downwardAPI:
+          items:
+          - fieldRef:
+              apiVersion: v1
+              fieldPath: metadata.namespace
+            path: namespace
+status:
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: now-1m16s
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: now-1m17s
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: now-1m17s
+    message: "containers with unready status: [worker]"
+    reason: ContainersNotReady
+    status: "False"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: now-1m17s
+    message: "containers with unready status: [worker]"
+    reason: ContainersNotReady
+    status: "False"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: now-1m17s
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - containerID: containerd://3a4a1c9f359c357423f2756d0dec20fb684fd850430783a4558aca690cd2a317
+    image: docker.io/library/busybox:1.37
+    imageID: >-
+      docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    lastState:
+      terminated:
+        containerID: containerd://3a4a1c9f359c357423f2756d0dec20fb684fd850430783a4558aca690cd2a317
+        exitCode: 1
+        finishedAt: now-33s
+        reason: Error
+        startedAt: now-33s
+    name: worker
+    ready: false
+    restartCount: 3
+    started: false
+    state:
+      waiting:
+        message: >-
+          back-off 40s restarting failed container=worker
+          pod=worker-7bf454dc4b-bv22k_crashloop(b580b3c9-ece3-4343-aeab-7704d4aa7927)
+        reason: CrashLoopBackOff
+    volumeMounts:
+    - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      name: kube-api-access-vc2qj
+      readOnly: true
+      recursiveReadOnly: Disabled
+  hostIP: "172.18.0.2"
+  hostIPs:
+  - ip: "172.18.0.2"
+  phase: Running
+  podIP: "10.42.0.9"
+  podIPs:
+  - ip: "10.42.0.9"
+  qosClass: BestEffort
+  startTime: now-1m17s
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations: {}
+  creationTimestamp: now-1m18s
+  name: web
+  namespace: crashloop
+  uid: b208681e-8994-4ad1-9122-998df528fefc
+spec:
+  clusterIP: "10.43.99.164"
+  clusterIPs:
+  - "10.43.99.164"
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - port: 80
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app: web
+  sessionAffinity: None
+  type: ClusterIP
+status:
+  loadBalancer: {}
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-1m17s
+kind: Event
+metadata:
+  creationTimestamp: now-1m18s
+  name: web-5968759884-5gj44.18eef7a610f3a179
+  namespace: crashloop
+  uid: e363651c-fabc-4667-8564-cad56fcdaf88
+note: Successfully assigned crashloop/web-5968759884-5gj44 to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-5968759884-5gj44
+  namespace: crashloop
+  resourceVersion: "615"
+  uid: 16e58f4d-54a3-4545-a7f9-19f0cc551919
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m17s
+deprecatedLastTimestamp: now-1m17s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: web-5968759884-5gj44.18eef7a62649b3d7
+  namespace: crashloop
+  uid: cab574b3-fb51-416f-b3e7-cbb1701052b7
+note: Pulling image "nginx:1.27-alpine"
+reason: Pulling
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-5gj44
+  namespace: crashloop
+  resourceVersion: "618"
+  uid: 16e58f4d-54a3-4545-a7f9-19f0cc551919
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-1m16s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: web-5968759884-5gj44.18eef7a65541593a
+  namespace: crashloop
+  uid: 08fa5cb2-e7fd-4266-bdc8-3869316f5fb6
+note: "Successfully pulled image \"nginx:1.27-alpine\" in 787ms (787ms including waiting). Image size: 21832241 bytes."
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-5gj44
+  namespace: crashloop
+  resourceVersion: "618"
+  uid: 16e58f4d-54a3-4545-a7f9-19f0cc551919
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-1m16s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: web-5968759884-5gj44.18eef7a6566266c9
+  namespace: crashloop
+  uid: 10660d1d-3806-4b65-821e-50115741b6b4
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-5gj44
+  namespace: crashloop
+  resourceVersion: "618"
+  uid: 16e58f4d-54a3-4545-a7f9-19f0cc551919
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-1m16s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: web-5968759884-5gj44.18eef7a657e42958
+  namespace: crashloop
+  uid: 7c1227d5-f7b1-4395-8ab3-6ddc066e725b
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-5gj44
+  namespace: crashloop
+  resourceVersion: "618"
+  uid: 16e58f4d-54a3-4545-a7f9-19f0cc551919
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-5968759884-5gj44.18eef7a869d8ed23
+  namespace: crashloop
+  uid: e880653d-ca40-4617-bdef-614a574989c1
+note: Stopping container web
+reason: Killing
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-5gj44
+  namespace: crashloop
+  resourceVersion: "618"
+  uid: 16e58f4d-54a3-4545-a7f9-19f0cc551919
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-55s
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-5968759884-bgr7v.18eef7aafd246a4f
+  namespace: crashloop
+  uid: 141b5dff-1c65-4968-9b50-bbd3752f2521
+note: Successfully assigned crashloop/web-5968759884-bgr7v to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-5968759884-bgr7v
+  namespace: crashloop
+  resourceVersion: "951"
+  uid: 1fa89f43-71fd-4c39-9665-2eb3f32fa7d5
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-56s
+deprecatedLastTimestamp: now-56s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-5968759884-bgr7v.18eef7ab11f17bc2
+  namespace: crashloop
+  uid: cfefa542-66be-4db5-b6a9-de7a0bfa0aab
+note: Container image "nginx:1.27-alpine" already present on machine
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-bgr7v
+  namespace: crashloop
+  resourceVersion: "957"
+  uid: 1fa89f43-71fd-4c39-9665-2eb3f32fa7d5
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-56s
+deprecatedLastTimestamp: now-56s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-5968759884-bgr7v.18eef7ab12461797
+  namespace: crashloop
+  uid: 0e4f56b0-3d10-46bc-bc9d-2a63ec6bc759
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-bgr7v
+  namespace: crashloop
+  resourceVersion: "957"
+  uid: 1fa89f43-71fd-4c39-9665-2eb3f32fa7d5
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-56s
+deprecatedLastTimestamp: now-56s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-5968759884-bgr7v.18eef7ab13bab590
+  namespace: crashloop
+  uid: 2f75c7dc-a975-48d8-bacc-38a8aa0f7625
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-bgr7v
+  namespace: crashloop
+  resourceVersion: "957"
+  uid: 1fa89f43-71fd-4c39-9665-2eb3f32fa7d5
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-56s
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-5968759884-fljln.18eef7aac5e62ddf
+  namespace: crashloop
+  uid: b70e7916-7790-4b84-966e-63c52891d546
+note: Successfully assigned crashloop/web-5968759884-fljln to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-5968759884-fljln
+  namespace: crashloop
+  resourceVersion: "925"
+  uid: 7bbc3f03-362d-44a1-9769-f4b6c2e93132
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-5968759884-fljln.18eef7aadb078dd7
+  namespace: crashloop
+  uid: d4b2e178-9aa4-4a7c-a91f-bdddad7faa45
+note: Container image "nginx:1.27-alpine" already present on machine
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-fljln
+  namespace: crashloop
+  resourceVersion: "928"
+  uid: 7bbc3f03-362d-44a1-9769-f4b6c2e93132
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-5968759884-fljln.18eef7aadb696876
+  namespace: crashloop
+  uid: 4555a6b3-ebc7-4913-b19f-2778d529b6a7
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-fljln
+  namespace: crashloop
+  resourceVersion: "928"
+  uid: 7bbc3f03-362d-44a1-9769-f4b6c2e93132
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-5968759884-fljln.18eef7aadce7ff2b
+  namespace: crashloop
+  uid: 7a9be6ab-f649-4b2a-8232-281997753042
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-fljln
+  namespace: crashloop
+  resourceVersion: "928"
+  uid: 7bbc3f03-362d-44a1-9769-f4b6c2e93132
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-1m17s
+kind: Event
+metadata:
+  creationTimestamp: now-1m18s
+  name: web-5968759884-ktzcp.18eef7a61189bf53
+  namespace: crashloop
+  uid: 49acd402-7173-4b6b-bbc0-0396ceb0bb7f
+note: Successfully assigned crashloop/web-5968759884-ktzcp to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-5968759884-ktzcp
+  namespace: crashloop
+  resourceVersion: "620"
+  uid: ebbd7fe0-2ff0-42b0-9c21-bf514093cf16
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m17s
+deprecatedLastTimestamp: now-1m17s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: web-5968759884-ktzcp.18eef7a62680f077
+  namespace: crashloop
+  uid: 12acd5b7-3eae-4c6b-a60b-5e02a7275cad
+note: Pulling image "nginx:1.27-alpine"
+reason: Pulling
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-ktzcp
+  namespace: crashloop
+  resourceVersion: "627"
+  uid: ebbd7fe0-2ff0-42b0-9c21-bf514093cf16
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-1m16s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: web-5968759884-ktzcp.18eef7a6555d4caa
+  namespace: crashloop
+  uid: 953b4091-a205-493f-b9a8-402ed6477c90
+note: "Successfully pulled image \"nginx:1.27-alpine\" in 786ms (786ms including waiting). Image size: 21832241 bytes."
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-ktzcp
+  namespace: crashloop
+  resourceVersion: "627"
+  uid: ebbd7fe0-2ff0-42b0-9c21-bf514093cf16
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-1m16s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: web-5968759884-ktzcp.18eef7a6565adc72
+  namespace: crashloop
+  uid: 4fef0e80-5386-4509-86dd-d4af523d59db
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-ktzcp
+  namespace: crashloop
+  resourceVersion: "627"
+  uid: ebbd7fe0-2ff0-42b0-9c21-bf514093cf16
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-1m16s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: web-5968759884-ktzcp.18eef7a657d356b4
+  namespace: crashloop
+  uid: 9bd7acf6-aea5-4092-a9bf-7d5430199779
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-ktzcp
+  namespace: crashloop
+  resourceVersion: "627"
+  uid: ebbd7fe0-2ff0-42b0-9c21-bf514093cf16
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m6s
+deprecatedLastTimestamp: now-1m6s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web-5968759884-ktzcp.18eef7a8a4ab968d
+  namespace: crashloop
+  uid: a7aeee4d-c07f-49e0-9cf7-5d945f2a66de
+note: Stopping container web
+reason: Killing
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-5968759884-ktzcp
+  namespace: crashloop
+  resourceVersion: "627"
+  uid: ebbd7fe0-2ff0-42b0-9c21-bf514093cf16
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m18s
+deprecatedLastTimestamp: now-1m18s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m18s
+  name: web-5968759884.18eef7a610cb66f9
+  namespace: crashloop
+  uid: f0ede1d8-a480-4e9e-8417-68a07beb8ec2
+note: "Created pod: web-5968759884-5gj44"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-5968759884
+  namespace: crashloop
+  resourceVersion: "612"
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m18s
+deprecatedLastTimestamp: now-1m18s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m18s
+  name: web-5968759884.18eef7a6110e5c16
+  namespace: crashloop
+  uid: 8808daca-ffe3-437f-b4aa-3d66c80667cb
+note: "Created pod: web-5968759884-ktzcp"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-5968759884
+  namespace: crashloop
+  resourceVersion: "612"
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-5968759884.18eef7a869db022d
+  namespace: crashloop
+  uid: a86ed59e-0dda-43a0-9c1a-b3ad241a58b4
+note: "Deleted pod: web-5968759884-5gj44"
+reason: SuccessfulDelete
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-5968759884
+  namespace: crashloop
+  resourceVersion: "715"
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m6s
+deprecatedLastTimestamp: now-1m6s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web-5968759884.18eef7a8a48ee409
+  namespace: crashloop
+  uid: 5a7964c8-3619-4a58-a8b7-24260da3060d
+note: "Deleted pod: web-5968759884-ktzcp"
+reason: SuccessfulDelete
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-5968759884
+  namespace: crashloop
+  resourceVersion: "748"
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-5968759884.18eef7aac5959dd9
+  namespace: crashloop
+  uid: df6644a0-b769-4381-93dd-b0ab800fec4e
+note: "Created pod: web-5968759884-fljln"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-5968759884
+  namespace: crashloop
+  resourceVersion: "923"
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-56s
+deprecatedLastTimestamp: now-56s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-5968759884.18eef7aafce4cbb0
+  namespace: crashloop
+  uid: 007345be-ac03-49d1-9586-26f1d4d0fbb2
+note: "Created pod: web-5968759884-bgr7v"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-5968759884
+  namespace: crashloop
+  resourceVersion: "948"
+  uid: 4f5fc3c9-3f1b-49aa-907a-33d6f0dd22f2
+reportingController: replicaset-controller
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-57s
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-7f9969f6cd-7lrzb.18eef7aa857be16f
+  namespace: crashloop
+  uid: 9853598d-2a66-4158-a96b-0391f745559c
+note: Successfully assigned crashloop/web-7f9969f6cd-7lrzb to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-7f9969f6cd-7lrzb
+  namespace: crashloop
+  resourceVersion: "886"
+  uid: f83e4fe5-192a-4a63-b205-cc91fd43374d
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-7f9969f6cd-7lrzb.18eef7aa9a679e48
+  namespace: crashloop
+  uid: 0c6f4865-61d8-44d6-b290-40b6cd5b7118
+note: Container image "nginx:1.29-alpine" already present on machine
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-7lrzb
+  namespace: crashloop
+  resourceVersion: "888"
+  uid: f83e4fe5-192a-4a63-b205-cc91fd43374d
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-7f9969f6cd-7lrzb.18eef7aa9ac5b6fc
+  namespace: crashloop
+  uid: 7c1ac52b-75c1-415a-a031-173877115b2d
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-7lrzb
+  namespace: crashloop
+  resourceVersion: "888"
+  uid: f83e4fe5-192a-4a63-b205-cc91fd43374d
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-7f9969f6cd-7lrzb.18eef7aa9c14f75e
+  namespace: crashloop
+  uid: f1013640-101e-455e-b5fd-2d9e26048266
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-7lrzb
+  namespace: crashloop
+  resourceVersion: "888"
+  uid: f83e4fe5-192a-4a63-b205-cc91fd43374d
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-55s
+deprecatedLastTimestamp: now-55s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-55s
+  name: web-7f9969f6cd-7lrzb.18eef7ab387ae11a
+  namespace: crashloop
+  uid: 52dd2483-9fd0-489c-ade3-c716d04f08b7
+note: Stopping container web
+reason: Killing
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-7lrzb
+  namespace: crashloop
+  resourceVersion: "888"
+  uid: f83e4fe5-192a-4a63-b205-cc91fd43374d
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-1m5s
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web-7f9969f6cd-98xjf.18eef7a8a859a8cd
+  namespace: crashloop
+  uid: 51e7f617-39b7-4aa6-9eb6-6db672ef68d0
+note: Successfully assigned crashloop/web-7f9969f6cd-98xjf to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-7f9969f6cd-98xjf
+  namespace: crashloop
+  resourceVersion: "761"
+  uid: 7ef2bd32-4b2f-4086-9888-407d3372d7fc
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m6s
+deprecatedLastTimestamp: now-1m6s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web-7f9969f6cd-98xjf.18eef7a8bd167589
+  namespace: crashloop
+  uid: ef9e467d-eb2c-4c58-a4f6-bf280f448d9d
+note: Pulling image "nginx:1.29-alpine"
+reason: Pulling
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-98xjf
+  namespace: crashloop
+  resourceVersion: "763"
+  uid: 7ef2bd32-4b2f-4086-9888-407d3372d7fc
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-59s
+deprecatedLastTimestamp: now-59s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-59s
+  name: web-7f9969f6cd-98xjf.18eef7aa5b32e6c5
+  namespace: crashloop
+  uid: 13cdb36c-d70a-4d5a-b7a4-e80929337741
+note: "Successfully pulled image \"nginx:1.29-alpine\" in 6.947s (6.947s including waiting). Image size: 25839530 bytes."
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-98xjf
+  namespace: crashloop
+  resourceVersion: "763"
+  uid: 7ef2bd32-4b2f-4086-9888-407d3372d7fc
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-59s
+deprecatedLastTimestamp: now-59s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-59s
+  name: web-7f9969f6cd-98xjf.18eef7aa5b93e86e
+  namespace: crashloop
+  uid: dfed8920-776c-4d07-8a13-5efa343e4975
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-98xjf
+  namespace: crashloop
+  resourceVersion: "763"
+  uid: 7ef2bd32-4b2f-4086-9888-407d3372d7fc
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-59s
+deprecatedLastTimestamp: now-59s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-59s
+  name: web-7f9969f6cd-98xjf.18eef7aa5cfc2b27
+  namespace: crashloop
+  uid: 23cf1e28-cab5-4baa-9c83-3aa4a1a759cf
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-98xjf
+  namespace: crashloop
+  resourceVersion: "763"
+  uid: 7ef2bd32-4b2f-4086-9888-407d3372d7fc
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-56s
+deprecatedLastTimestamp: now-56s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-7f9969f6cd-98xjf.18eef7aafc440747
+  namespace: crashloop
+  uid: 8ae33a4c-c9f1-4842-8b36-39f8e563d236
+note: Stopping container web
+reason: Killing
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-7f9969f6cd-98xjf
+  namespace: crashloop
+  resourceVersion: "763"
+  uid: 7ef2bd32-4b2f-4086-9888-407d3372d7fc
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m6s
+deprecatedLastTimestamp: now-1m6s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web-7f9969f6cd.18eef7a8a842c3cc
+  namespace: crashloop
+  uid: 744543aa-acd0-45b8-b2aa-21c2fdf11571
+note: "Created pod: web-7f9969f6cd-98xjf"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-7f9969f6cd
+  namespace: crashloop
+  resourceVersion: "760"
+  uid: 1248d2d7-8e21-4ca9-bb3f-e58a53c0b2e0
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-7f9969f6cd.18eef7aa85331175
+  namespace: crashloop
+  uid: d754fbc2-511e-4269-831d-15c191038254
+note: "Created pod: web-7f9969f6cd-7lrzb"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-7f9969f6cd
+  namespace: crashloop
+  resourceVersion: "882"
+  uid: 1248d2d7-8e21-4ca9-bb3f-e58a53c0b2e0
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-56s
+deprecatedLastTimestamp: now-56s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-56s
+  name: web-7f9969f6cd.18eef7aafc49688e
+  namespace: crashloop
+  uid: 5dd1e09b-8e4f-4c22-b860-8894520623e6
+note: "Deleted pod: web-7f9969f6cd-98xjf"
+reason: SuccessfulDelete
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-7f9969f6cd
+  namespace: crashloop
+  resourceVersion: "944"
+  uid: 1248d2d7-8e21-4ca9-bb3f-e58a53c0b2e0
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-55s
+deprecatedLastTimestamp: now-55s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-55s
+  name: web-7f9969f6cd.18eef7ab387fe230
+  namespace: crashloop
+  uid: 449c264e-196a-4603-a793-44be32618774
+note: "Deleted pod: web-7f9969f6cd-7lrzb"
+reason: SuccessfulDelete
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-7f9969f6cd
+  namespace: crashloop
+  resourceVersion: "975"
+  uid: 1248d2d7-8e21-4ca9-bb3f-e58a53c0b2e0
+reportingController: replicaset-controller
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-1m6s
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-f6b4bd6df-58p9k.18eef7a86a8aab94
+  namespace: crashloop
+  uid: 6eda483f-6fc3-4372-81f7-26389cc5da1b
+note: Successfully assigned crashloop/web-f6b4bd6df-58p9k to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-f6b4bd6df-58p9k
+  namespace: crashloop
+  resourceVersion: "726"
+  uid: 29eebada-e3b9-4dc6-b016-1988b71a0817
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-f6b4bd6df-58p9k.18eef7a87f3c2e03
+  namespace: crashloop
+  uid: d6049ff2-4197-4655-9ae7-688a41e07785
+note: Container image "nginx:1.28-alpine" already present on machine
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-58p9k
+  namespace: crashloop
+  resourceVersion: "727"
+  uid: 29eebada-e3b9-4dc6-b016-1988b71a0817
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-f6b4bd6df-58p9k.18eef7a87fd0f035
+  namespace: crashloop
+  uid: 5f77b74a-36c6-4e68-bed8-53b66ec1b306
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-58p9k
+  namespace: crashloop
+  resourceVersion: "727"
+  uid: 29eebada-e3b9-4dc6-b016-1988b71a0817
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-f6b4bd6df-58p9k.18eef7a88157e266
+  namespace: crashloop
+  uid: 5d0b3575-841d-42c6-835a-410b3c1c358c
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-58p9k
+  namespace: crashloop
+  resourceVersion: "727"
+  uid: 29eebada-e3b9-4dc6-b016-1988b71a0817
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-f6b4bd6df-58p9k.18eef7aa840ff4e2
+  namespace: crashloop
+  uid: 60cd6fbe-ba6b-427a-9bd1-776c56765d46
+note: Stopping container web
+reason: Killing
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-58p9k
+  namespace: crashloop
+  resourceVersion: "727"
+  uid: 29eebada-e3b9-4dc6-b016-1988b71a0817
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-1m14s
+kind: Event
+metadata:
+  creationTimestamp: now-1m15s
+  name: web-f6b4bd6df-78gpb.18eef7a68eb21486
+  namespace: crashloop
+  uid: 645d4041-9525-4cf1-a4a9-2763a6b857a7
+note: Successfully assigned crashloop/web-f6b4bd6df-78gpb to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: web-f6b4bd6df-78gpb
+  namespace: crashloop
+  resourceVersion: "683"
+  uid: 022b0a5b-6530-4561-9f78-ea2e0a96ff59
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m15s
+deprecatedLastTimestamp: now-1m15s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m15s
+  name: web-f6b4bd6df-78gpb.18eef7a6a4359325
+  namespace: crashloop
+  uid: 61c5d251-ecc0-4876-90b3-67ae6d3bbac8
+note: Pulling image "nginx:1.28-alpine"
+reason: Pulling
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-78gpb
+  namespace: crashloop
+  resourceVersion: "686"
+  uid: 022b0a5b-6530-4561-9f78-ea2e0a96ff59
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m8s
+deprecatedLastTimestamp: now-1m8s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m8s
+  name: web-f6b4bd6df-78gpb.18eef7a83346dbe5
+  namespace: crashloop
+  uid: c9b12f88-f5d4-4fbd-8bde-5d5b6bc033e5
+note: "Successfully pulled image \"nginx:1.28-alpine\" in 6.695s (6.695s including waiting). Image size: 25801709 bytes."
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-78gpb
+  namespace: crashloop
+  resourceVersion: "686"
+  uid: 022b0a5b-6530-4561-9f78-ea2e0a96ff59
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m8s
+deprecatedLastTimestamp: now-1m8s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m8s
+  name: web-f6b4bd6df-78gpb.18eef7a833999812
+  namespace: crashloop
+  uid: d40d220d-db5c-4339-8bde-15cae59ade5d
+note: "Created container: web"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-78gpb
+  namespace: crashloop
+  resourceVersion: "686"
+  uid: 022b0a5b-6530-4561-9f78-ea2e0a96ff59
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m8s
+deprecatedLastTimestamp: now-1m8s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m8s
+  name: web-f6b4bd6df-78gpb.18eef7a834f25841
+  namespace: crashloop
+  uid: 31e65c5d-300f-4c59-af14-c80013107b66
+note: Started container web
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-78gpb
+  namespace: crashloop
+  resourceVersion: "686"
+  uid: 022b0a5b-6530-4561-9f78-ea2e0a96ff59
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-f6b4bd6df-78gpb.18eef7aac0c8f5b7
+  namespace: crashloop
+  uid: 863574d7-70ff-4440-93b6-7f36ab9b609a
+note: Stopping container web
+reason: Killing
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{web}
+  kind: Pod
+  name: web-f6b4bd6df-78gpb
+  namespace: crashloop
+  resourceVersion: "686"
+  uid: 022b0a5b-6530-4561-9f78-ea2e0a96ff59
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m15s
+deprecatedLastTimestamp: now-1m15s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m15s
+  name: web-f6b4bd6df.18eef7a68e81a37b
+  namespace: crashloop
+  uid: f48620f2-e02e-4673-b082-6b120d7a1659
+note: "Created pod: web-f6b4bd6df-78gpb"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-f6b4bd6df
+  namespace: crashloop
+  resourceVersion: "680"
+  uid: 213c7dae-d66a-4e6e-aedf-6de33a2994a4
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web-f6b4bd6df.18eef7a86a5c924f
+  namespace: crashloop
+  uid: 211223ec-0946-4206-8e7b-ee9934c079ed
+note: "Created pod: web-f6b4bd6df-58p9k"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-f6b4bd6df
+  namespace: crashloop
+  resourceVersion: "719"
+  uid: 213c7dae-d66a-4e6e-aedf-6de33a2994a4
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web-f6b4bd6df.18eef7aa83eac2e9
+  namespace: crashloop
+  uid: 7bc0d653-9b3b-47ae-8822-62008eba92e4
+note: "Deleted pod: web-f6b4bd6df-58p9k"
+reason: SuccessfulDelete
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-f6b4bd6df
+  namespace: crashloop
+  resourceVersion: "875"
+  uid: 213c7dae-d66a-4e6e-aedf-6de33a2994a4
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web-f6b4bd6df.18eef7aac0cf2c36
+  namespace: crashloop
+  uid: 1d09cec0-63f2-4ce6-91f8-4766b5f75a3c
+note: "Deleted pod: web-f6b4bd6df-78gpb"
+reason: SuccessfulDelete
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: web-f6b4bd6df
+  namespace: crashloop
+  resourceVersion: "909"
+  uid: 213c7dae-d66a-4e6e-aedf-6de33a2994a4
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m18s
+deprecatedLastTimestamp: now-1m18s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m18s
+  name: web.18eef7a6109bf88e
+  namespace: crashloop
+  uid: 99fe8c94-2132-4670-a188-9ee127d66910
+note: Scaled up replica set web-5968759884 from 0 to 2
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "611"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m15s
+deprecatedLastTimestamp: now-1m15s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m15s
+  name: web.18eef7a68e52b911
+  namespace: crashloop
+  uid: 0bbad5a9-e7e7-46fd-a9f2-6f016d0422cf
+note: Scaled up replica set web-f6b4bd6df from 0 to 1
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "679"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web.18eef7a86997ea12
+  namespace: crashloop
+  uid: c33e8b5c-f7e9-4853-aeb7-5a2cd2f98b37
+note: Scaled down replica set web-5968759884 from 2 to 1
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "690"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m7s
+deprecatedLastTimestamp: now-1m7s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m7s
+  name: web.18eef7a869f0666a
+  namespace: crashloop
+  uid: 31f5f919-d787-48a9-a3db-2e7e0099965b
+note: Scaled up replica set web-f6b4bd6df from 1 to 2
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "716"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m6s
+deprecatedLastTimestamp: now-1m6s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web.18eef7a8a472fbab
+  namespace: crashloop
+  uid: 1b9464e5-33a8-4ff3-8fb9-afc597a2841e
+note: Scaled down replica set web-5968759884 from 1 to 0
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "735"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m6s
+deprecatedLastTimestamp: now-1m6s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m6s
+  name: web.18eef7a8a825fd43
+  namespace: crashloop
+  uid: 655e41aa-1791-46a6-b095-ee4cfdc7fc16
+note: Scaled up replica set web-7f9969f6cd from 0 to 1
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "759"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web.18eef7aa83ad8362
+  namespace: crashloop
+  uid: 67267961-37ad-4044-b5c4-f0e3c84650d4
+note: Scaled down replica set web-f6b4bd6df from 2 to 1
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "771"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-58s
+deprecatedLastTimestamp: now-58s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-58s
+  name: web.18eef7aa84d38ab5
+  namespace: crashloop
+  uid: 15452207-6a2f-454d-8640-60042b9e457f
+note: Scaled up replica set web-7f9969f6cd from 1 to 2
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "771"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-57s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web.18eef7aac0787622
+  namespace: crashloop
+  uid: d3e55da3-ba46-4f3d-be13-bb28dac7a64e
+note: Scaled down replica set web-f6b4bd6df from 1 to 0
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "895"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+reportingController: deployment-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 4
+deprecatedFirstTimestamp: now-57s
+deprecatedLastTimestamp: now-55s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-57s
+  name: web.18eef7aac5b87ee3
+  namespace: crashloop
+  uid: 99074994-e183-4837-9d09-838d36b13898
+note: "(combined from similar events): Scaled down replica set web-7f9969f6cd from 1 to 0"
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: web
+  namespace: crashloop
+  resourceVersion: "920"
+  uid: 76827343-a3b9-417d-91c8-12334cf5c399
+type: Normal
+---
+action: Binding
+apiVersion: events.k8s.io/v1
+deprecatedFirstTimestamp: null
+deprecatedLastTimestamp: null
+deprecatedSource: {}
+eventTime: now-1m16s
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: worker-7bf454dc4b-bv22k.18eef7a6128a3b51
+  namespace: crashloop
+  uid: 9f7cc316-08cb-43e8-afdd-e002a97d97fc
+note: Successfully assigned crashloop/worker-7bf454dc4b-bv22k to k3d-scene-server-0
+reason: Scheduled
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "638"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: default-scheduler
+reportingInstance: default-scheduler-k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m17s
+deprecatedLastTimestamp: now-1m17s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: worker-7bf454dc4b-bv22k.18eef7a6284d8140
+  namespace: crashloop
+  uid: a1740714-ec21-4041-b0a0-70b791ad0e55
+note: Pulling image "busybox:1.37"
+reason: Pulling
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{worker}
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "640"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m17s
+deprecatedLastTimestamp: now-1m17s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: worker-7bf454dc4b-bv22k.18eef7a64d2d9f03
+  namespace: crashloop
+  uid: f949c89f-7857-46ca-8ab0-bee7669e8531
+note: "Successfully pulled image \"busybox:1.37\" in 618ms (618ms including waiting). Image size: 1911395 bytes."
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{worker}
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "640"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 4
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-33s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: worker-7bf454dc4b-bv22k.18eef7a64d93ab5c
+  namespace: crashloop
+  uid: 96309ce7-5512-4440-8275-7bce0b91162e
+note: "Created container: worker"
+reason: Created
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{worker}
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "640"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 4
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-33s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m16s
+  name: worker-7bf454dc4b-bv22k.18eef7a64ef78146
+  namespace: crashloop
+  uid: 5e2a3120-959e-4540-928e-de6cf49e74f8
+note: Started container worker
+reason: Started
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{worker}
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "640"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 3
+deprecatedFirstTimestamp: now-1m16s
+deprecatedLastTimestamp: now-33s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m15s
+  name: worker-7bf454dc4b-bv22k.18eef7a6889d9f13
+  namespace: crashloop
+  uid: 3160f831-c80b-43b5-927d-3a3997cbaa90
+note: Container image "busybox:1.37" already present on machine
+reason: Pulled
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{worker}
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "640"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 7
+deprecatedFirstTimestamp: now-1m14s
+deprecatedLastTimestamp: now-8s
+deprecatedSource:
+  component: kubelet
+  host: k3d-scene-server-0
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m14s
+  name: worker-7bf454dc4b-bv22k.18eef7a6c54c95c2
+  namespace: crashloop
+  uid: 139cacf0-f7a2-477e-bd47-5ec07ca8530d
+note: >-
+  Back-off restarting failed container worker in pod
+  worker-7bf454dc4b-bv22k_crashloop(b580b3c9-ece3-4343-aeab-7704d4aa7927)
+reason: BackOff
+regarding:
+  apiVersion: v1
+  fieldPath: spec.containers{worker}
+  kind: Pod
+  name: worker-7bf454dc4b-bv22k
+  namespace: crashloop
+  resourceVersion: "640"
+  uid: b580b3c9-ece3-4343-aeab-7704d4aa7927
+reportingController: kubelet
+reportingInstance: k3d-scene-server-0
+type: Warning
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m17s
+deprecatedLastTimestamp: now-1m17s
+deprecatedSource:
+  component: replicaset-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: worker-7bf454dc4b.18eef7a6124da687
+  namespace: crashloop
+  uid: c98fa44b-05d2-4e6f-848b-8dce95312b97
+note: "Created pod: worker-7bf454dc4b-bv22k"
+reason: SuccessfulCreate
+regarding:
+  apiVersion: apps/v1
+  kind: ReplicaSet
+  name: worker-7bf454dc4b
+  namespace: crashloop
+  resourceVersion: "634"
+  uid: cc3448ea-423d-4bfb-9e0d-9df5809b7a3c
+reportingController: replicaset-controller
+type: Normal
+---
+apiVersion: events.k8s.io/v1
+deprecatedCount: 1
+deprecatedFirstTimestamp: now-1m17s
+deprecatedLastTimestamp: now-1m17s
+deprecatedSource:
+  component: deployment-controller
+eventTime: null
+kind: Event
+metadata:
+  creationTimestamp: now-1m17s
+  name: worker.18eef7a61203324f
+  namespace: crashloop
+  uid: 44ee5dab-dbd9-42c0-8ee7-ef5a255fe6fe
+note: Scaled up replica set worker-7bf454dc4b from 0 to 1
+reason: ScalingReplicaSet
+regarding:
+  apiVersion: apps/v1
+  kind: Deployment
+  name: worker
+  namespace: crashloop
+  resourceVersion: "631"
+  uid: aeae38d9-bc6d-4370-aea0-56fdef41e798
+reportingController: deployment-controller
+type: Normal

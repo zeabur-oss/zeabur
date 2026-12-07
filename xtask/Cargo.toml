@@ -15,8 +15,9 @@ clap.workspace = true
 k8s-openapi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# Zeabur's Chart.yaml, whose identity dependency names the Zeabur Identity release.
-serde-saphyr.workspace = true
+# Zeabur's Chart.yaml, whose identity dependency names the Zeabur Identity release; and scenes,
+# written as YAML.
+serde-saphyr = { workspace = true, features = ["serialize"] }
 sha2.workspace = true
 tempfile.workspace = true
 

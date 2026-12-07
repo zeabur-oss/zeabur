@@ -44,6 +44,7 @@ mod releases;
 mod reloader;
 mod rollout;
 mod s3_destinations;
+mod scenes;
 mod source_upload;
 mod storage;
 #[cfg(test)]

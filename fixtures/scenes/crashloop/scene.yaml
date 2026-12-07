@@ -1,0 +1,6 @@
+description: A web service rolled back to its first image, and a worker that exits at start and crash-loops.
+# kubectl get of the namespace, read by `cargo xtask capture-scene` on a VM.
+# kube-apiserver keeps Events about an hour (--event-ttl), so capture again soon
+# after the steps in make.sh, or the Events are gone.
+kubernetes: v1.32.5+k3s1
+captured: 2026-12-07
