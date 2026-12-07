@@ -5,7 +5,8 @@ type Status = Schemas.Status
 type Read = Status | null | undefined
 
 export const isNotInstalled = (error: Read): boolean => error?.code === 404
-export const isRefused = (error: Read): boolean => error?.code === 403
+/** A 403, or a 401 when the cluster no longer accepts the credential. */
+export const isRefused = (error: Read): boolean => error?.code === 401 || error?.code === 403
 
 export type ProviderState = "installed" | "not-installed" | "refused" | "failed"
 
