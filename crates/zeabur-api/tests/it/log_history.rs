@@ -128,7 +128,7 @@ mod tests {
                 "id": "projects/shop/services/deployment/web/logs/history",
                 "state": "available",
                 "source": {"service": STORE, "via": "zeabur-proxy"},
-                "unreadable": [],
+                "errors": [],
                 "limit": 2,
                 "range": "6h",
                 "truncated": true,
@@ -193,14 +193,14 @@ mod tests {
             let (app, _) = app(answer);
             let (status, mut body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            let unreadable = body["unreadable"].take();
+            let errors = body["errors"].take();
             assert_eq!(
                 body,
                 json!({
                     "id": "projects/shop/services/deployment/web/logs/history",
                     "state": state,
                     "source": {"service": STORE, "via": "zeabur-proxy"},
-                    "unreadable": null,
+                    "errors": null,
                     "range": "1h",
                     "lines": [],
                     "limit": 1000,
@@ -209,9 +209,9 @@ mod tests {
                 })
             );
             if state == "unreadable" {
-                assert_eq!(unreadable[0]["resource"], "logs.proxy.zeabur.com (shop)");
+                assert_eq!(errors[0]["reason"], "Forbidden");
             } else {
-                assert_eq!(unreadable, json!([]));
+                assert_eq!(errors, json!([]));
             }
         }
     }
@@ -252,10 +252,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["state"], "unreadable", "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
-        assert_eq!(
-            body["unreadable"][0]["resource"],
-            "services/proxy (observability/vlsingle-victoria-logs)"
-        );
+        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
         assert_eq!(body["lines"], json!([]));
     }
 

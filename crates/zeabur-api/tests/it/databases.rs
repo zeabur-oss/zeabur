@@ -432,11 +432,11 @@ mod tests {
             "shop/mysql-backups"
         );
         assert!(
-            answer["unreadable"]
+            answer["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "jobs.batch"),
+                .any(|u| u["details"]["kind"] == "jobs"),
             "{answer}"
         );
     }
@@ -545,11 +545,11 @@ mod tests {
             .unwrap();
         assert_eq!(crate::read_error(&operator), "Forbidden");
         assert!(
-            answer["unreadable"]
+            answer["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "mongodbcommunity.mongodbcommunity.mongodb.com"),
+                .any(|u| u["details"]["kind"] == "mongodbcommunity"),
             "{answer}"
         );
         assert!(

@@ -592,7 +592,7 @@ stringData:
             .find(|k| k["kind"] == "Certificate")
             .unwrap();
         assert_eq!(certificate["custom"], true);
-        assert_eq!(certificate["access"], "unknown");
+        assert_eq!(certificate["access"], json!({"allowed": false}));
         assert!(
             list["clusterScoped"]
                 .as_array()

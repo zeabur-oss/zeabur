@@ -80,7 +80,7 @@ mod tests {
         let (status, found) = send(&app(&cluster), "GET", BASE, None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(crate::read_error(&found), "Forbidden");
-        assert_eq!(found["unreadable"].as_array().unwrap().len(), 1);
+        assert_eq!(found["errors"][0]["reason"], "Forbidden");
     }
 
     #[tokio::test]

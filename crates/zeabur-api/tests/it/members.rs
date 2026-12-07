@@ -459,10 +459,7 @@ mod tests {
         let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["items"][1].get("projects"), None);
-        assert_eq!(
-            body["unreadable"][0]["resource"],
-            "rolebindings.rbac.authorization.k8s.io"
-        );
+        assert_eq!(body["errors"][0]["details"]["kind"], "rolebindings");
     }
 
     fn dynamic(cluster: &MemoryCluster, namespace: &str, name: &str) -> DynamicObject {

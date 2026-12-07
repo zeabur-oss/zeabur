@@ -278,7 +278,7 @@ mod tests {
             "https://github.com/apps/zeabur-shop/installations/new"
         );
         assert_eq!(found["installations"][0]["account"], "acme", "{found}");
-        assert_eq!(found["canChange"], "allowed");
+        assert_eq!(found["canChange"], json!({"allowed": true}));
     }
 
     #[tokio::test]

@@ -372,7 +372,7 @@ mod tests {
         let project = get(&cluster(), "/api/v1/projects/shop").await;
         assert_eq!(project["id"], "projects/shop");
         assert_eq!(project["namespace"], "shop");
-        assert_eq!(project["unreadable"], json!([]));
+        assert_eq!(project["errors"], json!([]));
         assert!(project.get("project").is_none(), "no wrapper");
         let service = &project["services"][0];
         assert_eq!(service["name"], "web");
@@ -438,9 +438,9 @@ mod tests {
             )
             .await;
             assert_eq!(service["id"], "projects/shop/services/deployment/web");
-            assert_eq!(service["unreadable"], json!([]));
+            assert_eq!(service["errors"], json!([]));
             let mut expected = document["services"][0].clone();
-            expected["unreadable"] = json!([]);
+            expected["errors"] = json!([]);
             expected["endpoints"] = document["endpoints"].clone();
             expected["routes"] = document["routes"].clone();
             assert_eq!(service, expected);
@@ -814,7 +814,7 @@ mod tests {
             installs,
             [&json!("k8up"), &json!("velero"), &json!("cloudnative-pg")]
         );
-        assert_eq!(backups["unreadable"][0]["resource"], "schedules.velero.io");
+        assert_eq!(backups["errors"][0]["details"]["kind"], "schedules");
         assert_eq!(backups.get("cluster"), None);
     }
 
@@ -961,7 +961,7 @@ mod tests {
                    {"kind": "volume", "name": "uploads"},
                    {"kind": "database", "name": "pg", "engine": "postgresql"}])
         );
-        assert_eq!(refused["unreadable"][0]["resource"], "statefulsets.apps");
+        assert_eq!(refused["errors"][0]["details"]["kind"], "statefulsets");
     }
 
     #[tokio::test]
@@ -1016,10 +1016,7 @@ mod tests {
         let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
         assert_eq!(crate::read_error(&alerts), "Forbidden");
         assert_eq!(alerts["items"], json!([]));
-        assert_eq!(
-            alerts["unreadable"][0]["resource"],
-            "policyreports.wgpolicyk8s.io"
-        );
+        assert_eq!(alerts["errors"][0]["details"]["kind"], "policyreports");
         let cluster_alerts = get(&cluster, "/api/v1/cluster/alerts").await;
         assert_eq!(crate::read_error(&cluster_alerts), "Forbidden");
     }
@@ -1124,7 +1121,7 @@ mod tests {
         let config_maps = kind_of(&list, "ConfigMap").unwrap();
         assert_eq!(config_maps["curated"], true);
         assert_eq!(config_maps["listed"], true);
-        assert_eq!(config_maps["access"], "allowed");
+        assert_eq!(config_maps["access"], json!({"allowed": true}));
         assert_eq!(config_maps["items"][0]["name"], "aaa-unused");
         let ingresses = kind_of(&list, "Ingress").expect("empty usual kinds are named");
         assert_eq!(ingresses["listed"], true);
@@ -1213,13 +1210,16 @@ mod tests {
             s.forbidden_in_namespaces.insert("secrets".to_owned());
         });
         let project = get(&cluster, "/api/v1/projects/shop").await;
-        assert_eq!(project["unreadable"][0]["resource"], "secrets");
-        assert_eq!(project["unreadable"][0]["kubernetes"]["code"], 403);
+        assert_eq!(project["errors"][0]["details"]["kind"], "secrets");
+        assert_eq!(project["errors"][0]["code"], 403);
         assert_ne!(project["services"], json!([]), "the rest is served");
 
         let list = get(&cluster, "/api/v1/projects/shop/objects").await;
-        assert_eq!(list["unreadable"][0]["resource"], "secrets");
-        assert_eq!(kind_of(&list, "Secret").unwrap()["access"], "denied");
+        assert_eq!(list["errors"][0]["details"]["kind"], "secrets");
+        assert_eq!(
+            kind_of(&list, "Secret").unwrap()["access"],
+            json!({"allowed": false, "denied": true})
+        );
         assert_eq!(kind_of(&list, "ConfigMap").unwrap()["listed"], true);
     }
 
@@ -1260,7 +1260,7 @@ mod tests {
             s.forbidden_resources.insert("nodes".to_owned());
         });
         let refused = get(&cluster, "/api/v1/projects/shop").await;
-        assert_eq!(refused["unreadable"][0]["resource"], "nodes");
+        assert_eq!(refused["errors"][0]["details"]["kind"], "nodes");
         assert_eq!(ports_of(&refused, "legacy")[0]["nodePort"], 30080);
         assert_eq!(
             ports_of(&refused, "legacy")[0]["addresses"]
@@ -1278,7 +1278,7 @@ mod tests {
             s.forbidden_resources.insert("nodes".to_owned());
         });
         let project = get(&cluster, "/api/v1/projects/shop").await;
-        assert_eq!(project["unreadable"], json!([]));
+        assert_eq!(project["errors"], json!([]));
     }
 
     #[tokio::test]
@@ -1367,7 +1367,7 @@ mod tests {
         });
         let (status, _, body) = call(app(&cluster), "GET", "/api/v1/projects/shop/objects").await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_ne!(json(&body)["unreadable"], serde_json::json!([]));
+        assert_ne!(json(&body)["errors"], serde_json::json!([]));
     }
 
     #[tokio::test]
@@ -1377,7 +1377,7 @@ mod tests {
         let object = get(&cluster, uri).await;
         assert_eq!(
             (&object["canEdit"], &object["canDelete"]),
-            (&json!("allowed"), &json!("allowed"))
+            (&json!({"allowed": true}), &json!({"allowed": true}))
         );
 
         cluster.update(|s| {
@@ -1386,7 +1386,10 @@ mod tests {
         let object = get(&cluster, uri).await;
         assert_eq!(
             (&object["canEdit"], &object["canDelete"]),
-            (&json!("allowed"), &json!("denied"))
+            (
+                &json!({"allowed": true}),
+                &json!({"allowed": false, "denied": true})
+            )
         );
     }
 
@@ -1601,7 +1604,7 @@ mod tests {
             about,
             json!({"name": "k3d-zeabur", "nameSource": "kubeconfig",
                    "kubernetesVersion": "v1.36.5+k3s1", "distribution": "k3s", "domains": {}, "builds": {},
-                   "can": {"changeNodes": "allowed", "deleteNodes": "allowed", "changeBackups": "allowed"}})
+                   "can": {"changeNodes": {"allowed": true}, "deleteNodes": {"allowed": true}, "changeBackups": {"allowed": true}}})
         );
 
         let capabilities = get(&cluster, "/api/v1/cluster/capabilities").await;
@@ -1717,7 +1720,7 @@ mod tests {
         assert_eq!(list["metrics"], "available");
         assert_eq!(list["podScan"], "unreadable");
         assert!(list["items"][0].get("requests").is_none());
-        assert_eq!(list["unreadable"][0]["resource"], "pods");
+        assert_eq!(list["errors"][0]["details"]["kind"], "pods");
 
         cluster.update(|s| {
             s.forbidden_resources
@@ -1796,7 +1799,7 @@ mod tests {
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
         assert!(list["items"][0].get("memory").is_none(), "{list}");
         assert_eq!(list["items"][0]["usage"]["memoryBytes"], 1 << 30);
-        assert_eq!(list["unreadable"][0]["resource"], "pods.metrics.k8s.io");
+        assert_eq!(list["errors"][0]["details"]["kind"], "pods");
     }
 
     #[tokio::test]
@@ -1887,7 +1890,7 @@ mod tests {
             s.forbidden_resources.insert("nodes".to_owned());
         });
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
-        assert_eq!(upgrades["unreadable"][0]["resource"], "nodes");
+        assert_eq!(upgrades["errors"][0]["details"]["kind"], "nodes");
         assert_eq!(upgrades["kubernetesVersion"], "v1.34.10+k3s1");
     }
 
@@ -1902,17 +1905,14 @@ mod tests {
         // missing.
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
         assert!(
-            upgrades.get("unreadable").is_none_or(|u| u == &json!([])),
+            upgrades.get("errors").is_none_or(|u| u == &json!([])),
             "{upgrades}"
         );
 
         // Installed but refused: say which permission is missing.
         cluster.update(|s| s.served.push(plans_served()));
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
-        assert_eq!(
-            upgrades["unreadable"][0]["resource"],
-            "plans.upgrade.cattle.io"
-        );
+        assert_eq!(upgrades["errors"][0]["details"]["kind"], "plans");
         assert!(upgrades.get("patch").is_none());
     }
 
@@ -2310,11 +2310,11 @@ mod tests {
         let refused = get(&cluster, "/api/v1/projects/shop/gaps").await;
         assert_eq!(no_service(&refused), None, "{refused}");
         assert!(
-            refused["unreadable"]
+            refused["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "services"),
+                .any(|u| u["details"]["kind"] == "services"),
             "{refused}"
         );
     }
@@ -2360,11 +2360,11 @@ mod tests {
             "{refused}"
         );
         assert!(
-            refused["unreadable"]
+            refused["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "services"),
+                .any(|u| u["details"]["kind"] == "services"),
             "{refused}"
         );
     }

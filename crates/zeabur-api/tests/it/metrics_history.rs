@@ -174,8 +174,8 @@ mod tests {
         assert_eq!(body["state"], "unreadable", "{body}");
         assert_eq!(body["source"]["via"], "zeabur-proxy");
         assert_eq!(
-            body["unreadable"][0]["resource"],
-            "metrics.proxy.zeabur.com (bank)"
+            body["errors"][0]["details"]["kind"],
+            "metrics.proxy.zeabur.com"
         );
         assert_eq!(body["cpu"], json!([]));
         assert_eq!(body["memory"], json!([]));
@@ -189,10 +189,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["state"], "unreadable", "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
-        assert_eq!(
-            body["unreadable"][0]["resource"],
-            "services/proxy (observability/vmsingle-vm-victoria-metrics-k8s-stack)"
-        );
+        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
         assert!(store.inspect(|s| s.proxy_requests.len()) > Some(0));
     }
 
@@ -203,7 +200,7 @@ mod tests {
         assert_eq!(body["state"], "unavailable", "{body}");
         assert_eq!(body["source"]["via"], "zeabur-proxy");
         assert_eq!(body["message"], "the backend did not answer");
-        assert_eq!(body["unreadable"], json!([]));
+        assert_eq!(body["errors"], json!([]));
 
         store.update(|s| {
             s.proxied.insert(STORE.to_owned(), store_missing);
