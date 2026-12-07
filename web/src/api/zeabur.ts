@@ -11396,12 +11396,12 @@ export type Requirement = {
  */
 export type RestoreTarget =
   | {
-      kind: "newClaim"
       /** The new claim's name. */
       name: string
+      type: "newClaim"
     }
   | {
-      kind: "claim"
+      type: "claim"
       /** The workload that mounts the claim. */
       workload: WorkloadRef
     }
@@ -16093,8 +16093,8 @@ export const getVolumeRestores = async (
   })
 }
 
-export const getDraftVolumeRestoreUrl = (project: ProjectName, claim: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/restores/draft`
+export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/restores/plan`
 }
 
 /**
@@ -16102,13 +16102,13 @@ export const getDraftVolumeRestoreUrl = (project: ProjectName, claim: string) =>
 claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
 which notes the replicas to start it again with. Nothing is written.
  */
-export const draftVolumeRestore = async (
+export const planVolumeRestore = async (
   project: ProjectName,
   claim: string,
   restoreForm: RestoreForm,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Draft> => {
-  return zeaburFetch<Draft>(getDraftVolumeRestoreUrl(project, claim), {
+  return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),

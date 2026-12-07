@@ -329,7 +329,7 @@ function RestoreDrawer({
     const { target, notes } = PLANS[mode](t, ask)
     setFailure(undefined)
     void zeabur
-      .draftVolumeRestore(project, claim, { snapshot: point.id, into: target })
+      .planVolumeRestore(project, claim, { snapshot: point.id, into: target })
       .then(({ changes }) => step.plan({ title, changes, notes }))
       .catch(setFailure)
   }
@@ -455,7 +455,7 @@ const PLANS: Record<
   (t: Translate, ask: Ask) => { target: Schemas.RestoreTarget; notes: string[] }
 > = {
   new: (t, a) => ({
-    target: { kind: "newClaim", name: a.into },
+    target: { type: "newClaim", name: a.into },
     notes: [
       t("volumeRestore.newNote", a.into, a.when),
       t("volumeRestore.keep", a.claim),
@@ -463,7 +463,7 @@ const PLANS: Record<
     ],
   }),
   inPlace: (t, a) => ({
-    target: { kind: "claim", workload: { kind: a.service.kind, name: a.service.name } },
+    target: { type: "claim", workload: { kind: a.service.kind, name: a.service.name } },
     notes: [t("volumeRestore.cleared", a.claim, a.when), t("volumeRestore.stops", a.service.name)],
   }),
 }

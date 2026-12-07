@@ -1,7 +1,7 @@
 //! Restoring a volume from its K8up backups:
 //!
 //! - `GET /projects/{p}/volumes/{claim}/restores`: the snapshots of the claim and its restores.
-//! - `POST /projects/{p}/volumes/{claim}/restores/draft`: the changes that restore one snapshot,
+//! - `POST /projects/{p}/volumes/{claim}/restores/plan`: the changes that restore one snapshot,
 //!   into a new claim or into the claim itself. Nothing is written.
 
 use std::collections::BTreeMap;
@@ -116,7 +116,7 @@ pub struct RestoreForm {
 
 /// Where a restore writes the files.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum RestoreTarget {
     /// A new claim like the claim, of this name. The claim stays as it is.
     NewClaim {
@@ -187,8 +187,8 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
 /// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
 /// claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
 /// which notes the replicas to start it again with. Nothing is written.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/restores/draft", tag = "projects",
-    operation_id = "draftVolumeRestore",
+#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/restores/plan", tag = "projects",
+    operation_id = "planVolumeRestore",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("claim" = String, Path, description = "The claim")),
     request_body = RestoreForm,

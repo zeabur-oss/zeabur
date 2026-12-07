@@ -224,7 +224,7 @@ mod tests {
         send(
             &app(cluster),
             "POST",
-            "/api/v1/projects/shop/volumes/data/restores/draft",
+            "/api/v1/projects/shop/volumes/data/restores/plan",
             Some(form),
         )
         .await
@@ -235,7 +235,7 @@ mod tests {
         let cluster = with_snapshot();
         let (status, body) = draft(
             &cluster,
-            &json!({"snapshot": "aaaaaaaa1111", "into": {"kind": "newClaim", "name": "data-copy"}}),
+            &json!({"snapshot": "aaaaaaaa1111", "into": {"type": "newClaim", "name": "data-copy"}}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -283,7 +283,7 @@ mod tests {
         let (status, body) = draft(
             &cluster,
             &json!({"snapshot": "aaaaaaaa1111",
-                    "into": {"kind": "claim", "workload": {"kind": "Deployment", "name": "web"}}}),
+                    "into": {"type": "claim", "workload": {"kind": "Deployment", "name": "web"}}}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -308,7 +308,7 @@ mod tests {
         let cluster = with_snapshot();
         let (status, body) = draft(
             &cluster,
-            &json!({"snapshot": "cccccccc3333", "into": {"kind": "newClaim", "name": "data-copy"}}),
+            &json!({"snapshot": "cccccccc3333", "into": {"type": "newClaim", "name": "data-copy"}}),
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");

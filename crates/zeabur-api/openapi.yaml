@@ -5067,7 +5067,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/volumes/{claim}/restores/draft":
+  "/api/v1/projects/{project}/volumes/{claim}/restores/plan":
     post:
       tags:
       - projects
@@ -5075,7 +5075,7 @@ paths:
         The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
         claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
         which notes the replicas to start it again with. Nothing is written.
-      operationId: draftVolumeRestore
+      operationId: planVolumeRestore
       parameters:
       - name: project
         in: path
@@ -19553,24 +19553,24 @@ components:
         description: A new claim like the claim, of this name. The claim stays as it is.
         required:
         - name
-        - kind
+        - type
         properties:
-          kind:
-            type: string
-            enum:
-            - newClaim
           name:
             type: string
             description: The new claim's name.
+          type:
+            type: string
+            enum:
+            - newClaim
       - type: object
         description: |-
           The claim itself. `workload` mounts it: it stops while the restore runs, and the files
           the snapshot does not have are deleted.
         required:
         - workload
-        - kind
+        - type
         properties:
-          kind:
+          type:
             type: string
             enum:
             - claim
