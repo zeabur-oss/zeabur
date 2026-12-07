@@ -1924,6 +1924,13 @@ export type Fill =
   | (S3Keys & {
       kind: "s3Keys"
     })
+  | {
+      /** The `stringData` keys. */
+      keys: string[]
+      kind: "sealed"
+      /** The sealed values. */
+      sealed: string
+    }
 
 /**
  * How a planned write changes its object: a new object is created whole, an existing one is
@@ -1956,14 +1963,23 @@ export type PlannedWrite =
        * [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
        */
       foreground?: boolean
-      /** The object's `metadata.resourceVersion`. */
-      resourceVersion: string
+      /**
+       * The object's `metadata.resourceVersion`; absent for an object whose status changes
+       * all the time, such as a Node.
+       * @nullable
+       */
+      resourceVersion?: string | null
       type: "delete"
       /**
        * The object's `metadata.uid`.
        * @nullable
        */
       uid?: string | null
+    }
+  | {
+      /** The object, `apiVersion`, `kind` and `metadata` included. */
+      body: { [key: string]: unknown }
+      type: "apply"
     }
   | {
       /** The operations. */
@@ -2363,41 +2379,6 @@ export type BackupVerdict = {
 }
 
 /**
- * What a write does.
- */
-export type BackupWriteAction = (typeof BackupWriteAction)[keyof typeof BackupWriteAction]
-
-export const BackupWriteAction = {
-  create: "create",
-  patch: "patch",
-  delete: "delete",
-} as const
-
-/**
- * One object a plan writes.
- */
-export type BackupWrite = {
-  /** What it does. */
-  action: BackupWriteAction
-  /**
-   * The object as it will be, YAML; a Secret's keys are not in it.
-   * @nullable
-   */
-  afterYaml?: string | null
-  /**
-   * The object as it is, YAML; absent for a creation.
-   * @nullable
-   */
-  beforeYaml?: string | null
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /** Its namespace. */
-  namespace: string
-}
-
-/**
  * What an apply wrote.
  */
 export type BackupsApplied = {
@@ -2413,89 +2394,6 @@ export type BackupsApplied = {
   restore?: string | null
   /** The objects written, `Kind/name`. */
   written: string[]
-}
-
-/**
- * The token of a plan to apply.
- */
-export type BackupsApply = {
-  /** The token `plan` returned. */
-  token: string
-}
-
-/**
- * What a backup holds of one namespace, from Velero's list of the backup's objects.
- */
-export type VeleroBackupInventory = {
-  /** The CronJobs. */
-  cronJobs: string[]
-  /** The routes, `Kind/name`. */
-  routes: string[]
-  /** The Secrets. */
-  secrets: string[]
-  /** The Services, whose in-cluster addresses name the namespace. */
-  services: string[]
-}
-
-/**
- * What a project restore reports.
- */
-export type RestoreCopy = {
-  /** The namespace it is restored into. */
-  into: string
-  inventory?: VeleroBackupInventory | null
-  /** The original no longer exists, so the backup goes back under its own name. */
-  sameName: boolean
-  /** The namespace restored. */
-  source: string
-  /**
-   * Why Velero's list could not be read.
-   * @nullable
-   */
-  unread?: string | null
-}
-
-/**
- * A hostname that another project serves.
- */
-export type HeldDomain = {
-  /** The hostname. */
-  host: string
-  /** The project whose route serves it. */
-  project: string
-}
-
-/**
- * A plan, and the token that applies it.
- */
-export type BackupsPlan = {
-  /**
-   * The backup a `backupNow` plan creates.
-   * @nullable
-   */
-  backup?: string | null
-  copy?: RestoreCopy | null
-  /** When the token stops working. */
-  expiresAt: string
-  /**
-   * The hostnames of an `attachDomains` plan that another project serves. While there are
-   * any, the plan writes nothing and apply refuses it.
-   */
-  held?: HeldDomain[]
-  /** The hostnames a `moveDomains` or `attachDomains` plan moves or brings back. */
-  hosts?: string[]
-  /** The routes a `moveDomains` plan leaves, because a tool manages them. */
-  managed?: string[]
-  /**
-   * The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
-   * empty.
-   * @nullable
-   */
-  restore?: string | null
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
-  /** The writes, in order; empty when nothing changes. */
-  writes: BackupWrite[]
 }
 
 /**
@@ -2584,6 +2482,130 @@ export type BackupsPlanRequest =
       /** The project the routes go to. */
       to: string
     }
+
+/**
+ * The object a cluster write addresses.
+ */
+export type WriteTarget = {
+  /** `apiVersion`. */
+  apiVersion: string
+  /** The kind. */
+  kind: string
+  /** The name. */
+  name: string
+  /** The namespace; empty for a cluster-scoped object. */
+  namespace?: string
+  /** The resource (plural). */
+  plural: string
+}
+
+/**
+ * One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged.
+ */
+export type ClusterWrite = {
+  /**
+   * The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
+   * apply ignores it.
+   * @nullable
+   */
+  afterYaml?: string | null
+  /**
+   * The object as it is, YAML; absent for a creation and for a Secret. The apply ignores it.
+   * @nullable
+   */
+  beforeYaml?: string | null
+  fill?: Fill | null
+  /** The object. */
+  target: WriteTarget
+  /** The write. */
+  write: PlannedWrite
+}
+
+/**
+ * A plan to carry out.
+ */
+export type BackupsApply = {
+  /** The request the plan was made from. */
+  request: BackupsPlanRequest
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * What a backup holds of one namespace, from Velero's list of the backup's objects.
+ */
+export type VeleroBackupInventory = {
+  /** The CronJobs. */
+  cronJobs: string[]
+  /** The routes, `Kind/name`. */
+  routes: string[]
+  /** The Secrets. */
+  secrets: string[]
+  /** The Services, whose in-cluster addresses name the namespace. */
+  services: string[]
+}
+
+/**
+ * What a project restore reports.
+ */
+export type RestoreCopy = {
+  /** The namespace it is restored into. */
+  into: string
+  inventory?: VeleroBackupInventory | null
+  /** The original no longer exists, so the backup goes back under its own name. */
+  sameName: boolean
+  /** The namespace restored. */
+  source: string
+  /**
+   * Why Velero's list could not be read.
+   * @nullable
+   */
+  unread?: string | null
+}
+
+/**
+ * A hostname that another project serves.
+ */
+export type HeldDomain = {
+  /** The hostname. */
+  host: string
+  /** The project whose route serves it. */
+  project: string
+}
+
+/**
+ * A plan.
+ */
+export type BackupsPlan = {
+  /**
+   * The backup a `backupNow` plan creates.
+   * @nullable
+   */
+  backup?: string | null
+  copy?: RestoreCopy | null
+  /**
+   * When the keys the writes carry sealed stop opening; absent when they carry none.
+   * @nullable
+   */
+  expiresAt?: string | null
+  /**
+   * The hostnames of an `attachDomains` plan that another project serves. While there are
+   * any, the plan writes nothing and apply refuses it.
+   */
+  held?: HeldDomain[]
+  /** The hostnames a `moveDomains` or `attachDomains` plan moves or brings back. */
+  hosts?: string[]
+  /** The routes a `moveDomains` plan leaves, because a tool manages them. */
+  managed?: string[]
+  /**
+   * The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
+   * empty.
+   * @nullable
+   */
+  restore?: string | null
+  /** The writes, in order; empty when nothing changes. Send them to `apply` unchanged. */
+  writes: ClusterWrite[]
+}
 
 /**
  * What is under a prefix.
@@ -7519,16 +7541,16 @@ export type GitHubApp = {
  * What an apply wrote.
  */
 export type GitHubAppApplied = {
-  /** The objects written, `Kind/namespace/name`. */
+  /** The objects written, `Kind/name`. */
   written: string[]
 }
 
 /**
- * The token of a plan to apply.
+ * The writes of a plan to send.
  */
 export type GitHubAppApply = {
-  /** The token a plan returned. */
-  token: string
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -7544,51 +7566,18 @@ export const GitHubAppWarning = {
 } as const
 
 /**
- * What a write does.
- */
-export type GitHubAppWriteAction = (typeof GitHubAppWriteAction)[keyof typeof GitHubAppWriteAction]
-
-export const GitHubAppWriteAction = {
-  create: "create",
-  patch: "patch",
-} as const
-
-/**
- * One object a plan writes.
- */
-export type GitHubAppWrite = {
-  /** What it does. */
-  action: GitHubAppWriteAction
-  /**
-   * The object as it will be, YAML, a Secret's values hidden.
-   * @nullable
-   */
-  afterYaml?: string | null
-  /**
-   * The object as it is, YAML; absent for a creation and for a Secret.
-   * @nullable
-   */
-  beforeYaml?: string | null
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /** Its namespace. */
-  namespace: string
-}
-
-/**
- * A plan, and the token that applies it.
+ * A plan: the writes to send to `apply`.
  */
 export type GitHubAppPlan = {
-  /** When the token stops working. */
-  expiresAt: string
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
+  /**
+   * When the sealed values of the writes stop opening; absent when none are sealed.
+   * @nullable
+   */
+  expiresAt?: string | null
   /** What to know first. */
   warnings: GitHubAppWarning[]
   /** The writes, in order; empty when nothing changes. */
-  writes: GitHubAppWrite[]
+  writes: ClusterWrite[]
 }
 
 /**
@@ -8219,14 +8208,6 @@ export type MaintenanceApplied = {
 }
 
 /**
- * The token of a plan.
- */
-export type MaintenanceApply = {
-  /** The token `plan` returned. */
-  token: string
-}
-
-/**
  * What a plan changes on a node.
  */
 export type NodeAction = (typeof NodeAction)[keyof typeof NodeAction]
@@ -8236,6 +8217,24 @@ export const NodeAction = {
   uncordon: "uncordon",
   remove: "remove",
 } as const
+
+/**
+ * The action to plan.
+ */
+export type MaintenanceRequest = {
+  /** What to do. */
+  action: NodeAction
+}
+
+/**
+ * The request of a plan, and its writes.
+ */
+export type MaintenanceApply = {
+  /** The request the plan was made for. */
+  request: MaintenanceRequest
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
 
 /**
  * Why removing a node may hurt. The plan shows each one; apply removes the node anyway.
@@ -8273,29 +8272,19 @@ export type RemovalWarning =
     }
 
 /**
- * What a plan changes, and the token that applies it.
+ * What a plan changes: the write to send to `apply`.
  */
 export type MaintenancePlan = {
   /** The action. */
   action: NodeAction
   /** Whether the node is cordoned now. */
   cordoned: boolean
-  /** When the token stops working. */
-  expiresAt: string
   /** The node. */
   node: string
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
   /** For `remove`, why removing it may hurt; empty for the other actions. */
   warnings: RemovalWarning[]
-}
-
-/**
- * The action to plan.
- */
-export type MaintenanceRequest = {
-  /** What to do. */
-  action: NodeAction
+  /** The write; empty when the node already is as asked. */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -9308,42 +9297,6 @@ export type NodeSkew = {
 }
 
 /**
- * What a write does.
- */
-export type NotificationWriteAction =
-  (typeof NotificationWriteAction)[keyof typeof NotificationWriteAction]
-
-export const NotificationWriteAction = {
-  create: "create",
-  patch: "patch",
-  delete: "delete",
-} as const
-
-/**
- * One object a plan writes.
- */
-export type NotificationWrite = {
-  /** What it does. */
-  action: NotificationWriteAction
-  /**
-   * The object as it will be, YAML, a Secret's values hidden; absent for a deletion.
-   * @nullable
-   */
-  afterYaml?: string | null
-  /**
-   * The object as it is, YAML; absent for a creation and for a Secret.
-   * @nullable
-   */
-  beforeYaml?: string | null
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /** Its namespace. */
-  namespace: string
-}
-
-/**
  * Zeabur's alert rules on the cluster, which it writes with VictoriaMetrics.
  */
 export type RulesState = (typeof RulesState)[keyof typeof RulesState]
@@ -9386,26 +9339,6 @@ export type Notifications = {
 export type NotificationsApplied = {
   /** The objects written, `Kind/name`. */
   written: string[]
-}
-
-/**
- * The token of a plan to apply.
- */
-export type NotificationsApply = {
-  /** The token `plan` returned. */
-  token: string
-}
-
-/**
- * A plan, and the token that applies it.
- */
-export type NotificationsPlan = {
-  /** When the token stops working. */
-  expiresAt: string
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
-  /** The writes, in order; empty when nothing changes. */
-  writes: NotificationWrite[]
 }
 
 /**
@@ -9454,6 +9387,24 @@ export type NotificationsPlanRequest =
   | {
       op: "rules"
     }
+
+/**
+ * A plan to carry out.
+ */
+export type NotificationsApply = {
+  /** The request the plan was made from. */
+  request: NotificationsPlanRequest
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * A plan.
+ */
+export type NotificationsPlan = {
+  /** The writes, in order; empty when nothing changes. Send them to `apply` unchanged. */
+  writes: ClusterWrite[]
+}
 
 /**
  * A Secret's `data`, each key with its value in base64, as in `yaml`; absent for any other
@@ -11897,44 +11848,6 @@ export type S3DestinationFields = {
 }
 
 /**
- * What a write does.
- */
-export type S3DestinationWriteAction =
-  (typeof S3DestinationWriteAction)[keyof typeof S3DestinationWriteAction]
-
-export const S3DestinationWriteAction = {
-  create: "create",
-  patch: "patch",
-  delete: "delete",
-} as const
-
-/**
- * One object a plan writes.
- */
-export type S3DestinationWrite = {
-  /** What it does. */
-  action: S3DestinationWriteAction
-  /**
-   * The object as it will be, YAML, a Secret's values hidden; absent for a deletion.
-   * @nullable
-   */
-  afterYaml?: string | null
-  /**
-   * The object as it is, YAML; absent for a creation and for a Secret.
-   * @nullable
-   */
-  beforeYaml?: string | null
-  /** Whether it is a copy of a destination's keys in another namespace. */
-  copy: boolean
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /** Its namespace; empty for a Namespace. */
-  namespace: string
-}
-
-/**
  * The cluster's S3 destinations.
  */
 export type S3Destinations = {
@@ -11959,30 +11872,6 @@ export type S3DestinationsApplied = {
 }
 
 /**
- * The token of a plan to apply.
- */
-export type S3DestinationsApply = {
-  /** The token `plan` returned. */
-  token: string
-}
-
-/**
- * A plan, and the token that applies it.
- */
-export type S3DestinationsPlan = {
-  /** The person may not list Secrets in every namespace, so the plan did not look for copies. */
-  copiesUnknown?: boolean
-  /** When the token stops working. */
-  expiresAt: string
-  /** Copies of the keys that the plan leaves with the old keys. */
-  keptCopies: KeptCopy[]
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
-  /** The writes, in order; empty when nothing changes. */
-  writes: S3DestinationWrite[]
-}
-
-/**
  * What to plan.
  */
 export type S3DestinationsPlanRequest =
@@ -11994,6 +11883,31 @@ export type S3DestinationsPlanRequest =
       name: string
       op: "remove"
     }
+
+/**
+ * A plan to carry out.
+ */
+export type S3DestinationsApply = {
+  /** The request the plan was made from. */
+  request: S3DestinationsPlanRequest
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * A plan.
+ */
+export type S3DestinationsPlan = {
+  /** The person may not list Secrets in every namespace, so the plan did not look for copies. */
+  copiesUnknown?: boolean
+  /** Copies of the keys that the plan leaves with the old keys. */
+  keptCopies: KeptCopy[]
+  /**
+   * The writes, in order; empty when nothing changes. Send them to `apply` unchanged. A
+   * Secret outside [`NAMESPACE`] is a copy of the keys.
+   */
+  writes: ClusterWrite[]
+}
 
 /**
  * A key of a Secret.
@@ -13301,7 +13215,8 @@ export const getApplyClusterBackupsUrl = () => {
 }
 
 /**
- * @summary Carries out a backups plan by its token: checks it, dry-runs every write, then writes.
+ * @summary Carries out a backups plan: checks each write is one this module makes, dry-runs every
+write, then writes.
  */
 export const applyClusterBackups = async (
   backupsApply: BackupsApply,
@@ -13321,8 +13236,8 @@ export const getPlanClusterBackupsUrl = () => {
 
 /**
  * @summary Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,
-backing up now, restoring a project, or bringing back or moving its domains writes, and a
-token to apply it; writes nothing. The keys of a location never appear in the answer.
+backing up now, restoring a project, or bringing back or moving its domains writes; writes
+nothing. The keys of a location never appear in the answer.
  */
 export const planClusterBackups = async (
   backupsPlanRequest: BackupsPlanRequest,
@@ -13600,7 +13515,7 @@ export const getApplyGitHubAppUrl = () => {
 }
 
 /**
- * @summary Carries out a GitHub App plan by its token: checks it, dry-runs every write, then writes.
+ * @summary Sends the writes of a GitHub App plan as the person: dry-runs every write, then writes.
  */
 export const applyGitHubApp = async (
   gitHubAppApply: GitHubAppApply,
@@ -13620,7 +13535,7 @@ export const getConvertGitHubAppUrl = () => {
 
 /**
  * @summary Turns the code GitHub sent back into the App, and plans storing it in Builder's Secret;
-writes nothing. The private key and the webhook secret travel only sealed in the token.
+writes nothing. The private key and the webhook secret travel only sealed.
  */
 export const convertGitHubApp = async (
   gitHubConversionRequest: GitHubConversionRequest,
@@ -13881,8 +13796,7 @@ export const getApplyNodeMaintenanceUrl = (node: string) => {
 }
 
 /**
- * @summary Carries out a plan by its token: patches `spec.unschedulable`, or deletes the Node it was
-made for.
+ * @summary Sends the write of a plan: patches `spec.unschedulable`, or deletes the Node it was made for.
  */
 export const applyNodeMaintenance = async (
   node: string,
@@ -13902,7 +13816,7 @@ export const getPlanNodeMaintenanceUrl = (node: string) => {
 }
 
 /**
- * @summary Works out what stopping or resuming scheduling does to the node, and a token to apply it;
+ * @summary Works out what stopping or resuming scheduling, or removing, does to the node, and its write;
 writes nothing.
  */
 export const planNodeMaintenance = async (
@@ -13955,7 +13869,7 @@ export const getApplyClusterNotificationsUrl = () => {
 }
 
 /**
- * @summary Carries out the cluster's notifications plan by its token.
+ * @summary Carries out the cluster's notifications plan.
  */
 export const applyClusterNotifications = async (
   notificationsApply: NotificationsApply,
@@ -14045,8 +13959,9 @@ export const getApplyS3DestinationsUrl = () => {
 }
 
 /**
- * @summary Carries out a destinations plan by its token: checks it, dry-runs every write, then writes.
-A Namespace the plan creates is written before the others are dry-run.
+ * @summary Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
+every write, then writes. A Namespace the plan creates is written before the others are
+dry-run.
  */
 export const applyS3Destinations = async (
   s3DestinationsApply: S3DestinationsApply,
@@ -14065,8 +13980,8 @@ export const getPlanS3DestinationsUrl = () => {
 }
 
 /**
- * @summary Works out what saving or removing a destination writes, and a token to apply it; writes
-nothing. The keys never appear in the answer.
+ * @summary Works out what saving or removing a destination writes; writes nothing. The keys never appear
+in its YAML.
  */
 export const planS3Destinations = async (
   s3DestinationsPlanRequest: S3DestinationsPlanRequest,
@@ -15093,8 +15008,8 @@ export const getApplyProjectNotificationsUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary Carries out a project's notifications plan by its token: checks it, dry-runs every write,
-then writes.
+ * @summary Carries out a project's notifications plan: checks each write is one a channel is made of,
+dry-runs every write, then writes.
  */
 export const applyProjectNotifications = async (
   project: ProjectName,
@@ -15114,8 +15029,8 @@ export const getPlanProjectNotificationsUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary Works out what adding, changing, testing or removing one of a project's channels writes, and
-a token to apply it; writes nothing. Secrets never appear in the answer.
+ * @summary Works out what adding, changing, testing or removing one of a project's channels writes;
+writes nothing. Secrets never appear in the answer.
  */
 export const planProjectNotifications = async (
   project: ProjectName,

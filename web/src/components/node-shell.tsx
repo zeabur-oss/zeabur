@@ -136,7 +136,7 @@ export function NodeShellDialog({
   // Planning writes nothing, so it is a query.
   const plan = useQuery(nodeShellPlanQuery(request))
   const apply = useMutation({
-    mutationFn: (token: string) => applyNodeShell(token),
+    mutationFn: (planned: NodeShellPlan) => applyNodeShell(planned.token),
     onSuccess: (applied) => {
       refreshNodeShells()
       onClose()

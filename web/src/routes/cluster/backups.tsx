@@ -17,7 +17,7 @@ import { Ago } from "@/components/bits"
 import { ObjectName } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
-import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
+import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { GateTip, gateOf } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -933,7 +933,8 @@ function PlanDialog({
   const t = useT()
   const plan = useQuery(clusterBackupsPlanQuery(request))
   const apply = useMutation({
-    mutationFn: (token: string) => applyClusterBackups(token),
+    mutationFn: (planned: Schemas.BackupsPlan) =>
+      applyClusterBackups({ request, writes: planned.writes }),
     onSuccess: () => {
       refresh()
       onClose()
@@ -975,19 +976,19 @@ function PlanDialog({
   )
 }
 
-function Planned({ writes }: { writes: Schemas.BackupWrite[] }) {
+function Planned({ writes }: { writes: Schemas.ClusterWrite[] }) {
   const t = useT()
   if (writes.length === 0) return <p>{t("clusterBackups.plan.nothing")}</p>
   return (
     <>
       <ul className="flex flex-col gap-1">
         {writes.map((w) => (
-          <li key={`${w.action}/${w.kind}/${w.namespace ?? ""}/${w.name}`}>
-            {t(`clusterBackups.plan.${w.action}`, writeThing(t, w))}
+          <li key={`${w.write.type}/${w.target.kind}/${w.target.namespace ?? ""}/${w.target.name}`}>
+            {t(`clusterBackups.plan.${writeAction(w)}`, writeThing(t, w))}
           </li>
         ))}
       </ul>
-      {writes.some((w) => w.kind === "Secret") ? (
+      {writes.some((w) => w.target.kind === "Secret") ? (
         <p className="type-meta text-muted-foreground">{t("clusterBackups.plan.keysHidden")}</p>
       ) : null}
       <PlanDiffs writes={writes} />

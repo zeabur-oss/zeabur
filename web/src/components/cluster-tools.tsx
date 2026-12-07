@@ -23,7 +23,7 @@ export function ClusterToolsDialog({
   // Planning writes nothing, so it is a query.
   const plan = useQuery(clusterToolsPlanQuery)
   const apply = useMutation({
-    mutationFn: (token: string) => applyClusterTools(token),
+    mutationFn: (planned: ClusterToolsPlan) => applyClusterTools(planned.token),
     onSuccess: (applied) => {
       refreshClusterTools()
       onClose()

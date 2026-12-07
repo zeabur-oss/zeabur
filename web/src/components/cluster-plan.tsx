@@ -1,5 +1,5 @@
-// The pieces of a plan dialog: its writes, and a footer that applies the plan until its token
-// runs out.
+// The pieces of a plan dialog: its writes, and a footer that applies the plan, until it runs out
+// when it has an expiry.
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
@@ -15,7 +15,7 @@ import { kindName } from "@/i18n/kind-name"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 /** A plan dialog: planning, then what the plan does, and a footer that applies it. */
-export function PlanFrame<P extends { expiresAt: string; token?: string | null }>({
+export function PlanFrame<P extends object>({
   title,
   plan,
   apply,
@@ -28,7 +28,7 @@ export function PlanFrame<P extends { expiresAt: string; token?: string | null }
 }: {
   title: string
   plan: UseQueryResult<P>
-  apply: UseMutationResult<unknown, Error, string>
+  apply: UseMutationResult<unknown, Error, P>
   action: string
   destructive?: boolean
   /** The plan has something to apply. */
@@ -45,15 +45,14 @@ export function PlanFrame<P extends { expiresAt: string; token?: string | null }
       onClose={onClose}
       footer={
         <PlanFooter
-          expiresAt={plan.data?.expiresAt}
+          expiresAt={expiresAt(plan.data)}
           ready={!plan.isFetching && ready(plan.data)}
-          token={plan.data?.token ?? undefined}
           action={action}
           destructive={destructive}
           applying={apply.isPending}
           onCancel={onClose}
           onReplan={() => void plan.refetch()}
-          onApply={(token) => apply.mutate(token)}
+          onApply={() => plan.data && apply.mutate(plan.data)}
         />
       }
     >
@@ -69,10 +68,16 @@ export function PlanFrame<P extends { expiresAt: string; token?: string | null }
   )
 }
 
+/** When `data` stops applying: the expiry of a plan that has one. */
+function expiresAt(data: object | undefined): string | undefined {
+  return data && "expiresAt" in data && typeof data.expiresAt === "string"
+    ? data.expiresAt
+    : undefined
+}
+
 function PlanFooter({
   expiresAt,
   ready,
-  token,
   action,
   destructive = false,
   applying,
@@ -80,16 +85,16 @@ function PlanFooter({
   onReplan,
   onApply,
 }: {
+  /** When the plan stops working; absent for one that does not expire. */
   expiresAt: string | undefined
   /** Planned, and not planning again. */
   ready: boolean
-  token: string | undefined
   action: string
   destructive?: boolean
   applying: boolean
   onCancel: () => void
   onReplan: () => void
-  onApply: (token: string) => void
+  onApply: () => void
 }) {
   const t = useT()
   const left = useSecondsLeft(expiresAt)
@@ -99,9 +104,9 @@ function PlanFooter({
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {t("plan.cancel")}
       </Button>
-      {ready && token ? <Expiry left={left} /> : null}
+      {ready ? <Expiry left={left} /> : null}
       <span className="ml-auto">
-        {expired || (ready && !token) ? (
+        {expired ? (
           <Button size="sm" variant="outline" onClick={onReplan}>
             {t("plan.replan")}
           </Button>
@@ -109,9 +114,9 @@ function PlanFooter({
           <Button
             size="sm"
             variant={destructive ? "destructive" : "default"}
-            disabled={!ready || !token}
+            disabled={!ready}
             loading={applying}
-            onClick={() => token && onApply(token)}
+            onClick={onApply}
           >
             {action}
           </Button>
@@ -160,34 +165,34 @@ export function PlanWrites({ writes }: { writes: Schemas.ShellWrite[] }) {
   )
 }
 
+/** What `write` does to its object, as a plan line says it. */
+export function writeAction({
+  write,
+  beforeYaml,
+}: Schemas.ClusterWrite): "create" | "patch" | "delete" {
+  if (write.type === "delete") return "delete"
+  if (write.type === "create" || (write.type === "apply" && !beforeYaml)) return "create"
+  return "patch"
+}
+
 /** Each object a plan writes, as a diff from what is there now. */
-export function PlanDiffs({
-  writes,
-}: {
-  writes: {
-    kind: string
-    name: string
-    namespace: string
-    beforeYaml?: string | null
-    afterYaml?: string | null
-  }[]
-}) {
+export function PlanDiffs({ writes }: { writes: Schemas.ClusterWrite[] }) {
   const t = useT()
-  const stateOf = (write: (typeof writes)[number]) =>
-    !write.beforeYaml
-      ? t("plan.create")
-      : !write.afterYaml
-        ? t("plan.delete")
-        : t("members.plan.changed")
+  const state = {
+    create: "plan.create",
+    patch: "members.plan.changed",
+    delete: "plan.delete",
+  } as const
+  const stateOf = (write: Schemas.ClusterWrite) => t(state[writeAction(write)])
   return (
     <DescribeYaml
       describe={
         <WrittenList
           items={writes.map((write) => ({
-            kind: write.kind,
-            name: write.name,
+            kind: write.target.kind,
+            name: write.target.name,
             state: stateOf(write),
-            place: write.namespace,
+            place: write.target.namespace,
           }))}
         />
       }
@@ -195,9 +200,9 @@ export function PlanDiffs({
         <div className="flex flex-col gap-4">
           {writes.map((write) => (
             <WriteSection
-              key={`${write.namespace}/${write.kind}/${write.name}`}
-              label={`${write.kind}/${write.name}`}
-              meta={write.namespace}
+              key={`${write.target.namespace}/${write.target.kind}/${write.target.name}`}
+              label={`${write.target.kind}/${write.target.name}`}
+              meta={write.target.namespace ?? ""}
             >
               <YamlDiff before={write.beforeYaml ?? ""} after={write.afterYaml ?? ""} />
             </WriteSection>

@@ -9,7 +9,7 @@ import {
   s3DestinationsPlanQuery,
   s3DestinationsQuery,
 } from "@/api/queries"
-import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
+import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
 import { GateTip, gateOf } from "@/components/gate"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -278,11 +278,18 @@ const writeText = {
   delete: "notify.plan.delete",
 } as const
 
+/** The namespace the destinations live in; a key Secret outside it is a copy. */
+const DESTINATIONS_NAMESPACE = "zeabur-s3-destinations"
+
+const isCopy = ({ target }: Schemas.ClusterWrite) =>
+  target.kind === "Secret" && target.namespace !== DESTINATIONS_NAMESPACE
+
 function DestinationsPlan({ planned, onClose }: { planned: Planned; onClose: () => void }) {
   const t = useT()
   const plan = useQuery(s3DestinationsPlanQuery(planned.request))
   const apply = useMutation({
-    mutationFn: async (token: string) => await zeabur.applyS3Destinations({ token }),
+    mutationFn: async (data: Schemas.S3DestinationsPlan) =>
+      await zeabur.applyS3Destinations({ request: planned.request, writes: data.writes }),
     onSuccess: () => {
       refresh()
       onClose()
@@ -304,10 +311,10 @@ function DestinationsPlan({ planned, onClose }: { planned: Planned; onClose: () 
           {data.writes.length === 0 ? <p>{t("clusterBackups.plan.nothing")}</p> : null}
           <ul className="flex flex-col gap-1">
             {data.writes.map((w) => (
-              <li key={`${w.namespace}/${w.kind}/${w.name}`}>
-                {w.copy
-                  ? t("s3d.plan.copy", w.name, w.namespace)
-                  : t(writeText[w.action], `${w.kind}/${w.name}`)}
+              <li key={`${w.target.namespace}/${w.target.kind}/${w.target.name}`}>
+                {isCopy(w)
+                  ? t("s3d.plan.copy", w.target.name, w.target.namespace ?? "")
+                  : t(writeText[writeAction(w)], `${w.target.kind}/${w.target.name}`)}
               </li>
             ))}
           </ul>

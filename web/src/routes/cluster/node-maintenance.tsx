@@ -19,7 +19,6 @@ import {
 import { useClusterAdmin, useClusterGate } from "@/components/gate"
 import { Consequence, Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
-import { useSecondsLeft } from "@/components/plan/expiry"
 import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
@@ -242,14 +241,14 @@ function MaintenanceDialog({
   const t = useT()
   const plan = useQuery(nodeMaintenancePlanQuery(node, action))
   const apply = useMutation({
-    mutationFn: (token: string) => applyNodeMaintenance(node, { token }),
+    mutationFn: (planned: Schemas.MaintenancePlan) =>
+      applyNodeMaintenance(node, { request: { action }, writes: planned.writes }),
     onSuccess: () => {
       refresh()
       onClose()
     },
     onError: refresh,
   })
-  const left = useSecondsLeft(plan.data?.expiresAt)
   const ready = plan.data && !plan.isFetching
   return (
     <Frame
@@ -257,7 +256,7 @@ function MaintenanceDialog({
       onClose={onClose}
       footer={
         <SealedFooter
-          left={left}
+          left={undefined}
           ready={Boolean(ready)}
           back={
             <Button variant="ghost" size="sm" onClick={onClose}>
@@ -270,7 +269,7 @@ function MaintenanceDialog({
             size="sm"
             disabled={!ready}
             loading={apply.isPending}
-            onClick={() => plan.data && apply.mutate(plan.data.token)}
+            onClick={() => plan.data && apply.mutate(plan.data)}
           >
             {t("plan.apply")}
           </Button>
