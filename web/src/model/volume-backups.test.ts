@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import {
   swapToVolume,
-  backUpVolumeNow,
   backupUser,
   newVolumeTarget,
   scheduleOf,
@@ -50,26 +49,20 @@ describe("volume backups", () => {
     expect(volumeTargetProblems({ ...target, keepWeekly: 1.5 })).toEqual(["keep"])
   })
 
-  test("backing up now names the schedule's one-off Backup", () => {
-    const schedule = backupSchedule({
+  test("a claim's schedule is the one made for it, else one that covers it", () => {
+    const shared = backupSchedule({
+      name: "shop/every",
+      provider: "k8up",
+      targets: [{ kind: "volume", name: "uploads" }],
+    })
+    const own = backupSchedule({
       name: "shop/uploads-backup",
       provider: "k8up",
       targets: [{ kind: "volume", name: "uploads" }],
-      runNow: { apiVersion: "k8up.io/v1", kind: "Backup", spec: { tags: [] } },
     })
-    const data = { schedules: [schedule] }
-    expect(scheduleOf(data, "uploads")).toBe(schedule)
-    expect(backUpVolumeNow(schedule, "uploads", new Date("2026-10-24T08:09:10Z"))).toEqual([
-      {
-        op: "create",
-        object: {
-          apiVersion: "k8up.io/v1",
-          kind: "Backup",
-          spec: { tags: [] },
-          metadata: { name: "uploads-20261024-080910" },
-        },
-      },
-    ])
+    expect(scheduleOf({ schedules: [shared, own] }, "uploads")).toBe(own)
+    expect(scheduleOf({ schedules: [shared] }, "uploads")).toBe(shared)
+    expect(scheduleOf({ schedules: [shared, own] }, "cache")).toBeUndefined()
   })
 })
 

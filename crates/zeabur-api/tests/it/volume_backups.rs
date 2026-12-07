@@ -1,5 +1,6 @@
 //! Backing a volume up on a schedule: the draft plans as it is, and its `Schedule` backs up the
-//! labelled claim alone.
+//! labelled claim alone. Stopping deletes the schedule and its `PodConfig`; a backup now runs the
+//! schedule once.
 
 #[cfg(test)]
 mod tests {
@@ -8,11 +9,63 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{NamespaceObjects, ServedResource};
+    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
 
     fn cluster() -> MemoryCluster {
+        with(Vec::new(), false)
+    }
+
+    fn object(value: Value) -> DynamicObject {
+        serde_json::from_value(value).unwrap()
+    }
+
+    /// The claim's own schedule, as a planned schedule writes it, with its `PodConfig` when
+    /// `pod_config`.
+    fn scheduled(pod_config: bool) -> Vec<DynamicObject> {
+        let (pods, pods_value) = if pod_config {
+            ("podConfigRef", json!({"name": "data-backup"}))
+        } else {
+            ("podSecurityContext", json!({"runAsUser": 0}))
+        };
+        let mut spec = json!({
+            "backend": {
+                "repoPasswordSecretRef": {"name": "data-backup", "key": "RESTIC_PASSWORD"},
+                "s3": {"endpoint": "https://s3.test", "bucket": "backups/shop/data",
+                       "accessKeyIDSecretRef": {"name": "data-backup", "key": "AWS_ACCESS_KEY_ID"},
+                       "secretAccessKeySecretRef": {"name": "data-backup", "key": "AWS_SECRET_ACCESS_KEY"}}
+            },
+            "backup": {"schedule": "0 3 * * *",
+                       "labelSelectors": [{"matchLabels": {"zeabur.com/backup-volume": "data"}}]},
+            "prune": {"schedule": "0 4 * * *", "retention": {"keepDaily": 7}}
+        });
+        spec[pods] = pods_value;
+        let mut objects = Vec::new();
+        if pod_config {
+            objects.push(object(json!({
+                "apiVersion": "k8up.io/v1", "kind": "PodConfig",
+                "metadata": {"name": "data-backup", "namespace": "shop", "resourceVersion": "1"},
+                "spec": {"template": {"spec": {"containers": [{"name": "backup"}]}}}
+            })));
+        }
+        objects.push(object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Schedule",
+            "metadata": {"name": "data-backup", "namespace": "shop", "resourceVersion": "1"},
+            "spec": spec
+        })));
+        objects
+    }
+
+    /// A cluster with the claim `data`, labelled and annotated for K8up when `labelled`.
+    fn with(dynamic: Vec<DynamicObject>, labelled: bool) -> MemoryCluster {
+        let metadata = if labelled {
+            json!({"name": "data", "namespace": "shop",
+                   "labels": {"zeabur.com/backup-volume": "data"},
+                   "annotations": {"k8up.io/backup": "true"}})
+        } else {
+            json!({"name": "data", "namespace": "shop"})
+        };
         let served = [
             ("schedules", "Schedule"),
             ("backups", "Backup"),
@@ -23,13 +76,14 @@ mod tests {
         .collect();
         MemoryCluster::new(State {
             served,
+            dynamic,
             objects: BTreeMap::from([(
                 "shop".to_owned(),
                 NamespaceObjects {
                     namespace: "shop".to_owned(),
                     persistent_volume_claims: vec![
                         serde_json::from_value(json!({
-                            "metadata": {"name": "data", "namespace": "shop"},
+                            "metadata": metadata,
                             "spec": {"accessModes": ["ReadWriteOnce"],
                                      "resources": {"requests": {"storage": "5Gi"}}}
                         }))
@@ -156,5 +210,84 @@ mod tests {
         request["keepLast"] = json!(101);
         let (status, body) = draft(&cluster, &request).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    async fn planned(cluster: &MemoryCluster, action: &str) -> Value {
+        let app = app(cluster);
+        let (status, body) = send(
+            &app,
+            "POST",
+            &format!("/api/v1/projects/shop/volumes/data/backups/{action}/plan"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let request = json!({"changes": body["changes"]});
+        let (status, plan) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        body
+    }
+
+    fn delete(resource: &str) -> Value {
+        json!({"op": "delete", "resource": {"group": "k8up.io", "version": "v1", "resource": resource},
+               "name": "data-backup"})
+    }
+
+    #[tokio::test]
+    async fn stopping_deletes_the_schedule_and_its_pod_config_and_keeps_the_secret() {
+        let body = planned(&with(scheduled(true), true), "stop").await;
+        assert_eq!(
+            body["changes"],
+            json!([delete("schedules"), delete("podconfigs")])
+        );
+    }
+
+    #[tokio::test]
+    async fn stopping_a_schedule_without_a_pod_config_deletes_the_schedule_alone() {
+        let body = planned(&with(scheduled(false), true), "stop").await;
+        assert_eq!(body["changes"], json!([delete("schedules")]));
+    }
+
+    #[tokio::test]
+    async fn a_backup_now_runs_once_with_the_schedules_backend() {
+        let objects = scheduled(true);
+        let schedule = serde_json::to_value(objects.last().unwrap()).unwrap();
+        let body = planned(&with(objects, true), "now").await;
+        let changes = body["changes"].as_array().unwrap();
+        assert_eq!(changes.len(), 1, "{body}");
+        let backup = &changes[0]["object"];
+        assert_eq!(changes[0]["op"], "create");
+        assert_eq!(backup["kind"], "Backup");
+        assert!(
+            backup["metadata"]["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("data-"),
+            "{backup}"
+        );
+        assert_eq!(backup["spec"]["backend"], schedule["spec"]["backend"]);
+        assert_eq!(
+            backup["spec"]["labelSelectors"],
+            schedule["spec"]["backup"]["labelSelectors"]
+        );
+        assert_eq!(
+            backup["spec"]["podConfigRef"],
+            json!({"name": "data-backup"})
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_schedule_there_is_nothing_to_stop_or_back_up() {
+        let app = app(&cluster());
+        for action in ["stop", "now"] {
+            let (status, body) = send(
+                &app,
+                "POST",
+                &format!("/api/v1/projects/shop/volumes/data/backups/{action}/plan"),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{action}: {body}");
+        }
     }
 }

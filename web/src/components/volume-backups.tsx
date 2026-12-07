@@ -13,14 +13,13 @@ import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { usePlanner, usePlanStep } from "@/components/plan/planner"
+import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { VolumeRestore } from "@/components/volume-restore"
 import { type Translate, useT } from "@/i18n"
 import {
-  backUpVolumeNow,
   backupUser,
   type BackupUser,
   k8upOf,
@@ -29,7 +28,6 @@ import {
   newVolumeTarget,
   scheduleOf,
   ownSchedule,
-  stopVolumeBackups,
   volumeBackupForm,
   volumeTargetProblems,
   type VolumeTarget,
@@ -130,6 +128,9 @@ export function VolumeBackups({
   )
 }
 
+/** Plans the changes the server builds. */
+type Ask = (request: Promise<Schemas.Draft>, plan: Omit<PlanAsk, "changes">) => void
+
 function ClaimRow({
   project,
   data,
@@ -147,6 +148,12 @@ function ClaimRow({
   const claim = coverage.target.name
   const schedule = scheduleOf(data, claim)
   const from = data.keysFrom[`${claim}-backup`]
+  const planner = usePlanner(project)
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const ask: Ask = (request, plan) => {
+    setFailure(undefined)
+    void request.then(({ changes }) => planner.plan({ ...plan, changes })).catch(setFailure)
+  }
   const keeps = Object.entries(schedule?.retention ?? {})
     .filter(([, n]) => n > 0)
     .map(([period, n]) => t(`backups.volume.keep.${period}` as "backups.volume.keep.last", n))
@@ -159,93 +166,72 @@ function ClaimRow({
     </>
   ) : undefined
   const action = schedule ? (
-    <span className="flex items-center gap-1.5">
-      <BackUpNow project={project} claim={claim} schedule={schedule} />
-      {ownSchedule(schedule, claim) ? (
-        <StopBackups project={project} claim={claim} schedule={schedule} />
-      ) : null}
-    </span>
+    <ScheduleActions project={project} claim={claim} schedule={schedule} ask={ask} />
   ) : installed ? (
     <SetUpBackups project={project} claim={claim} user={user} />
   ) : null
   return (
     <>
       <CoverageRow coverage={coverage} detail={detail} action={action} />
+      {failure ? <Problem error={failure} /> : null}
       <PointList points={coverage.points.slice(0, POINTS_SHOWN)} />
       {schedule ? <ScheduleSettings schedule={schedule} from={from} /> : null}
-    </>
-  )
-}
-
-function BackUpNow({
-  project,
-  claim,
-  schedule,
-}: {
-  project: string
-  claim: string
-  schedule: Schemas.BackupSchedule
-}) {
-  const t = useT()
-  const planner = usePlanner(project)
-  const gate = useGate(project, "backUpVolumes")
-  if (!schedule.runNow) return null
-  return (
-    <>
-      <GateTip gate={gate}>
-        <Button
-          variant="outline"
-          size="xs"
-          onClick={() =>
-            planner.plan({
-              title: t("backups.volume.planNow", claim),
-              changes: backUpVolumeNow(schedule, claim, new Date()),
-            })
-          }
-        >
-          <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
-          {t("db.backup.now")}
-        </Button>
-      </GateTip>
       {planner.dialog}
     </>
   )
 }
 
-function StopBackups({
+function ScheduleActions({
   project,
   claim,
   schedule,
+  ask,
 }: {
   project: string
   claim: string
   schedule: Schemas.BackupSchedule
+  ask: Ask
 }) {
   const t = useT()
-  const planner = usePlanner(project)
   const gate = useGate(project, "backUpVolumes")
   return (
-    <>
-      <GateTip gate={gate}>
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={() =>
-            planner.plan({
-              title: t("backups.volume.planStop", claim),
-              changes: stopVolumeBackups(schedule),
-              summary: {
-                lines: [t("backups.volume.stopSaid", claim, `${claim}-backup`)],
-                action: t("backups.volume.stop"),
-              },
-            })
-          }
-        >
-          {t("backups.volume.stop")}
-        </Button>
-      </GateTip>
-      {planner.dialog}
-    </>
+    <span className="flex items-center gap-1.5">
+      {schedule.error ? null : (
+        <GateTip gate={gate}>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() =>
+              ask(zeabur.planVolumeBackupNow(project, claim), {
+                title: t("backups.volume.planNow", claim),
+              })
+            }
+          >
+            <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
+            {t("db.backup.now")}
+          </Button>
+        </GateTip>
+      )}
+      {ownSchedule(schedule, claim) ? (
+        <GateTip gate={gate}>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() =>
+              ask(zeabur.planStopVolumeBackups(project, claim), {
+                title: t("backups.volume.planStop", claim),
+                summary: {
+                  lines: [t("backups.volume.stopSaid", claim, `${claim}-backup`)],
+                  action: t("backups.volume.stop"),
+                },
+              })
+            }
+          >
+            {t("backups.volume.stop")}
+          </Button>
+        </GateTip>
+      ) : null}
+    </span>
   )
 }
 

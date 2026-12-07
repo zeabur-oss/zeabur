@@ -1,35 +1,44 @@
 //! Backing a volume up on a schedule with K8up:
 //!
-//! `POST /projects/{p}/volumes/{claim}/backups/plan`: the changes that back the claim up to an S3
-//! bucket. Nothing is written.
+//! - `POST /projects/{p}/volumes/{claim}/backups/plan`: the changes that back the claim up to an S3
+//!   bucket: a Secret with the bucket's keys and the restic repository's password, a `PodConfig`
+//!   when the pods may not run as root, the claim labelled for selection, and a `Schedule` that
+//!   backs up that claim alone and prunes by its retention [k8up-api].
+//! - `POST /projects/{p}/volumes/{claim}/backups/stop/plan`: the deletes of the claim's own
+//!   `Schedule` and its `PodConfig`.
+//! - `POST /projects/{p}/volumes/{claim}/backups/now/plan`: a `Backup` that runs the claim's
+//!   schedule once.
 //!
-//! The changes are a Secret with the bucket's keys and the restic repository's password, a
-//! `PodConfig` when the pods may not run as root, the claim labelled for selection, and a
-//! `Schedule` that backs up that claim alone and prunes by its retention [k8up-api].
+//! Nothing is written.
 //!
 //! [k8up-api]: https://docs.k8up.io/k8up/2.16/references/api-reference.html
 
 use std::collections::BTreeMap;
 
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::crypto::random_token;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    Capabilities, Container, EnvFromSource, LocalObjectReference, PodSecurityContext,
-    SeccompProfile, Secret, SecretEnvSource, SecretKeySelector, SecurityContext,
+    Capabilities, Container, EnvFromSource, LocalObjectReference, PersistentVolumeClaim,
+    PodSecurityContext, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
+    SecurityContext,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
     Retention, S3, Schedule, ScheduleBackup, ScheduleSpec,
 };
-use zeabur_modules::k8up::{BACKUP_ANNOTATION, VOLUME_LABEL};
-use zeabur_plan::{Change, CopyS3KeysChange, Draft, LabelVolumeChange};
+use zeabur_modules::k8up::{self, BACKUP_ANNOTATION, VOLUME_LABEL};
+use zeabur_plan::{Change, CopyS3KeysChange, Draft, LabelVolumeChange, ResourceRef};
 
-use crate::error::{ApiError, Problems};
+use super::backups::read_all;
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
-use crate::handlers::Person;
+use crate::handlers::{AppState, Person};
 
 /// The key of the restic repository's password in the Secret.
 const PASSWORD: &str = "RESTIC_PASSWORD";
@@ -402,7 +411,7 @@ pub(crate) async fn draft(
     Json(form): Json<VolumeBackupForm>,
 ) -> Result<Json<Draft>, ApiError> {
     check(&claim, &form)?;
-    let name = format!("{claim}-backup");
+    let name = k8up::schedule_name(&claim);
     let mut changes = vec![keys_secret(&name, &form)?];
     if let BackupUser::User {
         user,
@@ -427,6 +436,116 @@ pub(crate) async fn draft(
     Ok(Json(Draft::of(changes)))
 }
 
+/// A `404`: `project` has no `what` that the person can see.
+fn missing(project: &str, what: &str) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::NotFound,
+        format!("Project {project} has no {what}, or you cannot see it."),
+    ))
+}
+
+/// A `delete` of `name`, a `k8up.io/v1` `resource`.
+fn deleted(resource: &str, name: String) -> Change {
+    Change::Delete {
+        resource: ResourceRef {
+            group: "k8up.io".to_owned(),
+            version: "v1".to_owned(),
+            resource: resource.to_owned(),
+        },
+        name,
+        resource_version: None,
+        owned: false,
+        with: None,
+    }
+}
+
+/// The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
+/// `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
+/// backups taken. Nothing is written.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/stop/plan", tag = "projects",
+    operation_id = "planStopVolumeBackups",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("claim" = String, Path, description = "The claim")),
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>))]
+pub(crate) async fn stop(
+    Person(cluster): Person,
+    Path((project, claim)): Path<(String, String)>,
+) -> Result<Json<Draft>, ApiError> {
+    let name = k8up::schedule_name(&claim);
+    let object = cluster
+        .find_object(&k8up::SCHEDULES.resource(), Some(&project), &name)
+        .await
+        .map_err(|e| {
+            read_problem(
+                e,
+                &format!("backup schedule {name}"),
+                get_read(
+                    k8up::SCHEDULES.group,
+                    k8up::SCHEDULES.resource,
+                    Some(&project),
+                    &name,
+                ),
+            )
+        })?
+        .ok_or_else(|| missing(&project, &format!("backup schedule {name}")))?;
+    // A schedule that does not read names no PodConfig that Zeabur knows of; it still goes.
+    let pod_config = zeabur_modules::try_parsed(&object)
+        .ok()
+        .and_then(|schedule| k8up::pod_config(&schedule));
+    let mut changes = vec![deleted(k8up::SCHEDULES.resource, name)];
+    changes.extend(pod_config.map(|name| deleted("podconfigs", name)));
+    Ok(Json(Draft::of(changes)))
+}
+
+/// `<claim>-<UTC time to the second>`.
+fn backup_name(claim: &str, now: Timestamp) -> String {
+    format!("{claim}-{}", now.strftime("%Y%m%d-%H%M%S"))
+}
+
+/// The change that backs `claim` up now, read as the person: a `Backup` that runs once the
+/// schedule that covers the claim, as the project's backups show it. Nothing is written.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/now/plan", tag = "projects",
+    operation_id = "planVolumeBackupNow",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("claim" = String, Path, description = "The claim")),
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>))]
+pub(crate) async fn now(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, claim)): Path<(String, String)>,
+) -> Result<Json<Draft>, ApiError> {
+    let cluster = cluster.as_ref();
+    let source = cluster
+        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .await
+        .map_err(|e| {
+            read_problem(
+                e,
+                &format!("claim {claim}"),
+                get_read("", "persistentvolumeclaims", Some(&project), &claim),
+            )
+        })?
+        .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
+    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(&project), &mut Vec::new())
+        .await
+        .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
+        .map_err(|status| {
+            ApiError::from(Problem::new(
+                Kind::from_status(&status.reason, status.code),
+                status.message,
+            ))
+        })?;
+    let volume = k8up::Volume {
+        name: claim.clone(),
+        labels: source.metadata.labels.unwrap_or_default(),
+        annotations: source.metadata.annotations.unwrap_or_default(),
+    };
+    let schedule = k8up::covering_schedule(&schedules, &volume)
+        .ok_or_else(|| missing(&project, &format!("backup schedule of claim {claim}")))?;
+    let backup = k8up::backup(&schedule, &backup_name(&claim, (state.clock)()));
+    Ok(Json(Draft::of(vec![created(&backup, "K8up Backup")?])))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,5 +565,11 @@ mod tests {
             minute: 3 * 60,
         };
         assert_eq!(daily.later(60).cron(), "0 4 * * *");
+    }
+
+    #[test]
+    fn a_backup_is_named_for_the_claim_and_the_utc_second() {
+        let now: Timestamp = "2026-12-08T09:05:03.250Z".parse().unwrap();
+        assert_eq!(backup_name("data", now), "data-20261208-090503");
     }
 }

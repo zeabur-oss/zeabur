@@ -225,15 +225,11 @@ impl Inherited {
     }
 }
 
-/// A `Backup` that runs a `Schedule`'s backup once: its backup spec without the timing, with the
-/// schedule-wide backend, Pod security context and Pod config when the backup has none.
-///
-/// Edge: the `Backup` as JSON, which [`Schedule::run_now`] carries for any provider.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the `Backup` as JSON, which `Schedule::run_now` carries for any provider"
-)]
-fn run_now(schedule: &K8upSchedule) -> Result<Value, serde_json::Error> {
+/// A `Backup` named `name` that runs `schedule`'s backup once: its backup spec without the
+/// timing, with the schedule-wide backend, Pod security context and Pod config when the backup has
+/// none.
+#[must_use]
+pub fn backup(schedule: &K8upSchedule, name: &str) -> Backup {
     let inherited = Inherited::of(schedule);
     let spec = BackupSpec {
         backend: inherited.backend,
@@ -245,11 +241,20 @@ fn run_now(schedule: &K8upSchedule) -> Result<Value, serde_json::Error> {
             .as_ref()
             .map_or_else(BackupSpec::default, |b| b.run.clone())
     };
-    serde_json::to_value(Backup {
-        metadata: ObjectMeta::default(),
+    Backup {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            ..ObjectMeta::default()
+        },
         spec,
         status: None,
-    })
+    }
+}
+
+/// The `PodConfig` that `schedule`'s backups use, when it names one.
+#[must_use]
+pub fn pod_config(schedule: &K8upSchedule) -> Option<String> {
+    Inherited::of(schedule).pod_config_ref.map(|r| r.name)
 }
 
 /// The condition of `kind` in `status` that is true.
@@ -322,24 +327,6 @@ pub fn findings(
         else {
             continue;
         };
-        let run_now = match run_now(&schedule) {
-            Ok(run_now) => run_now,
-            Err(error) => {
-                out.schedules.push(unreadable_schedule(
-                    namespace,
-                    object,
-                    volumes,
-                    zeabur_model::Status::invalid_field(
-                        &SCHEDULES.resource().api_version(),
-                        SCHEDULES.kind,
-                        object.metadata.name.as_deref().unwrap_or_default(),
-                        "spec.backup",
-                        &format!("the run-now Backup cannot be written: {error}"),
-                    ),
-                ));
-                continue;
-            }
-        };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
             error: None,
@@ -353,7 +340,6 @@ pub fn findings(
             destination: destination(&schedule),
             endpoint: s3(&schedule).map(|(endpoint, _)| endpoint.to_owned()),
             retention: retention(&schedule),
-            run_now: Some(run_now),
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
@@ -479,6 +465,42 @@ where
     out
 }
 
+/// The name of the `Schedule`, Secret and `PodConfig` that Zeabur makes to back `claim` up alone.
+#[must_use]
+pub fn schedule_name(claim: &str) -> String {
+    format!("{claim}-backup")
+}
+
+/// The `Schedule` whose backups cover `volume`, as the backups of a project show them: the one
+/// made for it alone, else the first by name. A schedule that does not read or has no backup time
+/// is not one.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+pub fn covering_schedule(schedules: &[DynamicObject], volume: &Volume) -> Option<K8upSchedule> {
+    let own = schedule_name(&volume.name);
+    let mut covering: Vec<K8upSchedule> = each::<K8upSchedule>(schedules, &mut Vec::new())
+        .into_iter()
+        .filter(|s| {
+            s.spec
+                .backup
+                .as_ref()
+                .and_then(|b| filled(b.schedule.as_ref()))
+                .is_some()
+                && !covered(schedule_selectors(s), std::slice::from_ref(volume)).is_empty()
+        })
+        .collect();
+    covering.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
+    let at = covering
+        .iter()
+        .position(|s| s.metadata.name.as_deref() == Some(own.as_str()));
+    covering.into_iter().nth(at.unwrap_or(0))
+}
+
 /// The `Schedule` made for `claim` alone, else one whose backups select the claim's label. A
 /// schedule that does not read goes to `unread`: it may be the claim's.
 ///
@@ -495,7 +517,7 @@ pub fn schedule_of(
     unread: &mut Vec<NotReadable>,
 ) -> Option<K8upSchedule> {
     let schedules: Vec<K8upSchedule> = each(schedules, unread);
-    let own = format!("{claim}-backup");
+    let own = schedule_name(claim);
     let by_name = schedules
         .iter()
         .position(|s| s.metadata.name.as_deref() == Some(own.as_str()));
@@ -801,6 +823,7 @@ mod tests {
             "prune": {"schedule": "0 4 * * *",
                       "retention": {"keepLast": 5, "keepDaily": 7, "tags": ["x"]}}
         }));
+        let parsed: K8upSchedule = try_parsed(&schedule).unwrap();
         let found = findings(
             "shop",
             &[schedule],
@@ -819,9 +842,10 @@ mod tests {
             BTreeMap::from([("daily".to_owned(), 7), ("last".to_owned(), 5)])
         );
         assert_eq!(
-            schedule.run_now,
-            Some(json!({
-                "apiVersion": "k8up.io/v1", "kind": "Backup", "metadata": {},
+            serde_json::to_value(super::backup(&parsed, "uploads-20261208-090503")).unwrap(),
+            json!({
+                "apiVersion": "k8up.io/v1", "kind": "Backup",
+                "metadata": {"name": "uploads-20261208-090503"},
                 "spec": {
                     "labelSelectors": [{"matchLabels": {VOLUME_LABEL: "uploads"}}],
                     "backend": {
@@ -830,12 +854,13 @@ mod tests {
                     },
                     "podSecurityContext": {"runAsUser": 0}
                 }
-            }))
+            })
         );
+        assert_eq!(pod_config(&parsed), None);
     }
 
     #[test]
-    fn the_run_now_backup_and_the_restore_copy_what_zeabur_does_not_read_as_it_is() {
+    fn the_backup_now_and_the_restore_copy_what_zeabur_does_not_read_as_it_is() {
         let schedule = schedule(json!({
             "backend": {"s3": {"endpoint": "https://s3.test/", "bucket": "b"}},
             "podConfigRef": {"name": "pod-config"},
@@ -845,12 +870,12 @@ mod tests {
                                           "accessKeyIDSecretRef": {"name": "k", "key": "id"}},
                                    "newField": {"a": 1}}}
         }));
-        let found = findings("shop", std::slice::from_ref(&schedule), &[], &[]);
+        let parsed: K8upSchedule = try_parsed(&schedule).unwrap();
         let backend = json!({"s3": {"endpoint": "https://own/", "bucket": "own",
                                     "accessKeyIDSecretRef": {"name": "k", "key": "id"}},
                              "newField": {"a": 1}});
         assert_eq!(
-            found.schedules[0].run_now.as_ref().unwrap()["spec"],
+            serde_json::to_value(super::backup(&parsed, "b")).unwrap()["spec"],
             json!({
                 "backend": backend,
                 "podConfigRef": {"name": "pod-config"},
@@ -858,7 +883,7 @@ mod tests {
                 "resources": {"limits": {"memory": "1Gi"}}
             })
         );
-        let parsed: K8upSchedule = try_parsed(&schedule).unwrap();
+        assert_eq!(pod_config(&parsed).as_deref(), Some("pod-config"));
         assert_eq!(
             restore(
                 &parsed,
@@ -916,7 +941,6 @@ mod tests {
             assert_eq!(odd.name, "shop/uploads-backup", "{spec}");
             assert!(odd.error.is_some(), "{spec}");
             assert_eq!(odd.targets.len(), 2, "{spec}");
-            assert_eq!(odd.run_now, None, "{spec}");
             let fine = &found.schedules[0];
             assert_eq!(fine.error, None, "{spec}");
             assert_eq!(fine.cron, "0 4 * * *", "{spec}");
@@ -1278,6 +1302,50 @@ mod tests {
             own.and_then(|s| s.metadata.name).as_deref(),
             Some("uploads-backup")
         );
+    }
+
+    #[test]
+    fn the_covering_schedule_is_the_claims_own_else_the_first_that_backs_it_up() {
+        let named = |name: &str, spec: Value| {
+            object(json!({
+                "apiVersion": "k8up.io/v1", "kind": "Schedule",
+                "metadata": {"name": name, "namespace": "shop"},
+                "spec": spec
+            }))
+        };
+        let every = named("every", json!({"backup": {"schedule": "0 2 * * *"}}));
+        let other = named(
+            "a-other",
+            json!({"backup": {"schedule": "0 1 * * *",
+                              "labelSelectors": [{"matchLabels": {VOLUME_LABEL: "cache"}}]}}),
+        );
+        let no_time = named("a-prune-only", json!({"prune": {"schedule": "0 4 * * *"}}));
+        let broken = named("a-broken", json!({"backup": {"labelSelectors": 3}}));
+        let own = schedule(json!({"backup": {"schedule": "0 3 * * *",
+            "labelSelectors": [{"matchLabels": {VOLUME_LABEL: "uploads"}}]}}));
+        let name = |found: Option<K8upSchedule>| found.and_then(|s| s.metadata.name);
+        let uploads = claim("uploads");
+        let all = [
+            every.clone(),
+            other.clone(),
+            no_time.clone(),
+            broken.clone(),
+            own,
+        ];
+        assert_eq!(
+            name(covering_schedule(&all, &uploads)).as_deref(),
+            Some("uploads-backup")
+        );
+        let without_own = [every, other, no_time, broken];
+        assert_eq!(
+            name(covering_schedule(&without_own, &uploads)).as_deref(),
+            Some("every")
+        );
+        let unannotated = Volume {
+            annotations: BTreeMap::new(),
+            ..uploads
+        };
+        assert_eq!(name(covering_schedule(&without_own, &unannotated)), None);
     }
 
     #[test]

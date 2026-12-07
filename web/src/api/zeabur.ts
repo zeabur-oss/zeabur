@@ -2528,13 +2528,6 @@ export type BackupProvider = {
 export type BackupScheduleRetention = { [key: string]: number }
 
 /**
- * The object that runs it once, without `metadata`: for K8up, a `Backup` with the schedule's
- * backup spec and backend.
- * @nullable
- */
-export type BackupScheduleRunNow = { [key: string]: unknown } | null
-
-/**
  * One backup schedule.
  */
 export type BackupSchedule = {
@@ -2568,12 +2561,6 @@ export type BackupSchedule = {
    * `yearly`), when the provider counts them.
    */
   retention?: BackupScheduleRetention
-  /**
-   * The object that runs it once, without `metadata`: for K8up, a `Backup` with the schedule's
-   * backup spec and backend.
-   * @nullable
-   */
-  runNow?: BackupScheduleRunNow
   /** What it covers in the project. */
   targets: BackupTarget[]
 }
@@ -16252,6 +16239,25 @@ export const getVolumeUsage = async (
   })
 }
 
+export const getPlanVolumeBackupNowUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/now/plan`
+}
+
+/**
+ * @summary The change that backs `claim` up now, read as the person: a `Backup` that runs once the
+schedule that covers the claim, as the project's backups show it. Nothing is written.
+ */
+export const planVolumeBackupNow = async (
+  project: ProjectName,
+  claim: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanVolumeBackupNowUrl(project, claim), {
+    ...options,
+    method: "POST",
+  })
+}
+
 export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/plan`
 }
@@ -16272,6 +16278,26 @@ export const planVolumeBackups = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(volumeBackupForm),
+  })
+}
+
+export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/stop/plan`
+}
+
+/**
+ * @summary The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
+`Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
+backups taken. Nothing is written.
+ */
+export const planStopVolumeBackups = async (
+  project: ProjectName,
+  claim: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanStopVolumeBackupsUrl(project, claim), {
+    ...options,
+    method: "POST",
   })
 }
 
