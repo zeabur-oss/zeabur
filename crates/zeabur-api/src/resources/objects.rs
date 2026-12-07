@@ -30,8 +30,9 @@
 //!
 //! # One object
 //!
-//! `GET /projects/{p}/objects/{group}/{version}/{resource}/{name}` (`core` for the empty group)
-//! returns the object as YAML without the server's bookkeeping, a Secret's values hidden (see
+//! `GET /projects/{p}/objects/{group}/{version}/{resource}/{name}` (`core` for the empty group;
+//! `{resource}` is the plural or the kind, so an `ObjectReference` opens without discovery) returns
+//! the object as YAML without the server's bookkeeping, a Secret's values hidden (see
 //! `zeabur_graph::manifest`), with the object's origin and the tool that manages it. The YAML
 //! leaves out `status`, which is not something a person writes; it comes beside it as JSON.
 
@@ -454,7 +455,7 @@ fn not_found(project: &str, what: &str) -> ApiError {
     params(("project" = crate::rules::ProjectName, Path),
            ("group" = String, Path, description = "The API group; `core` for the core group"),
            ("version" = String, Path),
-           ("resource" = String, Path, description = "The plural resource name, such as `deployments`"),
+           ("resource" = String, Path, description = "The plural resource name, such as `deployments`, or the kind, such as `Deployment`"),
            ("name" = String, Path)),
     responses((status = 200, body = ObjectDocument), Problems<403>,
                Problems<404>))]
@@ -463,16 +464,20 @@ pub(crate) async fn get(
     Path((project, group, version, resource, name)): Path<(String, String, String, String, String)>,
 ) -> Result<Json<ObjectDocument>, ApiError> {
     let group = if group == CORE { String::new() } else { group };
-    let what = format!("{resource} named {name}");
     let served = cluster
         .served_resources()
         .await
         .map_err(|e| ApiError::from(e.into_problem("the cluster's APIs")))?;
     let Some(found) = served.iter().find(|s| {
-        s.group == group && s.version == version && s.resource == resource && s.namespaced
+        s.group == group
+            && s.version == version
+            && (s.resource == resource || s.kind == resource)
+            && s.namespaced
     }) else {
-        return Err(not_found(&project, &what));
+        return Err(not_found(&project, &format!("{resource} named {name}")));
     };
+    let resource = found.resource.clone();
+    let what = format!("{resource} named {name}");
     let reference = found.as_ref();
     let (object, (can_edit, can_delete)) = futures_util::join!(
         cluster.get_object(&reference, Some(&project), &name),

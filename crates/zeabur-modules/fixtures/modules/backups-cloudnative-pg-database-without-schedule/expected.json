@@ -15,11 +15,10 @@
         "message": "can't upload: access denied",
         "name": "pg-daily-20261014020000",
         "object": {
-          "group": "postgresql.cnpg.io",
+          "apiVersion": "postgresql.cnpg.io/v1",
+          "kind": "Backup",
           "name": "pg-daily-20261014020000",
-          "namespace": "shop",
-          "resource": "backups",
-          "version": "v1"
+          "namespace": "shop"
         },
         "outcome": "failed",
         "provider": "cloudnative-pg",

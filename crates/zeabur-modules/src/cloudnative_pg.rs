@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn each_schedule_and_run_names_its_own_object() {
-        use crate::backups::ObjectLink;
+        use zeabur_model::ObjectReference;
         let schedule = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
             "metadata": {"name": "nightly", "namespace": "shop"},
@@ -751,23 +751,21 @@ mod tests {
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(
             found.schedules[0].object,
-            Some(ObjectLink {
-                namespace: "shop".to_owned(),
-                group: "postgresql.cnpg.io".to_owned(),
-                version: "v1".to_owned(),
-                resource: "scheduledbackups".to_owned(),
-                name: "nightly".to_owned(),
-            })
+            Some(ObjectReference::complete(
+                "postgresql.cnpg.io/v1",
+                "ScheduledBackup",
+                Some("shop"),
+                "nightly"
+            ))
         );
         assert_eq!(
             found.runs[0].object,
-            Some(ObjectLink {
-                namespace: "shop".to_owned(),
-                group: "postgresql.cnpg.io".to_owned(),
-                version: "v1".to_owned(),
-                resource: "backups".to_owned(),
-                name: "nightly-1".to_owned(),
-            })
+            Some(ObjectReference::complete(
+                "postgresql.cnpg.io/v1",
+                "Backup",
+                Some("shop"),
+                "nightly-1"
+            ))
         );
     }
 

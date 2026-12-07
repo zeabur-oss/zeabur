@@ -15,11 +15,10 @@
         "message": "1 errors",
         "name": "daily-20261014030000",
         "object": {
-          "group": "velero.io",
+          "apiVersion": "velero.io/v1",
+          "kind": "Backup",
           "name": "daily-20261014030000",
-          "namespace": "velero",
-          "resource": "backups",
-          "version": "v1"
+          "namespace": "velero"
         },
         "outcome": "partiallyFailed",
         "provider": "velero",

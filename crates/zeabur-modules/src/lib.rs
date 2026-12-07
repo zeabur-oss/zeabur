@@ -78,14 +78,13 @@ impl Read {
     /// The address of the object `name` of this resource in `namespace`, where the Objects page
     /// opens it.
     #[must_use]
-    pub fn object(&self, namespace: &str, name: &str) -> backups::ObjectLink {
-        backups::ObjectLink {
-            namespace: namespace.to_owned(),
-            group: self.group.to_owned(),
-            version: self.version.to_owned(),
-            resource: self.resource.to_owned(),
-            name: name.to_owned(),
-        }
+    pub fn object(&self, namespace: &str, name: &str) -> zeabur_model::ObjectReference {
+        zeabur_model::ObjectReference::complete(
+            &self.resource().api_version(),
+            self.kind,
+            Some(namespace),
+            name,
+        )
     }
 
     /// The resource to read.

@@ -64,6 +64,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
+use zeabur_model::ObjectReference;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
@@ -75,7 +76,7 @@ use super::crd::{
     PodVolumeBackup, Restore, RestorePhase, RestoreSpec, Schedule, ScheduleSpec,
     StorageLocationPhase,
 };
-use crate::backups::{CoverageState, ObjectLink, Outcome};
+use crate::backups::{CoverageState, Outcome};
 use crate::{Read, filled, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
@@ -237,7 +238,7 @@ pub struct ScheduleView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
     /// Where its object is on the Objects page.
-    pub object: ObjectLink,
+    pub object: ObjectReference,
 }
 
 /// Why a backup did not finish well, in the words the interface explains.
@@ -312,7 +313,7 @@ pub struct BackupView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
     /// Where its object is on the Objects page.
-    pub object: ObjectLink,
+    pub object: ObjectReference,
 }
 
 impl BackupView {
@@ -390,7 +391,7 @@ pub struct RestoreView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
     /// Where its object is on the Objects page.
-    pub object: ObjectLink,
+    pub object: ObjectReference,
 }
 
 impl Location {
@@ -1427,12 +1428,8 @@ mod tests {
 
     #[test]
     fn a_schedule_a_backup_and_a_restore_name_their_own_object() {
-        let at = |resource: &str, name: &str| ObjectLink {
-            namespace: "velero".to_owned(),
-            group: "velero.io".to_owned(),
-            version: "v1".to_owned(),
-            resource: resource.to_owned(),
-            name: name.to_owned(),
+        let at = |kind: &str, name: &str| {
+            ObjectReference::complete("velero.io/v1", kind, Some("velero"), name)
         };
         let meta = |kind: &str, name: &str| {
             let spec = if kind == "Schedule" {
@@ -1445,15 +1442,15 @@ mod tests {
         };
         assert_eq!(
             schedule(&object(meta("Schedule", "daily"))).object,
-            at("schedules", "daily")
+            at("Schedule", "daily")
         );
         assert_eq!(
             backup(&object(meta("Backup", "daily-1")), &BTreeMap::new(), &[]).object,
-            at("backups", "daily-1")
+            at("Backup", "daily-1")
         );
         assert_eq!(
             restore(&object(meta("Restore", "daily-1-copy"))).object,
-            at("restores", "daily-1-copy")
+            at("Restore", "daily-1-copy")
         );
     }
 

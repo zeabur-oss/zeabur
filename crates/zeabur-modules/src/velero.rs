@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn each_schedule_and_run_names_its_own_object() {
-        use crate::backups::ObjectLink;
+        use zeabur_model::ObjectReference;
         let schedule = object(serde_json::json!({
             "apiVersion": "velero.io/v1", "kind": "Schedule",
             "metadata": {"name": "nightly", "namespace": "velero"},
@@ -331,23 +331,21 @@ mod tests {
         let found = findings("shop", &[schedule], &[backup], &[]);
         assert_eq!(
             found.schedules[0].object,
-            Some(ObjectLink {
-                namespace: "velero".to_owned(),
-                group: "velero.io".to_owned(),
-                version: "v1".to_owned(),
-                resource: "schedules".to_owned(),
-                name: "nightly".to_owned(),
-            })
+            Some(ObjectReference::complete(
+                "velero.io/v1",
+                "Schedule",
+                Some("velero"),
+                "nightly"
+            ))
         );
         assert_eq!(
             found.runs[0].object,
-            Some(ObjectLink {
-                namespace: "velero".to_owned(),
-                group: "velero.io".to_owned(),
-                version: "v1".to_owned(),
-                resource: "backups".to_owned(),
-                name: "nightly-1".to_owned(),
-            })
+            Some(ObjectReference::complete(
+                "velero.io/v1",
+                "Backup",
+                Some("velero"),
+                "nightly-1"
+            ))
         );
     }
 

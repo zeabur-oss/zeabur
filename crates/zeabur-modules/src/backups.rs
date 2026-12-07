@@ -64,24 +64,6 @@ pub enum Outcome {
     Unknown,
 }
 
-/// Where one object is on the Objects page: the project (its namespace) and the object's API
-/// resource and name. The server names it, so the interface does not rebuild it from a kind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = ObjectLink)]
-pub struct ObjectLink {
-    /// The object's namespace, the project it opens in.
-    pub namespace: String,
-    /// The API group; empty for the core group.
-    pub group: String,
-    /// The version.
-    pub version: String,
-    /// The plural resource name.
-    pub resource: String,
-    /// The object's name.
-    pub name: String,
-}
-
 /// One backup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -110,7 +92,7 @@ pub struct Run {
     pub restore_from: Option<String>,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub object: Option<ObjectLink>,
+    pub object: Option<ObjectReference>,
     /// Why the object could not be read, when it does not match its definition. Every other field
     /// is then empty or unknown, and the run counts for no target and for no restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,7 +158,7 @@ pub struct Schedule {
     /// The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub object: Option<ObjectLink>,
+    pub object: Option<ObjectReference>,
     /// Why the object could not be read, when it does not match its definition. Every other field
     /// is then empty, and the schedule covers no target.
     #[serde(default, skip_serializing_if = "Option::is_none")]

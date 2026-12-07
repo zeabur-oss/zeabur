@@ -3467,7 +3467,9 @@ paths:
           type: string
       - name: resource
         in: path
-        description: The plural resource name, such as `deployments`
+        description: >-
+          The plural resource name, such as `deployments`, or the kind, such as
+          `Deployment`
         required: true
         schema:
           type: string
@@ -5944,7 +5946,7 @@ components:
           description: The provider's object name.
         object:
           oneOf:
-          - $ref: "#/components/schemas/ObjectLink"
+          - $ref: "#/components/schemas/ObjectReference"
             description: "The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`."
           - type: "null"
         outcome:
@@ -6019,7 +6021,7 @@ components:
             `velero.volumesNeedSnapshots`.
         object:
           oneOf:
-          - $ref: "#/components/schemas/ObjectLink"
+          - $ref: "#/components/schemas/ObjectReference"
             description: |-
               The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
               schedule.
@@ -15548,33 +15550,6 @@ components:
         version:
           type: string
           description: The version.
-    ObjectLink:
-      type: object
-      description: |-
-        Where one object is on the Objects page: the project (its namespace) and the object's API
-        resource and name. The server names it, so the interface does not rebuild it from a kind.
-      required:
-      - namespace
-      - group
-      - version
-      - resource
-      - name
-      properties:
-        group:
-          type: string
-          description: The API group; empty for the core group.
-        name:
-          type: string
-          description: The object's name.
-        namespace:
-          type: string
-          description: The object's namespace, the project it opens in.
-        resource:
-          type: string
-          description: The plural resource name.
-        version:
-          type: string
-          description: The version.
     ObjectList:
       type: object
       description: Every object of a project, by kind.
@@ -22603,7 +22578,7 @@ components:
             type: string
           description: The namespaces it covers; empty for every namespace.
         object:
-          $ref: "#/components/schemas/ObjectLink"
+          $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
@@ -22812,7 +22787,7 @@ components:
             type: string
           description: The namespaces it restores; empty for every namespace of the backup.
         object:
-          $ref: "#/components/schemas/ObjectLink"
+          $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
@@ -22903,7 +22878,7 @@ components:
             type: string
           description: The namespaces it covers; empty for every namespace.
         object:
-          $ref: "#/components/schemas/ObjectLink"
+          $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
         paused:
           type: boolean

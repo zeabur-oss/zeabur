@@ -1,6 +1,7 @@
 // Where an object lives in the objects API (`group/version/resource/name`, `core` for the empty
 // group), for the kinds the projection names and for any object the Objects page lists.
 // `addressOf` keeps a kind-to-resource table that the API should send instead (#1320).
+import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
 
 /** The API resource of each kind the projection names. */
@@ -29,9 +30,16 @@ export function objectKey(address: ObjectAddress): string {
   return [address.group || "core", address.version, address.resource, address.name].join("/")
 }
 
-/** Where the Objects page opens `link`'s object: its project and `?object=`. */
-export function objectPlace(link: ObjectAddress & { namespace: string }) {
-  return { project: link.namespace, object: objectKey(link) }
+/** Where the Objects page opens `reference`: its project, and `?object=` with the kind in place of
+ * the plural, which the objects API also takes. `undefined` without its namespace and `apiVersion`. */
+export function objectPlace(reference: Schemas.ObjectReference) {
+  const { apiVersion, kind, namespace, name } = reference
+  if (!apiVersion || !namespace) return undefined
+  const [group, version] = apiVersion.includes("/") ? apiVersion.split("/") : ["", apiVersion]
+  return {
+    project: namespace,
+    object: objectKey({ group: group ?? "", version: version ?? "", resource: kind, name }),
+  }
 }
 
 /** The address in `?object=`, or in an object's id (`projects/<p>/objects/<key>`). */

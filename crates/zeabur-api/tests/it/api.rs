@@ -1309,6 +1309,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_object_opens_by_its_kind_as_by_its_plural() {
+        let cluster = cluster_with_a_certificate();
+        let by_plural = get(
+            &cluster,
+            "/api/v1/projects/shop/objects/cert-manager.io/v1/certificates/shop-tls",
+        )
+        .await;
+        let by_kind = get(
+            &cluster,
+            "/api/v1/projects/shop/objects/cert-manager.io/v1/Certificate/shop-tls",
+        )
+        .await;
+        assert_eq!(by_kind, by_plural);
+        let (status, _, body) = call(
+            app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/objects/cert-manager.io/v1/Widget/shop-tls",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+
+    #[tokio::test]
     async fn every_object_of_a_project_is_readable_as_yaml() {
         let cluster = cluster_with_a_certificate();
         let object = get(

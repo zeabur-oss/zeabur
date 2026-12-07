@@ -534,20 +534,48 @@ export type Attribution = {
 }
 
 /**
- * Where one object is on the Objects page: the project (its namespace) and the object's API
- * resource and name. The server names it, so the interface does not rebuild it from a kind.
+ * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
+ *
+ * Every value the API returns carries one, so a client can always show which object to open,
+ * and a change plan knows which field it writes. It is the one provenance type of the API: the
+ * projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
+ *
+ * Inside a project document `apiVersion` and `namespace` are left out: every object is in the
+ * project's namespace, and the kind names one API group. Responses that stand alone (an event,
+ * a log, a ConfigMap) carry both, so the reference is complete without its context; that is
+ * Kubernetes' `ObjectReference` shape [k8s-api-conventions].
+ *
+ * `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
+ * addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
+ *
+ * [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
  */
-export type ObjectLink = {
-  /** The API group; empty for the core group. */
-  group: string
+export type ObjectReference = {
+  /**
+   * The object's `apiVersion`, when the response stands alone.
+   * @nullable
+   */
+  apiVersion?: string | null
+  /**
+   * The field inside the object, absent when the value is the object as a whole.
+   * @nullable
+   */
+  fieldPath?: string | null
+  /** The object's kind, such as `Deployment`. */
+  kind: string
   /** The object's name. */
   name: string
-  /** The object's namespace, the project it opens in. */
-  namespace: string
-  /** The plural resource name. */
-  resource: string
-  /** The version. */
-  version: string
+  /**
+   * The object's namespace, when the response stands alone and the object is namespaced.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The value read at that field, as evidence names it (`4` at a quota's
+   * `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
+   * @nullable
+   */
+  value?: string | null
 }
 
 /**
@@ -614,7 +642,7 @@ export type BackupRun = {
   message?: string | null
   /** The provider's object name. */
   name: string
-  object?: ObjectLink | null
+  object?: ObjectReference | null
   /** How it went. */
   outcome: BackupOutcome
   /** The provider (module id). */
@@ -787,7 +815,7 @@ export type BackupSchedule = {
    * @nullable
    */
   note?: string | null
-  object?: ObjectLink | null
+  object?: ObjectReference | null
   /** The schedule is paused or suspended. */
   paused: boolean
   /** The provider (module id). */
@@ -3043,51 +3071,6 @@ export type Citation = {
 }
 
 /**
- * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
- *
- * Every value the API returns carries one, so a client can always show which object to open,
- * and a change plan knows which field it writes. It is the one provenance type of the API: the
- * projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
- *
- * Inside a project document `apiVersion` and `namespace` are left out: every object is in the
- * project's namespace, and the kind names one API group. Responses that stand alone (an event,
- * a log, a ConfigMap) carry both, so the reference is complete without its context; that is
- * Kubernetes' `ObjectReference` shape [k8s-api-conventions].
- *
- * `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
- * addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
- *
- * [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
- */
-export type ObjectReference = {
-  /**
-   * The object's `apiVersion`, when the response stands alone.
-   * @nullable
-   */
-  apiVersion?: string | null
-  /**
-   * The field inside the object, absent when the value is the object as a whole.
-   * @nullable
-   */
-  fieldPath?: string | null
-  /** The object's kind, such as `Deployment`. */
-  kind: string
-  /** The object's name. */
-  name: string
-  /**
-   * The object's namespace, when the response stands alone and the object is namespaced.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * The value read at that field, as evidence names it (`4` at a quota's
-   * `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
-   * @nullable
-   */
-  value?: string | null
-}
-
-/**
  * Where one claim's data is.
  */
 export type ClaimStorage = {
@@ -3325,7 +3308,7 @@ export type VeleroBackup = {
   /** The namespaces it covers; empty for every namespace. */
   namespaces: string[]
   /** Where its object is on the Objects page. */
-  object: ObjectLink
+  object: ObjectReference
   /** How it went. */
   outcome: BackupOutcome
   /**
@@ -3466,7 +3449,7 @@ export type VeleroRestore = {
   /** The namespaces it restores; empty for every namespace of the backup. */
   namespaces: string[]
   /** Where its object is on the Objects page. */
-  object: ObjectLink
+  object: ObjectReference
   /** How it went. */
   outcome: BackupOutcome
   /**
@@ -3527,7 +3510,7 @@ export type VeleroSchedule = {
   /** The namespaces it covers; empty for every namespace. */
   namespaces: string[]
   /** Where its object is on the Objects page. */
-  object: ObjectLink
+  object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
   /**
