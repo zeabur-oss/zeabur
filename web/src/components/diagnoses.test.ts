@@ -2,13 +2,13 @@ import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { logsReadable } from "@/api/logs-access"
-import { StatusCause } from "@/api/zeabur"
+import { PodCause } from "@/api/zeabur"
 import { diagnosisAction, type Diagnosis } from "@/components/diagnoses"
 import { en } from "@/i18n/en"
 import { statusOf } from "@/model/service"
 import { service as serviceOf } from "@/test/fixtures"
 
-const withLogs = (canReadLogs: Schemas.Permission) => ({ canReadLogs })
+const withLogs = (canReadLogs: Schemas.AccessReview) => ({ canReadLogs })
 
 const diagnosis = (kind: Diagnosis["kind"], cause: string): Diagnosis => ({
   kind,
@@ -42,8 +42,8 @@ describe("a diagnosis's action", () => {
       pod: "web-1",
     })
     expect(diagnosisAction(diagnosis("outOfMemory", "x"), false).tab).toBe("compute")
-    expect(logsReadable(withLogs("denied"))).toBe(false)
-    expect(logsReadable(withLogs("unknown"))).toBe(true)
+    expect(logsReadable(withLogs({ allowed: false, denied: true }))).toBe(false)
+    expect(logsReadable(withLogs({ allowed: false }))).toBe(true)
     expect(logsReadable(undefined)).toBe(true)
   })
 
@@ -106,7 +106,7 @@ describe("a diagnosis's action", () => {
 
 describe("the status's plain word", () => {
   test("has words for every cause the server names", () => {
-    for (const word of Object.values(StatusCause)) expect(en[`reason.${word}`], word).toBeTruthy()
+    for (const word of Object.values(PodCause)) expect(en[`reason.${word}`], word).toBeTruthy()
   })
 
   test("rests on the failing pod: running again after a recent crash, its restarts and last exit", () => {

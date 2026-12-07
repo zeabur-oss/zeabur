@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_model::{
-    Diagnosis, DiagnosisKind, Headline, Health, Service, ServiceVerdict, StatusCause, Trouble,
+    Diagnosis, DiagnosisKind, Headline, Health, PodCause, Service, ServiceVerdict, Trouble,
     WorkloadKind,
 };
 
@@ -65,13 +65,13 @@ fn causes(diagnoses: &[Diagnosis]) -> Vec<&Diagnosis> {
 
 const fn kind_trouble(kind: DiagnosisKind) -> Option<Trouble> {
     let word = match kind {
-        DiagnosisKind::CrashLoop => StatusCause::Crashing,
-        DiagnosisKind::OutOfMemory => StatusCause::OutOfMemory,
-        DiagnosisKind::ImagePull => StatusCause::ImagePull,
-        DiagnosisKind::ConfigMissing => StatusCause::ConfigMissing,
-        DiagnosisKind::Unschedulable => StatusCause::WaitingForRoom,
-        DiagnosisKind::RunFailed => StatusCause::RunFailed,
-        DiagnosisKind::PodSecurity => StatusCause::Security,
+        DiagnosisKind::CrashLoop => PodCause::Crashing,
+        DiagnosisKind::OutOfMemory => PodCause::OutOfMemory,
+        DiagnosisKind::ImagePull => PodCause::ImagePull,
+        DiagnosisKind::ConfigMissing => PodCause::ConfigMissing,
+        DiagnosisKind::Unschedulable => PodCause::WaitingForRoom,
+        DiagnosisKind::RunFailed => PodCause::RunFailed,
+        DiagnosisKind::PodSecurity => PodCause::Security,
         DiagnosisKind::ProbeFailure => return Some(Trouble::HealthCheck),
         DiagnosisKind::QuotaBlocked => return Some(Trouble::Quota),
         DiagnosisKind::Unreachable | DiagnosisKind::Unexplained => return None,
@@ -83,7 +83,7 @@ fn trouble(service: &Service, causes: &[&Diagnosis]) -> Trouble {
     // The kubelet reports a container that may not run as root as a config error.
     if causes.iter().any(|d| d.kind == DiagnosisKind::PodSecurity) {
         return Trouble::Reason {
-            word: StatusCause::Security,
+            word: PodCause::Security,
         };
     }
     if let Some(word) = service.status.cause {
@@ -131,7 +131,7 @@ fn problem_tone(service: &Service, causes: &[&Diagnosis], now: Timestamp) -> Hea
 #[cfg(test)]
 mod tests {
     use zeabur_model::{
-        Classification, Fault, Message, Origin, Phase, PodSummary, Provenance, Replicas,
+        Classification, Fault, Message, Origin, Phase, PodCause, PodSummary, Provenance, Replicas,
         ServiceRole, ServiceStatus, StatusWord, WorkloadSummary,
     };
 
@@ -222,7 +222,7 @@ mod tests {
         "2026-10-23T08:10:00Z".parse().unwrap()
     }
 
-    const fn problem(word: StatusCause) -> Headline {
+    const fn problem(word: PodCause) -> Headline {
         Headline::Problem {
             trouble: Trouble::Reason { word },
         }
@@ -254,11 +254,11 @@ mod tests {
         let trouble = Trouble::HealthCheck;
         assert_eq!(health_check.headline, Headline::Problem { trouble });
         assert_eq!(health_check.tone, Health::Fail);
-        s.status.cause = Some(StatusCause::OutOfMemory);
-        assert_eq!(of(&s, now()).headline, problem(StatusCause::OutOfMemory));
+        s.status.cause = Some(PodCause::OutOfMemory);
+        assert_eq!(of(&s, now()).headline, problem(PodCause::OutOfMemory));
         s.diagnoses
             .push(diagnosis(DiagnosisKind::PodSecurity, "c", &[]));
-        assert_eq!(of(&s, now()).headline, problem(StatusCause::Security));
+        assert_eq!(of(&s, now()).headline, problem(PodCause::Security));
     }
 
     #[test]
@@ -268,7 +268,7 @@ mod tests {
             diagnosis(DiagnosisKind::Unreachable, "x.noReadyEndpoints", &[]),
             diagnosis(DiagnosisKind::CrashLoop, "c", &[]),
         ];
-        assert_eq!(of(&s, now()).headline, problem(StatusCause::Crashing));
+        assert_eq!(of(&s, now()).headline, problem(PodCause::Crashing));
     }
 
     #[test]
@@ -289,7 +289,7 @@ mod tests {
             health: Health::Fail,
             word: StatusWord::Failing,
             reason: Some("Error".to_owned()),
-            cause: StatusCause::of(Some("Error"), false),
+            cause: PodCause::of(Some("Error"), false),
         };
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../../../web/e2e/server/crashing.json")).unwrap();

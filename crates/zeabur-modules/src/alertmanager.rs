@@ -1024,6 +1024,7 @@ pub fn read(object: DynamicObject) -> Result<VmAlertmanagerConfig, NotReadable> 
         status: Option<VmAlertmanagerConfigStatus>,
     }
     let fields = Fields::deserialize(&object.data).map_err(|e| NotReadable {
+        api_version: CONFIGS.resource().api_version(),
         kind: CONFIGS.kind.to_owned(),
         name: object.metadata.name.clone().unwrap_or_default(),
         error: e.to_string(),

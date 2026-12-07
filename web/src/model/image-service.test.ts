@@ -130,8 +130,12 @@ describe("rights", () => {
   test("a denied kind hides its part; unknown offers it", () => {
     const rights = rightsOf({
       items: [
-        { group: "networking.k8s.io", resource: "ingresses", access: "denied" },
-        { group: "", resource: "secrets", access: "unknown" },
+        {
+          group: "networking.k8s.io",
+          resource: "ingresses",
+          access: { allowed: false, denied: true },
+        },
+        { group: "", resource: "secrets", access: { allowed: false } },
       ],
     })
     expect(imageOptions(rights)).toEqual({

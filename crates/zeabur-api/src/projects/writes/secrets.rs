@@ -3,11 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use zeabur_core::problem::Status;
 use zeabur_kube::{Cluster, ClusterError};
 use zeabur_plan::{Change, DataKind, PlanRequest};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
-use crate::views::UnreadableView;
 
 /// The values of the Secrets `request` edits as YAML. A key edit reads none: it is sent as a
 /// merge patch.
@@ -21,7 +21,7 @@ pub(super) async fn secret_values(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
-    unreadable: &[UnreadableView],
+    unreadable: &[Status],
 ) -> Result<BTreeMap<String, BTreeMap<String, Vec<u8>>>, ApiError> {
     let changes_keys = request.changes.iter().any(|c| {
         matches!(
@@ -32,9 +32,9 @@ pub(super) async fn secret_values(
             } | Change::CopyS3Keys(_)
         )
     });
-    if changes_keys && let Some(refused) = unreadable.iter().find(|u| u.resource == "secrets") {
+    if changes_keys && let Some(refused) = unreadable.iter().find(|u| u.resource() == "secrets") {
         return Err(read_problem(
-            ClusterError::Status(refused.kubernetes.clone()),
+            ClusterError::Status(refused.clone()),
             &format!("the Secrets in {project}"),
             list_read("", "secrets", Some(project)),
         ));

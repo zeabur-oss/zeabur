@@ -95,7 +95,12 @@ pub(super) async fn issuers(
             Ok(Some(found)) => {
                 let issuer = cert_manager::issuer(&found);
                 // A spec that does not read cannot say whether it issues wildcards.
-                if issuer.unread.iter().any(|gap| gap.path == "spec") {
+                if issuer
+                    .errors
+                    .iter()
+                    .flat_map(zeabur_model::Status::causes)
+                    .any(|c| c.field == "spec")
+                {
                     IssuerRead::Unreadable
                 } else {
                     IssuerRead::Found {

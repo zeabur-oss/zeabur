@@ -32,7 +32,7 @@ const creatable: Schemas.CreatableList = {
       resource: "deployments",
       kind: "Deployment",
       custom: false,
-      access: "allowed",
+      access: { allowed: true },
     },
     {
       group: "",
@@ -40,7 +40,7 @@ const creatable: Schemas.CreatableList = {
       resource: "services",
       kind: "Service",
       custom: false,
-      access: "allowed",
+      access: { allowed: true },
     },
     {
       group: "",
@@ -48,7 +48,7 @@ const creatable: Schemas.CreatableList = {
       resource: "secrets",
       kind: "Secret",
       custom: false,
-      access: "denied",
+      access: { allowed: false, denied: true },
     },
   ],
   clusterScoped: [{ group: "rbac.authorization.k8s.io", kind: "ClusterRole" }],

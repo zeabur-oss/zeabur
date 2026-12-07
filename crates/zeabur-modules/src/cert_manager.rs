@@ -6,7 +6,7 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status;
 
 use self::crd::{Acme, ClusterIssuer, ClusterIssuerSpec, ClusterIssuerStatus, ConditionStatus};
 use crate::{Read, try_parsed};
@@ -15,6 +15,7 @@ pub mod crd;
 
 /// The `apiVersion` of `ClusterIssuer`, named in a gap.
 const VERSION: &str = "cert-manager.io/v1";
+const KIND: &str = "ClusterIssuer";
 
 /// `cert-manager.io/v1` `ClusterIssuer`.
 pub const CLUSTER_ISSUERS: Read = Read {
@@ -55,7 +56,7 @@ pub struct IssuerView {
     pub message: Option<String>,
     /// Fields that could not be read, so a conclusion above is not known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<Status>,
 }
 
 /// The challenge solvers of an ACME issuer, `http01`, or `dns01` with the provider, and whether
@@ -82,7 +83,8 @@ fn acme_solvers(acme: &Acme) -> (Vec<String>, bool) {
 
 /// The spec and status of `object`, and the gap when a part does not read. A status that does not
 /// read leaves the spec; a spec that does not read leaves nothing.
-fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<ViewGap>) {
+fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<Status>) {
+    let name = object.metadata.name.as_deref().unwrap_or_default();
     match try_parsed::<ClusterIssuer>(object) {
         Ok(issuer) => (Some(issuer), None),
         Err(whole) => {
@@ -94,18 +96,34 @@ fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<ViewGap>) {
             match try_parsed::<ClusterIssuer>(&bare) {
                 Ok(issuer) if status.is_some() => (
                     Some(issuer),
-                    Some(ViewGap::unread("status", VERSION, &whole.error)),
+                    Some(Status::invalid_field(
+                        VERSION,
+                        KIND,
+                        name,
+                        "status",
+                        &whole.error,
+                    )),
                 ),
-                _ if object.data.get("spec").is_none() => {
-                    (None, Some(ViewGap::unset("spec", VERSION)))
-                }
-                _ => (None, Some(ViewGap::unread("spec", VERSION, &whole.error))),
+                _ if object.data.get("spec").is_none() => (
+                    None,
+                    Some(Status::required_field(VERSION, KIND, name, "spec")),
+                ),
+                _ => (
+                    None,
+                    Some(Status::invalid_field(
+                        VERSION,
+                        KIND,
+                        name,
+                        "spec",
+                        &whole.error,
+                    )),
+                ),
             }
         }
     }
 }
 
-/// One `ClusterIssuer` as Zeabur shows it. A part that does not read is a gap in `unread`, and
+/// One `ClusterIssuer` as Zeabur shows it. A part that does not read is an error in `errors`, and
 /// the conclusions that need it are unknown: a spec that does not read cannot issue wildcards.
 #[must_use]
 pub fn issuer(object: &DynamicObject) -> IssuerView {
@@ -132,7 +150,7 @@ pub fn issuer(object: &DynamicObject) -> IssuerView {
         wildcards,
         ready,
         message,
-        unread: gap.into_iter().collect(),
+        errors: gap.into_iter().collect(),
     }
 }
 
@@ -172,7 +190,7 @@ mod tests {
         assert!(view.wildcards);
         assert!(!view.staging);
         assert_eq!(view.ready, Readiness::Ready);
-        assert_eq!(view.unread, []);
+        assert_eq!(view.errors, []);
     }
 
     #[test]
@@ -212,12 +230,11 @@ mod tests {
         assert!(!view.wildcards);
         assert_eq!(view.solvers, Vec::<String>::new());
         assert_eq!(view.ready, Readiness::Unknown);
-        assert_eq!(view.unread.len(), 1);
-        assert_eq!(view.unread[0].path, "spec");
-        assert!(matches!(
-            view.unread[0].reason,
-            zeabur_model::ViewGapReason::Unread { .. }
-        ));
+        assert_eq!(view.errors.len(), 1);
+        assert_eq!(view.errors[0].reason, "Invalid");
+        let cause = &view.errors[0].causes()[0];
+        assert_eq!(cause.field, "spec");
+        assert_eq!(cause.reason, "FieldValueInvalid");
     }
 
     #[test]
@@ -231,7 +248,12 @@ mod tests {
         })));
         assert!(view.wildcards);
         assert_eq!(view.ready, Readiness::Unknown);
-        let paths: Vec<&str> = view.unread.iter().map(|g| g.path.as_str()).collect();
+        let paths: Vec<&str> = view
+            .errors
+            .iter()
+            .flat_map(Status::causes)
+            .map(|c| c.field.as_str())
+            .collect();
         assert_eq!(paths, ["status"]);
     }
 
@@ -243,7 +265,12 @@ mod tests {
         })));
         assert!(!view.wildcards);
         assert_eq!(view.ready, Readiness::Unknown);
-        let paths: Vec<&str> = view.unread.iter().map(|g| g.path.as_str()).collect();
+        let paths: Vec<&str> = view
+            .errors
+            .iter()
+            .flat_map(Status::causes)
+            .map(|c| c.field.as_str())
+            .collect();
         assert_eq!(paths, ["spec"]);
     }
 
@@ -256,7 +283,7 @@ mod tests {
         let view = issuer(&example);
         assert_eq!(view.solvers, ["dns01:route53"]);
         assert!(view.wildcards);
-        assert_eq!(view.unread, []);
+        assert_eq!(view.errors, []);
     }
 
     #[test]
@@ -273,6 +300,6 @@ mod tests {
         assert_eq!(view.solvers, ["dns01:futureDNS"]);
         assert!(view.wildcards);
         assert_eq!(view.ready, Readiness::Ready);
-        assert_eq!(view.unread, []);
+        assert_eq!(view.errors, []);
     }
 }

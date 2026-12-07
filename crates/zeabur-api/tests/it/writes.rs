@@ -608,17 +608,19 @@ mod tests {
             }
             s.admission_refusals.insert(
                 "Job/migrate".to_owned(),
-                zeabur_core::problem::KubernetesStatus {
-                    names_invalid_field: true,
+                zeabur_core::problem::Status {
                     details: Some(Box::new(zeabur_core::problem::StatusDetails {
-                        object: Some(("Job".to_owned(), "migrate".to_owned())),
-                        causes: vec![zeabur_core::problem::FieldCause {
+                        name: "migrate".to_owned(),
+                        group: "batch".to_owned(),
+                        kind: "Job".to_owned(),
+                        causes: vec![zeabur_core::problem::StatusCause {
                             field: "spec.template".to_owned(),
                             reason: "FieldValueInvalid".to_owned(),
                             message: "field is immutable".to_owned(),
                         }],
+                        retry_after_seconds: None,
                     })),
-                    ..zeabur_core::problem::KubernetesStatus::new(
+                    ..zeabur_core::problem::Status::new(
                         422,
                         "Invalid",
                         "Job.batch \"migrate\" is invalid: spec.template: Invalid value: \
@@ -683,7 +685,7 @@ mod tests {
         cluster.update(|s| {
             s.admission_refusals.insert(
                 "Deployment/web".to_owned(),
-                zeabur_core::problem::KubernetesStatus::new(
+                zeabur_core::problem::Status::new(
                     403,
                     "Forbidden",
                     "deployments.apps \"web\" is forbidden: exceeded quota: compute, requested: \
@@ -758,7 +760,7 @@ mod tests {
                 };
                 s.admission_refusals.insert(
                     "Deployment/web".to_owned(),
-                    zeabur_core::problem::KubernetesStatus::new(
+                    zeabur_core::problem::Status::new(
                         code,
                         reason,
                         format!(

@@ -23,7 +23,7 @@
 
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_model::{
-    ContainerStatusSummary, Health, Phase, PodSummary, ServiceStatus, StatusCause, StatusWord,
+    ContainerStatusSummary, Health, Phase, PodCause, PodSummary, ServiceStatus, StatusWord,
     WorkloadKind, WorkloadSummary,
 };
 
@@ -152,7 +152,7 @@ pub fn status(
                 .find_map(|status| status.last_termination.as_ref()?.reason.clone())
         });
         return ServiceStatus {
-            cause: StatusCause::of(reason.as_deref(), task),
+            cause: PodCause::of(reason.as_deref(), task),
             reason,
             ..of(Health::Fail, word)
         };

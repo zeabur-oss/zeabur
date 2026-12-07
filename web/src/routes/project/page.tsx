@@ -107,7 +107,7 @@ function ProjectBody({
 }: {
   project: string
   data: Project
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
 }) {
   const view = useView(project, data)
   const refused = refusedAmong(unreadable, refusedPlaces.services)
@@ -260,7 +260,7 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
         closeLabel={t("common.close")}
       >
         <GapList gaps={items} project={project} document={data} />
-        {gaps.data && gaps.data.unreadable.length > 0 ? (
+        {gaps.data && gaps.data.errors.length > 0 ? (
           <p className="type-meta text-muted-foreground">{t("gap.unreadable")}</p>
         ) : null}
       </Drawer>
@@ -389,7 +389,7 @@ function MapView({
 }: {
   project: string
   data: Project
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
 }) {
   const search = route.useSearch()
   const navigate = route.useNavigate()
@@ -412,7 +412,7 @@ function MapView({
   return (
     <>
       <Problems project={project} services={data.services} className="mb-4 shrink-0" />
-      <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.services)} />
+      <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.services)} />
       <ProjectMap project={project} data={data} selected={search.service} onSelect={select}>
         {wide ? (
           <aside className="w-80 shrink-0 overflow-y-auto border-l border-main px-5 py-5">
@@ -432,7 +432,7 @@ function ListView({
 }: {
   project: string
   data: Project
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
 }) {
   // After Back, Forward or a link, the filter box starts again from the URL.
   const entry = useHistoryIndex()
@@ -452,7 +452,7 @@ function ListView({
   )
   const services = (
     <div className="flex flex-col gap-3">
-      <RefusedKinds unreadable={refused(refusedPlaces.services)} />
+      <RefusedKinds errors={refused(refusedPlaces.services)} />
       <ServicesTable
         key={entry}
         project={project}

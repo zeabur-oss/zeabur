@@ -73,14 +73,14 @@ pub struct ServiceStatus {
     pub reason: Option<String>,
     /// What `reason` means, in one word a client translates; absent for a reason with no word.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<StatusCause>,
+    pub cause: Option<PodCause>,
 }
 
 /// What a failing pod's reason means for a person. An open set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub enum StatusCause {
+pub enum PodCause {
     /// A long-running container keeps exiting (`CrashLoopBackOff`, or `Error`).
     Crashing,
     /// A run of a Job or CronJob ended with an error (`Error`).
@@ -111,7 +111,7 @@ pub enum StatusCause {
     Security,
 }
 
-impl StatusCause {
+impl PodCause {
     /// The word for `reason`, as `kubectl get pods` shows it. `Error` is how a run ended: the
     /// run of a task (`task`) failed, and a service that keeps restarting crashed.
     #[must_use]
@@ -199,23 +199,17 @@ mod tests {
 
     #[test]
     fn a_reason_names_its_cause() {
+        assert_eq!(PodCause::of(Some("Error"), false), Some(PodCause::Crashing));
+        assert_eq!(PodCause::of(Some("Error"), true), Some(PodCause::RunFailed));
         assert_eq!(
-            StatusCause::of(Some("Error"), false),
-            Some(StatusCause::Crashing)
+            PodCause::of(Some("ImagePullBackOff"), false),
+            Some(PodCause::ImagePull)
         );
         assert_eq!(
-            StatusCause::of(Some("Error"), true),
-            Some(StatusCause::RunFailed)
+            PodCause::of(Some("Unschedulable"), false),
+            Some(PodCause::WaitingForRoom)
         );
-        assert_eq!(
-            StatusCause::of(Some("ImagePullBackOff"), false),
-            Some(StatusCause::ImagePull)
-        );
-        assert_eq!(
-            StatusCause::of(Some("Unschedulable"), false),
-            Some(StatusCause::WaitingForRoom)
-        );
-        assert_eq!(StatusCause::of(Some("Whatever"), false), None);
-        assert_eq!(StatusCause::of(None, false), None);
+        assert_eq!(PodCause::of(Some("Whatever"), false), None);
+        assert_eq!(PodCause::of(None, false), None);
     }
 }

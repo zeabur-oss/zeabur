@@ -135,11 +135,11 @@ pub(crate) async fn list(
         view.project_roles = identity.project_roles;
         view.api_tokens = found.api_tokens;
         view.can_manage_tokens = can_tokens;
-        view.unreadable = found.unreadable;
+        view.errors = found.unreadable;
         return Ok(Json(view));
     };
     directory.projects = found.projects;
-    directory.unreadable.extend(found.unreadable);
+    directory.errors.extend(found.unreadable);
     let mut view = directory.view(
         namespace,
         Some(&you),
@@ -159,7 +159,7 @@ pub(crate) async fn list(
 struct Access {
     projects: Option<std::collections::BTreeMap<String, Vec<access::ProjectGrant>>>,
     api_tokens: Vec<tokens::ApiTokenView>,
-    unreadable: Vec<crate::views::UnreadableView>,
+    unreadable: Vec<zeabur_core::problem::Status>,
 }
 
 /// Revokes a setup link that has not been used. One already used or expired is gone already.
@@ -306,10 +306,7 @@ pub(crate) async fn remove_passkey(
 }
 
 impl MembersView {
-    fn not_installed(
-        setup_links: SetupLinks,
-        can_manage: crate::projects::namespace::Permission,
-    ) -> Self {
+    fn not_installed(setup_links: SetupLinks, can_manage: zeabur_model::AccessReview) -> Self {
         Self {
             id: "members".to_owned(),
             installed: false,
@@ -321,9 +318,8 @@ impl MembersView {
             assignable_roles: access::ProjectRole::ALL.to_vec(),
             default_role: access::ProjectRole::DEFAULT,
             api_tokens: Vec::new(),
-            can_manage_tokens: crate::projects::namespace::Permission::Unknown,
-            unreadable: Vec::new(),
-            undecoded: Vec::new(),
+            can_manage_tokens: zeabur_model::AccessReview::default(),
+            errors: Vec::new(),
         }
     }
 }

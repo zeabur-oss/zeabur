@@ -153,7 +153,7 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
     tab: asked !== undefined && shown.includes(asked) ? asked : ("overview" as Tab),
     shown,
     gates: useGates(project),
-    unreadable: useQuery(projectQuery(project)).data?.unreadable ?? [],
+    unreadable: useQuery(projectQuery(project)).data?.errors ?? [],
     deleter: usePlanner(
       project,
       () =>

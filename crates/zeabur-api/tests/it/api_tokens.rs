@@ -318,7 +318,7 @@ mod tests {
         let (status, body) = send(&app, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["installed"], false);
-        assert_eq!(body["canManageTokens"], "allowed");
+        assert_eq!(body["canManageTokens"], json!({"allowed": true}));
         assert_eq!(
             item(&body["apiTokens"], "ci").unwrap()["projects"],
             json!([{"project": "shop", "role": "viewer"}])
@@ -412,7 +412,11 @@ mod tests {
         let app = TestApi::new(&cluster).with_settings(settings()).router();
         let (status, body) = send(&app, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["canManageTokens"], "denied", "{body}");
+        assert_eq!(
+            body["canManageTokens"],
+            json!({"allowed": false, "denied": true}),
+            "{body}"
+        );
     }
 
     #[tokio::test]

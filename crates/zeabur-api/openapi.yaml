@@ -5328,6 +5328,29 @@ components:
       - ReadWriteOncePod
       - ReadWriteMany
       - ReadOnlyMany
+    AccessReview:
+      type: object
+      description: |-
+        Whether the person may do something: the `status` of a `SubjectAccessReview`
+        (`authorization.k8s.io/v1` `SubjectAccessReviewStatus`).
+
+        A review that could not be made is neither allowed nor denied, with the error in
+        `evaluationError`: only trying tells.
+      required:
+      - allowed
+      properties:
+        allowed:
+          type: boolean
+          description: The action is allowed.
+        denied:
+          type: boolean
+          description: The action is denied. Neither `allowed` nor `denied` means no rule decides it.
+        evaluationError:
+          type: string
+          description: Why the review could not be made.
+        reason:
+          type: string
+          description: Why, as the authorizer wrote it.
     AccountRole:
       type: string
       description: A product role in a project, from the person's rights there.
@@ -5856,7 +5879,15 @@ components:
       - state
       - scheduledBy
       - points
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
+            unreadable object may be a schedule or a later run of it.
         points:
           type: array
           items:
@@ -5875,14 +5906,6 @@ components:
         target:
           $ref: "#/components/schemas/BackupTarget"
           description: The target.
-        unreadable:
-          type: array
-          items:
-            type: string
-          description: |-
-            The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
-            Neither answer above is then certain: the unreadable object may be a schedule or a later
-            run of it.
     BackupDeletion:
       type: object
       description: A backup of the project, and whether it goes with it.
@@ -5935,7 +5958,6 @@ components:
       description: One backup provider of this build.
       required:
       - module
-      - state
       properties:
         component:
           oneOf:
@@ -5944,12 +5966,16 @@ components:
               The catalogue component that provides it, what to install when it is not
               installed.
           - type: "null"
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why its objects could not be read: `404 NotFound` when its API is not served, the
+              refusal when the person may not read them. Absent when they were read.
+          - type: "null"
         module:
           type: string
           description: The module (`k8up`).
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether it could be read.
     BackupRun:
       type: object
       description: One backup run.
@@ -5959,6 +5985,14 @@ components:
       - targets
       - outcome
       properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the object could not be read: `422 Invalid` when it does not match its definition.
+              Every other field is then empty or unknown, and the run counts for no target and for no
+              restore.
+          - type: "null"
         finishedAt:
           type:
           - string
@@ -6004,13 +6038,6 @@ components:
           description: >-
             What it covered. For an unreadable run, the cluster it names, when it still
             says.
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the run counts for no target and for no restore.
     BackupSchedule:
       type: object
       description: One backup schedule.
@@ -6038,6 +6065,13 @@ components:
           - string
           - "null"
           description: The S3 endpoint it writes to, when the provider names one.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the object could not be read: `422 Invalid` when it does not match its definition.
+              Every other field is then empty, and the schedule covers no target.
+          - type: "null"
         name:
           type: string
           description: The provider's object, `<namespace>/<name>`.
@@ -6083,13 +6117,6 @@ components:
           items:
             $ref: "#/components/schemas/BackupTarget"
           description: What it covers in the project.
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty, and the schedule covers no target.
     BackupState:
       type: string
       description: >-
@@ -6142,6 +6169,11 @@ components:
           description: |-
             The backup it is about: the newest one with a known outcome, for `failed`, `running`
             and `ok`.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why the state is `unknown`: the read that failed."
+          - type: "null"
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
@@ -8426,29 +8458,22 @@ components:
       required:
       - projects
       - read
-      - unread
       properties:
         projects:
           type: array
           items:
             $ref: "#/components/schemas/ProjectBackupTargets"
-          description: Projects with a failing or unreadable target, the most failing first.
+          description: |-
+            Projects with a failing or unknown target, or whose backups could not be read in full, the
+            most failing first.
         read:
           type: integer
           description: How many projects were read.
           minimum: 0
-        unread:
-          type: array
-          items:
-            type: string
-          description: |-
-            Projects whose backups could not be read in full: the read failed, or the project's
-            Backups tab names something in `unreadable`.
     ClusterBackups:
       type: object
       description: The cluster's backups as Velero keeps them.
       required:
-      - state
       - namespace
       - locations
       - schedules
@@ -8457,7 +8482,7 @@ components:
       - totalBackups
       - canChange
       - canRestore
-      - unreadable
+      - errors
       - providers
       - verdict
       properties:
@@ -8467,11 +8492,23 @@ components:
             $ref: "#/components/schemas/VeleroBackup"
           description: The newest backups, newest first, a hundred at most.
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may create schedules in Velero's namespace.
         canRestore:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may create restores in Velero's namespace.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why Velero's objects could not be read: `404 NotFound` when Velero is not installed, the
+              refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         keysFrom:
           type:
           - string
@@ -8502,18 +8539,10 @@ components:
           items:
             $ref: "#/components/schemas/VeleroSchedule"
           description: When they run.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether Velero is installed and its objects could be read.
         totalBackups:
           type: integer
           description: How many backups there are.
           minimum: 0
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
@@ -8628,28 +8657,31 @@ components:
       type: object
       description: The cluster's `ClusterIssuers`.
       required:
-      - state
       - issuers
-      - unreadable
+      - errors
       properties:
         default:
           type:
           - string
           - "null"
           description: The issuer a new domain gets when none is chosen.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the issuers could not be read: `404 NotFound` when cert-manager is not installed, the
+              refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         issuers:
           type: array
           items:
             $ref: "#/components/schemas/IssuerView"
           description: The issuers, by name.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether cert-manager is installed and its issuers could be read.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     ClusterKind:
       type: object
       description: A kind that belongs to the whole cluster.
@@ -8682,10 +8714,10 @@ components:
       required:
       - id
       - canChange
-      - unreadable
+      - errors
       properties:
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: >-
             Whether the person may change it, as far as their RBAC rules in that namespace
             tell.
@@ -8696,6 +8728,11 @@ components:
           description: |-
             The name Zeabur was installed with (`ZEABUR_CLUSTER_NAME`); absent when it was not given
             one.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The settings ConfigMap, when it could not be read.
         id:
           type: string
           description: "`settings/cluster-name`."
@@ -8711,11 +8748,6 @@ components:
               The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a person's
               computer).
           - type: "null"
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: The settings ConfigMap, when it could not be read.
     ClusterRights:
       type: object
       description: |-
@@ -8727,15 +8759,15 @@ components:
       - changeBackups
       properties:
         changeBackups:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: |-
             Set up Velero backups: `create` on `schedules.velero.io` in every namespace. The backups
             page asks again in Velero's own namespace.
         changeNodes:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: "Change nodes (labels, taints, cordon): `patch` on nodes."
         deleteNodes:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: "Remove nodes: `delete` on nodes."
     ClusterRole:
       type: string
@@ -8837,8 +8869,13 @@ components:
       - podScan
       - podsScanned
       - metrics
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         id:
           type: string
           description: "`cluster/usage`."
@@ -8866,11 +8903,6 @@ components:
         totals:
           $ref: "#/components/schemas/UsageTotals"
           description: Every namespace together.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         window:
           type:
           - string
@@ -9963,7 +9995,7 @@ components:
       - access
       properties:
         access:
-          $ref: "#/components/schemas/ObjectAccess"
+          $ref: "#/components/schemas/AccessReview"
           description: "Whether the person may create it: denied in a read-only project, else unknown."
         custom:
           type: boolean
@@ -10128,6 +10160,16 @@ components:
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            The fields that do not read, each leaving out only what needs it: the state without the
+            instance count, the connection without the bootstrap, a shown value without its field.
+            When the object does not match its definition at all, the error names no field and
+            everything else is empty: the row stands for an object that is there, not for a healthy
+            one.
         group:
           type:
           - string
@@ -10220,20 +10262,6 @@ components:
           description: |-
             Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
             export it.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: |-
-            The fields that do not read, each leaving out only what needs it: the state without the
-            instance count, the connection without the bootstrap, a shown value without its field.
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why it could not be read, when it does not match its definition. Everything else is then
-            empty: the row stands for an object that is there, not for a healthy one.
         version:
           type:
           - string
@@ -10338,6 +10366,13 @@ components:
               The archive of the write-ahead log fails; absent when it works or has not started.
               `ready` is false then, and this tells it apart from a database that is still starting.
           - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            The fields of the database or of its store that do not read, so what backups can do is not
+            known. The answers above that need them are then empty.
         ready:
           type: boolean
           description: |-
@@ -10365,13 +10400,6 @@ components:
           - $ref: "#/components/schemas/DatabaseBackupStore"
             description: Where they go, when set up.
           - type: "null"
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: |-
-            The fields of the database or of its store that do not read, so what backups can do is not
-            known. The answers above that need them are then empty.
     DatabaseConnection:
       type: object
       description: Where and as whom to connect, inside the cluster.
@@ -10448,15 +10476,15 @@ components:
       required:
       - engine
       - module
-      - state
-      - backups
       properties:
-        backups:
-          $ref: "#/components/schemas/ProviderState"
-          description: |-
-            Whether what its databases' backups are read from could be read: the Barman Cloud
-            plugin's `ObjectStore`s and the operator's backups for PostgreSQL, the backup objects and
-            Jobs for the others. With no database here, nothing is read and it is `state`.
+        backupsError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why what its databases' backups are read from could not be read: the Barman Cloud
+              plugin's `ObjectStore`s and the operator's backups for PostgreSQL, the backup objects and
+              Jobs for the others. With no database here, nothing is read and it is `error`.
+          - type: "null"
         component:
           oneOf:
           - $ref: "#/components/schemas/ComponentRef"
@@ -10465,15 +10493,19 @@ components:
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why its objects could not be read: `404 NotFound` when its API is not served, the refusal
+              when the person may not read them. Absent when they were read.
+          - type: "null"
         module:
           type: string
           description: The operator's module (`cloudnative-pg`).
         restart:
           type: boolean
           description: Zeabur can restart its databases.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether its objects could be read.
         unmanaged:
           type: boolean
           description: |-
@@ -10922,10 +10954,10 @@ components:
       - default
       - target
       - canChange
-      - unreadable
+      - errors
       properties:
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may change them.
         clusterIssuer:
           type:
@@ -10937,6 +10969,11 @@ components:
           items:
             type: string
           description: The suffixes Zeabur was installed with (`ZEABUR_DOMAIN_SUFFIXES`).
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         id:
           type: string
           description: "`settings/domains`."
@@ -10960,11 +10997,6 @@ components:
           description: |-
             The addresses the cluster's Ingresses are served on: what a wildcard record points to.
             Empty when none could be read.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     DrainPodSelector:
       type: string
       description: The drain flag that leaves Zeabur's terminal pods out.
@@ -11262,8 +11294,13 @@ components:
       - id
       - generatedAt
       - markdown
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; the text names them too.
         generatedAt:
           type: string
           format: date-time
@@ -11274,11 +11311,6 @@ components:
         markdown:
           type: string
           description: The text to copy.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Reads the person was refused; the text names them too.
     ExitReason:
       type: string
       description: How a terminal's process ended, when it gave no exit code.
@@ -11409,27 +11441,6 @@ components:
       - upstream
       - zeabur
       - unknown
-    FieldCause:
-      type: object
-      description: |-
-        A field kube-apiserver, or an admission webhook, found invalid: one of the `causes` in its
-        `Status` details [api-conventions].
-
-        [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
-      required:
-      - field
-      properties:
-        field:
-          type: string
-          description: |-
-            The field, as kube-apiserver writes it (`spec.replicas`,
-            `spec.template.spec.containers[0].image`).
-        message:
-          type: string
-          description: kube-apiserver's message about the field.
-        reason:
-          type: string
-          description: Why, as a machine-readable cause (`FieldValueInvalid`, `FieldValueRequired`, …).
     FieldChange:
       type: object
       description: One changed field.
@@ -12075,18 +12086,18 @@ components:
       description: What a project or the cluster is missing.
       required:
       - items
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; rules that need them did not run on their facts.
         items:
           type: array
           items:
             $ref: "#/components/schemas/Gap"
           description: "The findings: warnings first, then by rule and subject."
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Reads the person was refused; rules that need them did not run on their facts.
     GapSeverity:
       type: string
       description: How much a gap matters.
@@ -12216,7 +12227,7 @@ components:
       - namespace
       - canChange
       - webUrl
-      - unreadable
+      - errors
       properties:
         app:
           oneOf:
@@ -12224,8 +12235,13 @@ components:
             description: The App; absent when there is none, or when the person may not read its Secret.
           - type: "null"
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may make the App and grant its installations.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         installations:
           type:
           - array
@@ -12241,11 +12257,6 @@ components:
         namespace:
           type: string
           description: Zeabur Builder's namespace, where the App is kept.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         webUrl:
           type: string
           description: Where people open GitHub, `https://github.com`.
@@ -12996,18 +13007,18 @@ components:
       description: The incidents found, and the reads that were refused.
       required:
       - items
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; incidents they would have shown are missing.
         items:
           type: array
           items:
             $ref: "#/components/schemas/Incident"
           description: The incidents, sorted by id.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Reads the person was refused; incidents they would have shown are missing.
     InferredFrom:
       type: string
       description: |-
@@ -13259,6 +13270,11 @@ components:
       - wildcards
       - ready
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Fields that could not be read, so a conclusion above is not known.
         message:
           type:
           - string
@@ -13278,11 +13294,6 @@ components:
         staging:
           type: boolean
           description: It uses Let's Encrypt's staging server.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: Fields that could not be read, so a conclusion above is not known.
         wildcards:
           type: boolean
           description: It can issue wildcard certificates. `false` when its solvers cannot be read.
@@ -13359,34 +13370,6 @@ components:
         kind:
           type: string
           description: The kind.
-    KubernetesStatus:
-      type: object
-      description: The answer kube-apiserver gave, unchanged.
-      required:
-      - code
-      - reason
-      - message
-      properties:
-        code:
-          type: integer
-          format: int32
-          description: HTTP status code.
-          minimum: 0
-        message:
-          type: string
-          description: kube-apiserver's message.
-        reason:
-          type: string
-          description: Machine-readable reason (`Forbidden`, `NotFound`, …).
-        retryAfterSeconds:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: |-
-            How long kube-apiserver asked clients to wait before retrying
-            (`details.retryAfterSeconds`).
-          minimum: 0
     LabelVolumeChange:
       type: object
       description: A [`Change::LabelVolume`]. A key the claim has already is set to the new value.
@@ -13519,8 +13502,13 @@ components:
       - lines
       - limit
       - truncated
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The right the person lacks, when they may not read the history.
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/logs/history`."
@@ -13551,11 +13539,6 @@ components:
         truncated:
           type: boolean
           description: Whether there were more lines in the range than returned.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: The right the person lacks, when they may not read the history.
     LogHistoryLine:
       type: object
       description: One line.
@@ -14103,8 +14086,7 @@ components:
       - projectRoles
       - assignableRoles
       - defaultRole
-      - unreadable
-      - undecoded
+      - errors
       properties:
         apiTokens:
           type: array
@@ -14117,16 +14099,24 @@ components:
             $ref: "#/components/schemas/ProjectRole"
           description: The roles a member can be given in a project, in the order to offer them.
         canManage:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may create invitations, as far as their rules tell.
         canManageTokens:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: |-
             Whether the person may create API tokens: `create serviceaccounts` in the token
             namespace.
         defaultRole:
           $ref: "#/components/schemas/ProjectRole"
           description: The role a new member gets in a project unless another is chosen.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            What could not be read, which is left out of the members and invitations above: kinds the
+            person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
+            whose shape Zeabur does not know.
         id:
           type: string
           description: "`members`."
@@ -14151,20 +14141,6 @@ components:
         setupLinks:
           $ref: "#/components/schemas/SetupLinks"
           description: Whether setup links can be made and redeemed.
-        undecoded:
-          type: array
-          items:
-            $ref: "#/components/schemas/UndecodedView"
-          description: |-
-            Zeabur Identity's objects whose shape Zeabur does not know, which are left out of the
-            members and invitations above.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: |-
-            Kinds the person may not read (invitations, grants, role bindings), whose parts are left
-            out.
     MemorySplit:
       type: object
       description: |-
@@ -14246,16 +14222,21 @@ components:
       - source
       - canChange
       - state
-      - unreadable
+      - errors
       properties:
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: >-
             Whether the person may change it, as far as their RBAC rules in that namespace
             tell.
         default:
           type: string
           description: What the server was started with (`ZEABUR_METRICS_SERVICE`).
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "What could not be read: the settings ConfigMap, or the store through the proxy."
         id:
           type: string
           description: "`settings/metrics-store`."
@@ -14280,11 +14261,6 @@ components:
               The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a
               person's computer).
           - type: "null"
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: "What could not be read: the settings ConfigMap, or the store through the proxy."
     Mount:
       type: object
       description: One volume mount of a container.
@@ -14763,7 +14739,7 @@ components:
       - unscheduledPods
       - metrics
       - disk
-      - unreadable
+      - errors
       - thresholds
       - attention
       - worstFirst
@@ -14776,6 +14752,11 @@ components:
         disk:
           $ref: "#/components/schemas/DiskState"
           description: Whether the nodes' disks could be read.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         items:
           type: array
           items:
@@ -14797,11 +14778,6 @@ components:
         totals:
           $ref: "#/components/schemas/NodeTotals"
           description: Totals over every node.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         unscheduledPods:
           type: integer
           description: Pods not yet placed on a node.
@@ -15209,20 +15185,19 @@ components:
       type: object
       description: The channels of a project or of the cluster.
       required:
-      - state
       - namespace
       - events
       - channels
       - verdict
       - canChange
       - canTest
-      - unreadable
+      - errors
       properties:
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may add, change and remove channels.
         canTest:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may send a test.
         channels:
           type: array
@@ -15234,6 +15209,20 @@ components:
           - $ref: "#/components/schemas/ComponentRef"
             description: The catalogue component that installs the operator.
           - type: "null"
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the channels could not be read: `404 NotFound` when the operator's API is not served,
+              the refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            What could not be read: a refusal, or a channel that does not read as a
+            `VMAlertmanagerConfig`, so it is not in `channels`.
         events:
           type: array
           items:
@@ -15249,21 +15238,6 @@ components:
               Whether Zeabur's alert rules are installed as this Zeabur writes them; for the cluster
               only, absent when they could not be read.
           - type: "null"
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether the operator's API is served and the channels could be read.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: >-
-            The channels that do not read as a `VMAlertmanagerConfig`, so they are not in
-            `channels`.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         verdict:
           $ref: "#/components/schemas/ChannelsVerdict"
           description: Whether alerts reach anyone.
@@ -15413,13 +15387,6 @@ components:
             enum:
             - rules
       description: What to plan.
-    ObjectAccess:
-      type: string
-      description: Whether the person may list a kind, as a list answered.
-      enum:
-      - allowed
-      - denied
-      - unknown
     ObjectDocument:
       type: object
       description: One object as YAML.
@@ -15433,10 +15400,10 @@ components:
       - canDelete
       properties:
         canDelete:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: "Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it."
         canEdit:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: "Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it."
         failedCondition:
           type:
@@ -15502,8 +15469,10 @@ components:
       - items
       properties:
         access:
-          $ref: "#/components/schemas/ObjectAccess"
-          description: Whether the person may list it.
+          $ref: "#/components/schemas/AccessReview"
+          description: |-
+            Whether the person may list it, as the list answered: neither allowed nor denied when it
+            was not listed.
         curated:
           type: boolean
           description: One of the kinds a project usually holds, read without being asked for.
@@ -15566,8 +15535,13 @@ components:
       - id
       - items
       - scanned
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Kinds the person may not list.
         id:
           type: string
           description: "`projects/<p>/objects`."
@@ -15581,11 +15555,6 @@ components:
         scanned:
           type: boolean
           description: Every kind that controllers do not generate was read (`?all=true`).
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Kinds the person may not list.
     ObjectName:
       type: object
       description: An object of the project, by kind and name.
@@ -16006,15 +15975,6 @@ components:
           description: |-
             When the object was last written by a field manager that owns the key (for an `envFrom`
             import, any key).
-    Permission:
-      type: string
-      description: >-
-        Whether the person may change something, as one `SelfSubjectAccessReview`
-        answers.
-      enum:
-      - allowed
-      - denied
-      - unknown
     Phase:
       type: string
       description: |-
@@ -16132,12 +16092,12 @@ components:
         description: The roots and Other resources.
       - type: object
         required:
-        - unreadable
+        - errors
         properties:
-          unreadable:
+          errors:
             type: array
             items:
-              $ref: "#/components/schemas/UnreadableView"
+              $ref: "#/components/schemas/Status"
             description: The kinds the person could not read; their objects are missing.
       description: The objects of a project, placed.
     PlacementRule:
@@ -17290,6 +17250,24 @@ components:
       description: |-
         How a planned write changes its object: a new object is created whole, an existing one is
         patched or deleted. Creations and patches go as the field manager `zeabur`.
+    PodCause:
+      type: string
+      description: What a failing pod's reason means for a person. An open set.
+      enum:
+      - crashing
+      - runFailed
+      - outOfMemory
+      - imagePull
+      - imageName
+      - configMissing
+      - cantStart
+      - waitingForRoom
+      - starting
+      - evicted
+      - releaseStuck
+      - gaveUp
+      - buildFailed
+      - security
     PodScan:
       type: string
       description: How much of the pods were read for the requests. An open set.
@@ -17319,7 +17297,7 @@ components:
       properties:
         cause:
           oneOf:
-          - $ref: "#/components/schemas/StatusCause"
+          - $ref: "#/components/schemas/PodCause"
             description: What that reason means, when Zeabur knows it.
           - type: "null"
         containerStatuses:
@@ -17724,7 +17702,7 @@ components:
         fields:
           type: array
           items:
-            $ref: "#/components/schemas/FieldCause"
+            $ref: "#/components/schemas/StatusCause"
           description: The fields kube-apiserver found invalid, so a form can mark them.
         fix:
           type: string
@@ -17742,7 +17720,7 @@ components:
           description: The category.
         kubernetes:
           oneOf:
-          - $ref: "#/components/schemas/KubernetesStatus"
+          - $ref: "#/components/schemas/Status"
             description: kube-apiserver's own answer, when the problem came from the cluster.
           - type: "null"
         managedBy:
@@ -17897,7 +17875,13 @@ components:
       required:
       - project
       - targets
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read of the project's backups.
         project:
           type: string
           description: The project's namespace.
@@ -17915,7 +17899,7 @@ components:
       - schedules
       - providers
       - keysFrom
-      - unreadable
+      - errors
       properties:
         cluster:
           oneOf:
@@ -17931,6 +17915,11 @@ components:
           description: |-
             One row per claim, then per database, then the namespace. A database's claims have no
             row of their own: they are backed up with the database.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         keysFrom:
           type: object
           description: |-
@@ -17950,11 +17939,6 @@ components:
           items:
             $ref: "#/components/schemas/BackupSchedule"
           description: Every schedule that covers something of the project.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         unscheduled:
           type: array
           items:
@@ -17975,12 +17959,12 @@ components:
           outOfMemory:
             type: boolean
             description: "Its newest build ran out of memory: a higher build memory fixes it."
-          refused:
+          rejectedCredentials:
             oneOf:
-            - $ref: "#/components/schemas/RefusedCredentials"
+            - $ref: "#/components/schemas/RejectedCredentials"
               description: >-
-                The credentials the Git host refused, when it refused them and no run is under
-                way.
+                The credentials the Git host rejected, when it rejected them and no run is
+                under way.
             - type: "null"
       description: A `Build`, and what its problem and its newest run say.
     ProjectBuildLimits:
@@ -18026,12 +18010,11 @@ components:
       type: object
       description: A project's builds.
       required:
-      - state
       - builds
       - runs
       - building
       - keelWebhook
-      - unreadable
+      - errors
       properties:
         agent:
           oneOf:
@@ -18054,6 +18037,18 @@ components:
           - $ref: "#/components/schemas/ComponentRef"
             description: The catalogue component that installs Zeabur Builder.
           - type: "null"
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the `Build`s could not be read: `404 NotFound` when Zeabur Builder is not installed,
+              the refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         keelWebhook:
           type: string
           description: >-
@@ -18064,22 +18059,19 @@ components:
           items:
             $ref: "#/components/schemas/ProjectBuildRun"
           description: Their runs, newest first.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether Zeabur Builder could be read.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     ProjectDatabases:
       type: object
       description: A project's databases.
       required:
       - operators
       - items
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         items:
           type: array
           items:
@@ -18090,11 +18082,6 @@ components:
           items:
             $ref: "#/components/schemas/DatabaseOperator"
           description: One per operator this build knows.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     ProjectDeleting:
       type: object
       description: A project whose Namespace is being deleted.
@@ -18195,9 +18182,14 @@ components:
         required:
         - id
         - health
-        - unreadable
+        - errors
         - extensions
         properties:
+          errors:
+            type: array
+            items:
+              $ref: "#/components/schemas/Status"
+            description: Kinds the person could not list; the projection is missing what they hide.
           extensions:
             $ref: "#/components/schemas/ProjectExtensions"
             description: >-
@@ -18209,11 +18201,6 @@ components:
           id:
             type: string
             description: "`projects/<name>`."
-          unreadable:
-            type: array
-            items:
-              $ref: "#/components/schemas/UnreadableView"
-            description: Kinds the person could not list; the projection is missing what they hide.
       description: |-
         A project: its services, the resources they use and how they relate, read as the person.
 
@@ -18365,7 +18352,7 @@ components:
       - canCreate
       properties:
         canCreate:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: >-
             Whether the person may create a project (`create` on `namespaces`,
             cluster-wide).
@@ -18401,21 +18388,21 @@ components:
             type: boolean
             description: It carries Zeabur's project label.
           canAdopt:
-            $ref: "#/components/schemas/Permission"
+            $ref: "#/components/schemas/AccessReview"
             description: |-
               Whether the person may adopt it or let it go: patch it, and where the admission policy
               guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
               limits needs the same.
           canChange:
-            $ref: "#/components/schemas/Permission"
+            $ref: "#/components/schemas/AccessReview"
             description: "Whether the person may patch the Namespace: change its details."
           canReadLogs:
-            $ref: "#/components/schemas/Permission"
+            $ref: "#/components/schemas/AccessReview"
             description: >-
               Whether you may read the pods' logs (`get` on `pods/log`), which a Viewer may
               not.
           canReadSecrets:
-            $ref: "#/components/schemas/Permission"
+            $ref: "#/components/schemas/AccessReview"
             description: |-
               Whether you may read secret values (`get` on `secrets`), which a Viewer may not. A
               read-only project may still allow it.
@@ -18483,15 +18470,26 @@ components:
       description: A project's object storage.
       required:
       - module
-      - state
       - items
-      - unreadable
+      - errors
       properties:
         component:
           oneOf:
           - $ref: "#/components/schemas/ComponentRef"
             description: The catalogue component that installs the operator.
           - type: "null"
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why its objects could not be read: `404 NotFound` when its API is not served, the refusal
+              when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         items:
           type: array
           items:
@@ -18500,14 +18498,6 @@ components:
         module:
           type: string
           description: The operator's module (`seaweedfs-operator`).
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether its objects could be read.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     ProjectPlacement:
       type: object
       description: The objects of a project, placed.
@@ -18538,11 +18528,23 @@ components:
       description: What the recommender suggests for a project's workloads.
       required:
       - id
-      - state
       - measured
       - unmeasured
-      - unreadable
+      - errors
       properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the autoscalers could not be read: `404 NotFound` when the cluster does not serve
+              `VerticalPodAutoscaler`, the refusal when the person may not read them. Absent when they
+              were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         id:
           type: string
           description: "`projects/{project}/recommendations`."
@@ -18551,11 +18553,6 @@ components:
           items:
             $ref: "#/components/schemas/MeasuredWorkload"
           description: The workloads an autoscaler measures.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: |-
-            Whether the autoscalers could be read: `not-installed` when the cluster does not serve
-            `VerticalPodAutoscaler`.
         unmeasured:
           type: array
           items:
@@ -18563,11 +18560,6 @@ components:
           description: >-
             The Deployments and StatefulSets no autoscaler measures, which no controller
             owns.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     ProjectRepository:
       type: object
       description: A repository a project may build with an installation.
@@ -18598,7 +18590,7 @@ components:
       - id
       - classes
       - claims
-      - unreadable
+      - errors
       properties:
         claims:
           type: array
@@ -18612,16 +18604,16 @@ components:
           description: >-
             The cluster's `StorageClasses`, the default first; empty when they may not be
             listed.
-        id:
-          type: string
-          description: "`projects/{project}/storage`."
-        unreadable:
+        errors:
           type: array
           items:
-            $ref: "#/components/schemas/UnreadableView"
+            $ref: "#/components/schemas/Status"
           description: |-
             What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
             `persistentvolumes`.
+        id:
+          type: string
+          description: "`projects/{project}/storage`."
     ProjectSummary:
       allOf:
       - $ref: "#/components/schemas/ProjectDetails"
@@ -18641,7 +18633,7 @@ components:
               it only adds the label.
           canAdopt:
             oneOf:
-            - $ref: "#/components/schemas/Permission"
+            - $ref: "#/components/schemas/AccessReview"
               description: |-
                 Whether the person may adopt it, as `canAdopt` of the namespace. Only for namespaces that
                 are not projects yet, not deleted and not kept by Kubernetes.
@@ -18693,8 +18685,13 @@ components:
       - id
       - state
       - pods
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         id:
           type: string
           description: "`projects/{project}/usage`."
@@ -18712,11 +18709,6 @@ components:
         state:
           $ref: "#/components/schemas/MetricsState"
           description: Whether usage could be read.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
         window:
           type:
           - string
@@ -18798,13 +18790,6 @@ components:
         warnBeforeEdit:
           type: boolean
           description: A direct edit is likely to be reverted, so a client warns before making one.
-    ProviderState:
-      type: string
-      description: Whether a provider's objects could be read.
-      enum:
-      - installed
-      - not-installed
-      - refused
     PublicPortChange:
       type: object
       description: A [`Change::PublicPort`].
@@ -19169,12 +19154,6 @@ components:
         service:
           type: string
           description: The database service, by Kubernetes name.
-    RefusedCredentials:
-      type: string
-      description: Which credentials a Git host refused.
-      enum:
-      - deployKey
-      - token
     RegistryLogin:
       type: object
       description: A login to a private registry.
@@ -19192,6 +19171,12 @@ components:
         username:
           type: string
           description: The user name.
+    RejectedCredentials:
+      type: string
+      description: Which credentials a Git host rejected.
+      enum:
+      - deployKey
+      - token
     Release:
       type: object
       description: One Kubernetes minor release and its support window. Dates are `YYYY-MM-DD`.
@@ -19540,6 +19525,11 @@ components:
       - into
       - sameName
       properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why Velero's list could not be read.
+          - type: "null"
         into:
           type: string
           description: The namespace it is restored into.
@@ -19554,11 +19544,6 @@ components:
         source:
           type: string
           description: The namespace restored.
-        unread:
-          type:
-          - string
-          - "null"
-          description: Why Velero's list could not be read.
     RevealedSecret:
       type: object
       description: A Secret's values, shown because the person asked.
@@ -19744,7 +19729,7 @@ components:
       - old
       - oldReady
       - evidence
-      - unreadable
+      - errors
       properties:
         desired:
           type: integer
@@ -19755,6 +19740,11 @@ components:
           items:
             $ref: "#/components/schemas/Diagnosis"
           description: The diagnoses of the new pods.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused.
         evidence:
           type: array
           items:
@@ -19795,11 +19785,6 @@ components:
         status:
           $ref: "#/components/schemas/RolloutStatus"
           description: Where it stands.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Reads the person was refused.
         updated:
           type: integer
           format: int32
@@ -19866,6 +19851,14 @@ components:
           - $ref: "#/components/schemas/RouteMiddleware"
             description: The Traefik `errors` middleware Zeabur makes to show the project's error pages.
           - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            The fields of the object that are set and do not read. The route is shown without them, so
+            what it says about hostnames and backends may be incomplete, and a change that could
+            depend on them is refused.
         hostnames:
           type: array
           items:
@@ -19931,14 +19924,6 @@ components:
           description: |-
             The hosts its `spec.tls` serves over HTTPS, sorted, without duplicates. It says HTTPS is
             configured, not that the certificate is valid.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: |-
-            The fields of the object that are set and do not read. The route is shown without them, so
-            what it says about hostnames and backends may be incomplete, and a change that could
-            depend on them is refused.
     RouteKind:
       type: string
       description: The kinds of route object.
@@ -20129,10 +20114,23 @@ components:
       type: object
       description: Falco's recent alerts in one place.
       required:
-      - state
       - items
-      - unreadable
+      - errors
       properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the reports could not be read: `404 NotFound` when Falco's reports are not served, the
+              refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            What could not be read: a refusal, or a report that does not read as its kind, so its
+            alerts are not known.
         items:
           type: array
           items:
@@ -20140,19 +20138,6 @@ components:
           description: |-
             Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
             Falco), so older ones may be gone.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether the reports could be read.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: Fields that could not be read, so what an alert shows is not known.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     S3Destination:
       type: object
       description: One S3 destination, without its keys.
@@ -20234,14 +20219,19 @@ components:
       - items
       - canChange
       - canUseKeys
-      - unreadable
+      - errors
       properties:
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may add, change and remove destinations.
         canUseKeys:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: Whether the person may read the keys, which copying them into a project needs.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
         items:
           type: array
           items:
@@ -20250,11 +20240,6 @@ components:
         namespace:
           type: string
           description: The namespace they are kept in.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     S3DestinationsApplied:
       type: object
       description: What an apply wrote.
@@ -20456,6 +20441,13 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
+            only what needs it: the connection without a key it may be, a shown list without them.
         iam:
           type: array
           items:
@@ -20510,13 +20502,6 @@ components:
           description: >-
             The `StorageClass` of the volume servers' disks; absent for the cluster's
             default.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: |-
-            The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
-            only what needs it: the connection without a key it may be, a shown list without them.
         version:
           type:
           - string
@@ -20716,23 +20701,23 @@ components:
         required:
         - endpoints
         - routes
-        - unreadable
+        - errors
         properties:
           endpoints:
             type: array
             items:
               $ref: "#/components/schemas/Endpoint"
             description: The Kubernetes Services selecting its pods, in the order of `endpointNames`.
+          errors:
+            type: array
+            items:
+              $ref: "#/components/schemas/Status"
+            description: Kinds the person could not list.
           routes:
             type: array
             items:
               $ref: "#/components/schemas/Route"
             description: The Ingresses routing to them, in the order of `routeNames`.
-          unreadable:
-            type: array
-            items:
-              $ref: "#/components/schemas/UnreadableView"
-            description: Kinds the person could not list.
       description: |-
         One service of a project, as the project document holds it, with the details of its own
         endpoints and routes.
@@ -20752,7 +20737,7 @@ components:
       - times
       - cpu
       - memory
-      - unreadable
+      - errors
       properties:
         cpu:
           type: array
@@ -20761,6 +20746,11 @@ components:
           description: |-
             CPU per pod, in millicores; every pod the store knows in the range, also those replaced
             since.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The settings ConfigMap or the store, when the person may not read it.
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/history`."
@@ -20802,11 +20792,6 @@ components:
             type: integer
             format: int64
           description: The times of the values (Unix seconds), oldest first.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: The settings ConfigMap or the store, when the person may not read it.
     ServiceRole:
       type: string
       description: What a service does for its project, for how a client groups and draws it.
@@ -20832,7 +20817,7 @@ components:
       properties:
         cause:
           oneOf:
-          - $ref: "#/components/schemas/StatusCause"
+          - $ref: "#/components/schemas/PodCause"
             description: >-
               What `reason` means, in one word a client translates; absent for a reason with
               no word.
@@ -20905,7 +20890,7 @@ components:
       - id
       - routes
       - diagnoses
-      - unreadable
+      - errors
       - ingressAddresses
       properties:
         diagnoses:
@@ -20913,6 +20898,11 @@ components:
           items:
             $ref: "#/components/schemas/Diagnosis"
           description: The first failed hop of each address, as a diagnosis, once per cause.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; hops that needed them are unknown.
         id:
           type: string
           description: "`projects/<project>/services/<kind>/<name>/trace`."
@@ -20928,11 +20918,6 @@ components:
           items:
             $ref: "#/components/schemas/RouteTraceView"
           description: Its domains, by route and host, then its private addresses.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Reads the person was refused; hops that needed them are unknown.
     ServiceVariable:
       type: object
       description: "A variable of a new service: a value, or a key of a Secret."
@@ -21185,13 +21170,13 @@ components:
       - storedIn
       - canChange
       - deviceBoundPasskey
-      - unreadable
+      - errors
       properties:
         adminAal3:
           type: boolean
           description: Admin accounts sign in only with a device-bound passkey.
         canChange:
-          $ref: "#/components/schemas/Permission"
+          $ref: "#/components/schemas/AccessReview"
           description: >-
             Whether the person may change them, as far as their RBAC rules in that
             namespace tell.
@@ -21200,6 +21185,11 @@ components:
           description: |-
             Whether the person is an admin account with a device-bound passkey, which turning on
             `adminAal3` needs.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The ConfigMap, when it could not be read.
         id:
           type: string
           description: "`settings/sign-in`."
@@ -21209,11 +21199,6 @@ components:
         teams:
           $ref: "#/components/schemas/Teams"
           description: How many teams share the cluster.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: The ConfigMap, when it could not be read.
     SourceKind:
       type: string
       description: |-
@@ -21232,24 +21217,68 @@ components:
       type: string
       description: An sslip.io or nip.io name, which needs no DNS record.
       pattern: \.(sslip|nip)\.io$
+    Status:
+      type: object
+      description: "A `meta/v1` `Status`: why a request or a read failed."
+      required:
+      - code
+      - reason
+      - message
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: HTTP status code.
+          minimum: 0
+        details:
+          oneOf:
+          - $ref: "#/components/schemas/StatusDetails"
+            description: The object and the fields it names.
+          - type: "null"
+        message:
+          type: string
+          description: What happened, as kube-apiserver wrote it.
+        reason:
+          type: string
+          description: Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …).
     StatusCause:
-      type: string
-      description: What a failing pod's reason means for a person. An open set.
-      enum:
-      - crashing
-      - runFailed
-      - outOfMemory
-      - imagePull
-      - imageName
-      - configMissing
-      - cantStart
-      - waitingForRoom
-      - starting
-      - evicted
-      - releaseStuck
-      - gaveUp
-      - buildFailed
-      - security
+      type: object
+      description: "One field that failed: a `meta/v1` `StatusCause`."
+      properties:
+        field:
+          type: string
+          description: The field's path (`spec.replicas`, `spec.template.spec.containers[0].image`).
+        message:
+          type: string
+          description: What is wrong with the field.
+        reason:
+          type: string
+          description: The cause (`FieldValueInvalid`, `FieldValueRequired`, …).
+    StatusDetails:
+      type: object
+      description: "What a [`Status`] names: the object, the fields, and how long to wait."
+      properties:
+        causes:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusCause"
+          description: The fields that failed.
+        group:
+          type: string
+          description: The API group.
+        kind:
+          type: string
+          description: The kind, or, on a refusal or an absent API, the resource (`deployments`).
+        name:
+          type: string
+          description: The object's name.
+        retryAfterSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: How long to wait before trying again.
+          minimum: 0
     StatusWord:
       type: string
       description: |-
@@ -21416,6 +21445,11 @@ components:
           - string
           - "null"
           description: "`spec.channel`: the URL the controller resolves to the newest version."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Fields that could not be read, so a conclusion above is not known.
         latestVersion:
           type:
           - string
@@ -21427,11 +21461,6 @@ components:
         namespace:
           type: string
           description: Its namespace.
-        unread:
-          type: array
-          items:
-            $ref: "#/components/schemas/ViewGap"
-          description: Fields that could not be read, so a conclusion above is not known.
         version:
           type:
           - string
@@ -21916,8 +21945,13 @@ components:
       - id
       - items
       - truncated
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; their entries are missing.
         id:
           type: string
           description: "`projects/<project>/timeline` or `projects/<project>/services/<kind>/<name>/timeline`."
@@ -21929,11 +21963,6 @@ components:
         truncated:
           type: boolean
           description: Older entries were left out.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: Reads the person was refused; their entries are missing.
     TimelineEntry:
       type: object
       description: One thing that happened.
@@ -22095,7 +22124,7 @@ components:
             enum:
             - reason
           word:
-            $ref: "#/components/schemas/StatusCause"
+            $ref: "#/components/schemas/PodCause"
             description: The word.
       - type: object
         description: The status word, when no reason or diagnosis has a word.
@@ -22149,19 +22178,6 @@ components:
       - no-previous-run
       - not-started
       - removed
-    UndecodedView:
-      type: object
-      description: An object of another product that Zeabur read but does not know the shape of.
-      required:
-      - origin
-      - error
-      properties:
-        error:
-          type: string
-          description: Why it does not decode.
-        origin:
-          $ref: "#/components/schemas/Origin"
-          description: The object.
     Unlimited:
       type: object
       description: How many pods set no limit, for each resource.
@@ -22202,19 +22218,6 @@ components:
       - credentials
       - unreachable
       - unexpected
-    UnreadableView:
-      type: object
-      description: A kind the person could not read, and kube-apiserver's answer.
-      required:
-      - resource
-      - kubernetes
-      properties:
-        kubernetes:
-          $ref: "#/components/schemas/KubernetesStatus"
-          description: kube-apiserver's answer.
-        resource:
-          type: string
-          description: The resource (`secrets`, `deployments.apps`, …).
     Unsupported:
       type: string
       description: What a component uses that Zeabur cannot install yet.
@@ -22382,7 +22385,7 @@ components:
       - attention
       - skew
       - upgrading
-      - unreadable
+      - errors
       - extensions
       properties:
         attention:
@@ -22404,6 +22407,11 @@ components:
           - string
           - "null"
           description: "`k3s`, `rke2` or `kubesolo`, when the version names one."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read (nodes, Plans); the rest is still right.
         extensions:
           $ref: "#/components/schemas/UpgradeExtensions"
           description: |-
@@ -22449,11 +22457,6 @@ components:
           items:
             $ref: "#/components/schemas/UpgradeState"
           description: Every state that applies, most severe first. An open set.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read (nodes, Plans); the rest is still right.
         upgrading:
           type: array
           items:
@@ -22547,13 +22550,20 @@ components:
           format: int64
           description: Bytes its file-system backups copied.
           minimum: 0
-        bytesUnreadable:
-          type:
-          - string
-          - "null"
+        bytesErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
           description: |-
-            Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
-            of the others would be too small.
+            Why `bytes` is not known: its volume backups that do not match their definition, so any
+            sum of the others would be too small.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the object could not be read: `422 Invalid` when it does not match its definition.
+              Every other field is then empty or unknown, and the row counts for nothing.
+          - type: "null"
         errors:
           type: integer
           format: int64
@@ -22630,13 +22640,6 @@ components:
           format: int64
           description: Objects it set out to copy.
           minimum: 0
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
         warnings:
           type: integer
           format: int64
@@ -22716,6 +22719,13 @@ components:
           - string
           - "null"
           description: The S3-compatible endpoint (`s3Url`); absent for AWS itself.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the object could not be read: `422 Invalid` when it does not match its definition.
+              Every other field is then empty or unknown, and the row counts for nothing.
+          - type: "null"
         lastValidatedAt:
           type:
           - string
@@ -22752,13 +22762,6 @@ components:
         state:
           $ref: "#/components/schemas/BackupState"
           description: "How it stands: not reachable, or the newest finished backup that wrote to it."
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
     VeleroLocationPhase:
       type: string
       description: Whether Velero can reach a location.
@@ -22781,6 +22784,13 @@ components:
         backup:
           type: string
           description: The backup it restores.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the object could not be read: `422 Invalid` when it does not match its definition.
+              Every other field is then empty or unknown, and the row counts for nothing.
+          - type: "null"
         errors:
           type: integer
           format: int64
@@ -22834,13 +22844,6 @@ components:
           - "null"
           format: date-time
           description: When it started.
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
         warnings:
           type: integer
           format: int64
@@ -22864,6 +22867,13 @@ components:
         cron:
           type: string
           description: The cron expression, in the Velero server's clock (UTC unless set otherwise).
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the object could not be read: `422 Invalid` when it does not match its definition.
+              Every other field is then empty or unknown, and the row counts for nothing.
+          - type: "null"
         excluded:
           type: array
           items:
@@ -22907,13 +22917,6 @@ components:
           - string
           - "null"
           description: How long each backup is kept, as Velero writes it (`168h0m0s`).
-        unreadable:
-          type:
-          - string
-          - "null"
-          description: |-
-            Why the object could not be read, when it does not match its definition. Every other field
-            is then empty or unknown, and the row counts for nothing.
         validationErrors:
           type: array
           items:
@@ -22927,7 +22930,7 @@ components:
       description: The cluster's backups in one state. An open set.
       enum:
       - notInstalled
-      - refused
+      - unknown
       - noLocation
       - locationUnavailable
       - noSchedule
@@ -22936,64 +22939,12 @@ components:
       - failed
       - running
       - ok
-      - unreadable
     Via:
       type: string
       description: The form that made a plan.
       enum:
       - compose
       - suggestion
-    ViewGap:
-      type: object
-      description: |-
-        A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
-        not known. The page words it.
-      required:
-      - path
-      - version
-      - reason
-      properties:
-        object:
-          type:
-          - string
-          - "null"
-          description: >-
-            The object it is a field of, when it is not the database itself (an
-            `ObjectStore`).
-        path:
-          type: string
-          description: The field's path in the operator's CRD, such as `spec.instances`.
-        reason:
-          $ref: "#/components/schemas/ViewGapReason"
-          description: Why it could not be used.
-        version:
-          type: string
-          description: The `apiVersion` the path is of, such as `postgresql.cnpg.io/v1`.
-    ViewGapReason:
-      oneOf:
-      - type: object
-        description: The conclusion needs it, and the object does not set it.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - unset
-      - type: object
-        description: It is set to a value of another shape than the operator's release defines.
-        required:
-        - error
-        - type
-        properties:
-          error:
-            type: string
-            description: What the reader said.
-          type:
-            type: string
-            enum:
-            - unread
-      description: Why a field could not be used.
     VolumeDeletion:
       type: object
       description: A volume that goes with the project.
@@ -23113,12 +23064,22 @@ components:
       type: object
       description: What a claim can be restored from.
       required:
-      - state
       - snapshots
       - restores
-      - unreadable
-      - undecoded
+      - errors
       properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
+              refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read. A K8up object that does not read leaves out only itself.
         restores:
           type: array
           items:
@@ -23134,23 +23095,10 @@ components:
           items:
             $ref: "#/components/schemas/VolumeSnapshot"
           description: The snapshots of the claim, newest first. Only these times can be restored.
-        state:
-          $ref: "#/components/schemas/ProviderState"
-          description: Whether K8up's objects could be read.
         template:
           description: >-
             A `Restore` with the backup's backend and Pod security, for a snapshot and a
             method.
-        undecoded:
-          type: array
-          items:
-            $ref: "#/components/schemas/UndecodedView"
-          description: The K8up objects that do not read; each leaves out only itself.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: What could not be read.
     VolumeSnapshot:
       type: object
       description: A snapshot of a claim that can be restored.
@@ -23203,8 +23151,13 @@ components:
       - id
       - state
       - items
-      - unreadable
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The settings ConfigMap or the store, when the person may not read it.
         id:
           type: string
           description: "`projects/{project}/volumes`."
@@ -23216,11 +23169,6 @@ components:
         state:
           $ref: "#/components/schemas/DiskState"
           description: Whether the metrics store could be read.
-        unreadable:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnreadableView"
-          description: The settings ConfigMap or the store, when the person may not read it.
     WaitFor:
       type: object
       description: Hosts an init container waits for, with the image that waits.

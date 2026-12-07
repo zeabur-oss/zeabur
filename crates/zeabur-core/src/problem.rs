@@ -23,7 +23,7 @@
 //! document this" [aip-180].
 //!
 //! **`Retry-After` comes from kube-apiserver.** When the cluster asks clients to wait (`429` or
-//! `503`), the seconds it names travel in [`KubernetesStatus::retry_after_seconds`] and the API
+//! `503`), the seconds it names travel in [`Status::retry_after_seconds`] and the API
 //! repeats them as a `Retry-After` header [rfc9110] (§10.2.3). kube-apiserver answers unpaginated
 //! LISTs with `429` and a dynamic `Retry-After` while its watch cache initialises [k8s-concepts],
 //! so a client that honours the header recovers on its own. kube-rs keeps the `Status` body, not
@@ -53,6 +53,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 pub use zeabur_model::kernel::denied::Denied;
+pub use zeabur_model::status::{Status, StatusCause, StatusDetails};
 
 use crate::message::Message;
 use crate::origin::Origin;
@@ -353,94 +354,6 @@ impl Kind {
     }
 }
 
-/// The answer kube-apiserver gave, unchanged.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KubernetesStatus {
-    /// HTTP status code.
-    pub code: u16,
-    /// Machine-readable reason (`Forbidden`, `NotFound`, …).
-    pub reason: String,
-    /// kube-apiserver's message.
-    pub message: String,
-    /// How long kube-apiserver asked clients to wait before retrying
-    /// (`details.retryAfterSeconds`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retry_after_seconds: Option<u32>,
-    /// Whether kube-apiserver said which object or field it found invalid (`details.name`,
-    /// `details.causes`). A JSON Patch that does not apply (a failed `test`, a `remove` of a
-    /// path that is gone) is refused with `422` and empty details; a patch whose result is
-    /// invalid names the field (observed on k3s v1.36.5).
-    #[serde(skip)]
-    #[schema(ignore)]
-    pub names_invalid_field: bool,
-    /// The object and the fields it named in `details`, when it named any. Boxed: every
-    /// `Result` that can fail with a status carries it.
-    #[serde(skip)]
-    #[schema(ignore)]
-    pub details: Option<Box<StatusDetails>>,
-}
-
-/// What kube-apiserver named in a `Status`'s `details` [api-conventions].
-///
-/// [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct StatusDetails {
-    /// The object (`details.kind`, `details.name`), when it named one.
-    pub object: Option<(String, String)>,
-    /// The fields it found invalid (`details.causes` that name a field).
-    pub causes: Vec<FieldCause>,
-}
-
-/// A field kube-apiserver, or an admission webhook, found invalid: one of the `causes` in its
-/// `Status` details [api-conventions].
-///
-/// [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FieldCause {
-    /// The field, as kube-apiserver writes it (`spec.replicas`,
-    /// `spec.template.spec.containers[0].image`).
-    pub field: String,
-    /// Why, as a machine-readable cause (`FieldValueInvalid`, `FieldValueRequired`, …).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reason: String,
-    /// kube-apiserver's message about the field.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub message: String,
-}
-
-impl KubernetesStatus {
-    /// An answer with `code`, `reason` and `message`, and no retry hint or invalid field.
-    #[must_use]
-    pub fn new(code: u16, reason: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            reason: reason.into(),
-            message: message.into(),
-            retry_after_seconds: None,
-            names_invalid_field: false,
-            details: None,
-        }
-    }
-
-    /// Whether kube-apiserver refused the person: `401 Unauthorized` or `403 Forbidden`, which
-    /// kube's own `Status::is_forbidden` tells apart from the rest [k8s-codes].
-    ///
-    /// [k8s-codes]: https://kubernetes.io/docs/reference/using-api/api-concepts/#http-status-codes
-    #[must_use]
-    pub const fn is_refusal(&self) -> bool {
-        matches!(self.code, 401 | 403)
-    }
-
-    /// Whether the object, or the API, does not exist: `404 Not Found`, as kube's
-    /// `Status::is_not_found`.
-    #[must_use]
-    pub const fn is_not_found(&self) -> bool {
-        self.code == 404
-    }
-}
-
 /// An RFC 9457 problem, with Zeabur's extension members `kind`, `summary`, `why`, `fix`,
 /// `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -476,10 +389,10 @@ pub struct Problem {
     pub evidence: Vec<Origin>,
     /// The fields kube-apiserver found invalid, so a form can mark them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fields: Vec<FieldCause>,
+    pub fields: Vec<StatusCause>,
     /// kube-apiserver's own answer, when the problem came from the cluster.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub kubernetes: Option<KubernetesStatus>,
+    pub kubernetes: Option<Status>,
     /// The tool that manages the object, or owns the field, a write was refused for: the change
     /// belongs in that tool's configuration. A client tells this refusal apart by this member,
     /// not by the wording of `detail`.
@@ -599,6 +512,15 @@ impl UnavailableLog {
 }
 
 impl Problem {
+    /// kube-apiserver's own answer when the problem came from the cluster, else the problem as a
+    /// `meta/v1` `Status` with its code and detail.
+    #[must_use]
+    pub fn to_status(&self) -> Status {
+        self.kubernetes
+            .clone()
+            .unwrap_or_else(|| Status::from_code(self.status, &self.detail))
+    }
+
     /// A problem of `kind` with a plain-language `detail`.
     #[must_use]
     pub fn new(kind: Kind, detail: impl Into<String>) -> Self {
@@ -627,7 +549,7 @@ impl Problem {
     /// The problem for a container log the kubelet cannot give, for `reason`, with
     /// kube-apiserver's answer, about `what` (for example "the log of pod web-1").
     #[must_use]
-    pub fn log_unavailable(reason: UnavailableLog, status: KubernetesStatus, what: &str) -> Self {
+    pub fn log_unavailable(reason: UnavailableLog, status: Status, what: &str) -> Self {
         let mut problem = Self {
             kubernetes: Some(status),
             unavailable_log: Some(reason),
@@ -641,14 +563,14 @@ impl Problem {
     #[must_use]
     pub fn retry_after(&self) -> Option<u32> {
         matches!(self.status, 429 | 503)
-            .then(|| self.kubernetes.as_ref()?.retry_after_seconds)
+            .then(|| self.kubernetes.as_ref()?.retry_after_seconds())
             .flatten()
     }
 
     /// The problem for a Kubernetes `Status` answer, about `what` (for example "pods in
     /// namespace shop").
     #[must_use]
-    pub fn from_kubernetes(status: KubernetesStatus, what: &str) -> Self {
+    pub fn from_kubernetes(status: Status, what: &str) -> Self {
         let kind = Kind::from_status(&status.reason, status.code);
         let detail = match kind {
             Kind::Forbidden => format!("The cluster does not let you read or change {what}."),
@@ -687,14 +609,19 @@ impl Problem {
         };
         let mut problem = Self::new(kind, detail);
         let details = status.details.as_deref().cloned().unwrap_or_default();
-        if let Some((object_kind, name)) = &details.object {
+        if !details.kind.is_empty() && !details.name.is_empty() {
+            let (object_kind, name) = (&details.kind, &details.name);
             problem.summary = problem
                 .summary
                 .with("resource", object_kind)
                 .with("name", name);
             problem.evidence.push(Origin::object(object_kind, name));
         }
-        problem.fields = details.causes;
+        problem.fields = details
+            .causes
+            .into_iter()
+            .filter(|cause| !cause.field.is_empty())
+            .collect();
         Self {
             kubernetes: Some(status),
             ..problem
@@ -750,8 +677,8 @@ impl Problem {
 mod tests {
     use super::*;
 
-    fn status(code: u16, reason: &str) -> KubernetesStatus {
-        KubernetesStatus::new(code, reason, format!("{reason} from kube-apiserver"))
+    fn status(code: u16, reason: &str) -> Status {
+        Status::new(code, reason, format!("{reason} from kube-apiserver"))
     }
 
     #[test]
@@ -773,17 +700,16 @@ mod tests {
 
     #[test]
     fn the_summary_names_the_object_and_the_refused_request() {
-        let invalid = KubernetesStatus {
-            details: Some(Box::new(StatusDetails {
-                object: Some(("Deployment".to_owned(), "web".to_owned())),
-                causes: vec![FieldCause {
-                    field: "spec.replicas".to_owned(),
-                    reason: "FieldValueInvalid".to_owned(),
-                    message: "must be greater than or equal to 0".to_owned(),
-                }],
-            })),
-            ..status(422, "Invalid")
-        };
+        let invalid = status(422, "Invalid").with_details(StatusDetails {
+            kind: "Deployment".to_owned(),
+            name: "web".to_owned(),
+            causes: vec![StatusCause {
+                field: "spec.replicas".to_owned(),
+                reason: "FieldValueInvalid".to_owned(),
+                message: "must be greater than or equal to 0".to_owned(),
+            }],
+            ..StatusDetails::default()
+        });
         let json =
             serde_json::to_value(Problem::from_kubernetes(invalid, "Deployment web")).unwrap();
         assert_eq!(
@@ -807,24 +733,24 @@ mod tests {
 
     #[test]
     fn retry_after_is_kube_apiservers_hint_on_429_and_503_only() {
-        let busy = KubernetesStatus {
+        let busy = status(429, "TooManyRequests").with_details(StatusDetails {
             retry_after_seconds: Some(3),
-            ..status(429, "TooManyRequests")
-        };
+            ..StatusDetails::default()
+        });
         assert_eq!(
             Problem::from_kubernetes(busy.clone(), "pods").retry_after(),
             Some(3)
         );
-        let forbidden = KubernetesStatus {
+        let forbidden = status(403, "Forbidden").with_details(StatusDetails {
             retry_after_seconds: Some(3),
-            ..status(403, "Forbidden")
-        };
+            ..StatusDetails::default()
+        });
         assert_eq!(
             Problem::from_kubernetes(forbidden, "pods").retry_after(),
             None
         );
         let json = serde_json::to_value(Problem::from_kubernetes(busy, "pods")).unwrap();
-        assert_eq!(json["kubernetes"]["retryAfterSeconds"], 3);
+        assert_eq!(json["kubernetes"]["details"]["retryAfterSeconds"], 3);
         assert!(json.get("reason").is_none());
     }
 
@@ -850,7 +776,7 @@ mod tests {
     /// A `Conflict` from kube-apiserver says what was refused and passes its message on.
     #[test]
     fn a_conflict_quotes_kube_apiserver_instead_of_guessing() {
-        let answer = KubernetesStatus::new(409, "Conflict", "Operation cannot be fulfilled");
+        let answer = Status::new(409, "Conflict", "Operation cannot be fulfilled");
         let problem = Problem::from_kubernetes(answer, "Deployment web");
         assert_eq!(problem.kind, Kind::Conflict);
         assert!(
@@ -880,7 +806,7 @@ mod tests {
     /// error, not Zeabur's.
     #[test]
     fn a_webhook_with_no_endpoints_is_the_clusters_error() {
-        let answer = KubernetesStatus::new(
+        let answer = Status::new(
             500,
             "InternalError",
             "Internal error occurred: failed calling webhook \"mbackup.cnpg.io\": failed to call \

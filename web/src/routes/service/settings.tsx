@@ -171,7 +171,7 @@ function UsageWarnings({
 function useRecommendations(project: string, workload: Schemas.WorkloadRef) {
   const answer = useQuery(recommendationsQuery(project)).data
   const same = (w: Schemas.WorkloadRef) => w.kind === workload.kind && w.name === workload.name
-  if (answer?.state !== "installed") return {}
+  if (!answer || answer.error) return {}
   return {
     measured: answer.measured.find((m) => same(m.workload)),
     unmeasured: answer.unmeasured.find((u) => same(u.workload)),
@@ -291,7 +291,7 @@ function Compute({
   service: Service
   workload: Schemas.WorkloadRef
   disabled: boolean
-  refused: Schemas.FieldCause[]
+  refused: Schemas.StatusCause[]
   plan: (ask: PlanAsk) => void
 }) {
   const t = useT()

@@ -35,6 +35,24 @@ export const AccessMode = {
 } as const
 
 /**
+ * Whether the person may do something: the `status` of a `SubjectAccessReview`
+ * (`authorization.k8s.io/v1` `SubjectAccessReviewStatus`).
+ *
+ * A review that could not be made is neither allowed nor denied, with the error in
+ * `evaluationError`: only trying tells.
+ */
+export type AccessReview = {
+  /** The action is allowed. */
+  allowed: boolean
+  /** The action is denied. Neither `allowed` nor `denied` means no rule decides it. */
+  denied?: boolean
+  /** Why the review could not be made. */
+  evaluationError?: string
+  /** Why, as the authorizer wrote it. */
+  reason?: string
+}
+
+/**
  * A product role in a project, from the person's rights there.
  */
 export type AccountRole = (typeof AccountRole)[keyof typeof AccountRole]
@@ -2051,6 +2069,54 @@ export type Attribution = {
 }
 
 /**
+ * One field that failed: a `meta/v1` `StatusCause`.
+ */
+export type StatusCause = {
+  /** The field's path (`spec.replicas`, `spec.template.spec.containers[0].image`). */
+  field?: string
+  /** What is wrong with the field. */
+  message?: string
+  /** The cause (`FieldValueInvalid`, `FieldValueRequired`, …). */
+  reason?: string
+}
+
+/**
+ * What a [`Status`] names: the object, the fields, and how long to wait.
+ */
+export type StatusDetails = {
+  /** The fields that failed. */
+  causes?: StatusCause[]
+  /** The API group. */
+  group?: string
+  /** The kind, or, on a refusal or an absent API, the resource (`deployments`). */
+  kind?: string
+  /** The object's name. */
+  name?: string
+  /**
+   * How long to wait before trying again.
+   * @minimum 0
+   * @nullable
+   */
+  retryAfterSeconds?: number | null
+}
+
+/**
+ * A `meta/v1` `Status`: why a request or a read failed.
+ */
+export type Status = {
+  /**
+   * HTTP status code.
+   * @minimum 0
+   */
+  code: number
+  details?: StatusDetails | null
+  /** What happened, as kube-apiserver wrote it. */
+  message: string
+  /** Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …). */
+  reason: string
+}
+
+/**
  * Where one object is on the Objects page: the project (its namespace) and the object's API
  * resource and name. The server names it, so the interface does not rebuild it from a kind.
  */
@@ -2119,6 +2185,7 @@ export type BackupTarget = {
  * One backup run.
  */
 export type BackupRun = {
+  error?: Status | null
   /**
    * When it finished.
    * @nullable
@@ -2149,12 +2216,6 @@ export type BackupRun = {
   startedAt?: string | null
   /** What it covered. For an unreadable run, the cluster it names, when it still says. */
   targets: BackupTarget[]
-  /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the run counts for no target and for no restore.
-   * @nullable
-   */
-  unreadable?: string | null
 }
 
 /**
@@ -2175,6 +2236,11 @@ export const BackupState = {
  */
 export type BackupCoverage = {
   /**
+   * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
+   * unreadable object may be a schedule or a later run of it.
+   */
+  errors: Status[]
+  /**
    * Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
    * every unreadable one that names it.
    */
@@ -2185,12 +2251,6 @@ export type BackupCoverage = {
   state: BackupState
   /** The target. */
   target: BackupTarget
-  /**
-   * The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
-   * Neither answer above is then certain: the unreadable object may be a schedule or a later
-   * run of it.
-   */
-  unreadable?: string[]
 }
 
 /**
@@ -2247,25 +2307,13 @@ export type ComponentRef = {
 }
 
 /**
- * Whether a provider's objects could be read.
- */
-export type ProviderState = (typeof ProviderState)[keyof typeof ProviderState]
-
-export const ProviderState = {
-  installed: "installed",
-  "not-installed": "not-installed",
-  refused: "refused",
-} as const
-
-/**
  * One backup provider of this build.
  */
 export type BackupProvider = {
   component?: ComponentRef | null
+  error?: Status | null
   /** The module (`k8up`). */
   module: string
-  /** Whether it could be read. */
-  state: ProviderState
 }
 
 /**
@@ -2297,6 +2345,7 @@ export type BackupSchedule = {
    * @nullable
    */
   endpoint?: string | null
+  error?: Status | null
   /** The provider's object, `<namespace>/<name>`. */
   name: string
   /**
@@ -2322,12 +2371,6 @@ export type BackupSchedule = {
   runNow?: BackupScheduleRunNow
   /** What it covers in the project. */
   targets: BackupTarget[]
-  /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty, and the schedule covers no target.
-   * @nullable
-   */
-  unreadable?: string | null
 }
 
 /**
@@ -2350,7 +2393,7 @@ export type VerdictState = (typeof VerdictState)[keyof typeof VerdictState]
 
 export const VerdictState = {
   notInstalled: "notInstalled",
-  refused: "refused",
+  unknown: "unknown",
   noLocation: "noLocation",
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
@@ -2359,7 +2402,6 @@ export const VerdictState = {
   failed: "failed",
   running: "running",
   ok: "ok",
-  unreadable: "unreadable",
 } as const
 
 /**
@@ -2372,6 +2414,7 @@ export type BackupVerdict = {
    * @nullable
    */
   backup?: string | null
+  error?: Status | null
   /** How it shows. */
   health: Health
   /** The state. */
@@ -2549,6 +2592,7 @@ export type VeleroBackupInventory = {
  * What a project restore reports.
  */
 export type RestoreCopy = {
+  error?: Status | null
   /** The namespace it is restored into. */
   into: string
   inventory?: VeleroBackupInventory | null
@@ -2556,11 +2600,6 @@ export type RestoreCopy = {
   sameName: boolean
   /** The namespace restored. */
   source: string
-  /**
-   * Why Velero's list could not be read.
-   * @nullable
-   */
-  unread?: string | null
 }
 
 /**
@@ -3259,17 +3298,6 @@ export type ClientFrame = {
 }
 
 /**
- * Whether the person may change something, as one `SelfSubjectAccessReview` answers.
- */
-export type Permission = (typeof Permission)[keyof typeof Permission]
-
-export const Permission = {
-  allowed: "allowed",
-  denied: "denied",
-  unknown: "unknown",
-} as const
-
-/**
  * What the person may change in the cluster itself, one cluster-wide `SelfSubjectAccessReview`
  * per action. A binding in one namespace, even of `cluster-admin`, allows none of them.
  */
@@ -3278,11 +3306,11 @@ export type ClusterRights = {
    * Set up Velero backups: `create` on `schedules.velero.io` in every namespace. The backups
    * page asks again in Velero's own namespace.
    */
-  changeBackups: Permission
+  changeBackups: AccessReview
   /** Change nodes (labels, taints, cordon): `patch` on nodes. */
-  changeNodes: Permission
+  changeNodes: AccessReview
   /** Remove nodes: `delete` on nodes. */
-  deleteNodes: Permission
+  deleteNodes: AccessReview
 }
 
 /**
@@ -3347,6 +3375,8 @@ export type Cluster = {
  * One project's failing and unreadable targets.
  */
 export type ProjectBackupTargets = {
+  /** What could not be read of the project's backups. */
+  errors: Status[]
   /** The project's namespace. */
   project: string
   /** Its targets that fail or cannot be read, failing ones first. */
@@ -3357,18 +3387,16 @@ export type ProjectBackupTargets = {
  * The projects whose backups need a look.
  */
 export type ClusterBackupTargets = {
-  /** Projects with a failing or unreadable target, the most failing first. */
+  /**
+   * Projects with a failing or unknown target, or whose backups could not be read in full, the
+   * most failing first.
+   */
   projects: ProjectBackupTargets[]
   /**
    * How many projects were read.
    * @minimum 0
    */
   read: number
-  /**
-   * Projects whose backups could not be read in full: the read failed, or the project's
-   * Backups tab names something in `unreadable`.
-   */
-  unread: string[]
 }
 
 /**
@@ -3394,11 +3422,11 @@ export type VeleroBackup = {
    */
   bytes?: number | null
   /**
-   * Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
-   * of the others would be too small.
-   * @nullable
+   * Why `bytes` is not known: its volume backups that do not match their definition, so any
+   * sum of the others would be too small.
    */
-  bytesUnreadable?: string | null
+  bytesErrors?: Status[]
+  error?: Status | null
   /**
    * Errors Velero counted.
    * @minimum 0
@@ -3461,12 +3489,6 @@ export type VeleroBackup = {
    */
   totalItems?: number | null
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
-   */
-  unreadable?: string | null
-  /**
    * Warnings Velero counted.
    * @minimum 0
    */
@@ -3508,6 +3530,7 @@ export type VeleroLocation = {
    * @nullable
    */
   endpoint?: string | null
+  error?: Status | null
   /**
    * When Velero last checked.
    * @nullable
@@ -3538,12 +3561,6 @@ export type VeleroLocation = {
   region?: string | null
   /** How it stands: not reachable, or the newest finished backup that wrote to it. */
   state: BackupState
-  /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
-   */
-  unreadable?: string | null
 }
 
 /**
@@ -3552,6 +3569,7 @@ export type VeleroLocation = {
 export type VeleroRestore = {
   /** The backup it restores. */
   backup: string
+  error?: Status | null
   /**
    * Errors Velero counted.
    * @minimum 0
@@ -3593,12 +3611,6 @@ export type VeleroRestore = {
    */
   startedAt?: string | null
   /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
-   */
-  unreadable?: string | null
-  /**
    * Warnings Velero counted, such as objects that were already there.
    * @minimum 0
    */
@@ -3611,6 +3623,7 @@ export type VeleroRestore = {
 export type VeleroSchedule = {
   /** The cron expression, in the Velero server's clock (UTC unless set otherwise). */
   cron: string
+  error?: Status | null
   /** The namespaces it leaves out. */
   excluded: string[]
   /** It copies the files on every volume (file-system backup). */
@@ -3641,48 +3654,10 @@ export type VeleroSchedule = {
    * @nullable
    */
   ttl?: string | null
-  /**
-   * Why the object could not be read, when it does not match its definition. Every other field
-   * is then empty or unknown, and the row counts for nothing.
-   * @nullable
-   */
-  unreadable?: string | null
   /** Why Velero refused it (`status.validationErrors`). */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
   zeabur: boolean
-}
-
-/**
- * The answer kube-apiserver gave, unchanged.
- */
-export type KubernetesStatus = {
-  /**
-   * HTTP status code.
-   * @minimum 0
-   */
-  code: number
-  /** kube-apiserver's message. */
-  message: string
-  /** Machine-readable reason (`Forbidden`, `NotFound`, …). */
-  reason: string
-  /**
-   * How long kube-apiserver asked clients to wait before retrying
-   * (`details.retryAfterSeconds`).
-   * @minimum 0
-   * @nullable
-   */
-  retryAfterSeconds?: number | null
-}
-
-/**
- * A kind the person could not read, and kube-apiserver's answer.
- */
-export type UnreadableView = {
-  /** kube-apiserver's answer. */
-  kubernetes: KubernetesStatus
-  /** The resource (`secrets`, `deployments.apps`, …). */
-  resource: string
 }
 
 /**
@@ -3692,9 +3667,12 @@ export type ClusterBackups = {
   /** The newest backups, newest first, a hundred at most. */
   backups: VeleroBackup[]
   /** Whether the person may create schedules in Velero's namespace. */
-  canChange: Permission
+  canChange: AccessReview
   /** Whether the person may create restores in Velero's namespace. */
-  canRestore: Permission
+  canRestore: AccessReview
+  error?: Status | null
+  /** What could not be read. */
+  errors: Status[]
   /**
    * The S3 destination the main location's keys were copied from.
    * @nullable
@@ -3710,15 +3688,11 @@ export type ClusterBackups = {
   restores: VeleroRestore[]
   /** When they run. */
   schedules: VeleroSchedule[]
-  /** Whether Velero is installed and its objects could be read. */
-  state: ProviderState
   /**
    * How many backups there are.
    * @minimum 0
    */
   totalBackups: number
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /** What the Backups tab says first. */
   verdict: BackupVerdict
 }
@@ -3881,40 +3855,11 @@ export const Readiness = {
 } as const
 
 /**
- * Why a field could not be used.
- */
-export type ViewGapReason =
-  | {
-      type: "unset"
-    }
-  | {
-      /** What the reader said. */
-      error: string
-      type: "unread"
-    }
-
-/**
- * A field of an operator's object that Zeabur could not use, so the conclusion that needs it is
- * not known. The page words it.
- */
-export type ViewGap = {
-  /**
-   * The object it is a field of, when it is not the database itself (an `ObjectStore`).
-   * @nullable
-   */
-  object?: string | null
-  /** The field's path in the operator's CRD, such as `spec.instances`. */
-  path: string
-  /** Why it could not be used. */
-  reason: ViewGapReason
-  /** The `apiVersion` the path is of, such as `postgresql.cnpg.io/v1`. */
-  version: string
-}
-
-/**
  * One `ClusterIssuer`.
  */
 export type IssuerView = {
+  /** Fields that could not be read, so a conclusion above is not known. */
+  errors?: Status[]
   /**
    * The condition's message.
    * @nullable
@@ -3928,8 +3873,6 @@ export type IssuerView = {
   solvers: string[]
   /** It uses Let's Encrypt's staging server. */
   staging: boolean
-  /** Fields that could not be read, so a conclusion above is not known. */
-  unread?: ViewGap[]
   /** It can issue wildcard certificates. `false` when its solvers cannot be read. */
   wildcards: boolean
 }
@@ -3943,12 +3886,11 @@ export type ClusterIssuers = {
    * @nullable
    */
   default?: string | null
+  error?: Status | null
+  /** What could not be read. */
+  errors: Status[]
   /** The issuers, by name. */
   issuers: IssuerView[]
-  /** Whether cert-manager is installed and its issuers could be read. */
-  state: ProviderState
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -3978,13 +3920,15 @@ export type ClusterNameChange = {
  */
 export type ClusterNameSetting = {
   /** Whether the person may change it, as far as their RBAC rules in that namespace tell. */
-  canChange: Permission
+  canChange: AccessReview
   /**
    * The name Zeabur was installed with (`ZEABUR_CLUSTER_NAME`); absent when it was not given
    * one.
    * @nullable
    */
   default?: string | null
+  /** The settings ConfigMap, when it could not be read. */
+  errors: Status[]
   /** `settings/cluster-name`. */
   id: string
   /**
@@ -3993,8 +3937,6 @@ export type ClusterNameSetting = {
    */
   name?: string | null
   storedIn?: Origin | null
-  /** The settings ConfigMap, when it could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -4680,6 +4622,8 @@ export type UsageTotals = {
  * What each namespace reserves and uses.
  */
 export type ClusterUsage = {
+  /** What could not be read. */
+  errors: Status[]
   /** `cluster/usage`. */
   id: string
   /** Each namespace with a pod or a sample, by name. */
@@ -4700,8 +4644,6 @@ export type ClusterUsage = {
   sampledAt?: string | null
   /** Every namespace together. */
   totals: UsageTotals
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /**
    * The window CPU is averaged over, as metrics-server writes it (`15s`).
    * @nullable
@@ -5819,22 +5761,11 @@ export const CopyKept = {
 } as const
 
 /**
- * Whether the person may list a kind, as a list answered.
- */
-export type ObjectAccess = (typeof ObjectAccess)[keyof typeof ObjectAccess]
-
-export const ObjectAccess = {
-  allowed: "allowed",
-  denied: "denied",
-  unknown: "unknown",
-} as const
-
-/**
  * A kind that can be created in a project.
  */
 export type CreatableKind = {
   /** Whether the person may create it: denied in a read-only project, else unknown. */
-  access: ObjectAccess
+  access: AccessReview
   /** Not one of Kubernetes' own groups: a custom resource, or an extension API. */
   custom: boolean
   /** The API group; empty for the core group. */
@@ -5996,6 +5927,11 @@ export type DatabaseBackupStore = {
 export type DatabaseBackups = {
   archiveFailure?: DatabaseArchiveFailure | null
   /**
+   * The fields of the database or of its store that do not read, so what backups can do is not
+   * known. The answers above that need them are then empty.
+   */
+  errors?: Status[]
+  /**
    * A backup can start now: the database runs with its store. False between setting up
    * backups and the operator restarting the members with them.
    */
@@ -6006,11 +5942,6 @@ export type DatabaseBackups = {
   /** The schedules that back it up. */
   schedules: BackupSchedule[]
   store?: DatabaseBackupStore | null
-  /**
-   * The fields of the database or of its store that do not read, so what backups can do is not
-   * known. The answers above that need them are then empty.
-   */
-  unread?: ViewGap[]
 }
 
 /**
@@ -6053,9 +5984,9 @@ export type DatabaseConnection = {
 /**
  * What a failing pod's reason means for a person. An open set.
  */
-export type StatusCause = (typeof StatusCause)[keyof typeof StatusCause]
+export type PodCause = (typeof PodCause)[keyof typeof PodCause]
 
-export const StatusCause = {
+export const PodCause = {
   crashing: "crashing",
   runFailed: "runFailed",
   outOfMemory: "outOfMemory",
@@ -6076,7 +6007,7 @@ export const StatusCause = {
  * One pod of a workload.
  */
 export type PodSummary = {
-  cause?: StatusCause | null
+  cause?: PodCause | null
   /**
    * Each container's state as the kubelet reports it, init containers first; empty before
    * the kubelet reports any.
@@ -6180,6 +6111,14 @@ export type Database = {
   /** The engine. */
   engine: DatabaseEngine
   /**
+   * The fields that do not read, each leaving out only what needs it: the state without the
+   * instance count, the connection without the bootstrap, a shown value without its field.
+   * When the object does not match its definition at all, the error names no field and
+   * everything else is empty: the row stands for an object that is there, not for a healthy
+   * one.
+   */
+  errors?: Status[]
+  /**
    * The group it is listed in, from its labels as a workload's
    * ([`zeabur_model::adapters::group::group_with`]).
    * @nullable
@@ -6254,17 +6193,6 @@ export type Database = {
    */
   unmanaged?: boolean
   /**
-   * The fields that do not read, each leaving out only what needs it: the state without the
-   * instance count, the connection without the bootstrap, a shown value without its field.
-   */
-  unread?: ViewGap[]
-  /**
-   * Why it could not be read, when it does not match its definition. Everything else is then
-   * empty: the row stands for an object that is there, not for a healthy one.
-   * @nullable
-   */
-  unreadable?: string | null
-  /**
    * The server version, as reported, else from the image tag.
    * @nullable
    */
@@ -6282,21 +6210,15 @@ export type DatabaseName = string
  * Whether an engine's operator, and its backup component, could be read.
  */
 export type DatabaseOperator = {
-  /**
-   * Whether what its databases' backups are read from could be read: the Barman Cloud
-   * plugin's `ObjectStore`s and the operator's backups for PostgreSQL, the backup objects and
-   * Jobs for the others. With no database here, nothing is read and it is `state`.
-   */
-  backups: ProviderState
+  backupsError?: Status | null
   component?: ComponentRef | null
   /** The engine. */
   engine: DatabaseEngine
+  error?: Status | null
   /** The operator's module (`cloudnative-pg`). */
   module: string
   /** Zeabur can restart its databases. */
   restart?: boolean
-  /** Whether its objects could be read. */
-  state: ProviderState
   /**
    * Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
    * restore or export them.
@@ -6365,24 +6287,6 @@ export type ProblemAt = {
    * @nullable
    */
   line?: number | null
-}
-
-/**
- * A field kube-apiserver, or an admission webhook, found invalid: one of the `causes` in its
- * `Status` details [api-conventions].
- *
- * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
- */
-export type FieldCause = {
-  /**
-   * The field, as kube-apiserver writes it (`spec.replicas`,
-   * `spec.template.spec.containers[0].image`).
-   */
-  field: string
-  /** kube-apiserver's message about the field. */
-  message?: string
-  /** Why, as a machine-readable cause (`FieldValueInvalid`, `FieldValueRequired`, …). */
-  reason?: string
 }
 
 /**
@@ -6460,13 +6364,13 @@ export type Problem = {
   /** The objects and fields it rests on. */
   evidence?: Origin[]
   /** The fields kube-apiserver found invalid, so a form can mark them. */
-  fields?: FieldCause[]
+  fields?: StatusCause[]
   /** What to do about it. */
   fix: string
   fixKey?: Message | null
   /** The category. */
   kind: Kind
-  kubernetes?: KubernetesStatus | null
+  kubernetes?: Status | null
   managedBy?: Tool | null
   /**
    * HTTP status code.
@@ -6789,7 +6693,7 @@ export type SuffixCheck = {
  */
 export type DomainsSetting = {
   /** Whether the person may change them. */
-  canChange: Permission
+  canChange: AccessReview
   /**
    * The `ClusterIssuer` a new URL's certificate comes from; absent: new URLs are HTTP only.
    * @nullable
@@ -6797,6 +6701,8 @@ export type DomainsSetting = {
   clusterIssuer?: string | null
   /** The suffixes Zeabur was installed with (`ZEABUR_DOMAIN_SUFFIXES`). */
   default: string[]
+  /** What could not be read. */
+  errors: Status[]
   /** `settings/domains`. */
   id: string
   /** Whether they were chosen on the cluster page or come from the install. */
@@ -6809,8 +6715,6 @@ export type DomainsSetting = {
    * Empty when none could be read.
    */
   target: string[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -6999,14 +6903,14 @@ export type EventList = {
  * A service's evidence, as Markdown.
  */
 export type EvidenceBundle = {
+  /** Reads the person was refused; the text names them too. */
+  errors: Status[]
   /** When it was read. */
   generatedAt: string
   /** `projects/<project>/services/<kind>/<name>/evidence`. */
   id: string
   /** The text to copy. */
   markdown: string
-  /** Reads the person was refused; the text names them too. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -7440,10 +7344,10 @@ export type Gap = {
  * What a project or the cluster is missing.
  */
 export type GapList = {
+  /** Reads the person was refused; rules that need them did not run on their facts. */
+  errors: Status[]
   /** The findings: warnings first, then by rule and subject. */
   items: Gap[]
-  /** Reads the person was refused; rules that need them did not run on their facts. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -7522,7 +7426,9 @@ export type GitHubInstallation = {
 export type GitHubApp = {
   app?: GitHubAppView | null
   /** Whether the person may make the App and grant its installations. */
-  canChange: Permission
+  canChange: AccessReview
+  /** What could not be read. */
+  errors: Status[]
   /**
    * The App's installations; absent when they could not be read.
    * @nullable
@@ -7531,8 +7437,6 @@ export type GitHubApp = {
   installationsProblem?: Problem | null
   /** Zeabur Builder's namespace, where the App is kept. */
   namespace: string
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /** Where people open GitHub, `https://github.com`. */
   webUrl: string
 }
@@ -7687,7 +7591,7 @@ export type Trouble =
   | {
       as: "reason"
       /** The word. */
-      word: StatusCause
+      word: PodCause
     }
   | {
       as: "status"
@@ -7943,10 +7847,10 @@ export type Incident = {
  * The incidents found, and the reads that were refused.
  */
 export type IncidentList = {
+  /** Reads the person was refused; incidents they would have shown are missing. */
+  errors: Status[]
   /** The incidents, sorted by id. */
   items: Incident[]
-  /** Reads the person was refused; incidents they would have shown are missing. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -8161,6 +8065,8 @@ export const LogHistoryState = {
  * A service's log lines over a range, every pod's, also those replaced since.
  */
 export type LogHistory = {
+  /** The right the person lacks, when they may not read the history. */
+  errors: Status[]
   /** `projects/{project}/services/{kind}/{name}/logs/history`. */
   id: string
   /**
@@ -8183,8 +8089,6 @@ export type LogHistory = {
   state: LogHistoryState
   /** Whether there were more lines in the range than returned. */
   truncated: boolean
-  /** The right the person lacks, when they may not read the history. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -8642,16 +8546,6 @@ export type SetupLinks = {
 }
 
 /**
- * An object of another product that Zeabur read but does not know the shape of.
- */
-export type UndecodedView = {
-  /** Why it does not decode. */
-  error: string
-  /** The object. */
-  origin: Origin
-}
-
-/**
  * Everyone who can sign in, and the links waiting to be used.
  */
 export type MembersView = {
@@ -8660,14 +8554,20 @@ export type MembersView = {
   /** The roles a member can be given in a project, in the order to offer them. */
   assignableRoles: ProjectRole[]
   /** Whether the person may create invitations, as far as their rules tell. */
-  canManage: Permission
+  canManage: AccessReview
   /**
    * Whether the person may create API tokens: `create serviceaccounts` in the token
    * namespace.
    */
-  canManageTokens: Permission
+  canManageTokens: AccessReview
   /** The role a new member gets in a project unless another is chosen. */
   defaultRole: ProjectRole
+  /**
+   * What could not be read, which is left out of the members and invitations above: kinds the
+   * person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
+   * whose shape Zeabur does not know.
+   */
+  errors: Status[]
   /** `members`. */
   id: string
   /** Whether Zeabur Identity is installed; when not, everything else is empty. */
@@ -8683,16 +8583,6 @@ export type MembersView = {
   projectRoles: boolean
   /** Whether setup links can be made and redeemed. */
   setupLinks: SetupLinks
-  /**
-   * Zeabur Identity's objects whose shape Zeabur does not know, which are left out of the
-   * members and invitations above.
-   */
-  undecoded: UndecodedView[]
-  /**
-   * Kinds the person may not read (invitations, grants, role bindings), whose parts are left
-   * out.
-   */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -8751,9 +8641,11 @@ export const StoreState = {
  */
 export type MetricsStoreSetting = {
   /** Whether the person may change it, as far as their RBAC rules in that namespace tell. */
-  canChange: Permission
+  canChange: AccessReview
   /** What the server was started with (`ZEABUR_METRICS_SERVICE`). */
   default: string
+  /** What could not be read: the settings ConfigMap, or the store through the proxy. */
+  errors: Status[]
   /** `settings/metrics-store`. */
   id: string
   /**
@@ -8768,8 +8660,6 @@ export type MetricsStoreSetting = {
   /** Whether the store answers, as the person. */
   state: StoreState
   storedIn?: Origin | null
-  /** What could not be read: the settings ConfigMap, or the store through the proxy. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -9122,6 +9012,8 @@ export type NodeList = {
   attention: NodeIssueGroup[]
   /** Whether the nodes' disks could be read. */
   disk: DiskState
+  /** What could not be read. */
+  errors: Status[]
   /** Sorted by name. */
   items: NodeView[]
   /** Whether usage could be read. */
@@ -9137,8 +9029,6 @@ export type NodeList = {
   thresholds: NodeThresholds
   /** Totals over every node. */
   totals: NodeTotals
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /**
    * Pods not yet placed on a node.
    * @minimum 0
@@ -9312,23 +9202,23 @@ export const RulesState = {
  */
 export type Notifications = {
   /** Whether the person may add, change and remove channels. */
-  canChange: Permission
+  canChange: AccessReview
   /** Whether the person may send a test. */
-  canTest: Permission
+  canTest: AccessReview
   /** The channels, Zeabur's first, by name. */
   channels: AlertmanagerChannel[]
   component?: ComponentRef | null
+  error?: Status | null
+  /**
+   * What could not be read: a refusal, or a channel that does not read as a
+   * `VMAlertmanagerConfig`, so it is not in `channels`.
+   */
+  errors: Status[]
   /** The events a channel here can receive. */
   events: AlertmanagerEvent[]
   /** The namespace the channels are in. */
   namespace: string
   rules?: RulesState | null
-  /** Whether the operator's API is served and the channels could be read. */
-  state: ProviderState
-  /** The channels that do not read as a `VMAlertmanagerConfig`, so they are not in `channels`. */
-  unread?: ViewGap[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /** Whether alerts reach anyone. */
   verdict: ChannelsVerdict
 }
@@ -9497,9 +9387,9 @@ export type ObjectReadiness = {
  */
 export type ObjectDocument = {
   /** Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it. */
-  canDelete: Permission
+  canDelete: AccessReview
   /** Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it. */
-  canEdit: Permission
+  canEdit: AccessReview
   /**
    * The type of the condition that fails the object, when `readiness` is failed because of one.
    * @nullable
@@ -9557,8 +9447,11 @@ export type ObjectSummary = {
  * The objects of one kind.
  */
 export type ObjectKind = {
-  /** Whether the person may list it. */
-  access: ObjectAccess
+  /**
+   * Whether the person may list it, as the list answered: neither allowed nor denied when it
+   * was not listed.
+   */
+  access: AccessReview
   /** One of the kinds a project usually holds, read without being asked for. */
   curated: boolean
   /** Controllers create these on their own; read only when named in `kinds`. */
@@ -9581,14 +9474,14 @@ export type ObjectKind = {
  * Every object of a project, by kind.
  */
 export type ObjectList = {
+  /** Kinds the person may not list. */
+  errors: Status[]
   /** `projects/<p>/objects`. */
   id: string
   /** Every listable namespaced kind the cluster serves, read or not, by group then kind. */
   items: ObjectKind[]
   /** Every kind that controllers do not generate was read (`?all=true`). */
   scanned: boolean
-  /** Kinds the person may not list. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -9791,7 +9684,7 @@ export type ProjectPlacement = {
  */
 export type PlacementDocument = ProjectPlacement & {
   /** The kinds the person could not read; their objects are missing. */
-  unreadable: UnreadableView[]
+  errors: Status[]
 }
 
 /**
@@ -10260,6 +10153,12 @@ export type Route = {
    */
   class?: string | null
   errorPages?: RouteMiddleware | null
+  /**
+   * The fields of the object that are set and do not read. The route is shown without them, so
+   * what it says about hostnames and backends may be incomplete, and a change that could
+   * depend on them is refused.
+   */
+  errors?: Status[]
   /** The hosts its rules match. */
   hostnames: string[]
   ipAllow?: RouteMiddleware | null
@@ -10298,12 +10197,6 @@ export type Route = {
    * configured, not that the certificate is valid.
    */
   tlsHosts?: string[]
-  /**
-   * The fields of the object that are set and do not read. The route is shown without them, so
-   * what it says about hostnames and backends may be incomplete, and a change that could
-   * depend on them is refused.
-   */
-  unread?: ViewGap[]
 }
 
 /**
@@ -10448,7 +10341,7 @@ export type WorkloadSelector = {
  * A service's health, the word for it, and why when a pod keeps failing.
  */
 export type ServiceStatus = {
-  cause?: StatusCause | null
+  cause?: PodCause | null
   /** What its status dot shows. */
   health: Health
   /**
@@ -10558,6 +10451,8 @@ export type ProjectBackups = {
    * row of their own: they are backed up with the database.
    */
   coverage: BackupCoverage[]
+  /** What could not be read. */
+  errors: Status[]
   /**
    * The S3 destination each Secret's keys were copied from, by the Secret's name; empty
    * where the person may not list Secrets.
@@ -10567,8 +10462,6 @@ export type ProjectBackups = {
   providers: BackupProvider[]
   /** Every schedule that covers something of the project. */
   schedules: BackupSchedule[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /** Claims and databases no active schedule covers. */
   unscheduled: BackupTarget[]
 }
@@ -10738,11 +10631,11 @@ export type ZeaburBuilderBuild = {
 }
 
 /**
- * Which credentials a Git host refused.
+ * Which credentials a Git host rejected.
  */
-export type RefusedCredentials = (typeof RefusedCredentials)[keyof typeof RefusedCredentials]
+export type RejectedCredentials = (typeof RejectedCredentials)[keyof typeof RejectedCredentials]
 
-export const RefusedCredentials = {
+export const RejectedCredentials = {
   deployKey: "deployKey",
   token: "token",
 } as const
@@ -10755,7 +10648,7 @@ export type ProjectBuild = ZeaburBuilderBuild & {
   envSecret: string
   /** Its newest build ran out of memory: a higher build memory fixes it. */
   outOfMemory: boolean
-  refused?: RefusedCredentials | null
+  rejectedCredentials?: RejectedCredentials | null
 }
 
 /**
@@ -10863,26 +10756,25 @@ export type ProjectBuilds = {
   /** The `Build`s, by name. */
   builds: ProjectBuild[]
   component?: ComponentRef | null
+  error?: Status | null
+  /** What could not be read. */
+  errors: Status[]
   /** Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none. */
   keelWebhook: string
   /** Their runs, newest first. */
   runs: ProjectBuildRun[]
-  /** Whether Zeabur Builder could be read. */
-  state: ProviderState
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
  * A project's databases.
  */
 export type ProjectDatabases = {
+  /** What could not be read. */
+  errors: Status[]
   /** The databases, by engine, then name. */
   items: Database[]
   /** One per operator this build knows. */
   operators: DatabaseOperator[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -10994,14 +10886,14 @@ export type ProjectHealth = {
  * cut from it rather than read again.
  */
 export type ProjectDocument = Project & {
+  /** Kinds the person could not list; the projection is missing what they hide. */
+  errors: Status[]
   /** What the integrations add, by module; a module whose API is not served adds nothing. */
   extensions: ProjectExtensions
   /** How many of its services are in each state, and the worst. */
   health: ProjectHealth
   /** `projects/<name>`. */
   id: string
-  /** Kinds the person could not list; the projection is missing what they hide. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -11101,7 +10993,7 @@ export type ProjectSummary = ProjectDetails & {
    * it only adds the label.
    */
   adopted: boolean
-  canAdopt?: Permission | null
+  canAdopt?: AccessReview | null
   /** Its namespace is being deleted (`Terminating`). */
   deleting?: boolean
   health?: ProjectHealth | null
@@ -11131,7 +11023,7 @@ export type ProjectSummary = ProjectDetails & {
  */
 export type ProjectList = {
   /** Whether the person may create a project (`create` on `namespaces`, cluster-wide). */
-  canCreate: Permission
+  canCreate: AccessReview
   /** Adopted projects first, then the other namespaces, each sorted by name. */
   items: ProjectSummary[]
 }
@@ -11155,16 +11047,16 @@ export type ProjectNamespace = ProjectDetails &
      * guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
      * limits needs the same.
      */
-    canAdopt: Permission
+    canAdopt: AccessReview
     /** Whether the person may patch the Namespace: change its details. */
-    canChange: Permission
+    canChange: AccessReview
     /** Whether you may read the pods' logs (`get` on `pods/log`), which a Viewer may not. */
-    canReadLogs: Permission
+    canReadLogs: AccessReview
     /**
      * Whether you may read secret values (`get` on `secrets`), which a Viewer may not. A
      * read-only project may still allow it.
      */
-    canReadSecrets: Permission
+    canReadSecrets: AccessReview
     deleting?: ProjectDeleting | null
     /**
      * The chart's admission policy is installed: patching the Namespace without `zeabur-manage`
@@ -11277,6 +11169,11 @@ export type SeaweedObjectStorage = {
    * @nullable
    */
   createdAt?: string | null
+  /**
+   * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
+   * only what needs it: the connection without a key it may be, a shown list without them.
+   */
+  errors?: Status[]
   /** Its IAM objects: identities, credentials, policies and policy bindings, by kind and name. */
   iam: Origin[]
   /**
@@ -11317,11 +11214,6 @@ export type SeaweedObjectStorage = {
    */
   storageClass?: string | null
   /**
-   * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
-   * only what needs it: the connection without a key it may be, a shown list without them.
-   */
-  unread?: ViewGap[]
-  /**
    * The `SeaweedFS` version, from the image tag.
    * @nullable
    */
@@ -11333,14 +11225,13 @@ export type SeaweedObjectStorage = {
  */
 export type ProjectObjectStorage = {
   component?: ComponentRef | null
+  error?: Status | null
+  /** What could not be read. */
+  errors: Status[]
   /** The stores, by name. */
   items: SeaweedObjectStorage[]
   /** The operator's module (`seaweedfs-operator`). */
   module: string
-  /** Whether its objects could be read. */
-  state: ProviderState
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -11362,19 +11253,15 @@ export type UnmeasuredWorkload = {
  * What the recommender suggests for a project's workloads.
  */
 export type ProjectRecommendations = {
+  error?: Status | null
+  /** What could not be read. */
+  errors: Status[]
   /** `projects/{project}/recommendations`. */
   id: string
   /** The workloads an autoscaler measures. */
   measured: MeasuredWorkload[]
-  /**
-   * Whether the autoscalers could be read: `not-installed` when the cluster does not serve
-   * `VerticalPodAutoscaler`.
-   */
-  state: ProviderState
   /** The Deployments and StatefulSets no autoscaler measures, which no controller owns. */
   unmeasured: UnmeasuredWorkload[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -11421,19 +11308,21 @@ export type ProjectStorage = {
   claims: ClaimStorage[]
   /** The cluster's `StorageClasses`, the default first; empty when they may not be listed. */
   classes: StorageClassView[]
-  /** `projects/{project}/storage`. */
-  id: string
   /**
    * What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
    * `persistentvolumes`.
    */
-  unreadable: UnreadableView[]
+  errors: Status[]
+  /** `projects/{project}/storage`. */
+  id: string
 }
 
 /**
  * What a project's pods use now.
  */
 export type ProjectUsage = {
+  /** What could not be read. */
+  errors: Status[]
   /** `projects/{project}/usage`. */
   id: string
   /** Every pod with a sample, by name. A running pod missing here has none yet. */
@@ -11445,8 +11334,6 @@ export type ProjectUsage = {
   sampledAt?: string | null
   /** Whether usage could be read. */
   state: MetricsState
-  /** What could not be read. */
-  unreadable: UnreadableView[]
   /**
    * The window CPU is averaged over, as metrics-server writes it (`15s`).
    * @nullable
@@ -11710,6 +11597,8 @@ export type RolloutProgress = {
   desired: number
   /** The diagnoses of the new pods. */
   diagnoses?: Diagnosis[]
+  /** Reads the person was refused. */
+  errors: Status[]
   /** The status fields it rests on. */
   evidence: Origin[]
   /** `projects/<project>/services/<kind>/<name>/rollout`. */
@@ -11729,8 +11618,6 @@ export type RolloutProgress = {
   rollback?: PlanRequest | null
   /** Where it stands. */
   status: RolloutStatus
-  /** Reads the person was refused. */
-  unreadable: UnreadableView[]
   /** Pods of the new release. */
   updated: number
   /** Of those, ready. */
@@ -11778,17 +11665,17 @@ export const RunStatus = {
  * Falco's recent alerts in one place.
  */
 export type RuntimeAlerts = {
+  error?: Status | null
+  /**
+   * What could not be read: a refusal, or a report that does not read as its kind, so its
+   * alerts are not known.
+   */
+  errors: Status[]
   /**
    * Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
    * Falco), so older ones may be gone.
    */
   items: FalcoAlert[]
-  /** Whether the reports could be read. */
-  state: ProviderState
-  /** Fields that could not be read, so what an alert shows is not known. */
-  unread?: ViewGap[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -11852,15 +11739,15 @@ export type S3DestinationFields = {
  */
 export type S3Destinations = {
   /** Whether the person may add, change and remove destinations. */
-  canChange: Permission
+  canChange: AccessReview
   /** Whether the person may read the keys, which copying them into a project needs. */
-  canUseKeys: Permission
+  canUseKeys: AccessReview
+  /** What could not be read. */
+  errors: Status[]
   /** The destinations, by name. */
   items: S3Destination[]
   /** The namespace they are kept in. */
   namespace: string
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -11959,10 +11846,10 @@ export type ServerFrame =
 export type ServiceDocument = Service & {
   /** The Kubernetes Services selecting its pods, in the order of `endpointNames`. */
   endpoints: Endpoint[]
+  /** Kinds the person could not list. */
+  errors: Status[]
   /** The Ingresses routing to them, in the order of `routeNames`. */
   routes: Route[]
-  /** Kinds the person could not list. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -11974,6 +11861,8 @@ export type ServiceHistory = {
    * since.
    */
   cpu: PrometheusSeries[]
+  /** The settings ConfigMap or the store, when the person may not read it. */
+  errors: Status[]
   /** `projects/{project}/services/{kind}/{name}/history`. */
   id: string
   /** Memory per pod, the working set's highest in each step, in bytes. */
@@ -11999,8 +11888,6 @@ export type ServiceHistory = {
   step: number
   /** The times of the values (Unix seconds), oldest first. */
   times: number[]
-  /** The settings ConfigMap or the store, when the person may not read it. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -12009,6 +11896,8 @@ export type ServiceHistory = {
 export type ServiceTrace = {
   /** The first failed hop of each address, as a diagnosis, once per cause. */
   diagnoses: Diagnosis[]
+  /** Reads the person was refused; hops that needed them are unknown. */
+  errors: Status[]
   /** `projects/<project>/services/<kind>/<name>/trace`. */
   id: string
   /**
@@ -12018,8 +11907,6 @@ export type ServiceTrace = {
   ingressAddresses: string[]
   /** Its domains, by route and host, then its private addresses. */
   routes: RouteTraceView[]
-  /** Reads the person was refused; hops that needed them are unknown. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -12081,20 +11968,20 @@ export type SignInSetting = {
   /** Admin accounts sign in only with a device-bound passkey. */
   adminAal3: boolean
   /** Whether the person may change them, as far as their RBAC rules in that namespace tell. */
-  canChange: Permission
+  canChange: AccessReview
   /**
    * Whether the person is an admin account with a device-bound passkey, which turning on
    * `adminAal3` needs.
    */
   deviceBoundPasskey: boolean
+  /** The ConfigMap, when it could not be read. */
+  errors: Status[]
   /** `settings/sign-in`. */
   id: string
   /** The ConfigMap the settings are kept in. */
   storedIn: Origin
   /** How many teams share the cluster. */
   teams: Teams
-  /** The ConfigMap, when it could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -12114,6 +12001,8 @@ export type SystemUpgradeControllerPlan = {
    * @nullable
    */
   channel?: string | null
+  /** Fields that could not be read, so a conclusion above is not known. */
+  errors?: Status[]
   /**
    * `status.latestVersion`: what the channel (or `version`) resolved to.
    * @nullable
@@ -12123,8 +12012,6 @@ export type SystemUpgradeControllerPlan = {
   name: string
   /** Its namespace. */
   namespace: string
-  /** Fields that could not be read, so a conclusion above is not known. */
-  unread?: ViewGap[]
   /**
    * `spec.version`: a fixed target version.
    * @nullable
@@ -12397,14 +12284,14 @@ export type TimelineEntry = {
  * A timeline.
  */
 export type Timeline = {
+  /** Reads the person was refused; their entries are missing. */
+  errors: Status[]
   /** `projects/<project>/timeline` or `projects/<project>/services/<kind>/<name>/timeline`. */
   id: string
   /** Newest first, at most 200. */
   items: TimelineEntry[]
   /** Older entries were left out. */
   truncated: boolean
-  /** Reads the person was refused; their entries are missing. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -12512,6 +12399,8 @@ export type Upgrades = {
    * @nullable
    */
   distribution?: string | null
+  /** What could not be read (nodes, Plans); the rest is still right. */
+  errors: Status[]
   /**
    * What the integrations add, by module; a module whose component is not installed adds
    * nothing.
@@ -12542,8 +12431,6 @@ export type Upgrades = {
   skew: NodeSkew[]
   /** Every state that applies, most severe first. An open set. */
   states: UpgradeState[]
-  /** What could not be read (nodes, Plans); the rest is still right. */
-  unreadable: UnreadableView[]
   /** Nodes system-upgrade-controller is upgrading now. */
   upgrading: string[]
 }
@@ -12619,6 +12506,9 @@ export type VolumeSnapshot = {
  * What a claim can be restored from.
  */
 export type VolumeRestores = {
+  error?: Status | null
+  /** What could not be read. A K8up object that does not read leaves out only itself. */
+  errors: Status[]
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**
@@ -12628,14 +12518,8 @@ export type VolumeRestores = {
   schedule?: string | null
   /** The snapshots of the claim, newest first. Only these times can be restored. */
   snapshots: VolumeSnapshot[]
-  /** Whether K8up's objects could be read. */
-  state: ProviderState
   /** A `Restore` with the backup's backend and Pod security, for a snapshot and a method. */
   template?: unknown
-  /** The K8up objects that do not read; each leaves out only itself. */
-  undecoded: UndecodedView[]
-  /** What could not be read. */
-  unreadable: UnreadableView[]
 }
 
 /**
@@ -12667,14 +12551,14 @@ export type VolumeUsage = {
  * How full a project's volumes are.
  */
 export type VolumeUsageList = {
+  /** The settings ConfigMap or the store, when the person may not read it. */
+  errors: Status[]
   /** `projects/{project}/volumes`. */
   id: string
   /** Every claim the store has values for, by claim. */
   items: VolumeUsage[]
   /** Whether the metrics store could be read. */
   state: DiskState
-  /** The settings ConfigMap or the store, when the person may not read it. */
-  unreadable: UnreadableView[]
 }
 
 /**

@@ -20,9 +20,8 @@ import { gateOf, GateTip, type Gate } from "@/components/gate"
 import { Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { permission, Refused } from "@/components/refused"
+import { permission, Refused, Unusable } from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
-import { Gaps } from "@/components/view-gaps"
 import { useT } from "@/i18n"
 import {
   FIELDS,
@@ -58,6 +57,7 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { isNotInstalled, isRefused } from "@/lib/status"
 
 type Data = Schemas.Notifications
 type Channel = Schemas.AlertmanagerChannel
@@ -71,7 +71,7 @@ export function Notifications({ project }: { project?: string }) {
   const query = useQuery(notificationsQuery(project))
   const data = query.data
   if (query.isPending) return <LoadingRows label={t("notify.title")} rows={2} />
-  if (data?.state === "refused" || (query.isError && isStatus(query.error, 403)))
+  if (isRefused(data?.error) || (query.isError && isStatus(query.error, 403)))
     return (
       <Refused
         refusal="unreadable"
@@ -81,7 +81,7 @@ export function Notifications({ project }: { project?: string }) {
       />
     )
   if (query.isError) return <Problem error={query.error} />
-  if (data?.state === "not-installed") return <NotInstalled component={data.component} />
+  if (data && isNotInstalled(data.error)) return <NotInstalled component={data.component} />
   return data ? <Channels data={data} project={project} /> : null
 }
 
@@ -181,7 +181,7 @@ function Channels({ data, project }: { data: Data; project?: string }) {
           ))}
         </Card>
       ) : null}
-      <Gaps gaps={data.unread ?? []} />
+      <Unusable errors={data.errors} />
       {open ? (
         <OpenDialog open={open} data={data} project={project} onClose={close} onPlan={plan} />
       ) : null}

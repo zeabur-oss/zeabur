@@ -229,7 +229,7 @@ mod tests {
             "trace.address.elsewhere"
         );
         assert_eq!(domain["hops"][2]["status"], "unknown");
-        assert_eq!(trace["unreadable"][0]["resource"], "deployments.apps");
+        assert_eq!(trace["errors"][0]["details"]["kind"], "deployments");
     }
 
     #[tokio::test]

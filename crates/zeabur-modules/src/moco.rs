@@ -38,7 +38,7 @@ pub mod crd;
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status as ApiStatus;
 use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Status};
 
@@ -172,7 +172,7 @@ struct PolicyRead {
 }
 
 /// `object` as a policy, and the gap when it does not read as a `BackupPolicy`.
-fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ViewGap>) {
+fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
     let name = object.metadata.name.clone();
     let labels_database = object
         .metadata
@@ -198,8 +198,13 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ViewGap>) {
             (read, None)
         }
         Err(error) => {
-            let gap =
-                ViewGap::unread(".", VERSION, &error.error).of(name.as_deref().unwrap_or_default());
+            let gap = ApiStatus::invalid_field(
+                VERSION,
+                "BackupPolicy",
+                name.as_deref().unwrap_or_default(),
+                "",
+                &error.error,
+            );
             let read = PolicyRead {
                 name,
                 labels_database,
@@ -227,7 +232,7 @@ fn backups_of(
     state: State,
     policies: &[PolicyRead],
     jobs: &[Job],
-    unread: Vec<ViewGap>,
+    errors: Vec<ApiStatus>,
 ) -> Backups {
     // A policy Zeabur made stays when backups are turned off, and the cluster no longer names it.
     let made_for = |p: &PolicyRead| p.labels_database.as_deref() == Some(name);
@@ -241,7 +246,7 @@ fn backups_of(
         // A backup taken before the policy went is still in its bucket.
         return Backups {
             stored: last_backup.is_some(),
-            unread,
+            errors,
             ..Backups::default()
         };
     };
@@ -286,7 +291,7 @@ fn backups_of(
         run.restore_from = Some(time.clone());
     }
     Backups {
-        ready: unread.is_empty() && store.in_use && state == State::Ready,
+        ready: errors.is_empty() && store.in_use && state == State::Ready,
         endpoints: store
             .destination
             .is_some()
@@ -299,7 +304,7 @@ fn backups_of(
         stored,
         recovery_window: None,
         archive_failure: None,
-        unread,
+        errors,
     }
 }
 
@@ -307,7 +312,7 @@ fn backups_of(
 ///
 /// The `MySQLCluster` also stays as read for [`Database::object`], so an edit starts from every
 /// field the cluster has. A `BackupPolicy` of it that does not read is a gap of the backups,
-/// named in `Backups::unread`: what backups can do is not known, and the cluster still shows.
+/// named in `Backups::errors`: what backups can do is not known, and the cluster still shows.
 ///
 /// # Errors
 ///
@@ -434,8 +439,7 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }
@@ -445,6 +449,18 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    fn assert_daily_unread(errors: &[ApiStatus]) {
+        let [error] = errors else {
+            panic!("{errors:?}")
+        };
+        let details = error.details.as_ref().unwrap();
+        assert_eq!(
+            (details.kind.as_str(), details.name.as_str()),
+            ("BackupPolicy", "daily")
+        );
+        assert!(error.names_whole_object());
+    }
 
     fn database(
         namespace: &str,
@@ -723,18 +739,11 @@ mod tests {
         }));
         let plain = database("shop", &named, &[], &[]);
         let db = database("shop", &named, &[policy], &[]);
-        assert_eq!(db.unreadable, None);
         assert_eq!(db.state, plain.state);
         assert_eq!(db.connection.host, plain.connection.host);
-        assert_eq!(db.unread, plain.unread);
+        assert_eq!(db.errors, plain.errors);
         assert!(!db.backups.ready);
-        let gap = &db.backups.unread[0];
-        assert_eq!(gap.path, ".");
-        assert_eq!(gap.object.as_deref(), Some("daily"));
-        assert!(matches!(
-            gap.reason,
-            zeabur_model::ViewGapReason::Unread { .. }
-        ));
+        assert_daily_unread(&db.backups.errors);
     }
 
     #[test]
@@ -746,9 +755,7 @@ mod tests {
             "metadata": {"name": "daily", "namespace": "shop"}
         }));
         let db = database("shop", &named, &[policy], &[]);
-        assert_eq!(db.backups.unread.len(), 1);
-        assert_eq!(db.backups.unread[0].path, ".");
-        assert_eq!(db.backups.unread[0].object.as_deref(), Some("daily"));
+        assert_daily_unread(&db.backups.errors);
     }
 
     #[test]
@@ -761,11 +768,9 @@ mod tests {
             "spec": {"schedule": 7}
         }));
         let db = database("shop", &broken, &[policy], &[]);
-        assert_eq!(db.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.errors, []);
         assert!(!db.backups.ready);
-        assert_eq!(db.backups.unread.len(), 1);
-        assert_eq!(db.backups.unread[0].object.as_deref(), Some("daily"));
-        assert_eq!(db.backups.unread[0].path, ".");
+        assert_daily_unread(&db.backups.errors);
     }
 
     #[test]
@@ -792,7 +797,7 @@ mod tests {
         let db = database("shop", &newer, &[policy], &[]);
         assert_eq!(db.version.as_deref(), Some("8.4.10"));
         assert_eq!(db.state, State::Ready);
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
         assert_eq!(db.backups.schedules[0].cron, "0 3 * * *");
     }
 
@@ -814,7 +819,7 @@ mod tests {
         assert_eq!(db.version.as_deref(), Some("8.4.10"));
         assert_eq!(db.storage.as_deref(), Some("1Gi"));
         assert!(db.resources.is_some());
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
         assert_eq!(db.backups.schedules[0].cron, "@daily");
         let store = db.backups.store.unwrap();
         assert_eq!(

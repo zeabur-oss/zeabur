@@ -27,7 +27,7 @@ use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_modules::prometheus_api::{
     self, PrometheusRange, PrometheusRestart, PrometheusSeries, QUERY_RANGE, Query,
 };
@@ -37,7 +37,6 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
 use crate::services::store::{METRICS, Missed, Source, fetch, read};
 use crate::settings::{SettingSource, StoreState, metrics_store};
-use crate::views::UnreadableView;
 
 /// The store a history came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -89,7 +88,7 @@ pub struct ServiceHistory {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The settings ConfigMap or the store, when the person may not read it.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The parameters of a history (for the description; parsed by hand).
@@ -241,7 +240,7 @@ pub(crate) async fn get(
         memory: Vec::new(),
         restarts: None,
         message: None,
-        unreadable: store.unreadable.clone().into_iter().collect(),
+        errors: store.errors.clone().into_iter().collect(),
     };
     let direct = Source::Store(cluster.as_ref(), &store.service);
     let through_proxy = match (&state.zeabur_proxy, &handoff, store.source) {
@@ -266,7 +265,7 @@ pub(crate) async fn get(
             let (state, refusal, message) = missed.into_failure();
             history.state = state;
             history.message = Some(message);
-            history.unreadable.extend(refusal);
+            history.errors.extend(refusal);
             return Ok(Json(history));
         }
     };

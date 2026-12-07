@@ -50,7 +50,7 @@ const deployment: Schemas.CreatableKind = {
   resource: "deployments",
   kind: "Deployment",
   custom: false,
-  access: "unknown",
+  access: { allowed: false },
 }
 
 function whereOf(t: ReturnType<typeof useT>, at: Schemas.ProblemAt, line: number | undefined) {

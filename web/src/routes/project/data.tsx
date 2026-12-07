@@ -32,7 +32,7 @@ export function ProjectData({
   children,
 }: {
   project: string
-  children: (data: Project, unreadable: Schemas.UnreadableView[]) => ReactNode
+  children: (data: Project, unreadable: Schemas.Status[]) => ReactNode
 }) {
   const t = useT()
   const view = useQuery(projectQuery(project))
@@ -51,7 +51,7 @@ export function ProjectData({
       </PageColumn>
     )
   // A database's own workloads show as the database (model/database-parts).
-  return children(folded, view.data.unreadable)
+  return children(folded, view.data.errors)
 }
 
 function Unread({ project, error }: { project: string; error: unknown }) {

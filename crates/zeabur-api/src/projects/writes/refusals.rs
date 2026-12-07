@@ -124,7 +124,7 @@ pub(super) fn write_problem(
     }
     let changed = match &error {
         ClusterError::Status(status) => {
-            status.code == 409 || (status.code == 422 && !status.names_invalid_field)
+            status.code == 409 || (status.code == 422 && !status.names_invalid_field())
         }
         ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
             false
@@ -171,7 +171,7 @@ pub(super) fn denied(write: &WriteRequest) -> Denied {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use zeabur_core::problem::{Denied, Kind, KubernetesStatus};
+    use zeabur_core::problem::{Denied, Kind, Status};
     use zeabur_kube::{ClusterError, WriteBody, WriteRequest};
 
     use crate::projects::writes::write_request;
@@ -203,14 +203,16 @@ mod tests {
     }
 
     fn answer(code: u16, reason: &str, message: &str) -> ClusterError {
-        ClusterError::Status(KubernetesStatus::new(code, reason, message))
+        ClusterError::Status(Status::new(code, reason, message))
     }
 
     fn invalid_field(message: &str) -> ClusterError {
-        ClusterError::Status(KubernetesStatus {
-            names_invalid_field: true,
-            ..KubernetesStatus::new(422, "Invalid", message)
-        })
+        ClusterError::Status(Status::new(422, "Invalid", message).with_details(
+            zeabur_core::problem::StatusDetails {
+                name: "web".to_owned(),
+                ..zeabur_core::problem::StatusDetails::default()
+            },
+        ))
     }
 
     #[test]

@@ -31,7 +31,7 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
   const found = data?.coverage.find(
     (c) => c.target.kind === target.kind && c.target.name === target.name,
   )
-  return found ?? { target, state: "unknown", scheduledBy: [], points: [] }
+  return found ?? { target, state: "unknown", scheduledBy: [], points: [], errors: [] }
 }
 
 function fateText(t: Translate, volume: Schemas.VolumeDeletion): string {

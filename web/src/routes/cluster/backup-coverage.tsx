@@ -10,13 +10,14 @@ import { useT } from "@/i18n"
 import { providerOf } from "@/model/cluster-backups"
 import type { Health } from "@/model/service"
 import { Section } from "@/routes/cluster/section"
+import { isNotInstalled, isRefused } from "@/lib/status"
 
 export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
   const t = useT()
   const unfinished = useUnfinished()
   const veleroProvider = providerOf(data?.providers, "velero")
   const velero =
-    data && data.state !== "not-installed" && !unfinished(veleroProvider) ? data.verdict : undefined
+    data && !isNotInstalled(data.error) && !unfinished(veleroProvider) ? data.verdict : undefined
   return (
     <Section id="backup-coverage" title={t("clusterBackups.coverage.title")}>
       <div className="overflow-hidden rounded-lg border border-main bg-card">
@@ -104,7 +105,7 @@ function Tool({ provider }: { provider?: Schemas.BackupProvider }) {
   const unfinished = useUnfinished()
   const t = useT()
   const component = provider?.component
-  if (!component || provider.state === "refused") return <Plain>—</Plain>
+  if (!component || isRefused(provider.error)) return <Plain>—</Plain>
   if (unfinished(provider))
     return (
       <Dot health="warn">
@@ -113,7 +114,7 @@ function Tool({ provider }: { provider?: Schemas.BackupProvider }) {
         </OpenComponentButton>
       </Dot>
     )
-  if (provider.state === "installed")
+  if (!provider.error)
     return <Dot health="ok">{t("clusterBackups.coverage.installed", component.name)}</Dot>
   return (
     <Dot health="idle">

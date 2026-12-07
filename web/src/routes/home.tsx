@@ -208,7 +208,7 @@ function useProblems(adopted: ProjectItem[]): Problems {
     health: problemHealth(groups, nodes, listed),
     unchecked,
     incidentsUnchecked:
-      (incidentList.data?.unreadable.length ?? 0) > 0 ||
+      (incidentList.data?.errors.length ?? 0) > 0 ||
       (incidentList.isError && !isUnreachable(incidentList.error)),
   }
 }
