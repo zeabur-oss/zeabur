@@ -90,15 +90,6 @@ export const rules = {
     maxLength: 34,
     minLength: 1,
   },
-  GitRepositoryHost: {
-    pattern: "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\\d{1,5})?$",
-  },
-  GitRepositoryPathSegment: {
-    pattern: "^[A-Za-z0-9._-]+$",
-  },
-  GitUrlScheme: {
-    pattern: "^(https?|ssh)$",
-  },
   "ImageServiceChange.image": {
     pattern: "^[a-z0-9][A-Za-z0-9._/:@-]*$",
   },
@@ -124,9 +115,6 @@ export const rules = {
   "NotificationsPlanRequest.add.name": {
     maxLength: 30,
     pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$",
-  },
-  PinnedGitHost: {
-    pattern: "^(github\\.com|gitlab\\.com)$",
   },
   "PlanReport.buildVariables": {
     default: [],

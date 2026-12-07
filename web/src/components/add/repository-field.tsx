@@ -3,9 +3,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
+import type { Schemas } from "@/api/client"
 import { projectGitHubAppQuery } from "@/api/github-app"
 import { Segmented } from "@/components/bits"
 import { FormField } from "@/components/form-field"
+import { useGitRepository } from "@/components/add/git-repository"
 import { GitHubConnect } from "@/components/add/github-connect"
 import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
@@ -44,7 +46,7 @@ export function useGitHubSource(project: string, current = ""): GitHubSource {
   const [chosen, setSource] = useState<Source>()
   const [pickedOne, setPicked] = useState<GitHubRepository | null>()
   const repositories = repositoriesOf(granted)
-  const known = current ? grantedRepository(repositories, current) : undefined
+  const known = grantedRepository(repositories, useGitRepository(current).repo)
   const picked = pickedOne === undefined ? (known ?? null) : pickedOne
   const fallback: Source = current && !known ? "url" : "github"
   const source: Source = repositories.length > 0 ? (chosen ?? fallback) : "url"
@@ -64,7 +66,10 @@ export function useGitHubSource(project: string, current = ""): GitHubSource {
 }
 
 /** The repository the App reads: the one picked, or a granted one whose URL was typed. */
-export function appRepository(github: GitHubSource, typed: string): GitHubRepository | undefined {
+export function appRepository(
+  github: GitHubSource,
+  typed: Schemas.GitRepository | undefined,
+): GitHubRepository | undefined {
   if (github.source === "github") return github.picked
   return grantedRepository(github.repositories, typed)
 }

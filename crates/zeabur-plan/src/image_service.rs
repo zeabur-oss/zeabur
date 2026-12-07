@@ -327,7 +327,9 @@ fn quantities(list: &[(&str, &str)]) -> BTreeMap<String, Quantity> {
         .collect()
 }
 
-fn resources(size: ServiceSize) -> ResourceRequirements {
+/// What a new service of `size` asks for and may use.
+#[must_use]
+pub fn service_resources(size: ServiceSize) -> ResourceRequirements {
     let (cpu, memory, limit) = match size {
         ServiceSize::Small => ("20m", "128Mi", "256Mi"),
         ServiceSize::Medium => ("250m", "256Mi", "512Mi"),
@@ -497,7 +499,7 @@ fn container(
             }]
         }),
         env: (!env.is_empty()).then_some(env),
-        resources: Some(resources(change.size)),
+        resources: Some(service_resources(change.size)),
         readiness_probe: first.map(|p| Probe {
             tcp_socket: Some(TCPSocketAction {
                 port: IntOrString::Int(p),

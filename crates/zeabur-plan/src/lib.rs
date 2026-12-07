@@ -47,9 +47,8 @@ mod tasks;
 pub mod terminal;
 
 pub use built_service::{
-    BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, GIT_HOST_PATTERN,
-    GIT_SCHEME_PATTERN, GIT_SEGMENT_PATTERN, GitAccess, KEEL_WEBHOOK, Repository, SSH_PRIVATE_KEY,
-    SetBuildChange, deploy_key_host, parse_repository, variables_name,
+    BRANCH_PATTERN, BuildInput, BuildSource, BuiltServiceChange, GitAccess, KEEL_WEBHOOK,
+    Repository, SSH_PRIVATE_KEY, SetBuildChange, deploy_key_host, parse_repository, variables_name,
 };
 pub use certificates::{CheckedCertificate, IssuerRead, own_secret_name};
 pub use change::{
@@ -66,7 +65,7 @@ pub use delete::{MONGODB_CLAIMS_FINALIZER, data_claims};
 pub use draft::{Draft, DraftNote};
 pub use image_service::{
     HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,
-    WaitFor, image_service_objects,
+    WaitFor, image_service_objects, service_resources,
 };
 pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, owned, workload_of};

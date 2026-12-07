@@ -304,6 +304,21 @@ export const capabilitiesQuery = queryOptions({
   retryOnMount: false,
 })
 
+/** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
+export const gitRepositoryQuery = (url: string) =>
+  queryOptions({
+    queryKey: ["git-repository", url],
+    queryFn: async ({ signal }) => await zeabur.readGitRepository({ url }, { signal }),
+    staleTime: Infinity,
+  })
+
+/** What each size of a new service reserves and may use, as the plan writes it. */
+export const serviceSizesQuery = queryOptions({
+  queryKey: ["service-sizes"],
+  queryFn: async ({ signal }) => await zeabur.listServiceSizes({ signal }),
+  staleTime: Infinity,
+})
+
 /** The Zeabur Catalog release Zeabur reads its components from. */
 export const catalogQuery = queryOptions({
   queryKey: ["cluster", "catalog"],

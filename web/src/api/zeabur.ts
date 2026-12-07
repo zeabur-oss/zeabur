@@ -7701,22 +7701,30 @@ export type GitHubManifestRequest = {
 }
 
 /**
- * The host of a Git repository URL, in lower case, with its port when it names one.
- * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\d{1,5})?$
+ * A repository address, read.
  */
-export type GitRepositoryHost = string
-
-/**
- * One segment of a Git repository's path.
- * @pattern ^[A-Za-z0-9._-]+$
- */
-export type GitRepositoryPathSegment = string
-
-/**
- * The scheme of a Git repository URL.
- * @pattern ^(https?|ssh)$
- */
-export type GitUrlScheme = string
+export type GitRepository = {
+  /** The SSH host a deploy key for the repository is for, with `:port` from an `ssh://` URL. */
+  deployKeyHost: string
+  /**
+   * Where the host takes a deploy key for the repository, for GitHub and GitLab.
+   * @nullable
+   */
+  deployKeyPage?: string | null
+  /** The host, lowercase, with `:port` when the address names one. */
+  host: string
+  /** The command that prints the host keys of `deployKeyHost` in the types Zeabur Builder takes. */
+  keyscanCommand: string
+  /** `owner/repo`, or deeper for GitLab groups. */
+  path: string
+  /** Zeabur pins the host keys of `deployKeyHost`, so the person need not give them. */
+  pinnedHostKeys: boolean
+  /**
+   * The user name the host takes with an access token as the password, for GitHub and GitLab.
+   * @nullable
+   */
+  tokenUser?: string | null
+}
 
 /**
  * What is wrong, in a few words.
@@ -9547,12 +9555,6 @@ export type PageServer = {
   /** The Service's name. */
   service: string
 }
-
-/**
- * A Git host whose SSH host keys Zeabur pins; any other host takes the person's known_hosts.
- * @pattern ^(github\.com|gitlab\.com)$
- */
-export type PinnedGitHost = string
 
 /**
  * Why an object is on a tab.
@@ -11857,6 +11859,44 @@ export type ServiceMetrics = {
 }
 
 /**
+ * The memory a size may use at most; CPU has no limit.
+ */
+export type ServiceSizeLimits = {
+  /** Memory, such as `512Mi`. */
+  memory: string
+}
+
+/**
+ * The CPU and memory a size reserves, as Kubernetes quantities.
+ */
+export type ServiceSizeRequests = {
+  /** CPU, such as `250m`. */
+  cpu: string
+  /** Memory, such as `256Mi`. */
+  memory: string
+}
+
+/**
+ * What each instance of a service of one size reserves and may use.
+ */
+export type ServiceSizePreset = {
+  /** What the container may use at most. */
+  limits: ServiceSizeLimits
+  /** What the container reserves. */
+  requests: ServiceSizeRequests
+  /** The size, as a new service's change names it. */
+  size: ServiceSize
+}
+
+/**
+ * Every size, smallest first.
+ */
+export type ServiceSizeList = {
+  /** Small, then medium, then large. */
+  items: ServiceSizePreset[]
+}
+
+/**
  * Every way to a service, and the diagnoses where they stop.
  */
 export type ServiceTrace = {
@@ -12735,6 +12775,14 @@ export type GetClusterRoleRequestParams = {
 export type GetTemplateReadmeParams = {
   /** The language to read it in; English when the release has no README in it. */
   language?: ReadmeLanguage
+}
+
+export type ReadGitRepositoryParams = {
+  /**
+   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+   * `ssh://git@host/owner/repo.git`.
+   */
+  url: string
 }
 
 export type UploadBuildSourceParams = {
@@ -14129,6 +14177,37 @@ export const getZeaburUpgrade = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ZeaburUpgrade> => {
   return zeaburFetch<ZeaburUpgrade>(getGetZeaburUpgradeUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getReadGitRepositoryUrl = (params: ReadGitRepositoryParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/git/repository?${stringifiedParams}`
+    : `/api/v1/git/repository`
+}
+
+/**
+ * @summary Reads a repository address as Zeabur Builder does: its host and path, and what a deploy key or
+an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
+take.
+ */
+export const readGitRepository = async (
+  params: ReadGitRepositoryParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<GitRepository> => {
+  return zeaburFetch<GitRepository>(getReadGitRepositoryUrl(params), {
     ...options,
     method: "GET",
   })
@@ -16295,6 +16374,22 @@ export const planVolumeRestore = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(restoreForm),
+  })
+}
+
+export const getListServiceSizesUrl = () => {
+  return `/api/v1/service-sizes`
+}
+
+/**
+ * @summary The sizes a new service can take, with what each instance of each reserves and may use.
+ */
+export const listServiceSizes = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceSizeList> => {
+  return zeaburFetch<ServiceSizeList>(getListServiceSizesUrl(), {
+    ...options,
+    method: "GET",
   })
 }
 

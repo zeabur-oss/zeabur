@@ -90,8 +90,14 @@ fn known_hosts(host: &str) -> Option<&'static str> {
         .map(|(_, line)| *line)
 }
 
+/// Whether Zeabur pins the host keys of `host` (`name` or `name:port`), so the person need not
+/// give them: GitHub's and GitLab's, on the SSH port 22.
+pub(crate) fn pinned(host: &str) -> bool {
+    split_port(host).is_some_and(|(name, port)| port == 22 && known_hosts(name).is_some())
+}
+
 /// The name and port of `host:port`, `[v6]:port` or a bare name.
-fn split_port(host: &str) -> Option<(&str, u16)> {
+pub(crate) fn split_port(host: &str) -> Option<(&str, u16)> {
     if let Some(rest) = host.strip_prefix('[') {
         let (name, after) = rest.split_once(']')?;
         let port = match after.strip_prefix(':') {
