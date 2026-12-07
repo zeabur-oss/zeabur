@@ -1,0 +1,7 @@
+{
+  "status": { "health": "fail", "word": "failing", "reason": "Error", "cause": "crashing" },
+  "verdict": {
+    "tone": "fail",
+    "headline": { "as": "problem", "trouble": { "as": "reason", "word": "crashing" } }
+  }
+}
