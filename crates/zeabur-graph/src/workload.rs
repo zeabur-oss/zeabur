@@ -254,7 +254,7 @@ pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Class
 }
 
 /// Where a workload stands, for its [`Health`](zeabur_model::Health) and
-/// [`StatusWord`](zeabur_model::StatusWord): its [`readiness`] joined with the spec's pause,
+/// [`StatusWord`](zeabur_model::StatusWord): its [`readiness()`] joined with the spec's pause,
 /// suspension and replica counts. The server's own conclusion, never sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Stage {
