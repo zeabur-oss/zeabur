@@ -144,3 +144,4 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 - `drain` 一直停著：`drain` 在等 PodDisruptionBudget 放行，或停在不屬於任何控制器的副本上。用 `kubectl get pdb -A` 看哪個預算擋住了，處理後再執行一次。
 - 副本在新節點 `Pending`：副本用的是舊節點的 `local-path` 磁碟區，要等舊節點回來。
 - 終端機副本**無法啟動**：看該副本的事件，常見原因是映像檔下載失敗。
+- 伺服器節點換了位址或換了一批之後，日誌和用量的**歷史紀錄**讀不出來：Zeabur Proxy 只能連到安裝或上次升級 Zeabur 開源版時的 kube-apiserver 位址。照[升級](../upgrade/steps.mdx)用原本的設定值再執行一次 `helm upgrade`，或把新位址填進 `proxy.apiServer`。

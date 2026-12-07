@@ -183,6 +183,7 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **No replica is running** | The service's replica count is 0, or the replicas haven't started. Check **Overview** for the cause. |
 | **No previous run: the container hasn't restarted yet.** | The container hasn't crashed. Check the logs for the current run instead. |
 | **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
+| **History** stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Live usage requires metrics-server.** | Click **Install**, or ask an administrator to install metrics-server. |
 | **Closed after 15 minutes without input or output.** | Click **Reconnect**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |
