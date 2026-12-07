@@ -39,6 +39,10 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::Health;
 use zeabur_model::kernel::dns::is_rfc1035_label;
@@ -1018,6 +1022,10 @@ pub fn with_events(
 /// # Errors
 ///
 /// When `object` does not read as one, such as a config without its route.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers a custom resource as a `DynamicObject`"
+)]
 pub fn read(object: DynamicObject) -> Result<VmAlertmanagerConfig, NotReadable> {
     #[derive(Deserialize)]
     struct Fields {

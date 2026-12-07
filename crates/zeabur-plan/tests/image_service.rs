@@ -1,6 +1,12 @@
 //! A service from a container image is one change that makes its Deployment and the Secrets,
 //! claims, Service and Ingress the form or a Compose file asks for.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};

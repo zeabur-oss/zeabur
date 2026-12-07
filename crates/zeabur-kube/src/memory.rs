@@ -18,9 +18,17 @@ use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::storage::v1::StorageClass;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port carries objects of any kind as on the wire"
+)]
 use kube::api::DynamicObject;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port carries objects of any kind as on the wire"
+)]
 use serde_json::Value;
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
@@ -43,6 +51,10 @@ use crate::port::{
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each switch turns on one independent behaviour of the cluster"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "objects of any kind, as kube-apiserver stores them"
 )]
 pub struct State {
     /// The kubeconfig's name for the cluster ([`Cluster::kubeconfig_name`]); empty: none.
@@ -206,6 +218,10 @@ pub struct PrinterColumn {
 /// `columns`, or `Age` when there are none. A `date` cell is the time since it, against `now`.
 ///
 /// Edge: the objects are of any kind, and a printer column holds any JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the objects are of any kind, and a printer column holds any JSON"
+)]
 fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) -> Table {
     let age = [PrinterColumn {
         name: "Age".to_owned(),
@@ -268,6 +284,11 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
 /// `[?(@.field == "value")]`. A list gives its first match, as kube-apiserver prints a column.
 ///
 /// Edge: a printer column names a path into an object of any kind.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a printer column names a path into an object of any kind"
+)]
 fn json_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
     let mut at = value;
     let mut rest = path;
@@ -323,6 +344,10 @@ pub struct Run {
 /// no ready endpoint).
 ///
 /// Edge: a proxied Service answers free-form JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a proxied Service answers free-form JSON"
+)]
 pub type ProxyAnswer = fn(&str) -> Result<Value, Status>;
 
 /// [`ProxyAnswer`] for a body that is text.
@@ -385,6 +410,10 @@ pub fn builtin_resources() -> Vec<ServedResource> {
 }
 
 /// Edge: the generic read path answers objects of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the generic read path answers objects of any kind"
+)]
 fn to_dynamic<T: Serialize>(object: &T) -> Result<DynamicObject, ClusterError> {
     serde_json::to_value(object)
         .and_then(serde_json::from_value)
@@ -392,6 +421,10 @@ fn to_dynamic<T: Serialize>(object: &T) -> Result<DynamicObject, ClusterError> {
 }
 
 /// Edge: the generic read path answers objects of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the generic read path answers objects of any kind"
+)]
 fn all<T: Serialize>(items: &[T]) -> Result<Vec<DynamicObject>, ClusterError> {
     items.iter().map(to_dynamic).collect()
 }
@@ -399,6 +432,10 @@ fn all<T: Serialize>(items: &[T]) -> Result<Vec<DynamicObject>, ClusterError> {
 /// The objects of `namespace` (every namespace when `None`) in a map of objects per namespace.
 ///
 /// Edge: the generic read path answers objects of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the generic read path answers objects of any kind"
+)]
 fn in_namespace<T: Serialize>(
     objects: &BTreeMap<String, Vec<T>>,
     namespace: Option<&str>,
@@ -423,6 +460,11 @@ impl State {
     /// The typed objects of `resource` in one namespace's objects.
     ///
     /// Edge: the generic read path answers objects of any kind.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "the generic read path answers objects of any kind"
+    )]
     fn builtin_in(
         &self,
         resource: &ResourceRef,
@@ -481,6 +523,10 @@ impl State {
     /// Every object of `resource`, built-in or dynamic, in `namespace` (all when `None`).
     ///
     /// Edge: the generic read path answers objects of any kind.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the generic read path answers objects of any kind"
+    )]
     fn objects_of(
         &self,
         resource: &ResourceRef,
@@ -522,6 +568,10 @@ impl State {
     /// Deletes the object `current`.
     ///
     /// Edge: the object is of any kind, as stored.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the object is of any kind, as stored"
+    )]
     fn delete(
         &mut self,
         request: &WriteRequest,
@@ -567,6 +617,10 @@ impl State {
     /// namespace (a Secret without its values).
     ///
     /// Edge: the object is of any kind, as stored.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the object is of any kind, as stored"
+    )]
     fn stored(&self, target: &ObjectTarget) -> Result<Option<Value>, ClusterError> {
         if let Some(object) = self.dynamic.iter().find(|o| is_target(o, target)) {
             return json(object).map(Some);
@@ -612,6 +666,11 @@ impl State {
     /// kind held nowhere else goes to [`State::dynamic`].
     ///
     /// Edge: the object is of any kind, as stored.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "the object is of any kind, as stored"
+    )]
     fn store(&mut self, target: &ObjectTarget, object: Value) -> Result<(), ClusterError> {
         if let Some(slot) = self.dynamic.iter_mut().find(|o| is_target(o, target)) {
             *slot = decode(object)?;
@@ -760,6 +819,11 @@ impl MemoryCluster {
     /// it keeps the prefix as its name.
     ///
     /// Edge: the body is an object of any kind.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "the body is an object of any kind"
+    )]
     fn named(&self, request: &WriteRequest) -> Result<Option<WriteRequest>, ClusterError> {
         let WriteBody::Create(body) = &request.body else {
             return Ok(None);
@@ -1304,6 +1368,7 @@ impl Cluster for MemoryCluster {
     }
 
     /// Edge: any kind the cluster serves.
+    #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -1459,6 +1524,7 @@ impl Cluster for MemoryCluster {
     }
 
     /// Edge: any kind the cluster serves.
+    #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -1530,6 +1596,11 @@ impl Cluster for MemoryCluster {
     ///
     /// Edge: the written object is of any kind, as stored.
     #[expect(clippy::too_many_lines, reason = "the steps of one write, in order")]
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "the written object is of any kind, as stored"
+    )]
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
         Box::pin(async move {
             if let Some(named) = self.named(request)? {
@@ -1867,6 +1938,7 @@ async fn echo_shell(
 /// Whether the dynamic object `object` is the one `target` names.
 ///
 /// Edge: the object is of any kind.
+#[expect(clippy::disallowed_types, reason = "the object is of any kind")]
 fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
     object
         .types
@@ -1877,11 +1949,19 @@ fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
 }
 
 /// Edge: objects are stored as the JSON of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "objects are stored as the JSON of any kind"
+)]
 fn json<T: Serialize>(object: &T) -> Result<Value, ClusterError> {
     serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))
 }
 
 /// Edge: objects are stored as the JSON of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "objects are stored as the JSON of any kind"
+)]
 fn decode<T: DeserializeOwned>(object: Value) -> Result<T, ClusterError> {
     serde_json::from_value(object).map_err(|e| ClusterError::Decode(e.to_string()))
 }
@@ -1889,6 +1969,10 @@ fn decode<T: DeserializeOwned>(object: Value) -> Result<T, ClusterError> {
 /// The object called `name` in `items`, as JSON.
 ///
 /// Edge: objects are stored as the JSON of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "objects are stored as the JSON of any kind"
+)]
 fn find<T>(items: &[T], name: &str) -> Result<Option<Value>, ClusterError>
 where
     T: kube::Resource + Serialize,
@@ -1907,6 +1991,10 @@ fn creates_namespace(request: &WriteRequest) -> bool {
 }
 
 /// Edge: objects are stored as the JSON of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "objects are stored as the JSON of any kind"
+)]
 fn put<T>(items: &mut Vec<T>, name: &str, object: Value) -> Result<(), ClusterError>
 where
     T: kube::Resource + DeserializeOwned,
@@ -1926,6 +2014,11 @@ where
 /// the kinds that keep one; refused (`400`) when its kind's schema does not know a field.
 ///
 /// Edge: the body is an object of any kind.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the body is an object of any kind"
+)]
 fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
     if let Some(field) = unknown_field(&target.kind, body) {
         return Err(ClusterError::Status(Status::new(
@@ -1954,6 +2047,11 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
 /// [`Cluster::reveal_secret`]; `stringData` wins, as in kube-apiserver.
 ///
 /// Edge: the object is of any kind; only a Secret is read.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the object is of any kind; only a Secret is read"
+)]
 fn keep_string_data(state: &mut State, target: &ObjectTarget, object: &Value) {
     let data = object
         .get("data")
@@ -1981,6 +2079,11 @@ fn keep_string_data(state: &mut State, target: &ObjectTarget, object: &Value) {
 /// changed; `422` when an operation fails or the result has a field its kind does not know.
 ///
 /// Edge: the object is of any kind, and the patch a JSON Patch.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the object is of any kind, and the patch a JSON Patch"
+)]
 fn patched(
     target: &ObjectTarget,
     current: &Value,
@@ -2003,6 +2106,10 @@ fn patched(
 /// `document` with the JSON Patch `operations` applied, all or nothing.
 ///
 /// Edge: the object is of any kind, and the patch a JSON Patch.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object is of any kind, and the patch a JSON Patch"
+)]
 fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, ClusterError> {
     let patch: json_patch::Patch = serde_json::from_value(Value::Array(operations.to_vec()))
         .map_err(|_malformed| not_applied())?;
@@ -2019,6 +2126,11 @@ fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, ClusterE
 /// [k8s-pod-strategy]: https://github.com/kubernetes/kubernetes/blob/master/pkg/registry/core/pod/strategy.go
 ///
 /// Edge: the Pod is stored as JSON and the patch is a JSON Patch.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the Pod is stored as JSON and the patch is a JSON Patch"
+)]
 fn with_ephemeral_containers(current: &Value, operations: &Value) -> Result<Value, ClusterError> {
     let operations = operations.as_array().map_or(&[][..], Vec::as_slice);
     let patched = apply_patch(current, operations)?;
@@ -2075,6 +2187,11 @@ fn with_ephemeral_containers(current: &Value, operations: &Value) -> Result<Valu
 /// [k8s-store]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go
 ///
 /// Edge: the object is of any kind, as stored.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the object is of any kind, as stored"
+)]
 fn check_preconditions(
     target: &ObjectTarget,
     current: &Value,
@@ -2148,13 +2265,19 @@ fn invalid(why: &str) -> ClusterError {
 /// a field that did not survive is unknown.
 ///
 /// Edge: compares an object of any kind with what its type keeps.
+#[expect(
+    clippy::disallowed_types,
+    reason = "compares an object of any kind with what its type keeps"
+)]
 fn unknown_field(kind: &str, object: &Value) -> Option<String> {
     /// Edge: the object as its type keeps it.
+    #[expect(clippy::disallowed_types, reason = "the object as its type keeps it")]
     fn through<T: DeserializeOwned + Serialize>(object: &Value) -> Result<Value, String> {
         let typed: T = serde_json::from_value(object.clone()).map_err(|e| e.to_string())?;
         serde_json::to_value(typed).map_err(|e| e.to_string())
     }
     /// Edge: compares two objects of any kind.
+    #[expect(clippy::disallowed_types, reason = "compares two objects of any kind")]
     fn missing(sent: &Value, kept: &Value, path: &str) -> Option<String> {
         match (sent, kept) {
             (Value::Object(sent), Value::Object(kept)) => sent

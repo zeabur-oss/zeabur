@@ -10,6 +10,10 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::server::ParsedCertificate;
 use rustls::sign::CertifiedKey;
 use serde::Serialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
@@ -119,6 +123,10 @@ pub(super) async fn issuers(
 /// The cert-manager Certificate each own certificate replaces: the one named after the
 /// Secret the hostname's tls entry names now. Absent or unreadable ones are left out; the plan
 /// then deletes nothing.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 pub(super) async fn issued(
     cluster: &dyn Cluster,
     project: &str,

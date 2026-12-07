@@ -564,6 +564,10 @@ pub fn is_tools_pod_of_with(
 
 /// The tools pod `request` describes, as it is created.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
     tools_pod_body_with(request, &Conventions::ZEABUR)
 }
@@ -573,6 +577,10 @@ pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
 #[expect(
     clippy::too_many_lines,
     reason = "one object literal, read top to bottom"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
 )]
 pub fn tools_pod_body_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Value {
     let key = person_key(request.person);

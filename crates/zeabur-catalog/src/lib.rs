@@ -1,4 +1,12 @@
 #![doc = include_str!("../README.md")]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
 
 use std::collections::BTreeMap;
 

@@ -1,6 +1,12 @@
 //! Runs each case of the `gaps` fixture area against the diagnoses and the gap rules, as a test
 //! of its own.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 mod ops;
 
 use std::path::Path;

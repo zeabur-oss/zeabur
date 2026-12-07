@@ -1,4 +1,12 @@
 #![doc = include_str!("../README.md")]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
 
 use serde::Deserialize;
 use zeabur_kube::{DynamicObject, ResourceRef};
@@ -107,6 +115,10 @@ pub struct HttpApi {
 /// What reading a module's resources gave: the objects, nothing because the component is not
 /// installed (discovery does not serve its API), or a refusal (the person may not read them).
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path; each object is read as its kind"
+)]
 pub enum Reading<R> {
     /// The objects read.
     ///
@@ -195,6 +207,10 @@ impl NotReadable {
 /// # Errors
 ///
 /// When `object` does not match the definition of `K`, such as a missing required field.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the one step from an object of any kind to its typed kind"
+)]
 pub fn try_parsed<K>(object: &DynamicObject) -> Result<K, NotReadable>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
@@ -222,6 +238,10 @@ impl From<NotReadable> for zeabur_kube::ClusterError {
 ///
 /// The first of `objects` that does not read as a `K`, as [`try_parsed`] says, named by
 /// [`NotReadable`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the one step from objects of any kind to their typed kind"
+)]
 pub fn try_parsed_all<K>(objects: &[DynamicObject]) -> Result<Vec<K>, zeabur_kube::ClusterError>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
@@ -250,6 +270,10 @@ pub(crate) fn filled(value: Option<&String>) -> Option<String> {
 ///
 /// Edge: the kstatus generic rule reads the `status.conditions` of any custom resource.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the kstatus generic rule reads the `status.conditions` of any custom resource"
+)]
 pub fn conditions(object: &DynamicObject) -> Vec<Condition> {
     generic_status(object).map_or_else(Vec::new, |status| status.conditions)
 }
@@ -259,12 +283,21 @@ pub fn conditions(object: &DynamicObject) -> Vec<Condition> {
 ///
 /// Edge: the kstatus generic rule reads the `status.conditions` of any custom resource.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the kstatus generic rule reads the `status.conditions` of any custom resource"
+)]
 pub fn readiness(object: &DynamicObject) -> Option<Readiness> {
     let status = generic_status(object)?;
     Some(readiness::generic(&object.metadata, &status).readiness)
 }
 
 /// Edge: the kstatus generic rule reads the `status` of any custom resource.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the kstatus generic rule reads the `status` of any custom resource"
+)]
 fn generic_status(object: &DynamicObject) -> Option<GenericStatus> {
     object.data.get("status").map_or_else(
         || Some(GenericStatus::default()),

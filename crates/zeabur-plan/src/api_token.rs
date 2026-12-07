@@ -65,6 +65,10 @@ pub fn token_request(seconds: i64) -> TokenRequest {
 /// The JSON Patch that records `expires_at` on the ServiceAccount of the token `name`; its `test`
 /// refuses a ServiceAccount that is no longer that token.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn expiry_patch(name: &str, expires_at: Timestamp) -> Vec<Value> {
     vec![
         test(&pointer(&["metadata", "labels", LABEL]), json!(name)),

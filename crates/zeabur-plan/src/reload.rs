@@ -22,6 +22,11 @@ use crate::project::{set_key, shown, steps};
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn config_reload(
         &mut self,
         reference: &WorkloadRef,

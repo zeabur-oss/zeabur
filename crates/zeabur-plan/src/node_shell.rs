@@ -196,6 +196,10 @@ fn watch_command(pod: &str, proc: &str, interval: u32) -> Vec<String> {
 
 /// The node shell pod `request` describes, as it is created.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn pod_body(request: &NodeShell<'_>) -> Value {
     let pod = pod_name(request);
     value_of(&Pod {
@@ -262,6 +266,10 @@ pub fn pod_body(request: &NodeShell<'_>) -> Value {
 
 /// The namespace node shells go in, as it is created.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn namespace_body() -> Value {
     value_of(&Namespace {
         metadata: ObjectMeta {
@@ -282,6 +290,10 @@ pub fn namespace_body() -> Value {
 /// The JSON Patch that lets privileged pods into `namespace`, and the namespace as it will be;
 /// `None` when they are let in already.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn namespace_patch(namespace: &Namespace) -> Option<(Vec<Value>, Value)> {
     let labels = namespace.metadata.labels.as_ref();
     if labels.and_then(|l| l.get(ENFORCE)).map(String::as_str) == Some(PRIVILEGED) {
@@ -310,6 +322,10 @@ pub fn namespace_patch(namespace: &Namespace) -> Option<(Vec<Value>, Value)> {
 /// The Event that records `request`'s shell on its node, opened `at` (RFC 3339). An `at` that is
 /// not a time leaves `eventTime` out, which kube-apiserver refuses.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn event_body(request: &NodeShell<'_>, at: &str) -> Value {
     let pod = pod_name(request);
     value_of(&Event {
@@ -363,6 +379,10 @@ pub fn is_node_shell(pod: &Pod) -> bool {
 /// One terminal per shell: closing a terminal deletes the pod, which would end any other. The
 /// patch tests the pod's `resourceVersion`, so of two terminals entering at once only one wins.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub fn claim(pod: &Pod, at: &str) -> Option<Vec<Value>> {
     let annotations = pod.metadata.annotations.as_ref();
     if annotations.is_some_and(|a| a.contains_key(SESSION_ANNOTATION)) {

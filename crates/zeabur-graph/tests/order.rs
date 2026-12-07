@@ -2,6 +2,12 @@
 //! checked on generated namespaces, and so is the ownership graph. The round trip through a change
 //! (project, plan, project again) is `zeabur-plan`'s property test.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

@@ -4,6 +4,12 @@
 //! Autoscaler's recommender, Falco, Velero's node agent: metrics and health ports read on the
 //! pod); a declared port alone is no sign one is wanted.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

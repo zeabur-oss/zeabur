@@ -2,6 +2,12 @@
 //! Namespace that changes the one label or the annotations asked for and nothing else, applies
 //! to the Namespace as stored, and is refused for the namespaces Kubernetes keeps for itself.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};

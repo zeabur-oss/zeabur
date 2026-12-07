@@ -11,6 +11,12 @@
 //! The write contract (`contract/mod.rs`) runs here against k3s as the person, as it runs against
 //! the in-memory cluster in `memory.rs`.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod contract;
 

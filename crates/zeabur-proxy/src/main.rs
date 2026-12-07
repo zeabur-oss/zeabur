@@ -1,6 +1,14 @@
 //! `zeabur-proxy`: reads shared backends for one namespace at a time, as the person asking.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
 
 mod output;
 

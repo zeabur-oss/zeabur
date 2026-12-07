@@ -11,7 +11,13 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, Time};
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Map;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "K8up's settings, copied to a run as they are"
+)]
+type CopiedSetting = serde_json::Value;
 
 /// `Schedule`: the backups it runs and where they go.
 #[derive(CustomResource, Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -89,7 +95,7 @@ pub struct Backend {
     ///
     /// Edge: the other backends and their settings, copied to a run as they are.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, CopiedSetting>,
 }
 
 /// An S3 bucket of a backend. Zeabur reads the endpoint and the bucket; the rest is copied as it
@@ -106,7 +112,7 @@ pub struct S3 {
     ///
     /// Edge: the bucket's other settings, copied to a run as they are.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, CopiedSetting>,
 }
 
 /// `Backup`: one backup of the claims of its namespace.
@@ -166,7 +172,7 @@ pub struct BackupSpec {
     ///
     /// Edge: K8up's own volume sources, copied to a run as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub volumes: Option<Value>,
+    pub volumes: Option<CopiedSetting>,
 }
 
 /// `Restore`: one snapshot written back.

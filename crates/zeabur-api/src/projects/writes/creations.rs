@@ -1,6 +1,10 @@
 //! What a plan reads before it creates objects: the kinds the cluster serves, whether a name is
 //! taken, and, once planned, whether kube-apiserver would accept each object (a dry run).
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 use serde_json::Value;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
@@ -247,6 +251,11 @@ fn secret_values(plan: &Plan) -> Vec<String> {
 
 /// The values `write` puts in a Secret: in a body's `data` and `stringData`, and in the value of
 /// a patch operation on either.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn written_values(write: &Write, values: &mut Vec<String>) {
     match write {
         Write::Create { body } | Write::MergePatch { body } | Write::Apply { body } => {
@@ -281,6 +290,11 @@ fn written_values(write: &Write, values: &mut Vec<String>) {
 
 /// The values of `body`'s `data` and `stringData`. Edge: a body as the plan carries and sends
 /// it, any shape.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a body as the plan carries and sends it, any shape"
+)]
 fn body_values(body: &Value, values: &mut Vec<String>) {
     for key in ["data", "stringData"] {
         for value in body
@@ -306,6 +320,10 @@ fn push_value(key: &str, value: &str, values: &mut Vec<String>) {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn scrub(value: &mut Value, secrets: &[String]) {
     match value {
         Value::String(text) => scrub_text(text, secrets),

@@ -666,6 +666,10 @@ fn ingress(
 }
 
 /// The objects of `change`, in the order they are created. `annotations` go on the Deployment.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn image_objects(
     change: &ImageServiceChange,
     cluster_issuer: Option<&str>,
@@ -771,6 +775,10 @@ impl Planner<'_> {
 /// # Errors
 ///
 /// What the plan refuses about the change.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn image_service_objects(
     change: &ImageServiceChange,
     cluster_issuer: Option<&str>,

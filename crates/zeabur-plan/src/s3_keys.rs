@@ -68,6 +68,11 @@ impl Planner<'_> {
     }
 
     /// Plans `given` as a merge patch of the Secret `existing`, and answers its index.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn copy_into(
         &mut self,
         existing: &Secret,
@@ -149,6 +154,11 @@ impl Planner<'_> {
 
     /// Drops the marks of a copy at `index` when `edited` sets or removes a copied key: those
     /// keys are the person's own from now on, so a later rotation leaves them.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn detach_s3_keys<'k>(
         &mut self,
         index: usize,
@@ -207,12 +217,21 @@ impl Planner<'_> {
 }
 
 /// Labels `object` a copy of `destination` whose keys are `keys`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn mark(object: &mut Value, destination: &str, keys: &str) {
     set(object, &["metadata", "labels", LABEL], json!(destination));
     set(object, &["metadata", "annotations", KEYS], json!(keys));
 }
 
 /// Sets `value` at `path` in `object`, making the maps on the way.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn set(object: &mut Value, path: &[&str], value: Value) {
     let Some((last, parents)) = path.split_last() else {
         return;
@@ -231,6 +250,11 @@ fn set(object: &mut Value, path: &[&str], value: Value) {
 
 /// Refuses `object` unless it is a whole Secret a copy may write: a name, string labels, `type`
 /// and string `stringData`.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn whole_secret(object: &Value) -> Result<(), PlanError> {
     let refused = || {
         error(

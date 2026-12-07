@@ -1,4 +1,9 @@
 #![doc = include_str!("../README.md")]
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "test support, a dev-dependency only"
+)]
 
 #[cfg(feature = "allocations")]
 pub mod allocations;

@@ -742,6 +742,11 @@ impl<'a> Planner<'a> {
     }
 
     /// Sets [`annotations::DETAILS_URL`] of the `Build` at `at` to `url`, unless it has that value.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn link_build(&mut self, at: usize, url: &str) -> Result<(), PlanError> {
         let current = self.current(at);
         let path = pointer(&["metadata", "annotations", annotations::DETAILS_URL]);
@@ -897,6 +902,10 @@ impl<'a> Planner<'a> {
     /// Gives the `Build` `name` that exists `build`'s source, method and paths, writing the
     /// credentials it reads, and links it to `details`; returns the repository it pushes to and
     /// whether it changes anything.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn update_build(
         &mut self,
         name: &str,

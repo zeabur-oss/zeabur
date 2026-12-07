@@ -1,6 +1,12 @@
 //! Projection behaviours shown with the fixture cases' operations and inputs, and the checks a
 //! case's parameters pass when it loads.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 mod ops;
 
 #[cfg(test)]

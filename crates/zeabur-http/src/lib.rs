@@ -17,6 +17,15 @@
 //! a proxy that resolves the name differently cannot lead the connection elsewhere. TLS and the
 //! HTTP `Host` still use the name.
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
+
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;

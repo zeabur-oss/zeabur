@@ -1,6 +1,12 @@
 //! Every case in each crate's `fixtures/` loads, names a documented operation, and its input
 //! objects are well-formed Kubernetes objects.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

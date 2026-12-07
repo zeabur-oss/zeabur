@@ -17,6 +17,9 @@ pub use zeabur_graph::manifest::LAST_APPLIED;
 use crate::fields::Step;
 use crate::json::{add, escape, list_key, remove, replace, test};
 
+#[expect(clippy::disallowed_types, reason = "a JSON Patch operation is JSON")]
+type PatchOperation = Value;
+
 /// Annotations an edit never changes.
 ///
 /// `kubectl apply`'s copy of the last applied object, and the revision the Deployment controller
@@ -36,6 +39,11 @@ const EDIT_IGNORES: [&str; 3] = [
 
 /// `object` without what an edit never changes.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn editable(object: &Value) -> Value {
     let mut out = object.clone();
     if let Some(map) = out.as_object_mut() {
@@ -67,7 +75,7 @@ pub fn editable(object: &Value) -> Value {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditOperation {
     /// The `test` and the change.
-    pub operations: Vec<Value>,
+    pub operations: Vec<PatchOperation>,
     /// The field, for ownership.
     pub field: Vec<Step>,
     /// The field, dotted, for a person.
@@ -76,6 +84,10 @@ pub struct EditOperation {
 
 /// The operations that turn `current` into `edited`, both [`editable`].
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn edit_operations(current: &Value, edited: &Value) -> Vec<EditOperation> {
     let mut out = Vec::new();
     walk(current, edited, &Location::default(), None, &mut out);
@@ -109,6 +121,11 @@ impl Location {
     /// match no owner.
     ///
     /// [k8s-core-types]: https://github.com/kubernetes/api/blob/master/core/v1/types.go
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn entry(&self, index: usize, key: &str, id: &Value, item: &Value) -> Self {
         let mut map = Map::new();
         map.insert(key.to_owned(), id.clone());
@@ -127,6 +144,10 @@ impl Location {
         }
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn change(&self, operations: Vec<Value>) -> EditOperation {
         EditOperation {
             operations,
@@ -136,6 +157,10 @@ impl Location {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn walk(
     current: &Value,
     edited: &Value,
@@ -182,6 +207,11 @@ fn walk(
 
 /// Compares a keyed list entry by entry; `false` when it cannot (no key, a duplicate or missing
 /// key, or a reordering), and the list is then replaced whole.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn keyed(
     field: Option<&str>,
     old: &[Value],

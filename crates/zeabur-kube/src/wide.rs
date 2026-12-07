@@ -199,6 +199,10 @@ impl ClusterPod {
     /// # Errors
     ///
     /// When `object` is not a Pod's JSON.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "`object` is the write path's answer, which is JSON for every kind"
+    )]
     pub fn from_object(object: serde_json::Value) -> Result<Self, serde_json::Error> {
         serde_json::from_value::<RawPod>(object).map(Self::from)
     }

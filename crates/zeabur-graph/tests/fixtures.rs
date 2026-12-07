@@ -1,4 +1,9 @@
 //! Runs each case of the `graph` and `projection` fixture areas as a test of its own.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 mod ops;
 

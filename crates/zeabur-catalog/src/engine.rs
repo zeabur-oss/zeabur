@@ -62,6 +62,12 @@ use crate::api::{ComponentFile, Snapshot};
 use crate::install::merge;
 use crate::installed::semver;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a chart value, whose schema the chart owns"
+)]
+type ChartValue = Value;
+
 /// The label that marks what Zeabur installed, with [`MANAGED_BY_ZEABUR`].
 pub const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
 /// Its value.
@@ -95,7 +101,7 @@ pub struct Settings {
     /// cluster; a release left out keeps it.
     #[serde(default)]
     #[schema(value_type = BTreeMap<String, Object>)]
-    pub releases: BTreeMap<String, Map<String, Value>>,
+    pub releases: BTreeMap<String, Map<String, ChartValue>>,
     /// The value of each Secret key, by `namespace/name/key`. An empty text is no value.
     #[serde(default)]
     pub secrets: BTreeMap<String, String>,
@@ -208,11 +214,11 @@ pub struct ReleaseSettings {
     /// The release.
     pub release: String,
     /// The release's `settings`: the JSON Schema of the values a person may set.
-    pub schema: Map<String, Value>,
+    pub schema: Map<String, ChartValue>,
     /// The catalog's layer: the release's values.
-    pub catalog: Map<String, Value>,
+    pub catalog: Map<String, ChartValue>,
     /// The person's layer the plan writes.
-    pub layer: Map<String, Value>,
+    pub layer: Map<String, ChartValue>,
     /// The paths of the values Zeabur made in this plan.
     pub generated: Vec<String>,
     /// Where the values fail `schema`; the install is refused until there is none.
@@ -328,6 +334,10 @@ pub struct Download {
 
 /// One object to apply.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub struct Desired {
     /// The object; `types` is always set.
     pub object: DynamicObject,
@@ -718,6 +728,10 @@ fn fixed_addresses(snapshot: &Snapshot, order: &[String], inputs: Inputs<'_>) ->
 }
 
 /// The value of `layer` at `path`, unless it is absent, null or empty.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn held<'a>(layer: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
     lookup(layer, path).filter(|v| !v.is_null() && v.as_str() != Some(""))
 }
@@ -837,6 +851,10 @@ fn generate(
 
 /// The value at a dotted `path` of `values`, where a number indexes a list.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub fn lookup<'a>(values: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
     let mut keys = path.split('.');
     let mut node = values.get(keys.next()?)?;
@@ -975,10 +993,22 @@ fn some_nodes(
 /// a node affinity. Values without a pod spec select when a `nodeSelector` anywhere in them names
 /// the label.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub fn selects_architecture(value: &Value) -> bool {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     fn names_label(value: Option<&Value>) -> bool {
         value.is_some_and(|v| v.to_string().contains("\"kubernetes.io/arch\""))
     }
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     fn pod_specs<'a>(value: &'a Value, found: &mut Vec<&'a Map<String, Value>>) {
         match value {
             Value::Object(map) if map.contains_key("containers") => found.push(map),
@@ -987,6 +1017,10 @@ pub fn selects_architecture(value: &Value) -> bool {
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     fn selectors(value: &Value) -> bool {
         match value {
             Value::Object(map) => map
@@ -1053,6 +1087,10 @@ fn check(file: &ComponentFile, target: &Target<'_>) -> Result<(), Refusal> {
 /// What components add to other components' releases. Each is a map of Helm values, untyped: a
 /// chart's own shape, an edge.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub struct Contributions(BTreeMap<(String, String), Value>);
 
 impl Contributions {
@@ -1081,6 +1119,10 @@ impl Contributions {
 
     /// What is added to `component`'s `release`; an empty map when nothing is.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     pub fn to(&self, component: &str, release: &str) -> Value {
         self.0
             .get(&(component.to_owned(), release.to_owned()))
@@ -1421,6 +1463,10 @@ pub fn removal_steps_of(
 
 /// The steps of the given releases, in declaration order. `chart_objects` gives the objects of a
 /// Helm release, each with its field manager.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn release_steps<'a>(
     file: &ComponentFile,
     catalog_version: &str,
@@ -1529,6 +1575,10 @@ fn zeabur_step(file: &ComponentFile, zeabur_namespace: &str) -> Result<Option<St
 
 /// The objects of a manifest release's files at `urls`, without the component's namespaces
 /// (`namespaces`): each is written once, with its Pod Security level.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn manifest_objects(
     namespaces: &[&str],
     urls: &[String],
@@ -1615,6 +1665,11 @@ pub fn input_secrets(file: &ComponentFile) -> Vec<String> {
 /// another catalog file or another Zeabur version is written again. A step with an object that
 /// does not hold it is written again.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
     let field = match desired.types.as_ref().map(|t| t.kind.as_str()) {
         Some(HelmChart::KIND) if old_inputs(found).is_some() => return false,
@@ -1645,6 +1700,11 @@ pub fn holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
 /// without field managers holds only the same values.
 ///
 /// [ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn layer_holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
     let values = |o: &DynamicObject| {
         o.data
@@ -1682,6 +1742,10 @@ fn layer_holds(desired: &DynamicObject, found: &DynamicObject) -> bool {
 }
 
 /// The paths of the leaves of a `fieldsV1` set: the keys under which it lists no field.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn owned_paths(fields: &Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
     let children: Vec<(&str, &Value)> = fields
         .as_object()
@@ -1702,6 +1766,10 @@ fn owned_paths(fields: &Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn old_inputs(chart: &DynamicObject) -> Option<&String> {
     chart
         .metadata
@@ -1710,12 +1778,20 @@ fn old_inputs(chart: &DynamicObject) -> Option<&String> {
         .get(crate::migrate::INPUTS)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn source_digest(object: &DynamicObject) -> Option<&String> {
     object.metadata.annotations.as_ref()?.get(SOURCE_DIGEST)
 }
 
 /// Whether every field of `desired` is in `found` with the same value. The `spec` or `data` of
 /// any kind a step writes, compared by shape, an untyped edge.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn covers(found: &Value, desired: &Value) -> bool {
     match (found, desired) {
         (Value::Object(found), Value::Object(desired)) => desired
@@ -1727,6 +1803,10 @@ fn covers(found: &Value, desired: &Value) -> bool {
 }
 
 /// The `HelmChart` of a Helm release: the catalog's layer, its values with the contributions.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn chart_of(
     file: &ComponentFile,
     release: &HelmRelease,
@@ -1742,6 +1822,10 @@ fn chart_of(
 /// [`SETTINGS_FIELD_MANAGER`] writes it.
 ///
 /// [k3s-config]: https://docs.k3s.io/add-ons/helm#customizing-packaged-components-with-helmchartconfig
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn config_of(release: &HelmRelease, layer: &Map<String, Value>) -> Result<DynamicObject, String> {
     dynamic(&HelmChartConfig {
         metadata: ObjectMeta {
@@ -1758,6 +1842,11 @@ fn config_of(release: &HelmRelease, layer: &Map<String, Value>) -> Result<Dynami
 
 /// `object` as a [`DynamicObject`], with its `apiVersion` and `kind`: the plan's working object,
 /// an untyped edge that holds a step's object of any kind.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub(crate) fn dynamic<K: Resource + Serialize>(object: &K) -> Result<DynamicObject, String> {
     let mut value = serde_json::to_value(object).map_err(|e| e.to_string())?;
     if let Some(fields) = value.as_object_mut() {
@@ -1820,6 +1909,10 @@ pub(crate) struct ChartRelease<'a> {
 /// A chart release as a `HelmChart` with `values`. `failurePolicy: abort` keeps a failed install
 /// or upgrade as it is, for a person to see, rather than helm-controller's default of
 /// uninstalling and installing again.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub(crate) fn chart_object(chart: &ChartRelease<'_>, values: &Value) -> Result<HelmChart, String> {
     let values_content = values_content(values)?;
     Ok(HelmChart {
@@ -1842,6 +1935,10 @@ pub(crate) fn chart_object(chart: &ChartRelease<'_>, values: &Value) -> Result<H
 }
 
 /// `values` as YAML; `None` for no values.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn values_content(values: &Value) -> Result<Option<String>, String> {
     if values.as_object().is_some_and(Map::is_empty) {
         return Ok(None);
@@ -1849,10 +1946,18 @@ fn values_content(values: &Value) -> Result<Option<String>, String> {
     yaml_values(values).map(Some)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn yaml_values(values: &Value) -> Result<String, String> {
     serde_saphyr::to_string(values).map_err(|e| e.to_string())
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn helm_chart(release: &HelmRelease, values: &Value) -> Result<HelmChart, String> {
     chart_object(
         &ChartRelease {
@@ -1868,6 +1973,10 @@ fn helm_chart(release: &HelmRelease, values: &Value) -> Result<HelmChart, String
 
 /// The objects of a YAML stream: a manifest release's files, which hold any kind. The documents
 /// are read as values, an untyped edge, then become the plan's [`DynamicObject`]s.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn objects_of(text: &str) -> Result<Vec<DynamicObject>, String> {
     let documents: Vec<Value> = serde_saphyr::from_multiple(text).map_err(|e| e.to_string())?;
     let mut objects = Vec::new();
@@ -2058,6 +2167,10 @@ fn truncate(t: Timestamp) -> Timestamp {
 /// follows `Established`, and the rest follow the generic rule. A failure names the object and
 /// its reason or condition.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub fn object_progress(
     group: &str,
     kind: &str,
@@ -2071,6 +2184,10 @@ pub fn object_progress(
 }
 
 /// The kstatus answer for `object`; `None` when it does not parse as its kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn kstatus(group: &str, kind: &str, object: &DynamicObject, now: Timestamp) -> Option<Progress> {
     let name = object.metadata.name.as_deref().unwrap_or_default();
     let answer = |explained: Explained<'_>| progress(kind, name, explained);
@@ -2099,6 +2216,10 @@ fn progress(kind: &str, name: &str, explained: Explained<'_>) -> Progress {
 }
 
 /// `object` as its typed kind `K`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn parsed<K: serde::de::DeserializeOwned>(object: &DynamicObject) -> Option<K> {
     serde_json::to_value(object)
         .and_then(serde_json::from_value)
@@ -2107,6 +2228,10 @@ fn parsed<K: serde::de::DeserializeOwned>(object: &DynamicObject) -> Option<K> {
 
 /// The `status` fields the generic rule reads, from an object of a kind not known here: the
 /// `data` of the [`DynamicObject`] is an untyped edge.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn status_of(object: &DynamicObject) -> Option<GenericStatus> {
     #[derive(Deserialize)]
     struct Body {
@@ -2136,6 +2261,10 @@ pub fn health_resource<'a>(
 /// condition `True`. No object yet is waiting. A failure names the object and its reason or
 /// condition.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 pub fn check_progress(
     check: &Health,
     resource: &ServedResource,
@@ -2167,6 +2296,10 @@ pub fn check_progress(
 
 /// `condition` of `object` is `True`, once the generic rule finds the object observed, not
 /// reconciling and not stalled.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn condition_progress(kind: &str, object: &DynamicObject, condition: &str) -> Progress {
     let Some(status) = status_of(object) else {
         return Progress::Waiting;

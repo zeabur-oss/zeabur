@@ -23,6 +23,12 @@
 //! at the end. The fake server runs on other threads and is not counted. Peak is the most bytes
 //! alive at one moment.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

@@ -16,6 +16,10 @@
 //! [k8s-limitrange]: https://kubernetes.io/docs/concepts/policy/limit-range/
 
 use serde::de::DeserializeOwned;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 use serde_json::Value;
 use zeabur_core::message::Message;
 use zeabur_core::origin::ObjectReference;
@@ -64,6 +68,10 @@ struct Workload {
 
 impl Workload {
     /// `object` read as `kind`; `None` for a kind that starts no pods this way.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     fn read(kind: &str, object: &Value) -> Option<Result<Self, ApiError>> {
         let replicas = |r: Option<i32>| u64::try_from(r.unwrap_or(1)).unwrap_or(0);
         match kind {
@@ -90,6 +98,10 @@ impl Workload {
 
 /// `object` as a `K`. The plan holds objects of any kind as JSON; one that does not parse as
 /// the kind it names is a fault in Zeabur.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn parse<K: DeserializeOwned>(kind: &str, object: &Value) -> Result<K, ApiError> {
     serde_json::from_value(object.clone()).map_err(|error| {
         ApiError::from(Problem::new(

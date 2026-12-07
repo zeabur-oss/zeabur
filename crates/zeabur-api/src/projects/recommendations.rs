@@ -8,7 +8,6 @@
 //! the service's Settings plan as a `create` when the person asks for suggestions.
 
 use serde::Serialize;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
@@ -23,6 +22,12 @@ use crate::cluster::modules;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object a create change carries, as JSON"
+)]
+type RawObject = serde_json::Value;
 
 /// The requests the recommender suggests for one container.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -59,7 +64,7 @@ pub struct UnmeasuredWorkload {
     pub workload: WorkloadRef,
     /// The `VerticalPodAutoscaler` to create, for a `create` change.
     #[schema(value_type = Object)]
-    pub autoscaler: Value,
+    pub autoscaler: RawObject,
 }
 
 /// What the recommender suggests for a project's workloads.

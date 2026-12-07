@@ -1,6 +1,12 @@
 //! Pod Security: a service's profile writes or removes the restricted settings on its pod
 //! template.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, from_value, json};

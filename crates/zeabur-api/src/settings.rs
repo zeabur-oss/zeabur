@@ -630,6 +630,10 @@ pub(crate) mod store {
     ///
     /// `Answer` is a raw wire format and an edge: the store's JSON as the proxy returned it, which
     /// `zeabur_modules::prometheus_api` decodes.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the store's JSON as the proxy returned it, which `zeabur_modules::prometheus_api` decodes"
+    )]
     pub(crate) enum Proxied {
         Answer(Value),
         Failed {

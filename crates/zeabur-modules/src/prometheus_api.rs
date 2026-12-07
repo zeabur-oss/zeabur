@@ -49,6 +49,10 @@ use std::collections::BTreeMap;
 
 use serde::de::value::{self, StrDeserializer};
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "the metrics store's JSON answer, decoded here"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 
@@ -276,6 +280,10 @@ pub struct PrometheusRestart {
 /// # Errors
 ///
 /// When the store answered `status: error`, or with something else than a matrix.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the answer is the service proxy's JSON body; `data` reads it as typed results"
+)]
 pub fn series(
     answer: &Value,
     times: &[i64],
@@ -343,6 +351,10 @@ struct InstantSample {
 /// The results of a successful answer whose `resultType` is `kind`.
 ///
 /// Edge: the answer is the service proxy's JSON body, read here as typed results.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the answer is the service proxy's JSON body, read here as typed results"
+)]
 fn data<T: serde::de::DeserializeOwned>(
     answer: &Value,
     kind: &str,
@@ -391,6 +403,10 @@ impl PrometheusSample {
 /// # Errors
 ///
 /// When the store answered `status: error`, or with something else than a vector.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the answer is the service proxy's JSON body; `data` reads it as typed results"
+)]
 pub fn samples(answer: &Value) -> Result<Vec<PrometheusSample>, StoreError> {
     let result: Vec<InstantSample> = data(answer, "vector", "a set of values")?;
     Ok(result

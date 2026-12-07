@@ -220,6 +220,10 @@ fn egress_spec(labels: &BTreeMap<String, String>, cidrs: &[String]) -> NetworkPo
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn ip_allow(
         &mut self,
         route: &RouteRef,
@@ -303,6 +307,10 @@ impl Planner<'_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn egress_limit(&mut self, change: &EgressLimitChange) -> Result<(), PlanError> {
         let reference: &WorkloadRef = &change.workload;
         let found = self.workload(reference)?;

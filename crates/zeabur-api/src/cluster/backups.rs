@@ -970,6 +970,7 @@ fn version<K: kube::Resource>(object: Option<&K>) -> String {
 
 /// `object` as JSON, for a write body or the YAML a plan shows. This is an edge: the wire format
 /// stays a `Value`.
+#[expect(clippy::disallowed_types, reason = "the wire format stays a `Value`")]
 pub(crate) fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     serde_json::to_value(object).map_err(|e| unreadable(&e))
 }
@@ -977,6 +978,10 @@ pub(crate) fn value(object: &impl Serialize) -> Result<Value, ApiError> {
 /// `object` as the kind `K`; a problem when it does not parse, so no write is planned from a
 /// misread object. This is an edge: the cluster port answers a custom resource or a Secret as a
 /// `DynamicObject`, and this is where it becomes typed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers a custom resource or a Secret as a `DynamicObject`, and this is where it becomes typed"
+)]
 pub(crate) fn typed<K>(object: DynamicObject) -> Result<K, ApiError>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
@@ -997,6 +1002,10 @@ fn invalid(detail: String) -> ApiError {
 
 /// The creation of the object `after` as the write of a plan. `after` is the body the write sends,
 /// so it is a `Value`: an edge.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> ClusterWrite {
     let shown = after.clone();
     ClusterWrite::create(WriteTarget::of(resource, namespace, name), after, &shown)
@@ -1007,6 +1016,11 @@ fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> 
 ///
 /// The `spec` compared and patched is the object's own JSON, as the patch sends it, so `after`
 /// and the patch are `Value`s: an edge.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn change<K>(
     resource: &ResourceRef,
     namespace: &str,
@@ -1289,6 +1303,10 @@ async fn namespace_object(
 /// The routes of `namespace` with their `apiVersion` and `kind`, read as the person. This is an
 /// edge: a route is a `DynamicObject`, because a move copies its spec as read, with the fields
 /// Zeabur's types do not know.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a route is a `DynamicObject`, because a move copies its spec as read, with the fields Zeabur's types do not know"
+)]
 async fn routes_of(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -1320,6 +1338,10 @@ async fn routes_of(
 /// original, so its pods run there as they ran in the original.
 ///
 /// The body of the create is a `Value`: an edge.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
     let made = zeabur_plan::project_namespace(
         &zeabur_plan::Conventions::ZEABUR,

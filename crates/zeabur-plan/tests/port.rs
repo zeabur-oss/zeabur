@@ -1,6 +1,12 @@
 //! A `port` change on a service whose `PORT` comes from an import: the container sets `PORT`
 //! itself, so it wins whatever the imports hold, and no import is written.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, from_value, json};

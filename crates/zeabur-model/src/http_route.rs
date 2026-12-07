@@ -17,6 +17,7 @@
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+#[expect(clippy::disallowed_types, reason = "the route object as on the wire")]
 use serde_json::Value;
 
 use crate::status::Status;
@@ -35,6 +36,10 @@ const GATEWAY_API_VERSION: &str = "gateway.networking.k8s.io/v1";
 ///
 /// [gateway-spec]: https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "`raw` is the route as the cluster serves it, with fields of newer channels"
+)]
 pub struct HttpRoute {
     /// `metadata`.
     pub metadata: ObjectMeta,
@@ -63,6 +68,11 @@ impl HttpRoute {
     /// # Errors
     ///
     /// When `object` is not a map, or its `metadata` does not read: the route cannot be named.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "`object` is the route as listed, kept as `HttpRoute::raw`"
+    )]
     pub fn from_value(object: Value) -> Result<Self, ReadError> {
         let name = object
             .pointer("/metadata/name")
@@ -98,6 +108,10 @@ impl HttpRoute {
     ///
     /// Edge: copies the listed `spec` of [`HttpRoute::raw`] unchanged.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "copies the listed `spec` of `HttpRoute::raw` unchanged"
+    )]
     pub fn with_metadata(&self, metadata: ObjectMeta) -> Self {
         let raw = serde_json::json!({
             "apiVersion": format!("{GATEWAY_GROUP}/v1"),
@@ -138,6 +152,10 @@ impl HttpRoute {
 /// `value` as a `T`; `None` when it is absent or null.
 ///
 /// Edge: one top-level field of the listed route, read alone so that the others still read.
+#[expect(
+    clippy::disallowed_types,
+    reason = "one top-level field of the listed route, read alone so that the others still read"
+)]
 fn part<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Result<Option<T>, String> {
     match value {
         None | Some(Value::Null) => Ok(None),
@@ -148,6 +166,10 @@ fn part<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Result<Option<
 /// The field `field` of `fields` as a `T`, and an error in `errors` when it does not read.
 ///
 /// Edge: `fields` are the top-level fields of the listed route, each read alone.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`fields` are the top-level fields of the listed route, each read alone"
+)]
 fn read<T: serde::de::DeserializeOwned>(
     fields: &serde_json::Map<String, Value>,
     name: &str,
@@ -168,6 +190,10 @@ fn read<T: serde::de::DeserializeOwned>(
 
 impl<'de> Deserialize<'de> for HttpRoute {
     /// Edge: reads the route as listed, kept whole as [`HttpRoute::raw`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "reads the route as listed, kept whole as `HttpRoute::raw`"
+    )]
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::from_value(Value::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }

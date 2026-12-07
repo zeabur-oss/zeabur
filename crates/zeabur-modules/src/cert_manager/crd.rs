@@ -12,7 +12,12 @@ use std::collections::BTreeMap;
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the solver config is shown as written; only its presence is read"
+)]
+type SolverConfig = serde_json::Value;
 
 /// `ClusterIssuer`: where cert-manager gets certificates from, for every namespace.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -48,12 +53,12 @@ pub struct Solver {
     ///
     /// Edge: the solver config is shown as written; only its presence is read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub http01: Option<Value>,
+    pub http01: Option<SolverConfig>,
     /// The DNS-01 solver: one entry per provider, plus `cnameStrategy`. A newer cert-manager
     /// may add a provider, which keeps its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Value>")]
-    pub dns01: Option<BTreeMap<String, Value>>,
+    #[schemars(with = "Option<SolverConfig>")]
+    pub dns01: Option<BTreeMap<String, SolverConfig>>,
 }
 
 /// What cert-manager reports of a `ClusterIssuer`.

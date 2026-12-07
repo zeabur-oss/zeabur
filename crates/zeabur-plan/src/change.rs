@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 use zeabur_model::{
     ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
@@ -20,6 +24,12 @@ use crate::built_service::{BuiltServiceChange, SetBuildChange};
 use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
 use crate::image_service::ImageServiceChange;
 use crate::rules::{EnvEdit, FieldChange};
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "a planned write is an object of any kind or a JSON Patch, as JSON"
+)]
+type RawObject = Value;
 
 /// Which new images Keel moves a workload to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,9 +387,9 @@ pub enum Change {
     Create {
         /// The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
         /// `yaml` gives it.
-        #[serde(default, skip_serializing_if = "Value::is_null")]
+        #[serde(default, skip_serializing_if = "RawObject::is_null")]
         #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
-        object: Value,
+        object: RawObject,
         /// The object as one YAML document, as a person wrote it; a problem with it names the
         /// line.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -627,7 +637,7 @@ pub struct CopyS3KeysChange {
     /// The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
     /// keys, nothing else.
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
-    pub object: Value,
+    pub object: RawObject,
     /// The key the access key ID goes under.
     pub access_key_id: String,
     /// The key the secret access key goes under.
@@ -1139,7 +1149,7 @@ pub enum Write {
     Create {
         /// The object, `apiVersion`, `kind` and `metadata` included.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
-        body: Value,
+        body: RawObject,
     },
     /// An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
     /// object without one, `metadata.resourceVersion`), and whose
@@ -1148,7 +1158,7 @@ pub enum Write {
     Patch {
         /// The operations.
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
-        operations: Vec<Value>,
+        operations: Vec<RawObject>,
     },
     /// An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret without reading the
     /// Secret: it tests nothing, so the last write to a key wins.
@@ -1157,7 +1167,7 @@ pub enum Write {
         /// The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
         /// in, and the labels and annotations it sets or removes.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
-        body: Value,
+        body: RawObject,
     },
     /// A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
     /// `resourceVersion`.
@@ -1185,7 +1195,7 @@ pub enum Write {
     Apply {
         /// The object, `apiVersion`, `kind` and `metadata` included.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
-        body: Value,
+        body: RawObject,
     },
     /// An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
     /// container. Its first operation tests `metadata.uid`, so a pod replaced since the plan
@@ -1194,7 +1204,7 @@ pub enum Write {
     EphemeralContainers {
         /// The operations.
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
-        operations: Vec<Value>,
+        operations: Vec<RawObject>,
     },
 }
 
@@ -1220,11 +1230,11 @@ pub struct PlannedObject {
     /// when the write creates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
-    pub before: Option<Value>,
+    pub before: Option<RawObject>,
     /// The object as it will be, the same way; absent when the write deletes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
-    pub after: Option<Value>,
+    pub after: Option<RawObject>,
     /// `before` as YAML, written as the object's YAML view writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_yaml: Option<String>,
@@ -1252,7 +1262,7 @@ pub struct PlannedObject {
     /// write deletes it.
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
-    pub raw_after: Value,
+    pub raw_after: RawObject,
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
@@ -1313,6 +1323,11 @@ pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 impl Write {
     /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
     /// JSON Patch, where the apply fills in values.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
         match self {
             Self::Create { body } | Self::MergePatch { body } | Self::Apply { body } => {

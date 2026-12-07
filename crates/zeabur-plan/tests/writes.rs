@@ -24,6 +24,12 @@
 //! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
 //! [rfc7386]: https://www.rfc-editor.org/rfc/rfc7386
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};

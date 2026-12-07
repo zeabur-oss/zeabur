@@ -63,6 +63,10 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
@@ -1212,6 +1216,10 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
 ///
 /// Edge: the patch is the wire body of the write.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the patch is the wire body of the write"
+)]
 pub fn owned_by(restore: &Restore) -> Option<Value> {
     let uid = restore.metadata.uid.as_deref()?;
     let name = restore.metadata.name.as_deref()?;
@@ -1321,10 +1329,18 @@ impl Serialize for Route {
 }
 
 /// Edge: the cluster port answers a route of either kind as a [`DynamicObject`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers a route of either kind as a `DynamicObject`"
+)]
 impl TryFrom<DynamicObject> for Route {
     type Error = serde_json::Error;
 
     /// The route `object` is, by its `apiVersion` and `kind`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a module reads any kind through the generic list path"
+    )]
     fn try_from(object: DynamicObject) -> Result<Self, Self::Error> {
         let types = object.types.clone().unwrap_or_default();
         let parse = |object: DynamicObject| serde_json::to_value(object);
@@ -1344,6 +1360,10 @@ impl TryFrom<DynamicObject> for Route {
 
 /// Edge: a route of either kind reads by its `apiVersion` and `kind`.
 impl<'de> Deserialize<'de> for Route {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a module reads any kind through the generic list path"
+    )]
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let object = DynamicObject::deserialize(deserializer)?;
         Self::try_from(object).map_err(serde::de::Error::custom)

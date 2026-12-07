@@ -228,6 +228,10 @@ pub(crate) async fn read_found(
 }
 
 /// The objects `read` lists in `project`, or why not, with the read it was refused.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 async fn read_one(
     cluster: &dyn Cluster,
     read: &Read,

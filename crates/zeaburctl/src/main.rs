@@ -1,6 +1,14 @@
 //! `zeaburctl`: the command-line tool for people using a cluster.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
 
 mod answer;
 mod catalog;

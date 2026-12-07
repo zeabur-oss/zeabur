@@ -1,6 +1,12 @@
 //! The write contract (`contract/mod.rs`) against the in-memory cluster the API tests use. The
 //! same behaviours run against k3s in `kubernetes.rs`.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod contract;
 

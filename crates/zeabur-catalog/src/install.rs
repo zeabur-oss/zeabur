@@ -187,6 +187,10 @@ fn what_is_generated(generate: Generate) -> String {
 const FLUX_PRUNE: &str = "kustomize.toolkit.fluxcd.io/prune";
 
 /// A release of the file, as the forms render it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values, whose schema the chart owns"
+)]
 struct Release<'a> {
     name: &'a str,
     namespace: &'a str,
@@ -445,6 +449,10 @@ impl<'a> Rendered<'a> {
     }
 
     /// A chart release's `HelmChart`, as YAML; `None` for manifests.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values, whose schema the chart owns"
+    )]
     fn chart(id: &str, release: &Release<'_>, values: &Value) -> Result<Option<String>, String> {
         let (chart, repo, version) = match release.source {
             Source::Oci { url, version, .. } => (url, None, version),
@@ -996,6 +1004,10 @@ impl<'a> Rendered<'a> {
 
 /// Merges `over` into `base` as Helm merges values files: maps merge key by key, anything else
 /// (lists included) replaces. Both are Helm values, an untyped edge.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values, whose schema the chart owns"
+)]
 pub(crate) fn merge(base: &mut Value, over: Value) {
     match (base, over) {
         (Value::Object(base), Value::Object(over)) => {

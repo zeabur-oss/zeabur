@@ -18,6 +18,10 @@
 
 pub mod crd;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 
 use self::crd::{Dragonfly, Phase};
@@ -64,6 +68,10 @@ const fn state(phase: Option<&Phase>, members: i64) -> State {
 ///
 /// When the object does not read as its kind: a missing `spec`, a field of
 /// another shape than the CRD gives.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotReadable> {
     let name = store.metadata.name.clone().unwrap_or_default();
     let parsed = try_parsed::<Dragonfly>(store)?;

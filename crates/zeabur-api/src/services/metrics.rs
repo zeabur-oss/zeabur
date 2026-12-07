@@ -27,6 +27,10 @@ use std::collections::BTreeMap;
 
 use axum::extract::{RawQuery, State};
 use serde::Serialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the metrics store's JSON answer, decoded here"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
@@ -144,6 +148,10 @@ fn range(raw: Option<&str>) -> Result<PrometheusRange, ApiError> {
 }
 
 /// One range query; the values, or why there are none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the metrics store's JSON answer, decoded here"
+)]
 async fn query(
     source: Source<'_>,
     query: &Query,

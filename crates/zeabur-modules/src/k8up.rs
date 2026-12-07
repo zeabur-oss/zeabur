@@ -54,7 +54,15 @@ use std::collections::BTreeMap;
 use k8s_openapi::api::core::v1::{LocalObjectReference, PodSecurityContext};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::jiff::Timestamp;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use serde_json::Value;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::selector::matches;
 
@@ -221,6 +229,10 @@ impl Inherited {
 /// schedule-wide backend, Pod security context and Pod config when the backup has none.
 ///
 /// Edge: the `Backup` as JSON, which [`Schedule::run_now`] carries for any provider.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the `Backup` as JSON, which `Schedule::run_now` carries for any provider"
+)]
 fn run_now(schedule: &K8upSchedule) -> Result<Value, serde_json::Error> {
     let inherited = Inherited::of(schedule);
     let spec = BackupSpec {
@@ -251,6 +263,10 @@ fn holds(status: Option<&RunStatus>, kind: ConditionType) -> Option<&Condition> 
 /// The rows of a `Schedule` that does not read: it may cover any annotated claim.
 ///
 /// Edge: the object does not read as a `Schedule`, so only its generic fields are known.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object does not read as a `Schedule`, so only its generic fields are known"
+)]
 fn unreadable_schedule(
     namespace: &str,
     object: &DynamicObject,
@@ -274,6 +290,10 @@ fn unreadable_schedule(
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn findings(
     namespace: &str,
     schedules: &[DynamicObject],
@@ -345,6 +365,10 @@ pub fn findings(
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     let name = object.metadata.name.clone().unwrap_or_default();
     let mut row = Run {
@@ -437,6 +461,10 @@ pub const REPLICAS: &str = "zeabur.com/replicas";
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 fn each<K>(objects: &[DynamicObject], unread: &mut Vec<NotReadable>) -> Vec<K>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
@@ -457,6 +485,10 @@ where
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn schedule_of(
     schedules: &[DynamicObject],
     claim: &str,
@@ -489,6 +521,10 @@ pub fn schedule_of(
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn snapshots(
     objects: &[DynamicObject],
     schedule: &K8upSchedule,
@@ -528,6 +564,10 @@ pub struct StoredBackup {
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn stored(snapshots: &[DynamicObject], unread: &mut Vec<NotReadable>) -> Vec<StoredBackup> {
     let mut out: Vec<StoredBackup> = Vec::new();
     for snapshot in each::<Snapshot>(snapshots, unread) {
@@ -564,6 +604,10 @@ pub fn stored(snapshots: &[DynamicObject], unread: &mut Vec<NotReadable>) -> Vec
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn restores(
     objects: &[DynamicObject],
     claim: &str,
@@ -642,6 +686,10 @@ pub enum RestoreInto<'a> {
 /// # Errors
 ///
 /// When the `Restore` cannot be written as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the `Restore` as JSON, the object of a create change"
+)]
 pub fn restore(
     schedule: &K8upSchedule,
     claim: &str,

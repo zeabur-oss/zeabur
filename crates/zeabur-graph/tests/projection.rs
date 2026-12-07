@@ -1,4 +1,9 @@
 //! Projection behaviours the language-neutral fixtures do not cover.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 #[cfg(test)]
 mod tests {

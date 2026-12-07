@@ -112,6 +112,10 @@ pub(crate) fn is_c_identifier(name: &str) -> bool {
 
 /// The `env` entry for a `set`.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn env_entry(change: &EnvEdit) -> Value {
     let mut entry = Map::new();
     entry.insert("name".to_owned(), Value::String(change.name.clone()));
@@ -223,6 +227,11 @@ pub struct FieldChange {
 /// Fields the server rewrites on every write and `status` are left out; a Secret's `data` and
 /// `stringData` values are compared as they are but shown as [`REDACTED`].
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn diff(before: Option<&Value>, after: &Value) -> Vec<FieldChange> {
     let secret = after.get("kind").and_then(Value::as_str) == Some("Secret");
     let mut old = Vec::new();
@@ -298,6 +307,11 @@ fn is_noise(path: &str) -> bool {
         })
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn flatten(path: &str, value: &Value, out: &mut Vec<(String, String)>) {
     if is_noise(path) {
         return;
@@ -331,6 +345,10 @@ fn flatten(path: &str, value: &Value, out: &mut Vec<(String, String)>) {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn scalar(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),

@@ -87,6 +87,11 @@ fn plan_resource(read: &Read) -> ResourceRef {
 
 /// `object` as the plan reads it, with the `apiVersion` and `kind` a list leaves out of its
 /// items.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option<Fetched> {
     let name = object.metadata.name.clone()?;
     let mut value = serde_json::to_value(object).ok()?;

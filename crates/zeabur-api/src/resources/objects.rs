@@ -56,6 +56,12 @@ use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the `status` of an object of any kind"
+)]
+type RawStatus = serde_json::Value;
+
 /// How many kinds are listed at the same time.
 const CONCURRENCY: usize = 8;
 /// The path segment for the core group, whose name is empty.
@@ -198,7 +204,7 @@ pub struct ObjectDocument {
     /// Secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
-    pub status: Option<serde_json::Value>,
+    pub status: Option<RawStatus>,
     /// Its kstatus readiness ([`zeabur_model::readiness::generic`]); absent when `status` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readiness: Option<Readiness>,
@@ -446,6 +452,10 @@ fn not_found(project: &str, what: &str) -> ApiError {
            ("name" = String, Path)),
     responses((status = 200, body = ObjectDocument), Problems<403>,
                Problems<404>))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an object of any kind shown as YAML"
+)]
 pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, group, version, resource, name)): Path<(String, String, String, String, String)>,
@@ -548,6 +558,11 @@ pub(crate) async fn get(
 
 /// Puts a Secret's `values` in its `data`, in base64, in place of `data` and `stringData`; the
 /// same map, or `None` when `secret` is not an object.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "an object of any kind shown as YAML"
+)]
 fn show_data(
     secret: &mut serde_json::Value,
     values: &BTreeMap<String, Vec<u8>>,

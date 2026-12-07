@@ -57,6 +57,10 @@ use std::collections::BTreeSet;
 use k8s_openapi::api::core::v1::Volume;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Deserialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, pods_of, workloads};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
@@ -90,6 +94,10 @@ pub const MONGODB_CLAIMS_FINALIZER: &str = "percona.com/delete-psmdb-pvc";
 /// (`-nv-<n>` and `-hidden-<n>` for non-voting and hidden members), and from its config servers
 /// (`cfg`) when sharded. A claim a controller owns is left out: it goes with its owner.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
     let cluster: MongoCluster = serde_json::from_value(cluster.clone()).unwrap_or_default();
     let name = cluster.metadata.name.unwrap_or_default();
@@ -158,6 +166,10 @@ struct MongoSharding {
 /// `<store>-master-<store>-master-<n>` and `<store>-filer-<store>-filer-<n>` when the master and
 /// filer persist.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Vec<String> {
     let name = meta_of(store).name.unwrap_or_default();
     let name = name.as_str();
@@ -187,6 +199,10 @@ fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Vec<String> {
 
 /// The data claims that go with deleting `object`, a `resource`, by name.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn data_claims(resource: &ResourceRef, object: &Value, snapshot: &Snapshot) -> Vec<String> {
     match (resource.group.as_str(), resource.resource.as_str()) {
         ("psmdb.percona.com", "perconaservermongodbs") => mongodb_data_claims(object, snapshot),
@@ -197,6 +213,11 @@ pub fn data_claims(resource: &ResourceRef, object: &Value, snapshot: &Snapshot) 
 
 impl Planner<'_> {
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn delete(
         &mut self,
         resource: &ResourceRef,
@@ -429,6 +450,11 @@ impl Planner<'_> {
 
     /// Deletes what Zeabur made for root `name` and nothing else names, after the root itself,
     /// and names what stays (the `made` module).
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn delete_made(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
         let Some(reads) = self.input.reads.made else {
             return Ok(());
@@ -558,6 +584,10 @@ impl Planner<'_> {
     /// The object to delete, as read; one the plan did not read alone (a ConfigMap or Secret
     /// the person may list but not get, or what a service is deleted with) comes from the
     /// project's objects (a Secret without its values).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn deletable_object(&self, resource: &ResourceRef, name: &str) -> Result<Value, PlanError> {
         let fetched = self
             .input

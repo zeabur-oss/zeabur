@@ -29,6 +29,10 @@
 
 pub mod crd;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 
 use self::crd::{
@@ -125,6 +129,11 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named. One that does not read can still say whose it is.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
     let parsed = try_parsed::<PerconaServerMongoDBBackup>(object);
     let cluster = parsed.as_ref().map_or_else(
@@ -172,6 +181,10 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 fn backups_of(
     namespace: &str,
     cluster: &DynamicObject,
@@ -293,6 +306,10 @@ const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 ///
 /// When the cluster does not read as its kind: a missing `spec`, a replica set without `size`, a
 /// status that is not the shape the CRD gives.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn database(
     namespace: &str,
     cluster: &DynamicObject,

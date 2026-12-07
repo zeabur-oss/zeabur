@@ -9,6 +9,10 @@
 //! - **Not listed.** The resources that could not be listed are named in a warning, with the label
 //!   that finds what they hold.
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 
 use crate::change::{KeptReason, ObjectName, Warning};
@@ -40,12 +44,21 @@ pub(crate) struct Made {
 }
 
 /// The database `object` was made for: its [`DATABASE_LABEL`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn database_of(object: &Value) -> Option<String> {
     meta_of(object)
         .labels
         .and_then(|l| l.get(DATABASE_LABEL).cloned())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn kind_of(object: &Value) -> &str {
     object
         .get("kind")
@@ -53,6 +66,10 @@ fn kind_of(object: &Value) -> &str {
         .unwrap_or_default()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn owned(object: &Value) -> bool {
     meta_of(object)
         .owner_references
@@ -61,6 +78,10 @@ fn owned(object: &Value) -> bool {
 
 /// Whether `value` holds the string `name` anywhere: a reference to a Secret sits at a
 /// different field in each operator's kinds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn mentions(value: &Value, name: &str) -> bool {
     match value {
         Value::String(text) => text == name,

@@ -115,6 +115,10 @@ impl Planner<'_> {
     }
 
     /// The container at `at` in object `index` as the earlier changes of this request left it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn container_now(&self, index: usize, at: &str) -> Result<Container, PlanError> {
         let value = self.current(index).pointer(at).cloned().unwrap_or_default();
         serde_json::from_value(value).map_err(|e| {

@@ -22,12 +22,28 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{ServiceStatus, Status, StatusWord};
 
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::{Module, Read};
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+)]
+type ListedObject = DynamicObject;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the provider's object as the operator stores it"
+)]
+type StoredJson = serde_json::Value;
 
 /// `batch/v1` `Job`, in the project's namespace: MOCO and mariadb-operator take each backup in a
 /// Job.
@@ -66,17 +82,29 @@ pub enum Engine {
 ///
 /// Edge: holds the generic lists ([`crate::Reading::Objects`]) a provider reads its databases with.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "holds the generic lists (`crate::Reading::Objects`) a provider reads its databases with"
+)]
 pub struct Objects(Vec<(Read, Vec<DynamicObject>)>);
 
 /// Edge: holds the generic lists ([`crate::Reading::Objects`]) a provider reads its databases with.
 impl Objects {
     /// Adds the objects `read` gave.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a module reads any kind through the generic list path"
+    )]
     pub fn insert(&mut self, read: Read, objects: Vec<DynamicObject>) {
         self.0.push((read, objects));
     }
 
     /// The objects `read` gave; none when it was not read.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a module reads any kind through the generic list path"
+    )]
     pub fn of(&self, read: &Read) -> &[DynamicObject] {
         self.0
             .iter()
@@ -102,7 +130,7 @@ pub struct DatabaseProvider {
     ///
     /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
     /// kind, so one that does not read is named.
-    pub database: fn(&str, &DynamicObject, &Objects) -> Result<Database, crate::NotReadable>,
+    pub database: fn(&str, &ListedObject, &Objects) -> Result<Database, crate::NotReadable>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
     pub unmanaged: bool,
@@ -525,7 +553,7 @@ pub struct Database {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     // Edge: shown as the operator stores them, so a quantity keeps its number or string form.
-    pub resources: Option<serde_json::Value>,
+    pub resources: Option<StoredJson>,
     /// Where and as whom to connect.
     pub connection: Connection,
     /// The user a service connects as; absent when the database has none (a MongoDB without
@@ -541,7 +569,7 @@ pub struct Database {
     /// backups on) starts from, so the edit changes only what it adds.
     #[schema(value_type = Object)]
     // Edge: the object of the provider's kind, as written, for the YAML view and edits.
-    pub object: serde_json::Value,
+    pub object: StoredJson,
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
@@ -567,6 +595,10 @@ impl Database {
     /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
     /// kind, so one that does not read is named.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+    )]
     pub fn unreadable(
         provider: &DatabaseProvider,
         namespace: &str,
@@ -751,6 +783,11 @@ pub(crate) fn quantity(value: &IntOrString) -> Option<String> {
 /// `object` without `status` and `managedFields`.
 ///
 /// Edge: the object of the provider's kind, as written, for the YAML view and edits.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the object of the provider's kind, as written, for the YAML view and edits"
+)]
 pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
     let mut value = serde_json::to_value(object).unwrap_or_default();
     if let Some(map) = value.as_object_mut() {

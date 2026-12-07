@@ -297,6 +297,10 @@ async fn permission(cluster: &dyn Cluster, plural: &str) -> AccessReview {
     AccessReview::from(cluster.review_access(&right).await)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object as the cluster port answers it, for its `data` and version"
+)]
 async fn find(
     cluster: &dyn Cluster,
     resource: &ResourceRef,
@@ -323,6 +327,10 @@ struct DataView {
     data: BTreeMap<String, String>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object as the cluster port answers it, for its `data` and version"
+)]
 fn data_of(object: Option<&DynamicObject>) -> BTreeMap<String, String> {
     object
         .and_then(|o| DataView::deserialize(&o.data).ok())
@@ -505,6 +513,10 @@ pub(crate) async fn get(
     }))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object as the cluster port answers it, for its `data` and version"
+)]
 async fn listed(
     state: &AppState,
     cluster: &dyn Cluster,
@@ -836,6 +848,10 @@ pub(crate) async fn plan(
     }))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object as the cluster port answers it, for its `data` and version"
+)]
 fn version(object: Option<&DynamicObject>) -> String {
     object
         .and_then(|o| o.metadata.resource_version.clone())
@@ -844,6 +860,10 @@ fn version(object: Option<&DynamicObject>) -> String {
 
 /// The write that makes `after` exist at `target`: its creation, or a patch of `before` that
 /// replaces `/data` with `data` and then adds `extra`. `shown` is what the plan shows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object as the cluster port answers it, for its `data` and version"
+)]
 fn put(
     target: WriteTarget,
     before: Option<&DynamicObject>,

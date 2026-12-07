@@ -31,18 +31,31 @@ use serde_json::{Value, json};
 /// and shows the patch (see the module docs); a read of what an object means goes through this
 /// and [`read_at`], not through a pointer.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn meta_of(object: &Value) -> ObjectMeta {
     read_at(object, "/metadata").unwrap_or_default()
 }
 
 /// The list of `T` at `pointer` in `object`; empty when it is absent or not a list of `T`.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn list_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Vec<T> {
     read_at(object, pointer).unwrap_or_default()
 }
 
 /// The part of `object` at `pointer`, read as `T`; `None` when it is absent or not a `T`.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Option<T> {
     serde_json::from_value(object.pointer(pointer)?.clone()).ok()
 }
@@ -50,6 +63,10 @@ pub fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Option<T> 
 /// The JSON of a typed object. k8s-openapi types and the plan's own structs serialize without
 /// error, so the fallback is not taken.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn value_of<T: serde::Serialize>(object: &T) -> Value {
     serde_json::to_value(object).unwrap_or_default()
 }
@@ -78,6 +95,10 @@ pub fn pointer(tokens: &[&str]) -> String {
     clippy::needless_pass_by_value,
     reason = "callers build the value with `json!` in place"
 )]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn test(path: &str, value: Value) -> Value {
     json!({"op": "test", "path": path, "value": value})
 }
@@ -87,6 +108,10 @@ pub fn test(path: &str, value: Value) -> Value {
 #[expect(
     clippy::needless_pass_by_value,
     reason = "callers build the value with `json!` in place"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 pub fn add(path: &str, value: Value) -> Value {
     json!({"op": "add", "path": path, "value": value})
@@ -98,12 +123,20 @@ pub fn add(path: &str, value: Value) -> Value {
     clippy::needless_pass_by_value,
     reason = "callers build the value with `json!` in place"
 )]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn replace(path: &str, value: Value) -> Value {
     json!({"op": "replace", "path": path, "value": value})
 }
 
 /// `{"op": "remove", "path": …}`.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn remove(path: &str) -> Value {
     json!({"op": "remove", "path": path})
 }
@@ -121,6 +154,10 @@ pub struct PatchError(String);
 /// # Errors
 ///
 /// When an operation is malformed, a target is missing or a `test` fails.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, PatchError> {
     let patch: json_patch::Patch = serde_json::from_value(Value::Array(operations.to_vec()))
         .map_err(|e| PatchError(e.to_string()))?;

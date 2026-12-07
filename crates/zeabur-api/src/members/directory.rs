@@ -108,6 +108,10 @@ pub(crate) struct Decoded<O> {
     pub(crate) undecoded: Vec<Status>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers objects of any kind"
+)]
 fn decode<O: Resource + DeserializeOwned>(
     objects: Vec<DynamicObject>,
     kind: IdentityKind,

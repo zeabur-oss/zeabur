@@ -19,6 +19,10 @@
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::{ObjectReference, Status};
 
@@ -135,6 +139,10 @@ pub struct Alerts {
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn alerts(reports: &[DynamicObject]) -> Alerts {
     collect("PolicyReport", reports)
 }
@@ -146,12 +154,20 @@ pub fn alerts(reports: &[DynamicObject]) -> Alerts {
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn cluster_alerts(reports: &[DynamicObject]) -> Alerts {
     collect("ClusterPolicyReport", reports)
 }
 
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
     let mut items = Vec::new();
     let mut gaps = Vec::new();

@@ -3,6 +3,12 @@
 //! and the system's namespaces are refused. A force deletion removes the finalizers only of the
 //! project's objects already being deleted, and never writes the Namespace.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

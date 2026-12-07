@@ -127,6 +127,10 @@ fn cluster_coverage(
 }
 
 /// Reads `resources` of one module; the objects of each, or why one could not be read.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 pub(crate) async fn read_all<const N: usize>(
     cluster: &dyn Cluster,
     reads: [&zeabur_modules::Read; N],

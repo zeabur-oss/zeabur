@@ -389,6 +389,10 @@ impl Catalog {
     ///
     /// When the catalogue does not have the template, when `options` fail the catalogue's
     /// checks, or when the template does not read.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "templates render objects of any kind"
+    )]
     pub fn render(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
         render_source(id, self.find(id)?, options)
     }
@@ -405,6 +409,11 @@ impl Catalog {
     ///
     /// As [`Catalog::render`], except for what a placeholder stands in for, and when the system
     /// random number generator fails.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "templates render objects of any kind"
+    )]
     pub fn export(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
         let source = self.find(id)?;
         let template = source.read(id)?;
@@ -668,6 +677,10 @@ fn documentation(nodes: &[Node]) -> Option<String> {
 /// One Secret for each name the generated inputs share, with a new value for each, as the web
 /// interface creates them in the plan that deploys the template. Each is a typed `Secret`, written
 /// as the JSON object the caller gets with the rendered ones.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
 fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
     let mut secrets: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
     for input in &template.inputs {
@@ -711,6 +724,10 @@ fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
 }
 
 /// The objects of the template `id` read from `source`, for `options`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
 fn render_source(
     id: &str,
     source: &Source,
@@ -722,6 +739,11 @@ fn render_source(
 }
 
 /// `template`'s objects for `options`, which [`check`] has passed.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
 fn render_file(
     template: &Template,
     source: &Source,

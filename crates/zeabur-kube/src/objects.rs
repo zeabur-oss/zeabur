@@ -318,6 +318,10 @@ fn one_version(preferred: &str, every: Vec<ServedResource>) -> Vec<ServedResourc
 /// The client for `resource` in `namespace`.
 ///
 /// Edge: `resource` is any kind the cluster serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`resource` is any kind the cluster serves"
+)]
 fn api(
     client: &kube::Client,
     resource: &ResourceRef,
@@ -367,6 +371,10 @@ async fn not_installed<T>(
 /// The LIST of `resource` as kube-apiserver sent it.
 ///
 /// Edge: `resource` is any kind the cluster serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`resource` is any kind the cluster serves"
+)]
 async fn request_list(
     client: &kube::Client,
     resource: &ResourceRef,
@@ -384,6 +392,10 @@ async fn request_list(
 /// ([`zeabur_model::table`]), each row with only its object's metadata.
 ///
 /// Edge: `resource` is any kind the cluster serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`resource` is any kind the cluster serves"
+)]
 pub(crate) async fn list_table(
     client: &kube::Client,
     resource: &ResourceRef,
@@ -481,6 +493,10 @@ fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
 /// The objects of `resource` in `namespace`; `None` when its API is not installed.
 ///
 /// Edge: `resource` is any kind the cluster serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`resource` is any kind the cluster serves"
+)]
 pub(crate) async fn list_objects(
     client: &kube::Client,
     resource: &ResourceRef,
@@ -725,6 +741,10 @@ pub(crate) async fn access_rules(
 /// One object of `resource`; `None` when its API is not installed.
 ///
 /// Edge: `resource` is any kind the cluster serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`resource` is any kind the cluster serves"
+)]
 pub(crate) async fn get_object(
     client: &kube::Client,
     resource: &ResourceRef,
@@ -749,6 +769,10 @@ pub(crate) async fn get_object(
 /// The bytes kube-apiserver sent for one object.
 ///
 /// Edge: `resource` is any kind the cluster serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`resource` is any kind the cluster serves"
+)]
 async fn request_object(
     client: &kube::Client,
     resource: &ResourceRef,

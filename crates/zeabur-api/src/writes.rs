@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
@@ -111,6 +115,10 @@ pub struct ClusterWrite {
 impl ClusterWrite {
     /// `write` of `target`, shown as `before` and `after`.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     pub fn new(
         target: WriteTarget,
         write: Write,
@@ -128,6 +136,10 @@ impl ClusterWrite {
 
     /// A creation of `target` from `body`, shown as `shown`.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     pub fn create(target: WriteTarget, body: Value, shown: &Value) -> Self {
         Self::new(target, Write::Create { body }, None, Some(shown))
     }
@@ -154,6 +166,10 @@ impl ClusterWrite {
 
 /// The YAML view of a raw object a plan shows.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 pub fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
@@ -368,6 +384,10 @@ fn already_written(
 }
 
 /// Whether `target` no longer holds a `test` of `operations`, read again as the person.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 async fn moved(cluster: &dyn Cluster, target: &ObjectTarget, operations: &Value) -> bool {
     let (group, version) = target
         .api_version
@@ -388,6 +408,11 @@ async fn moved(cluster: &dyn Cluster, target: &ObjectTarget, operations: &Value)
 /// the one it names [rfc6902-test].
 ///
 /// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 pub(crate) fn tests_hold(operations: &Value, object: &Value) -> bool {
     operations.as_array().is_none_or(|operations| {
         operations
@@ -425,6 +450,11 @@ pub(crate) fn in_scope(
     Ok(())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn names_another(write: &ClusterWrite) -> Option<&'static str> {
     let (Write::Create { body } | Write::Apply { body }) = &write.write else {
         return None;

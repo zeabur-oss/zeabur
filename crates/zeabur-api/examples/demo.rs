@@ -92,6 +92,11 @@
 //! `db-0` on a local-path volume pinned to it, so the node list counts what a drain would move and
 //! what it would leave.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "example, not shipped"
+)]
 #![expect(
     clippy::expect_used,
     reason = "fixed example data; a typo should stop the demo"

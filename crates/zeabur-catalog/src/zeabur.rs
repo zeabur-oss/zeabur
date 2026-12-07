@@ -49,6 +49,10 @@ fn digest(component: &str) -> Option<String> {
 
 /// The resource of one of the [`objects`], to read it with.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the objects Zeabur adds to a component are of any kind"
+)]
 pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
     match object.types.as_ref()?.kind.as_str() {
         NetworkPolicy::KIND => Some(ResourceRef::of::<NetworkPolicy>()),
@@ -71,6 +75,10 @@ pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
 /// # Errors
 ///
 /// A file does not read, which a test rules out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the objects Zeabur adds to a component are of any kind"
+)]
 pub fn objects(component: &str, zeabur_namespace: &str) -> Result<Vec<DynamicObject>, String> {
     let Some(text) = file(component) else {
         return Ok(Vec::new());
@@ -115,6 +123,10 @@ pub fn yaml(component: &str, zeabur_namespace: &str) -> Result<String, String> {
 }
 
 /// `policy` with `namespace` in each ingress namespace selector that names [`FILE_NAMESPACE`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the objects Zeabur adds to a component are of any kind"
+)]
 fn in_namespace(policy: &DynamicObject, namespace: &str) -> Result<DynamicObject, String> {
     let mut typed: NetworkPolicy = policy.clone().try_parse().map_err(|e| e.to_string())?;
     let peers = typed

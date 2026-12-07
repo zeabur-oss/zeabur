@@ -1,6 +1,12 @@
 //! Where `place` puts the objects of a project, with the catalog's declarations for
 //! mariadb-operator, KEDA and K8up.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;

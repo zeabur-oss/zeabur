@@ -141,6 +141,10 @@ pub(super) async fn compute(
 }
 
 /// The plan that removes the finalizers holding `project`'s Namespace.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
 pub(super) async fn compute_force(
     cluster: &dyn Cluster,
     project: &str,
@@ -218,6 +222,10 @@ pub(super) async fn compute_force(
 
 /// The project's database objects. A kind whose list is refused is left out, and its `list` right
 /// named in `unreadable`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
 async fn databases(
     cluster: &dyn Cluster,
     project: &str,

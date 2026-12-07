@@ -312,6 +312,11 @@ impl<'a> Planner<'a> {
     }
 
     /// Sets, or with `null` removes, a field of the CronJob's `spec`.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn set_spec(&mut self, index: usize, field: &str, value: Value) -> Result<(), PlanError> {
         let path = [Step::field("spec"), Step::field(field)];
         self.claim(index, &path, &format!("spec.{field}"))?;

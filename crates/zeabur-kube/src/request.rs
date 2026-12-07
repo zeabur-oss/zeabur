@@ -27,6 +27,10 @@ use crate::port::{ClusterError, FIELD_MANAGER, Preconditions};
 /// ([kube-rs/kube#2177]), build it with `kube::core::Request::create` and remove this function.
 ///
 /// [kube-rs/kube#2177]: https://github.com/kube-rs/kube/issues/2177
+#[expect(
+    clippy::disallowed_types,
+    reason = "`object` is the wire JSON of any kind"
+)]
 pub(crate) fn create(
     path: &str,
     object: &serde_json::Value,
