@@ -1,0 +1,514 @@
+//! The writes a cluster plan shows and its apply sends back, and how an apply sends them.
+//!
+//! A plan returns each write as it will be sent; the apply takes them back and sends them as the
+//! person, after checking each is one that family writes. A JSON Patch carries a `test` of the
+//! `resourceVersion` or `generation` the plan read, so an object changed since the plan is
+//! refused by kube-apiserver. A value the person never saw, such as a GitHub App's private key,
+//! travels sealed ([`Fill::Sealed`]) and bound to its object, its key, the person and an expiry.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use utoipa::ToSchema;
+use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::{
+    Cluster, ClusterError, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody,
+    WriteRequest, Written,
+};
+use zeabur_plan::{Fill, Write};
+
+use crate::error::{ApiError, read_problem};
+use crate::plan_token::{self as token, PlanKey, TokenError};
+
+/// The object a cluster write addresses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteTarget {
+    /// `apiVersion`.
+    pub api_version: String,
+    /// The kind.
+    pub kind: String,
+    /// The resource (plural).
+    pub plural: String,
+    /// The namespace; empty for a cluster-scoped object.
+    #[serde(default)]
+    pub namespace: String,
+    /// The name.
+    pub name: String,
+}
+
+impl WriteTarget {
+    /// The object `name` of `resource` in `namespace` (empty for a cluster-scoped one).
+    #[must_use]
+    pub fn of(resource: &ResourceRef, namespace: &str, name: &str) -> Self {
+        Self {
+            api_version: resource.api_version(),
+            kind: resource.kind.clone(),
+            plural: resource.resource.clone(),
+            namespace: namespace.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// The API group, empty for the core group.
+    #[must_use]
+    pub fn group(&self) -> &str {
+        self.api_version
+            .rsplit_once('/')
+            .map_or("", |(group, _)| group)
+    }
+
+    /// Whether this is `plural` in `group`.
+    #[must_use]
+    pub fn is(&self, group: &str, plural: &str) -> bool {
+        self.group() == group && self.plural == plural
+    }
+
+    fn object(&self) -> ObjectTarget {
+        ObjectTarget {
+            api_version: self.api_version.clone(),
+            kind: self.kind.clone(),
+            plural: self.plural.clone(),
+            namespace: self.namespace.clone(),
+            name: self.name.clone(),
+        }
+    }
+
+    fn shown(&self) -> String {
+        if self.namespace.is_empty() {
+            format!("{} {}", self.kind, self.name)
+        } else {
+            format!("{} {} in {}", self.kind, self.name, self.namespace)
+        }
+    }
+}
+
+/// One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterWrite {
+    /// The object.
+    pub target: WriteTarget,
+    /// The write.
+    pub write: Write,
+    /// The Secret value the apply fills in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Fill>,
+    /// The object as it is, YAML; absent for a creation and for a Secret. The apply ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_yaml: Option<String>,
+    /// The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
+    /// apply ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_yaml: Option<String>,
+}
+
+impl ClusterWrite {
+    /// `write` of `target`, shown as `before` and `after`.
+    #[must_use]
+    pub fn new(
+        target: WriteTarget,
+        write: Write,
+        before: Option<&Value>,
+        after: Option<&Value>,
+    ) -> Self {
+        Self {
+            target,
+            write,
+            fill: None,
+            before_yaml: before.and_then(yaml),
+            after_yaml: after.and_then(yaml),
+        }
+    }
+
+    /// A creation of `target` from `body`, shown as `shown`.
+    #[must_use]
+    pub fn create(target: WriteTarget, body: Value, shown: &Value) -> Self {
+        Self::new(target, Write::Create { body }, None, Some(shown))
+    }
+
+    /// A deletion of `target`, made only if it still has `meta`'s uid and resourceVersion.
+    #[must_use]
+    pub fn delete(
+        target: WriteTarget,
+        uid: Option<String>,
+        resource_version: Option<String>,
+    ) -> Self {
+        Self::new(
+            target,
+            Write::Delete {
+                uid,
+                resource_version,
+                foreground: false,
+            },
+            None,
+            None,
+        )
+    }
+}
+
+/// The YAML view of a raw object a plan shows.
+#[must_use]
+pub fn yaml(object: &Value) -> Option<String> {
+    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
+}
+
+/// What `write` sends.
+#[must_use]
+pub(crate) fn body(write: &Write) -> WriteBody {
+    match write {
+        Write::Create { body } => WriteBody::Create(body.clone()),
+        Write::Patch { operations } => WriteBody::JsonPatch(Value::Array(operations.clone())),
+        Write::MergePatch { body } => WriteBody::MergePatch(body.clone()),
+        Write::Apply { body } => WriteBody::Apply(body.clone()),
+        Write::EphemeralContainers { operations } => {
+            WriteBody::EphemeralContainers(Value::Array(operations.clone()))
+        }
+        Write::Delete {
+            uid,
+            resource_version,
+            foreground,
+        } => WriteBody::Delete(Preconditions {
+            uid: uid.clone(),
+            resource_version: resource_version.clone(),
+            grace_period_seconds: None,
+            foreground: *foreground,
+        }),
+    }
+}
+
+/// The request that sends `write` to `target`.
+#[must_use]
+pub(crate) fn request(target: &ObjectTarget, write: &Write) -> WriteRequest {
+    WriteRequest {
+        target: target.clone(),
+        body: body(write),
+        dry_run: false,
+    }
+}
+
+/// A write kube-apiserver refused, or whose answer was lost.
+#[derive(Debug)]
+pub(crate) struct Refused {
+    /// Which write, by its place in the list sent.
+    pub(crate) index: usize,
+    /// Whether it was the dry run, so nothing was written.
+    pub(crate) dry_run: bool,
+    /// What kube-apiserver answered.
+    pub(crate) error: ClusterError,
+    /// What was written before it.
+    pub(crate) written: Vec<Written>,
+}
+
+/// Dry-runs every write of `requests`, then writes them in order, so a refusal in the dry run
+/// stops the apply before it changes anything.
+///
+/// kube-apiserver makes the `default` ServiceAccount of a new namespace on its own, and may be
+/// first; a creation of it that meets one is sent again as the patch that switches its token off.
+///
+/// # Errors
+///
+/// The first write refused or lost, with what was written before it.
+pub(crate) async fn send(
+    cluster: &dyn Cluster,
+    requests: &[WriteRequest],
+) -> Result<Vec<Written>, Refused> {
+    for (index, request) in requests.iter().enumerate() {
+        let dry = WriteRequest {
+            dry_run: true,
+            ..request.clone()
+        };
+        if let Err(error) = write_once(cluster, &dry).await {
+            return Err(Refused {
+                index,
+                dry_run: true,
+                error,
+                written: Vec::new(),
+            });
+        }
+    }
+    let mut written = Vec::new();
+    for (index, request) in requests.iter().enumerate() {
+        match write_once(cluster, request).await {
+            Ok(answer) => written.push(answer),
+            Err(error) => {
+                return Err(Refused {
+                    index,
+                    dry_run: false,
+                    error,
+                    written,
+                });
+            }
+        }
+    }
+    Ok(written)
+}
+
+async fn write_once(
+    cluster: &dyn Cluster,
+    request: &WriteRequest,
+) -> Result<Written, ClusterError> {
+    let result = cluster.write(request).await;
+    let taken = matches!(&result, Err(e) if e.code() == Some(409));
+    if taken
+        && request.target.kind == "ServiceAccount"
+        && request.target.name == zeabur_plan::DEFAULT_ACCOUNT
+        && matches!(request.body, WriteBody::Create(_))
+    {
+        return cluster
+            .write(&WriteRequest {
+                body: WriteBody::JsonPatch(serde_json::json!([
+                    {"op": "add", "path": "/automountServiceAccountToken", "value": false}
+                ])),
+                ..request.clone()
+            })
+            .await;
+    }
+    result
+}
+
+/// The verb kube-apiserver checks for `body`.
+fn verb(body: &WriteBody) -> &'static str {
+    match body {
+        WriteBody::Create(_) => "create",
+        WriteBody::Delete(_) => "delete",
+        WriteBody::JsonPatch(_)
+        | WriteBody::MergePatch(_)
+        | WriteBody::Apply(_)
+        | WriteBody::ApplyAs { .. }
+        | WriteBody::EphemeralContainers(_) => "patch",
+    }
+}
+
+/// The problem for `refused`, a refusal of one of `requests`: the access the person lacks, and
+/// what was written before it.
+#[must_use]
+pub(crate) fn problem(requests: &[WriteRequest], refused: Refused) -> ApiError {
+    let Some(request) = requests.get(refused.index) else {
+        return ApiError::from(refused.error.into_problem("a write"));
+    };
+    let target = &request.target;
+    let shown = if target.namespace.is_empty() {
+        format!("{} {}", target.kind, target.name)
+    } else {
+        format!("{} {} in {}", target.kind, target.name, target.namespace)
+    };
+    let lost = refused.error.is_lost() && !refused.dry_run;
+    let verb = verb(&request.body);
+    let group = target
+        .api_version
+        .rsplit_once('/')
+        .map_or("", |(group, _)| group);
+    let mut problem = *read_problem(
+        refused.error,
+        &shown,
+        Denied::new(
+            verb,
+            group,
+            &target.plural,
+            (!target.namespace.is_empty()).then_some(target.namespace.as_str()),
+            (verb != "create").then_some(target.name.as_str()),
+        ),
+    )
+    .0;
+    if lost {
+        problem.detail = format!(
+            "The answer to the write of {shown} was lost, so it may or may not be written. {}",
+            problem.detail
+        );
+    }
+    if !refused.written.is_empty() {
+        let done: Vec<String> = requests
+            .iter()
+            .take(refused.written.len())
+            .map(|r| format!("{} {}", r.target.kind, r.target.name))
+            .collect();
+        problem.detail = format!("{} Already written: {}.", problem.detail, done.join(", "));
+    }
+    ApiError::from(problem)
+}
+
+/// Refuses the first of `writes` that this apply does not make: `reason` says why a write is
+/// outside it, and a creation or apply whose body names another object is always outside.
+///
+/// # Errors
+///
+/// `400` naming the write and the reason.
+pub(crate) fn in_scope(
+    writes: &[ClusterWrite],
+    reason: impl Fn(&ClusterWrite) -> Option<&'static str>,
+) -> Result<(), ApiError> {
+    for (index, write) in writes.iter().enumerate() {
+        if let Some(reason) = reason(write).or_else(|| names_another(write)) {
+            let target = &write.target;
+            return Err(ApiError::from(Problem::new(
+                Kind::BadRequest,
+                format!(
+                    "Write {index} ({} {} {}) is not one this apply makes: {reason}.",
+                    target.api_version, target.plural, target.name
+                ),
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn names_another(write: &ClusterWrite) -> Option<&'static str> {
+    let (Write::Create { body } | Write::Apply { body }) = &write.write else {
+        return None;
+    };
+    let target = &write.target;
+    let field = |pointer: &str| body.pointer(pointer).and_then(Value::as_str);
+    if field("/apiVersion") != Some(target.api_version.as_str())
+        || field("/kind") != Some(target.kind.as_str())
+        || field("/metadata/name") != Some(target.name.as_str())
+    {
+        return Some("its body names another object");
+    }
+    if field("/metadata/namespace").unwrap_or_default() != target.namespace {
+        return Some("its body names another namespace");
+    }
+    None
+}
+
+/// The prefix of a sealed value, also its associated data.
+const SEALED_PREFIX: &str = "s1.";
+
+/// What a sealed value is bound to, sealed with it.
+#[derive(Serialize, Deserialize)]
+struct Sealed {
+    target: (String, String, String, String),
+    key: String,
+    person: String,
+    groups: Vec<String>,
+    expires_at: i64,
+    value: String,
+}
+
+fn bound(target: &WriteTarget) -> (String, String, String, String) {
+    (
+        target.api_version.clone(),
+        target.kind.clone(),
+        target.namespace.clone(),
+        target.name.clone(),
+    )
+}
+
+/// Seals `value` for `stringData[key]` of `target`, for `person` only, until `expires_at`.
+///
+/// # Errors
+///
+/// `500` when the system random number generator fails.
+pub(crate) fn seal(
+    plan_key: &PlanKey,
+    target: &WriteTarget,
+    key: &str,
+    person: &Identity,
+    expires_at: Timestamp,
+    value: String,
+) -> Result<Fill, ApiError> {
+    let sealed = Sealed {
+        target: bound(target),
+        key: key.to_owned(),
+        person: person.username.clone(),
+        groups: person.groups.clone(),
+        expires_at: expires_at.as_second(),
+        value,
+    };
+    let sealed = token::sign_as(plan_key, SEALED_PREFIX, &sealed).map_err(|_random| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            "The system random number generator failed, so Zeabur could not seal the plan.",
+        ))
+    })?;
+    Ok(Fill::Sealed {
+        key: key.to_owned(),
+        sealed,
+    })
+}
+
+/// Opens each sealed fill of `writes` into the `stringData` of its write, for `person` at `now`.
+///
+/// # Errors
+///
+/// `400` for a fill other than [`Fill::Sealed`], a value that does not open, one sealed for
+/// another object, key or person, one past its expiry, or a write without `stringData`.
+pub(crate) fn open_sealed(
+    plan_key: &PlanKey,
+    person: &Identity,
+    now: Timestamp,
+    writes: &mut [ClusterWrite],
+) -> Result<(), ApiError> {
+    for write in writes {
+        let Some(fill) = &write.fill else { continue };
+        let Fill::Sealed { key, sealed } = fill else {
+            return Err(refuse_fill(
+                &write.target,
+                "this apply fills in only sealed values",
+            ));
+        };
+        let opened: Sealed = token::open_as(plan_key, SEALED_PREFIX, sealed).map_err(|e| {
+            refuse_fill(
+                &write.target,
+                match e {
+                    TokenError::Malformed => "the sealed value is malformed",
+                    TokenError::Altered | TokenError::Expired => {
+                        "the sealed value was altered or is not from this server"
+                    }
+                },
+            )
+        })?;
+        let reason = if opened.target != bound(&write.target) {
+            Some("the value was sealed for another object")
+        } else if &opened.key != key {
+            Some("the value was sealed for another key")
+        } else if (opened.person.as_str(), opened.groups.as_slice())
+            != (person.username.as_str(), person.groups.as_slice())
+        {
+            Some("the value was sealed for someone else, or for other group memberships")
+        } else if now.as_second() >= opened.expires_at {
+            Some("the sealed value expired; make the plan again")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(refuse_fill(&write.target, reason));
+        }
+        let target = write.target.clone();
+        let string_data = write
+            .write
+            .string_data_mut()
+            .ok_or_else(|| refuse_fill(&target, "its write has no stringData"))?;
+        string_data.insert(opened.key, Value::String(opened.value));
+    }
+    Ok(())
+}
+
+fn refuse_fill(target: &WriteTarget, reason: &str) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::BadRequest,
+        format!("The fill of {} is refused: {reason}.", target.shown()),
+    ))
+}
+
+/// Sends `writes` as the person and returns them as `Kind/name`.
+///
+/// # Errors
+///
+/// The first write refused, as [`problem`] says it.
+pub(crate) async fn apply(
+    cluster: &dyn Cluster,
+    writes: &[ClusterWrite],
+) -> Result<Vec<String>, ApiError> {
+    let requests: Vec<WriteRequest> = writes
+        .iter()
+        .map(|w| request(&w.target.object(), &w.write))
+        .collect();
+    send(cluster, &requests)
+        .await
+        .map_err(|refused| problem(&requests, refused))?;
+    Ok(writes
+        .iter()
+        .map(|w| format!("{}/{}", w.target.kind, w.target.name))
+        .collect())
+}

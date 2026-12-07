@@ -810,7 +810,7 @@ mod tests {
                 let written = match &object.write {
                     Write::Patch { operations } => apply_patch(stored, operations).map_err(|e| TestCaseError::fail(e.to_string()))?,
                     Write::MergePatch { body } => merged(stored, body),
-                    Write::Create { .. } | Write::Delete { .. } | Write::EphemeralContainers { .. } => {
+                    Write::Create { .. } | Write::Apply { .. } | Write::Delete { .. } | Write::EphemeralContainers { .. } => {
                         return Err(TestCaseError::fail(format!("{} was created", object.target.name)));
                     }
                 };

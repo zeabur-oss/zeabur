@@ -68,6 +68,7 @@ mod timing;
 pub mod tools;
 pub mod used;
 pub mod views;
+pub mod writes;
 
 use std::sync::Arc;
 

@@ -660,7 +660,7 @@ mod tests {
     fn only_a_new_database_starts_and_a_deleted_one_is_named() {
         let delete = Write::Delete {
             uid: None,
-            resource_version: "1".to_owned(),
+            resource_version: Some("1".to_owned()),
             foreground: false,
         };
         let patch = Write::Patch {
