@@ -1114,9 +1114,6 @@ export const en = {
   "nodeShell.firstSession": (minutes: number) =>
     `If no terminal connects within ${minutes} minutes, the replica ends on its own.`,
   "nodeShell.recorded": "The node records an event with who opened it and when.",
-  "nodeShell.write.create": "add",
-  "nodeShell.write.patch": "change",
-  "nodeShell.write.delete": "delete",
   "nodeShell.starting": (node: string) => `Starting the terminal replica on ${node}…`,
   "nodeShell.ended": "The session ended.",
   "nodeShell.left": "The session ended, but its terminal replica is still on the node.",
@@ -4009,10 +4006,6 @@ export const en = {
     `Ask a cluster administrator for ${p.rule}, for example with a ClusterRole granting it and a ClusterRoleBinding to you.`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "Send this to an admin. It grants only that permission, and only in this project.",
-  "sentence.problem.planExpired.fix.again": (p: P) =>
-    `Reviewed changes hold for ${p.minutes} minutes. Review them again.`,
-  "sentence.problem.badRequest.fix.planToken": () =>
-    "Review the changes again. They apply only on the server that checked them, with their token unchanged.",
   "sentence.problem.conflict.fix.inUse": () => "Delete them first, then remove it again.",
   "sentence.problem.conflict.fix.removeFirst": () => "Remove them first, then remove it again.",
   "sentence.problem.conflict.fix.alreadyExists": () =>

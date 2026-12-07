@@ -35,9 +35,9 @@ Zeabur 開源版沒有自己的資料庫。資料庫是 operator 的 CR，從 Gi
 ## 變更怎麼進入 Kubernetes
 
 1. **檢查變更**讀取現況，算出要建立、修改或刪除哪些物件，以及會造成什麼影響。
-2. API 回傳一份變更權杖，以 AES-256-GCM 加密和驗證，裡面有使用者、群組、專案、請求、物件版本、範本產生的物件摘要和期限。權杖 10 分鐘內有效。
-3. 確認套用時，瀏覽器只送回這份權杖。API 核對身分和期限，重讀物件、重新計算。有物件的版本或範本變了，就要你重新檢查。
-4. 每一筆寫入先送 kube-apiserver dry run，全部通過才依序真正寫入。每筆寫入都帶著版本，刪除則帶前置條件，物件已經有人改過，就不會寫入。
+2. API 回傳之後會送出的每一筆寫入，原封不動，並附上每個物件修改前後的 YAML。你看不到的值，例如 GitHub App 的私鑰，會以 AES-256-GCM 加密後一起帶著，10 分鐘內有效。
+3. 確認套用時，瀏覽器把同一批寫入送回。API 逐筆確認是這種變更會做的寫入，其他一律拒絕。從其他物件複製的值，例如 S3 金鑰，會在這一步以你的身分重讀後填入。叢集的 kubectl 終端機是例外：它的副本由 Zeabur 開源版自己的 ServiceAccount 建立，所以 API 先確認你是叢集管理員，再依請求重新算出這個副本。
+4. 每一筆寫入先送 kube-apiserver dry run，全部通過才依序真正寫入。每筆修改都帶著版本，刪除則帶前置條件，你檢查之後物件有人改過，就不會寫入。
 
 一份變更可能修改多個物件，而 Kubernetes 沒有跨物件的交易。後面的寫入失敗時，前面寫成功的物件會留在叢集，錯誤訊息會列出已套用的項目。重新載入現況，再檢查下一份變更。
 
@@ -67,7 +67,7 @@ Helm、Argo CD、Flux 管理的物件，Zeabur 開源版只接受重新啟動，
 
 ## Zeabur 開源版自己儲存什麼
 
-- Chart 建立或指定的 Secret：OAuth client secret、變更權杖金鑰，以及啟用 Proxy 時的 TLS 憑證。
+- Chart 建立或指定的 Secret：OAuth client secret、plan key，以及啟用 Proxy 時的 TLS 憑證。
 - 叢集名稱和 metrics store 設定：Zeabur 開源版所在 Namespace 的 `zeabur-settings` ConfigMap。
 - 成員權限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
 - 已登錄的 S3 目的地：`zeabur-s3-destinations` Namespace 裡的 ConfigMap 和 Secret。

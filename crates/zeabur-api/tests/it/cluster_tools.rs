@@ -1,8 +1,8 @@
 //! A kubectl terminal for the whole cluster: the plan that starts its pod in the terminal
 //! namespace with Zeabur's own service account, reuse, the list, the terminal whose kubeconfig
 //! starts in `default`, and the refusals: someone who is not a cluster administrator, a binding
-//! that lets anyone but Zeabur into the pod's namespace, the person's own computer, a plan the
-//! cluster moved past. Project and cluster tools pods stay apart.
+//! that lets anyone but Zeabur into the pod's namespace, the person's own computer, an apply by
+//! someone no longer an administrator. Project and cluster tools pods stay apart.
 
 #[cfg(test)]
 mod tests {
@@ -68,14 +68,8 @@ mod tests {
         send(app, "POST", "/api/v1/cluster/tools/plan", None).await
     }
 
-    async fn apply(app: &Router, planned: &Value) -> (StatusCode, Value) {
-        send(
-            app,
-            "POST",
-            "/api/v1/cluster/tools/apply",
-            Some(&json!({"token": planned["token"]})),
-        )
-        .await
+    async fn apply(app: &Router) -> (StatusCode, Value) {
+        send(app, "POST", "/api/v1/cluster/tools/apply", None).await
     }
 
     fn stored(cluster: &MemoryCluster, namespace: &str) -> Vec<Value> {
@@ -105,7 +99,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|w| w["kind"].as_str().unwrap())
+            .map(|w| w["target"]["kind"].as_str().unwrap())
             .collect();
         assert_eq!(kinds, ["Pod"]);
         assert_eq!(planned["warnings"][0]["type"], "toolsPod");
@@ -116,7 +110,7 @@ mod tests {
             "kube-apiserver names the pod: {prefix}"
         );
 
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) = apply(&app).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(applied["namespace"], NAMESPACE);
         let name = applied["pod"].as_str().unwrap().to_owned();
@@ -156,7 +150,7 @@ mod tests {
         let zeabur = zeabur();
         let app = signed(&cluster, &zeabur);
         let (_, planned) = plan(&app).await;
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) = apply(&app).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let name = applied["pod"].as_str().unwrap().to_owned();
         zeabur.update(|state| {
@@ -264,28 +258,37 @@ mod tests {
         let app = signed(&cluster, &zeabur);
         let (status, planned) = plan(&app).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) = apply(&app).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(stored(&zeabur, NAMESPACE).len(), 1);
     }
 
     #[tokio::test]
-    async fn a_plan_the_cluster_moved_past_is_refused() {
+    async fn an_apply_works_the_plan_out_again_so_a_pod_started_since_is_used() {
         let cluster = cluster();
         let zeabur = zeabur();
         let app = signed(&cluster, &zeabur);
         let (_, planned) = plan(&app).await;
-        let (status, _) = apply(&app, &planned).await;
-        assert_eq!(status, StatusCode::OK);
-        let (_, stale) = plan(&app).await;
-        assert_eq!(stale["warnings"][0]["type"], "toolsPodReused", "{stale}");
-        zeabur.update(|s| {
-            let pod = &mut s.objects.get_mut(NAMESPACE).unwrap().pods[0];
-            pod.metadata.name = Some("zeabur-tools-other".to_owned());
-        });
-        let (status, refused) = apply(&app, &stale).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(planned["writes"].as_array().unwrap().len(), 1);
+        let (status, first) = apply(&app).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, second) = apply(&app).await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+        assert_eq!(second["pod"], first["pod"]);
         assert_eq!(stored(&zeabur, NAMESPACE).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_apply_is_refused_to_someone_no_longer_a_cluster_administrator() {
+        let cluster = cluster();
+        let zeabur = zeabur();
+        let app = signed(&cluster, &zeabur);
+        let (status, planned) = plan(&app).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| s.cluster_wide_denied = true);
+        let (status, refused) = apply(&app).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(stored(&zeabur, NAMESPACE), Vec::<Value>::new());
     }
 
     type Socket = tokio_tungstenite::WebSocketStream<

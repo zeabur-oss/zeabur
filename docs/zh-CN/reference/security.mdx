@@ -11,7 +11,7 @@ description: 了解登录、机密、应用变更、终端和主机的权限及�
 
 集群内的 Zeabur 开源版通过 Zeabur Identity 登录，发往 Kubernetes 的每个请求都携带用户自己的令牌。Zeabur 开源版的 ServiceAccount 没有绑定任何 Role，副本也不挂载这个 ServiceAccount 的 token。登录会话只保存在服务器进程的内存中，Zeabur 开源版重启后需要重新登录。
 
-Zeabur 开源版自身持有的机密只有 OAuth client secret 和变更令牌密钥。Chart 只接受预先创建的 client Secret，不接受将 client secret 写成 Helm value。能读取 Zeabur 开源版 Namespace 中的 Secret，或能 exec 进入 Zeabur 开源版副本的权限，只授予管理员。
+Zeabur 开源版自身持有的机密只有 OAuth client secret 和 plan key。Chart 只接受预先创建的 client Secret，不接受将 client secret 写成 Helm value。能读取 Zeabur 开源版 Namespace 中的 Secret，或能 exec 进入 Zeabur 开源版副本的权限，只授予管理员。
 
 管理员账号只能用通行密钥登录，登录后就有整个集群的完整权限，没有再次确认的步骤，因此建议管理员日常工作时改用另一个普通账号。会话闲置 1 小时后结束，但管理员账号可改为 15 分钟，开启 AAL3 时也是 15 分钟。会话最长持续 12 小时，在此之前令牌会自动更新。账号类型、时长和 AAL3 见[权限](./permissions.mdx#管理员账号和普通账号)。
 
@@ -93,13 +93,13 @@ K3s 的工作节点也是通过 6443 加入。向互联网关闭 6443 时，工�
 
 能读取 Secret（包括 `list secrets`）就能看到 Secret 的值。**查看者**无法读取 Secret 和日志，**开发者**可以读写 Secret、读取日志、在容器中运行命令。日志、ConfigMap 和工作负载中直接写入的环境变量，也可能包含应用写出的敏感数据。
 
-**检查变更**页面不显示 Secret 的值，要写入的机密会放在加密的变更令牌中，带到应用步骤。写入 ConfigMap 的值仍是明文，谁能读取由 RBAC 决定。
+**检查变更**页面不显示 Secret 的值，你看不到的值，例如 GitHub App 的私钥，会加密后带到应用步骤。写入 ConfigMap 的值仍是明文，谁能读取由 RBAC 决定。
 
 已添加的 S3 目的地，连接信息保存在 ConfigMap 中，密钥保存在 Secret 中。Chart 允许所有已登录用户读取目的地列表，但不允许读取这些 Secret。备份选用目的地时，密钥会复制一份到备份所在的 Namespace。之后更换密钥时，[复制出去的密钥](../cluster/s3-destinations.mdx)也要一起更新。
 
 ## 检查变更与应用
 
-变更令牌使用 AES-256-GCM 加密和验证，绑定用户名、组、项目、请求和对象版本，有效期为 10 分钟。更换密钥后，尚未应用的令牌全部失效。`zeaburctl ui` 每次启动都会生成新密钥。
+检查时加密携带的值使用 AES-256-GCM 加密和验证，绑定对象、用户名和组，有效期为 10 分钟。更换 plan key 后，尚未应用的这些值全部失效。`zeaburctl ui` 每次启动都会生成新密钥。
 
 应用前，Zeabur 开源版重新读取对象、核对版本，并使用用户当前的权限对每次写入执行 dry-run。正式写入时携带 `resourceVersion` 或删除前置条件，如果对象在此期间发生变化，就不会写入。
 

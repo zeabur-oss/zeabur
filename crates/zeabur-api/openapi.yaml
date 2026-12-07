@@ -813,8 +813,9 @@ paths:
       tags:
       - cluster
       summary: |-
-        Carries out a plan by its token: checks it and the cluster again, dry-runs every write, then
-        writes.
+        Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
+        makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
+        privileged pods in, kube-apiserver refuses the pod even in a dry run.
       operationId: applyNodeShell
       requestBody:
         content:
@@ -838,6 +839,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "409":
           content:
             application/problem+json:
@@ -853,9 +859,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out what opening a shell on a node, or removing a shell pod, writes, and a token to
-        apply it; writes nothing. Refused (`403`, `denied` naming `*` on `*`) unless the person may do
-        everything everywhere.
+        Works out what opening a shell on a node, or removing a shell pod, writes; writes nothing.
+        Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything everywhere.
       operationId: planNodeShell
       requestBody:
         content:
@@ -1362,15 +1367,10 @@ paths:
       tags:
       - cluster
       summary: |-
-        Carries out a plan by its token: checks it and the cluster again, dry-runs each write, then
-        writes it.
+        Starts the person's cluster tools pod, or uses the one that still runs: the plan is worked
+        out again from the request, after the same check, and Zeabur's own service account dry-runs
+        the pod, then creates it.
       operationId: applyClusterTools
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ClusterToolsApply"
-        required: true
       responses:
         "200":
           content:
@@ -1402,9 +1402,9 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out what starting the person's cluster tools pod writes, and a token to apply it; writes
-        nothing. Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything
-        everywhere; `400` on the person's own computer, where Zeabur holds no token to hand over.
+        Works out what starting the person's cluster tools pod writes; writes nothing. Refused (`403`,
+        `denied` naming `*` on `*`) unless the person may do everything everywhere; `400` on the
+        person's own computer, where Zeabur holds no token to hand over.
       operationId: planClusterTools
       responses:
         "200":
@@ -8830,32 +8830,17 @@ components:
         pod:
           type: string
           description: The pod a terminal opens in.
-    ClusterToolsApply:
-      type: object
-      description: The token of a plan to apply.
-      required:
-      - token
-      properties:
-        token:
-          type: string
-          description: The token `plan` returned.
     ClusterToolsPlan:
       type: object
       description: >-
         A plan that starts the person's cluster tools pod, or uses the one that still
         runs.
       required:
-      - token
-      - expiresAt
       - namespace
       - pod
       - writes
       - warnings
       properties:
-        expiresAt:
-          type: string
-          format: date-time
-          description: When the token stops working.
         namespace:
           type: string
           description: The namespace of the pod.
@@ -8864,9 +8849,6 @@ components:
           description: |-
             The pod it uses, or the start of the name of the pod it starts; kube-apiserver adds the
             rest.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
         warnings:
           type: array
           items:
@@ -8875,8 +8857,10 @@ components:
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/ShellWrite"
-          description: The writes, in order; none when it uses a running pod.
+            $ref: "#/components/schemas/ClusterWrite"
+          description: |-
+            The writes, in order; none when it uses a running pod. Shown only: Zeabur's own service
+            account creates the pod, so `apply` makes it again from the request.
     ClusterUsage:
       type: object
       description: What each namespace reserves and uses.
@@ -14829,19 +14813,19 @@ components:
           description: The pod.
     NodeShellApply:
       type: object
-      description: The token of a plan to apply.
+      description: The writes of a plan to apply.
       required:
-      - token
+      - writes
       properties:
-        token:
-          type: string
-          description: The token `plan` returned.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes `plan` returned.
     NodeShellPlan:
       type: object
       description: A plan that opens a shell on a node or removes a shell pod.
       required:
-      - token
-      - expiresAt
       - op
       - node
       - pod
@@ -14855,10 +14839,6 @@ components:
           type: integer
           format: int64
           description: How long it runs at most, in seconds.
-        expiresAt:
-          type: string
-          format: date-time
-          description: When the token stops working.
         firstSessionSeconds:
           type: integer
           format: int32
@@ -14884,14 +14864,11 @@ components:
         pod:
           type: string
           description: The pod.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/ShellWrite"
-          description: The writes, in order.
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes, in order; `apply` takes them back unchanged.
     NodeShellPlanRequest:
       oneOf:
       - type: object
@@ -21059,40 +21036,6 @@ components:
       - starting
       - running
       - ended
-    ShellWrite:
-      type: object
-      description: One object a plan writes.
-      required:
-      - action
-      - kind
-      - name
-      properties:
-        action:
-          $ref: "#/components/schemas/ShellWriteAction"
-          description: What it does.
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type:
-          - string
-          - "null"
-          description: Its namespace, for a namespaced object.
-        yaml:
-          type:
-          - string
-          - "null"
-          description: The object as it will be (as it is, for a deletion), YAML.
-    ShellWriteAction:
-      type: string
-      description: What a write does.
-      enum:
-      - create
-      - patch
-      - delete
     SignInChange:
       type: object
       description: A change of how admin accounts sign in. A field left out stays as it is.

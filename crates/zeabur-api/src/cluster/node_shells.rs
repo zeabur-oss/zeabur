@@ -4,8 +4,8 @@
 //! | Route | What it does |
 //! |---|---|
 //! | `GET /api/v1/cluster/node-shells` | the node shell pods, oldest first |
-//! | `POST /api/v1/cluster/node-shells/plan` | what opening a shell on a node, or removing a shell pod, writes, and a token; writes nothing |
-//! | `POST /api/v1/cluster/node-shells/apply` | carries out that plan by its token |
+//! | `POST /api/v1/cluster/node-shells/plan` | what opening a shell on a node, or removing a shell pod, writes; writes nothing |
+//! | `POST /api/v1/cluster/node-shells/apply` | sends those writes, taken back unchanged |
 //! | `GET /api/v1/cluster/node-shells/{pod}/terminal` | the shell, over a WebSocket, as `pods/exec` (see `pods::exec`) |
 //!
 //! Everything is read and written as the person; Zeabur grants nothing. Every route asks
@@ -30,19 +30,17 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, DynamicObject, ExecRequest, ExecSession, Identity,
-    ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest, Written,
+    Cluster, ClusterError, ClusterExt as _, DynamicObject, ExecRequest, ExecSession, Preconditions,
+    ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_plan::Write;
 use zeabur_plan::node_shell::{self as shell, NAMESPACE, NodeShell, ShellState};
 
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::pods::exec::{self, ServerFrame, Terminal};
-
-/// Sealed plans of this module start with this, so no other plan's token opens as one.
-const PREFIX: &str = "s1.";
+use crate::writes::{ClusterWrite, WriteTarget};
 
 /// How a node shell pod is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -111,44 +109,10 @@ pub enum NodeShellPlanRequest {
     },
 }
 
-/// What a write does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum ShellWriteAction {
-    /// Creates the object.
-    Create,
-    /// Changes it.
-    Patch,
-    /// Deletes it.
-    Delete,
-}
-
-/// One object a plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ShellWrite {
-    /// What it does.
-    pub action: ShellWriteAction,
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace, for a namespaced object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
-    /// The object as it will be (as it is, for a deletion), YAML.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub yaml: Option<String>,
-}
-
 /// A plan that opens a shell on a node or removes a shell pod.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeShellPlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
     /// `open` or `remove`.
     pub op: String,
     /// The node.
@@ -166,15 +130,15 @@ pub struct NodeShellPlan {
     pub deadline_seconds: i64,
     /// How long it waits for its first session, in seconds.
     pub first_session_seconds: u32,
-    /// The writes, in order.
-    pub writes: Vec<ShellWrite>,
+    /// The writes, in order; `apply` takes them back unchanged.
+    pub writes: Vec<ClusterWrite>,
 }
 
-/// The token of a plan to apply.
+/// The writes of a plan to apply.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct NodeShellApply {
-    /// The token `plan` returned.
-    pub token: String,
+    /// The writes `plan` returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// What an apply did.
@@ -188,30 +152,8 @@ pub struct NodeShellApplied {
     pub node: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    op: String,
-    node: String,
-    pod: String,
-    made_at: String,
-    image: String,
-    /// The node's uid (open) or the pod's (remove).
-    uid: Option<String>,
-    /// The namespace's `resourceVersion` when it existed.
-    namespace_version: Option<String>,
-    expires_at: i64,
-}
-
 fn pods() -> ResourceRef {
     ResourceRef::new("", "v1", "pods", "Pod")
-}
-
-/// The YAML of an object the plan shows, which is JSON until it is shown.
-pub(crate) fn yaml(object: &Value) -> Option<String> {
-    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
 
 /// Refused unless kube-apiserver says the person may do everything everywhere; `why` ends the
@@ -338,62 +280,36 @@ async fn opening(cluster: &dyn Cluster, node: &str) -> Result<Opening, ApiError>
     })
 }
 
-fn namespace_target() -> ObjectTarget {
-    ResourceRef::of::<Namespace>().target("", NAMESPACE)
+fn namespace_target() -> WriteTarget {
+    WriteTarget::of(&ResourceRef::of::<Namespace>(), "", NAMESPACE)
 }
 
-fn pod_target(name: &str) -> ObjectTarget {
-    ResourceRef::of::<Pod>().target(NAMESPACE, name)
+fn pod_target(name: &str) -> WriteTarget {
+    WriteTarget::of(&ResourceRef::of::<Pod>(), NAMESPACE, name)
 }
 
-fn event_target(name: &str) -> ObjectTarget {
-    ResourceRef::of::<Event>().target(shell::EVENT_NAMESPACE, name)
+fn event_target(name: &str) -> WriteTarget {
+    WriteTarget::of(&ResourceRef::of::<Event>(), shell::EVENT_NAMESPACE, name)
 }
 
-/// The namespace write, if one is needed, with the object as it will be.
-fn namespace_write(namespace: Option<&Namespace>) -> Option<(WriteBody, ShellWriteAction, Value)> {
-    namespace.map_or_else(
-        || {
-            let body = shell::namespace_body();
-            Some((
-                WriteBody::Create(body.clone()),
-                ShellWriteAction::Create,
-                body,
-            ))
-        },
-        |current| {
-            shell::namespace_patch(current).map(|(operations, after)| {
-                (
-                    WriteBody::JsonPatch(Value::Array(operations)),
-                    ShellWriteAction::Patch,
-                    after,
-                )
-            })
-        },
-    )
-}
-
-pub(crate) fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        ))
-    })
-}
-
-/// Seals `claims` under `prefix` (see `plan_token::sign_as`).
-pub(crate) fn seal<T: Serialize>(
-    sealing: &token::PlanKey,
-    prefix: &str,
-    claims: &T,
-) -> Result<String, ApiError> {
-    token::sign_as(sealing, prefix, claims).map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
-        ))
-    })
+/// The namespace write, if one is needed: created, or labelled to let privileged pods in.
+fn namespace_write(namespace: Option<&Namespace>) -> Option<ClusterWrite> {
+    let Some(current) = namespace else {
+        let body = shell::namespace_body();
+        return Some(ClusterWrite::create(
+            namespace_target(),
+            body.clone(),
+            &body,
+        ));
+    };
+    let (operations, after) = shell::namespace_patch(current)?;
+    let before = serde_json::to_value(current).ok();
+    Some(ClusterWrite::new(
+        namespace_target(),
+        Write::Patch { operations },
+        before.as_ref(),
+        Some(&after),
+    ))
 }
 
 async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Pod, ApiError> {
@@ -419,121 +335,68 @@ async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Pod, ApiError> {
     })
 }
 
-/// What every plan is made with.
-struct Planning<'a> {
-    sealing: &'a token::PlanKey,
-    identity: &'a Identity,
-    image: &'a str,
-    made_at: &'a str,
-    expires_at: Timestamp,
+fn node_of(pod: &Pod) -> String {
+    pod.spec
+        .as_ref()
+        .and_then(|s| s.node_name.clone())
+        .unwrap_or_default()
 }
 
 async fn plan_open(
     cluster: &dyn Cluster,
-    planning: &Planning<'_>,
+    person: &str,
+    image: &str,
+    made_at: &str,
     node: String,
 ) -> Result<NodeShellPlan, ApiError> {
     let opening = opening(cluster, &node).await?;
     let request = NodeShell {
         node: &node,
         node_uid: opening.node_uid.as_deref(),
-        person: &planning.identity.username,
-        image: planning.image,
-        made_at: planning.made_at,
+        person,
+        image,
+        made_at,
     };
     let pod = shell::pod_name(&request);
-    let mut writes = Vec::new();
-    if let Some((_, action, after)) = namespace_write(opening.namespace.as_ref()) {
-        writes.push(ShellWrite {
-            action,
-            kind: "Namespace".to_owned(),
-            name: NAMESPACE.to_owned(),
-            namespace: None,
-            yaml: yaml(&after),
-        });
+    let mut writes: Vec<ClusterWrite> = namespace_write(opening.namespace.as_ref())
+        .into_iter()
+        .collect();
+    for (target, body) in [
+        (pod_target(&pod), shell::pod_body(&request)),
+        (event_target(&pod), shell::event_body(&request, made_at)),
+    ] {
+        writes.push(ClusterWrite::create(target, body.clone(), &body));
     }
-    writes.push(ShellWrite {
-        action: ShellWriteAction::Create,
-        kind: "Pod".to_owned(),
-        name: pod.clone(),
-        namespace: Some(NAMESPACE.to_owned()),
-        yaml: yaml(&shell::pod_body(&request)),
-    });
-    writes.push(ShellWrite {
-        action: ShellWriteAction::Create,
-        kind: "Event".to_owned(),
-        name: pod.clone(),
-        namespace: Some(shell::EVENT_NAMESPACE.to_owned()),
-        yaml: yaml(&shell::event_body(&request, planning.made_at)),
-    });
-    let claims = Claims {
-        person: planning.identity.username.clone(),
-        groups: planning.identity.groups.clone(),
-        op: "open".to_owned(),
-        node: node.clone(),
-        pod: pod.clone(),
-        made_at: planning.made_at.to_owned(),
-        image: planning.image.to_owned(),
-        uid: opening.node_uid.clone(),
-        namespace_version: opening.namespace.as_ref().map(namespace_version),
-        expires_at: planning.expires_at.as_second(),
-    };
     Ok(NodeShellPlan {
-        token: seal(planning.sealing, PREFIX, &claims)?,
-        expires_at: planning.expires_at,
-        op: claims.op.clone(),
+        op: "open".to_owned(),
         node,
         pod,
         namespace: NAMESPACE.to_owned(),
-        person: Some(planning.identity.username.clone()),
-        image: planning.image.to_owned(),
+        person: Some(person.to_owned()),
+        image: image.to_owned(),
         deadline_seconds: shell::DEADLINE_SECONDS,
         first_session_seconds: shell::FIRST_SESSION_SECONDS,
         writes,
     })
 }
 
-async fn plan_remove(
-    cluster: &dyn Cluster,
-    planning: &Planning<'_>,
-    pod: String,
-) -> Result<NodeShellPlan, ApiError> {
+async fn plan_remove(cluster: &dyn Cluster, pod: String) -> Result<NodeShellPlan, ApiError> {
     let found = read_shell(cluster, &pod).await?;
-    let node = found
-        .spec
-        .as_ref()
-        .and_then(|s| s.node_name.clone())
-        .unwrap_or_default();
-    let claims = Claims {
-        person: planning.identity.username.clone(),
-        groups: planning.identity.groups.clone(),
-        op: "remove".to_owned(),
-        node: node.clone(),
-        pod: pod.clone(),
-        made_at: planning.made_at.to_owned(),
-        image: found
-            .spec
-            .iter()
-            .flat_map(|s| &s.containers)
-            .next()
-            .and_then(|c| c.image.clone())
-            .unwrap_or_default(),
+    let before = serde_json::to_value(&found).ok();
+    let delete = Write::Delete {
         uid: found.metadata.uid.clone(),
-        namespace_version: None,
-        expires_at: planning.expires_at.as_second(),
+        resource_version: None,
+        foreground: false,
     };
     Ok(NodeShellPlan {
-        token: seal(planning.sealing, PREFIX, &claims)?,
-        expires_at: planning.expires_at,
-        op: claims.op.clone(),
-        node,
-        writes: vec![ShellWrite {
-            action: ShellWriteAction::Delete,
-            kind: "Pod".to_owned(),
-            name: pod.clone(),
-            namespace: Some(NAMESPACE.to_owned()),
-            yaml: yaml(&serde_json::to_value(&found).unwrap_or_default()),
-        }],
+        op: "remove".to_owned(),
+        node: node_of(&found),
+        writes: vec![ClusterWrite::new(
+            pod_target(&pod),
+            delete,
+            before.as_ref(),
+            None,
+        )],
         pod,
         namespace: NAMESPACE.to_owned(),
         person: found
@@ -542,15 +405,20 @@ async fn plan_remove(
             .as_ref()
             .and_then(|a| a.get(shell::PERSON_ANNOTATION))
             .cloned(),
-        image: claims.image.clone(),
+        image: found
+            .spec
+            .iter()
+            .flat_map(|s| &s.containers)
+            .next()
+            .and_then(|c| c.image.clone())
+            .unwrap_or_default(),
         deadline_seconds: shell::DEADLINE_SECONDS,
         first_session_seconds: shell::FIRST_SESSION_SECONDS,
     })
 }
 
-/// Works out what opening a shell on a node, or removing a shell pod, writes, and a token to
-/// apply it; writes nothing. Refused (`403`, `denied` naming `*` on `*`) unless the person may do
-/// everything everywhere.
+/// Works out what opening a shell on a node, or removing a shell pod, writes; writes nothing.
+/// Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything everywhere.
 #[utoipa::path(post, path = "/api/v1/cluster/node-shells/plan", tag = "cluster",
     operation_id = "planNodeShell", request_body = NodeShellPlanRequest,
     responses((status = 200, body = NodeShellPlan),
@@ -561,53 +429,112 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Json(request): Json<NodeShellPlanRequest>,
 ) -> Result<Json<NodeShellPlan>, ApiError> {
-    let sealing = plan_key(&state)?;
     require_admin(cluster.as_ref(), "a shell on a node", ROOT).await?;
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    let now = (state.clock)();
-    let planning = Planning {
-        sealing: &sealing,
-        identity: &identity,
-        image: &state.settings.terminal.debug_image,
-        made_at: &now.to_string(),
-        expires_at: token::expiry(now)?,
-    };
     let plan = match request {
-        NodeShellPlanRequest::Open { node } => plan_open(cluster.as_ref(), &planning, node).await?,
-        NodeShellPlanRequest::Remove { pod } => {
-            plan_remove(cluster.as_ref(), &planning, pod).await?
+        NodeShellPlanRequest::Open { node } => {
+            let identity = cluster
+                .whoami()
+                .await
+                .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+            let made_at = (state.clock)().to_string();
+            let image = &state.settings.terminal.debug_image;
+            plan_open(cluster.as_ref(), &identity.username, image, &made_at, node).await?
         }
+        NodeShellPlanRequest::Remove { pod } => plan_remove(cluster.as_ref(), pod).await?,
     };
     Ok(Json(plan))
 }
 
-pub(crate) async fn send(
-    cluster: &dyn Cluster,
-    target: ObjectTarget,
-    body: WriteBody,
-    dry_run: bool,
-    refused: Denied,
-) -> Result<Written, ApiError> {
-    let what = format!("{} {}", target.kind, target.name);
-    let write = WriteRequest {
-        target,
-        body,
-        dry_run,
-    };
-    cluster
-        .write(&write)
-        .await
-        .map_err(|error| read_problem(error, &what, refused))
+/// Why `write` is not one a node shell plan makes for `person`: its namespace, created or
+/// labelled; a pod the person opens, created, or a node shell pod, deleted; the Event about it.
+fn out_of_scope(write: &ClusterWrite, person: &str) -> Option<&'static str> {
+    let target = &write.target;
+    if write.fill.is_some() {
+        return Some("a node shell plan fills in no value");
+    }
+    if target.is("", "namespaces") {
+        let ours = target.name == NAMESPACE
+            && matches!(write.write, Write::Create { .. } | Write::Patch { .. });
+        return (!ours).then_some("a node shell plan creates or labels only its own namespace");
+    }
+    if target.is("", "pods") && target.namespace == NAMESPACE {
+        return match &write.write {
+            Write::Create { body } => {
+                let opened = serde_json::from_value::<Pod>(body.clone())
+                    .is_ok_and(|pod| shell::is_opened_by(&pod, person));
+                (!opened).then_some("the pod is not a node shell of the person who applies")
+            }
+            Write::Delete { .. } => None,
+            Write::Patch { .. }
+            | Write::MergePatch { .. }
+            | Write::Apply { .. }
+            | Write::EphemeralContainers { .. } => {
+                Some("a node shell plan only creates or deletes a pod")
+            }
+        };
+    }
+    if target.is("events.k8s.io", "events") && target.namespace == shell::EVENT_NAMESPACE {
+        return (!matches!(write.write, Write::Create { .. }))
+            .then_some("a node shell plan only creates an Event");
+    }
+    Some("a node shell plan writes only its namespace, its pod and an Event")
 }
 
-pub(crate) fn moved(what: &str) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::Conflict,
-        format!("{what} changed after the plan was made."),
-    ))
+/// Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
+/// makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
+/// privileged pods in, kube-apiserver refuses the pod even in a dry run.
+#[utoipa::path(post, path = "/api/v1/cluster/node-shells/apply", tag = "cluster",
+    operation_id = "applyNodeShell", request_body = NodeShellApply,
+    responses((status = 200, body = NodeShellApplied),
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>,
+              Problems<422>))]
+pub(crate) async fn apply(
+    Person(cluster): Person,
+    Json(request): Json<NodeShellApply>,
+) -> Result<Json<NodeShellApplied>, ApiError> {
+    let cluster = cluster.as_ref();
+    require_admin(cluster, "a shell on a node", ROOT).await?;
+    let identity = cluster
+        .whoami()
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+    let writes = request.writes;
+    crate::writes::in_scope(&writes, |w| out_of_scope(w, &identity.username))?;
+    let mut pods = writes.iter().filter(|w| w.target.is("", "pods"));
+    let (Some(pod), None) = (pods.next(), pods.next()) else {
+        return Err(ApiError::from(Problem::new(
+            Kind::BadRequest,
+            "A node shell plan writes exactly one pod.",
+        )));
+    };
+    let node = if let Write::Create { body } = &pod.write {
+        body.pointer("/spec/nodeName")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        node_of(&read_shell(cluster, &pod.target.name).await?)
+    };
+    let applied = NodeShellApplied {
+        pod: pod.target.name.clone(),
+        namespace: NAMESPACE.to_owned(),
+        node,
+    };
+    let (namespace, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) =
+        writes.iter().partition(|w| w.target.is("", "namespaces"));
+    for step in [&namespace, &rest] {
+        let requests: Vec<WriteRequest> = step
+            .iter()
+            .map(|w| crate::writes::request(&w.target.object(), &w.write))
+            .collect();
+        if let Err(refused) = crate::writes::send(cluster, &requests).await {
+            return Err(crate::writes::problem(cluster, &requests, refused).await);
+        }
+    }
+    Ok(Json(applied))
 }
 
 const fn delete_now(uid: Option<String>) -> WriteBody {
@@ -616,151 +543,6 @@ const fn delete_now(uid: Option<String>) -> WriteBody {
         resource_version: None,
         grace_period_seconds: Some(0),
         foreground: false,
-    })
-}
-
-/// Carries out a plan by its token: checks it and the cluster again, dry-runs every write, then
-/// writes.
-#[utoipa::path(post, path = "/api/v1/cluster/node-shells/apply", tag = "cluster",
-    operation_id = "applyNodeShell", request_body = NodeShellApply,
-    responses((status = 200, body = NodeShellApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>,
-              Problems<422>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(request): Json<NodeShellApply>,
-) -> Result<Json<NodeShellApplied>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let claims: Claims = token::open_as(&sealing, PREFIX, &request.token).map_err(token_problem)?;
-    let now = (state.clock)();
-    if now.as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
-    }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Forbidden,
-            "Someone else made this plan, or you made it with other group memberships.",
-        )));
-    }
-    require_admin(cluster.as_ref(), "a shell on a node", ROOT).await?;
-    let cluster = cluster.as_ref();
-    if claims.op == "remove" {
-        return apply_remove(cluster, claims).await.map(Json);
-    }
-    let image = &state.settings.terminal.debug_image;
-    apply_open(cluster, claims, image, now).await.map(Json)
-}
-
-async fn apply_remove(cluster: &dyn Cluster, claims: Claims) -> Result<NodeShellApplied, ApiError> {
-    let found = read_shell(cluster, &claims.pod).await?;
-    if found.metadata.uid != claims.uid {
-        return Err(moved(&format!("Pod {}", claims.pod)));
-    }
-    let refused = Denied::new("delete", "", "pods", Some(NAMESPACE), Some(&claims.pod));
-    for dry_run in [true, false] {
-        send(
-            cluster,
-            pod_target(&claims.pod),
-            delete_now(claims.uid.clone()),
-            dry_run,
-            refused.clone(),
-        )
-        .await?;
-    }
-    Ok(NodeShellApplied {
-        pod: claims.pod,
-        namespace: NAMESPACE.to_owned(),
-        node: claims.node,
-    })
-}
-
-/// Empty for a namespace without a version, so it still differs from no namespace.
-fn namespace_version(namespace: &Namespace) -> String {
-    namespace
-        .metadata
-        .resource_version
-        .clone()
-        .unwrap_or_default()
-}
-
-async fn apply_open(
-    cluster: &dyn Cluster,
-    claims: Claims,
-    image: &str,
-    now: Timestamp,
-) -> Result<NodeShellApplied, ApiError> {
-    let opening = opening(cluster, &claims.node).await?;
-    if opening.node_uid != claims.uid {
-        return Err(moved(&format!("Node {}", claims.node)));
-    }
-    if opening.namespace.as_ref().map(namespace_version) != claims.namespace_version {
-        return Err(moved(&format!("Namespace {NAMESPACE}")));
-    }
-    if claims.image != image {
-        return Err(moved("The shell image"));
-    }
-    let request = NodeShell {
-        node: &claims.node,
-        node_uid: claims.uid.as_deref(),
-        person: &claims.person,
-        image: &claims.image,
-        made_at: &claims.made_at,
-    };
-    if let Some((body, action, _)) = namespace_write(opening.namespace.as_ref()) {
-        let verb = if action == ShellWriteAction::Create {
-            "create"
-        } else {
-            "patch"
-        };
-        let refused = Denied::new(verb, "", "namespaces", None, None);
-        send(
-            cluster,
-            namespace_target(),
-            body.clone(),
-            true,
-            refused.clone(),
-        )
-        .await?;
-        send(cluster, namespace_target(), body, false, refused).await?;
-    }
-    let pod = shell::pod_name(&request);
-    let writes = [
-        (
-            pod_target(&pod),
-            WriteBody::Create(shell::pod_body(&request)),
-            Denied::new("create", "", "pods", Some(NAMESPACE), None),
-        ),
-        (
-            event_target(&pod),
-            WriteBody::Create(shell::event_body(&request, &now.to_string())),
-            Denied::new(
-                "create",
-                "events.k8s.io",
-                "events",
-                Some(shell::EVENT_NAMESPACE),
-                None,
-            ),
-        ),
-    ];
-    for (target, body, refused) in &writes {
-        send(cluster, target.clone(), body.clone(), true, refused.clone()).await?;
-    }
-    for (target, body, refused) in writes {
-        send(cluster, target, body, false, refused).await?;
-    }
-    Ok(NodeShellApplied {
-        pod,
-        namespace: NAMESPACE.to_owned(),
-        node: claims.node,
     })
 }
 
@@ -802,7 +584,7 @@ async fn run(mut socket: WebSocket, terminal: Terminal, pod: String) {
                 exec::relay(socket, session, terminal.idle, terminal.signed_out.clone()).await;
             }
             let ended = WriteRequest {
-                target: pod_target(&pod),
+                target: pod_target(&pod).object(),
                 body: delete_now(uid),
                 dry_run: false,
             };
@@ -831,7 +613,7 @@ async fn claim(cluster: &dyn Cluster, found: &Pod, pod: &str) -> Result<(), ApiE
     };
     let operations = shell::claim(found, &Timestamp::now().to_string()).ok_or_else(in_use)?;
     let write = WriteRequest {
-        target: pod_target(pod),
+        target: pod_target(pod).object(),
         body: WriteBody::JsonPatch(Value::Array(operations)),
         dry_run: false,
     };
@@ -906,19 +688,51 @@ mod tests {
 
     #[test]
     fn a_missing_namespace_is_created_and_one_without_the_label_is_patched() {
-        let (_, action, after) = namespace_write(None).unwrap();
-        assert_eq!(action, ShellWriteAction::Create);
+        let created = namespace_write(None).unwrap();
+        let Write::Create { body } = &created.write else {
+            panic!("{created:?}")
+        };
         assert_eq!(
-            after["metadata"]["labels"]["pod-security.kubernetes.io/enforce"],
+            body["metadata"]["labels"]["pod-security.kubernetes.io/enforce"],
             "privileged"
         );
         let bare: Namespace = serde_json::from_value(
             serde_json::json!({"metadata": {"name": NAMESPACE, "resourceVersion": "3"}}),
         )
         .unwrap();
-        let (_, action, _) = namespace_write(Some(&bare)).unwrap();
-        assert_eq!(action, ShellWriteAction::Patch);
-        let created: Namespace = serde_json::from_value(shell::namespace_body()).unwrap();
-        assert!(namespace_write(Some(&created)).is_none());
+        let patched = namespace_write(Some(&bare)).unwrap();
+        assert!(matches!(patched.write, Write::Patch { .. }), "{patched:?}");
+        let labelled: Namespace = serde_json::from_value(shell::namespace_body()).unwrap();
+        assert!(namespace_write(Some(&labelled)).is_none());
+    }
+
+    #[test]
+    fn a_node_shell_apply_takes_only_the_writes_a_node_shell_plan_makes() {
+        let shell = NodeShell {
+            node: "vps-1",
+            node_uid: Some("n1"),
+            person: "ada",
+            image: "busybox",
+            made_at: "2026-12-08T00:00:00Z",
+        };
+        let pod = shell::pod_name(&shell);
+        let body = shell::pod_body(&shell);
+        let own = ClusterWrite::create(pod_target(&pod), body.clone(), &body);
+        assert_eq!(out_of_scope(&own, "ada"), None);
+        assert!(out_of_scope(&own, "bob").is_some());
+        let event = shell::event_body(&shell, shell.made_at);
+        let event = ClusterWrite::create(event_target(&pod), event.clone(), &event);
+        assert_eq!(out_of_scope(&event, "ada"), None);
+        let elsewhere = WriteTarget::of(&ResourceRef::of::<Pod>(), "shop", &pod);
+        assert!(
+            out_of_scope(&ClusterWrite::create(elsewhere, body.clone(), &body), "ada").is_some()
+        );
+        let other = WriteTarget::of(&ResourceRef::of::<Namespace>(), "", "shop");
+        let delete = ClusterWrite::delete(other, None, None);
+        assert!(out_of_scope(&delete, "ada").is_some());
+        assert_eq!(
+            out_of_scope(&ClusterWrite::delete(pod_target(&pod), None, None), "ada"),
+            None
+        );
     }
 }

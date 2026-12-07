@@ -8,7 +8,7 @@ import {
   refreshClusterTools,
   type ClusterToolsPlan,
 } from "@/api/cluster-tools"
-import { PlanFrame, PlanWrites } from "@/components/cluster-plan"
+import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { terminalLines } from "@/components/plan/describe"
 import { useT } from "@/i18n"
 
@@ -23,7 +23,7 @@ export function ClusterToolsDialog({
   // Planning writes nothing, so it is a query.
   const plan = useQuery(clusterToolsPlanQuery)
   const apply = useMutation({
-    mutationFn: (planned: ClusterToolsPlan) => applyClusterTools(planned.token),
+    mutationFn: () => applyClusterTools(),
     onSuccess: (applied) => {
       refreshClusterTools()
       onClose()
@@ -55,7 +55,7 @@ function Planned({ plan }: { plan: ClusterToolsPlan }) {
           <li key={line}>{line}</li>
         ))}
       </ul>
-      {plan.writes.length > 0 ? <PlanWrites writes={plan.writes} /> : null}
+      {plan.writes.length > 0 ? <PlanDiffs writes={plan.writes} /> : null}
     </>
   )
 }

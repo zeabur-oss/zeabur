@@ -24,8 +24,9 @@ export const clusterToolsPlanQuery = queryOptions({
   ...reviewOnce,
 })
 
-export async function applyClusterTools(token: string) {
-  return await zeabur.applyClusterTools({ token })
+/** Works the plan out again from the request, so it takes nothing from the reviewed one. */
+export async function applyClusterTools() {
+  return await zeabur.applyClusterTools()
 }
 
 export async function deleteClusterTools(name: string) {

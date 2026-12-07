@@ -1,7 +1,7 @@
 //! Node shells: the plan that opens one (namespace, pod, Event), the list, the terminal that only
 //! its opener enters and that deletes the pod when it closes, the plan that removes a leftover,
 //! and the refusals: someone who is not a cluster administrator, a binding that lets others in,
-//! a plan the cluster moved past.
+//! a plan the cluster moved past, a write no node shell plan makes.
 
 #[cfg(test)]
 mod tests {
@@ -57,7 +57,7 @@ mod tests {
             app,
             "POST",
             "/api/v1/cluster/node-shells/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"writes": planned["writes"]})),
         )
         .await
     }
@@ -109,7 +109,12 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|w| (w["action"].as_str().unwrap(), w["kind"].as_str().unwrap()))
+            .map(|w| {
+                (
+                    w["write"]["type"].as_str().unwrap(),
+                    w["target"]["kind"].as_str().unwrap(),
+                )
+            })
             .collect();
         assert_eq!(
             kinds,
@@ -167,7 +172,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|w| w["kind"].as_str().unwrap())
+            .map(|w| w["target"]["kind"].as_str().unwrap())
             .collect();
         assert_eq!(kinds, ["Pod", "Event"]);
     }
@@ -262,6 +267,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_apply_refuses_a_write_a_node_shell_plan_does_not_make() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let (_, planned) = plan(&app, &json!({"op": "open", "node": "vps-1"})).await;
+        let mut someone_elses = planned.clone();
+        let pod = someone_elses["writes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["target"]["kind"] == "Pod")
+            .unwrap();
+        pod["write"]["body"]["metadata"]["labels"]["zeabur.com/node-shell-person"] = json!("bob");
+        let (status, refused) = apply(&app, &someone_elses).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        let mut secret = planned.clone();
+        secret["writes"].as_array_mut().unwrap().push(json!({
+            "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
+                "namespace": NAMESPACE, "name": "keys"},
+            "write": {"type": "create", "body": {"apiVersion": "v1", "kind": "Secret",
+                "metadata": {"name": "keys", "namespace": NAMESPACE}}}
+        }));
+        let (status, refused) = apply(&app, &secret).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        let mut two = planned.clone();
+        let first = two["writes"][1].clone();
+        two["writes"].as_array_mut().unwrap().push(first);
+        let (status, refused) = apply(&app, &two).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+    }
+
+    #[tokio::test]
     async fn a_leftover_shell_is_removed_by_a_plan_of_its_own() {
         let cluster = cluster();
         let app = app(&cluster);
@@ -269,7 +306,7 @@ mod tests {
         let pod = applied["pod"].as_str().unwrap();
         let (status, planned) = plan(&app, &json!({"op": "remove", "pod": pod})).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        assert_eq!(planned["writes"][0]["action"], "delete");
+        assert_eq!(planned["writes"][0]["write"]["type"], "delete");
         assert_eq!(planned["node"], "vps-1");
         let (status, _) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::OK);

@@ -10,7 +10,7 @@ use secrecy::SecretString;
 use zeabur_api::access::{ClusterAccess, Handoff, SingleCluster};
 pub(crate) use zeabur_api::cluster::catalog::Fixture as FixtureCatalog;
 use zeabur_api::images::Inspector;
-use zeabur_api::plan_token::PlanKey;
+use zeabur_api::sealing::PlanKey;
 use zeabur_api::services::proxy::ZeaburProxy;
 use zeabur_api::used::Used;
 use zeabur_api::{Options, Settings};

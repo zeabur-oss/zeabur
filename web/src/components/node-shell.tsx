@@ -14,7 +14,7 @@ import {
   type NodeShellRequest,
 } from "@/api/node-shells"
 import { Ago } from "@/components/bits"
-import { PlanFrame, PlanWrites } from "@/components/cluster-plan"
+import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useClusterAdmin } from "@/components/gate"
 import { Consequence } from "@/components/members/frame"
 import { StatusDot } from "@/components/status"
@@ -136,7 +136,7 @@ export function NodeShellDialog({
   // Planning writes nothing, so it is a query.
   const plan = useQuery(nodeShellPlanQuery(request))
   const apply = useMutation({
-    mutationFn: (planned: NodeShellPlan) => applyNodeShell(planned.token),
+    mutationFn: (planned: NodeShellPlan) => applyNodeShell(planned.writes),
     onSuccess: (applied) => {
       refreshNodeShells()
       onClose()
@@ -164,7 +164,7 @@ export function NodeShellDialog({
               {t("nodeShell.removeLine", data.pod, data.node)}
               {data.person ? ` ${t("nodeShell.openedBy", data.person)}` : ""}
             </p>
-            <PlanWrites writes={data.writes} />
+            <PlanDiffs writes={data.writes} />
           </>
         )
       }
@@ -183,7 +183,7 @@ function OpenPlan({ plan }: { plan: NodeShellPlan }) {
         <li>{t("nodeShell.firstSession", minutes(plan.firstSessionSeconds))}</li>
         <li>{t("nodeShell.recorded")}</li>
       </ul>
-      <PlanWrites writes={plan.writes} />
+      <PlanDiffs writes={plan.writes} />
     </>
   )
 }

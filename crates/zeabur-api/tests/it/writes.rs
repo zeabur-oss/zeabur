@@ -650,7 +650,7 @@ mod tests {
     /// through one applies through another.
     fn keyed(cluster: &MemoryCluster) -> Router {
         TestApi::new(cluster)
-            .with_plan_key(zeabur_api::plan_token::PlanKey::from_bytes([7; 32]))
+            .with_plan_key(zeabur_api::sealing::PlanKey::from_bytes([7; 32]))
             .router()
     }
 

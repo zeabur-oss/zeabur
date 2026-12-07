@@ -52,7 +52,7 @@ use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
 use crate::github::{self, Conversion, GitHub};
 use crate::handlers::{AppState, Person};
-use crate::plan_token as token;
+use crate::sealing as token;
 use crate::writes::{self, ClusterWrite, Sealer, WriteTarget};
 
 /// Zeabur Builder's namespace.

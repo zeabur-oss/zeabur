@@ -1025,9 +1025,6 @@ export const zhCN: Messages = {
   "nodeShell.lasts": (minutes) => `关闭终端时会移除终端副本，最多保留 ${minutes} 分钟。`,
   "nodeShell.firstSession": (minutes) => `${minutes} 分钟内没有终端连接，副本会自行结束。`,
   "nodeShell.recorded": "节点会记录一条事件，写明谁在何时打开。",
-  "nodeShell.write.create": "新增",
-  "nodeShell.write.patch": "修改",
-  "nodeShell.write.delete": "删除",
   "nodeShell.starting": (node) => `正在 ${node} 上启动终端副本…`,
   "nodeShell.ended": "会话已结束。",
   "nodeShell.left": "会话已结束，但终端副本仍留在节点上。",
@@ -3648,10 +3645,6 @@ export const zhCN: Messages = {
     `向集群管理员申请 ${p.rule} 的权限，例如创建授予该权限的 ClusterRole，以及绑定到你的 ClusterRoleBinding。`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "把下面的配置交给管理员。这份配置只授予这项权限，而且只在这个项目有效。",
-  "sentence.problem.planExpired.fix.again": (p) =>
-    `检查过的变更 ${p.minutes} 分钟后就会过期，请重新检查。`,
-  "sentence.problem.badRequest.fix.planToken": () =>
-    "重新检查变更。变更只能在执行检查的服务器上应用，且令牌不可修改。",
   "sentence.problem.conflict.fix.inUse": () => "请先删除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "请先移除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "请先删除这些对象，或部署到其他项目。",

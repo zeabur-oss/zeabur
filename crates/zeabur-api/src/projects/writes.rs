@@ -75,8 +75,8 @@ use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
-use crate::plan_token as token;
 use crate::projects::{deploy_keys, snapshot, templates};
+use crate::sealing as token;
 use crate::settings::Settings;
 
 /// A plan: the writes it makes, as the person reviews them and as `apply` takes them back.

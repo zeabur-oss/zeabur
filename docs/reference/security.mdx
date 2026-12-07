@@ -11,7 +11,7 @@ For role details, see [Permissions](./permissions.mdx). For installation setting
 
 Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Every request to Kubernetes carries the user's own token. Zeabur OSS's ServiceAccount has no Role bindings, and its replica doesn't mount the ServiceAccount token. Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
 
-The only secrets Zeabur OSS itself holds are the OAuth client secret and the change-token key. The chart only accepts a client secret created in advance as a Kubernetes Secret. It doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
+The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. The chart only accepts a client secret created in advance as a Kubernetes Secret. It doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
 
 Admin accounts can only sign in with a passkey. Once signed in, they have full access to the entire cluster, with no further confirmation step. Administrators should use a separate regular account for everyday work. Sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](./permissions.mdx#admin-accounts-and-regular-accounts).
 
@@ -93,13 +93,13 @@ On K3s, workers also join through 6443. If you close 6443 to the internet, worke
 
 Anyone who can read secrets, including through `list secrets`, can see their values. **Viewer** users can't read secrets or logs. **Developer** users can read and write secrets, read logs, and run commands in containers. Logs, config files, and environment variables written directly into workloads may also contain sensitive data written by applications.
 
-The **Review changes** screen doesn't display secret values. The encrypted change token carries secrets to the apply step. Values written to config files remain in plain text. RBAC controls who can read them.
+The **Review changes** screen doesn't display secret values. A value you never see, such as a GitHub App's private key, travels encrypted to the apply step. Values written to config files remain in plain text. RBAC controls who can read them.
 
 For registered S3 destinations, Zeabur OSS stores connection details in config files and keys in secrets. The chart lets all signed-in users read the destination list, but not those secrets. When a backup uses a destination, Zeabur OSS copies its keys into the backup's namespace. If you rotate the keys later, update the [existing copies](../cluster/s3-destinations.mdx) as well.
 
 ## Review and apply changes
 
-Change tokens use AES-256-GCM for encryption and authentication. They're bound to the username, groups, project, request, and object versions, and are valid for 10 minutes. Replacing the key invalidates all tokens that haven't been applied. `zeaburctl ui` generates a new key each time it starts.
+Values a review carries encrypted use AES-256-GCM for encryption and authentication. They're bound to the object, the username and groups, and are valid for 10 minutes. Replacing the plan key invalidates all such values that haven't been applied. `zeaburctl ui` generates a new key each time it starts.
 
 Before applying changes, Zeabur OSS rereads the objects, checks their versions, and dry-runs each write with the user's current permissions. The actual writes include `resourceVersion` or deletion preconditions. If an object has changed in the meantime, the write won't proceed.
 
