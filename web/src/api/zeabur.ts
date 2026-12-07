@@ -7094,6 +7094,11 @@ export const FileMountKind = {
  * A place in the container's file system.
  */
 export type FileMount = {
+  /**
+   * What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
+   * The container says so; `false` while its files are not reached (`reader`).
+   */
+  file: boolean
   /** What it is. */
   kind: FileMountKind
   lost?: FileLost | null

@@ -11535,7 +11535,13 @@ components:
       - path
       - kind
       - readOnly
+      - file
       properties:
+        file:
+          type: boolean
+          description: |-
+            What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
+            The container says so; `false` while its files are not reached (`reader`).
         kind:
           $ref: "#/components/schemas/FileMountKind"
           description: What it is.

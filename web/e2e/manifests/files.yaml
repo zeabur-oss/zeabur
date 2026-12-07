@@ -1,5 +1,6 @@
 # The Files tab's project, applied by scripts/e2e-ui.sh: a service with a claim, a Secret, a
-# ConfigMap and scratch space, and a distroless one (pause has no tar) with a claim.
+# ConfigMap (also one key mounted as a file) and scratch space, and a distroless one (pause has no
+# tar) with a claim.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -22,6 +23,8 @@ metadata:
   namespace: zeabur-e2e-files
 data:
   mode: plain
+  nginx.conf: |
+    events {}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -68,6 +71,9 @@ spec:
               mountPath: /etc/keeper
             - name: config
               mountPath: /etc/keeper-config
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
             - name: scratch
               mountPath: /scratch
       volumes:
