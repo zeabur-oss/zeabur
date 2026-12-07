@@ -34,6 +34,8 @@ pub(crate) enum Feature {
     BasicAuth,
     /// Pages the route shows in place of an error of its backend.
     ErrorPages,
+    /// A list of the client addresses the route answers.
+    IpAllow,
 }
 
 impl Feature {
@@ -42,6 +44,7 @@ impl Feature {
             Self::ChosenCertificate => "a chosen certificate",
             Self::BasicAuth => "basic auth",
             Self::ErrorPages => "error pages",
+            Self::IpAllow => "an address limit",
         }
     }
 }
@@ -200,7 +203,10 @@ impl RouteBackend for TraefikIngress {
 
     fn supports(&self, feature: Feature) -> bool {
         match feature {
-            Feature::ChosenCertificate | Feature::BasicAuth | Feature::ErrorPages => true,
+            Feature::ChosenCertificate
+            | Feature::BasicAuth
+            | Feature::ErrorPages
+            | Feature::IpAllow => true,
         }
     }
 
@@ -436,7 +442,10 @@ impl RouteBackend for GatewayApi {
 
     fn supports(&self, feature: Feature) -> bool {
         match feature {
-            Feature::ChosenCertificate | Feature::BasicAuth | Feature::ErrorPages => false,
+            Feature::ChosenCertificate
+            | Feature::BasicAuth
+            | Feature::ErrorPages
+            | Feature::IpAllow => false,
         }
     }
 
