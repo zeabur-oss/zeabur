@@ -4,8 +4,8 @@
 //! | Route | What it does |
 //! |---|---|
 //! | `GET /api/v1/cluster/backups` | Velero's locations, schedules and backups, or that it is not installed |
-//! | `POST /api/v1/cluster/backups/plan` | what setting the location or the schedule, pausing it, backing up now or restoring a backup writes, and a token; writes nothing |
-//! | `POST /api/v1/cluster/backups/apply` | carries out that plan by its token |
+//! | `POST /api/v1/cluster/backups/plan` | what setting the location or the schedule, pausing it, backing up now or restoring a backup writes; writes nothing |
+//! | `POST /api/v1/cluster/backups/apply` | writes those writes, as the plan returned them |
 //! | `GET /api/v1/cluster/backups/{backup}/download` | the backup's contents as a file (see [`super::backup_download`]) |
 //! | `GET /api/v1/cluster/backups/{backup}/deleted-projects` | the projects in the backup that no longer exist (see [`super::restore_copy`]) |
 //!
@@ -15,10 +15,11 @@
 //!
 //! Everything is read and written as the person; RBAC on `velero.io` and on Secrets in Velero's
 //! namespace decides. Velero's API not being served is an answer (`not-installed`), not an error.
-//! The token is sealed, so the keys a person types travel in it unreadable; it binds the person,
-//! Velero's namespace, the request, the name of a backup or restore made now and the
-//! `resourceVersion` of every object the plan reads. Apply reads them again, refuses when one
-//! moved, dry-runs every write, then writes. A plan's YAML never holds the keys.
+//! The plan returns its writes and the apply sends them back (see [`crate::writes`]): each patch
+//! tests the `resourceVersion` the plan read, so kube-apiserver refuses a write to an object that
+//! changed since, and the apply refuses a write outside the objects this module writes. The keys
+//! copied from an S3 destination and a new location's backup key travel sealed. A plan's YAML
+//! never holds the keys.
 
 use std::collections::BTreeMap;
 
@@ -33,10 +34,7 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef, WriteBody,
-    WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{AccessReview, Health, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
@@ -46,17 +44,17 @@ use zeabur_modules::velero::crd::{
 };
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
+use zeabur_plan::{Fill, Write};
 
 use crate::cluster::restore_copy::{self, routes};
 use crate::cluster::{backup_download, s3_destinations};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::projects::backups::{BackupProvider, provider};
+use crate::writes::{ClusterWrite, Sealer, WriteTarget};
 
-/// Sealed plans of this module start with this, so no other plan's token opens as one.
-const PREFIX: &str = "b1.";
+/// Velero's API group.
 pub(crate) const GROUP: &str = "velero.io";
 /// The most backups an answer lists, newest first.
 const SHOWN: usize = 100;
@@ -368,38 +366,6 @@ impl std::fmt::Debug for BackupsPlanRequest {
     }
 }
 
-/// What a write does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum BackupWriteAction {
-    /// Creates the object.
-    Create,
-    /// Changes it.
-    Patch,
-    /// Deletes it.
-    Delete,
-}
-
-/// One object a plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupWrite {
-    /// What it does.
-    pub action: BackupWriteAction,
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace.
-    pub namespace: String,
-    /// The object as it is, YAML; absent for a creation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_yaml: Option<String>,
-    /// The object as it will be, YAML; a Secret's keys are not in it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_yaml: Option<String>,
-}
-
 /// A hostname that another project serves.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -411,16 +377,15 @@ pub struct Held {
     pub project: String,
 }
 
-/// A plan, and the token that applies it.
+/// A plan.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupsPlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
-    /// The writes, in order; empty when nothing changes.
-    pub writes: Vec<BackupWrite>,
+    /// The writes, in order; empty when nothing changes. Send them to `apply` unchanged.
+    pub writes: Vec<ClusterWrite>,
+    /// When the keys the writes carry sealed stop opening; absent when they carry none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<Timestamp>,
     /// The backup a `backupNow` plan creates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
@@ -443,11 +408,13 @@ pub struct BackupsPlan {
     pub managed: Vec<String>,
 }
 
-/// The token of a plan to apply.
+/// A plan to carry out.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct BackupsApply {
-    /// The token `plan` returned.
-    pub token: String,
+    /// The request the plan was made from.
+    pub request: BackupsPlanRequest,
+    /// The writes the plan returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// What an apply wrote.
@@ -461,19 +428,6 @@ pub struct BackupsApplied {
     /// The restore a `restore` or `attachDomains` plan created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restore: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    namespace: String,
-    request: BackupsPlanRequest,
-    versions: BTreeMap<String, String>,
-    /// The backup or restore the plan creates.
-    made: Option<String>,
-    expires_at: i64,
 }
 
 /// What Velero's objects are, read as the person.
@@ -997,29 +951,15 @@ fn secrets() -> ResourceRef {
     ResourceRef::of::<Secret>()
 }
 
-/// One write of a plan. `before` and `shown` are the JSON the plan shows as YAML, and `body` is
-/// what the write sends: these stay `Value`, as the wire format. They are three of the edges
-/// of this module that keep a `Value`.
-struct Planned {
-    target: ObjectTarget,
-    body: WriteBody,
-    action: BackupWriteAction,
-    before: Option<Value>,
-    shown: Value,
-}
-
 /// What a plan reads and writes.
 struct Computed {
-    versions: BTreeMap<String, String>,
-    writes: Vec<Planned>,
+    writes: Vec<ClusterWrite>,
     /// What a restore copies, before the backup's list is read.
     copy: Option<restore_copy::Copy>,
     /// The hostnames a move moves or an attach brings back, and the routes a move leaves.
     moved: (Vec<String>, Vec<String>),
     /// The hostnames of an attach that another project serves.
     held: Vec<Held>,
-    /// The resource modifier the restore reads, which the restore owns once it exists.
-    modifier: Option<ObjectTarget>,
 }
 
 fn version<K: kube::Resource>(object: Option<&K>) -> String {
@@ -1057,14 +997,9 @@ fn invalid(detail: String) -> ApiError {
 
 /// The creation of the object `after` as the write of a plan. `after` is the body the write sends,
 /// so it is a `Value`: an edge.
-fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> Planned {
-    Planned {
-        target: resource.target(namespace, name),
-        body: WriteBody::Create(after.clone()),
-        action: BackupWriteAction::Create,
-        before: None,
-        shown: after,
-    }
+fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> ClusterWrite {
+    let shown = after.clone();
+    ClusterWrite::create(WriteTarget::of(resource, namespace, name), after, &shown)
 }
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
@@ -1078,7 +1013,7 @@ fn change<K>(
     name: &str,
     before: Option<&K>,
     after: Value,
-) -> Result<Option<Planned>, ApiError>
+) -> Result<Option<ClusterWrite>, ApiError>
 where
     K: kube::Resource + Serialize,
 {
@@ -1089,17 +1024,16 @@ where
     if current.get("spec") == after.get("spec") {
         return Ok(None);
     }
-    let operations = json!([
-        {"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))},
-        {"op": "add", "path": "/spec", "value": after.get("spec")},
-    ]);
-    Ok(Some(Planned {
-        target: resource.target(namespace, name),
-        body: WriteBody::JsonPatch(operations),
-        action: BackupWriteAction::Patch,
-        before: Some(current),
-        shown: after,
-    }))
+    let operations = vec![
+        json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
+        json!({"op": "add", "path": "/spec", "value": after.get("spec")}),
+    ];
+    Ok(Some(ClusterWrite::new(
+        WriteTarget::of(resource, namespace, name),
+        Write::Patch { operations },
+        Some(&current),
+        Some(&after),
+    )))
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
@@ -1145,8 +1079,8 @@ async fn location_writes(
     objects: &Objects,
     request: &v::LocationRequest,
     given: Given<'_>,
-    versions: &mut BTreeMap<String, String>,
-) -> Result<Vec<Planned>, ApiError> {
+    sealer: &Sealer,
+) -> Result<Vec<ClusterWrite>, ApiError> {
     let (keys, destination) = (given.keys, given.destination);
     if let Some(problem) = v::location_problem(request) {
         return Err(invalid(problem));
@@ -1172,10 +1106,6 @@ async fn location_writes(
             })?
             .map(typed)
             .transpose()?;
-        versions.insert(
-            format!("Secret/{}", v::CREDENTIALS),
-            version(existing.as_ref()),
-        );
         let file = v::credentials_file(access, secret);
         let annotated = |mut secret: Secret| {
             if let Some(name) = destination {
@@ -1184,46 +1114,53 @@ async fn location_writes(
             value(&secret)
         };
         let shown = annotated(v::credentials_secret(namespace, HIDDEN))?;
-        let (body, action) = match existing.as_ref() {
-            None => (
-                WriteBody::Create(annotated(v::credentials_secret(namespace, &file))?),
-                BackupWriteAction::Create,
-            ),
+        // Keys copied from a destination are read again at apply, so the newest keys are written.
+        let written = if destination.is_some() {
+            zeabur_plan::FILLED_AT_APPLY
+        } else {
+            file.as_str()
+        };
+        let write = match existing.as_ref() {
+            None => Write::Create {
+                body: annotated(v::credentials_secret(namespace, written))?,
+            },
             Some(existing) => {
                 let mut operations = vec![
                     json!({"op": "test", "path": "/metadata/resourceVersion",
                            "value": version(Some(existing))}),
                     json!({"op": "add", "path": "/stringData",
-                           "value": { v::CREDENTIALS_KEY: &file }}),
+                           "value": { v::CREDENTIALS_KEY: written }}),
                 ];
                 operations.extend(s3_destinations::mark_ops(
                     &existing.metadata,
                     destination,
                     v::CREDENTIALS_KEY,
                 ));
-                (
-                    WriteBody::JsonPatch(Value::Array(operations)),
-                    BackupWriteAction::Patch,
-                )
+                Write::Patch { operations }
             }
         };
-        writes.push(Planned {
-            target: secrets().target(namespace, v::CREDENTIALS),
-            body,
-            action,
-            before: None,
-            shown,
-        });
+        let mut write = ClusterWrite::new(
+            WriteTarget::of(&secrets(), namespace, v::CREDENTIALS),
+            write,
+            None,
+            Some(&shown),
+        );
+        if let Some(destination) = destination {
+            write.fill = Some(Fill::S3CredentialsFile {
+                destination: destination.to_owned(),
+                key: v::CREDENTIALS_KEY.to_owned(),
+            });
+        }
+        writes.push(write);
     }
     if let Some(pem) = given.ca_cert.map(str::trim).filter(|pem| !pem.is_empty()) {
-        writes.push(ca_write(cluster, namespace, pem, versions).await?);
+        writes.push(ca_write(cluster, namespace, pem).await?);
     }
     let name = current
         .and_then(|c| c.metadata.name.clone())
         .unwrap_or_else(|| v::LOCATION.to_owned());
-    versions.insert(format!("BackupStorageLocation/{name}"), version(current));
     if current.is_none() {
-        writes.extend(backup_key_write(cluster, namespace, versions).await?);
+        writes.extend(backup_key_write(cluster, namespace, sealer).await?);
     }
     let after = value(&v::location_object(
         namespace,
@@ -1247,8 +1184,7 @@ async fn ca_write(
     cluster: &dyn Cluster,
     namespace: &str,
     pem: &str,
-    versions: &mut BTreeMap<String, String>,
-) -> Result<Planned, ApiError> {
+) -> Result<ClusterWrite, ApiError> {
     let existing: Option<Secret> = cluster
         .find_object(&secrets(), Some(namespace), v::CA)
         .await
@@ -1261,25 +1197,25 @@ async fn ca_write(
         })?
         .map(typed)
         .transpose()?;
-    versions.insert(format!("Secret/{}", v::CA), version(existing.as_ref()));
     let shown = value(&v::ca_secret(namespace, pem))?;
-    let (body, action) = existing.as_ref().map_or_else(
-        || (WriteBody::Create(shown.clone()), BackupWriteAction::Create),
-        |existing| {
-            let patch = json!([
-                {"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(existing))},
-                {"op": "add", "path": "/stringData", "value": { v::CA_KEY: pem }},
-            ]);
-            (WriteBody::JsonPatch(patch), BackupWriteAction::Patch)
+    let write = existing.as_ref().map_or_else(
+        || Write::Create {
+            body: shown.clone(),
+        },
+        |existing| Write::Patch {
+            operations: vec![
+                json!({"op": "test", "path": "/metadata/resourceVersion",
+                       "value": version(Some(existing))}),
+                json!({"op": "add", "path": "/stringData", "value": { v::CA_KEY: pem }}),
+            ],
         },
     );
-    Ok(Planned {
-        target: secrets().target(namespace, v::CA),
-        body,
-        action,
-        before: None,
-        shown,
-    })
+    Ok(ClusterWrite::new(
+        WriteTarget::of(&secrets(), namespace, v::CA),
+        write,
+        None,
+        Some(&shown),
+    ))
 }
 
 /// Creates the SSE-C key of a new location when it does not exist. An existing key stays, because
@@ -1287,8 +1223,8 @@ async fn ca_write(
 async fn backup_key_write(
     cluster: &dyn Cluster,
     namespace: &str,
-    versions: &mut BTreeMap<String, String>,
-) -> Result<Option<Planned>, ApiError> {
+    sealer: &Sealer,
+) -> Result<Option<ClusterWrite>, ApiError> {
     let existing: Option<Secret> = cluster
         .find_object(&secrets(), Some(namespace), v::BACKUP_KEY)
         .await
@@ -1301,10 +1237,6 @@ async fn backup_key_write(
         })?
         .map(typed)
         .transpose()?;
-    versions.insert(
-        format!("Secret/{}", v::BACKUP_KEY),
-        version(existing.as_ref()),
-    );
     if existing.is_some() {
         return Ok(None);
     }
@@ -1317,13 +1249,19 @@ async fn backup_key_write(
                 "The system random number generator failed, so Zeabur could not make the backup key.",
             ))
         })?;
-    Ok(Some(Planned {
-        target: secrets().target(namespace, v::BACKUP_KEY),
-        body: WriteBody::Create(value(&v::backup_key_secret(namespace, &key))?),
-        action: BackupWriteAction::Create,
-        before: None,
-        shown: value(&v::backup_key_secret(namespace, HIDDEN))?,
-    }))
+    let mut write = ClusterWrite::create(
+        WriteTarget::of(&secrets(), namespace, v::BACKUP_KEY),
+        value(&v::backup_key_secret(
+            namespace,
+            zeabur_plan::FILLED_AT_APPLY,
+        ))?,
+        &value(&v::backup_key_secret(namespace, HIDDEN))?,
+    );
+    sealer.seal(
+        &mut write,
+        BTreeMap::from([(v::BACKUP_KEY_KEY.to_owned(), key)]),
+    )?;
+    Ok(Some(write))
 }
 
 fn namespaces() -> ResourceRef {
@@ -1416,13 +1354,12 @@ fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
 }
 
 /// The backup `backup` in Velero's namespace `namespace`, once it has finished and holds
-/// `source`; its version goes into `versions`.
+/// `source`.
 async fn finished_backup(
     cluster: &dyn Cluster,
     namespace: &str,
     backup: &str,
     source: &str,
-    versions: &mut BTreeMap<String, String>,
 ) -> Result<(), ApiError> {
     let found: VeleroBackup = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
@@ -1450,17 +1387,12 @@ async fn finished_backup(
     if let Some(problem) = v::restore_problem(&view.namespaces, source) {
         return Err(invalid(problem));
     }
-    versions.insert(format!("Backup/{backup}"), version(Some(&found)));
     Ok(())
 }
 
 /// The restore of `source` from `backup`, named `made`, without routes: into the new project
 /// `into` with its CronJobs paused while `source` exists, else under its own name. The backup
 /// must have finished.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one per part of the request and of the plan"
-)]
 async fn restore_writes(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -1468,12 +1400,10 @@ async fn restore_writes(
     source: &str,
     into: Option<&str>,
     made: Option<&str>,
-    versions: &mut BTreeMap<String, String>,
     computed: &mut Computed,
-) -> Result<Vec<Planned>, ApiError> {
-    finished_backup(cluster, namespace, backup, source, versions).await?;
+) -> Result<Vec<ClusterWrite>, ApiError> {
+    finished_backup(cluster, namespace, backup, source).await?;
     let original = namespace_object(cluster, source).await?;
-    versions.insert(format!("Namespace/{source}"), version(original.as_ref()));
     let name = made.unwrap_or_default();
     let mut writes = Vec::new();
     let into = match &original {
@@ -1489,7 +1419,6 @@ async fn restore_writes(
                     format!("A namespace named {into} already exists; choose another name."),
                 )));
             }
-            versions.insert(format!("Namespace/{into}"), String::new());
             writes.push(create(
                 &ResourceRef::of::<Namespace>(),
                 "",
@@ -1503,7 +1432,6 @@ async fn restore_writes(
                 name,
                 modifier,
             ));
-            computed.modifier = Some(ResourceRef::of::<ConfigMap>().target(namespace, name));
             Some(into)
         }
     };
@@ -1558,6 +1486,27 @@ async fn held_elsewhere(
     Ok(held)
 }
 
+/// The hostnames the routes of `source` in `backup` serve; refused when there are none.
+async fn backup_hosts(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    backup: &str,
+    source: &str,
+) -> Result<Vec<String>, ApiError> {
+    let mut hosts = Vec::new();
+    for route in backup_download::routes(state, cluster, backup, source).await? {
+        hosts.extend(route.hosts());
+    }
+    hosts.sort();
+    hosts.dedup();
+    if hosts.is_empty() {
+        return Err(invalid(format!(
+            "Backup {backup} holds no domains of {source}."
+        )));
+    }
+    Ok(hosts)
+}
+
 /// The restore of only the routes of `source` in `backup` into `to`, named `made`; nothing
 /// while another project serves one of their hostnames.
 #[expect(
@@ -1572,28 +1521,16 @@ async fn attach_writes(
     source: &str,
     to: &str,
     made: Option<&str>,
-    versions: &mut BTreeMap<String, String>,
     computed: &mut Computed,
-) -> Result<Vec<Planned>, ApiError> {
-    finished_backup(cluster, namespace, backup, source, versions).await?;
-    let project = namespace_object(cluster, to).await?.ok_or_else(|| {
+) -> Result<Vec<ClusterWrite>, ApiError> {
+    finished_backup(cluster, namespace, backup, source).await?;
+    namespace_object(cluster, to).await?.ok_or_else(|| {
         ApiError::from(Problem::new(
             Kind::NotFound,
             format!("There is no namespace {to}."),
         ))
     })?;
-    versions.insert(format!("Namespace/{to}"), version(Some(&project)));
-    let mut hosts = Vec::new();
-    for route in backup_download::routes(state, cluster, backup, source).await? {
-        hosts.extend(route.hosts());
-    }
-    hosts.sort();
-    hosts.dedup();
-    if hosts.is_empty() {
-        return Err(invalid(format!(
-            "Backup {backup} holds no domains of {source}."
-        )));
-    }
+    let hosts = backup_hosts(state, cluster, backup, source).await?;
     computed.held = held_elsewhere(cluster, &hosts, to).await?;
     computed.moved.0 = hosts;
     if !computed.held.is_empty() {
@@ -1614,8 +1551,7 @@ async fn move_writes(
     cluster: &dyn Cluster,
     from: &str,
     to: &str,
-    versions: &mut BTreeMap<String, String>,
-) -> Result<(Vec<Planned>, Vec<String>, Vec<String>), ApiError> {
+) -> Result<(Vec<ClusterWrite>, Vec<String>, Vec<String>), ApiError> {
     if from == to {
         return Err(invalid(
             "Choose another project to move the domains to.".to_owned(),
@@ -1656,21 +1592,15 @@ async fn move_writes(
                 format!("{to} already has a {kind} named {name}; delete or rename it first."),
             )));
         }
-        versions.insert(format!("{kind}/{from}/{name}"), version(Some(&before)));
         let route = v::Route::try_from(before.clone()).map_err(|e| unreadable(&e))?;
         hosts.extend(route.hosts());
-        writes.push(Planned {
-            target: resource.target(from, &name),
-            body: WriteBody::Delete(zeabur_kube::Preconditions {
-                uid: metadata.uid.clone(),
-                resource_version: metadata.resource_version.clone(),
-                grace_period_seconds: None,
-                foreground: false,
-            }),
-            action: BackupWriteAction::Delete,
-            before: Some(value(&before)?),
-            shown: Value::Null,
-        });
+        let mut delete = ClusterWrite::delete(
+            WriteTarget::of(&resource, from, &name),
+            metadata.uid.clone(),
+            metadata.resource_version.clone(),
+        );
+        delete.before_yaml = crate::writes::yaml(&value(&before)?);
+        writes.push(delete);
         let moved = value(&v::moved_route(&route, to))?;
         writes.push(create(&resource, to, &name, moved));
     }
@@ -1698,16 +1628,14 @@ async fn compute(
     objects: &Objects,
     request: &BackupsPlanRequest,
     made: Option<&str>,
+    sealer: &Sealer,
 ) -> Result<Computed, ApiError> {
     let namespace = objects.namespace.as_str();
-    let mut versions = BTreeMap::new();
     let mut computed = Computed {
-        versions: BTreeMap::new(),
         writes: Vec::new(),
         copy: None,
         moved: (Vec::new(), Vec::new()),
         held: Vec::new(),
-        modifier: None,
     };
     let schedule = zeabur_schedule(&objects.schedules);
     let writes = match request {
@@ -1726,15 +1654,7 @@ async fn compute(
                 None => None,
             };
             let ca_cert = match destination {
-                Some(name) => {
-                    let (pem, from) = s3_destinations::ca_cert(cluster, name).await?;
-                    // The trust root applied must be the one the plan showed.
-                    versions.insert(
-                        format!("ConfigMap/{}/{name}", s3_destinations::NAMESPACE),
-                        from,
-                    );
-                    Some(pem)
-                }
+                Some(name) => Some(s3_destinations::ca_cert(cluster, name).await?.0),
                 None => ca_cert.clone(),
             };
             if ca_cert
@@ -1772,7 +1692,7 @@ async fn compute(
                     destination: destination.as_deref(),
                     ca_cert: ca_cert.as_deref(),
                 },
-                &mut versions,
+                sealer,
             )
             .await?
         }
@@ -1789,7 +1709,6 @@ async fn compute(
             if let Some(problem) = v::schedule_problem(&request) {
                 return Err(invalid(problem));
             }
-            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(schedule));
             let after = value(&v::schedule_object(
                 namespace,
                 schedule,
@@ -1808,7 +1727,6 @@ async fn compute(
         }
         BackupsPlanRequest::Pause { paused } => {
             let current = schedule.ok_or_else(no_schedule)?;
-            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let after = value(&v::paused(current, *paused))?;
             change(
                 &velero::SCHEDULES.resource(),
@@ -1822,7 +1740,6 @@ async fn compute(
         }
         BackupsPlanRequest::BackupNow => {
             let current = schedule.ok_or_else(no_schedule)?;
-            versions.insert(format!("Schedule/{}", v::SCHEDULE), version(Some(current)));
             let name = made.unwrap_or_default();
             let made = value(&v::backup_now(
                 current,
@@ -1843,13 +1760,12 @@ async fn compute(
                 source,
                 into.as_deref(),
                 made,
-                &mut versions,
                 &mut computed,
             )
             .await?
         }
         BackupsPlanRequest::MoveDomains { from, to } => {
-            let (writes, hosts, managed) = move_writes(cluster, from, to, &mut versions).await?;
+            let (writes, hosts, managed) = move_writes(cluster, from, to).await?;
             computed.moved = (hosts, managed);
             writes
         }
@@ -1866,34 +1782,18 @@ async fn compute(
                 source,
                 to,
                 made,
-                &mut versions,
                 &mut computed,
             )
             .await?
         }
     };
-    computed.versions = versions;
     computed.writes = writes;
     Ok(computed)
 }
 
-/// The YAML a plan shows for a JSON `object`: an edge, the view of a write.
-fn yaml(object: &Value) -> Option<String> {
-    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
-}
-
-fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        ))
-    })
-}
-
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,
-/// backing up now, restoring a project, or bringing back or moving its domains writes, and a
-/// token to apply it; writes nothing. The keys of a location never appear in the answer.
+/// backing up now, restoring a project, or bringing back or moving its domains writes; writes
+/// nothing. The keys of a location never appear in the answer.
 #[utoipa::path(post, path = "/api/v1/cluster/backups/plan", tag = "cluster",
     operation_id = "planClusterBackups", request_body = BackupsPlanRequest,
     responses((status = 200, body = BackupsPlan),
@@ -1905,11 +1805,7 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Json(request): Json<BackupsPlanRequest>,
 ) -> Result<Json<BackupsPlan>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+    let sealer = Sealer::new(&state, cluster.as_ref()).await?;
     let namespace = installed_velero(cluster.as_ref()).await?;
     let Found::Read(objects) = objects(cluster.as_ref(), &namespace).await? else {
         return Err(not_installed());
@@ -1931,6 +1827,7 @@ pub(crate) async fn plan(
         &objects,
         &request,
         made.as_deref(),
+        &sealer,
     )
     .await?;
     if let (Some(copy), BackupsPlanRequest::Restore { backup, .. }) =
@@ -1949,39 +1846,13 @@ pub(crate) async fn plan(
     } else {
         (None, None)
     };
-    let expires_at = token::expiry(now)?;
-    let claims = Claims {
-        person: identity.username,
-        groups: identity.groups,
-        namespace: objects.namespace.clone(),
-        request,
-        versions: computed.versions,
-        made,
-        expires_at: expires_at.as_second(),
-    };
-    let token = token::sign_as(&sealing, PREFIX, &claims).map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
-        ))
-    })?;
+    let carries_sealed = computed
+        .writes
+        .iter()
+        .any(|w| matches!(w.fill, Some(Fill::Sealed { .. })));
     Ok(Json(BackupsPlan {
-        token,
-        expires_at,
-        writes: computed
-            .writes
-            .iter()
-            .map(|w| BackupWrite {
-                action: w.action,
-                kind: w.target.kind.clone(),
-                name: w.target.name.clone(),
-                namespace: w.target.namespace.clone(),
-                before_yaml: w.before.as_ref().and_then(yaml),
-                after_yaml: (w.action != BackupWriteAction::Delete)
-                    .then(|| yaml(&w.shown))
-                    .flatten(),
-            })
-            .collect(),
+        writes: computed.writes,
+        expires_at: carries_sealed.then(|| sealer.expires_at()),
         backup,
         restore,
         copy: computed.copy,
@@ -2002,10 +1873,11 @@ const fn restores(request: &BackupsPlanRequest) -> bool {
 /// Makes the `Restore` `name` in `namespace` own the resource modifier `modifier`, so the garbage
 /// collector deletes it with the restore.
 async fn own_modifier(
+    state: &AppState,
     cluster: &dyn Cluster,
     namespace: &str,
     name: &str,
-    modifier: &ObjectTarget,
+    modifier: &WriteTarget,
 ) -> Result<(), ApiError> {
     let restore: Option<VeleroRestore> = cluster
         .find_object(&v::RESTORES.resource(), Some(namespace), name)
@@ -2019,55 +1891,60 @@ async fn own_modifier(
         })?
         .map(typed)
         .transpose()?;
-    let Some(patch) = restore.as_ref().and_then(v::owned_by) else {
+    let Some(Value::Array(operations)) = restore.as_ref().and_then(v::owned_by) else {
         return Ok(());
     };
-    send(
-        cluster,
-        &Planned {
-            target: modifier.clone(),
-            body: WriteBody::JsonPatch(patch),
-            action: BackupWriteAction::Patch,
-            before: None,
-            shown: Value::Null,
-        },
-        false,
-    )
-    .await
+    let write = ClusterWrite::new(modifier.clone(), Write::Patch { operations }, None, None);
+    crate::writes::apply(state, cluster, vec![write]).await?;
+    Ok(())
 }
 
-async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(), ApiError> {
-    let request = WriteRequest {
-        target: write.target.clone(),
-        body: write.body.clone(),
-        dry_run,
-    };
-    let verb = match write.action {
-        BackupWriteAction::Create => "create",
-        BackupWriteAction::Patch => "patch",
-        BackupWriteAction::Delete => "delete",
-    };
+/// Why `write` is not one a backups plan for `request` makes with Velero in `namespace`, if it
+/// is not.
+fn out_of_scope(
+    namespace: &str,
+    request: &BackupsPlanRequest,
+    write: &ClusterWrite,
+) -> Option<&'static str> {
     let target = &write.target;
-    cluster
-        .write(&request)
-        .await
-        .map(|_| ())
-        .map_err(|error: ClusterError| {
-            read_problem(
-                error,
-                &format!("{} {} in {}", target.kind, target.name, target.namespace),
-                Denied::new(
-                    verb,
-                    &target.resource().group,
-                    &target.plural,
-                    target.namespace(),
-                    (write.action != BackupWriteAction::Create).then_some(target.name.as_str()),
-                ),
+    let velero = [
+        &v::LOCATIONS.resource(),
+        &velero::SCHEDULES.resource(),
+        &velero::BACKUPS.resource(),
+        &v::RESTORES.resource(),
+        &secrets(),
+        &ResourceRef::of::<ConfigMap>(),
+    ];
+    let creates = matches!(write.write, Write::Create { .. });
+    let fits = if velero.iter().any(|r| target.is(&r.group, &r.resource)) {
+        target.namespace == namespace
+            && matches!(
+                write.write,
+                Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
             )
-        })
+    } else if target.is("", "namespaces") {
+        creates
+            && matches!(request, BackupsPlanRequest::Restore { into: Some(into), .. } if into.trim() == target.name)
+    } else {
+        routes().iter().any(|r| target.is(&r.group, &r.resource))
+            && matches!(request, BackupsPlanRequest::MoveDomains { from, to }
+                if (target.namespace == *from && matches!(write.write, Write::Delete { .. }))
+                    || (target.namespace == *to && creates))
+    };
+    (!fits).then_some("a backups plan does not make that write")
 }
 
-/// Carries out a backups plan by its token: checks it, dry-runs every write, then writes.
+/// The name of the `kind` in `group` that `writes` create.
+fn created<'a>(writes: &'a [ClusterWrite], resource: &ResourceRef) -> Option<&'a WriteTarget> {
+    writes
+        .iter()
+        .filter(|w| matches!(w.write, Write::Create { .. }))
+        .map(|w| &w.target)
+        .find(|t| t.is(&resource.group, &resource.resource))
+}
+
+/// Carries out a backups plan: checks each write is one this module makes, dry-runs every
+/// write, then writes.
 #[utoipa::path(post, path = "/api/v1/cluster/backups/apply", tag = "cluster",
     operation_id = "applyClusterBackups", request_body = BackupsApply,
     responses((status = 200, body = BackupsApplied),
@@ -2078,82 +1955,68 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Json(request): Json<BackupsApply>,
+    Json(apply): Json<BackupsApply>,
 ) -> Result<Json<BackupsApplied>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let claims: Claims = token::open_as(&sealing, PREFIX, &request.token).map_err(token_problem)?;
-    if (state.clock)().as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
+    let cluster = cluster.as_ref();
+    let namespace = installed_velero(cluster).await?;
+    crate::writes::in_scope(&apply.writes, |w| {
+        out_of_scope(&namespace, &apply.request, w)
+    })?;
+    // A restore of routes cannot see in its dry run a project that started serving one of the
+    // hostnames since the plan, so they are checked again.
+    if let BackupsPlanRequest::AttachDomains {
+        backup,
+        namespace: source,
+        to,
+    } = &apply.request
+        && !apply.writes.is_empty()
+    {
+        let hosts = backup_hosts(&state, cluster, backup, source).await?;
+        if let Some(held) = held_elsewhere(cluster, &hosts, to).await?.first() {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!(
+                    "{} serves {}; move its domains first.",
+                    held.project, held.host
+                ),
+            )));
+        }
     }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
+    // A restore under the project's own name was planned while its namespace was gone; nothing
+    // it writes sees a namespace made since, so that is checked again.
+    if let BackupsPlanRequest::Restore {
+        namespace: source, ..
+    } = &apply.request
+        && created(&apply.writes, &ResourceRef::of::<Namespace>()).is_none()
+        && namespace_object(cluster, source).await?.is_some()
     {
         return Err(ApiError::from(Problem::new(
-            Kind::Forbidden,
-            "Someone else made this plan, or you made it with other group memberships.",
-        )));
-    }
-    let cluster = cluster.as_ref();
-    let Found::Read(objects) = objects(cluster, &claims.namespace).await? else {
-        return Err(not_installed());
-    };
-    let computed = compute(
-        &state,
-        cluster,
-        &objects,
-        &claims.request,
-        claims.made.as_deref(),
-    )
-    .await?;
-    if let Some(held) = computed.held.first() {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            format!(
-                "{} serves {}; move its domains first.",
-                held.project, held.host
-            ),
-        )));
-    }
-    if computed.versions != claims.versions {
-        return Err(ApiError::from(Problem::new(
             Kind::Changed,
-            "Velero's location, schedule, keys or backup, or a namespace or route of the plan, \
-             changed after the plan was made.",
+            format!("Namespace {source} was made after the plan was made; make the plan again."),
         )));
     }
-    let restoring = restores(&claims.request);
-    for write in &computed.writes {
-        send(cluster, write, true).await?;
-    }
-    for write in &computed.writes {
-        send(cluster, write, false).await?;
-    }
-    if let (Some(modifier), Some(name)) = (&computed.modifier, &claims.made) {
-        own_modifier(cluster, &objects.namespace, name, modifier).await?;
+    let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
+    let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
+    let modifier = created(&apply.writes, &ResourceRef::of::<ConfigMap>()).cloned();
+    let written = crate::writes::apply(&state, cluster, apply.writes).await?;
+    if let (Some(modifier), Some(name)) = (&modifier, &restore) {
+        own_modifier(&state, cluster, &namespace, name, modifier).await?;
     }
     if matches!(
-        claims.request,
+        apply.request,
         BackupsPlanRequest::Schedule { .. } | BackupsPlanRequest::Pause { paused: false }
     ) {
         crate::used::tell(&state, zeabur_telemetry::Feature::BackupEnabled);
     }
-    if matches!(claims.request, BackupsPlanRequest::Restore { .. }) {
+    if matches!(apply.request, BackupsPlanRequest::Restore { .. }) {
         let restored =
             zeabur_telemetry::Feature::DataRestored(zeabur_telemetry::RestoreKind::Project);
         crate::used::tell(&state, restored);
     }
     Ok(Json(BackupsApplied {
-        written: computed
-            .writes
-            .iter()
-            .map(|w| format!("{}/{}", w.target.kind, w.target.name))
-            .collect(),
-        backup: claims.made.clone().filter(|_| !restoring),
-        restore: claims.made.filter(|_| restoring),
+        written,
+        backup,
+        restore,
     }))
 }
 

@@ -232,7 +232,7 @@ export const providerOf = (providers: Schemas.BackupProvider[] | undefined, modu
 const CA_SECRET = "zeabur-backup-ca"
 
 /** What a plan's write is, as its line says it: "the storage keys", "project shop". */
-export function writeThing(t: Translate, write: Schemas.BackupWrite): string {
+export function writeThing(t: Translate, { target: write }: Schemas.ClusterWrite): string {
   switch (write.kind) {
     case "Backup":
     case "Restore":

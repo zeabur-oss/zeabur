@@ -176,7 +176,10 @@ test("coverage and the last good backup", () => {
 describe("a plan's lines", () => {
   const t = echoT
   const write = (kind: string, name: string, namespace?: string) =>
-    ({ action: "create", kind, name, namespace }) as Schemas.BackupWrite
+    ({
+      target: { apiVersion: "v1", kind, plural: "", name, namespace },
+      write: { type: "delete", foreground: false },
+    }) as Schemas.ClusterWrite
 
   test("name the CA certificate apart from the storage keys", () => {
     expect(writeThing(t, write("Secret", "zeabur-backup-ca", "velero"))).toBe(

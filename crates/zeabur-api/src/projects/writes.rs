@@ -65,7 +65,7 @@ use volumes::storage_class;
 use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, Preconditions, WriteBody, WriteRequest};
+use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
     Change, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanError, PlanRequest, PlanSettings,
     Reads, Target, Write,
@@ -658,7 +658,7 @@ fn out_of_scope(
     if resource.namespaced == namespace || (namespace && target.name != project) {
         return Some("it is neither in the project's namespace nor the project's Namespace");
     }
-    if let Write::Create { body } = &write.write {
+    if let Write::Create { body } | Write::Apply { body } = &write.write {
         let field = |pointer: &str| body.pointer(pointer).and_then(Value::as_str);
         if field("/apiVersion") != Some(target.api_version.as_str())
             || field("/kind") != Some(target.kind.as_str())
@@ -699,6 +699,15 @@ async fn fill(
                     (copy.secret_access_key.clone(), secret),
                 ]
             }
+            Some(Fill::Sealed { .. } | Fill::S3CredentialsFile { .. }) => {
+                return Err(ApiError::from(Problem::new(
+                    Kind::BadRequest,
+                    format!(
+                        "The write of {} fills in a value that a project's plan never makes.",
+                        reviewed.target.name
+                    ),
+                )));
+            }
         };
         let string_data = reviewed.write.string_data_mut().ok_or_else(|| {
             ApiError::from(Problem::new(
@@ -735,61 +744,45 @@ pub(crate) async fn write_plan(
 ) -> Result<Vec<Applied>, ApiError> {
     let mut applied = Vec::new();
     for step in steps(writes) {
-        let requests: Vec<(&ReviewedWrite, WriteRequest)> = step
-            .into_iter()
-            .map(|w| (w, write_request(namespace, &w.target, &w.write)))
+        let requests: Vec<WriteRequest> = step
+            .iter()
+            .map(|w| write_request(namespace, &w.target, &w.write))
             .collect();
-        dry_run(cluster, namespace, writes, &requests, &applied).await?;
-        for (reviewed, write) in requests {
-            match write_once(cluster, &reviewed.target, &write).await {
-                Ok(written) => applied.push(Applied::of(reviewed.target.clone(), written)),
-                Err(error) => {
-                    let lost = error.is_lost();
-                    let problem =
-                        refused(cluster, namespace, &reviewed.target, &write, error).await;
-                    let mut problem = refusal(problem, writes, &reviewed.target, &applied);
-                    if lost {
-                        let target = &reviewed.target;
-                        problem.detail = format!(
-                            "The answer to the write of {} {} was lost, so it may or may not be \
-                             written. {}",
-                            target.kind, target.name, problem.detail
-                        );
-                        problem.unknown = Some(object_of(target, None));
-                    }
-                    return Err(ApiError::from(problem));
+        match crate::writes::send(cluster, &requests).await {
+            Ok(written) => applied.extend(
+                step.iter()
+                    .zip(written)
+                    .map(|(w, written)| Applied::of(w.target.clone(), written)),
+            ),
+            Err(stopped) => {
+                applied.extend(
+                    step.iter()
+                        .zip(stopped.written)
+                        .map(|(w, written)| Applied::of(w.target.clone(), written)),
+                );
+                let Some((reviewed, write)) =
+                    step.get(stopped.index).zip(requests.get(stopped.index))
+                else {
+                    return Err(ApiError::from(stopped.error.into_problem("a write")));
+                };
+                let lost = stopped.error.is_lost() && !stopped.dry_run;
+                let problem =
+                    refused(cluster, namespace, &reviewed.target, write, stopped.error).await;
+                let mut problem = refusal(problem, writes, &reviewed.target, &applied);
+                if lost {
+                    let target = &reviewed.target;
+                    problem.detail = format!(
+                        "The answer to the write of {} {} was lost, so it may or may not be \
+                         written. {}",
+                        target.kind, target.name, problem.detail
+                    );
+                    problem.unknown = Some(object_of(target, None));
                 }
+                return Err(ApiError::from(problem));
             }
         }
     }
     Ok(applied)
-}
-
-/// Sends each write of `step` as a dry run, so a refusal stops the apply before the step changes
-/// anything.
-async fn dry_run(
-    cluster: &dyn Cluster,
-    namespace: &str,
-    writes: &[ReviewedWrite],
-    step: &[(&ReviewedWrite, WriteRequest)],
-    applied: &[Applied],
-) -> Result<(), ApiError> {
-    for (reviewed, write) in step {
-        let dry = WriteRequest {
-            dry_run: true,
-            ..write.clone()
-        };
-        if let Err(error) = write_once(cluster, &reviewed.target, &dry).await {
-            let problem = refused(cluster, namespace, &reviewed.target, write, error).await;
-            return Err(ApiError::from(refusal(
-                problem,
-                writes,
-                &reviewed.target,
-                applied,
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// Tells the experience program what a finished apply used; nothing runs when it is off.
@@ -807,32 +800,6 @@ async fn report_used(
         Some(Via::Suggestion) => used(zeabur_telemetry::Feature::SuggestionApplied),
         None => {}
     }
-}
-
-/// Writes or dry-runs `write`. kube-apiserver makes the `default` ServiceAccount of a new namespace
-/// on its own, and may be first; its token is then switched off by a patch.
-async fn write_once(
-    cluster: &dyn Cluster,
-    target: &Target,
-    write: &WriteRequest,
-) -> Result<zeabur_kube::Written, zeabur_kube::ClusterError> {
-    let result = cluster.write(write).await;
-    let taken = matches!(&result, Err(e) if e.code() == Some(409));
-    if taken
-        && target.kind == "ServiceAccount"
-        && target.name == zeabur_plan::DEFAULT_ACCOUNT
-        && matches!(write.body, WriteBody::Create(_))
-    {
-        return cluster
-            .write(&WriteRequest {
-                body: WriteBody::JsonPatch(serde_json::json!([
-                    {"op": "add", "path": "/automountServiceAccountToken", "value": false}
-                ])),
-                ..write.clone()
-            })
-            .await;
-    }
-    result
 }
 
 /// `target` as a problem names it, with what its write answered.
@@ -893,24 +860,7 @@ pub(crate) fn write_request(project: &str, target: &Target, write: &Write) -> Wr
             },
             name: target.name.clone(),
         },
-        body: match write {
-            Write::Create { body } => WriteBody::Create(body.clone()),
-            Write::Patch { operations } => WriteBody::JsonPatch(Value::Array(operations.clone())),
-            Write::MergePatch { body } => WriteBody::MergePatch(body.clone()),
-            Write::EphemeralContainers { operations } => {
-                WriteBody::EphemeralContainers(Value::Array(operations.clone()))
-            }
-            Write::Delete {
-                uid,
-                resource_version,
-                foreground,
-            } => WriteBody::Delete(Preconditions {
-                uid: uid.clone(),
-                resource_version: Some(resource_version.clone()),
-                grace_period_seconds: None,
-                foreground: *foreground,
-            }),
-        },
+        body: crate::writes::body(write),
         dry_run: false,
     }
 }

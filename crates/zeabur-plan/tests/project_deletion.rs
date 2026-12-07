@@ -121,7 +121,7 @@ mod tests {
                     "db",
                     &Write::Delete {
                         uid: Some("db-uid".to_owned()),
-                        resource_version: "40".to_owned(),
+                        resource_version: Some("40".to_owned()),
                         foreground: true,
                     }
                 ),
@@ -130,7 +130,7 @@ mod tests {
                     "shop",
                     &Write::Delete {
                         uid: Some("ns-uid".to_owned()),
-                        resource_version: "7".to_owned(),
+                        resource_version: Some("7".to_owned()),
                         foreground: false,
                     }
                 ),
@@ -623,6 +623,7 @@ mod tests {
                     .map(|op| op["value"].clone()),
                 Write::Create { .. }
                 | Write::MergePatch { .. }
+                | Write::Apply { .. }
                 | Write::Delete { .. }
                 | Write::EphemeralContainers { .. } => None,
             })

@@ -3,8 +3,9 @@
 //! Moving the pods off a node is done with `kubectl drain`; the interface fills the command in
 //! the kubectl terminal.
 //!
-//! A plan reads the node and says what it will do, with a token bound to the person, the node's
-//! `uid` and the action. Apply patches `spec.unschedulable` or deletes the Node (a dry run first).
+//! A plan reads the node and returns its write: a patch of `spec.unschedulable` that tests the
+//! node's `uid`, or a deletion with the `uid` as a precondition. Apply sends it back (a dry run
+//! first), so a node replaced since the plan is refused.
 //! On a K3s or RKE2 server, deleting the Node also removes its etcd member. The node list also
 //! counts each node's pods as `kubectl drain` sees them (`node_pods`), so a cordoned node says
 //! whether replicas are still leaving or stay because their volume is only on this node.
@@ -18,21 +19,16 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody,
-    WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
+use zeabur_plan::Write;
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError, token_problem};
+use crate::writes::{self, ClusterWrite, WriteTarget};
 
-/// Sealed plans of this module start with this, so no other plan's token opens as one.
-const PREFIX: &str = "d1.";
 const HOSTNAME: &str = "kubernetes.io/hostname";
 
 /// What a plan changes on a node.
@@ -81,14 +77,12 @@ pub struct MaintenanceRequest {
     pub action: NodeAction,
 }
 
-/// What a plan changes, and the token that applies it.
+/// What a plan changes: the write to send to `apply`.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MaintenancePlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
+    /// The write; empty when the node already is as asked.
+    pub writes: Vec<ClusterWrite>,
     /// The node.
     pub node: String,
     /// The action.
@@ -99,11 +93,13 @@ pub struct MaintenancePlan {
     pub warnings: Vec<RemovalWarning>,
 }
 
-/// The token of a plan.
+/// The request of a plan, and its writes.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct MaintenanceApply {
-    /// The token `plan` returned.
-    pub token: String,
+    /// The request the plan was made for.
+    pub request: MaintenanceRequest,
+    /// The writes the plan returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// The node after an apply.
@@ -113,17 +109,6 @@ pub struct MaintenanceApplied {
     pub cordoned: bool,
     /// Whether the Node was deleted.
     pub removed: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    node: String,
-    node_uid: String,
-    action: NodeAction,
-    expires_at: i64,
 }
 
 fn is_cordoned(node: &Node) -> bool {
@@ -246,16 +231,7 @@ async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> 
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem("a node")))
 }
 
-fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        ))
-    })
-}
-
-/// Works out what stopping or resuming scheduling does to the node, and a token to apply it;
+/// Works out what stopping or resuming scheduling, or removing, does to the node, and its write;
 /// writes nothing.
 #[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/maintenance/plan", tag = "cluster",
     operation_id = "planNodeMaintenance", request_body = MaintenanceRequest,
@@ -264,40 +240,34 @@ fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError
               Problems<403>,
               Problems<404>))]
 pub(crate) async fn plan(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path(name): Path<String>,
     Json(request): Json<MaintenanceRequest>,
 ) -> Result<Json<MaintenancePlan>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let node = read_node(cluster.as_ref(), &name).await?;
     let warnings = if request.action == NodeAction::Remove {
         read_removal_warnings(cluster.as_ref(), &name).await
     } else {
         Vec::new()
     };
-    let expires_at = token::expiry((state.clock)())?;
-    let claims = Claims {
-        person: identity.username,
-        groups: identity.groups,
-        node: name.clone(),
-        node_uid: node.metadata.uid.clone().unwrap_or_default(),
-        action: request.action,
-        expires_at: expires_at.as_second(),
+    let target = node_target(&name);
+    let writes = match request.action {
+        NodeAction::Remove => vec![ClusterWrite::delete(
+            target,
+            node.metadata.uid.clone(),
+            None,
+        )],
+        NodeAction::Cordon | NodeAction::Uncordon => {
+            unschedulable_patch(&node, request.action == NodeAction::Cordon)
+                .map(|operations| {
+                    ClusterWrite::new(target, Write::Patch { operations }, None, None)
+                })
+                .into_iter()
+                .collect()
+        }
     };
-    let token = token::sign_as(&sealing, PREFIX, &claims).map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
-        ))
-    })?;
     Ok(Json(MaintenancePlan {
-        token,
-        expires_at,
+        writes,
         cordoned: is_cordoned(&node),
         node: name,
         action: request.action,
@@ -305,13 +275,13 @@ pub(crate) async fn plan(
     }))
 }
 
-fn node_target(name: &str) -> ObjectTarget {
-    ResourceRef::of::<Node>().target("", name)
+fn node_target(name: &str) -> WriteTarget {
+    WriteTarget::of(&ResourceRef::of::<Node>(), "", name)
 }
 
 /// The JSON Patch that sets the node's `spec.unschedulable` to `cordon`, refused when the node
-/// was replaced; `None` when it already is. The patch is the request body, so it stays a `Value`.
-fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Value> {
+/// was replaced; `None` when it already is.
+fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<Value>> {
     if is_cordoned(node) == cordon {
         return None;
     }
@@ -321,76 +291,26 @@ fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Value> {
     } else {
         json!({"op": "remove", "path": "/spec/unschedulable"})
     };
-    Some(json!([{"op": "test", "path": "/metadata/uid", "value": uid}, change]))
+    Some(vec![
+        json!({"op": "test", "path": "/metadata/uid", "value": uid}),
+        change,
+    ])
 }
 
-/// Sends `body` to the node as a dry run, then for real.
-async fn write_node(
-    cluster: &dyn Cluster,
-    name: &str,
-    verb: &str,
-    body: WriteBody,
-) -> Result<(), ApiError> {
-    for dry_run in [true, false] {
-        let write = WriteRequest {
-            target: node_target(name),
-            body: body.clone(),
-            dry_run,
-        };
-        cluster.write(&write).await.map_err(|error| {
-            read_problem(
-                error,
-                &format!("the node {name}"),
-                Denied::new(verb, "", "nodes", None, Some(name)),
-            )
-        })?;
+/// Whether a plan for `action` on the node `name` makes `write`.
+fn out_of_scope(name: &str, action: NodeAction, write: &ClusterWrite) -> Option<&'static str> {
+    let target = &write.target;
+    if !target.is("", "nodes") || target.name != name {
+        return Some("the write targets a different node");
     }
-    Ok(())
+    let made = match action {
+        NodeAction::Remove => matches!(write.write, Write::Delete { .. }),
+        NodeAction::Cordon | NodeAction::Uncordon => matches!(write.write, Write::Patch { .. }),
+    };
+    (!made).then_some("this action does not make that write")
 }
 
-/// Opens a token, checks that the same person sends it and that it has not expired, and reads its
-/// node, refusing one that was replaced.
-async fn opened(
-    state: &AppState,
-    cluster: &dyn Cluster,
-    name: &str,
-    token: &str,
-) -> Result<(Claims, Node), ApiError> {
-    let sealing = plan_key(state)?;
-    let claims: Claims = token::open_as(&sealing, PREFIX, token).map_err(token_problem)?;
-    if (state.clock)().as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
-    }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Forbidden,
-            "Someone else made this plan, or you made it with other group memberships.",
-        )));
-    }
-    if claims.node != name {
-        return Err(ApiError::from(Problem::new(
-            Kind::BadRequest,
-            format!("This plan is for the node {}, not {name}.", claims.node),
-        )));
-    }
-    let node = read_node(cluster, name).await?;
-    if node.metadata.uid.as_deref().unwrap_or_default() != claims.node_uid {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            format!("The node {name} was replaced after the plan was made."),
-        )));
-    }
-    Ok((claims, node))
-}
-
-/// Carries out a plan by its token: patches `spec.unschedulable`, or deletes the Node it was
-/// made for.
+/// Sends the write of a plan: patches `spec.unschedulable`, or deletes the Node it was made for.
 #[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/maintenance/apply", tag = "cluster",
     operation_id = "applyNodeMaintenance", request_body = MaintenanceApply,
     params(("node" = String, Path, description = "The node's name")),
@@ -402,42 +322,17 @@ pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path(name): Path<String>,
-    Json(request): Json<MaintenanceApply>,
+    Json(apply): Json<MaintenanceApply>,
 ) -> Result<Json<MaintenanceApplied>, ApiError> {
-    let (claims, node) = opened(&state, cluster.as_ref(), &name, &request.token).await?;
-    if claims.action == NodeAction::Remove {
-        let preconditions = Preconditions {
-            uid: node.metadata.uid.clone(),
-            ..Preconditions::default()
-        };
-        write_node(
-            cluster.as_ref(),
-            &name,
-            "delete",
-            WriteBody::Delete(preconditions),
-        )
-        .await?;
-        return Ok(Json(MaintenanceApplied {
-            cordoned: is_cordoned(&node),
-            removed: true,
-        }));
-    }
-    let cordon = claims.action == NodeAction::Cordon;
-    if let Some(patch) = unschedulable_patch(&node, cordon) {
-        write_node(
-            cluster.as_ref(),
-            &name,
-            "patch",
-            WriteBody::JsonPatch(patch),
-        )
-        .await?;
-    }
-    if cordon {
+    let action = apply.request.action;
+    writes::in_scope(&apply.writes, |w| out_of_scope(&name, action, w))?;
+    writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    if action == NodeAction::Cordon {
         crate::used::tell(&state, zeabur_telemetry::Feature::NodeMaintenance);
     }
     Ok(Json(MaintenanceApplied {
-        cordoned: cordon,
-        removed: false,
+        cordoned: action == NodeAction::Cordon,
+        removed: action == NodeAction::Remove,
     }))
 }
 
@@ -647,8 +542,10 @@ mod tests {
         let patch = unschedulable_patch(&n, true).unwrap();
         assert_eq!(
             patch,
-            json!([{"op": "test", "path": "/metadata/uid", "value": "uid-vps-3"},
-                   {"op": "add", "path": "/spec/unschedulable", "value": true}])
+            [
+                json!({"op": "test", "path": "/metadata/uid", "value": "uid-vps-3"}),
+                json!({"op": "add", "path": "/spec/unschedulable", "value": true}),
+            ]
         );
         assert_eq!(unschedulable_patch(&n, false), None);
         n.spec.get_or_insert_default().unschedulable = Some(true);

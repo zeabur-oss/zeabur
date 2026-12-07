@@ -62,7 +62,7 @@ mod tests {
             Some(&if base.starts_with("/api/v1/projects/") {
                 apply_body(&request["changes"], &planned)
             } else {
-                json!({"token": planned["token"]})
+                json!({"request": request, "writes": planned["writes"]})
             }),
         )
         .await;
@@ -70,12 +70,23 @@ mod tests {
         (planned, done)
     }
 
+    /// The YAML a plan shows, which never holds a key.
+    fn shown(planned: &Value) -> String {
+        planned["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|w| [&w["beforeYaml"], &w["afterYaml"]])
+            .filter_map(Value::as_str)
+            .collect()
+    }
+
     async fn register(app: &Router) {
         let request = json!({"op": "save", "name": "r2", "endpoint": "https://r2.example.com/",
             "bucket": "backups", "region": "auto", "prefix": "/prod/",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
         let (planned, done) = applied(app, BASE, &request).await;
-        assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
+        assert!(!shown(&planned).contains(SECRET_KEY), "{planned}");
         assert_eq!(
             done["written"],
             json!([
@@ -238,6 +249,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_velero_location_writes_the_keys_the_destination_has_at_apply() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        register(&app).await;
+        let request = json!({"op": "location", "bucket": "backups", "prefix": "velero",
+            "endpoint": "https://r2.example.com", "destination": "r2"});
+        let base = "/api/v1/cluster/backups";
+        let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        applied(&app, BASE, &rotate()).await;
+        let body = json!({"request": request, "writes": planned["writes"]});
+        let (status, done) = send(&app, "POST", &format!("{base}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        let keys = cluster
+            .inspect(|s| s.secret_values["velero/zeabur-backup-credentials"]["cloud"].clone())
+            .unwrap();
+        assert!(String::from_utf8(keys).unwrap().contains("rotated-secret"));
+    }
+
+    #[tokio::test]
     async fn a_velero_location_trusts_the_ca_of_its_destination_until_it_has_none() {
         const CA: &str =
             "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ\n-----END CERTIFICATE-----";
@@ -282,7 +313,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_velero_location_plan_is_refused_when_its_destination_ca_changed() {
+    async fn a_velero_location_writes_the_destination_ca_its_plan_showed() {
         const CA: &str =
             "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ\n-----END CERTIFICATE-----";
         const OTHER: &str =
@@ -303,17 +334,18 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{planned}");
         applied(&app, BASE, &save(OTHER)).await;
 
-        let (status, problem) = send(
+        let (status, done) = send(
             &app,
             "POST",
             &format!("{backups}/apply"),
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"request": location, "writes": planned["writes"]})),
         )
         .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        let ca = cluster.inspect(|s| s.secret_values.get("velero/zeabur-backup-ca").cloned());
-        let ca = ca.flatten();
-        assert!(ca.is_none(), "{ca:?}");
+        assert_eq!(status, StatusCode::OK, "{done}");
+        let ca = cluster
+            .inspect(|s| s.secret_values["velero/zeabur-backup-ca"]["ca.crt"].clone())
+            .unwrap();
+        assert_eq!(String::from_utf8(ca).unwrap(), CA);
     }
 
     #[tokio::test]
@@ -347,17 +379,18 @@ mod tests {
         let app = app(&cluster);
         copied_twice(&app).await;
         let (planned, _) = applied(&app, BASE, &rotate()).await;
-        assert!(!planned.to_string().contains("rotated-secret"), "{planned}");
+        assert!(!shown(&planned).contains("rotated-secret"), "{planned}");
         assert_eq!(planned["keptCopies"], json!([]), "{planned}");
         let copies: Vec<(&str, &str, bool)> = planned["writes"]
             .as_array()
             .unwrap()
             .iter()
             .map(|w| {
+                let namespace = w["target"]["namespace"].as_str().unwrap();
                 (
-                    w["kind"].as_str().unwrap(),
-                    w["namespace"].as_str().unwrap(),
-                    w["copy"].as_bool().unwrap(),
+                    w["target"]["kind"].as_str().unwrap(),
+                    namespace,
+                    namespace != NAMESPACE,
                 )
             })
             .filter(|(kind, ..)| *kind == "Secret")
@@ -394,6 +427,23 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("aws_access_key_id=AKIA2")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_copy_made_after_the_rotation_plan_stops_the_rotation() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        copied_twice(&app).await;
+        let (status, planned) = send(&app, "POST", &format!("{BASE}/plan"), Some(&rotate())).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        applied(&app, "/api/v1/projects/shop", &copy("more-s3")).await;
+        let body = json!({"request": rotate(), "writes": planned["writes"]});
+        let (status, problem) = send(&app, "POST", &format!("{BASE}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains("more-s3"),
+            "{problem}"
         );
     }
 

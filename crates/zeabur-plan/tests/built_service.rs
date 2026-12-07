@@ -368,6 +368,7 @@ mod tests {
                 Write::Create { body } => body.clone(),
                 Write::Patch { .. }
                 | Write::MergePatch { .. }
+                | Write::Apply { .. }
                 | Write::Delete { .. }
                 | Write::EphemeralContainers { .. } => panic!("{kind} is created"),
             })

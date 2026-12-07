@@ -13,7 +13,7 @@ import {
   notificationsPlanQuery,
   refresh as refreshQuery,
 } from "@/api/queries"
-import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
+import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField } from "@/components/form-field"
 import { gateOf, GateTip, type Gate } from "@/components/gate"
@@ -566,7 +566,8 @@ function PlanDialog({
   const refresh = () => void refreshQuery(notificationsQuery(project))
   const plan = useQuery(notificationsPlanQuery(project, request))
   const apply = useMutation({
-    mutationFn: (token: string) => applyNotifications(project, token),
+    mutationFn: (planned: Schemas.NotificationsPlan) =>
+      applyNotifications(project, { request, writes: planned.writes }),
     onSuccess: () => {
       if (request.op === "test") toast.success(t("notify.testSent", request.name))
       refresh()
@@ -588,13 +589,13 @@ function PlanDialog({
   )
 }
 
-function Planned({ request, writes }: { request: Request; writes: Schemas.NotificationWrite[] }) {
+function Planned({ request, writes }: { request: Request; writes: Schemas.ClusterWrite[] }) {
   const t = useT()
   if (writes.length === 0) return <p>{t("notify.plan.nothing")}</p>
-  const thing = (write: Schemas.NotificationWrite) =>
-    write.kind === "Secret"
+  const thing = ({ target }: Schemas.ClusterWrite) =>
+    target.kind === "Secret"
       ? t("notify.thing.secret")
-      : write.kind === "Job"
+      : target.kind === "Job"
         ? t("notify.thing.job")
         : request.op === "rules"
           ? t("notify.thing.rules")
@@ -604,12 +605,12 @@ function Planned({ request, writes }: { request: Request; writes: Schemas.Notifi
       {request.op === "test" ? <p>{t("notify.plan.testHow")}</p> : null}
       <ul className="flex flex-col gap-1">
         {writes.map((write) => (
-          <li key={`${write.kind}/${write.name}`}>
-            {t(`notify.plan.${write.action}`, thing(write))}
+          <li key={`${write.target.kind}/${write.target.name}`}>
+            {t(`notify.plan.${writeAction(write)}`, thing(write))}
           </li>
         ))}
       </ul>
-      {writes.some((write) => write.kind === "Secret" && write.action !== "delete") ? (
+      {writes.some((write) => write.target.kind === "Secret" && write.write.type !== "delete") ? (
         <p className="type-meta text-muted-foreground">{t("notify.plan.hidden")}</p>
       ) : null}
       <PlanDiffs writes={writes} />

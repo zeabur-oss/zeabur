@@ -15,19 +15,21 @@ const warningText = {
   removesNamespaces: "githubApp.warning.removesNamespaces",
 } as const
 
-function writeLine(write: Schemas.GitHubAppWrite, t: ReturnType<typeof useT>): string {
-  if (write.kind === "Secret") return t("githubApp.plan.secret")
-  if (write.name === "github-app-installations") return t("githubApp.plan.grants")
-  return t("githubApp.plan.project", write.namespace)
+function writeLine({ target }: Schemas.ClusterWrite, t: ReturnType<typeof useT>): string {
+  if (target.kind === "Secret") return t("githubApp.plan.secret")
+  if (target.name === "github-app-installations") return t("githubApp.plan.grants")
+  return t("githubApp.plan.project", target.namespace ?? "")
 }
 
-function WriteList({ writes }: { writes: Schemas.GitHubAppWrite[] }) {
+function WriteList({ writes }: { writes: Schemas.ClusterWrite[] }) {
   const t = useT()
   if (writes.length === 0) return <p>{t("clusterBackups.plan.nothing")}</p>
   return (
     <ul className="flex flex-col gap-1">
       {writes.map((w) => (
-        <li key={[w.namespace, w.kind, w.name].join("/")}>{writeLine(w, t)}</li>
+        <li key={[w.target.namespace, w.target.kind, w.target.name].join("/")}>
+          {writeLine(w, t)}
+        </li>
       ))}
     </ul>
   )
@@ -80,7 +82,7 @@ export function GitHubAppPlanDialog({
               </AlertDescription>
             </Alert>
           ) : null}
-          {data.writes.some((w) => w.kind === "Secret") ? (
+          {data.writes.some((w) => w.target.kind === "Secret") ? (
             <p className="type-meta text-muted-foreground">{t("githubApp.plan.keysHidden")}</p>
           ) : null}
           <PlanDiffs writes={data.writes} />

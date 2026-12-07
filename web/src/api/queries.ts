@@ -364,8 +364,8 @@ export const deletedBackupProjectsQuery = (backup: string) =>
     staleTime: 60_000,
   })
 
-export async function applyClusterBackups(token: string) {
-  return await zeabur.applyClusterBackups({ token })
+export async function applyClusterBackups(body: Schemas.BackupsApply) {
+  return await zeabur.applyClusterBackups(body)
 }
 
 /** The cluster's S3 destinations, without their keys. */
@@ -433,10 +433,13 @@ export const notificationsPlanQuery = (
     ...reviewOnce,
   })
 
-export async function applyNotifications(project: string | undefined, token: string) {
+export async function applyNotifications(
+  project: string | undefined,
+  body: Schemas.NotificationsApply,
+) {
   return project
-    ? await zeabur.applyProjectNotifications(project, { token })
-    : await zeabur.applyClusterNotifications({ token })
+    ? await zeabur.applyProjectNotifications(project, body)
+    : await zeabur.applyClusterNotifications(body)
 }
 
 /** What stopping or resuming scheduling does to a node; writes nothing. */

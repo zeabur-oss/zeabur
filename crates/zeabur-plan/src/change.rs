@@ -1159,21 +1159,33 @@ pub enum Write {
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
         body: Value,
     },
-    /// A `DELETE`, refused (`409`) unless the object still has this `uid` and
+    /// A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
     /// `resourceVersion`.
     #[serde(rename_all = "camelCase")]
     Delete {
         /// The object's `metadata.uid`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uid: Option<String>,
-        /// The object's `metadata.resourceVersion`.
-        resource_version: String,
+        /// The object's `metadata.resourceVersion`; absent for an object whose status changes
+        /// all the time, such as a Node.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resource_version: Option<String>,
         /// Foreground propagation: the object stays until the garbage collector has deleted
         /// what it owns [k8s-gc-foreground]. Background (the object goes at once) when false.
         ///
         /// [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         foreground: bool,
+    },
+    /// A server-side apply of the whole object as Zeabur's field manager, never forced: a field
+    /// another manager owns fails the write with `409 Conflict` [k8s-ssa-conflicts].
+    ///
+    /// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+    #[serde(rename_all = "camelCase")]
+    Apply {
+        /// The object, `apiVersion`, `kind` and `metadata` included.
+        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        body: Value,
     },
     /// An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
     /// container. Its first operation tests `metadata.uid`, so a pod replaced since the plan
@@ -1256,6 +1268,25 @@ pub enum Fill {
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.
     S3Keys(S3Keys),
+    /// The keys of an S3 destination as an AWS shared credentials file under `key`, the file
+    /// Velero's AWS plugin reads.
+    #[serde(rename_all = "camelCase")]
+    S3CredentialsFile {
+        /// The destination's name.
+        destination: String,
+        /// The `stringData` key.
+        key: String,
+    },
+    /// Values the server made or got that cannot be read again, such as a GitHub App's private key,
+    /// under `keys`. They travel sealed together, bound to the object, the keys, the person and
+    /// an expiry.
+    #[serde(rename_all = "camelCase")]
+    Sealed {
+        /// The `stringData` keys.
+        keys: Vec<String>,
+        /// The sealed values.
+        sealed: String,
+    },
 }
 
 /// The keys of an S3 destination a [`Fill`] copies.
@@ -1280,13 +1311,19 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
-    /// The `stringData` of a create or a merge patch, where the apply fills in values.
+    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
+    /// JSON Patch, where the apply fills in values.
     pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
         match self {
-            Self::Create { body } | Self::MergePatch { body } => {
+            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body } => {
                 body.get_mut("stringData")?.as_object_mut()
             }
-            Self::Patch { .. } | Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
+            Self::Patch { operations } => operations
+                .iter_mut()
+                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
+                .get_mut("value")?
+                .as_object_mut(),
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
         }
     }
 }

@@ -40,7 +40,7 @@ pub(super) async fn refused(
         if let Ok(Some(current)) = cluster.get_object(&resource, namespace, &target.name).await
             && let Ok(current) = serde_json::to_value(&current)
         {
-            return if tests_hold(operations, &current) {
+            return if crate::writes::tests_hold(operations, &current) {
                 error.into_problem(&format!("{} {}", target.kind, target.name))
             } else {
                 moved_on(target)
@@ -83,27 +83,6 @@ async fn ephemeral_containers_off(
         zeabur_core::message::Message::new("problem.invalid.fix.ephemeralContainers"),
     );
     problem
-}
-
-/// Whether every `test` operation of a JSON Patch holds on `object`: the value at its path equals
-/// the one it names [rfc6902-test].
-///
-/// Edge: the patch and the object stay `serde_json::Value`, as the plan carries them.
-///
-/// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
-pub(super) fn tests_hold(operations: &serde_json::Value, object: &serde_json::Value) -> bool {
-    operations.as_array().is_none_or(|operations| {
-        operations
-            .iter()
-            .filter(|op| op.get("op").and_then(serde_json::Value::as_str) == Some("test"))
-            .all(|op| {
-                let path = op
-                    .get("path")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                object.pointer(path) == op.get("value")
-            })
-    })
 }
 
 /// The `409` for an object that changed after its plan was made: one of the plan's

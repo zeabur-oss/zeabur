@@ -249,7 +249,9 @@ fn secret_values(plan: &Plan) -> Vec<String> {
 /// a patch operation on either.
 fn written_values(write: &Write, values: &mut Vec<String>) {
     match write {
-        Write::Create { body } | Write::MergePatch { body } => body_values(body, values),
+        Write::Create { body } | Write::MergePatch { body } | Write::Apply { body } => {
+            body_values(body, values);
+        }
         Write::Patch { operations } => {
             for operation in operations {
                 let Some(path) = operation.get("path").and_then(Value::as_str) else {

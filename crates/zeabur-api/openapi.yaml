@@ -110,7 +110,9 @@ paths:
     post:
       tags:
       - cluster
-      summary: "Carries out a backups plan by its token: checks it, dry-runs every write, then writes."
+      summary: |-
+        Carries out a backups plan: checks each write is one this module makes, dry-runs every
+        write, then writes.
       operationId: applyClusterBackups
       requestBody:
         content:
@@ -150,8 +152,8 @@ paths:
       - cluster
       summary: |-
         Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,
-        backing up now, restoring a project, or bringing back or moving its domains writes, and a
-        token to apply it; writes nothing. The keys of a location never appear in the answer.
+        backing up now, restoring a project, or bringing back or moving its domains writes; writes
+        nothing. The keys of a location never appear in the answer.
       operationId: planClusterBackups
       requestBody:
         content:
@@ -571,7 +573,7 @@ paths:
     post:
       tags:
       - cluster
-      summary: "Carries out a GitHub App plan by its token: checks it, dry-runs every write, then writes."
+      summary: "Sends the writes of a GitHub App plan as the person: dry-runs every write, then writes."
       operationId: applyGitHubApp
       requestBody:
         content:
@@ -611,7 +613,7 @@ paths:
       - cluster
       summary: |-
         Turns the code GitHub sent back into the App, and plans storing it in Builder's Secret;
-        writes nothing. The private key and the webhook secret travel only sealed in the token.
+        writes nothing. The private key and the webhook secret travel only sealed.
       operationId: convertGitHubApp
       requestBody:
         content:
@@ -952,9 +954,7 @@ paths:
     post:
       tags:
       - cluster
-      summary: |-
-        Carries out a plan by its token: patches `spec.unschedulable`, or deletes the Node it was
-        made for.
+      summary: "Sends the write of a plan: patches `spec.unschedulable`, or deletes the Node it was made for."
       operationId: applyNodeMaintenance
       parameters:
       - name: node
@@ -995,7 +995,7 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out what stopping or resuming scheduling does to the node, and a token to apply it;
+        Works out what stopping or resuming scheduling, or removing, does to the node, and its write;
         writes nothing.
       operationId: planNodeMaintenance
       parameters:
@@ -1062,7 +1062,7 @@ paths:
     post:
       tags:
       - cluster
-      summary: Carries out the cluster's notifications plan by its token.
+      summary: Carries out the cluster's notifications plan.
       operationId: applyClusterNotifications
       requestBody:
         content:
@@ -1102,7 +1102,7 @@ paths:
       - cluster
       summary: |-
         Works out what adding, changing, testing or removing one of the cluster's channels writes,
-        and a token to apply it; writes nothing. Secrets never appear in the answer.
+        as the writes to send to `apply`; writes nothing. Secrets never appear in the YAML it shows.
       operationId: planClusterNotifications
       requestBody:
         content:
@@ -1189,8 +1189,9 @@ paths:
       tags:
       - cluster
       summary: |-
-        Carries out a destinations plan by its token: checks it, dry-runs every write, then writes.
-        A Namespace the plan creates is written before the others are dry-run.
+        Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
+        every write, then writes. A Namespace the plan creates is written before the others are
+        dry-run.
       operationId: applyS3Destinations
       requestBody:
         content:
@@ -1229,8 +1230,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out what saving or removing a destination writes, and a token to apply it; writes
-        nothing. The keys never appear in the answer.
+        Works out what saving or removing a destination writes; writes nothing. The keys never appear
+        in its YAML.
       operationId: planS3Destinations
       requestBody:
         content:
@@ -2747,8 +2748,8 @@ paths:
       tags:
       - projects
       summary: |-
-        Carries out a project's notifications plan by its token: checks it, dry-runs every write,
-        then writes.
+        Carries out a project's notifications plan: checks each write is one a channel is made of,
+        dry-runs every write, then writes.
       operationId: applyProjectNotifications
       parameters:
       - name: project
@@ -2794,8 +2795,8 @@ paths:
       tags:
       - projects
       summary: |-
-        Works out what adding, changing, testing or removing one of a project's channels writes, and
-        a token to apply it; writes nothing. Secrets never appear in the answer.
+        Works out what adding, changing, testing or removing one of a project's channels writes;
+        writes nothing. Secrets never appear in the answer.
       operationId: planProjectNotifications
       parameters:
       - name: project
@@ -6181,44 +6182,6 @@ components:
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
-    BackupWrite:
-      type: object
-      description: One object a plan writes.
-      required:
-      - action
-      - kind
-      - name
-      - namespace
-      properties:
-        action:
-          $ref: "#/components/schemas/BackupWriteAction"
-          description: What it does.
-        afterYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it will be, YAML; a Secret's keys are not in it.
-        beforeYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it is, YAML; absent for a creation.
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type: string
-          description: Its namespace.
-    BackupWriteAction:
-      type: string
-      description: What a write does.
-      enum:
-      - create
-      - patch
-      - delete
     BackupsApplied:
       type: object
       description: What an apply wrote.
@@ -6242,19 +6205,23 @@ components:
           description: The objects written, `Kind/name`.
     BackupsApply:
       type: object
-      description: The token of a plan to apply.
+      description: A plan to carry out.
       required:
-      - token
+      - request
+      - writes
       properties:
-        token:
-          type: string
-          description: The token `plan` returned.
+        request:
+          $ref: "#/components/schemas/BackupsPlanRequest"
+          description: The request the plan was made from.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     BackupsPlan:
       type: object
-      description: A plan, and the token that applies it.
+      description: A plan.
       required:
-      - token
-      - expiresAt
       - writes
       properties:
         backup:
@@ -6268,9 +6235,11 @@ components:
             description: What a `restore` plan copies, and what to check before it runs.
           - type: "null"
         expiresAt:
-          type: string
+          type:
+          - string
+          - "null"
           format: date-time
-          description: When the token stops working.
+          description: When the keys the writes carry sealed stop opening; absent when they carry none.
         held:
           type: array
           items:
@@ -6295,14 +6264,13 @@ components:
           description: |-
             The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
             empty.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/BackupWrite"
-          description: The writes, in order; empty when nothing changes.
+            $ref: "#/components/schemas/ClusterWrite"
+          description: >-
+            The writes, in order; empty when nothing changes. Send them to `apply`
+            unchanged.
     BackupsPlanRequest:
       oneOf:
       - type: object
@@ -8942,6 +8910,38 @@ components:
           - string
           - "null"
           description: The window CPU is averaged over, as metrics-server writes it (`15s`).
+    ClusterWrite:
+      type: object
+      description: "One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged."
+      required:
+      - target
+      - write
+      properties:
+        afterYaml:
+          type:
+          - string
+          - "null"
+          description: |-
+            The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
+            apply ignores it.
+        beforeYaml:
+          type:
+          - string
+          - "null"
+          description: >-
+            The object as it is, YAML; absent for a creation and for a Secret. The apply
+            ignores it.
+        fill:
+          oneOf:
+          - $ref: "#/components/schemas/Fill"
+            description: The Secret value the apply fills in.
+          - type: "null"
+        target:
+          $ref: "#/components/schemas/WriteTarget"
+          description: The object.
+        write:
+          $ref: "#/components/schemas/PlannedWrite"
+          description: The write.
     Component:
       type: object
       description: "One component of the catalogue: an upstream project that provides a capability."
@@ -11772,6 +11772,47 @@ components:
               enum:
               - s3Keys
         description: The keys of an S3 destination, under the names the change gives.
+      - type: object
+        description: |-
+          The keys of an S3 destination as an AWS shared credentials file under `key`, the file
+          Velero's AWS plugin reads.
+        required:
+        - destination
+        - key
+        - kind
+        properties:
+          destination:
+            type: string
+            description: The destination's name.
+          key:
+            type: string
+            description: The `stringData` key.
+          kind:
+            type: string
+            enum:
+            - s3CredentialsFile
+      - type: object
+        description: |-
+          Values the server made or got that cannot be read again, such as a GitHub App's private key,
+          under `keys`. They travel sealed together, bound to the object, the keys, the person and
+          an expiry.
+        required:
+        - keys
+        - sealed
+        - kind
+        properties:
+          keys:
+            type: array
+            items:
+              type: string
+            description: The `stringData` keys.
+          kind:
+            type: string
+            enum:
+            - sealed
+          sealed:
+            type: string
+            description: The sealed values.
       description: |-
         What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
         in: a value the server makes, or one it reads as the person. The plan never holds it.
@@ -12264,32 +12305,31 @@ components:
           type: array
           items:
             type: string
-          description: The objects written, `Kind/namespace/name`.
+          description: The objects written, `Kind/name`.
     GitHubAppApply:
       type: object
-      description: The token of a plan to apply.
+      description: The writes of a plan to send.
       required:
-      - token
+      - writes
       properties:
-        token:
-          type: string
-          description: The token a plan returned.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     GitHubAppPlan:
       type: object
-      description: A plan, and the token that applies it.
+      description: "A plan: the writes to send to `apply`."
       required:
-      - token
-      - expiresAt
       - writes
       - warnings
       properties:
         expiresAt:
-          type: string
+          type:
+          - string
+          - "null"
           format: date-time
-          description: When the token stops working.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
+          description: When the sealed values of the writes stop opening; absent when none are sealed.
         warnings:
           type: array
           items:
@@ -12298,7 +12338,7 @@ components:
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/GitHubAppWrite"
+            $ref: "#/components/schemas/ClusterWrite"
           description: The writes, in order; empty when nothing changes.
     GitHubAppView:
       type: object
@@ -12327,43 +12367,6 @@ components:
       - noWebhook
       - wasEveryNamespace
       - removesNamespaces
-    GitHubAppWrite:
-      type: object
-      description: One object a plan writes.
-      required:
-      - action
-      - kind
-      - name
-      - namespace
-      properties:
-        action:
-          $ref: "#/components/schemas/GitHubAppWriteAction"
-          description: What it does.
-        afterYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it will be, YAML, a Secret's values hidden.
-        beforeYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it is, YAML; absent for a creation and for a Secret.
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type: string
-          description: Its namespace.
-    GitHubAppWriteAction:
-      type: string
-      description: What a write does.
-      enum:
-      - create
-      - patch
     GitHubConversionRequest:
       type: object
       description: What GitHub sent back.
@@ -13631,13 +13634,19 @@ components:
           description: Whether the Node was deleted.
     MaintenanceApply:
       type: object
-      description: The token of a plan.
+      description: The request of a plan, and its writes.
       required:
-      - token
+      - request
+      - writes
       properties:
-        token:
-          type: string
-          description: The token `plan` returned.
+        request:
+          $ref: "#/components/schemas/MaintenanceRequest"
+          description: The request the plan was made for.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     MaintenanceChange:
       type: object
       description: A [`Change::Maintenance`].
@@ -13659,10 +13668,9 @@ components:
           description: The route.
     MaintenancePlan:
       type: object
-      description: What a plan changes, and the token that applies it.
+      description: "What a plan changes: the write to send to `apply`."
       required:
-      - token
-      - expiresAt
+      - writes
       - node
       - action
       - cordoned
@@ -13674,21 +13682,19 @@ components:
         cordoned:
           type: boolean
           description: Whether the node is cordoned now.
-        expiresAt:
-          type: string
-          format: date-time
-          description: When the token stops working.
         node:
           type: string
           description: The node.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
         warnings:
           type: array
           items:
             $ref: "#/components/schemas/RemovalWarning"
           description: For `remove`, why removing it may hurt; empty for the other actions.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The write; empty when the node already is as asked.
     MaintenanceRequest:
       type: object
       description: The action to plan.
@@ -15211,44 +15217,6 @@ components:
               What it uses now, from metrics-server (approximate, for autoscaling); absent
               without it.
           - type: "null"
-    NotificationWrite:
-      type: object
-      description: One object a plan writes.
-      required:
-      - action
-      - kind
-      - name
-      - namespace
-      properties:
-        action:
-          $ref: "#/components/schemas/NotificationWriteAction"
-          description: What it does.
-        afterYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it will be, YAML, a Secret's values hidden; absent for a deletion.
-        beforeYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it is, YAML; absent for a creation and for a Secret.
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type: string
-          description: Its namespace.
-    NotificationWriteAction:
-      type: string
-      description: What a write does.
-      enum:
-      - create
-      - patch
-      - delete
     Notifications:
       type: object
       description: The channels of a project or of the cluster.
@@ -15322,33 +15290,32 @@ components:
           description: The objects written, `Kind/name`.
     NotificationsApply:
       type: object
-      description: The token of a plan to apply.
+      description: A plan to carry out.
       required:
-      - token
-      properties:
-        token:
-          type: string
-          description: The token `plan` returned.
-    NotificationsPlan:
-      type: object
-      description: A plan, and the token that applies it.
-      required:
-      - token
-      - expiresAt
+      - request
       - writes
       properties:
-        expiresAt:
-          type: string
-          format: date-time
-          description: When the token stops working.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
+        request:
+          $ref: "#/components/schemas/NotificationsPlanRequest"
+          description: The request the plan was made from.
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/NotificationWrite"
-          description: The writes, in order; empty when nothing changes.
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
+    NotificationsPlan:
+      type: object
+      description: A plan.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: >-
+            The writes, in order; empty when nothing changes. Send them to `apply`
+            unchanged.
     NotificationsPlanRequest:
       oneOf:
       - type: object
@@ -17233,10 +17200,9 @@ components:
             - mergePatch
       - type: object
         description: |-
-          A `DELETE`, refused (`409`) unless the object still has this `uid` and
+          A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
           `resourceVersion`.
         required:
-        - resourceVersion
         - type
         properties:
           foreground:
@@ -17247,8 +17213,12 @@ components:
 
               [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
           resourceVersion:
-            type: string
-            description: The object's `metadata.resourceVersion`.
+            type:
+            - string
+            - "null"
+            description: |-
+              The object's `metadata.resourceVersion`; absent for an object whose status changes
+              all the time, such as a Node.
           type:
             type: string
             enum:
@@ -17258,6 +17228,23 @@ components:
             - string
             - "null"
             description: The object's `metadata.uid`.
+      - type: object
+        description: |-
+          A server-side apply of the whole object as Zeabur's field manager, never forced: a field
+          another manager owns fails the write with `409 Conflict` [k8s-ssa-conflicts].
+
+          [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+        required:
+        - body
+        - type
+        properties:
+          body:
+            type: object
+            description: The object, `apiVersion`, `kind` and `metadata` included.
+          type:
+            type: string
+            enum:
+            - apply
       - type: object
         description: |-
           An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
@@ -20182,48 +20169,6 @@ components:
         secretAccessKey:
           type: string
           description: The secret access key.
-    S3DestinationWrite:
-      type: object
-      description: One object a plan writes.
-      required:
-      - action
-      - kind
-      - name
-      - namespace
-      - copy
-      properties:
-        action:
-          $ref: "#/components/schemas/S3DestinationWriteAction"
-          description: What it does.
-        afterYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it will be, YAML, a Secret's values hidden; absent for a deletion.
-        beforeYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it is, YAML; absent for a creation and for a Secret.
-        copy:
-          type: boolean
-          description: Whether it is a copy of a destination's keys in another namespace.
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type: string
-          description: Its namespace; empty for a Namespace.
-    S3DestinationWriteAction:
-      type: string
-      description: What a write does.
-      enum:
-      - create
-      - patch
-      - delete
     S3Destinations:
       type: object
       description: The cluster's S3 destinations.
@@ -20266,19 +20211,23 @@ components:
           description: The objects written, `Kind/name`.
     S3DestinationsApply:
       type: object
-      description: The token of a plan to apply.
+      description: A plan to carry out.
       required:
-      - token
+      - request
+      - writes
       properties:
-        token:
-          type: string
-          description: The token `plan` returned.
+        request:
+          $ref: "#/components/schemas/S3DestinationsPlanRequest"
+          description: The request the plan was made from.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     S3DestinationsPlan:
       type: object
-      description: A plan, and the token that applies it.
+      description: A plan.
       required:
-      - token
-      - expiresAt
       - writes
       - keptCopies
       properties:
@@ -20287,23 +20236,18 @@ components:
           description: >-
             The person may not list Secrets in every namespace, so the plan did not look
             for copies.
-        expiresAt:
-          type: string
-          format: date-time
-          description: When the token stops working.
         keptCopies:
           type: array
           items:
             $ref: "#/components/schemas/KeptCopy"
           description: Copies of the keys that the plan leaves with the old keys.
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/S3DestinationWrite"
-          description: The writes, in order; empty when nothing changes.
+            $ref: "#/components/schemas/ClusterWrite"
+          description: |-
+            The writes, in order; empty when nothing changes. Send them to `apply` unchanged. A
+            Secret outside [`NAMESPACE`] is a copy of the keys.
     S3DestinationsPlanRequest:
       oneOf:
       - allOf:
@@ -23453,6 +23397,30 @@ components:
       enum:
       - apply
       - delete
+    WriteTarget:
+      type: object
+      description: The object a cluster write addresses.
+      required:
+      - apiVersion
+      - kind
+      - plural
+      - name
+      properties:
+        apiVersion:
+          type: string
+          description: "`apiVersion`."
+        kind:
+          type: string
+          description: The kind.
+        name:
+          type: string
+          description: The name.
+        namespace:
+          type: string
+          description: The namespace; empty for a cluster-scoped object.
+        plural:
+          type: string
+          description: The resource (plural).
     Writer:
       type: object
       description: Who wrote, as far as `managedFields` say.

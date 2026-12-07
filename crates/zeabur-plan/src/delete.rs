@@ -810,7 +810,7 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         resource_version: Some(resource_version.clone()),
         write: Write::Delete {
             uid,
-            resource_version,
+            resource_version: Some(resource_version),
             foreground: working.foreground,
         },
         change: None,
