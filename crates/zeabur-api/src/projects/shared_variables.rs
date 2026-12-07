@@ -21,7 +21,7 @@ use crate::handlers::Person;
 pub enum SharedKind {
     /// Anyone who can read the project can read the values.
     ConfigMap,
-    /// The values are kept apart from the project's other objects.
+    /// Only who may read the project's Secrets can read the values.
     Secret,
 }
 
