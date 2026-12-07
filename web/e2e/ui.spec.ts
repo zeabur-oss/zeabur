@@ -620,10 +620,11 @@ async function applyNow(page: Page, change: Record<string, unknown>) {
     data: { changes: [change] },
   })
   expect(plan.status()).toBe(200)
-  const { token } = (await plan.json()) as { token: string }
+  const { objects } = (await plan.json()) as { objects: Record<string, unknown>[] }
+  const writes = objects.map(({ target, write, fill, change }) => ({ target, write, fill, change }))
   const applied = await page.request.post(`/api/v1/projects/${namespace}/apply`, {
     headers,
-    data: { token },
+    data: { changes: [change], writes },
   })
   expect(applied.status()).toBe(200)
 }

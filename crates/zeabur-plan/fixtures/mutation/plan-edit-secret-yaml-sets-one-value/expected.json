@@ -25,11 +25,6 @@
             "value": "13"
           },
           {
-            "op": "test",
-            "path": "/data/password",
-            "value": "aHVudGVyMg=="
-          },
-          {
             "op": "replace",
             "path": "/data/password",
             "value": "aHVudGVyMw=="

@@ -45,7 +45,6 @@
 //! that is not being deleted, and one with no such object.
 //!
 //! [`Change::ForceDeleteProject`]: crate::Change::ForceDeleteProject
-//! [`versions`]: crate::versions
 //!
 //! [k8s-ns-delete]: https://kubernetes.io/docs/tasks/administer-cluster/namespaces/#deleting-a-namespace
 //! [k8s-finalizers]: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/
