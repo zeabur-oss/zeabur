@@ -5,12 +5,14 @@ import type { Schemas } from "@/api/client"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
 import type { Health, Service } from "@/model/service"
-import { severity } from "@/model/severity"
+import { reachHealth, severity } from "@/model/severity"
 
 type Route = Schemas.RouteTraceView
 
 /** What is wrong, in a few words. */
-export type Trouble = Schemas.Trouble | { as: "unreachable"; domain: string }
+export type Trouble =
+  | Schemas.Trouble
+  | { as: "unreachable" | "notSetUp" | "elsewhere"; domain: string }
 
 export type Headline =
   | Exclude<Schemas.Headline, { as: "problem" }>
@@ -106,8 +108,39 @@ export function verdictOf({
       headline: { as: "problem", trouble: { as: "unreachable", domain: failed.address } },
       reach: reach?.as === "unreachable" ? undefined : reach,
     }
-  return { tone, headline, reach }
+  const trouble = reach ? domainTrouble[reach.as] : undefined
+  if (!reach || !trouble) return { tone, headline, reach }
+  return {
+    tone: reach.browser ? severity.dnsElsewhere : reachHealth[reach.as],
+    headline: { as: "problem", trouble: { as: trouble, domain: reach.domains[0] ?? "" } },
+    reach,
+  }
 }
 
-/** The domains a reach line names before counting the rest. */
-export const DOMAINS_NAMED = 2
+/** A running service is not fine while one of its domains is not: what to call it. */
+const domainTrouble: Partial<Record<Reach["as"], "unreachable" | "notSetUp" | "elsewhere">> = {
+  invalid: "notSetUp",
+  unreachable: "unreachable",
+  elsewhere: "elsewhere",
+}
+
+/** The service's addresses worst first: public domains by how people reach them, then those
+ * waiting on a cause said above, then private addresses. */
+export function addressesOf(
+  routes: Route[],
+  waiting: Overview["waiting"],
+  checks: (address: string) => BrowserCheck | undefined,
+): Route[] {
+  const rank = (route: Route) => {
+    if (route.kind !== "domain") return reachOrder.length + 1
+    if (waiting.has(route.address)) return reachOrder.length
+    return reachOrder.indexOf(seenOf(route, checks).as)
+  }
+  return routes
+    .map((route) => ({ route, rank: rank(route) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ route }) => route)
+}
+
+/** The addresses Overview lists before leading to Networking for the rest. */
+export const ADDRESSES_SHOWN = 3

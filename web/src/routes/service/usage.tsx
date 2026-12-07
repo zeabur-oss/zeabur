@@ -214,7 +214,7 @@ export function UsageGlance({
   const scale = (value?: number) => (value === undefined ? undefined : value * pods)
   const replicas = service.pods.length
   return (
-    <SummaryCardAside>
+    <SummaryCardAside className="justify-start">
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 type-meta text-muted-foreground">
           <span className="size-1.5 rounded-full bg-ok" aria-hidden="true" />
