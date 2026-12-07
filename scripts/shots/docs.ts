@@ -828,7 +828,7 @@ test("objects-create-review", async ({ page, shot }) => {
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
-// DNS, IP limits and deleting a project (docs/zh-TW/configure/dns.mdx, ip-limits.mdx, delete-project.mdx).
+// DNS, IP allow lists and deleting a project (docs/zh-TW/configure/dns.mdx, ip-limits.mdx, delete-project.mdx).
 test("cluster-domains", async ({ page, shot }) => {
   await page.goto("/cluster", { waitUntil: "networkidle" })
   await expect(page.locator("#cluster-domains")).toBeVisible()
@@ -839,10 +839,10 @@ test("ip-limit-form", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('section[aria-labelledby="net-ip"] li:first-child button').click()
-  await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible()
-  await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
-  await page.locator('[data-slot="dialog-content"] textarea').fill("203.0.113.0/24\n2001:db8::/32")
+  await page.locator('[data-testid="domain-access"]').first().click()
+  await expect(page.locator('[data-testid="domain-allow"]')).toBeVisible()
+  await page.locator('[data-testid="domain-allow"] [data-slot="switch"]').click()
+  await page.locator('[data-testid="domain-allow"] textarea').fill("203.0.113.0/24\n2001:db8::/32")
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("ip-limit-out-review", async ({ page, shot }) => {
@@ -850,7 +850,8 @@ test("ip-limit-out-review", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('section[aria-labelledby="net-ip"] li:last-child button').click()
+  await page.locator('[data-testid="reach-add"]').click()
+  await page.locator('[data-testid="limit-out"]').click()
   await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible()
   await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
   await page.locator('[data-slot="dialog-content"] textarea').fill("203.0.113.10\n198.51.100.0/24")

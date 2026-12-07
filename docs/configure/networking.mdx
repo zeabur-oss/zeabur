@@ -100,7 +100,7 @@ Rules are additive. A common setup is to **Isolate this service** first, then ad
 After isolation, the service's public domains stay unreachable until you add **Allow traffic from public domains**.
 </Callout>
 
-To let an isolated service connect to an external API, add the address to **Where its replicas can connect** under **IP limits** on the same page. See [Restrict incoming and outgoing IP addresses](./ip-limits.mdx).
+To let an isolated service connect to an external API, add the address with **Limit where this service can connect** under **Connection rules** on the same page. See [Restrict incoming and outgoing IP addresses](./ip-limits.mdx).
 
 To delete a rule, click its name to open the **Objects** page, then click **Delete** in the YAML view.
 
@@ -290,5 +290,5 @@ In the `TYPE` column of `get service`, a Service only for the cluster is `Cluste
 | **Port 5432 waits for an address from the load balancer** doesn't go away | Another service is already using that port on the node, or the cluster has no load balancer. Connect through an address under **On the nodes** meanwhile. Choose another port, or ask an administrator to check ServiceLB or install a load balancer such as MetalLB. |
 | Exposing a port returns a message that another service already exposes the same port | That port number is already exposed in the same project. Close the existing one first. |
 | Public domains time out after isolation | Add **Allow traffic from public domains**. |
-| A service can't connect to an external API after isolation | Isolation only allows connections within the same project and to DNS. Add the external API's address to **Where its replicas can connect** under **IP limits**. |
+| A service can't connect to an external API after isolation | Isolation only allows connections within the same project and to DNS. Add the external API's address with **Limit where this service can connect** under **Connection rules**. |
 | Connections still work after adding a rule | The cluster's network plugin doesn't support NetworkPolicy. |

@@ -160,13 +160,13 @@ If the domain is on a Gateway, the certificate is configured on the Gateway, and
 
 ## Redirect one domain to another
 
-You can set a redirect when the cluster serves domains with Traefik, or when the domain is on a Gateway. In the source domain's row, click **Redirect or password for app.example.com**, select **Send them to another domain**, and enter the **Domain to send them to**.
+You can set a redirect when the cluster serves domains with Traefik, or when the domain is on a Gateway. In the source domain's row, click **Access settings for app.example.com**, select **Send them to another domain**, and enter the **Domain to send them to**.
 
 Enter only the destination hostname, such as `www.example.com`. The redirect uses HTTPS and preserves the path: `app.example.com/docs` redirects to `https://www.example.com/docs`. The destination domain must already have its own DNS, route, and valid certificate.
 
 For **Redirect type**, choose **Temporary (302)** or **Permanent (301)**. Browsers remember permanent redirects and keep redirecting even after you turn them off, so test the destination with a temporary redirect first.
 
-![The redirect or password panel for app.example.com, with a choice between Show web and Send them to another domain, and Ask for a password below](../images/shots/domain-access.avif)
+![The access panel for app.example.com, with a choice between Show web and Send them to another domain, and Ask for a password below](../images/shots/domain-access.avif)
 
 Click **Add to changes**, review and apply from the bottom of the page, then open the source domain to test it. The redirect only applies to this domain. Other domains on the same route still show the original service. Wildcard domains can't be a redirect's source or destination.
 
@@ -176,7 +176,7 @@ To turn off a redirect, select **Show web** (`web` is the service name) in the s
 
 ## Require a password for visitors
 
-In the domain row, click **Redirect or password for app.example.com**, turn on **Ask for a password**, and enter a **Username** and **Password**. The username can't contain spaces or colons. The password must be at least 8 characters and no more than 72 bytes. Only domains the cluster serves with Traefik can have a password. You can't currently set one here for domains on a Gateway.
+In the domain row, click **Access settings for app.example.com**, turn on **Ask for a password**, and enter a **Username** and **Password**. The username can't contain spaces or colons. The password must be at least 8 characters and no more than 72 bytes. Only domains the cluster serves with Traefik can have a password. You can't currently set one here for domains on a Gateway.
 
 <Callout type="warn">
 First, confirm that all protected domains use HTTPS. Over HTTP alone, the username and password travel in plain text.
@@ -207,7 +207,7 @@ In the service's **Networking** tab, under **Public domains**, each domain row s
 | No **Add domain** button | Check for a private address under **Private network**, then confirm that you have permission to change domains. |
 | **Points elsewhere** | Compare the DNS records with the destination shown on screen. A CDN or proxy in front of the cluster can also cause this status. In that case, confirm that the CDN's origin points to the cluster. |
 | DNS is correct, but the certificate stays pending or shows **Certificate failed** | Expand **cert-manager says**. Check the issuer and the DNS records or entry point settings needed for validation. |
-| No redirect or password button | An Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
+| No access button | An Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
 | **Not confirmed** status, or the browser can't connect | Check DNS, the entry address, service readiness, and connection rules, in that order. Zeabur OSS checks from inside the cluster, so its results may differ from your browser's. |
 
 To temporarily block visitors while keeping the domain and service, use [maintenance mode](./maintenance.mdx).

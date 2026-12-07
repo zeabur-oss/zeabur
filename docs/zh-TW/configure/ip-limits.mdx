@@ -3,12 +3,12 @@ title: 限制能連入和連出的 IP
 description: 只讓指定的 IP 開啟服務的網域，並限制服務的 Pod 能連到哪些 IP。
 ---
 
-進入服務**網路**，在 **IP 限制**設定兩件事：**誰能開啟網域**只讓指定的 IP 或 CIDR 範圍連到服務的公開網域，**能連到哪裡**限制服務的 Pod 能主動連到哪些 IP。兩項各自獨立，檢查後套用才會寫進叢集。
+兩項設定都在服務的**網路**：網域的 **app.example.com 的存取設定**面板可以只讓指定的 IP 或 CIDR 範圍開啟網域，**連線規則**的**限制此服務能連到哪裡**則限制服務的 Pod 能主動連到哪些 IP。兩項各自獨立，檢查後套用才會寫進叢集。
 
 ## 開始前
 
-- 誰能開啟網域：網域要用 Traefik 提供的 Ingress。Gateway 的網域（HTTPRoute）沒有對應的設定，服務只有 Gateway 的網域時，面板會寫**透過 Gateway 的網域不能在這裡限制**。
-- 能連到哪裡：叢集的網路外掛要支援 NetworkPolicy。K3s 內建的控制器就支援。外掛不支援時，物件建得起來，但不會擋任何連線。
+- 只讓部分 IP 開啟網域：網域要用 Traefik 提供的 Ingress。Gateway 的網域（HTTPRoute）沒有對應的設定，面板裡也不會有這個開關。
+- 限制能連到哪裡：叢集的網路外掛要支援 NetworkPolicy。K3s 內建的控制器就支援。外掛不支援時，物件建得起來，但不會擋任何連線。
 - 有權修改專案的網域和 NetworkPolicy。服務由 Helm、Argo CD 或 Flux 管理時，要回到原本的 values 或 Git 儲存庫修改。
 - 這和專案設定裡的**隔離**是兩回事。隔離管其他專案能不能連進來，IP 限制是針對單一服務，不會改動專案的 `zeabur-project` 規則。
 
@@ -19,23 +19,23 @@ description: 只讓指定的 IP 開啟服務的網域，並限制服務的 Pod �
 
 ### 輸入允許的 IP
 
-在 **IP 限制**的**誰能開啟網域**按**編輯**，打開**只允許這些 IP**，一行輸入一個 IP 或 CIDR 範圍，例如 `203.0.113.0/24`。IPv4 和 IPv6 都可以。
+在網域列按 **app.example.com 的存取設定**，打開**只讓這些 IP 開啟網域**，一行輸入一個 IP 或 CIDR 範圍，例如 `203.0.113.0/24`。IPv4 和 IPv6 都可以。
 
-![誰能開啟 web 的編輯畫面，打開只允許這些 IP，並輸入兩行 IP 範圍](../images/shots/ip-limit-form.avif)
+![app.example.com 的存取設定面板，打開只讓這些 IP 開啟網域，並輸入兩行 IP 範圍](../images/shots/ip-limit-form.avif)
 
 </Step>
 <Step>
 
 ### 檢查並套用
 
-按**檢查變更**，確認清單，再套用。這個服務每個走 Traefik 的 Ingress 都會設一份限制，同一個 Ingress 上所有網域都適用，包括別的服務共用的網域。
+按**加入變更**，從頁面下方檢查並套用。同一個 Ingress 上的所有網域都會套用這份清單，Ingress 還有其他網域時，面板會列出來。
 
 其他 IP 開啟網域時會得到 403。限制排在 Ingress 的中介層最前面，早於轉址和密碼。
 
 </Step>
 </Steps>
 
-不想限制時，回到同一個面板關掉開關。每次修改都是整份清單取代前一份。
+不想限制時，回到同一個面板關掉開關。每次修改都是整份清單取代前一份。設了清單的網域，網域列會標示**只限部分 IP**。
 
 ### Traefik 看到的 IP
 
@@ -68,7 +68,7 @@ spec:
 
 ### 輸入允許連到的 IP
 
-在**能連到哪裡**按**編輯**，打開**只允許連到這些 IP**，一行輸入一個 IP 或 CIDR 範圍。單獨的 IP 會寫成 `/32`（IPv6 是 `/128`）。
+在**連線規則**打開**新增規則**，選**限制此服務能連到哪裡**，再打開**只允許連到這些 IP**，一行輸入一個 IP 或 CIDR 範圍。單獨的 IP 會寫成 `/32`（IPv6 是 `/128`）。
 
 清單可以留空。留空時，服務只能連到同專案的服務和 DNS。
 
@@ -98,7 +98,7 @@ spec:
 
 兩種限制都是一般的 Kubernetes 物件，沒有 finalizer，也沒有依賴 Zeabur 開源版的欄位。移除 Zeabur 開源版之後仍然有效。
 
-**誰能開啟網域**：每個 Ingress 會有一個 Middleware，名稱是 `<Ingress 名稱>-ip-allow`，`ownerReferences` 指向 Ingress，Ingress 的 annotation `traefik.ingress.kubernetes.io/router.middlewares` 會列出這個 Middleware。要移除，先從 annotation 拿掉 `<專案>-<Ingress 名稱>-ip-allow@kubernetescrd`，再刪 Middleware。要是先刪 Middleware，Traefik 會找不到，網域會回 404。
+**只讓部分 IP 開啟網域**：每個 Ingress 會有一個 Middleware，名稱是 `<Ingress 名稱>-ip-allow`，`ownerReferences` 指向 Ingress，Ingress 的 annotation `traefik.ingress.kubernetes.io/router.middlewares` 會列出這個 Middleware。要移除，先從 annotation 拿掉 `<專案>-<Ingress 名稱>-ip-allow@kubernetescrd`，再刪 Middleware。要是先刪 Middleware，Traefik 會找不到，網域會回 404。
 
 ```sh
 kubectl -n shop annotate ingress api traefik.ingress.kubernetes.io/router.middlewares-
@@ -107,7 +107,7 @@ kubectl -n shop delete middleware api-ip-allow
 
 上面的 annotation 指令會移除整個清單。Ingress 還有轉址、密碼等其他中介層時，改用 `kubectl edit`，只拿掉這一項。
 
-**能連到哪裡**：NetworkPolicy 名稱是 `<服務名稱>-egress-limit`，`policyTypes` 只有 `Egress`。刪掉這個 NetworkPolicy，限制就解除：
+**限制此服務能連到哪裡**：NetworkPolicy 名稱是 `<服務名稱>-egress-limit`，`policyTypes` 只有 `Egress`。刪掉這個 NetworkPolicy，限制就解除：
 
 ```sh
 kubectl -n shop delete networkpolicy api-egress-limit

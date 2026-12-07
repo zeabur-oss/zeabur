@@ -160,13 +160,13 @@ kubectl get clusterissuer letsencrypt-dns
 
 ## 将一个域名重定向到另一个域名
 
-集群用 Traefik 提供域名，或域名挂在 Gateway 上时，才能设置重定向。在来源域名行点击 **app.example.com 的重定向或密码**，选择**转到另一个域名**，输入**要转到的域名**。
+集群用 Traefik 提供域名，或域名挂在 Gateway 上时，才能设置重定向。在来源域名行点击 **app.example.com 的访问设置**，选择**转到另一个域名**，输入**要转到的域名**。
 
 只填目标主机名，例如 `www.example.com`。重定向后使用 HTTPS，并保留路径，`app.example.com/docs` 会重定向到 `https://www.example.com/docs`。目标域名需要先有自己的 DNS、路由与可用证书。
 
 **重定向类型**可选**临时（302）** 或**永久（301）**。浏览器会记住永久重定向，之后即使取消也会继续跳转，因此先用临时重定向确认目标。
 
-![app.example.com 的重定向或密码面板，可以选择显示 web 或转到另一个域名，下方有要求输入密码](../images/shots/domain-access.avif)
+![app.example.com 的访问设置面板，可以选择显示 web 或转到另一个域名，下方有要求输入密码](../images/shots/domain-access.avif)
 
 点击**加入变更**，从页面底部检查并应用，再打开来源域名测试。重定向只对这个域名生效，同一条路由的其他域名仍会显示原服务。通配符域名不能作为重定向的来源或目标。
 
@@ -176,7 +176,7 @@ kubectl get clusterissuer letsencrypt-dns
 
 ## 让访客先输入密码
 
-在域名行点击 **app.example.com 的重定向或密码**，开启**要求输入密码**，填写**用户名**与**密码**。用户名不能包含空格或冒号，密码至少 8 个字符，最多 72 个字节。只有集群用 Traefik 提供的域名能设置密码，挂在 Gateway 上的域名目前不能在这里设置。
+在域名行点击 **app.example.com 的访问设置**，开启**要求输入密码**，填写**用户名**与**密码**。用户名不能包含空格或冒号，密码至少 8 个字符，最多 72 个字节。只有集群用 Traefik 提供的域名能设置密码，挂在 Gateway 上的域名目前不能在这里设置。
 
 <Callout type="warn">
 先确认所有受保护的域名都有 HTTPS。只有 HTTP 时，账号密码会以明文传输。
@@ -207,7 +207,7 @@ kubectl get clusterissuer letsencrypt-dns
 | 没有**添加域名** | 先查看**私有网络**中有没有私有地址，再确认你有修改域名的权限。 |
 | **指向别处** | 核对 DNS 记录和界面列出的目标。前面有 CDN 或代理时也会显示这个状态，此时需要确认 CDN 的源站指向集群。 |
 | DNS 正确，证书一直在签发或**证书签发失败** | 展开 **cert-manager 的消息**，核对签发者，以及验证所需的 DNS 记录或入口配置。 |
-| 没有重定向或密码按钮 | 域名由 Traefik 以外的 Ingress controller 提供。Ingress controller 是集群中接收外部请求的组件，需要在那个组件自己的配置中处理。 |
+| 没有访问设置按钮 | 域名由 Traefik 以外的 Ingress controller 提供。Ingress controller 是集群中接收外部请求的组件，需要在那个组件自己的配置中处理。 |
 | 状态为**尚未确认**，或浏览器无法访问 | 依次核对 DNS、入口地址、服务是否就绪和连接规则。Zeabur 开源版从集群内检查，结果可能与你的浏览器不同。 |
 
 要暂时阻止访客访问，同时保留域名和服务，使用[维护模式](./maintenance.mdx)。

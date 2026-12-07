@@ -160,13 +160,13 @@ kubectl get clusterissuer letsencrypt-dns
 
 ## 將一個網域轉到另一個網域
 
-叢集用 Traefik 提供網域，或網域掛在 Gateway 上時，才能設定轉址。在來源網域列按 **app.example.com 的轉址或密碼**，選**轉到另一個網域**，輸入**要轉到的網域**。
+叢集用 Traefik 提供網域，或網域掛在 Gateway 上時，才能設定轉址。在來源網域列按 **app.example.com 的存取設定**，選**轉到另一個網域**，輸入**要轉到的網域**。
 
 只填目標主機名稱，例如 `www.example.com`。轉址後使用 HTTPS，路徑保留，`app.example.com/docs` 會轉到 `https://www.example.com/docs`。目標網域要先有自己的 DNS、路由與可用憑證。
 
 **轉址類型**可選**暫時（302）** 或**永久（301）**。瀏覽器會記住永久轉址，之後取消也會繼續轉址，所以先用暫時轉址確認目標。
 
-![app.example.com 的轉址或密碼面板，可以選顯示 web 或轉到另一個網域，下方有要求輸入密碼](../images/shots/domain-access.avif)
+![app.example.com 的存取設定面板，可以選顯示 web 或轉到另一個網域，下方有要求輸入密碼](../images/shots/domain-access.avif)
 
 按**加入變更**，從頁面下方檢查並套用，再開啟來源網域測試。轉址只對這個網域生效，同一條路由的其他網域照樣顯示原服務。萬用字元網域不能當轉址的來源或目標。
 
@@ -176,7 +176,7 @@ kubectl get clusterissuer letsencrypt-dns
 
 ## 讓訪客先輸入密碼
 
-在網域列按 **app.example.com 的轉址或密碼**，開啟**要求輸入密碼**，填入**使用者名稱**與**密碼**。使用者名稱不能有空格或冒號，密碼至少 8 個字元，最多 72 個位元組。只有叢集用 Traefik 提供的網域能設密碼，掛在 Gateway 上的網域目前不能在這裡設定。
+在網域列按 **app.example.com 的存取設定**，開啟**要求輸入密碼**，填入**使用者名稱**與**密碼**。使用者名稱不能有空格或冒號，密碼至少 8 個字元，最多 72 個位元組。只有叢集用 Traefik 提供的網域能設密碼，掛在 Gateway 上的網域目前不能在這裡設定。
 
 <Callout type="warn">
 先確認受保護的所有網域都有 HTTPS。只有 HTTP 時，帳號密碼會以明文傳送。
@@ -207,7 +207,7 @@ kubectl get clusterissuer letsencrypt-dns
 | 沒有**新增網域** | 先看**私有網路**有沒有私有位址，再確認你有修改網域的權限。 |
 | **指向別處** | 核對 DNS 紀錄和畫面列出的目標。前面有 CDN 或代理時也會顯示這個狀態，這時要確認 CDN 的來源指到叢集。 |
 | DNS 正確，憑證一直在簽發或**憑證簽發失敗** | 展開 **cert-manager 的訊息**，核對簽發者，以及驗證要用的 DNS 紀錄或入口設定。 |
-| 沒有轉址或密碼按鈕 | 網域由 Traefik 以外的 Ingress controller 提供。Ingress controller 是叢集裡接收外部請求的元件，要在那個元件自己的設定處理。 |
+| 沒有存取設定按鈕 | 網域由 Traefik 以外的 Ingress controller 提供。Ingress controller 是叢集裡接收外部請求的元件，要在那個元件自己的設定處理。 |
 | 狀態**尚未確認**，或瀏覽器連不上 | 依序核對 DNS、入口位址、服務是否就緒和連線規則。Zeabur 開源版從叢集裡檢查，結果可能和你的瀏覽器不同。 |
 
 要暫時擋住訪客、保留網域和服務，用[維護模式](./maintenance.mdx)。

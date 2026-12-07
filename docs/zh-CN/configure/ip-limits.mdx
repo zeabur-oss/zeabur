@@ -3,12 +3,12 @@ title: 限制入站和出站 IP
 description: 只允许指定的 IP 访问服务的域名，并限制服务的副本能连接哪些 IP。
 ---
 
-进入服务的**网络**，在 **IP 限制**中配置两项限制：**谁能打开域名**只允许指定的 IP 或 CIDR 范围访问服务的公开域名，**能连到哪里**限制服务的副本能主动连接哪些 IP。两项配置相互独立，检查并应用后才会写入集群。
+两项设置都在服务的**网络**中：域名的 **app.example.com 的访问设置**面板可以只让指定的 IP 或 CIDR 范围打开域名，**连接规则**中的**限制此服务能连到哪里**则限制服务的副本能主动连接哪些 IP。两项配置相互独立，检查并应用后才会写入集群。
 
 ## 开始前
 
-- 谁能访问域名：域名必须使用 Traefik 提供的 Ingress。Gateway 域名（HTTPRoute）没有对应的配置，服务只有 Gateway 域名时，面板会显示**通过 Gateway 的域名无法在这里限制**。
-- 能连到哪里：集群的网络插件需要支持 NetworkPolicy，K3s 内置的控制器就支持。插件不支持时，对象仍然能创建，但不会阻止任何连接。
+- 只让部分 IP 打开域名：域名必须使用 Traefik 提供的 Ingress。Gateway 域名（HTTPRoute）没有对应的配置，面板中也没有这个开关。
+- 限制能连到哪里：集群的网络插件需要支持 NetworkPolicy，K3s 内置的控制器就支持。插件不支持时，对象仍然能创建，但不会阻止任何连接。
 - 需要有修改项目域名和 NetworkPolicy 的权限。服务由 Helm、Argo CD 或 Flux 管理时，需要在原来的 values 或 Git 仓库中修改。
 - 这与项目设置中的**隔离**不同。隔离控制其他项目能否连接进来，IP 限制针对单个服务，不会修改项目的 `zeabur-project` 规则。
 
@@ -19,23 +19,23 @@ description: 只允许指定的 IP 访问服务的域名，并限制服务的副
 
 ### 输入允许的 IP
 
-在 **IP 限制**的**谁能打开域名**中点击**编辑**，开启**只允许这些 IP**，每行输入一个 IP 或 CIDR 范围，例如 `203.0.113.0/24`。支持 IPv4 和 IPv6。
+在域名行点击 **app.example.com 的访问设置**，开启**只让这些 IP 打开域名**，每行输入一个 IP 或 CIDR 范围，例如 `203.0.113.0/24`。支持 IPv4 和 IPv6。
 
-![谁能访问 web 的编辑界面，已开启只允许这些 IP，并输入两行 IP 范围](../images/shots/ip-limit-form.avif)
+![app.example.com 的访问设置面板，已开启只让这些 IP 打开域名，并输入两行 IP 范围](../images/shots/ip-limit-form.avif)
 
 </Step>
 <Step>
 
 ### 检查并应用
 
-点击**检查变更**，确认列表后应用。这个服务每个通过 Traefik 的 Ingress 都会配置一份限制，同一个 Ingress 上的所有域名都适用，包括其他服务共用的域名。
+点击**加入变更**，从页面底部检查并应用。同一个 Ingress 上的所有域名都会使用这份列表，Ingress 还有其他域名时，面板会列出来。
 
 其他 IP 访问域名时会收到 403 响应。限制位于 Ingress 中间件列表的最前面，先于重定向和密码验证执行。
 
 </Step>
 </Steps>
 
-要取消限制，回到同一个面板关闭开关。每次修改都会用完整列表替换原来的列表。
+要取消限制，回到同一个面板关闭开关。每次修改都会用完整列表替换原来的列表。设置了列表的域名，域名行会标出**仅限部分 IP**。
 
 ### Traefik 看到的 IP
 
@@ -68,7 +68,7 @@ spec:
 
 ### 输入允许连接的 IP
 
-在**能连到哪里**中点击**编辑**，开启**只允许连到这些 IP**，每行输入一个 IP 或 CIDR 范围。单个 IP 会写成 `/32`（IPv6 为 `/128`）。
+在**连接规则**中打开**添加规则**，选择**限制此服务能连到哪里**，再开启**只允许连到这些 IP**，每行输入一个 IP 或 CIDR 范围。单个 IP 会写成 `/32`（IPv6 为 `/128`）。
 
 列表可以留空。留空时，服务只能连接同一项目中的服务和 DNS。
 
@@ -98,7 +98,7 @@ spec:
 
 这两种限制都是普通的 Kubernetes 对象，没有 finalizer，也没有依赖 Zeabur 开源版的字段。移除 Zeabur 开源版后仍然有效。
 
-**谁能打开域名**：每个 Ingress 都有一个 Middleware，名称为 `<Ingress 名称>-ip-allow`，`ownerReferences` 指向 Ingress，Ingress 的 annotation `traefik.ingress.kubernetes.io/router.middlewares` 中会列出这个 Middleware。要移除限制，先从 annotation 中移除 `<项目>-<Ingress 名称>-ip-allow@kubernetescrd`，再删除 Middleware。要是先删除 Middleware，Traefik 会找不到，域名会返回 404。
+**只让部分 IP 打开域名**：每个 Ingress 都有一个 Middleware，名称为 `<Ingress 名称>-ip-allow`，`ownerReferences` 指向 Ingress，Ingress 的 annotation `traefik.ingress.kubernetes.io/router.middlewares` 中会列出这个 Middleware。要移除限制，先从 annotation 中移除 `<项目>-<Ingress 名称>-ip-allow@kubernetescrd`，再删除 Middleware。要是先删除 Middleware，Traefik 会找不到，域名会返回 404。
 
 ```sh
 kubectl -n shop annotate ingress api traefik.ingress.kubernetes.io/router.middlewares-
@@ -107,7 +107,7 @@ kubectl -n shop delete middleware api-ip-allow
 
 上面的 annotation 命令会移除整个列表。Ingress 还有重定向、密码验证等其他中间件时，改用 `kubectl edit`，只移除这一项。
 
-**能连到哪里**：NetworkPolicy 名称为 `<服务名称>-egress-limit`，`policyTypes` 只有 `Egress`。删除这个 NetworkPolicy 即可解除限制：
+**限制此服务能连到哪里**：NetworkPolicy 名称为 `<服务名称>-egress-limit`，`policyTypes` 只有 `Egress`。删除这个 NetworkPolicy 即可解除限制：
 
 ```sh
 kubectl -n shop delete networkpolicy api-egress-limit

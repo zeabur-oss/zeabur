@@ -12,6 +12,7 @@ import GlobeIcon from "~icons/ph/globe"
 import HardHatIcon from "~icons/ph/hard-hat"
 import HourglassMediumIcon from "~icons/ph/hourglass-medium-bold"
 import LockKeyIcon from "~icons/ph/lock-key"
+import ShieldCheckIcon from "~icons/ph/shield-check"
 import LockSimpleBoldIcon from "~icons/ph/lock-simple-bold"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import PlugsIcon from "~icons/ph/plugs"
@@ -76,7 +77,6 @@ import { exposureOf, imagePorts, isPort, likelyPort } from "@/model/private-addr
 import { generatedHost, rightsOf } from "@/model/image-service"
 import { refusedPlaces } from "@/routes/project/data"
 import { hasNodePort } from "@/model/port-addresses"
-import { IpLimits } from "@/routes/service/ip-limits"
 import { ServiceAddresses } from "@/routes/service/service-addresses"
 import { Reachability } from "@/routes/service/reachability"
 
@@ -563,13 +563,6 @@ export function NetworkingTab({
           />
         </>
       )}
-      <IpLimits
-        project={project}
-        service={service}
-        ingresses={ingressesOf(network, service)}
-        gateway={routesOf(network, service).some(isGateway)}
-        reachability={reachability?.services.find((s) => s.service === service.id)}
-      />
       {reachability ? (
         <ReachabilityFor
           project={project}
@@ -757,10 +750,6 @@ function withAccess(route?: Schemas.Route): Schemas.Route | undefined {
   return route && (isGateway(route) || servedByTraefik(route)) ? route : undefined
 }
 
-/** The Ingresses of a service that Traefik serves, which an IP limit can list a middleware on. */
-const ingressesOf = (network: Network, service: Service) =>
-  routesOf(network, service).filter((r) => !isGateway(r) && servedByTraefik(r))
-
 const isGateway = (route: Schemas.Route) => route.origin.kind === "HTTPRoute"
 
 const servedByTraefik = (route: Schemas.Route) => !route.class || route.class.includes("traefik")
@@ -820,6 +809,12 @@ function AccessMarks({ route, host }: { route?: Schemas.Route; host?: string | n
           {t("domainAccess.protected")}
         </span>
       ) : null}
+      {route.ipAllow ? (
+        <span className="flex shrink-0 items-center gap-1 type-meta text-muted-foreground">
+          <ShieldCheckIcon aria-hidden="true" />
+          {t("domainAccess.allowed")}
+        </span>
+      ) : null}
     </>
   )
 }
@@ -841,6 +836,7 @@ function AccessButton({ route, host, ...rest }: RowDrawerProps) {
           service={rest.service}
           route={route}
           host={host}
+          traefik={!isGateway(route) && servedByTraefik(route)}
           plan={rest.plan}
           onClose={onClose}
         />
