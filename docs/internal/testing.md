@@ -14,6 +14,7 @@ that level cannot see: wiring, a real kube-apiserver, a real browser [pyramid].
 | Unit, property and fixture tests | the pure crates (`zeabur-graph`, `-plan`, `-gaps`, `-modules`, `-recommend`, …) and [`fixtures/`](../../fixtures/README.md) | the rules: projection, plans, diagnoses, gaps. Properties where an invariant exists (a planned change projects back to exactly what was asked) [quickcheck]; examples for known edges and past bugs, which random inputs rarely reach [proptest-limits] |
 | API tests over the in-memory cluster | `crates/zeabur-api/tests/it`, one test binary (helpers shared with the cluster tests in `tests/common`) | the HTTP API end to end: routes, status codes, problems, what leaves the server |
 | Cluster tests on k3s | `crates/*/tests/kubernetes.rs`, `#[ignore]`d ([CONTRIBUTING](../../CONTRIBUTING.md#tests)); each test's namespace and person come from `zeabur-test-support`'s `sandbox` | what only kube-apiserver decides: acting as the person, RBAC refusals, `test` preconditions, field managers, concurrent writes. The in-memory cluster is a fake; what it claims about kube-apiserver is checked here, by one suite of write behaviors run against both (`crates/zeabur-kube/tests/contract`) [swe-doubles] |
+| Scenes | [`fixtures/scenes`](../../fixtures/scenes), objects of one namespace captured from a real cluster on a VM (`make.sh` makes the state, `cargo xtask capture-scene` reads it). The API tests (`tests/it/scenes.rs`), the demo (`ZEABUR_DEMO_SCENES`) and `web/e2e/demo` load the same scene | that the API and the pages read what a real cluster writes: a crash loop as kubelet reports it, a rollback as the Deployment controller records it. Times are offsets from the capture, so a test fixes its clock and asserts the conclusion, not how many objects there are |
 | Browser tests (Playwright) | `web/e2e` (local mode, `scripts/e2e-ui.sh`) and `web/e2e/full` (in a cluster with Zeabur Identity, `scripts/e2e.sh`; the specs that need Zeabur Builder or the database operators run in the nightly `e2e-full` job) | user journeys and what only a browser shows: the CSP, masked values on screen, keyboard use, passkey sign-in. Logic in the interface is tested with `bun test` [e2e-good] |
 | Zeabur Proxy's canary | `scripts/e2e-proxy.sh` (`cargo xtask e2e-proxy`), in a cluster with VictoriaLogs and `proxy.enabled` (and VictoriaMetrics for the metrics part) | that a person reads no other namespace's log lines or series, however the request is put. A check that fails for a known reason outside Zeabur OSS prints `skip` with the reason and the run goes on. The proxy's attack table, property and fuzz target cover its parser in `cargo test` and the `fuzz` job (nightly). It runs in the `canary` job, nightly; a failure opens or updates the issue "Nightly canary failing" |
 
@@ -33,6 +34,13 @@ mode, one cluster-admin person):
 | `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed (local mode runs without it) |
 | `problems.spec.ts` | the states a test cluster does not reach on its own, stubbed |
 | `usage.spec.ts` | the usage and history pages in every state, stubbed |
+
+In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `ui` job of every
+pull request):
+
+| File | Why |
+|---|---|
+| `scene.spec.ts` | the pages show the scene `crashloop` as the API reads it: the worker that keeps crashing needs attention, the rolled-back service runs its first image |
 
 In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):
 

@@ -6,6 +6,7 @@ mod e2e_proxy;
 mod openapi;
 mod output;
 mod process;
+mod scene;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,6 +38,15 @@ enum Task {
     /// KUBECONFIG pointing at it. `ZEABUR_NAMESPACE`, `ZEABUR_PROXY_SERVICE` and `ZEABUR_LOGS_URL`
     /// say where they run; `ZEABUR_PROXY_E2E_KEEP=1` keeps what it made.
     E2eProxy,
+    /// Write the namespace `SCENE` of the current kubeconfig context as the scene
+    /// `fixtures/scenes/SCENE`, with its times as offsets from now. Run it on a VM's cluster
+    /// soon after the scene's `make.sh`: Events last about an hour.
+    CaptureScene {
+        scene: String,
+        /// One sentence: what the scene shows.
+        #[arg(long)]
+        description: String,
+    },
     /// Regenerate `crates/zeabur-api/openapi.yaml` from the handlers, then
     /// `web/src/api/zeabur.ts` and `web/src/api/rules.ts` from it. Runs inside `nix develop`.
     Openapi,
@@ -70,6 +80,7 @@ impl Task {
                 checkout::Pin::parse(&pin).and_then(|pin| checkout::checkout(&dir, &pin, &url))
             }
             Self::E2eProxy => e2e_proxy::run(),
+            Self::CaptureScene { scene, description } => scene::capture(&scene, &description),
             Self::Openapi => openapi::generate(),
         }
     }

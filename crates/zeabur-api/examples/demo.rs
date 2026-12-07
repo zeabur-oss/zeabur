@@ -13,6 +13,10 @@
 //!
 //! `ZEABUR_DEMO_NOW=2026-10-26T09:00:00Z` (RFC 3339) is the "now" of every relative object time and
 //! of plan expiry.
+//!
+//! `ZEABUR_DEMO_SCENES=crashloop` adds each named scene of `fixtures/scenes/` as a project: objects
+//! captured from a real cluster (see `zeabur_test_support::scene`).
+//!
 //! `ZEABUR_DEMO_FORBID=events.events.k8s.io,pods` refuses those cluster-wide reads (`nodes`,
 //! `pods`, `nodes.metrics.k8s.io`, `events.events.k8s.io`, `plans.upgrade.cattle.io`), to see a
 //! section's permission state; the listed kinds but `pods` are also refused in every namespace
@@ -109,9 +113,7 @@ use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::images::registry::{Answer, Get, Transport};
 use zeabur_core::problem::Problem;
-use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
-use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node, Pod, Secret};
-use zeabur_kube::k8s_openapi::api::events::v1::Event;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
@@ -120,6 +122,7 @@ use zeabur_kube::{
     Cluster, ClusterFacts, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
 use zeabur_modules::alertmanager as am;
+use zeabur_test_support::scene::Scene;
 
 fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).expect("valid example object")
@@ -569,138 +572,43 @@ const DEMO_DATA: [(&str, &str); 11] = [
     ("", include_str!("demo-data/cluster.yaml")),
 ];
 
-struct DemoData {
-    objects: Vec<NamespaceObjects>,
-    events: BTreeMap<String, Vec<Event>>,
-    replica_sets: BTreeMap<String, Vec<ReplicaSet>>,
-    nodes: Vec<Node>,
-}
-
-impl DemoData {
-    fn load() -> Self {
-        let mut files: Vec<(&str, String)> = DEMO_DATA
-            .iter()
-            .map(|(namespace, source)| (*namespace, (*source).to_owned()))
-            .collect();
-        if wrong_port().is_some() {
-            for (namespace, source) in &mut files {
-                if *namespace == "lab" {
-                    source.push_str("\n---\n");
-                    source.push_str(include_str!("demo-data/lab-wrong-port.yaml"));
-                }
+/// The demo's own objects, then the scenes `ZEABUR_DEMO_SCENES` names (`crashloop,…`), each in
+/// the namespace of its name.
+fn demo_data() -> Scene {
+    let mut files: Vec<(&str, String)> = DEMO_DATA
+        .iter()
+        .map(|(namespace, source)| (*namespace, (*source).to_owned()))
+        .collect();
+    if wrong_port().is_some() {
+        for (namespace, source) in &mut files {
+            if *namespace == "lab" {
+                source.push_str("\n---\n");
+                source.push_str(include_str!("demo-data/lab-wrong-port.yaml"));
             }
         }
-        let files: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(namespace, source)| (*namespace, source.as_str()))
-            .collect();
-        Self::parse(&files, clock())
     }
-
-    fn parse(files: &[(&str, &str)], now: Timestamp) -> Self {
-        let mut data = Self {
-            objects: Vec::new(),
-            events: BTreeMap::new(),
-            replica_sets: BTreeMap::new(),
-            nodes: Vec::new(),
-        };
-        for (namespace, source) in files {
-            let mut objects = NamespaceObjects {
-                namespace: (*namespace).to_owned(),
-                ..NamespaceObjects::default()
-            };
-            for mut manifest in
-                serde_saphyr::from_multiple::<Value>(source).expect("valid demo-data YAML")
-            {
-                resolve_times(&mut manifest, now);
-                let kind = manifest
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                match kind.as_str() {
-                    "Deployment" => objects.deployments.push(from(manifest)),
-                    "StatefulSet" => objects.stateful_sets.push(from(manifest)),
-                    "DaemonSet" => objects.daemon_sets.push(from(manifest)),
-                    "Job" => objects.jobs.push(from(manifest)),
-                    "CronJob" => objects.cron_jobs.push(from(manifest)),
-                    "Pod" => objects.pods.push(from(manifest)),
-                    "Service" => objects.services.push(from(manifest)),
-                    "ConfigMap" => objects.config_maps.push(from(manifest)),
-                    "PersistentVolumeClaim" => {
-                        objects.persistent_volume_claims.push(from(manifest));
-                    }
-                    "Ingress" => objects.ingresses.push(from(manifest)),
-                    "HTTPRoute" => objects.http_routes.push(from(manifest)),
-                    "Secret" => {
-                        let mut secret: Secret = from(manifest);
-                        let key_count = secret.data.take().map_or(0, |data| data.len());
-                        objects.secrets.push(SecretSummary { secret, key_count });
-                    }
-                    "ReplicaSet" => data
-                        .replica_sets
-                        .entry((*namespace).to_owned())
-                        .or_default()
-                        .push(from(manifest)),
-                    "Event" => data
-                        .events
-                        .entry((*namespace).to_owned())
-                        .or_default()
-                        .push(from(manifest)),
-                    "Node" => data.nodes.push(from(manifest)),
-                    other => unreachable!("demo-data/{namespace}.yaml: unknown kind {other}"),
-                }
-            }
-            if !namespace.is_empty() {
-                data.objects.push(objects);
-            }
-        }
-        data
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(namespace, source)| (*namespace, source.as_str()))
+        .collect();
+    let mut data = Scene::parse(&files, clock()).expect("valid demo-data");
+    for name in scenes() {
+        let scene = Scene::load(&name, clock()).expect("a scene in fixtures/scenes");
+        data.objects.extend(scene.objects);
+        data.events.extend(scene.events);
+        data.replica_sets.extend(scene.replica_sets);
     }
+    data
 }
 
-/// The time `text` names, if it is `now` with an optional signed offset.
-fn relative_time(text: &str, now: Timestamp) -> Option<String> {
-    let rest = text.strip_prefix("now")?;
-    if rest.is_empty() {
-        return Some(now.to_string());
-    }
-    let (sign, mut rest) = match rest.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, rest.strip_prefix('+')?),
-    };
-    let mut seconds = 0_i64;
-    while !rest.is_empty() {
-        let (count, tail) = rest.split_at(rest.find(|c: char| !c.is_ascii_digit())?);
-        let mut chars = tail.chars();
-        let unit = match chars.next()? {
-            'd' => 86_400,
-            'h' => 3_600,
-            'm' => 60,
-            's' => 1,
-            _ => return None,
-        };
-        seconds += count.parse::<i64>().ok()? * unit;
-        rest = chars.as_str();
-    }
-    now.checked_add(SignedDuration::from_secs(sign * seconds))
-        .ok()
-        .map(|time| time.to_string())
-}
-
-fn resolve_times(value: &mut Value, now: Timestamp) {
-    match value {
-        Value::String(text) => {
-            if let Some(time) = relative_time(text, now) {
-                *text = time;
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(|item| resolve_times(item, now)),
-        Value::Object(fields) => fields
-            .values_mut()
-            .for_each(|item| resolve_times(item, now)),
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
-    }
+/// The scenes `ZEABUR_DEMO_SCENES` names, comma-separated.
+fn scenes() -> Vec<String> {
+    std::env::var("ZEABUR_DEMO_SCENES")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn state() -> State {
@@ -750,7 +658,7 @@ fn state() -> State {
             ]),
         ));
     }
-    let data = DemoData::load();
+    let data = demo_data();
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
         place(&mut project.pods);
@@ -774,7 +682,7 @@ fn state() -> State {
             username: "zeabur:alice".to_owned(),
             groups: vec!["zeabur:admins".to_owned()],
         },
-        namespaces: vec![
+        namespaces: [
             namespace("shop", true),
             namespace("blog", true),
             namespace("lab", true),
@@ -786,7 +694,10 @@ fn state() -> State {
             namespace("default", false),
             namespace("kube-system", false),
             namespace("zeabur-api-tokens", false),
-        ],
+        ]
+        .into_iter()
+        .chain(scenes().iter().map(|name| namespace(name, true)))
+        .collect(),
         objects,
         printer_columns: printer_columns(),
         events: data.events,
@@ -4000,26 +3911,6 @@ mod tests {
     }
 
     #[test]
-    fn relative_times_count_from_the_clock() {
-        let now = at_noon();
-        assert_eq!(
-            relative_time("now", now).as_deref(),
-            Some("2026-10-26T12:00:00Z")
-        );
-        assert_eq!(
-            relative_time("now-2d4h30m", now).as_deref(),
-            Some("2026-10-24T07:30:00Z")
-        );
-        assert_eq!(
-            relative_time("now+90s", now).as_deref(),
-            Some("2026-10-26T12:01:30Z")
-        );
-        assert_eq!(relative_time("nowhere", now), None);
-        assert_eq!(relative_time("now-3w", now), None);
-        assert_eq!(relative_time("2026-10-26T12:00:00Z", now), None);
-    }
-
-    #[test]
     fn the_agent_builder_reads_as_its_definition() {
         let builders =
             zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
@@ -4029,7 +3920,7 @@ mod tests {
 
     #[test]
     fn manifests_parse_into_kubernetes_types() {
-        let data = DemoData::parse(&DEMO_DATA, at_noon());
+        let data = Scene::parse(&DEMO_DATA, at_noon()).expect("valid demo-data");
         let shop = data
             .objects
             .iter()
@@ -4048,10 +3939,12 @@ mod tests {
 
     #[test]
     fn times_follow_the_clock() {
-        let load = |now: &str| DemoData::parse(&DEMO_DATA, now.parse().expect("a time"));
+        let load = |now: &str| {
+            Scene::parse(&DEMO_DATA, now.parse().expect("a time")).expect("valid demo-data")
+        };
         let earlier = load("2026-10-26T12:00:00Z");
         let later = load("2026-10-27T12:00:00Z");
-        let created = |data: &DemoData| {
+        let created = |data: &Scene| {
             data.nodes
                 .iter()
                 .find_map(|node| node.metadata.creation_timestamp.clone())
@@ -4062,7 +3955,7 @@ mod tests {
             created(&later).duration_since(created(&earlier)),
             SignedDuration::from_hours(24)
         );
-        let event_time = |data: &DemoData| {
+        let event_time = |data: &Scene| {
             data.events["shop"]
                 .iter()
                 .find_map(|event| event.event_time.clone())

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The web interface: lint (the banned styles and copy patterns are oxlint rules), unused code and
 # layer boundaries, new findings in the changed files, build, unit tests, generated API types up to date, the screenshot specs
-# type-checked, no use of a deprecated declaration, size budget, and a build that embeds it. The
-# health and duplication report after it does not fail the job.
+# type-checked, no use of a deprecated declaration, size budget, a build that embeds it, and the
+# browser tests of the demo server on the scenes. The health and duplication report after it does
+# not fail the job.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
@@ -23,4 +24,5 @@ git diff --exit-code -- web/src/api/zeabur.ts web/src/api/rules.ts
 ./scripts/ui-budget.sh
 ZEABUR_UI_DIST="$PWD/web/dist" cargo build --profile ci --locked -p zeabur -p zeaburctl
 ZEABUR_UI_DIST="$PWD/web/dist" cargo nextest run --cargo-profile ci --locked -p zeabur-ui --features interface
+CARGO_PROFILE=ci ./scripts/e2e-demo.sh
 (cd web; bun run fallow dupes --summary)

@@ -19,6 +19,9 @@ sandbox = [
   "dep:tokio",
 ]
 
+# Scenes: objects captured from a real cluster, typed for the in-memory cluster.
+scene = ["dep:zeabur-kube"]
+
 # Bytes and calls a piece of code allocates, for the manual cost runs.
 allocations = ["dep:allocation-counter", "dep:tokio"]
 
