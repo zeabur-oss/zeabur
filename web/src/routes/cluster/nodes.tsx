@@ -12,6 +12,11 @@ import { StatusDot, StatusPill } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
 import { NodeShells } from "@/components/node-shell"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@zeabur-oss/design-system/components/popover"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -304,20 +309,17 @@ function NodeList({ data, skew }: { data: Schemas.NodeList; skew: readonly Schem
       {needle && matching.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("cluster.noNodeMatch", query.trim())}</p>
       ) : (
-        <div className="flex flex-col">
-          <NodeHeader />
-          <ul aria-label={t("cluster.nodes")} className="flex flex-col">
-            {shown.map((node) => (
-              <NodeRow
-                key={node.id}
-                node={node}
-                skew={skew.find((s) => s.node === node.name)}
-                metrics={data.metrics}
-                thresholds={data.thresholds}
-              />
-            ))}
-          </ul>
-        </div>
+        <ul aria-label={t("cluster.nodes")} className="grid grid-cols-node-cards gap-3">
+          {shown.map((node) => (
+            <NodeRow
+              key={node.id}
+              node={node}
+              skew={skew.find((s) => s.node === node.name)}
+              metrics={data.metrics}
+              thresholds={data.thresholds}
+            />
+          ))}
+        </ul>
       )}
       {large && sorted.length > ROWS_SHOWN ? (
         <div>
@@ -397,9 +399,6 @@ function NodePills({ node }: { node: NodeView }) {
   )
 }
 
-/** The columns of the node table; under `md` a node stacks into two columns. */
-const COLUMNS = "grid grid-cols-2 items-center gap-x-6 gap-y-2 md:grid-cols-nodes"
-
 /** The memory bar's parts, with a colour key, for its tooltip. */
 function MemoryParts({ parts }: { parts: number[] }) {
   const t = useT()
@@ -419,20 +418,6 @@ function MemoryParts({ parts }: { parts: number[] }) {
   )
 }
 
-function NodeHeader() {
-  const t = useT()
-  return (
-    <div aria-hidden className={cn(COLUMNS, "hidden pb-2 type-meta text-muted-foreground md:grid")}>
-      <span>{t("cluster.nodes")}</span>
-      <span>{t("cluster.cpu")}</span>
-      <span>{t("cluster.memory")}</span>
-      <span>{t("cluster.disk")}</span>
-      <span>{t("pod.pods")}</span>
-      <span />
-    </div>
-  )
-}
-
 function NodeRow({
   node,
   skew,
@@ -448,100 +433,106 @@ function NodeRow({
   const { cores, memory } = useQuantityFormat()
   const [action, setAction] = useState<NodeOpen>()
   return (
-    <li id={`node-${node.name}`} className={cn(COLUMNS, "scroll-mt-20 border-t border-rule py-3")}>
-      <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-0.5 md:col-auto md:row-auto">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-semibold" translate="no">
-            {node.name}
-          </span>
-          <NodePills node={node} />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2 type-meta text-muted-foreground">
-          <span>{node.roles.length > 0 ? node.roles.join(", ") : t("cluster.worker")}</span>
-          <Tooltip
-            content={
-              skew
-                ? skew.unsupported
-                  ? t("cluster.skewUnsupported")
-                  : t("cluster.skewMixed")
-                : t("cluster.kubelet")
-            }
-          >
-            <span
-              className={cn(
-                "type-mono",
-                skew && (skew.unsupported ? "text-fail-strong" : "text-warn-strong"),
-              )}
-              translate="no"
-            >
-              {node.kubeletVersion}
+    <li
+      id={`node-${node.name}`}
+      className="@container flex scroll-mt-20 flex-col gap-3 rounded-lg border border-rule p-4"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold" translate="no">
+              {node.name}
             </span>
-          </Tooltip>
-          <Tooltip
-            content={[node.osImage, node.kernelVersion, node.containerRuntime].join(
-              t("common.sep"),
-            )}
-          >
-            <span translate="no">{node.architecture}</span>
-          </Tooltip>
+            <NodePills node={node} />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 type-meta text-muted-foreground">
+            <span>{node.roles.length > 0 ? node.roles.join(", ") : t("cluster.worker")}</span>
+            <Tooltip
+              content={
+                skew
+                  ? skew.unsupported
+                    ? t("cluster.skewUnsupported")
+                    : t("cluster.skewMixed")
+                  : t("cluster.kubelet")
+              }
+            >
+              <span
+                className={cn(
+                  "type-mono",
+                  skew && (skew.unsupported ? "text-fail-strong" : "text-warn-strong"),
+                )}
+                translate="no"
+              >
+                {node.kubeletVersion}
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={[node.osImage, node.kernelVersion, node.containerRuntime].join(
+                t("common.sep"),
+              )}
+            >
+              <span translate="no">{node.architecture}</span>
+            </Tooltip>
+          </div>
+          {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
+            <p className="type-meta text-muted-foreground">
+              {t("node.pinnedLeft", node.pinnedPods ?? 0)}
+            </p>
+          ) : null}
+          {memoryPressure(node) ? (
+            <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
+          ) : null}
         </div>
-        {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
-          <p className="type-meta text-muted-foreground">
-            {t("node.pinnedLeft", node.pinnedPods ?? 0)}
-          </p>
-        ) : null}
-        {memoryPressure(node) ? (
-          <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
-        ) : null}
+        <div className="-my-1 flex shrink-0 items-center">
+          <NodeShells node={node.name} />
+          <NodeMenu node={node} onOpen={setAction} />
+        </div>
       </div>
-      <Gauge
-        title={t("cluster.cpu")}
-        allocatable={room(node.allocatable).cpu}
-        format={(m) => t("cluster.cores", cores(m))}
-        thresholds={thresholds}
-        numbers={{
-          requests: millicoresOf(node.requests),
-          usage: millicoresOf(node.usage),
-          maximum: millicoresOf(node.limits),
-        }}
-      />
-      <Gauge
-        title={t("cluster.memory")}
-        allocatable={room(node.allocatable).memory}
-        format={memory}
-        thresholds={thresholds}
-        numbers={{
-          requests: memoryOf(node.requests),
-          usage: memoryOf(node.usage),
-          maximum: memoryOf(node.limits),
-          limits: thresholds.memory,
-        }}
-        parts={memoryParts(node)}
-      />
-      {node.disk ? (
+      <div className="grid gap-x-8 gap-y-2.5 @2xl:grid-cols-4">
         <Gauge
-          title={t("cluster.disk")}
-          allocatable={node.disk.capacityBytes}
+          title={t("cluster.cpu")}
+          allocatable={room(node.allocatable).cpu}
+          format={(m) => t("cluster.cores", cores(m))}
+          thresholds={thresholds}
+          numbers={{
+            requests: millicoresOf(node.requests),
+            usage: millicoresOf(node.usage),
+            maximum: millicoresOf(node.limits),
+          }}
+        />
+        <Gauge
+          title={t("cluster.memory")}
+          allocatable={room(node.allocatable).memory}
           format={memory}
           thresholds={thresholds}
           numbers={{
-            usage: node.disk.capacityBytes - node.disk.availableBytes,
-            limits: thresholds.disk,
+            requests: memoryOf(node.requests),
+            usage: memoryOf(node.usage),
+            maximum: memoryOf(node.limits),
+            limits: thresholds.memory,
           }}
+          parts={memoryParts(node)}
         />
-      ) : (
-        <span aria-hidden className="hidden type-meta text-muted-foreground md:block">
-          —
-        </span>
-      )}
-      <span className="type-meta tabular-nums">
-        <span className="text-muted-foreground md:hidden">{t("pod.pods")} </span>
-        {podsOf(node.requests) ?? <span className="text-muted-foreground">—</span>}
-        <span className="text-muted-foreground">/{podsOf(node.allocatable) ?? "—"}</span>
-      </span>
-      <div className="col-start-2 row-start-1 flex items-center justify-self-end md:col-auto md:row-auto">
-        <NodeShells node={node.name} />
-        <NodeMenu node={node} onOpen={setAction} />
+        {node.disk ? (
+          <Gauge
+            title={t("cluster.disk")}
+            allocatable={node.disk.capacityBytes}
+            format={memory}
+            thresholds={thresholds}
+            numbers={{
+              usage: node.disk.capacityBytes - node.disk.availableBytes,
+              limits: thresholds.disk,
+            }}
+          />
+        ) : null}
+        <Gauge
+          title={t("pod.pods")}
+          allocatable={podsOf(node.allocatable) ?? 0}
+          format={(n) => String(n)}
+          thresholds={thresholds}
+          numbers={{ requests: podsOf(node.requests) }}
+          count
+        />
       </div>
       <NodeDialog node={node.name} action={action} onClose={() => setAction(undefined)} />
       {metrics === "available" && !node.usage ? (
@@ -561,6 +552,7 @@ function Gauge({
   thresholds,
   numbers,
   parts,
+  count,
 }: {
   title: string
   allocatable: number
@@ -573,6 +565,8 @@ function Gauge({
     limits?: { warn: number; fail: number }
   }
   parts?: number[]
+  /** Show `requests/allocatable` in place of a share, as for pods. */
+  count?: boolean
 }) {
   const t = useT()
   const { memory, percent } = useQuantityFormat()
@@ -602,30 +596,33 @@ function Gauge({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 type-meta">
-        <span className={figureTone(bar.health)}>
-          <span className="text-muted-foreground md:hidden">{title} </span>
-          {bar.lead !== undefined ? (
-            percent(bar.lead)
+        <span className="text-muted-foreground">{title}</span>
+        <span className="flex items-baseline gap-2 tabular-nums">
+          {bar.reserved !== undefined && bar.reserved >= thresholds.tight ? (
+            <span className="text-warn-strong">
+              {t("cluster.reservedShare", percent(bar.reserved))}
+            </span>
+          ) : null}
+          {count ? (
+            <span>
+              {numbers.requests ?? <span className="text-muted-foreground">—</span>}
+              <span className="text-muted-foreground">/{allocatable || "—"}</span>
+            </span>
+          ) : bar.lead !== undefined ? (
+            <span className={figureTone(bar.health)}>{percent(bar.lead)}</span>
           ) : (
             <span className="text-muted-foreground">—</span>
           )}
         </span>
-        {bar.reserved !== undefined ? (
-          <span
-            className={cn(
-              "text-muted-foreground",
-              bar.reserved >= thresholds.tight && "text-warn-strong",
-            )}
-          >
-            {t("cluster.reservedShare", percent(bar.reserved))}
-          </span>
-        ) : null}
       </div>
       {parts && said ? (
-        <Tooltip
-          content={<MemoryParts parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]} />}
-        >
-          <div className="relative cursor-help">
+        <Popover>
+          <PopoverTrigger
+            openOnHover
+            delay={150}
+            aria-label={t("node.memory.parts")}
+            className="relative block w-full cursor-help"
+          >
             <MeterStack
               size="sm"
               parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]}
@@ -638,8 +635,13 @@ function Gauge({
                 style={{ "--mark": `${Math.min(bar.mark, 1) * 100}%` } as React.CSSProperties}
               />
             ) : null}
-          </div>
-        </Tooltip>
+          </PopoverTrigger>
+          <PopoverContent side="top" align="center" className="w-auto">
+            <div className="px-2 py-1.5 type-meta">
+              <MemoryParts parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]} />
+            </div>
+          </PopoverContent>
+        </Popover>
       ) : (
         <Meter
           size="sm"

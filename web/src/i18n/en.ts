@@ -400,6 +400,7 @@ export const en = {
   "node.part.components": "Zeabur components",
   "node.part.services": "Services",
   "node.part.free": "Free",
+  "node.memory.parts": "Memory by part",
   "node.memory.title": "Memory",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
   "node.memory.components": (bytes: string) => `Zeabur components ${bytes}`,

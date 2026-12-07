@@ -369,6 +369,7 @@ export const zhTW: Messages = {
   "node.part.components": "Zeabur 元件",
   "node.part.services": "服務",
   "node.part.free": "可用",
+  "node.memory.parts": "記憶體各部分",
   "node.memory.title": "記憶體",
   "node.memory.system": (bytes) => `系統 ${bytes}`,
   "node.memory.components": (bytes) => `Zeabur 元件 ${bytes}`,

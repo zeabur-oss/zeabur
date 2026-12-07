@@ -368,6 +368,7 @@ export const zhCN: Messages = {
   "node.part.components": "Zeabur 组件",
   "node.part.services": "服务",
   "node.part.free": "空闲",
+  "node.memory.parts": "内存各部分",
   "node.memory.title": "内存",
   "node.memory.system": (bytes) => `系统 ${bytes}`,
   "node.memory.components": (bytes) => `Zeabur 组件 ${bytes}`,
