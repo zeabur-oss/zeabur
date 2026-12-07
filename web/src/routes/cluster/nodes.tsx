@@ -34,6 +34,13 @@ import { Meter, MeterStack, meterPartTone } from "@zeabur-oss/design-system/comp
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
 
 type NodeView = Schemas.NodeView
+
+/** What a node or the cluster can hold, 0 where the list leaves an amount out. */
+const room = (list: Schemas.ResourceList) => ({
+  cpu: millicoresOf(list) ?? 0,
+  memory: memoryOf(list) ?? 0,
+  pods: podsOf(list) ?? 0,
+})
 type Thresholds = Schemas.NodeThresholds
 type IssueKind = Schemas.NodeIssueKind
 
@@ -170,7 +177,7 @@ export function NodesSection() {
               <Total
                 title={t("cluster.cpu")}
                 tight={data.thresholds.tight}
-                allocatable={millicoresOf(data.totals.allocatable) ?? 0}
+                allocatable={room(data.totals.allocatable).cpu}
                 requests={millicoresOf(data.totals.requests)}
                 limits={millicoresOf(data.totals.limits)}
                 usage={millicoresOf(data.totals.usage)}
@@ -178,7 +185,7 @@ export function NodesSection() {
               />
               <Total
                 title={t("cluster.memory")}
-                allocatable={memoryOf(data.totals.allocatable) ?? 0}
+                allocatable={room(data.totals.allocatable).memory}
                 requests={memoryOf(data.totals.requests)}
                 limits={memoryOf(data.totals.limits)}
                 usage={memoryOf(data.totals.usage)}
@@ -199,7 +206,7 @@ export function NodesSection() {
               <Total
                 title={t("cluster.pods")}
                 tight={data.thresholds.tight}
-                allocatable={podsOf(data.totals.allocatable) ?? 0}
+                allocatable={room(data.totals.allocatable).pods}
                 requests={podsOf(data.totals.requests)}
                 format={plain}
                 describe={(placed, room) => t("cluster.podsOf", placed, room)}
@@ -517,17 +524,12 @@ function NodeRow({
       />
       <NodeDialog node={node.name} action={action} onClose={() => setAction(undefined)} />
       <div className="grid w-full grid-cols-2 items-start gap-x-4 gap-y-3 sm:flex sm:w-auto sm:gap-x-6">
-        {gauge(
-          t("cluster.cpu"),
-          millicoresOf(node.allocatable) ?? 0,
-          (m) => t("cluster.cores", cores(m)),
-          {
-            requests: millicoresOf(node.requests),
-            usage: millicoresOf(node.usage),
-            maximum: millicoresOf(node.limits),
-          },
-        )}
-        {gauge(t("cluster.memory"), memoryOf(node.allocatable) ?? 0, memory, {
+        {gauge(t("cluster.cpu"), room(node.allocatable).cpu, (m) => t("cluster.cores", cores(m)), {
+          requests: millicoresOf(node.requests),
+          usage: millicoresOf(node.usage),
+          maximum: millicoresOf(node.limits),
+        })}
+        {gauge(t("cluster.memory"), room(node.allocatable).memory, memory, {
           requests: memoryOf(node.requests),
           usage: memoryOf(node.usage),
           maximum: memoryOf(node.limits),
@@ -585,7 +587,7 @@ function MemorySplit({ node }: { node: NodeView }) {
           {t(
             "node.memory.requests",
             memory(memoryOf(node.requests) ?? 0),
-            memory(memoryOf(node.allocatable) ?? 0),
+            memory(room(node.allocatable).memory),
           )}
         </p>
       ) : null}

@@ -268,11 +268,11 @@ mod tests {
         assert_eq!(shop["pods"], 2);
         assert_eq!(
             shop["requests"],
-            json!({"cpuMillicores": 350, "memoryBytes": 384 << 20})
+            json!({"cpu": "350m", "memory": "384Mi"})
         );
         assert_eq!(
             shop["limits"],
-            json!({"cpuMillicores": 1000, "memoryBytes": 512 << 20})
+            json!({"cpu": "1", "memory": "512Mi"})
         );
         assert_eq!(shop["unlimited"], json!({"cpu": 1, "memory": 1}));
         assert!(shop.get("usage").is_none(), "unknown, not zero: {shop}");
@@ -286,7 +286,7 @@ mod tests {
             (&system["adopted"], &system["system"]),
             (&json!(false), &json!(true))
         );
-        assert_eq!(usage["totals"]["requests"]["cpuMillicores"], 550);
+        assert_eq!(usage["totals"]["requests"]["cpu"], "550m");
         assert!(usage["totals"].get("usage").is_none());
 
         cluster.update(|s| {
@@ -308,13 +308,13 @@ mod tests {
         assert_eq!(usage["window"], "15s");
         assert_eq!(
             item(&usage, "shop")["usage"],
-            json!({"cpuMillicores": 122, "memoryBytes": 300 << 20, "pods": 2})
+            json!({"cpu": "122m", "memory": "300Mi", "pods": "2"})
         );
         // Pending, so metrics-server has no sample of it.
-        assert_eq!(item(&usage, "lab")["usage"]["pods"], 0);
+        assert_eq!(item(&usage, "lab")["usage"]["pods"], "0");
         assert_eq!(
             usage["totals"]["usage"],
-            json!({"cpuMillicores": 125, "memoryBytes": 320 << 20, "pods": 3})
+            json!({"cpu": "125m", "memory": "320Mi", "pods": "3"})
         );
 
         cluster.update(|s| {
@@ -324,7 +324,7 @@ mod tests {
         let usage = get(&cluster, "/api/v1/cluster/usage").await;
         assert_eq!(usage["metrics"], "unreadable");
         assert_eq!(usage["unreadable"][0]["resource"], "pods.metrics.k8s.io");
-        assert_eq!(item(&usage, "shop")["requests"]["cpuMillicores"], 350);
+        assert_eq!(item(&usage, "shop")["requests"]["cpu"], "350m");
         assert!(item(&usage, "shop").get("usage").is_none());
     }
 
