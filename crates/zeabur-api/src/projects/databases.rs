@@ -39,7 +39,7 @@ use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PRO
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::{ProviderState, read_all};
+use crate::projects::backups::read_all;
 use crate::projects::members::Members;
 
 /// Whether an engine's operator, and its backup component, could be read.
@@ -50,12 +50,15 @@ pub struct DatabaseOperator {
     pub engine: Engine,
     /// The operator's module (`cloudnative-pg`).
     pub module: String,
-    /// Whether its objects could be read.
-    pub state: ProviderState,
-    /// Whether what its databases' backups are read from could be read: the Barman Cloud
+    /// Why its objects could not be read: `404 NotFound` when its API is not served, the refusal
+    /// when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
+    /// Why what its databases' backups are read from could not be read: the Barman Cloud
     /// plugin's `ObjectStore`s and the operator's backups for PostgreSQL, the backup objects and
-    /// Jobs for the others. With no database here, nothing is read and it is `state`.
-    pub backups: ProviderState,
+    /// Jobs for the others. With no database here, nothing is read and it is `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backups_error: Option<Status>,
     /// The catalogue component that installs the operator.
     pub component: Option<zeabur_catalog::ComponentRef>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
@@ -173,24 +176,24 @@ pub(crate) async fn read_found(
     }
     let reads = join_all(needed.iter().map(|read| read_one(cluster, read, project))).await;
     let mut with = Objects::default();
-    let mut with_states: Vec<(Read, ProviderState)> = Vec::new();
+    let mut with_errors: Vec<(Read, Option<Status>)> = Vec::new();
     for (read, result) in needed.into_iter().zip(reads) {
         let (objects, refused) = result?;
         unreadable.extend(refused);
-        let state = match objects {
+        let error = match objects {
             Ok(objects) => {
                 with.insert(*read, objects);
-                ProviderState::Installed
+                None
             }
-            Err(state) => state,
+            Err(error) => Some(error),
         };
-        with_states.push((*read, state));
+        with_errors.push((*read, error));
     }
 
     let mut items = Vec::new();
     let mut operators = Vec::new();
     for (provider, clusters) in found {
-        let (state, backups) = match clusters {
+        let (error, backups_error) = match clusters {
             Ok(clusters) => {
                 items.extend(clusters.iter().map(|c| {
                     let mut database = (provider.database)(project, c, &with)
@@ -199,21 +202,19 @@ pub(crate) async fn read_found(
                         .map(str::to_owned);
                     database
                 }));
-                let backups = with_states
+                let backups_error = with_errors
                     .iter()
                     .filter(|(read, _)| provider.with.contains(read))
-                    .map(|(_, state)| *state)
-                    .find(|state| *state != ProviderState::Installed)
-                    .unwrap_or(ProviderState::Installed);
-                (ProviderState::Installed, backups)
+                    .find_map(|(_, error)| error.clone());
+                (None, backups_error)
             }
-            Err(state) => (state, state),
+            Err(error) => (Some(error.clone()), Some(error)),
         };
         operators.push(DatabaseOperator {
             engine: provider.engine,
             module: provider.module.id.to_owned(),
-            state,
-            backups,
+            error,
+            backups_error,
             component: crate::cluster::modules::component(catalogue, provider.module),
             unmanaged: provider.unmanaged,
             restart: provider.restart,
@@ -226,13 +227,12 @@ pub(crate) async fn read_found(
     })
 }
 
-/// The objects `read` lists in `project`, or the state that stopped it, with the read it was
-/// refused.
+/// The objects `read` lists in `project`, or why not, with the read it was refused.
 async fn read_one(
     cluster: &dyn Cluster,
     read: &Read,
     project: &str,
-) -> Result<(Result<Vec<DynamicObject>, ProviderState>, Vec<Status>), zeabur_kube::ClusterError> {
+) -> Result<(Result<Vec<DynamicObject>, Status>, Vec<Status>), zeabur_kube::ClusterError> {
     let mut unreadable = Vec::new();
     let objects = read_all(cluster, [read], Some(project), &mut unreadable)
         .await?

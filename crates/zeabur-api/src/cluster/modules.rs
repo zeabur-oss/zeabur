@@ -39,7 +39,9 @@ pub(crate) async fn read_in(
     let resource = read.resource();
     match cluster.list_objects(&resource, namespace).await {
         Ok(Some(objects)) => Ok(zeabur_modules::Reading::Objects(objects)),
-        Ok(None) => Ok(zeabur_modules::Reading::NotInstalled),
+        Ok(None) => Ok(zeabur_modules::Reading::NotInstalled(
+            zeabur_core::problem::Status::not_found(read.group, read.resource),
+        )),
         Err(error) => Ok(zeabur_modules::Reading::Refused(
             error.into_unreadable(&resource.key())?.into(),
         )),

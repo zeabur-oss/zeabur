@@ -112,7 +112,7 @@ pub(crate) async fn get(
             }
             Err(_) => usage.state = MetricsState::Unavailable,
         },
-        Ok(Reading::NotInstalled) => usage.state = MetricsState::NotInstalled,
+        Ok(Reading::NotInstalled(_)) => usage.state = MetricsState::NotInstalled,
         Ok(Reading::Refused(refusal)) => {
             usage.state = MetricsState::Unreadable;
             usage.errors.push(refusal);

@@ -21,7 +21,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{DnsState, Origin};
+use zeabur_model::{AccessReview, DnsState, Origin};
 
 use super::{
     CONFIG_MAP, DOMAIN_SUFFIXES_KEY, SettingSource, Settings, can_change, read_stored, write_key,
@@ -29,7 +29,6 @@ use super::{
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::namespace::Permission;
 use crate::resolve::Resolved;
 
 /// The most suffixes a cluster may have.
@@ -190,7 +189,7 @@ pub struct DomainsSetting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stored_in: Option<Origin>,
     /// Whether the person may change them.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// What could not be read.
     pub errors: Vec<Status>,
 }

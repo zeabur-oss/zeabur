@@ -475,7 +475,7 @@ fn node_usage_read(
             .map_or((None, MetricsState::Unavailable), |usage| {
                 (Some(usage_by_node(usage)), MetricsState::Available)
             }),
-        Ok(Reading::NotInstalled) => (None, MetricsState::NotInstalled),
+        Ok(Reading::NotInstalled(_)) => (None, MetricsState::NotInstalled),
         Ok(Reading::Refused(refusal)) => {
             unreadable.push(refusal);
             (None, MetricsState::Unreadable)
@@ -502,7 +502,7 @@ fn pod_memory(
             unreadable.push(refusal);
             None
         }
-        Ok(Reading::NotInstalled) | Err(_) => None,
+        Ok(Reading::NotInstalled(_)) | Err(_) => None,
     };
     let (Some(pods), Some(samples), Some(namespaces)) = (pods, samples, namespaces) else {
         return Ok(None);
@@ -676,7 +676,7 @@ pub(crate) async fn upgrades(
     let statuses =
         match plans.map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))? {
             Reading::Objects(objects) => plan_statuses(&objects, &mut extensions),
-            Reading::NotInstalled => Vec::new(),
+            Reading::NotInstalled(_) => Vec::new(),
             Reading::Refused(refusal) => {
                 unreadable.push(refusal);
                 Vec::new()

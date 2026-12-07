@@ -37,6 +37,7 @@ use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions,
     ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_model::AccessReview;
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
     ChannelsVerdict, VmAlertmanagerConfig,
@@ -46,8 +47,6 @@ use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
-use crate::projects::backups::ProviderState;
-use crate::projects::namespace::Permission;
 use crate::projects::writes::token_problem;
 
 /// The component Zeabur writes its alert rules with.
@@ -62,8 +61,10 @@ const HIDDEN: &str = "(hidden)";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Notifications {
-    /// Whether the operator's API is served and the channels could be read.
-    pub state: ProviderState,
+    /// Why the channels could not be read: `404 NotFound` when the operator's API is not served,
+    /// the refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The catalogue component that installs the operator.
     pub component: Option<zeabur_catalog::ComponentRef>,
     /// The namespace the channels are in.
@@ -79,9 +80,9 @@ pub struct Notifications {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,
     /// Whether the person may add, change and remove channels.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// Whether the person may send a test.
-    pub can_test: Permission,
+    pub can_test: AccessReview,
     /// What could not be read: a refusal, or a channel that does not read as a
     /// `VMAlertmanagerConfig`, so it is not in `channels`.
     pub errors: Vec<Status>,
@@ -267,21 +268,18 @@ async fn permission(
     group: &str,
     resource: &str,
     namespace: &str,
-) -> Permission {
-    match cluster
-        .review_access(&Denied::new(
-            "create",
-            group,
-            resource,
-            Some(namespace),
-            None,
-        ))
-        .await
-    {
-        Ok(true) => Permission::Allowed,
-        Ok(false) => Permission::Denied,
-        Err(_) => Permission::Unknown,
-    }
+) -> AccessReview {
+    AccessReview::from(
+        cluster
+            .review_access(&Denied::new(
+                "create",
+                group,
+                resource,
+                Some(namespace),
+                None,
+            ))
+            .await,
+    )
 }
 
 async fn configs(
@@ -316,15 +314,15 @@ async fn answer(
 ) -> Result<Notifications, ApiError> {
     let mut unreadable = Vec::new();
     let mut out = Notifications {
-        state: ProviderState::Installed,
+        error: None,
         component: crate::cluster::modules::component(catalogue, &am::MODULE),
         namespace: namespace.to_owned(),
         events: scope.events().to_vec(),
         channels: Vec::new(),
         verdict: ChannelsVerdict::of(&[], 0),
         rules: None,
-        can_change: Permission::Unknown,
-        can_test: Permission::Unknown,
+        can_change: AccessReview::default(),
+        can_test: AccessReview::default(),
         errors: Vec::new(),
     };
     let objects = match crate::cluster::modules::read_in(cluster, &am::CONFIGS, Some(namespace))
@@ -332,13 +330,13 @@ async fn answer(
         .map_err(|e| ApiError::from(e.into_problem(&am::CONFIGS.resource().key())))?
     {
         zeabur_modules::Reading::Objects(objects) => objects,
-        zeabur_modules::Reading::NotInstalled => {
-            out.state = ProviderState::NotInstalled;
+        zeabur_modules::Reading::NotInstalled(absent) => {
+            out.error = Some(absent);
             return Ok(out);
         }
         zeabur_modules::Reading::Refused(refusal) => {
+            out.error = Some(refusal.clone());
             unreadable.push(refusal);
-            out.state = ProviderState::Refused;
             out.errors = unreadable;
             return Ok(out);
         }

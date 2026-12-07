@@ -19,14 +19,15 @@ use zeabur_modules::falco::{self, Alert};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::projects::backups::ProviderState;
 
 /// Falco's recent alerts in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeAlerts {
-    /// Whether the reports could be read.
-    pub state: ProviderState,
+    /// Why the reports could not be read: `404 NotFound` when Falco's reports are not served, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
     /// Falco), so older ones may be gone.
     pub items: Vec<Alert>,
@@ -48,18 +49,18 @@ async fn read(
         Reading::Objects(objects) => {
             let found = alerts(&objects);
             RuntimeAlerts {
-                state: ProviderState::Installed,
+                error: None,
                 items: found.items,
                 errors: found.errors,
             }
         }
-        Reading::NotInstalled => RuntimeAlerts {
-            state: ProviderState::NotInstalled,
+        Reading::NotInstalled(absent) => RuntimeAlerts {
+            error: Some(absent),
             items: Vec::new(),
             errors: Vec::new(),
         },
         Reading::Refused(refusal) => RuntimeAlerts {
-            state: ProviderState::Refused,
+            error: Some(refusal.clone()),
             items: Vec::new(),
             errors: vec![refusal],
         },

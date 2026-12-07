@@ -164,7 +164,7 @@ fn add_usage(
             }
             MetricsState::Available
         }
-        Ok(Reading::NotInstalled) => MetricsState::NotInstalled,
+        Ok(Reading::NotInstalled(_)) => MetricsState::NotInstalled,
         Ok(Reading::Refused(refusal)) => {
             unreadable.push(refusal);
             MetricsState::Unreadable

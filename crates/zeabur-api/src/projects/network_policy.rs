@@ -145,7 +145,7 @@ pub(crate) async fn read(
     let reading = reading.map_err(|e| ApiError::from(e.into_problem("network policies")))?;
     let objects = match reading {
         Reading::Objects(objects) => objects,
-        Reading::NotInstalled => return Ok(None),
+        Reading::NotInstalled(_) => return Ok(None),
         Reading::Refused(refusal) => {
             unreadable.push(refusal);
             return Ok(None);

@@ -17,14 +17,15 @@ use zeabur_modules::cert_manager::{self as cm, IssuerView};
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::ProviderState;
 
 /// The cluster's `ClusterIssuers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterIssuers {
-    /// Whether cert-manager is installed and its issuers could be read.
-    pub state: ProviderState,
+    /// Why the issuers could not be read: `404 NotFound` when cert-manager is not installed, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The issuers, by name.
     pub issuers: Vec<IssuerView>,
     /// The issuer a new domain gets when none is chosen.
@@ -47,15 +48,15 @@ pub(crate) async fn get(
     let read = crate::cluster::modules::read(cluster, &cm::CLUSTER_ISSUERS)
         .await
         .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?;
-    let (state_now, objects, unreadable) = match read {
-        Reading::Objects(objects) => (ProviderState::Installed, objects, Vec::new()),
-        Reading::NotInstalled => (ProviderState::NotInstalled, Vec::new(), Vec::new()),
-        Reading::Refused(refusal) => (ProviderState::Refused, Vec::new(), vec![refusal]),
+    let (error, objects, unreadable) = match read {
+        Reading::Objects(objects) => (None, objects, Vec::new()),
+        Reading::NotInstalled(absent) => (Some(absent), Vec::new(), Vec::new()),
+        Reading::Refused(refusal) => (Some(refusal.clone()), Vec::new(), vec![refusal]),
     };
     let mut issuers: Vec<IssuerView> = objects.iter().map(cm::issuer).collect();
     issuers.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(ClusterIssuers {
-        state: state_now,
+        error,
         issuers,
         default: state.settings.domains.cluster_issuer.clone(),
         errors: unreadable,

@@ -198,9 +198,10 @@ async fn module_findings(
     {
         let backups = crate::projects::backups::read(cluster, catalogue, project).await?;
         let installed = |module: &str| {
-            backups.providers.iter().any(|p| {
-                p.module == module && p.state == crate::projects::backups::ProviderState::Installed
-            })
+            backups
+                .providers
+                .iter()
+                .any(|p| p.module == module && p.error.is_none())
         };
         found.extend(zeabur_modules::backups::gaps(
             &backups.coverage,

@@ -38,7 +38,7 @@ use zeabur_kube::{
     WriteRequest,
 };
 use zeabur_model::kernel::s3::is_ca_bundle;
-use zeabur_model::{Health, PodSecurityLevel};
+use zeabur_model::{AccessReview, Health, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::crd::{
     Backup as VeleroBackup, BackupStorageLocation, PodVolumeBackup, Restore as VeleroRestore,
@@ -53,8 +53,7 @@ use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
-use crate::projects::backups::{BackupProvider, ProviderState, provider};
-use crate::projects::namespace::Permission;
+use crate::projects::backups::{BackupProvider, provider};
 use crate::projects::writes::token_problem;
 
 /// Sealed plans of this module start with this, so no other plan's token opens as one.
@@ -69,8 +68,10 @@ const HIDDEN: &str = "(hidden)";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterBackups {
-    /// Whether Velero is installed and its objects could be read.
-    pub state: ProviderState,
+    /// Why Velero's objects could not be read: `404 NotFound` when Velero is not installed, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The namespace Velero's server works in; Velero's default when no server was found.
     pub namespace: String,
     /// Where backups go.
@@ -84,9 +85,9 @@ pub struct ClusterBackups {
     /// How many backups there are.
     pub total_backups: usize,
     /// Whether the person may create schedules in Velero's namespace.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// Whether the person may create restores in Velero's namespace.
-    pub can_restore: Permission,
+    pub can_restore: AccessReview,
     /// The S3 destination the main location's keys were copied from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_from: Option<String>,
@@ -532,8 +533,9 @@ pub(crate) enum Velero {
     In(String),
     /// Servers run in more than one namespace, in order.
     Several(Vec<String>),
-    /// kube-apiserver does not serve Velero's API, or no Deployment runs its server.
-    NotInstalled,
+    /// kube-apiserver does not serve Velero's API, or no Deployment runs its server: `404
+    /// NotFound`.
+    NotInstalled(Status),
     /// The person may not list Deployments in every namespace.
     Refused(Status),
 }
@@ -547,7 +549,12 @@ pub(crate) enum Velero {
 pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, ApiError> {
     let api = format!("{}/{}", velero::SCHEDULES.group, velero::SCHEDULES.version);
     match cluster.serves(&api).await {
-        Ok(Some(false)) => return Ok(Velero::NotInstalled),
+        Ok(Some(false)) => {
+            return Ok(Velero::NotInstalled(Status::not_found(
+                velero::SCHEDULES.group,
+                velero::SCHEDULES.resource,
+            )));
+        }
         Ok(_) => {}
         Err(error) => return Err(ApiError::from(error.into_problem("Velero's API"))),
     }
@@ -570,7 +577,15 @@ pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, Ap
     }
     let mut namespaces: Vec<String> = namespaces.into_iter().collect();
     Ok(match namespaces.len() {
-        0 => Velero::NotInstalled,
+        0 => Velero::NotInstalled(
+            Status::new(404, "NotFound", "No Deployment runs Velero's server.").with_details(
+                zeabur_core::problem::StatusDetails {
+                    group: "apps".to_owned(),
+                    kind: "deployments".to_owned(),
+                    ..Default::default()
+                },
+            ),
+        ),
         1 => Velero::In(namespaces.remove(0)),
         _ => Velero::Several(namespaces),
     })
@@ -592,7 +607,7 @@ pub(crate) async fn installed_velero(cluster: &dyn Cluster) -> Result<String, Ap
     match velero_namespace(cluster).await? {
         Velero::In(namespace) => Ok(namespace),
         Velero::Several(namespaces) => Err(several_veleros(&namespaces)),
-        Velero::NotInstalled => Err(not_installed()),
+        Velero::NotInstalled(_) => Err(not_installed()),
         Velero::Refused(_) => {
             let mut problem = Problem::new(
                 Kind::Forbidden,
@@ -715,7 +730,7 @@ where
             }
             Ok(Some(parsed))
         }
-        Reading::NotInstalled => Ok(None),
+        Reading::NotInstalled(_) => Ok(None),
         Reading::Refused(refusal) => {
             unreadable.push(refusal);
             Ok(Some(Parsed {
@@ -728,28 +743,28 @@ where
 
 fn empty(
     namespace: Option<&str>,
-    state: ProviderState,
+    error: Status,
     unreadable: Vec<Status>,
     providers: Vec<BackupProvider>,
 ) -> ClusterBackups {
     ClusterBackups {
-        state,
+        verdict: Verdict::of(if error.is_refusal() {
+            VerdictState::Refused
+        } else {
+            VerdictState::NotInstalled
+        }),
+        error: Some(error),
         namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
         locations: Vec::new(),
         schedules: Vec::new(),
         backups: Vec::new(),
         restores: Vec::new(),
         total_backups: 0,
-        can_change: Permission::Unknown,
-        can_restore: Permission::Unknown,
+        can_change: AccessReview::default(),
+        can_restore: AccessReview::default(),
         keys_from: None,
         errors: unreadable,
         providers,
-        verdict: Verdict::of(if state == ProviderState::Refused {
-            VerdictState::Refused
-        } else {
-            VerdictState::NotInstalled
-        }),
     }
 }
 
@@ -802,27 +817,27 @@ pub(crate) async fn get(
     crate::head::require(cluster, &reads(), "the cluster's backups").await?;
     let components = crate::cluster::catalog::current(&state).await.components;
     let mut unreadable = Vec::new();
-    let k8up = k8up_state(cluster, &mut unreadable).await?;
-    let providers = |velero_state| {
+    let k8up = k8up_error(cluster, &mut unreadable).await?;
+    let providers = |velero_error| {
         vec![
-            provider(&components, &k8up::MODULE, k8up),
-            provider(&components, &velero::MODULE, velero_state),
+            provider(&components, &k8up::MODULE, k8up.clone()),
+            provider(&components, &velero::MODULE, velero_error),
         ]
     };
     let namespace = match velero_namespace(cluster).await? {
         Velero::In(namespace) => namespace,
         Velero::Several(namespaces) => return Err(several_veleros(&namespaces)),
-        found @ (Velero::NotInstalled | Velero::Refused(_)) => {
-            let state = if let Velero::Refused(refusal) = found {
-                unreadable.push(refusal);
-                ProviderState::Refused
-            } else {
-                ProviderState::NotInstalled
-            };
-            return Ok(Json(empty(None, state, unreadable, providers(state))));
+        Velero::NotInstalled(error) => {
+            let providers = providers(Some(error.clone()));
+            return Ok(Json(empty(None, error, unreadable, providers)));
+        }
+        Velero::Refused(refusal) => {
+            unreadable.push(refusal.clone());
+            let providers = providers(Some(refusal.clone()));
+            return Ok(Json(empty(None, refusal, unreadable, providers)));
         }
     };
-    read_velero(cluster, &namespace, k8up, unreadable, providers)
+    read_velero(cluster, &namespace, k8up.clone(), unreadable, providers)
         .await
         .map(Json)
 }
@@ -831,16 +846,17 @@ pub(crate) async fn get(
 async fn read_velero(
     cluster: &dyn Cluster,
     namespace: &str,
-    k8up: ProviderState,
+    k8up: Option<Status>,
     mut unreadable: Vec<Status>,
-    providers: impl Fn(ProviderState) -> Vec<BackupProvider>,
+    providers: impl Fn(Option<Status>) -> Vec<BackupProvider>,
 ) -> Result<ClusterBackups, ApiError> {
     let within = Some(namespace);
     let Some(schedules) =
         reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, within, &mut unreadable).await?
     else {
-        let state = ProviderState::NotInstalled;
-        return Ok(empty(Some(namespace), state, unreadable, providers(state)));
+        let error = Status::not_found(velero::SCHEDULES.group, velero::SCHEDULES.resource);
+        let providers = providers(Some(error.clone()));
+        return Ok(empty(Some(namespace), error, unreadable, providers));
     };
     let locations =
         reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, within, &mut unreadable)
@@ -849,7 +865,8 @@ async fn read_velero(
     let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, within, &mut unreadable)
         .await?
         .unwrap_or_default();
-    let refused = unreadable.len() - usize::from(k8up == ProviderState::Refused);
+    let before = usize::from(k8up.as_ref().is_some_and(Status::is_refusal));
+    let refused = unreadable.len() - before;
     let volumes =
         reading::<PodVolumeBackup>(cluster, &v::POD_VOLUME_BACKUPS, within, &mut unreadable)
             .await?
@@ -857,9 +874,9 @@ async fn read_velero(
     let restores = reading::<VeleroRestore>(cluster, &v::RESTORES, within, &mut unreadable)
         .await?
         .unwrap_or_default();
-    if refused == 3 {
-        let state = ProviderState::Refused;
-        return Ok(empty(Some(namespace), state, unreadable, providers(state)));
+    if let (3, Some(error)) = (refused, unreadable.get(before).cloned()) {
+        let providers = providers(Some(error.clone()));
+        return Ok(empty(Some(namespace), error, unreadable, providers));
     }
     let bytes = v::volume_bytes(&volumes.objects);
     let mut readable_locations: Vec<v::Location> =
@@ -885,7 +902,7 @@ async fn read_velero(
     };
     Ok(ClusterBackups {
         verdict,
-        state: ProviderState::Installed,
+        error: None,
         namespace: namespace.to_owned(),
         locations: with_unreadable(
             readable_locations,
@@ -908,46 +925,43 @@ async fn read_velero(
         can_restore,
         keys_from,
         errors: unreadable,
-        providers: providers(ProviderState::Installed),
+        providers: providers(None),
     })
 }
 
-/// Whether K8up is installed, from a cluster-wide read of its schedules.
-async fn k8up_state(
+/// Why K8up's schedules could not be read cluster-wide: not installed, or refused.
+async fn k8up_error(
     cluster: &dyn Cluster,
     unreadable: &mut Vec<Status>,
-) -> Result<ProviderState, ApiError> {
+) -> Result<Option<Status>, ApiError> {
     let resource = k8up::SCHEDULES.resource();
     Ok(
         match crate::cluster::modules::read(cluster, &k8up::SCHEDULES)
             .await
             .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?
         {
-            Reading::Objects(_) => ProviderState::Installed,
-            Reading::NotInstalled => ProviderState::NotInstalled,
+            Reading::Objects(_) => None,
+            Reading::NotInstalled(absent) => Some(absent),
             Reading::Refused(refusal) => {
-                unreadable.push(refusal);
-                ProviderState::Refused
+                unreadable.push(refusal.clone());
+                Some(refusal)
             }
         },
     )
 }
 
-async fn may_create(cluster: &dyn Cluster, resource: &str, namespace: &str) -> Permission {
-    match cluster
-        .review_access(&Denied::new(
-            "create",
-            GROUP,
-            resource,
-            Some(namespace),
-            None,
-        ))
-        .await
-    {
-        Ok(true) => Permission::Allowed,
-        Ok(false) => Permission::Denied,
-        Err(_) => Permission::Unknown,
-    }
+async fn may_create(cluster: &dyn Cluster, resource: &str, namespace: &str) -> AccessReview {
+    AccessReview::from(
+        cluster
+            .review_access(&Denied::new(
+                "create",
+                GROUP,
+                resource,
+                Some(namespace),
+                None,
+            ))
+            .await,
+    )
 }
 
 /// The S3 destination the main location's keys were copied from; `None` when unknown.

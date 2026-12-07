@@ -11,7 +11,7 @@ use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::Origin;
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
 
-use super::backups::{ProviderState, read_all};
+use super::backups::read_all;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
@@ -21,8 +21,10 @@ use crate::views::UndecodedView;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeRestores {
-    /// Whether K8up's objects could be read.
-    pub state: ProviderState,
+    /// Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The schedule of the claim's backups.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
@@ -43,7 +45,7 @@ async fn k8up_objects(
     cluster: &dyn Cluster,
     project: &str,
     unreadable: &mut Vec<Status>,
-) -> Result<Result<[Vec<DynamicObject>; 3], ProviderState>, ApiError> {
+) -> Result<Result<[Vec<DynamicObject>; 3], Status>, ApiError> {
     read_all(
         cluster,
         [&k8up::SCHEDULES, &k8up::SNAPSHOTS, &k8up::RESTORES],
@@ -68,7 +70,7 @@ pub(crate) async fn get(
     let mut unreadable = Vec::new();
     let found = k8up_objects(cluster.as_ref(), &project, &mut unreadable).await?;
     let mut out = VolumeRestores {
-        state: ProviderState::Installed,
+        error: None,
         schedule: None,
         snapshots: Vec::new(),
         restores: Vec::new(),
@@ -98,7 +100,7 @@ pub(crate) async fn get(
                 })
                 .collect();
         }
-        Err(state) => out.state = state,
+        Err(error) => out.error = Some(error),
     }
     Ok(Json(out))
 }

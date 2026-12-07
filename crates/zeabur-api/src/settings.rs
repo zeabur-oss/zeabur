@@ -412,13 +412,12 @@ pub(crate) mod store {
     use zeabur_kube::{
         Cluster, ClusterError, ClusterExt as _, ObjectTarget, ServicePort, WriteBody, WriteRequest,
     };
-    use zeabur_model::Origin;
+    use zeabur_model::{AccessReview, Origin};
 
     use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
     use crate::error::{ApiError, Problems, read_problem};
     use crate::extract::Json;
     use crate::handlers::{AppState, Person};
-    use crate::projects::namespace::Permission;
 
     /// Where the metrics store in use comes from.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -541,9 +540,9 @@ pub(crate) mod store {
         cluster: &dyn Cluster,
         settings: &Settings,
         exists: bool,
-    ) -> Permission {
+    ) -> AccessReview {
         let Some(namespace) = &settings.namespace else {
-            return Permission::Denied;
+            return AccessReview::denied();
         };
         can_change_config_map(cluster, namespace, CONFIG_MAP, exists).await
     }
@@ -555,7 +554,7 @@ pub(crate) mod store {
         namespace: &str,
         name: &str,
         exists: bool,
-    ) -> Permission {
+    ) -> AccessReview {
         let verb = if exists { "patch" } else { "create" };
         // Creating has no name to authorise yet.
         let request = Denied::new(
@@ -775,7 +774,7 @@ pub(crate) mod store {
         #[serde(skip_serializing_if = "Option::is_none")]
         pub stored_in: Option<Origin>,
         /// Whether the person may change it, as far as their RBAC rules in that namespace tell.
-        pub can_change: Permission,
+        pub can_change: AccessReview,
         /// Whether the store answers, as the person.
         pub state: StoreState,
         /// kube-apiserver's or the store's words when it does not.

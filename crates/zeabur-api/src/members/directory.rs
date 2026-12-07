@@ -13,12 +13,11 @@ use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
-use zeabur_model::Origin;
+use zeabur_model::{AccessReview, Origin};
 
 use super::access::ProjectGrant;
 use super::{API_VERSION, DEPLOYMENT, GROUP, USER_PREFIX, VERSION};
 use crate::error::{ApiError, list_read, read_problem};
-use crate::projects::namespace::Permission;
 use crate::settings::IdentitySettings;
 use crate::views::UndecodedView;
 
@@ -392,7 +391,7 @@ impl Directory {
         you: Option<&str>,
         now: Timestamp,
         setup_links: SetupLinks,
-        can_manage: Permission,
+        can_manage: AccessReview,
         project_roles: bool,
     ) -> Result<MembersView, ApiError> {
         let mut items: Vec<MemberView> = self
@@ -425,7 +424,7 @@ impl Directory {
             assignable_roles: super::access::ProjectRole::ALL.to_vec(),
             default_role: super::access::ProjectRole::DEFAULT,
             api_tokens: Vec::new(),
-            can_manage_tokens: Permission::Unknown,
+            can_manage_tokens: AccessReview::default(),
             errors: self.errors.clone(),
             undecoded: self.undecoded.clone(),
         })
@@ -505,7 +504,7 @@ pub(crate) async fn setup_links(cluster: &dyn Cluster, settings: &IdentitySettin
 }
 
 /// Whether the person may create invitations: the right every change here starts with.
-pub(crate) async fn can_manage(cluster: &dyn Cluster, namespace: &str) -> Permission {
+pub(crate) async fn can_manage(cluster: &dyn Cluster, namespace: &str) -> AccessReview {
     cluster
         .review_access(&request(
             "create",
@@ -691,10 +690,10 @@ pub struct MembersView {
     /// Whether setup links can be made and redeemed.
     pub setup_links: SetupLinks,
     /// Whether the person may create invitations, as far as their rules tell.
-    pub can_manage: Permission,
+    pub can_manage: AccessReview,
     /// Whether the person may create API tokens: `create serviceaccounts` in the token
     /// namespace.
-    pub can_manage_tokens: Permission,
+    pub can_manage_tokens: AccessReview,
     /// Whether members can be given Developer or Viewer in chosen projects (the chart's member
     /// roles are installed).
     pub project_roles: bool,
@@ -782,7 +781,7 @@ mod tests {
                     issuer: None,
                     accepted: None,
                 },
-                Permission::Allowed,
+                AccessReview::allowed(),
                 true,
             )
             .unwrap();
@@ -821,7 +820,7 @@ mod tests {
                     issuer: None,
                     accepted: None,
                 },
-                Permission::Allowed,
+                AccessReview::allowed(),
                 true,
             )
             .unwrap();
@@ -845,7 +844,7 @@ mod tests {
                 issuer: None,
                 accepted: None,
             },
-            Permission::Allowed,
+            AccessReview::allowed(),
             true,
         );
         assert!(refused.is_err());
@@ -870,7 +869,7 @@ mod tests {
                     issuer: None,
                     accepted: None,
                 },
-                Permission::Allowed,
+                AccessReview::allowed(),
                 true,
             )
             .unwrap();

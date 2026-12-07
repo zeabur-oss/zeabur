@@ -10,8 +10,9 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::ServedResource;
+use zeabur_model::AccessReview;
 
-use super::objects::{GENERATED, ObjectAccess};
+use super::objects::GENERATED;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
@@ -31,7 +32,7 @@ pub struct CreatableKind {
     /// Not one of Kubernetes' own groups: a custom resource, or an extension API.
     pub custom: bool,
     /// Whether the person may create it: denied in a read-only project, else unknown.
-    pub access: ObjectAccess,
+    pub access: AccessReview,
 }
 
 /// A kind that belongs to the whole cluster.
@@ -84,8 +85,8 @@ pub(crate) async fn list(
         .await
         .map_err(|e| ApiError::from(e.into_problem("the cluster's APIs")))?;
     let access = match cluster.access_rules(&project).await.map(|r| r.read_only()) {
-        Ok(Some(true)) => ObjectAccess::Denied,
-        _ => ObjectAccess::Unknown,
+        Ok(Some(true)) => AccessReview::denied(),
+        _ => AccessReview::default(),
     };
     let mut items: Vec<CreatableKind> = served
         .iter()
@@ -96,7 +97,7 @@ pub(crate) async fn list(
             resource: s.resource.clone(),
             kind: s.kind.clone(),
             custom: custom(&s.group),
-            access,
+            access: access.clone(),
         })
         .collect();
     items.sort_by(|a, b| (&a.group, &a.kind).cmp(&(&b.group, &b.kind)));

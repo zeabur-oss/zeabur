@@ -790,18 +790,20 @@ mod tests {
             .unwrap();
         assert_eq!(uploads["scheduledBy"], json!(["k8up:shop/nightly"]));
         assert_eq!(uploads["state"], "waiting");
-        let state = |module: &str| {
-            backups["providers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|p| p["module"] == module)
-                .unwrap()["state"]
-                .clone()
+        let error = |module: &str| {
+            crate::read_error(
+                backups["providers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["module"] == module)
+                    .unwrap(),
+            )
+            .to_owned()
         };
-        assert_eq!(state("k8up"), "installed");
-        assert_eq!(state("velero"), "refused");
-        assert_eq!(state("cloudnative-pg"), "not-installed");
+        assert_eq!(error("k8up"), "");
+        assert_eq!(error("velero"), "Forbidden");
+        assert_eq!(error("cloudnative-pg"), "NotFound");
         let installs: Vec<&Value> = backups["providers"]
             .as_array()
             .unwrap()
@@ -966,7 +968,7 @@ mod tests {
     async fn runtime_alerts_are_falcos_report_results_or_say_why_there_are_none() {
         let cluster = cluster();
         let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
-        assert_eq!(alerts["state"], "not-installed");
+        assert_eq!(crate::read_error(&alerts), "NotFound");
 
         cluster.update(|s| {
             for (resource, kind) in [
@@ -997,12 +999,12 @@ mod tests {
             );
         });
         let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
-        assert_eq!(alerts["state"], "installed");
+        assert_eq!(crate::read_error(&alerts), "");
         assert_eq!(alerts["items"][0]["rule"], "Terminal shell in container");
         assert_eq!(alerts["items"][0]["pod"], "web-7c9d8-abcde");
         assert_eq!(alerts["items"][0]["origin"]["kind"], "PolicyReport");
         let cluster_alerts = get(&cluster, "/api/v1/cluster/alerts").await;
-        assert_eq!(cluster_alerts["state"], "installed");
+        assert_eq!(crate::read_error(&cluster_alerts), "");
         assert_eq!(cluster_alerts["items"], json!([]));
 
         cluster.update(|s| {
@@ -1012,21 +1014,21 @@ mod tests {
                 .insert("clusterpolicyreports.wgpolicyk8s.io".to_owned());
         });
         let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
-        assert_eq!(alerts["state"], "refused");
+        assert_eq!(crate::read_error(&alerts), "Forbidden");
         assert_eq!(alerts["items"], json!([]));
         assert_eq!(
             alerts["unreadable"][0]["resource"],
             "policyreports.wgpolicyk8s.io"
         );
         let cluster_alerts = get(&cluster, "/api/v1/cluster/alerts").await;
-        assert_eq!(cluster_alerts["state"], "refused");
+        assert_eq!(crate::read_error(&cluster_alerts), "Forbidden");
     }
 
     #[tokio::test]
     async fn builds_give_each_run_its_pod_or_say_the_builder_is_missing() {
         let cluster = cluster();
         let missing = get(&cluster, "/api/v1/projects/shop/builds").await;
-        assert_eq!(missing["state"], "not-installed");
+        assert_eq!(crate::read_error(&missing), "NotFound");
         assert_eq!(missing["component"]["id"], "zeabur-builder");
         cluster.update(|s| {
             for (resource, kind) in [("builds", "Build"), ("buildruns", "BuildRun")] {
@@ -1071,7 +1073,7 @@ mod tests {
             }
         });
         let builds = get(&cluster, "/api/v1/projects/shop/builds").await;
-        assert_eq!(builds["state"], "installed");
+        assert_eq!(crate::read_error(&builds), "");
         assert_eq!(builds["builds"][0]["repository"], "zot:5000/shop/web");
         assert_eq!(builds["runs"][0]["name"], "web-x1");
         assert_eq!(builds["runs"][0]["pod"], "web-x1-abcde");

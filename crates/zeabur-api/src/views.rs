@@ -27,10 +27,9 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
-    Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service, WorkloadKind,
+    AccessReview, Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service,
+    WorkloadKind,
 };
-
-use crate::projects::namespace::Permission;
 
 /// kube-apiserver's refusal of a list of `resource` in `group`, naming the resource in `details`
 /// as `NewForbidden` does when the answer did not.
@@ -94,16 +93,16 @@ pub struct Cluster {
 
 /// What the person may change in the cluster itself, one cluster-wide `SelfSubjectAccessReview`
 /// per action. A binding in one namespace, even of `cluster-admin`, allows none of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterRights {
     /// Change nodes (labels, taints, cordon): `patch` on nodes.
-    pub change_nodes: Permission,
+    pub change_nodes: AccessReview,
     /// Remove nodes: `delete` on nodes.
-    pub delete_nodes: Permission,
+    pub delete_nodes: AccessReview,
     /// Set up Velero backups: `create` on `schedules.velero.io` in every namespace. The backups
     /// page asks again in Velero's own namespace.
-    pub change_backups: Permission,
+    pub change_backups: AccessReview,
 }
 
 impl ClusterRights {
@@ -294,7 +293,7 @@ pub struct ProjectSummary {
     /// Whether the person may adopt it, as `canAdopt` of the namespace. Only for namespaces that
     /// are not projects yet, not deleted and not kept by Kubernetes.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub can_adopt: Option<Permission>,
+    pub can_adopt: Option<AccessReview>,
 }
 
 /// One service of a project in the list: which it is, how healthy and why, without its
@@ -331,7 +330,7 @@ pub struct ProjectList {
     /// Adopted projects first, then the other namespaces, each sorted by name.
     pub items: Vec<ProjectSummary>,
     /// Whether the person may create a project (`create` on `namespaces`, cluster-wide).
-    pub can_create: Permission,
+    pub can_create: AccessReview,
 }
 
 /// A project: its services, the resources they use and how they relate, read as the person.

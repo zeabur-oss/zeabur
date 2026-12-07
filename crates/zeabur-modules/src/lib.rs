@@ -109,8 +109,8 @@ pub struct HttpApi {
 pub enum Reading<R> {
     /// The objects read.
     Objects(Vec<DynamicObject>),
-    /// The component's API is not served.
-    NotInstalled,
+    /// The component's API is not served; `R` is the caller's record of it.
+    NotInstalled(R),
     /// The read was refused; `R` is the caller's record of the refusal.
     Refused(R),
 }

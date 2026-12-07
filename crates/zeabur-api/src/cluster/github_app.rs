@@ -48,13 +48,13 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_model::AccessReview;
 
 use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
 use crate::github::{self, Conversion, GitHub};
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError};
-use crate::projects::namespace::Permission;
 use crate::projects::writes::token_problem;
 
 /// Zeabur Builder's namespace.
@@ -87,7 +87,7 @@ pub struct GitHubApp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<GitHubAppView>,
     /// Whether the person may make the App and grant its installations.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// The App's installations; absent when they could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installations: Option<Vec<GitHubInstallation>>,
@@ -348,13 +348,9 @@ fn github_problem(error: &str) -> ApiError {
     ApiError::from(problem)
 }
 
-async fn permission(cluster: &dyn Cluster, plural: &str) -> Permission {
+async fn permission(cluster: &dyn Cluster, plural: &str) -> AccessReview {
     let right = Denied::new("create", "", plural, Some(NAMESPACE), None);
-    match cluster.review_access(&right).await {
-        Ok(true) => Permission::Allowed,
-        Ok(false) => Permission::Denied,
-        Err(_) => Permission::Unknown,
-    }
+    AccessReview::from(cluster.review_access(&right).await)
 }
 
 async fn find(
@@ -734,7 +730,7 @@ pub(crate) async fn manifest(
     let can_change = permission(cluster.as_ref(), "secrets")
         .await
         .and(permission(cluster.as_ref(), "configmaps").await);
-    if matches!(can_change, Permission::Denied) {
+    if can_change.is_denied() {
         return Err(problem(
             Kind::Forbidden,
             format!(

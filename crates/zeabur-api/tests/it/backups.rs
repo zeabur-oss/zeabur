@@ -117,7 +117,7 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["state"], "not-installed");
+        assert_eq!(crate::read_error(&found), "NotFound");
         assert_eq!(
             found["verdict"],
             json!({"state": "notInstalled", "health": "idle"})
@@ -130,18 +130,13 @@ mod tests {
     async fn each_backup_tool_says_whether_it_is_installed_and_which_component_installs_it() {
         let k8up = || ServedResource::readable("k8up.io", "v1", "schedules", "Schedule", true);
         for (served, forbidden, k8up_state, velero_state) in [
-            (vec![], None, "not-installed", "not-installed"),
-            (
-                [served(), vec![k8up()]].concat(),
-                None,
-                "installed",
-                "installed",
-            ),
+            (vec![], None, "NotFound", "NotFound"),
+            ([served(), vec![k8up()]].concat(), None, "", ""),
             (
                 vec![k8up()],
                 Some("schedules.k8up.io"),
-                "refused",
-                "not-installed",
+                "Forbidden",
+                "NotFound",
             ),
         ] {
             let cluster = MemoryCluster::new(State {
@@ -153,16 +148,30 @@ mod tests {
             let (status, found) =
                 send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
             assert_eq!(status, StatusCode::OK, "{found}");
-            assert_eq!(found["state"], velero_state);
+            assert_eq!(crate::read_error(&found), velero_state);
+            let providers: Vec<(&str, &str, &Value)> = found["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    (
+                        p["module"].as_str().unwrap(),
+                        crate::read_error(p),
+                        &p["component"],
+                    )
+                })
+                .collect();
             assert_eq!(
-                found["providers"],
-                json!([
-                    {"module": "k8up", "state": k8up_state,
-                     "component": {"id": "k8up", "name": "K8up"}},
-                    {"module": "velero", "state": velero_state,
-                     "component": {"id": "velero", "name": "Velero"}},
-                ]),
-                "{k8up_state}"
+                providers,
+                [
+                    ("k8up", k8up_state, &json!({"id": "k8up", "name": "K8up"})),
+                    (
+                        "velero",
+                        velero_state,
+                        &json!({"id": "velero", "name": "Velero"})
+                    ),
+                ],
+                "{found}"
             );
         }
     }
@@ -304,7 +313,7 @@ mod tests {
 
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(found["state"], "installed");
+        assert_eq!(crate::read_error(&found), "");
         assert_eq!(found["namespace"], "velero");
         assert_eq!(found["locations"][0]["bucket"], "cluster-backups");
         assert_eq!(found["locations"][0]["phase"], "unknown");
@@ -1211,7 +1220,7 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["state"], "refused");
+        assert_eq!(crate::read_error(&found), "Forbidden");
         assert_eq!(
             found["verdict"],
             json!({"state": "refused", "health": "idle"})
@@ -1504,7 +1513,7 @@ mod tests {
             .iter()
             .find(|p| p["module"] == "velero")
             .unwrap();
-        assert_eq!(velero["state"], "not-installed", "{project}");
+        assert_eq!(crate::read_error(&velero), "NotFound", "{project}");
     }
 
     #[tokio::test]

@@ -22,7 +22,6 @@ use zeabur_modules::zeabur_builder::{
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::ProviderState;
 
 /// A run and the pod that ran it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -46,18 +45,18 @@ pub struct ProjectBuild {
     /// The `Build`.
     #[serde(flatten)]
     pub build: ZeaburBuilderBuild,
-    /// The credentials the Git host refused, when it refused them and no run is under way.
-    pub refused: Option<RefusedCredentials>,
+    /// The credentials the Git host rejected, when it rejected them and no run is under way.
+    pub rejected_credentials: Option<RejectedCredentials>,
     /// Its newest build ran out of memory: a higher build memory fixes it.
     pub out_of_memory: bool,
     /// The Secret that holds the build variables the options form writes.
     pub env_secret: String,
 }
 
-/// Which credentials a Git host refused.
+/// Which credentials a Git host rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum RefusedCredentials {
+pub enum RejectedCredentials {
     /// A deploy key, over SSH.
     DeployKey,
     /// A token, over HTTPS.
@@ -111,13 +110,14 @@ fn judged(build: ZeaburBuilderBuild, runs: &[ProjectBuildRun]) -> ProjectBuild {
         .as_ref()
         .filter(|_| newest.is_none_or(finished))
         .and_then(|p| p.reason.as_deref());
-    let refused = (reason == Some("AuthFailed") && build.credentials.is_some()).then(|| {
-        if over_ssh(build.git_url.as_deref().unwrap_or_default()) {
-            RefusedCredentials::DeployKey
-        } else {
-            RefusedCredentials::Token
-        }
-    });
+    let rejected_credentials =
+        (reason == Some("AuthFailed") && build.credentials.is_some()).then(|| {
+            if over_ssh(build.git_url.as_deref().unwrap_or_default()) {
+                RejectedCredentials::DeployKey
+            } else {
+                RejectedCredentials::Token
+            }
+        });
     let out_of_memory = reason == Some("OutOfMemory")
         || newest.is_some_and(|r| {
             r.phase.as_deref() == Some("Failed") && r.reason.as_deref() == Some("OutOfMemory")
@@ -125,7 +125,7 @@ fn judged(build: ZeaburBuilderBuild, runs: &[ProjectBuildRun]) -> ProjectBuild {
     ProjectBuild {
         env_secret: zeabur_plan::variables_name(&build.name),
         build,
-        refused,
+        rejected_credentials,
         out_of_memory,
     }
 }
@@ -160,8 +160,10 @@ fn building(builds: &[ProjectBuild], runs: &[ProjectBuildRun], now: Timestamp) -
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectBuilds {
-    /// Whether Zeabur Builder could be read.
-    pub state: ProviderState,
+    /// Why the `Build`s could not be read: `404 NotFound` when Zeabur Builder is not installed,
+    /// the refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The catalogue component that installs Zeabur Builder.
     pub component: Option<zeabur_catalog::ComponentRef>,
     /// The `Build`s, by name.
@@ -249,8 +251,8 @@ async fn read(
 ) -> Result<ProjectBuilds, ClusterError> {
     let mut unreadable = Vec::new();
     let component = || crate::cluster::modules::component(catalogue, &zeabur_builder::MODULE);
-    let answer = |state| ProjectBuilds {
-        state,
+    let answer = |error| ProjectBuilds {
+        error: Some(error),
         component: component(),
         builds: Vec::new(),
         runs: Vec::new(),
@@ -261,16 +263,16 @@ async fn read(
     };
     let builds = match crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)).await? {
         Reading::Objects(objects) => objects,
-        Reading::NotInstalled => return Ok(answer(ProviderState::NotInstalled)),
+        Reading::NotInstalled(absent) => return Ok(answer(absent)),
         Reading::Refused(refusal) => {
-            let mut out = answer(ProviderState::Refused);
+            let mut out = answer(refusal.clone());
             out.errors.push(refusal);
             return Ok(out);
         }
     };
     let runs = match crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)).await? {
         Reading::Objects(objects) => objects,
-        Reading::NotInstalled => Vec::new(),
+        Reading::NotInstalled(_) => Vec::new(),
         Reading::Refused(refusal) => {
             unreadable.push(refusal);
             Vec::new()
@@ -328,10 +330,10 @@ async fn read(
         Reading::Objects(objects) => {
             zeabur_builder::agent_builder(&zeabur_modules::try_parsed_all(&objects)?)
         }
-        Reading::NotInstalled | Reading::Refused(_) => None,
+        Reading::NotInstalled(_) | Reading::Refused(_) => None,
     };
     Ok(ProjectBuilds {
-        state: ProviderState::Installed,
+        error: None,
         agent,
         component: component(),
         building: building(&builds, &runs, now),
@@ -386,28 +388,28 @@ mod tests {
     }
 
     #[test]
-    fn refused_credentials_say_which_by_the_url() {
+    fn rejected_credentials_say_which_by_the_url() {
         let refused = |url: &str| {
             let b = build(&json!({
                 "gitUrl": url, "credentials": {"name": "web-git", "own": true},
                 "problem": problem("AuthFailed"),
             }));
-            judged(b, &[]).refused
+            judged(b, &[]).rejected_credentials
         };
         assert_eq!(
             refused("git@github.com:a/b.git"),
-            Some(RefusedCredentials::DeployKey)
+            Some(RejectedCredentials::DeployKey)
         );
         assert_eq!(
             refused("ssh://git@host/a/b"),
-            Some(RefusedCredentials::DeployKey)
+            Some(RejectedCredentials::DeployKey)
         );
         assert_eq!(
             refused("https://github.com/a/b"),
-            Some(RefusedCredentials::Token)
+            Some(RejectedCredentials::Token)
         );
         let anonymous = build(&json!({"gitUrl": "git@h:a", "problem": problem("AuthFailed")}));
-        assert_eq!(judged(anonymous, &[]).refused, None);
+        assert_eq!(judged(anonymous, &[]).rejected_credentials, None);
     }
 
     #[test]
@@ -417,7 +419,7 @@ mod tests {
             "problem": problem("AuthFailed"),
         }));
         assert_eq!(
-            judged(b, &[run(Some("Building"), None, None)]).refused,
+            judged(b, &[run(Some("Building"), None, None)]).rejected_credentials,
             None
         );
     }

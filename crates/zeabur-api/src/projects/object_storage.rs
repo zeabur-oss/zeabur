@@ -20,7 +20,7 @@ use zeabur_modules::seaweedfs::{self, ObjectStorage};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::{ProviderState, read_all};
+use crate::projects::backups::read_all;
 use crate::projects::members::Members;
 
 /// A project's object storage.
@@ -29,8 +29,10 @@ use crate::projects::members::Members;
 pub struct ProjectObjectStorage {
     /// The operator's module (`seaweedfs-operator`).
     pub module: String,
-    /// Whether its objects could be read.
-    pub state: ProviderState,
+    /// Why its objects could not be read: `404 NotFound` when its API is not served, the refusal
+    /// when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The catalogue component that installs the operator.
     pub component: Option<zeabur_catalog::ComponentRef>,
     /// The stores, by name.
@@ -84,9 +86,9 @@ async fn read(
     )
     .await
     .map_err(failed)?;
-    let (state, mut items) = match read {
+    let (error, mut items) = match read {
         Ok([stores, buckets, credentials, identities, policies, bindings]) => (
-            ProviderState::Installed,
+            None,
             stores
                 .iter()
                 .map(|s| {
@@ -105,7 +107,7 @@ async fn read(
                 })
                 .collect(),
         ),
-        Err(state) => (state, Vec::new()),
+        Err(error) => (Some(error), Vec::new()),
     };
     if !items.is_empty() {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
@@ -116,7 +118,7 @@ async fn read(
     items.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(ProjectObjectStorage {
         module: seaweedfs::MODULE.id.to_owned(),
-        state,
+        error,
         component: crate::cluster::modules::component(catalogue, &seaweedfs::MODULE),
         items,
         errors: unreadable,

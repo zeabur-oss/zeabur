@@ -306,10 +306,7 @@ pub(crate) async fn remove_passkey(
 }
 
 impl MembersView {
-    fn not_installed(
-        setup_links: SetupLinks,
-        can_manage: crate::projects::namespace::Permission,
-    ) -> Self {
+    fn not_installed(setup_links: SetupLinks, can_manage: zeabur_model::AccessReview) -> Self {
         Self {
             id: "members".to_owned(),
             installed: false,
@@ -321,7 +318,7 @@ impl MembersView {
             assignable_roles: access::ProjectRole::ALL.to_vec(),
             default_role: access::ProjectRole::DEFAULT,
             api_tokens: Vec::new(),
-            can_manage_tokens: crate::projects::namespace::Permission::Unknown,
+            can_manage_tokens: zeabur_model::AccessReview::default(),
             errors: Vec::new(),
             undecoded: Vec::new(),
         }

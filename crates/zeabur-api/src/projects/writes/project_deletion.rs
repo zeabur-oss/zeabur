@@ -235,7 +235,7 @@ async fn databases(
             .map_err(|e| ApiError::from(e.into_problem(&format!("databases of {project}"))))?
         {
             Reading::Objects(objects) => objects,
-            Reading::NotInstalled => continue,
+            Reading::NotInstalled(_) => continue,
             Reading::Refused(_) => {
                 unreadable.push(Denied::new(
                     "list",
@@ -379,7 +379,7 @@ async fn backups(
                 store: BackupStore::Unknown,
             }));
         }
-        Reading::NotInstalled => {}
+        Reading::NotInstalled(_) => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),
     }
     let velero = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, None)
@@ -396,7 +396,7 @@ async fn backups(
                 });
             }
         }
-        Reading::NotInstalled => {}
+        Reading::NotInstalled(_) => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, None)),
     }
     Ok(out)

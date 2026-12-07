@@ -200,13 +200,9 @@ pub(crate) async fn list(
 }
 
 /// Whether the person may create a Namespace, from one `SelfSubjectAccessReview`.
-async fn can_create(cluster: &dyn Cluster) -> namespace::Permission {
+async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
     let request = zeabur_core::problem::Denied::new("create", "", "namespaces", None, None);
-    match cluster.review_access(&request).await {
-        Ok(true) => namespace::Permission::Allowed,
-        Ok(false) => namespace::Permission::Denied,
-        Err(_) => namespace::Permission::Unknown,
-    }
+    zeabur_model::AccessReview::from(cluster.review_access(&request).await)
 }
 
 /// What reading a project's workloads for the list gave.

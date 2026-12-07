@@ -23,7 +23,6 @@ use crate::cluster::modules;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::projects::backups::ProviderState;
 
 /// The requests the recommender suggests for one container.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -69,9 +68,11 @@ pub struct UnmeasuredWorkload {
 pub struct ProjectRecommendations {
     /// `projects/{project}/recommendations`.
     pub id: String,
-    /// Whether the autoscalers could be read: `not-installed` when the cluster does not serve
-    /// `VerticalPodAutoscaler`.
-    pub state: ProviderState,
+    /// Why the autoscalers could not be read: `404 NotFound` when the cluster does not serve
+    /// `VerticalPodAutoscaler`, the refusal when the person may not read them. Absent when they
+    /// were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The workloads an autoscaler measures.
     pub measured: Vec<MeasuredWorkload>,
     /// The Deployments and StatefulSets no autoscaler measures, which no controller owns.
@@ -95,7 +96,7 @@ pub(crate) async fn get(
 ) -> Result<Json<ProjectRecommendations>, ApiError> {
     let mut out = ProjectRecommendations {
         id: format!("projects/{project}/recommendations"),
-        state: ProviderState::Installed,
+        error: None,
         measured: Vec::new(),
         unmeasured: Vec::new(),
         errors: Vec::new(),
@@ -105,12 +106,12 @@ pub(crate) async fn get(
         .map_err(|e| ApiError::from(e.into_problem("the VerticalPodAutoscalers")))?;
     let objects = match read {
         Reading::Objects(objects) => objects,
-        Reading::NotInstalled => {
-            out.state = ProviderState::NotInstalled;
+        Reading::NotInstalled(absent) => {
+            out.error = Some(absent);
             return Ok(Json(out));
         }
         Reading::Refused(refusal) => {
-            out.state = ProviderState::Refused;
+            out.error = Some(refusal.clone());
             out.errors.push(refusal);
             return Ok(Json(out));
         }

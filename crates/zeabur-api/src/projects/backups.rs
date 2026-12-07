@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
@@ -32,29 +32,16 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::databases;
 
-/// Whether a provider's objects could be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ProviderState {
-    /// Read.
-    Installed,
-    /// Its API is not served.
-    NotInstalled,
-    /// The person may not read its objects.
-    Refused,
-    /// A state a newer server sent that this version does not know. Never sent.
-    #[serde(other, skip_serializing)]
-    Unknown,
-}
-
 /// One backup provider of this build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupProvider {
     /// The module (`k8up`).
     pub module: String,
-    /// Whether it could be read.
-    pub state: ProviderState,
+    /// Why its objects could not be read: `404 NotFound` when its API is not served, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The catalogue component that provides it, what to install when it is not installed.
     pub component: Option<zeabur_catalog::ComponentRef>,
 }
@@ -111,10 +98,10 @@ fn cluster_coverage(
     let velero = providers
         .iter()
         .find(|p| p.module == zeabur_modules::velero::MODULE.id)?;
-    match velero.state {
-        ProviderState::Refused | ProviderState::Unknown => return None,
-        ProviderState::NotInstalled => return Some(ClusterCoverage::NoVelero),
-        ProviderState::Installed => {}
+    match &velero.error {
+        Some(error) if error.is_not_found() => return Some(ClusterCoverage::NoVelero),
+        Some(_) => return None,
+        None => {}
     }
     let row = coverage
         .iter()
@@ -138,21 +125,21 @@ fn cluster_coverage(
     )
 }
 
-/// Reads `resources` of one module; the objects of each, or the state that stopped it.
+/// Reads `resources` of one module; the objects of each, or why one could not be read.
 pub(crate) async fn read_all<const N: usize>(
     cluster: &dyn Cluster,
     reads: [&zeabur_modules::Read; N],
     namespace: Option<&str>,
     unreadable: &mut Vec<Status>,
-) -> Result<Result<[Vec<DynamicObject>; N], ProviderState>, ClusterError> {
+) -> Result<Result<[Vec<DynamicObject>; N], Status>, ClusterError> {
     let mut out: [Vec<DynamicObject>; N] = std::array::from_fn(|_| Vec::new());
     for (slot, read) in out.iter_mut().zip(reads) {
         match crate::cluster::modules::read_in(cluster, read, namespace).await? {
             Reading::Objects(objects) => *slot = objects,
-            Reading::NotInstalled => return Ok(Err(ProviderState::NotInstalled)),
+            Reading::NotInstalled(absent) => return Ok(Err(absent)),
             Reading::Refused(refusal) => {
-                unreadable.push(refusal);
-                return Ok(Err(ProviderState::Refused));
+                unreadable.push(refusal.clone());
+                return Ok(Err(refusal));
             }
         }
     }
@@ -162,11 +149,11 @@ pub(crate) async fn read_all<const N: usize>(
 pub(crate) fn provider(
     catalogue: &[zeabur_catalog::Component],
     module: &Module,
-    state: ProviderState,
+    error: Option<Status>,
 ) -> BackupProvider {
     BackupProvider {
         module: module.id.to_owned(),
-        state,
+        error,
         component: crate::cluster::modules::component(catalogue, module),
     }
 }
@@ -181,7 +168,7 @@ struct Gathered {
 }
 
 /// Velero's schedules and backups of `project` where its servers work. A project's backups are
-/// those of every Velero server, wherever it works; the state is the last one that stopped a read.
+/// those of every Velero server, wherever it works; the error is the last one that stopped a read.
 async fn read_velero(
     cluster: &dyn Cluster,
     project: &str,
@@ -189,18 +176,18 @@ async fn read_velero(
     velero_at: Velero,
     findings: &mut Vec<Findings>,
     unreadable: &mut Vec<Status>,
-) -> Result<ProviderState, ClusterError> {
+) -> Result<Option<Status>, ClusterError> {
     use zeabur_modules::velero;
     let namespaces = match velero_at {
-        Velero::NotInstalled => return Ok(ProviderState::NotInstalled),
+        Velero::NotInstalled(absent) => return Ok(Some(absent)),
         Velero::Refused(refusal) => {
-            unreadable.push(refusal);
-            return Ok(ProviderState::Refused);
+            unreadable.push(refusal.clone());
+            return Ok(Some(refusal));
         }
         Velero::In(namespace) => vec![namespace],
         Velero::Several(namespaces) => namespaces,
     };
-    let mut state = ProviderState::Installed;
+    let mut error = None;
     for namespace in &namespaces {
         match read_all(
             cluster,
@@ -213,10 +200,10 @@ async fn read_velero(
             Ok([schedules, runs]) => {
                 findings.push(velero::findings(project, &schedules, &runs, names));
             }
-            Err(stopped) => state = stopped,
+            Err(stopped) => error = Some(stopped),
         }
     }
-    Ok(state)
+    Ok(error)
 }
 
 /// Reads every provider this build has, as the person.
@@ -251,9 +238,9 @@ async fn gather(
                     .collect();
                 g.findings
                     .push(k8up::findings(project, &schedules, &runs, &volumes));
-                ProviderState::Installed
+                None
             }
-            Err(state) => state,
+            Err(error) => Some(error),
         };
         g.providers.push(provider(catalogue, &k8up::MODULE, state));
     }
@@ -286,9 +273,9 @@ async fn gather(
                 g.databases = cloudnative_pg::databases(&clusters);
                 g.findings
                     .push(cloudnative_pg::findings(project, &scheduled, &runs));
-                ProviderState::Installed
+                None
             }
-            Err(state) => state,
+            Err(error) => Some(error),
         };
         g.providers
             .push(provider(catalogue, &cloudnative_pg::MODULE, state));
@@ -301,10 +288,10 @@ async fn gather(
     .await?;
     g.unreadable.extend(other.errors);
     for database in &other.items {
-        let refused = other
-            .operators
-            .iter()
-            .any(|o| o.module == database.provider && o.backups == ProviderState::Refused);
+        let refused = other.operators.iter().any(|o| {
+            o.module == database.provider
+                && o.backups_error.as_ref().is_some_and(Status::is_refusal)
+        });
         g.databases.push(database.backup_target());
         g.findings.push(database.backup_findings(refused));
     }
