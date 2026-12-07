@@ -5040,8 +5040,8 @@ paths:
       tags:
       - projects
       summary: |-
-        What `claim` can be restored from: the snapshots K8up lists for it, its restores, and the
-        parts of a `Restore`, read as the person.
+        What `claim` can be restored from: the snapshots K8up lists for it and its restores, read as
+        the person.
       operationId: getVolumeRestores
       parameters:
       - name: project
@@ -5063,6 +5063,45 @@ paths:
               schema:
                 $ref: "#/components/schemas/VolumeRestores"
         "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volumes/{claim}/restores/draft":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
+        claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
+        which notes the replicas to start it again with. Nothing is written.
+      operationId: draftVolumeRestore
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claim
+        in: path
+        description: The claim
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -19495,6 +19534,50 @@ components:
         source:
           type: string
           description: The namespace restored.
+    RestoreForm:
+      type: object
+      description: A restore of one snapshot of a claim.
+      required:
+      - snapshot
+      - into
+      properties:
+        into:
+          $ref: "#/components/schemas/RestoreTarget"
+          description: Where the files go.
+        snapshot:
+          type: string
+          description: "restic's ID of the snapshot: one of the claim's."
+    RestoreTarget:
+      oneOf:
+      - type: object
+        description: A new claim like the claim, of this name. The claim stays as it is.
+        required:
+        - name
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - newClaim
+          name:
+            type: string
+            description: The new claim's name.
+      - type: object
+        description: |-
+          The claim itself. `workload` mounts it: it stops while the restore runs, and the files
+          the snapshot does not have are deleted.
+        required:
+        - workload
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - claim
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload that mounts the claim.
+      description: Where a restore writes the files.
     RevealedSecret:
       type: object
       description: A Secret's values, shown because the person asked.
@@ -23044,16 +23127,12 @@ components:
           type:
           - string
           - "null"
-          description: The schedule of the claim's backups.
+          description: The schedule of the claim's backups. Without one the claim cannot be restored.
         snapshots:
           type: array
           items:
             $ref: "#/components/schemas/VolumeSnapshot"
           description: The snapshots of the claim, newest first. Only these times can be restored.
-        template:
-          description: >-
-            A `Restore` with the backup's backend and Pod security, for a snapshot and a
-            method.
     VolumeSnapshot:
       type: object
       description: A snapshot of a claim that can be restored.

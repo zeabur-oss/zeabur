@@ -59,8 +59,8 @@ use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::selector::matches;
 
 use self::crd::{
-    Backend, Backup, BackupSpec, Condition, ConditionStatus, ConditionType, Reason, Restore,
-    RestoreSpec, RunStatus, Schedule as K8upSchedule, Snapshot,
+    Backend, Backup, BackupSpec, Condition, ConditionStatus, ConditionType, FolderRestore, Reason,
+    Restore, RestoreMethod, RestoreSpec, RunStatus, Schedule as K8upSchedule, Snapshot,
 };
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -621,29 +621,67 @@ pub fn restores(
     out
 }
 
-/// A `Restore` with `schedule`'s backend and Pod security, labelled for `claim`, for the
-/// snapshot and the method to be added.
+/// Where a `Restore` writes a snapshot of a claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreInto<'a> {
+    /// A new claim of this name. The files of the claim itself stay.
+    NewClaim(&'a str),
+    /// The claim itself: restic deletes the files the snapshot does not have. The workload had
+    /// `replicas`, which the `Restore` notes ([`REPLICAS`]) to start it again with.
+    Claim {
+        /// The replicas of the workload before the restore.
+        replicas: i32,
+    },
+}
+
+/// A `Restore` named `name` of `snapshot` of `claim`, with `schedule`'s backend and Pod security,
+/// labelled for `claim`.
 ///
-/// Edge: the `Restore` as JSON, which the API view carries as the template to fill in.
+/// Edge: the `Restore` as JSON, the object of a `create` change.
 ///
 /// # Errors
 ///
 /// When the `Restore` cannot be written as JSON.
-pub fn restore_template(schedule: &K8upSchedule, claim: &str) -> Result<Value, serde_json::Error> {
+pub fn restore(
+    schedule: &K8upSchedule,
+    claim: &str,
+    name: &str,
+    snapshot: &str,
+    into: RestoreInto<'_>,
+) -> Result<Value, serde_json::Error> {
     let inherited = Inherited::of(schedule);
+    let (target, delete, annotations) = match into {
+        RestoreInto::NewClaim(target) => (target, None, None),
+        RestoreInto::Claim { replicas } => (
+            claim,
+            Some(true),
+            Some(BTreeMap::from([(
+                REPLICAS.to_owned(),
+                replicas.to_string(),
+            )])),
+        ),
+    };
     serde_json::to_value(Restore {
         metadata: ObjectMeta {
+            name: Some(name.to_owned()),
             labels: Some(BTreeMap::from([(
                 VOLUME_LABEL.to_owned(),
                 claim.to_owned(),
             )])),
+            annotations,
             ..ObjectMeta::default()
         },
         spec: RestoreSpec {
+            snapshot: Some(snapshot.to_owned()),
+            restore_method: Some(RestoreMethod {
+                folder: Some(FolderRestore {
+                    claim_name: target.to_owned(),
+                }),
+            }),
+            delete,
             backend: inherited.backend,
             pod_security_context: inherited.pod_security_context,
             pod_config_ref: inherited.pod_config_ref,
-            ..RestoreSpec::default()
         },
         status: None,
     })
@@ -774,11 +812,36 @@ mod tests {
         );
         let parsed: K8upSchedule = try_parsed(&schedule).unwrap();
         assert_eq!(
-            restore_template(&parsed, "uploads").unwrap(),
+            restore(
+                &parsed,
+                "uploads",
+                "r",
+                "abc",
+                RestoreInto::NewClaim("copy")
+            )
+            .unwrap(),
             json!({
                 "apiVersion": "k8up.io/v1", "kind": "Restore",
-                "metadata": {"labels": {VOLUME_LABEL: "uploads"}},
-                "spec": {"backend": backend, "podConfigRef": {"name": "pod-config"}}
+                "metadata": {"name": "r", "labels": {VOLUME_LABEL: "uploads"}},
+                "spec": {"snapshot": "abc", "restoreMethod": {"folder": {"claimName": "copy"}},
+                         "backend": backend, "podConfigRef": {"name": "pod-config"}}
+            })
+        );
+        assert_eq!(
+            restore(
+                &parsed,
+                "uploads",
+                "r",
+                "abc",
+                RestoreInto::Claim { replicas: 2 }
+            )
+            .unwrap(),
+            json!({
+                "apiVersion": "k8up.io/v1", "kind": "Restore",
+                "metadata": {"name": "r", "labels": {VOLUME_LABEL: "uploads"},
+                             "annotations": {REPLICAS: "2"}},
+                "spec": {"snapshot": "abc", "restoreMethod": {"folder": {"claimName": "uploads"}},
+                         "delete": true, "backend": backend, "podConfigRef": {"name": "pod-config"}}
             })
         );
     }

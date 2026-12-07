@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
 import {
-  restoreInPlace,
-  restoreToNewVolume,
   swapToVolume,
   backUpVolumeNow,
   backupUser,
@@ -11,7 +9,7 @@ import {
   scheduleVolumeBackups,
   volumeTargetProblems,
 } from "@/model/volume-backups"
-import { at, backupSchedule } from "@/test/fixtures"
+import { backupSchedule } from "@/test/fixtures"
 
 const target = {
   ...newVolumeTarget(),
@@ -152,62 +150,6 @@ describe("volume backups", () => {
 })
 
 describe("restoring a volume from a backup point", () => {
-  const template = {
-    apiVersion: "k8up.io/v1",
-    kind: "Restore",
-    metadata: { labels: { "zeabur.com/backup-volume": "data" } },
-    spec: {
-      backend: { s3: { bucket: "backups/shop/data" } },
-      podConfigRef: { name: "data-backup" },
-    },
-  }
-  const now = new Date("2026-10-25T04:05:06Z")
-  const objects = (changes: ReturnType<typeof restoreToNewVolume>) =>
-    changes.map((c): unknown => (c.op === "create" ? (c.object ?? {}) : c))
-
-  test("goes into a new claim of the same size and class, with the backup's backend and user", () => {
-    const [claim, restore] = objects(
-      restoreToNewVolume(
-        template,
-        "abc123",
-        "data",
-        "data-restored-1025",
-        {
-          size: "5Gi",
-          storageClass: "fast",
-          accessModes: ["ReadWriteOnce"],
-        },
-        now,
-      ),
-    )
-    expect(at(claim, "kind")).toBe("PersistentVolumeClaim")
-    expect(at(claim, "metadata", "name")).toBe("data-restored-1025")
-    expect(at(claim, "spec")).toEqual({
-      accessModes: ["ReadWriteOnce"],
-      storageClassName: "fast",
-      resources: { requests: { storage: "5Gi" } },
-    })
-    expect(at(restore, "metadata")).toEqual({
-      labels: { "zeabur.com/backup-volume": "data" },
-      name: "data-restore-20261025-040506",
-    })
-    expect(at(restore, "spec")).toEqual({
-      backend: { s3: { bucket: "backups/shop/data" } },
-      podConfigRef: { name: "data-backup" },
-      snapshot: "abc123",
-      restoreMethod: { folder: { claimName: "data-restored-1025" } },
-    })
-  })
-
-  test("in place, stops the service first and deletes what the backup does not have", () => {
-    const workload = { kind: "StatefulSet" as const, name: "db" }
-    const [scale, restore] = objects(restoreInPlace(template, "abc123", "data", workload, 2, now))
-    expect(scale).toEqual({ op: "scale", workload, replicas: 0 })
-    expect(at(restore, "spec", "delete")).toBe(true)
-    expect(at(restore, "spec", "restoreMethod")).toEqual({ folder: { claimName: "data" } })
-    expect(at(restore, "metadata", "annotations")).toEqual({ "zeabur.com/replicas": "2" })
-  })
-
   test("the service switches claims in one change", () => {
     expect(swapToVolume({ kind: "Deployment", name: "web" }, "data", "data-restored-1025")).toEqual(
       [

@@ -269,6 +269,7 @@ macro_rules! handlers {
             projects::bucket_files::rename,
             projects::database_export::export,
             projects::volume_restores::get,
+            projects::volume_restores::draft,
             projects::builds::get,
             projects::build_options::options,
             projects::source_upload::upload,
