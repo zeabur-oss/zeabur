@@ -1,103 +1,76 @@
-// What happened to a service, newest first. The API's timeline holds releases, writes by any
-// tool, warnings and terminations; releases join it by revision for their pods and template.
-// Without a timeline, releases and warning events stand in for it.
+// A service's releases, the running one first, and what happened since it started. The
+// API's timeline holds releases, writes by any tool, warnings and terminations; releases join
+// it by revision for who started them. Without a timeline, warning events stand in for it.
 import type { Schemas } from "@/api/client"
 import { isWarning, type Event } from "@/model/service"
 
 type Release = Schemas.WorkloadRelease
 export type TimelineEntry = Schemas.TimelineEntry
 
-export type ChangeEntry =
-  | { kind: "release"; at?: string; release: Release; entry?: TimelineEntry }
+/** Something that happened since the running release started. */
+export type Happening =
   | { kind: "warning"; at?: string; event: Event }
   | { kind: "timeline"; at: string; entry: TimelineEntry }
 
-const time = (entry: ChangeEntry) => (entry.at ? Date.parse(entry.at) : 0)
+export interface ReleaseRow {
+  release: Release
+  /** The timeline's entry for it: who started it, and when. */
+  entry?: TimelineEntry
+  /** Newest first. */
+  happened: Happening[]
+  /** A rollback made it run again at a time nothing records, so what happened since may belong
+   * to the release before. */
+  unsure?: boolean
+}
 
-export function changesOf(
+const time = (at?: string | null) => (at ? Date.parse(at) : 0)
+
+export const isTrouble = (happening: Happening) =>
+  happening.kind === "warning" ||
+  happening.entry.kind === "warning" ||
+  happening.entry.kind === "termination"
+
+/** One row per release, the running one first, then newest first. Only the running release lists
+ * what happened since it started: the cluster keeps events about an hour, so an older release
+ * rarely has any left. A rollback reuses an old ReplicaSet under a new revision, so its start is
+ * known only to be after every lower revision's: then nothing is listed, since it may have
+ * happened under the release before. */
+export function historyOf(
   releases: Release[],
   events: Event[],
   timeline?: TimelineEntry[],
-): ChangeEntry[] {
-  const joined = new Set<number>()
-  const fromTimeline = (timeline ?? []).map((entry): ChangeEntry => {
-    const release = entry.release && releases.find((r) => r.revision === entry.release?.revision)
-    if (!release) return { kind: "timeline", at: entry.at, entry }
-    joined.add(release.revision)
-    return { kind: "release", at: entry.at, release, entry }
-  })
-  return [
-    ...fromTimeline,
-    ...releases
-      .filter((r) => !joined.has(r.revision))
-      .map((release): ChangeEntry => ({
-        kind: "release",
-        at: release.createdAt ?? undefined,
-        release,
-      })),
-    ...(timeline
-      ? []
-      : events.filter(isWarning).map((event): ChangeEntry => ({
-          kind: "warning",
-          at: event.lastSeenAt ?? undefined,
-          event,
-        }))),
-  ].toSorted(
-    (a, b) =>
-      time(b) - time(a) ||
-      (a.kind === "release" && b.kind === "release" ? b.release.revision - a.release.revision : 0),
-  )
-}
-
-/** Shown in the timeline before the rest folds into Older. */
-export const RECENT = 7
-/** A list this much longer than RECENT is shown whole: folding three rows saves nothing. */
-const SLACK = 3
-const WEEK = 7 * 24 * 3600e3
-
-export const isTrouble = (entry: ChangeEntry) =>
-  entry.kind === "warning" ||
-  (entry.kind === "timeline" &&
-    (entry.entry.kind === "warning" || entry.entry.kind === "termination"))
-
-/** The newest changes and this week's warnings in the timeline, the rest under Older. */
-export function foldChanges(
-  entries: ChangeEntry[],
-  now: number,
-): { recent: ChangeEntry[]; older: ChangeEntry[] } {
-  if (entries.length <= RECENT + SLACK) return { recent: entries, older: [] }
-  const recent: ChangeEntry[] = []
-  const older: ChangeEntry[] = []
-  entries.forEach((entry, i) =>
-    (i < RECENT || (isTrouble(entry) && time(entry) >= now - WEEK) ? recent : older).push(entry),
-  )
-  return { recent, older }
-}
-
-/** Releases and warnings in the last seven days. */
-export function weekOf(
-  entries: ChangeEntry[],
-  now: number,
-): { releases: number; warnings: number } {
-  const week = entries.filter((e) => time(e) >= now - WEEK)
-  return {
-    releases: week.filter((e) => e.kind === "release").length,
-    warnings: week.filter(isTrouble).length,
+): ReleaseRow[] {
+  const rows = releases
+    .map((release): ReleaseRow => ({
+      release,
+      entry: timeline?.find(
+        (e) => e.kind === "release" && e.release?.revision === release.revision,
+      ),
+      happened: [],
+    }))
+    .toSorted(
+      (a, b) =>
+        Number(b.release.current) - Number(a.release.current) ||
+        b.release.revision - a.release.revision,
+    )
+  const running = rows[0]
+  if (!running) return rows
+  const own = (row: ReleaseRow) => time(row.entry?.at ?? row.release.createdAt)
+  const lower = rows.filter((r) => r.release.revision < running.release.revision).map(own)
+  const start = Math.max(own(running), ...lower)
+  if (own(running) < start) {
+    running.unsure = true
+    return rows
   }
-}
-
-/** What a row of Older says, for its filter. */
-export function changeText(entry: ChangeEntry, sentence: (e: TimelineEntry) => string): string {
-  switch (entry.kind) {
-    case "release":
-      return [
-        `#${entry.release.revision}`,
-        entry.release.changeCause ?? "",
-        ...entry.release.images,
-      ].join(" ")
-    case "warning":
-      return `${entry.event.reason} ${entry.event.note}`
-    case "timeline":
-      return sentence(entry.entry)
-  }
+  const happenings: Happening[] = timeline
+    ? timeline
+        .filter((entry) => entry.kind !== "release")
+        .map((entry) => ({ kind: "timeline", at: entry.at, entry }))
+    : events
+        .filter(isWarning)
+        .map((event) => ({ kind: "warning", at: event.lastSeenAt ?? undefined, event }))
+  running.happened = happenings
+    .filter((happening) => time(happening.at) >= start)
+    .toSorted((a, b) => time(b.at) - time(a.at))
+  return rows
 }
