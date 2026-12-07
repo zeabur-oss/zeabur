@@ -6,6 +6,8 @@
 //! refused by kube-apiserver. A value the person never saw, such as a GitHub App's private key,
 //! travels sealed ([`Fill::Sealed`]) and bound to its object, its key, the person and an expiry.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -18,6 +20,7 @@ use zeabur_kube::{
 use zeabur_plan::{Fill, Write};
 
 use crate::error::{ApiError, read_problem};
+use crate::handlers::AppState;
 use crate::plan_token::{self as token, PlanKey, TokenError};
 
 /// The object a cluster write addresses.
@@ -280,10 +283,17 @@ fn verb(body: &WriteBody) -> &'static str {
     }
 }
 
-/// The problem for `refused`, a refusal of one of `requests`: the access the person lacks, and
-/// what was written before it.
-#[must_use]
-pub(crate) fn problem(requests: &[WriteRequest], refused: Refused) -> ApiError {
+/// The problem for `refused`, a refusal of one of `requests`: the object changed since the plan,
+/// the access the person lacks, and what was written before it.
+///
+/// A failed JSON Patch `test` is answered `422 Invalid` like any invalid object, and its message is
+/// not an interface; so on a `422` to a patch the object is read again, and a `test` that no
+/// longer holds is `409 changed`.
+pub(crate) async fn problem(
+    cluster: &dyn Cluster,
+    requests: &[WriteRequest],
+    refused: Refused,
+) -> ApiError {
     let Some(request) = requests.get(refused.index) else {
         return ApiError::from(refused.error.into_problem("a write"));
     };
@@ -293,6 +303,18 @@ pub(crate) fn problem(requests: &[WriteRequest], refused: Refused) -> ApiError {
     } else {
         format!("{} {} in {}", target.kind, target.name, target.namespace)
     };
+    if let (ClusterError::Status(status), WriteBody::JsonPatch(operations)) =
+        (&refused.error, &request.body)
+        && status.code == 422
+        && moved(cluster, target, operations).await
+    {
+        let mut problem = Problem::new(
+            Kind::Changed,
+            format!("{shown} changed after the plan was made."),
+        );
+        problem.summary = problem.summary.with("name", &shown);
+        return ApiError::from(already_written(problem, requests, &refused.written));
+    }
     let lost = refused.error.is_lost() && !refused.dry_run;
     let verb = verb(&request.body);
     let group = target
@@ -317,15 +339,61 @@ pub(crate) fn problem(requests: &[WriteRequest], refused: Refused) -> ApiError {
             problem.detail
         );
     }
-    if !refused.written.is_empty() {
+    ApiError::from(already_written(problem, requests, &refused.written))
+}
+
+fn already_written(
+    mut problem: Problem,
+    requests: &[WriteRequest],
+    written: &[Written],
+) -> Problem {
+    if !written.is_empty() {
         let done: Vec<String> = requests
             .iter()
-            .take(refused.written.len())
+            .take(written.len())
             .map(|r| format!("{} {}", r.target.kind, r.target.name))
             .collect();
         problem.detail = format!("{} Already written: {}.", problem.detail, done.join(", "));
     }
-    ApiError::from(problem)
+    problem
+}
+
+/// Whether `target` no longer holds a `test` of `operations`, read again as the person.
+async fn moved(cluster: &dyn Cluster, target: &ObjectTarget, operations: &Value) -> bool {
+    let (group, version) = target
+        .api_version
+        .rsplit_once('/')
+        .unwrap_or(("", target.api_version.as_str()));
+    let resource = ResourceRef::new(group, version, &target.plural, &target.kind);
+    let namespace = (!target.namespace.is_empty()).then_some(target.namespace.as_str());
+    match cluster.get_object(&resource, namespace, &target.name).await {
+        Ok(Some(current)) => {
+            serde_json::to_value(&current).is_ok_and(|current| !tests_hold(operations, &current))
+        }
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
+/// Whether every `test` operation of a JSON Patch holds on `object`: the value at its path equals
+/// the one it names [rfc6902-test].
+///
+/// Edge: the patch and the object stay `serde_json::Value`, as the plan carries them.
+///
+/// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
+pub(crate) fn tests_hold(operations: &serde_json::Value, object: &serde_json::Value) -> bool {
+    operations.as_array().is_none_or(|operations| {
+        operations
+            .iter()
+            .filter(|op| op.get("op").and_then(serde_json::Value::as_str) == Some("test"))
+            .all(|op| {
+                let path = op
+                    .get("path")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                object.pointer(path) == op.get("value")
+            })
+    })
 }
 
 /// Refuses the first of `writes` that this apply does not make: `reason` says why a write is
@@ -394,36 +462,96 @@ fn bound(target: &WriteTarget) -> (String, String, String, String) {
     )
 }
 
-/// Seals `value` for `stringData[key]` of `target`, for `person` only, until `expires_at`.
+/// What a plan seals the values the person never saw with: the plan key, the person and an
+/// expiry [`token::LIFETIME_SECONDS`] after the plan.
+pub(crate) struct Sealer {
+    key: Arc<PlanKey>,
+    person: Identity,
+    expires_at: Timestamp,
+}
+
+impl Sealer {
+    /// The sealer of a plan the person of `cluster` makes now.
+    ///
+    /// # Errors
+    ///
+    /// `500` without a plan key; what `whoami` answers when it fails.
+    pub(crate) async fn new(state: &AppState, cluster: &dyn Cluster) -> Result<Self, ApiError> {
+        let key = plan_key(state)?;
+        let person = cluster
+            .whoami()
+            .await
+            .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+        Ok(Self {
+            key,
+            person,
+            expires_at: token::expiry((state.clock)())?,
+        })
+    }
+
+    /// When the values it sealed stop opening.
+    pub(crate) const fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+
+    /// Puts `value` in `stringData[key]` of `write` as a sealed fill, bound to its object, the
+    /// key, the person and the expiry; the plan shows [`zeabur_plan::FILLED_AT_APPLY`] there.
+    ///
+    /// # Errors
+    ///
+    /// `500` when `write` has no `stringData` or the random number generator fails.
+    pub(crate) fn seal(
+        &self,
+        write: &mut ClusterWrite,
+        key: &str,
+        value: String,
+    ) -> Result<(), ApiError> {
+        let sealed = Sealed {
+            target: bound(&write.target),
+            key: key.to_owned(),
+            person: self.person.username.clone(),
+            groups: self.person.groups.clone(),
+            expires_at: self.expires_at.as_second(),
+            value,
+        };
+        let sealed = token::sign_as(&self.key, SEALED_PREFIX, &sealed).map_err(|_random| {
+            ApiError::from(Problem::new(
+                Kind::Internal,
+                "The system random number generator failed, so Zeabur could not seal the plan.",
+            ))
+        })?;
+        let string_data = write.write.string_data_mut().ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::Internal,
+                format!(
+                    "Zeabur sealed a value for {}, which writes no stringData.",
+                    write.target.shown()
+                ),
+            ))
+        })?;
+        string_data.insert(
+            key.to_owned(),
+            Value::String(zeabur_plan::FILLED_AT_APPLY.to_owned()),
+        );
+        write.fill = Some(Fill::Sealed {
+            key: key.to_owned(),
+            sealed,
+        });
+        Ok(())
+    }
+}
+
+/// The key plans seal with.
 ///
 /// # Errors
 ///
-/// `500` when the system random number generator fails.
-pub(crate) fn seal(
-    plan_key: &PlanKey,
-    target: &WriteTarget,
-    key: &str,
-    person: &Identity,
-    expires_at: Timestamp,
-    value: String,
-) -> Result<Fill, ApiError> {
-    let sealed = Sealed {
-        target: bound(target),
-        key: key.to_owned(),
-        person: person.username.clone(),
-        groups: person.groups.clone(),
-        expires_at: expires_at.as_second(),
-        value,
-    };
-    let sealed = token::sign_as(plan_key, SEALED_PREFIX, &sealed).map_err(|_random| {
+/// `500` when the server could not make one when it started.
+pub(crate) fn plan_key(state: &AppState) -> Result<Arc<PlanKey>, ApiError> {
+    state.plan_key.clone().ok_or_else(|| {
         ApiError::from(Problem::new(
             Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
+            "Zeabur could not make a token key when it started, so it cannot plan changes.",
         ))
-    })?;
-    Ok(Fill::Sealed {
-        key: key.to_owned(),
-        sealed,
     })
 }
 
@@ -491,22 +619,32 @@ fn refuse_fill(target: &WriteTarget, reason: &str) -> ApiError {
     ))
 }
 
-/// Sends `writes` as the person and returns them as `Kind/name`.
+/// Opens the sealed fills of `writes` for the person of `cluster`, then sends them as the person
+/// and returns them as `Kind/name`.
 ///
 /// # Errors
 ///
-/// The first write refused, as [`problem`] says it.
+/// What [`open_sealed`] refuses; the first write refused, as [`problem`] says it.
 pub(crate) async fn apply(
+    state: &AppState,
     cluster: &dyn Cluster,
-    writes: &[ClusterWrite],
+    mut writes: Vec<ClusterWrite>,
 ) -> Result<Vec<String>, ApiError> {
+    if writes.iter().any(|w| w.fill.is_some()) {
+        let person = cluster
+            .whoami()
+            .await
+            .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+        open_sealed(&*plan_key(state)?, &person, (state.clock)(), &mut writes)?;
+    }
     let requests: Vec<WriteRequest> = writes
         .iter()
         .map(|w| request(&w.target.object(), &w.write))
         .collect();
-    send(cluster, &requests)
-        .await
-        .map_err(|refused| problem(&requests, refused))?;
+    match send(cluster, &requests).await {
+        Ok(_) => {}
+        Err(refused) => return Err(problem(cluster, &requests, refused).await),
+    }
     Ok(writes
         .iter()
         .map(|w| format!("{}/{}", w.target.kind, w.target.name))

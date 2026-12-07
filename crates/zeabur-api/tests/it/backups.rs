@@ -58,20 +58,31 @@ mod tests {
         send(app, "POST", "/api/v1/cluster/backups/plan", Some(request)).await
     }
 
-    async fn apply(app: &Router, planned: &Value) -> (StatusCode, Value) {
+    async fn apply(app: &Router, request: &Value, planned: &Value) -> (StatusCode, Value) {
         send(
             app,
             "POST",
             "/api/v1/cluster/backups/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"request": request, "writes": planned["writes"]})),
         )
         .await
+    }
+
+    /// The YAML a plan shows, which never holds a key.
+    fn shown(planned: &Value) -> String {
+        planned["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|w| [&w["beforeYaml"], &w["afterYaml"]])
+            .filter_map(Value::as_str)
+            .collect()
     }
 
     async fn applied(app: &Router, request: &Value) -> (Value, Value) {
         let (status, planned) = plan(app, request).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, done) = apply(app, &planned).await;
+        let (status, done) = apply(app, request, &planned).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         (planned, done)
     }
@@ -255,13 +266,18 @@ mod tests {
             "endpoint": "https://r2.example.com", "region": "auto",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
         let (planned, done) = applied(&app, &request).await;
-        assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
+        assert!(!shown(&planned).contains(SECRET_KEY), "{planned}");
         assert!(!done.to_string().contains(SECRET_KEY), "{done}");
         let kinds: Vec<(&str, &str)> = planned["writes"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|w| (w["action"].as_str().unwrap(), w["kind"].as_str().unwrap()))
+            .map(|w| {
+                (
+                    w["write"]["type"].as_str().unwrap(),
+                    w["target"]["kind"].as_str().unwrap(),
+                )
+            })
             .collect();
         assert_eq!(
             kinds,
@@ -326,7 +342,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|w| w["name"].as_str().unwrap())
+            .map(|w| w["target"]["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["zeabur-backup-credentials", "default"]);
     }
@@ -349,7 +365,7 @@ mod tests {
         )
         .await;
         assert_eq!(planned["writes"].as_array().unwrap().len(), 1);
-        assert_eq!(planned["writes"][0]["action"], "patch");
+        assert_eq!(planned["writes"][0]["write"]["type"], "patch");
         let written = stored(&cluster, "BackupStorageLocation", "default").unwrap();
         assert_eq!(written["spec"]["objectStorage"]["bucket"], "other");
         assert!(written["spec"].get("credential").is_none());
@@ -416,7 +432,8 @@ mod tests {
     async fn a_plan_the_schedule_moved_past_is_refused() {
         let cluster = velero(vec![location(), schedule()]);
         let app = app(&cluster);
-        let (status, planned) = plan(&app, &json!({"op": "pause", "paused": true})).await;
+        let pause = json!({"op": "pause", "paused": true});
+        let (status, planned) = plan(&app, &pause).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         cluster.update(|s| {
             let schedule = s
@@ -426,7 +443,7 @@ mod tests {
                 .unwrap();
             schedule.metadata.resource_version = Some("9".to_owned());
         });
-        let (status, problem) = apply(&app, &planned).await;
+        let (status, problem) = apply(&app, &pause, &planned).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert_eq!(
             stored(&cluster, "Schedule", "zeabur").unwrap()["spec"].get("paused"),
@@ -441,8 +458,9 @@ mod tests {
             s.forbidden_writes.insert("Schedule/zeabur".to_owned());
         });
         let app = app(&cluster);
-        let (_, planned) = plan(&app, &json!({"op": "pause", "paused": true})).await;
-        let (status, problem) = apply(&app, &planned).await;
+        let pause = json!({"op": "pause", "paused": true});
+        let (_, planned) = plan(&app, &pause).await;
+        let (status, problem) = apply(&app, &pause, &planned).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -892,7 +910,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|w| w["kind"].as_str())
+            .filter_map(|w| w["target"]["kind"].as_str())
             .collect();
         assert_eq!(kinds, ["Restore"]);
         let made = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
@@ -954,8 +972,10 @@ mod tests {
         );
         assert_eq!(planned["writes"], json!([]));
         assert_eq!(planned.get("restore"), None);
-        let (status, problem) = apply(&app, &planned).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let (status, done) = apply(&app, &into_copy, &planned).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        assert_eq!(done["written"], json!([]));
+        assert_eq!(done.get("restore"), None);
 
         let home = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog",
                           "to": "blog"});
@@ -1232,7 +1252,8 @@ mod tests {
         .await;
         applied(&app, &json!({"op": "pause", "paused": true})).await;
         applied(&app, &json!({"op": "backupNow"})).await;
-        let (status, planned) = plan(&app, &json!({"op": "pause", "paused": false})).await;
+        let resume = json!({"op": "pause", "paused": false});
+        let (status, planned) = plan(&app, &resume).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         cluster.update(|s| {
             let schedule = s
@@ -1242,7 +1263,7 @@ mod tests {
                 .unwrap();
             schedule.metadata.resource_version = Some("99".to_owned());
         });
-        assert_eq!(apply(&app, &planned).await.0, StatusCode::CONFLICT);
+        assert_eq!(apply(&app, &resume, &planned).await.0, StatusCode::CONFLICT);
         assert_eq!(
             crate::support::taken(&seen),
             [zeabur_telemetry::Feature::BackupEnabled]

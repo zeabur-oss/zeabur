@@ -889,12 +889,7 @@ async fn apply_in(
     crate::writes::in_scope(&apply.writes, |w| {
         out_of_scope(namespace, &apply.request, w)
     })?;
-    if apply.writes.iter().any(|w| w.fill.is_some()) {
-        return Err(invalid(
-            "A notifications plan fills in no values.".to_owned(),
-        ));
-    }
-    let written = crate::writes::apply(cluster, &apply.writes).await?;
+    let written = crate::writes::apply(state, cluster, apply.writes).await?;
     if matches!(
         apply.request,
         NotificationsPlanRequest::Add { .. }

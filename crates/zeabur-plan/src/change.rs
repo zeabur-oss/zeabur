@@ -1301,13 +1301,19 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
-    /// The `stringData` of a create or a merge patch, where the apply fills in values.
+    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
+    /// JSON Patch, where the apply fills in values.
     pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
         match self {
             Self::Create { body } | Self::MergePatch { body } | Self::Apply { body } => {
                 body.get_mut("stringData")?.as_object_mut()
             }
-            Self::Patch { .. } | Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
+            Self::Patch { operations } => operations
+                .iter_mut()
+                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
+                .get_mut("value")?
+                .as_object_mut(),
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
         }
     }
 }
