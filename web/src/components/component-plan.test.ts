@@ -54,10 +54,18 @@ describe("A reopened removal", () => {
   test("shows the removal this tab applied, not the server's refusal to plan another", async () => {
     const values = {}
     installs.set([
-      { id: "velero", name: "Velero", action: "remove", values, plan: removed, running: false },
+      {
+        id: "velero",
+        name: "Velero",
+        action: "remove",
+        values,
+        takeOver: [],
+        plan: removed,
+        running: false,
+      },
     ])
     const client = await failed(
-      ["component-plan", "velero", "remove", values],
+      ["component-plan", "velero", "remove", values, []],
       refusal("Zeabur did not install velero.", 409),
     )
     const markup = render(

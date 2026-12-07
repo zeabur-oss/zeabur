@@ -36,6 +36,9 @@ const job = {
   name: "Velero",
   action: "install" as const,
   values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+  takeOver: [
+    { kind: "HelmChart", name: "velero", namespace: "kube-system", fields: [".spec.version"] },
+  ],
 }
 
 describe("installs", () => {
@@ -53,6 +56,7 @@ describe("installs", () => {
         action: "install",
         catalogVersion: "v1",
         values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+        takeOver: job.takeOver,
       },
     ])
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })

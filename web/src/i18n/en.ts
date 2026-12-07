@@ -1348,8 +1348,16 @@ export const en = {
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
-  "components.edited": (managers: string, chart: string) =>
-    `${managers} changed the values in the HelmChart ${chart}, so Zeabur can't write it again. The first command keeps the change in the HelmChartConfig of the same name. The second gives the HelmChart back to Zeabur. Run both, then review the plan again.`,
+  "components.conflicts":
+    "Other tools changed these fields. Zeabur writes this object only after it takes the fields over, which puts its own values back.",
+  "components.takingOver":
+    "Zeabur takes these fields over from the tools that changed them and writes its own values.",
+  "components.conflictOwner": (manager: string) => `set by ${manager}`,
+  "components.conflictNow": "Now",
+  "components.conflictZeabur": "Zeabur writes",
+  "components.conflictController": (managers: string) =>
+    `${managers} writes these fields again from its own source, so Zeabur's values won't stay. Change them in that source, or install the component with Flux or Argo CD as described below.`,
+  "components.takeOver": "Take over fields",
   "components.steps": "Steps",
   "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,
   "components.op.apply": "Update",
