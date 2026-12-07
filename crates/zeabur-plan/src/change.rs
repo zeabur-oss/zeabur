@@ -1268,7 +1268,16 @@ pub enum Fill {
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.
     S3Keys(S3Keys),
-    /// Values the server got that the person never saw, such as a GitHub App's private key,
+    /// The keys of an S3 destination as an AWS shared credentials file under `key`, the file
+    /// Velero's AWS plugin reads.
+    #[serde(rename_all = "camelCase")]
+    S3CredentialsFile {
+        /// The destination's name.
+        destination: String,
+        /// The `stringData` key.
+        key: String,
+    },
+    /// Values the server made or got that cannot be read again, such as a GitHub App's private key,
     /// under `keys`. They travel sealed together, bound to the object, the keys, the person and
     /// an expiry.
     #[serde(rename_all = "camelCase")]

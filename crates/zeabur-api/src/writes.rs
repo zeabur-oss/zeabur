@@ -20,6 +20,7 @@ use zeabur_kube::{
 };
 use zeabur_plan::{Fill, Write};
 
+use crate::cluster::s3_destinations;
 use crate::error::{ApiError, read_problem};
 use crate::handlers::AppState;
 use crate::plan_token::{self as token, PlanKey, TokenError};
@@ -566,12 +567,8 @@ pub(crate) fn open_sealed(
     writes: &mut [ClusterWrite],
 ) -> Result<(), ApiError> {
     for write in writes {
-        let Some(fill) = &write.fill else { continue };
-        let Fill::Sealed { keys, sealed } = fill else {
-            return Err(refuse_fill(
-                &write.target,
-                "this apply fills in only sealed values",
-            ));
+        let Some(Fill::Sealed { keys, sealed }) = &write.fill else {
+            continue;
         };
         let opened: Sealed = token::open_as(plan_key, SEALED_PREFIX, sealed).map_err(|e| {
             refuse_fill(
@@ -615,6 +612,48 @@ pub(crate) fn open_sealed(
     Ok(())
 }
 
+/// Writes into the `stringData` of each write the keys of the S3 destination its fill names, read
+/// now as the person, so a write never carries keys older than the destination's.
+///
+/// # Errors
+///
+/// What [`s3_destinations::keys`] refuses; `400` for a deploy key, which a cluster plan never
+/// fills, or a write without `stringData`.
+async fn fill_copies(cluster: &dyn Cluster, writes: &mut [ClusterWrite]) -> Result<(), ApiError> {
+    for write in writes {
+        let values = match &write.fill {
+            None | Some(Fill::Sealed { .. }) => continue,
+            Some(Fill::DeployKey) => {
+                return Err(refuse_fill(
+                    &write.target,
+                    "a cluster plan never makes a deploy key",
+                ));
+            }
+            Some(Fill::S3Keys(copy)) => {
+                let (access, secret) = s3_destinations::keys(cluster, &copy.destination).await?;
+                vec![
+                    (copy.access_key_id.clone(), access),
+                    (copy.secret_access_key.clone(), secret),
+                ]
+            }
+            Some(Fill::S3CredentialsFile { destination, key }) => {
+                let (access, secret) = s3_destinations::keys(cluster, destination).await?;
+                vec![(
+                    key.clone(),
+                    zeabur_modules::velero::cluster::credentials_file(&access, &secret),
+                )]
+            }
+        };
+        let target = write.target.clone();
+        let string_data = write
+            .write
+            .string_data_mut()
+            .ok_or_else(|| refuse_fill(&target, "its write has no stringData"))?;
+        string_data.extend(values.into_iter().map(|(k, v)| (k, Value::String(v))));
+    }
+    Ok(())
+}
+
 fn refuse_fill(target: &WriteTarget, reason: &str) -> ApiError {
     ApiError::from(Problem::new(
         Kind::BadRequest,
@@ -633,13 +672,17 @@ pub(crate) async fn apply(
     cluster: &dyn Cluster,
     mut writes: Vec<ClusterWrite>,
 ) -> Result<Vec<String>, ApiError> {
-    if writes.iter().any(|w| w.fill.is_some()) {
+    if writes
+        .iter()
+        .any(|w| matches!(w.fill, Some(Fill::Sealed { .. })))
+    {
         let person = cluster
             .whoami()
             .await
             .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
         open_sealed(&*plan_key(state)?, &person, (state.clock)(), &mut writes)?;
     }
+    fill_copies(cluster, &mut writes).await?;
     // kube-apiserver refuses a dry run in a namespace that does not exist yet, so a Namespace
     // created is sent first, on its own.
     let (namespaces, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) = writes

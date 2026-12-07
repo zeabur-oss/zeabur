@@ -698,12 +698,11 @@ async fn fill(
                     (copy.secret_access_key.clone(), secret),
                 ]
             }
-            Some(Fill::Sealed { .. }) => {
+            Some(Fill::Sealed { .. } | Fill::S3CredentialsFile { .. }) => {
                 return Err(ApiError::from(Problem::new(
                     Kind::BadRequest,
                     format!(
-                        "The write of {} fills in a sealed value, which a project's plan never \
-                         makes.",
+                        "The write of {} fills in a value that a project's plan never makes.",
                         reviewed.target.name
                     ),
                 )));

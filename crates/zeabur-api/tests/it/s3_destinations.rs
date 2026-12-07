@@ -249,6 +249,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_velero_location_writes_the_keys_the_destination_has_at_apply() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        register(&app).await;
+        let request = json!({"op": "location", "bucket": "backups", "prefix": "velero",
+            "endpoint": "https://r2.example.com", "destination": "r2"});
+        let base = "/api/v1/cluster/backups";
+        let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        applied(&app, BASE, &rotate()).await;
+        let body = json!({"request": request, "writes": planned["writes"]});
+        let (status, done) = send(&app, "POST", &format!("{base}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        let keys = cluster
+            .inspect(|s| s.secret_values["velero/zeabur-backup-credentials"]["cloud"].clone())
+            .unwrap();
+        assert!(String::from_utf8(keys).unwrap().contains("rotated-secret"));
+    }
+
+    #[tokio::test]
     async fn a_velero_location_trusts_the_ca_of_its_destination_until_it_has_none() {
         const CA: &str =
             "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ\n-----END CERTIFICATE-----";

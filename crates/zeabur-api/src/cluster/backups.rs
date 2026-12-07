@@ -44,7 +44,7 @@ use zeabur_modules::velero::crd::{
 };
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
-use zeabur_plan::Write;
+use zeabur_plan::{Fill, Write};
 
 use crate::cluster::restore_copy::{self, routes};
 use crate::cluster::{backup_download, s3_destinations};
@@ -1114,7 +1114,7 @@ async fn location_writes(
             value(&secret)
         };
         let shown = annotated(v::credentials_secret(namespace, HIDDEN))?;
-        // Keys copied from a destination were never shown, so they travel sealed.
+        // Keys copied from a destination are read again at apply, so the newest keys are written.
         let written = if destination.is_some() {
             zeabur_plan::FILLED_AT_APPLY
         } else {
@@ -1145,11 +1145,11 @@ async fn location_writes(
             None,
             Some(&shown),
         );
-        if destination.is_some() {
-            sealer.seal(
-                &mut write,
-                BTreeMap::from([(v::CREDENTIALS_KEY.to_owned(), file)]),
-            )?;
+        if let Some(destination) = destination {
+            write.fill = Some(Fill::S3CredentialsFile {
+                destination: destination.to_owned(),
+                key: v::CREDENTIALS_KEY.to_owned(),
+            });
         }
         writes.push(write);
     }
@@ -1846,7 +1846,10 @@ pub(crate) async fn plan(
     } else {
         (None, None)
     };
-    let carries_sealed = computed.writes.iter().any(|w| w.fill.is_some());
+    let carries_sealed = computed
+        .writes
+        .iter()
+        .any(|w| matches!(w.fill, Some(Fill::Sealed { .. })));
     Ok(Json(BackupsPlan {
         writes: computed.writes,
         expires_at: carries_sealed.then(|| sealer.expires_at()),

@@ -1943,6 +1943,13 @@ export type Fill =
       kind: "s3Keys"
     })
   | {
+      /** The destination's name. */
+      destination: string
+      /** The `stringData` key. */
+      key: string
+      kind: "s3CredentialsFile"
+    }
+  | {
       /** The `stringData` keys. */
       keys: string[]
       kind: "sealed"
