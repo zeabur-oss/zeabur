@@ -153,6 +153,47 @@ stringData:
         assert_eq!(secret["metadata"]["namespace"], "shop");
     }
 
+    /// A create can leave a Secret's values to the apply: the plan shows a stand-in, and each
+    /// apply makes a value as asked. Only a Secret takes them, of 12 to 64 bytes.
+    #[tokio::test]
+    async fn a_secret_create_leaves_its_generated_values_to_the_apply() {
+        let secret = |kind: &str| {
+            json!({"changes": [{"op": "create",
+                "object": {"apiVersion": "v1", "kind": kind, "metadata": {"name": "backup"}},
+                "generate": {"RESTIC_PASSWORD": {"bytes": 16, "encoding": "hex"}}}]})
+        };
+        let cluster = cluster();
+        let app = app(&cluster);
+        let (status, refused) = plan(&app, &secret("ConfigMap")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+        let request = secret("Secret");
+        let (status, planned) = plan(&app, &request).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let object = &planned["objects"][0];
+        assert_eq!(
+            object["write"]["body"]["stringData"]["RESTIC_PASSWORD"],
+            zeabur_plan::FILLED_AT_APPLY
+        );
+        let mut tampered = planned.clone();
+        tampered["objects"][0]["fill"]["values"]["RESTIC_PASSWORD"]["bytes"] = json!(4);
+        let (status, refused) = apply(&app, &request, &tampered).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+        let (status, applied) = apply(&app, &request, &planned).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        let WriteBody::Create(written) = &writes[0].body else {
+            panic!("a creation is a POST");
+        };
+        let password = written["stringData"]["RESTIC_PASSWORD"].as_str().unwrap();
+        assert_eq!(password.len(), 32, "{password}");
+        assert!(
+            password.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{password}"
+        );
+    }
+
     /// What kube-apiserver warns about the plan's dry runs, of the object and of a Pod it starts,
     /// is shown at the object; an object without warnings has none.
     #[tokio::test]

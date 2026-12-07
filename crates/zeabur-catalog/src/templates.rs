@@ -63,7 +63,7 @@ pub struct Template {
     pub requires: Vec<Reference>,
     /// Its services, with what each one requests.
     pub services: Vec<TemplateService>,
-    /// What a person gives or the browser generates.
+    /// What a person gives or Zeabur generates at apply.
     pub inputs: Vec<TemplateInput>,
     /// What to know before deploying it, in one paragraph, in English. Empty when the template
     /// has none.
@@ -163,6 +163,38 @@ pub struct Generated {
     pub bytes: u8,
     /// How to encode them.
     pub encoding: Encoding,
+}
+
+impl Template {
+    /// The generated inputs, by the name of the Secret that holds them and then by key.
+    #[must_use]
+    pub fn generated_inputs(&self) -> BTreeMap<&str, BTreeMap<&str, Generated>> {
+        let mut secrets: BTreeMap<&str, BTreeMap<&str, Generated>> = BTreeMap::new();
+        for input in &self.inputs {
+            if let (Some(generate), Some(secret)) = (input.generate, &input.secret) {
+                secrets
+                    .entry(secret.name.as_str())
+                    .or_default()
+                    .insert(secret.key.as_str(), generate);
+            }
+        }
+        secrets
+    }
+}
+
+impl Generated {
+    /// A new value: `bytes` random bytes in the encoding.
+    ///
+    /// # Errors
+    ///
+    /// When the system random number generator fails.
+    pub fn make(self) -> Result<String, String> {
+        let encoding = match self.encoding {
+            Encoding::Base64url => format::Encoding::Base64url,
+            Encoding::Hex => format::Encoding::Hex,
+        };
+        crate::engine::random(self.bytes, encoding)
+    }
 }
 
 /// The encoding of a generated value.
@@ -682,29 +714,18 @@ fn documentation(nodes: &[Node]) -> Option<String> {
     reason = "templates render objects of any kind"
 )]
 fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
-    let mut secrets: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
-    for input in &template.inputs {
-        let (Some(generate), Some(secret)) = (input.generate, &input.secret) else {
-            continue;
-        };
-        let encoding = match generate.encoding {
-            Encoding::Base64url => format::Encoding::Base64url,
-            Encoding::Hex => format::Encoding::Hex,
-        };
-        let value = crate::engine::random(generate.bytes, encoding).map_err(|detail| {
-            RenderError::Broken {
-                template: template.id.clone(),
-                detail,
-            }
-        })?;
-        secrets
-            .entry(secret.name.as_str())
-            .or_default()
-            .insert(secret.key.clone(), value);
-    }
-    secrets
+    template
+        .generated_inputs()
         .into_iter()
-        .map(|(name, data)| {
+        .map(|(name, keys)| {
+            let data = keys
+                .into_iter()
+                .map(|(key, generate)| Ok((key.to_owned(), generate.make()?)))
+                .collect::<Result<BTreeMap<_, _>, String>>()
+                .map_err(|detail| RenderError::Broken {
+                    template: template.id.clone(),
+                    detail,
+                })?;
             serde_json::to_value(Secret {
                 metadata: ObjectMeta {
                     name: Some(name.to_owned()),
@@ -987,6 +1008,48 @@ mod tests {
         let mut out = String::new();
         execute(&parse(text)?, &values, &mut out)?;
         Ok(out)
+    }
+
+    #[test]
+    fn a_generated_value_matches_its_inputs_pattern_in_every_template() {
+        let mut generated = 0;
+        for template in templates().unwrap() {
+            for input in &template.inputs {
+                let Some(how) = input.generate else {
+                    continue;
+                };
+                generated += 1;
+                let pattern = Regex::new(&format!("^(?:{})$", input.pattern)).unwrap();
+                let value = how.make().unwrap();
+                assert!(
+                    pattern.is_match(&value),
+                    "{}.{}: {value}",
+                    template.id,
+                    input.name
+                );
+            }
+        }
+        assert_ne!(generated, 0);
+    }
+
+    #[test]
+    fn hex_is_two_digits_a_byte_and_base64url_has_no_padding() {
+        let hex = Generated {
+            bytes: 16,
+            encoding: Encoding::Hex,
+        };
+        let base64url = Generated {
+            bytes: 32,
+            encoding: Encoding::Base64url,
+        };
+        let hex_value = hex.make().unwrap();
+        let base64url_value = base64url.make().unwrap();
+        assert!(Regex::new("^[0-9a-f]{32}$").unwrap().is_match(&hex_value));
+        assert!(
+            Regex::new("^[A-Za-z0-9_-]{43}$")
+                .unwrap()
+                .is_match(&base64url_value)
+        );
     }
 
     /// A name, a template, its inputs and what it renders to.

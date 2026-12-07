@@ -15,11 +15,13 @@
 //!
 //! [k8s-create]: https://kubernetes.io/docs/reference/using-api/api-concepts/#api-verbs
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 use zeabur_model::kernel::dns::is_rfc1035_label;
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_DATABASE};
 
-use crate::change::{Change, Target};
+use crate::change::{Change, FILLED_AT_APPLY, Fill, Random, Target};
 use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
@@ -47,7 +49,7 @@ pub struct ServedKind {
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 pub fn created_object(change: &Change) -> Option<Result<Value, PlanError>> {
-    let Change::Create { object, yaml } = change else {
+    let Change::Create { object, yaml, .. } = change else {
         return None;
     };
     Some(
@@ -183,7 +185,52 @@ impl Planner<'_> {
         let Some(object) = created_object(change) else {
             return Ok(());
         };
-        self.create_object(&object?, index)
+        self.create_object(&object?, index)?;
+        let Change::Create { generate, .. } = change else {
+            return Ok(());
+        };
+        if generate.is_empty() {
+            return Ok(());
+        }
+        self.generate(generate)
+    }
+
+    /// Puts a stand-in under each key of `generate` in the Secret just created, and leaves the
+    /// values to the apply.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn generate(&mut self, generate: &BTreeMap<String, Random>) -> Result<(), PlanError> {
+        let at = self.objects.len().saturating_sub(1);
+        let Some(working) = self.objects.get_mut(at) else {
+            return Ok(());
+        };
+        if working.target.api_version != "v1" || working.target.kind != "Secret" {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "generate_not_secret",
+                "Only a Secret holds generated values.",
+            ));
+        }
+        let Some(fields) = working.current.as_object_mut() else {
+            return Ok(());
+        };
+        let string_data = fields.entry("stringData").or_insert_with(|| json!({}));
+        if let Some(data) = string_data.as_object_mut() {
+            data.extend(
+                generate
+                    .keys()
+                    .map(|key| (key.clone(), json!(FILLED_AT_APPLY))),
+            );
+        }
+        self.fills.insert(
+            at,
+            Fill::Random {
+                values: generate.clone(),
+            },
+        );
+        Ok(())
     }
 
     /// The same for an object the planner made itself.
@@ -380,6 +427,7 @@ mod tests {
         let create = |api_version: &str, kind: &str| Change::Create {
             object: json!({"apiVersion": api_version, "kind": kind, "metadata": {"name": "a"}}),
             yaml: None,
+            generate: BTreeMap::new(),
         };
         let changes = [
             create("gateway.networking.k8s.io/v1", "HTTPRoute"),

@@ -61,13 +61,10 @@ mod tests {
         fixture_templates().template(template).unwrap().revision
     }
 
-    /// What the browser sends for Miniflux: the Secret of its generated input, then the template.
+    /// What the browser sends for Miniflux: the template alone, as Zeabur makes its generated
+    /// input.
     fn miniflux() -> Value {
-        let password = "a".repeat(43);
         json!({"changes": [
-            {"op": "create", "object": {"apiVersion": "v1", "kind": "Secret",
-                "metadata": {"name": "miniflux-secrets"}, "type": "Opaque",
-                "stringData": {"admin-password": password}}},
             {"op": "template", "template": "miniflux", "revision": revision("miniflux"),
                 "domain": "rss.example.com"},
         ]})
@@ -90,25 +87,70 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_template_from_a_stale_form_or_without_its_generated_secret_is_refused() {
+    async fn a_template_from_a_stale_form_is_refused() {
         let mut stale = miniflux();
-        stale["changes"][1]["revision"] = json!("old");
-        let mut renamed = miniflux();
-        renamed["changes"][0]["object"]["metadata"]["name"] = json!("old-secrets");
-        let cases = [
-            ("stale", stale, StatusCode::CONFLICT),
-            ("renamed", renamed, StatusCode::UNPROCESSABLE_ENTITY),
-        ];
-        for (name, request, want) in cases {
-            let cluster = cluster();
-            serve_cloudnative_pg(&cluster);
-            let app = TestApi::new(&cluster).with_settings(settings()).router();
-            let (status, body) =
-                send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-            assert_eq!(status, want, "{name}: {body}");
-            assert_eq!(body["at"]["change"], 1, "{name}: {body}");
-            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap(), "{name}");
-        }
+        stale["changes"][0]["revision"] = json!("old");
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let (status, body) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&stale)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["at"]["change"], 0, "{body}");
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+    }
+
+    /// The plan shows a stand-in for each generated value, and each apply makes a new one.
+    #[tokio::test]
+    async fn the_apply_makes_the_generated_values_the_plan_left_to_it() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&miniflux()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let secret = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["target"]["name"] == "miniflux-secrets")
+            .unwrap();
+        assert_eq!(
+            secret["fill"],
+            json!({"type": "random",
+                   "values": {"admin-password": {"bytes": 32, "encoding": "base64url"}}}),
+            "{secret}"
+        );
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&miniflux()["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let password = cluster
+            .inspect(|s| {
+                s.writes.iter().find_map(|w| {
+                    let WriteBody::Create(body) = &w.body else {
+                        return None;
+                    };
+                    if body["metadata"]["name"] != "miniflux-secrets" {
+                        return None;
+                    }
+                    body["stringData"]["admin-password"]
+                        .as_str()
+                        .map(str::to_owned)
+                })
+            })
+            .unwrap()
+            .unwrap();
+        assert_ne!(password, zeabur_plan::FILLED_AT_APPLY);
+        assert!(password.len() >= 16, "{password}");
     }
 
     #[tokio::test]
@@ -267,22 +309,9 @@ mod tests {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let secrets = fixture_templates()
-            .template("wordpress")
-            .unwrap()
-            .inputs
-            .into_iter()
-            .filter(|i| i.generate.is_some())
-            .filter_map(|i| i.secret)
-            .map(|s| {
-                json!({"op": "create", "object": {"apiVersion": "v1", "kind": "Secret",
-                    "metadata": {"name": s.name}, "stringData": {s.key: "a"}}})
-            });
-        let template = json!({"op": "template", "template": "wordpress",
+        let request = json!({"changes": [{"op": "template", "template": "wordpress",
             "revision": revision("wordpress"), "domain": "blog.example.com",
-            "inputs": {"adminEmail": "nope"}});
-        let changes: Vec<Value> = secrets.chain([template]).collect();
-        let request = json!({ "changes": changes });
+            "inputs": {"adminEmail": "nope"}}]});
         let (status, problem) =
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
@@ -402,9 +431,6 @@ mod tests {
     /// What the browser sends for Mattermost, which runs on amd64 nodes only.
     fn mattermost() -> Value {
         json!({"changes": [
-            {"op": "create", "object": {"apiVersion": "v1", "kind": "Secret",
-                "metadata": {"name": "mattermost-secrets"}, "type": "Opaque",
-                "stringData": {"admin-password": "a".repeat(43)}}},
             {"op": "template", "template": "mattermost", "revision": revision("mattermost"),
                 "domain": "chat.example.com", "inputs": {"adminEmail": "admin@example.com"}},
         ]})

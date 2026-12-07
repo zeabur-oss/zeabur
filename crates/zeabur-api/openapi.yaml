@@ -8079,6 +8079,15 @@ components:
         required:
         - op
         properties:
+          generate:
+            type: object
+            description: |-
+              For a Secret: the `stringData` keys whose values the apply makes as random bytes, by
+              key. The plan shows a stand-in for each.
+            additionalProperties:
+              $ref: "#/components/schemas/Random"
+            propertyNames:
+              type: string
           object:
             type:
             - object
@@ -12082,6 +12091,23 @@ components:
             type: string
             enum:
             - s3CredentialsFile
+      - type: object
+        description: New random values, by `stringData` key, as the create's `generate` asks.
+        required:
+        - values
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - random
+          values:
+            type: object
+            description: How to make each value, by key.
+            additionalProperties:
+              $ref: "#/components/schemas/Random"
+            propertyNames:
+              type: string
       - type: object
         description: |-
           Values the server made or got that cannot be read again, such as a GitHub App's private key,
@@ -19028,6 +19054,27 @@ components:
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
+    Random:
+      type: object
+      description: "A random value: `bytes` random bytes, then encoded."
+      required:
+      - bytes
+      - encoding
+      properties:
+        bytes:
+          type: integer
+          format: int32
+          description: How many random bytes, 12 to 64.
+          minimum: 0
+        encoding:
+          $ref: "#/components/schemas/RandomEncoding"
+          description: How to encode them.
+    RandomEncoding:
+      type: string
+      description: The encoding of a random value.
+      enum:
+      - base64url
+      - hex
     ReadOnlyReason:
       oneOf:
       - type: object

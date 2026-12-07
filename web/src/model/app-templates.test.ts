@@ -5,8 +5,6 @@ import { resolve } from "node:path"
 import {
   deployProblems,
   filterTemplates,
-  generate,
-  generateAll,
   inputProblem,
   inputWords,
   licenseNames,
@@ -19,23 +17,6 @@ import {
   type AppTemplate,
   type TemplateInput,
 } from "@/model/app-templates"
-import { present } from "@/test/present"
-
-/** The catalog's templates; the Nix dev shell sets the directory. */
-const templates = resolve(process.env.ZEABUR_CATALOG ?? "", "templates")
-
-interface CatalogInput {
-  name: string
-  generate?: { type: string; bytes?: number; encoding?: "base64url" | "hex" }
-  validation?: { pattern?: string }
-}
-
-const catalogInputs = readdirSync(templates).flatMap((id) => {
-  const file = Bun.YAML.parse(readFileSync(resolve(templates, id, "template.yaml"), "utf8")) as {
-    inputs?: CatalogInput[]
-  }
-  return (file.inputs ?? []).map((input) => ({ template: id, input }))
-})
 
 /** The words cases of the catalog's `conformance/template/`; the Nix dev shell sets the directory. */
 const cases = resolve(process.env.ZEABUR_CATALOG ?? "", "conformance/template")
@@ -117,31 +98,6 @@ const shownWords = (c: WordsCase) => {
 }
 
 describe("app templates", () => {
-  test("a generated value matches its input's pattern in every template", () => {
-    const generated = catalogInputs.flatMap(({ template, input }) => {
-      if (input.generate?.type !== "random") return []
-      const name = `${template}.${input.name}`
-      const generate = {
-        bytes: present(input.generate.bytes, `${name} bytes`),
-        encoding: present(input.generate.encoding, `${name} encoding`),
-      }
-      return [{ template, input, generate }]
-    })
-    expect(generated.length).toBeGreaterThan(0)
-    const refused = generated
-      .filter(({ input, generate: how }) => {
-        const value = generate(how)
-        return !new RegExp(input.validation?.pattern ?? "").test(value)
-      })
-      .map(({ template, input }) => `${template}.${input.name}`)
-    expect(refused).toEqual([])
-  })
-
-  test("hex is two digits a byte and base64url has no padding", () => {
-    expect(generate({ bytes: 16, encoding: "hex" })).toMatch(/^[0-9a-f]{32}$/)
-    expect(generate({ bytes: 32, encoding: "base64url" })).toMatch(/^[A-Za-z0-9_-]{43}$/)
-  })
-
   test("a value is checked against the whole pattern, and an empty one only when required", () => {
     const cidr = input({
       name: "storageCidr",
@@ -215,49 +171,22 @@ describe("app templates", () => {
     expect(startValues(template({ inputs: [email] }))).toEqual({ adminEmail: "" })
   })
 
-  test("generated values sharing a Secret go in one create, before the template", () => {
+  test("a deploy sends the template with the given inputs, and no generated value", () => {
     const wordpress = template({
       id: "wordpress",
       needsDomain: true,
       inputs: [
-        password("databasePassword", "wordpress-secrets", "database-password"),
         password("adminPassword", "wordpress-secrets", "admin-password"),
-        password("apiKey", "api-secrets", "key"),
         input({ name: "adminEmail", required: true }),
         input({ name: "storageCidr" }),
       ],
     })
-    const generated = generateAll(wordpress)
     const changes = templateChanges(
       wordpress,
       { adminEmail: "me@example.com", storageCidr: "" },
-      generated,
       "blog.example.com",
     )
     expect<unknown>(changes).toEqual([
-      {
-        op: "create",
-        object: {
-          apiVersion: "v1",
-          kind: "Secret",
-          metadata: { name: "wordpress-secrets", labels: wordpress.labels },
-          type: "Opaque",
-          stringData: {
-            "database-password": generated.databasePassword,
-            "admin-password": generated.adminPassword,
-          },
-        },
-      },
-      {
-        op: "create",
-        object: {
-          apiVersion: "v1",
-          kind: "Secret",
-          metadata: { name: "api-secrets", labels: wordpress.labels },
-          type: "Opaque",
-          stringData: { key: generated.apiKey },
-        },
-      },
       {
         op: "template",
         template: "wordpress",
@@ -269,7 +198,7 @@ describe("app templates", () => {
   })
 
   test("a template that routes no domain is sent without one", () => {
-    const changes = templateChanges(template({ needsDomain: false }), {}, {}, "x.example.com")
+    const changes = templateChanges(template({ needsDomain: false }), {}, "x.example.com")
     expect<unknown>(changes).toEqual([
       { op: "template", template: "miniflux", revision: "r1", inputs: {} },
     ])

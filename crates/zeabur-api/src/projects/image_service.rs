@@ -3,6 +3,8 @@
 //! The "Docker image" form writes them as YAML for the YAML editor, for a person who wants to
 //! change what the form cannot. It reads nothing from the cluster and writes nothing.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use zeabur_plan::{Change, Draft, ImageServiceChange, image_service_objects};
 
@@ -31,7 +33,11 @@ pub(crate) async fn yaml(
     Ok(Json(Draft::of(
         objects
             .into_iter()
-            .map(|object| Change::Create { object, yaml: None })
+            .map(|object| Change::Create {
+                object,
+                yaml: None,
+                generate: BTreeMap::new(),
+            })
             .collect(),
     )))
 }

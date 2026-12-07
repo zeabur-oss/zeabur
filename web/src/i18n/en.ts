@@ -2974,7 +2974,7 @@ export const en = {
   "add.templateNoIssuer":
     "This app needs HTTPS, but Zeabur has no certificate issuer set. An administrator can set one with --cluster-issuer when starting Zeabur.",
   "add.templateGenerated": (secrets: string) =>
-    `Passwords and keys are generated in your browser and kept in secret ${secrets}.`,
+    `Zeabur generates passwords and keys when you apply and keeps them in secret ${secrets}.`,
   "add.templateInputEmpty": "Fill this in.",
   "add.templateInputInvalid": (pattern: string) =>
     `Doesn't match the expected format (${pattern}).`,

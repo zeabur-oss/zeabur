@@ -72,7 +72,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
     Change, ChangeReads, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanClass, PlanError,
-    PlanRequest, PlanSettings, Reads, Target, Write, class_of,
+    PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -669,12 +669,12 @@ fn out_of_scope(
 }
 
 /// Writes into the Secrets of `writes` the values the plan left to the apply: a new deploy key,
-/// and the keys of an S3 destination read as the person.
+/// the keys of an S3 destination read as the person, and new random values.
 ///
 /// # Errors
 ///
-/// What [`deploy_keys::private_key`] and [`s3_destinations::keys`] refuse; `400` for a fill on a
-/// write without `stringData`.
+/// What [`deploy_keys::private_key`], [`s3_destinations::keys`] and [`random_value`] refuse;
+/// `400` for a fill on a write without `stringData`.
 async fn fill(
     cluster: &dyn Cluster,
     project: &str,
@@ -694,6 +694,10 @@ async fn fill(
                     (copy.secret_access_key.clone(), secret),
                 ]
             }
+            Some(Fill::Random { values }) => values
+                .iter()
+                .map(|(key, how)| Ok((key.clone(), random_value(*how)?)))
+                .collect::<Result<_, ApiError>>()?,
             Some(Fill::Sealed { .. } | Fill::S3CredentialsFile { .. }) => {
                 return Err(ApiError::from(Problem::new(
                     Kind::BadRequest,
@@ -716,6 +720,34 @@ async fn fill(
         string_data.extend(values.into_iter().map(|(k, v)| (k, Value::String(v))));
     }
     Ok(())
+}
+
+/// A new value as `how` asks.
+///
+/// # Errors
+///
+/// `400` for fewer than 12 or more than 64 bytes; `500` when the system random number generator
+/// fails.
+fn random_value(how: Random) -> Result<String, ApiError> {
+    if !(12..=64).contains(&how.bytes) {
+        return Err(ApiError::from(Problem::new(
+            Kind::BadRequest,
+            format!("A random value has 12 to 64 bytes, not {}.", how.bytes),
+        )));
+    }
+    let bytes = zeabur_core::crypto::random_bytes(usize::from(how.bytes)).map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            format!("Zeabur could not make a random value: {e}."),
+        ))
+    })?;
+    Ok(match how.encoding {
+        RandomEncoding::Hex => zeabur_core::crypto::hex(&bytes),
+        RandomEncoding::Base64url => {
+            use base64::Engine as _;
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+        }
+    })
 }
 
 /// `writes` in the steps they are sent in: a new Namespace first, then what goes in it.

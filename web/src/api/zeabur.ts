@@ -1151,6 +1151,29 @@ export const PodSecurityLevel = {
 } as const
 
 /**
+ * The encoding of a random value.
+ */
+export type RandomEncoding = (typeof RandomEncoding)[keyof typeof RandomEncoding]
+
+export const RandomEncoding = {
+  base64url: "base64url",
+  hex: "hex",
+} as const
+
+/**
+ * A random value: `bytes` random bytes, then encoded.
+ */
+export type Random = {
+  /**
+   * How many random bytes, 12 to 64.
+   * @minimum 0
+   */
+  bytes: number
+  /** How to encode them. */
+  encoding: RandomEncoding
+}
+
+/**
  * A variable and its value.
  */
 export type NameValue = {
@@ -1816,6 +1839,11 @@ export type Change =
     }
   | {
       /**
+       * For a Secret: the `stringData` keys whose values the apply makes as random bytes, by
+       * key. The plan shows a stand-in for each.
+       */
+      generate?: { [key: string]: Random }
+      /**
        * The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
        * `yaml` gives it.
        * @nullable
@@ -2062,6 +2090,11 @@ export type Fill =
       /** The `stringData` key. */
       key: string
       type: "s3CredentialsFile"
+    }
+  | {
+      type: "random"
+      /** How to make each value, by key. */
+      values: { [key: string]: Random }
     }
   | {
       /** The `stringData` keys. */

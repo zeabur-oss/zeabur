@@ -394,6 +394,10 @@ pub enum Change {
         /// line.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         yaml: Option<String>,
+        /// For a Secret: the `stringData` keys whose values the apply makes as random bytes, by
+        /// key. The plan shows a stand-in for each.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        generate: BTreeMap<String, Random>,
     },
     /// Create a service whose image Zeabur Builder builds from a Git repository or an uploaded
     /// folder: its `Build`, the credentials and variables it reads, and the objects of the service
@@ -1480,6 +1484,28 @@ pub struct PlannedObject {
     pub fill: Option<Fill>,
 }
 
+/// A random value: `bytes` random bytes, then encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Random {
+    /// How many random bytes, 12 to 64.
+    pub bytes: u8,
+    /// How to encode them.
+    pub encoding: RandomEncoding,
+}
+
+/// The encoding of a random value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum RandomEncoding {
+    /// Unpadded base64url.
+    Base64url,
+    /// Lowercase hexadecimal.
+    Hex,
+}
+
 /// What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
 /// in: a value the server makes, or one it reads as the person. The plan never holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1498,6 +1524,11 @@ pub enum Fill {
         destination: String,
         /// The `stringData` key.
         key: String,
+    },
+    /// New random values, by `stringData` key, as the create's `generate` asks.
+    Random {
+        /// How to make each value, by key.
+        values: BTreeMap<String, Random>,
     },
     /// Values the server made or got that cannot be read again, such as a GitHub App's private key,
     /// under `keys`. They travel sealed together, bound to the object, the keys, the person and

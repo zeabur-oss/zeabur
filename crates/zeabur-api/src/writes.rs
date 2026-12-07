@@ -666,6 +666,12 @@ async fn fill_copies(cluster: &dyn Cluster, writes: &mut [ClusterWrite]) -> Resu
                     "a cluster plan never makes a deploy key",
                 ));
             }
+            Some(Fill::Random { .. }) => {
+                return Err(refuse_fill(
+                    &write.target,
+                    "a cluster plan never makes a random value",
+                ));
+            }
             Some(Fill::S3Keys(copy)) => {
                 let (access, secret) = s3_destinations::keys(cluster, &copy.destination).await?;
                 vec![

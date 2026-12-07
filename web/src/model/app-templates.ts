@@ -65,24 +65,6 @@ export function riskWords(risk: TemplateRisk, locale: string) {
   }
 }
 
-/** Random bytes, encoded as the template asks. */
-export function generate({ bytes, encoding }: Schemas.Generated): string {
-  const random = crypto.getRandomValues(new Uint8Array(bytes))
-  if (encoding === "hex") return Array.from(random, (b) => b.toString(16).padStart(2, "0")).join("")
-  return btoa(String.fromCharCode(...random))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "")
-}
-
-/** A value for each generated input. */
-export function generateAll(template: AppTemplate): Record<string, string> {
-  const values: Record<string, string> = {}
-  for (const input of template.inputs)
-    if (input.generate) values[input.name] = generate(input.generate)
-  return values
-}
-
 /** Why a value is refused: a required one left empty, or one the pattern does not match. A
  * pattern JavaScript cannot read is left to the server. */
 export function inputProblem(input: TemplateInput, value: string): "empty" | "invalid" | undefined {
@@ -119,36 +101,17 @@ export const generatedSecrets = (template: AppTemplate) => [
   ...new Set(template.inputs.flatMap((i) => (i.generate && i.secret ? [i.secret.name] : []))),
 ]
 
-/** One Secret for each name the generated inputs share, then the template. Empty optional
- * values are left out, as the catalogue renders a missing one as empty. */
+/** The template change. Empty optional values are left out, as the catalogue renders a missing
+ * one as empty. Zeabur makes the generated values when the change is applied. */
 export function templateChanges(
   template: AppTemplate,
   values: Record<string, string>,
-  generated: Record<string, string>,
   domain?: string,
 ): Change[] {
-  const secrets = new Map<string, Record<string, string>>()
-  for (const input of template.inputs) {
-    const value = generated[input.name]
-    if (!input.generate || !input.secret || value === undefined) continue
-    const data = secrets.get(input.secret.name) ?? {}
-    data[input.secret.key] = value
-    secrets.set(input.secret.name, data)
-  }
   const inputs = Object.fromEntries(
     shownInputs(template).flatMap((i) => (values[i.name] ? [[i.name, values[i.name]]] : [])),
   )
   return [
-    ...[...secrets].map(([name, stringData]): Change => {
-      const secret: Record<string, unknown> = {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name, labels: template.labels },
-        type: "Opaque",
-        stringData,
-      }
-      return { op: "create", object: { ...secret } }
-    }),
     {
       op: "template",
       template: template.id,

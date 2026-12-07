@@ -165,7 +165,11 @@ fn internal(what: &str, error: &serde_json::Error) -> ApiError {
 /// A `create` of `object`, a `what`.
 fn created(object: &impl Serialize, what: &str) -> Result<Change, ApiError> {
     serde_json::to_value(object)
-        .map(|object| Change::Create { object, yaml: None })
+        .map(|object| Change::Create {
+            object,
+            yaml: None,
+            generate: BTreeMap::new(),
+        })
         .map_err(|e| internal(what, &e))
 }
 
@@ -263,7 +267,11 @@ fn keys_secret(name: &str, form: &VolumeBackupForm) -> Result<Change, ApiError> 
     })
     .map_err(|e| internal("Secret", &e))?;
     Ok(match destination {
-        None => Change::Create { object, yaml: None },
+        None => Change::Create {
+            object,
+            yaml: None,
+            generate: BTreeMap::new(),
+        },
         Some(destination) => Change::CopyS3Keys(CopyS3KeysChange {
             destination,
             object,
