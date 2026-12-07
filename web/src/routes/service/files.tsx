@@ -471,7 +471,6 @@ function Folders({ place, files }: { place: Place; files: Files }) {
     setPath(next)
   }
   const close = () => setDialog(undefined)
-  const mount = path === undefined ? undefined : mountOf(files.mounts, path)
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {place.via ? (
@@ -490,10 +489,8 @@ function Folders({ place, files }: { place: Place; files: Files }) {
           <FolderHeader mounts={files.mounts} onOpen={open} />
           <MountTable files={files} onOpen={open} />
         </Card>
-      ) : mount?.file && mount.path === path ? (
-        <MountedFile place={place} files={files} mount={mount} onOpen={open} onDialog={setDialog} />
       ) : (
-        <Folder
+        <Opened
           place={place}
           files={files}
           path={path}
@@ -538,6 +535,22 @@ function Folders({ place, files }: { place: Place; files: Files }) {
       ) : null}
     </div>
   )
+}
+
+/** A folder, or the file a mount is when what it mounts is one file. */
+function Opened(props: Parameters<typeof Folder>[0]) {
+  const mount = mountOf(props.files.mounts, props.path)
+  if (mount?.file && mount.path === props.path)
+    return (
+      <MountedFile
+        place={props.place}
+        files={props.files}
+        mount={mount}
+        onOpen={props.onOpen}
+        onDialog={props.onDialog}
+      />
+    )
+  return <Folder {...props} />
 }
 
 /** A mount that is one file: the file itself, read-only. A Secret's stays behind its reveal. */
