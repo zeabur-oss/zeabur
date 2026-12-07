@@ -24,7 +24,7 @@ use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status;
 
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::{Module, Read};
 
 /// `batch/v1` `Job`, in the project's namespace: MOCO and mariadb-operator take each backup in a
@@ -611,30 +611,25 @@ impl Database {
 
     /// Its schedules and backups, as the project's backups read them. A database that does not
     /// read, whose backup fields do not, or whose backup objects the person may not read
-    /// (`refused`), comes with a schedule that does not read, so its state is unknown and not a
-    /// guess from what is left.
+    /// (`refused`), comes with that failure as an unread input, so its state is unknown and not
+    /// a guess from what is left.
     #[must_use]
     pub fn backup_findings(&self, refused: Option<&Status>) -> Findings {
         let why = self
             .unread()
             .or(refused)
-            .or_else(|| self.backups.errors.first())
-            .cloned();
-        let mut schedules = self.backups.schedules.clone();
-        schedules.extend(why.map(|why| Schedule {
-            name: format!(
-                "{}/{}",
-                self.origin.namespace.as_deref().unwrap_or_default(),
-                self.name
-            ),
-            provider: self.provider.clone(),
-            targets: vec![self.backup_target()],
-            error: Some(why),
-            ..Schedule::default()
-        }));
+            .into_iter()
+            .chain(&self.backups.errors);
         Findings {
-            schedules,
+            schedules: self.backups.schedules.clone(),
             runs: self.backups.runs.clone(),
+            unread: why
+                .map(|error| Unread {
+                    provider: self.provider.clone(),
+                    targets: vec![self.backup_target()],
+                    error: error.clone(),
+                })
+                .collect(),
         }
     }
 }

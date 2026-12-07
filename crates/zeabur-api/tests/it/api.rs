@@ -789,7 +789,9 @@ mod tests {
             .find(|c| c["target"]["name"] == "uploads")
             .unwrap();
         assert_eq!(uploads["scheduledBy"], json!(["k8up:shop/nightly"]));
-        assert_eq!(uploads["state"], "waiting");
+        assert_eq!(uploads["state"], "unknown");
+        assert_eq!(uploads["errors"][0]["reason"], "Forbidden");
+        assert_eq!(uploads["errors"][0]["details"]["group"], "velero.io");
         let error = |module: &str| {
             crate::read_error(
                 backups["providers"]

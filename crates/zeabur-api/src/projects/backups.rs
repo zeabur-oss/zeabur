@@ -3,8 +3,9 @@
 //!
 //! Each provider's objects are read as the person: K8up's and CloudNativePG's in the project's
 //! namespace, Velero's cluster-wide (they live in Velero's own namespace). A provider whose API
-//! is not served is "not installed"; a refused read is named in `unreadable` and its provider is
-//! "refused". The rest of the answer stands either way.
+//! is not served has `error` `404 NotFound`. A refused read is in `errors` and the provider's
+//! `error`, and each target that provider can back up is `unknown` with the refusal as its
+//! reason. The other targets stand.
 //!
 //! This is its own route, not part of the project document, so that pages which do not show
 //! backups do not pay for up to seven more LISTs on every refresh.
@@ -21,7 +22,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
-use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target};
+use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target, Unread};
 use zeabur_modules::databases::Engine;
 use zeabur_modules::{Module, Reading};
 
@@ -297,6 +298,14 @@ async fn gather(
         g.findings.push(database.backup_findings(refused));
     }
     g.databases.sort();
+    let refused = g.providers.iter().filter_map(|p| {
+        let error = p.error.as_ref().filter(|e| e.is_refusal())?;
+        Some(Findings {
+            unread: vec![Unread::of(&p.module, error.clone())],
+            ..Findings::default()
+        })
+    });
+    g.findings.extend(refused.collect::<Vec<_>>());
 
     Ok(g)
 }

@@ -194,6 +194,53 @@ pub struct Findings {
     /// Its runs that covered something of the project, all of them: [`coverage`] cuts them per
     /// target.
     pub runs: Vec<Run>,
+    /// Its reads that failed: the targets they may hide a schedule or run of are unknown.
+    #[serde(skip)]
+    pub unread: Vec<Unread>,
+}
+
+/// A read of a provider's objects that failed, and the targets it may hide a schedule or run of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    /// The provider (module id).
+    pub provider: String,
+    /// The targets; empty for every target the provider can back up ([`may_cover`]).
+    pub targets: Vec<Target>,
+    /// Why the read failed.
+    pub error: Status,
+}
+
+impl Unread {
+    /// A failed read of `provider`'s objects, which may cover any target it can back up.
+    #[must_use]
+    pub fn of(provider: &str, error: Status) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            targets: Vec::new(),
+            error,
+        }
+    }
+
+    fn hides(&self, target: &Target) -> bool {
+        if self.targets.is_empty() {
+            may_cover(&self.provider, target)
+        } else {
+            self.targets.contains(target)
+        }
+    }
+}
+
+/// Whether `provider` can back up `target`: K8up a claim, Velero a claim or the namespace, and a
+/// database operator a database of its engine.
+#[must_use]
+pub fn may_cover(provider: &str, target: &Target) -> bool {
+    match target.kind {
+        TargetKind::Volume => {
+            provider == crate::k8up::MODULE.id || provider == crate::velero::MODULE.id
+        }
+        TargetKind::Namespace => provider == crate::velero::MODULE.id,
+        TargetKind::Database => of_engine(provider, target),
+    }
 }
 
 /// How a target's backups stand, worked out once so every screen shows the same answer.
@@ -336,7 +383,12 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                                     || r.targets.is_empty() && of_engine(&r.provider, target))
                         })
                         .filter_map(|r| r.error.clone());
-                    schedules.chain(runs)
+                    let unread = f
+                        .unread
+                        .iter()
+                        .filter(|u| u.hides(target))
+                        .map(|u| u.error.clone());
+                    schedules.chain(runs).chain(unread)
                 })
                 .collect::<Vec<_>>();
             let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
@@ -592,7 +644,11 @@ mod tests {
     fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> CoverageState {
         coverage(
             std::slice::from_ref(target),
-            &[Findings { schedules, runs }],
+            &[Findings {
+                schedules,
+                runs,
+                unread: Vec::new(),
+            }],
         )[0]
         .state
     }
@@ -659,6 +715,7 @@ mod tests {
             &[Findings {
                 schedules: Vec::new(),
                 runs: vec![odd.clone()],
+                unread: Vec::new(),
             }],
         );
         assert_eq!(covered[0].points, vec![odd]);
@@ -694,11 +751,51 @@ mod tests {
             &[Findings {
                 schedules: vec![scheduled(&data)],
                 runs,
+                unread: Vec::new(),
             }],
         );
         let names: Vec<&str> = found[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["data-1"]);
         assert_eq!(found[0].state, CoverageState::Ok);
+    }
+
+    #[test]
+    fn a_refused_provider_makes_only_the_targets_it_can_back_up_unknown() {
+        let data = volume("data");
+        let namespace = Target {
+            kind: TargetKind::Namespace,
+            name: "shop".to_owned(),
+            engine: None,
+        };
+        let database = Target {
+            kind: TargetKind::Database,
+            name: "orders".to_owned(),
+            engine: Some(crate::databases::Engine::Postgresql),
+        };
+        let refusal = Status::forbidden("k8up.io", "schedules", "schedules is forbidden");
+        let velero = Findings {
+            schedules: vec![Schedule {
+                provider: crate::velero::MODULE.id.to_owned(),
+                ..scheduled(&namespace)
+            }],
+            runs: vec![run_of(&namespace, "nightly", Outcome::Succeeded, 1)],
+            unread: Vec::new(),
+        };
+        let k8up = Findings {
+            unread: vec![Unread::of(crate::k8up::MODULE.id, refusal.clone())],
+            ..Findings::default()
+        };
+        let rows = coverage(&[data, namespace, database], &[velero, k8up]);
+        let states: Vec<_> = rows.iter().map(|c| (c.state, c.errors.clone())).collect();
+        assert_eq!(
+            states,
+            [
+                (CoverageState::Unknown, vec![refusal]),
+                (CoverageState::Ok, Vec::new()),
+                (CoverageState::Unscheduled, Vec::new()),
+            ]
+        );
+        assert_eq!(unscheduled(&rows).len(), 1);
     }
 
     #[test]
@@ -717,6 +814,7 @@ mod tests {
                 ..Schedule::default()
             }],
             runs: Vec::new(),
+            unread: Vec::new(),
         };
         let rows = coverage(
             &[database(Engine::Postgresql), database(Engine::Mysql)],

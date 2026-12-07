@@ -1495,6 +1495,14 @@ mod tests {
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
         assert_eq!(project["errors"][0]["reason"], "Forbidden", "{project}");
+        let shop = project["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"]["kind"] == "namespace")
+            .unwrap();
+        assert_eq!(shop["state"], "unknown", "{project}");
+        assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{project}");
         let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
         assert_eq!(status, StatusCode::OK, "{targets}");
         let shop = &targets["projects"][0];
