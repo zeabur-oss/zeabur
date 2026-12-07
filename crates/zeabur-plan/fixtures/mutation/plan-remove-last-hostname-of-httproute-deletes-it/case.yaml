@@ -1,0 +1,8 @@
+description: "Removing the only hostname of an HTTPRoute deletes the route, as a route without hostnames would answer every host."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: removeDomain
+        route: {kind: HTTPRoute, name: web}
+        hostname: old.example.test

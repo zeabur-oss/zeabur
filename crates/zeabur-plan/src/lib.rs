@@ -29,6 +29,7 @@ mod public_port;
 pub mod releases;
 mod reload;
 mod route;
+mod route_backend;
 pub mod rules;
 mod s3_keys;
 mod settings;

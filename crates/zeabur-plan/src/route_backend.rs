@@ -1,0 +1,412 @@
+//! The write side of a domain's route: one [`RouteBackend`] for each way to serve routes, a
+//! Traefik Ingress or a Gateway API `HTTPRoute`. A feature one backend cannot carry is refused
+//! with one code, `feature_unsupported`. Reads, tracing and ownership stay on [`RouteKind`].
+//!
+//! An Ingress lists a hostname in each of its `rules` and in its `tls` entries. An `HTTPRoute`
+//! lists them in `hostnames`, and its certificates are on the Gateway's listener.
+
+use std::collections::BTreeSet;
+
+use k8s_openapi::api::networking::v1::{
+    HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
+    IngressServiceBackend, IngressSpec, ServiceBackendPort,
+};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use serde_json::{Value, json};
+use zeabur_model::GATEWAY_GROUP;
+
+use crate::change::{CertificateSource, GatewayParent, RouteKind};
+use crate::fields::Step;
+use crate::json::{add, meta_of, remove, replace, test};
+use crate::plan::{
+    ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
+};
+use crate::route::{read_http_route, read_ingress};
+
+/// What a route may carry beyond its hostnames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Feature {
+    /// A certificate the person chooses for a hostname: an issuer, or their own.
+    ChosenCertificate,
+}
+
+impl Feature {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::ChosenCertificate => "a chosen certificate",
+        }
+    }
+}
+
+/// The refusal of `feature` on a route `backend` writes; `detail` says what to do instead.
+pub(crate) fn unsupported(feature: Feature, backend: &dyn RouteBackend, detail: &str) -> PlanError {
+    error(
+        ErrorKind::Invalid,
+        "feature_unsupported",
+        format!(
+            "An {} cannot take {}: {detail}",
+            backend.kind().kind_name(),
+            feature.name()
+        ),
+    )
+}
+
+/// A hostname a route is to take.
+pub(crate) struct NewHost<'a> {
+    pub(crate) hostname: &'a str,
+    /// The Services of the workload it sends to.
+    pub(crate) services: &'a BTreeSet<String>,
+    pub(crate) certificate: Option<&'a CertificateSource>,
+}
+
+/// A route to make for a hostname.
+pub(crate) struct NewRoute<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) service: &'a str,
+    pub(crate) port: i32,
+    /// The Gateway of an `HTTPRoute`.
+    pub(crate) parent: Option<&'a GatewayParent>,
+}
+
+/// How one way to serve routes adds, renames and removes a hostname.
+pub(crate) trait RouteBackend: Sync {
+    fn kind(&self) -> RouteKind;
+
+    fn supports(&self, feature: Feature) -> bool;
+
+    /// Adds `host` to the existing route `object`, named `name`.
+    fn join(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        object: Value,
+        host: &NewHost<'_>,
+    ) -> Result<(), PlanError>;
+
+    /// Makes `route` for `host`.
+    fn create(
+        &self,
+        planner: &mut Planner<'_>,
+        route: &NewRoute<'_>,
+        host: &NewHost<'_>,
+    ) -> Result<(), PlanError>;
+
+    /// The patch that renames `from` to `to` in `object`, and whether a `tls` entry changed.
+    fn rename_host(
+        &self,
+        object: &Value,
+        from: &str,
+        to: &str,
+    ) -> Result<(Vec<Value>, bool), PlanError>;
+
+    /// The patch that removes `hostname` from `object`; empty when it does not route it.
+    fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError>;
+
+    /// Whether `hostname` is all that `object` routes, so removing it deletes the route.
+    fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError>;
+}
+
+/// The backend that writes routes of `kind`.
+pub(crate) fn backend(kind: RouteKind) -> &'static dyn RouteBackend {
+    match kind {
+        RouteKind::Ingress => &TraefikIngress,
+        RouteKind::HttpRoute => &GatewayApi,
+    }
+}
+
+/// Ingress, as Traefik serves it. Each hostname is a rule, with its own `tls` entry.
+pub(crate) struct TraefikIngress;
+
+/// Gateway API `HTTPRoute`. Its hostnames are a list; its certificates are the listener's.
+pub(crate) struct GatewayApi;
+
+impl RouteBackend for TraefikIngress {
+    fn kind(&self) -> RouteKind {
+        RouteKind::Ingress
+    }
+
+    fn supports(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::ChosenCertificate => true,
+        }
+    }
+
+    fn join(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        object: Value,
+        host: &NewHost<'_>,
+    ) -> Result<(), PlanError> {
+        Planner::refuse_managed(&meta_of(&object), "Ingress", name)?;
+        let backend = read_ingress(&object)
+            .spec
+            .into_iter()
+            .flat_map(|s| s.rules.into_iter().flatten())
+            .flat_map(|r| r.http.into_iter().flat_map(|h| h.paths))
+            .map(|p| p.backend)
+            .find(|b| {
+                b.service
+                    .as_ref()
+                    .is_some_and(|s| host.services.contains(&s.name))
+            })
+            .ok_or_else(|| {
+                error(
+                    ErrorKind::NotFound,
+                    "no_service",
+                    format!("Ingress {name} does not route to the service."),
+                )
+            })?;
+        let has_rules = object.pointer("/spec/rules").is_some();
+        let index = planner.working(ingress_target(name), object);
+        planner.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
+        let rule = json!({"host": host.hostname, "http": {"paths": [
+            {"path": "/", "pathType": "Prefix", "backend": to_json(&backend)?}]}});
+        let operation = if has_rules {
+            add("/spec/rules/-", rule)
+        } else {
+            add("/spec/rules", json!([rule]))
+        };
+        planner.patch(index, vec![operation])?;
+        planner.secure(index, name, host.hostname, host.certificate)
+    }
+
+    fn create(
+        &self,
+        planner: &mut Planner<'_>,
+        route: &NewRoute<'_>,
+        host: &NewHost<'_>,
+    ) -> Result<(), PlanError> {
+        let ingress = Ingress {
+            metadata: ObjectMeta {
+                name: Some(route.name.to_owned()),
+                namespace: Some(planner.input.snapshot.namespace.clone()),
+                ..ObjectMeta::default()
+            },
+            spec: Some(IngressSpec {
+                rules: Some(vec![IngressRule {
+                    host: Some(host.hostname.to_owned()),
+                    http: Some(HTTPIngressRuleValue {
+                        paths: vec![HTTPIngressPath {
+                            path: Some("/".to_owned()),
+                            path_type: "Prefix".to_owned(),
+                            backend: IngressBackend {
+                                service: Some(IngressServiceBackend {
+                                    name: route.service.to_owned(),
+                                    port: Some(ServiceBackendPort {
+                                        name: None,
+                                        number: Some(route.port),
+                                    }),
+                                }),
+                                resource: None,
+                            },
+                        }],
+                    }),
+                }]),
+                ..IngressSpec::default()
+            }),
+            ..Ingress::default()
+        };
+        planner.created(ingress_target(route.name), &ingress)?;
+        let index = planner.objects.len() - 1;
+        planner.secure(index, route.name, host.hostname, host.certificate)
+    }
+
+    fn rename_host(
+        &self,
+        object: &Value,
+        from: &str,
+        to: &str,
+    ) -> Result<(Vec<Value>, bool), PlanError> {
+        let rules = read_ingress(object).spec.into_iter();
+        let mut operations: Vec<Value> = rules
+            .flat_map(|s| s.rules.into_iter().flatten())
+            .enumerate()
+            .filter(|(_, rule)| rule.host.as_deref() == Some(from))
+            .flat_map(|(at, _)| {
+                let path = format!("/spec/rules/{at}/host");
+                [test(&path, json!(from)), replace(&path, json!(to))]
+            })
+            .collect();
+        let tls = tls_hosts(object, from);
+        let tls_changed = !tls.is_empty();
+        operations.extend(
+            tls.into_iter()
+                .map(|(at, h, _)| replace(&format!("/spec/tls/{at}/hosts/{h}"), json!(to))),
+        );
+        Ok((operations, tls_changed))
+    }
+
+    fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
+        let rules = read_ingress(object)
+            .spec
+            .unwrap_or_default()
+            .rules
+            .unwrap_or_default();
+        let mut operations: Vec<Value> = rules
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, rule)| rule.host.as_deref() == Some(hostname))
+            .flat_map(|(at, _)| {
+                [
+                    test(&format!("/spec/rules/{at}/host"), json!(hostname)),
+                    remove(&format!("/spec/rules/{at}")),
+                ]
+            })
+            .collect();
+        if operations.is_empty() {
+            return Ok(operations);
+        }
+        operations.extend(
+            tls_hosts(object, hostname)
+                .into_iter()
+                .rev()
+                .map(|(at, h, alone)| {
+                    remove(&if alone {
+                        format!("/spec/tls/{at}")
+                    } else {
+                        format!("/spec/tls/{at}/hosts/{h}")
+                    })
+                }),
+        );
+        Ok(operations)
+    }
+
+    /// Without its last rule, an Ingress with no default backend is invalid.
+    fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
+        let spec = read_ingress(object).spec.unwrap_or_default();
+        let rules = spec.rules.unwrap_or_default();
+        Ok(!rules.is_empty()
+            && rules.iter().all(|r| r.host.as_deref() == Some(hostname))
+            && spec.default_backend.is_none())
+    }
+}
+
+impl RouteBackend for GatewayApi {
+    fn kind(&self) -> RouteKind {
+        RouteKind::HttpRoute
+    }
+
+    fn supports(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::ChosenCertificate => false,
+        }
+    }
+
+    fn join(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        object: Value,
+        host: &NewHost<'_>,
+    ) -> Result<(), PlanError> {
+        Planner::refuse_managed(&meta_of(&object), "HTTPRoute", name)?;
+        if read_http_route(&object)?
+            .spec
+            .hostnames
+            .unwrap_or_default()
+            .is_empty()
+        {
+            return Err(error(
+                ErrorKind::Invalid,
+                "route_matches_every_host",
+                format!(
+                    "HTTPRoute {name} lists no hostnames, so it already answers every host; adding one would narrow it."
+                ),
+            ));
+        }
+        let index = planner.working(http_route_target(name), object);
+        planner.claim(
+            index,
+            &[Step::field("spec"), Step::field("hostnames")],
+            "hostnames",
+        )?;
+        planner.patch(index, vec![add("/spec/hostnames/-", json!(host.hostname))])
+    }
+
+    fn create(
+        &self,
+        planner: &mut Planner<'_>,
+        route: &NewRoute<'_>,
+        host: &NewHost<'_>,
+    ) -> Result<(), PlanError> {
+        let parent = route.parent.ok_or_else(|| {
+            error(
+                ErrorKind::BadRequest,
+                "no_gateway",
+                "A new HTTPRoute needs a Gateway.",
+            )
+        })?;
+        let mut parent_ref = json!({"name": parent.name, "namespace": parent.namespace});
+        if let (Some(fields), Some(section)) = (parent_ref.as_object_mut(), &parent.section_name) {
+            fields.insert("sectionName".to_owned(), json!(section));
+        }
+        let object = json!({
+            "apiVersion": format!("{GATEWAY_GROUP}/v1"),
+            "kind": "HTTPRoute",
+            "metadata": {"name": route.name, "namespace": planner.input.snapshot.namespace},
+            "spec": {
+                "parentRefs": [parent_ref],
+                "hostnames": [host.hostname],
+                "rules": [{"backendRefs": [{"name": route.service, "port": route.port}]}],
+            },
+        });
+        planner.created(http_route_target(route.name), &object)
+    }
+
+    fn rename_host(
+        &self,
+        object: &Value,
+        from: &str,
+        to: &str,
+    ) -> Result<(Vec<Value>, bool), PlanError> {
+        let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
+        let operations = hostnames
+            .iter()
+            .enumerate()
+            .filter(|(_, host)| *host == from)
+            .flat_map(|(at, _)| {
+                let path = format!("/spec/hostnames/{at}");
+                [test(&path, json!(from)), replace(&path, json!(to))]
+            })
+            .collect();
+        Ok((operations, false))
+    }
+
+    fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
+        let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
+        Ok(hostnames
+            .iter()
+            .position(|v| v == hostname)
+            .map_or_else(Vec::new, |at| {
+                vec![
+                    test(&format!("/spec/hostnames/{at}"), json!(hostname)),
+                    remove(&format!("/spec/hostnames/{at}")),
+                ]
+            }))
+    }
+
+    /// Without hostnames, an `HTTPRoute` answers every host.
+    fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
+        let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
+        Ok(matches!(hostnames.as_slice(), [only] if only == hostname))
+    }
+}
+
+/// Each `tls` entry of Ingress `object` that lists `hostname`: the entry's index, the host's index
+/// in it, and whether it is the entry's only host.
+fn tls_hosts(object: &Value, hostname: &str) -> Vec<(usize, usize, bool)> {
+    let tls = read_ingress(object).spec.unwrap_or_default().tls;
+    tls.iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(at, tls)| {
+            let hosts = tls.hosts.as_deref().unwrap_or_default();
+            hosts
+                .iter()
+                .position(|v| v == hostname)
+                .map(|h| (at, h, hosts.len() == 1))
+        })
+        .collect()
+}
