@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(controller["kind"], "componentDown");
         assert_eq!(
             controller["fault"],
-            json!({"origin": "component", "component": "ingress", "fixer": "componentOwner"})
+            json!({"layer": "component", "component": "ingress", "fixer": "componentOwner"})
         );
         assert_eq!(controller["domains"], json!(["shop.example.test"]));
         assert_eq!(controller["projects"], json!(["shop"]));
@@ -147,7 +147,7 @@ mod tests {
         let node = &list["items"][1];
         assert_eq!(
             node["fault"],
-            json!({"origin": "cluster", "component": "node/node-b", "fixer": "clusterAdmin"})
+            json!({"layer": "cluster", "component": "node/node-b", "fixer": "clusterAdmin"})
         );
         assert_eq!(node["services"][0]["name"], "web");
         assert_eq!(node["cause"]["params"]["status"], "Unknown");

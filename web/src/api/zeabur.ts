@@ -6409,11 +6409,11 @@ export const Fixer = {
 } as const
 
 /**
- * Where the cause of a failure lies, so a cluster's fault never reads as the reader's.
+ * The layer the cause of a failure lies in, so a cluster's fault never reads as the reader's.
  */
-export type FaultOrigin = (typeof FaultOrigin)[keyof typeof FaultOrigin]
+export type FaultLayer = (typeof FaultLayer)[keyof typeof FaultLayer]
 
-export const FaultOrigin = {
+export const FaultLayer = {
   code: "code",
   configuration: "configuration",
   cluster: "cluster",
@@ -6428,8 +6428,8 @@ export const FaultOrigin = {
  */
 export type Fault = {
   /**
-   * The component or upstream service, for [`FaultOrigin::Component`] and
-   * [`FaultOrigin::Upstream`]. A component is named as Zeabur Catalog names it: the
+   * The component or upstream service, for [`FaultLayer::Component`] and
+   * [`FaultLayer::Upstream`]. A component is named as Zeabur Catalog names it: the
    * component (`cert-manager`, `metrics-server`), or the capability (`ingress`) when any of its
    * components can serve it. Otherwise `cluster-dns`, `node/<name>`, or a registry's host.
    * @nullable
@@ -6437,8 +6437,8 @@ export type Fault = {
   component?: string | null
   /** Who can fix it. */
   fixer: Fixer
-  /** Where the cause lies. */
-  origin: FaultOrigin
+  /** The layer the cause lies in. */
+  layer: FaultLayer
 }
 
 /**

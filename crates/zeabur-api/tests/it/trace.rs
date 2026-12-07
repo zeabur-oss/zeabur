@@ -210,7 +210,7 @@ mod tests {
                 "diagnosis.unreachable.cause.targetPort"
             ]
         );
-        assert_eq!(trace["diagnoses"][0]["fault"]["origin"], "component");
+        assert_eq!(trace["diagnoses"][0]["fault"]["layer"], "component");
     }
 
     #[tokio::test]

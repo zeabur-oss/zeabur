@@ -38,7 +38,7 @@ pub use container::{
 };
 pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon};
 pub use diagnosis::{
-    AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident,
+    AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultLayer, Fixer, Incident,
     IncidentKind, Message,
 };
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};

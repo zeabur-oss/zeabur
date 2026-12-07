@@ -127,7 +127,7 @@ export function Layers({
   /** Who must act, when it is not the reader, in place of "What to do". */
   fixLead?: string
   action?: ReactNode
-  evidence?: Schemas.ObjectReference[]
+  evidence?: Schemas.Evidence[]
   fields?: Schemas.FieldCause[]
   lastSeen?: string | null
   children?: ReactNode

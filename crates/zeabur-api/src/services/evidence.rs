@@ -173,7 +173,7 @@ fn problems(out: &mut Doc, service: &Service) {
             } else {
                 format!(" (pods {})", d.pods.join(", "))
             },
-            word(&d.fault.origin),
+            word(&d.fault.layer),
             d.fault
                 .component
                 .as_ref()

@@ -16,11 +16,11 @@
 //!   record, a challenge the domain does not answer) is usually the service's to fix.
 //! - The fallback says nothing about where the cause lies: **unknown**.
 
-use zeabur_model::{DiagnosisKind, Fault, FaultOrigin, Fixer, Message};
+use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message};
 
 /// The fault of a diagnosis of `kind` whose cause is `cause`.
 pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
-    use FaultOrigin::{Cluster, Code, Configuration, Unknown, Upstream};
+    use FaultLayer::{Cluster, Code, Configuration, Unknown, Upstream};
     use Fixer::{ClusterAdmin, You};
     let variant = cause.key.rsplit('.').next().unwrap_or_default();
     match kind {
@@ -53,9 +53,9 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
         DiagnosisKind::Unreachable => match variant {
             "noReadyEndpoints" => Fault::new(Code, You),
             "controllerDown" => {
-                Fault::new(FaultOrigin::Component, Fixer::ComponentOwner).of("ingress")
+                Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of("ingress")
             }
-            "certificateNotReady" => Fault::new(FaultOrigin::Component, You).of("cert-manager"),
+            "certificateNotReady" => Fault::new(FaultLayer::Component, You).of("cert-manager"),
             _ => Fault::new(Configuration, You),
         },
         DiagnosisKind::QuotaBlocked => Fault::new(Cluster, ClusterAdmin),
@@ -102,56 +102,56 @@ mod tests {
             (
                 DiagnosisKind::CrashLoop,
                 "diagnosis.crashLoop.cause.exitCode",
-                FaultOrigin::Code,
+                FaultLayer::Code,
             ),
             (
                 DiagnosisKind::CrashLoop,
                 "diagnosis.crashLoop.cause.commandNotFound",
-                FaultOrigin::Configuration,
+                FaultLayer::Configuration,
             ),
             (
                 DiagnosisKind::OutOfMemory,
                 "diagnosis.outOfMemory.cause.noLimit",
-                FaultOrigin::Cluster,
+                FaultLayer::Cluster,
             ),
             (
                 DiagnosisKind::ImagePull,
                 "diagnosis.imagePull.cause.rateLimited",
-                FaultOrigin::Upstream,
+                FaultLayer::Upstream,
             ),
             (
                 DiagnosisKind::ImagePull,
                 "diagnosis.imagePull.cause.notFound",
-                FaultOrigin::Configuration,
+                FaultLayer::Configuration,
             ),
             (
                 DiagnosisKind::Unschedulable,
                 "diagnosis.unschedulable.cause.memory",
-                FaultOrigin::Cluster,
+                FaultLayer::Cluster,
             ),
             (
                 DiagnosisKind::QuotaBlocked,
                 "diagnosis.quotaBlocked.cause",
-                FaultOrigin::Cluster,
+                FaultLayer::Cluster,
             ),
             (
                 DiagnosisKind::Unreachable,
                 "diagnosis.unreachable.cause.targetPort",
-                FaultOrigin::Configuration,
+                FaultLayer::Configuration,
             ),
             (
                 DiagnosisKind::PodSecurity,
                 "diagnosis.podSecurity.cause.runsAsRoot",
-                FaultOrigin::Configuration,
+                FaultLayer::Configuration,
             ),
             (
                 DiagnosisKind::Unexplained,
                 "diagnosis.unexplained.cause.waiting",
-                FaultOrigin::Unknown,
+                FaultLayer::Unknown,
             ),
         ];
-        for (kind, key, origin) in cases {
-            assert_eq!(fault(kind, &Message::new(key)).origin, origin, "{key}");
+        for (kind, key, layer) in cases {
+            assert_eq!(fault(kind, &Message::new(key)).layer, layer, "{key}");
         }
         let pull = Message::new("diagnosis.imagePull.cause.unreachable")
             .with("image", "registry.example.test/app:1");
@@ -163,7 +163,7 @@ mod tests {
         );
         assert_eq!(
             fault(DiagnosisKind::ImagePull, &pull),
-            Fault::new(FaultOrigin::Upstream, Fixer::ClusterAdmin).of("registry.example.test")
+            Fault::new(FaultLayer::Upstream, Fixer::ClusterAdmin).of("registry.example.test")
         );
     }
 }

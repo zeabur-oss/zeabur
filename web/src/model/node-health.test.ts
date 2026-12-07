@@ -85,7 +85,7 @@ const incident = (
   cause: { key: "incident.nodeNotReady.cause", params: { node: name, status: "Unknown" } },
   why: { key: "incident.nodeNotReady.why" },
   fix: { key: "incident.nodeNotReady.fix", params: { node: name } },
-  fault: { origin: "cluster", fixer: "clusterAdmin" },
+  fault: { layer: "cluster", fixer: "clusterAdmin" },
   domains: [],
   evidence: [],
   projects: [],

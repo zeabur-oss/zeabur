@@ -11344,7 +11344,7 @@ components:
       type: object
       description: Where a failure's cause lies, and who can fix it.
       required:
-      - origin
+      - layer
       - fixer
       properties:
         component:
@@ -11352,21 +11352,21 @@ components:
           - string
           - "null"
           description: |-
-            The component or upstream service, for [`FaultOrigin::Component`] and
-            [`FaultOrigin::Upstream`]. A component is named as Zeabur Catalog names it: the
+            The component or upstream service, for [`FaultLayer::Component`] and
+            [`FaultLayer::Upstream`]. A component is named as Zeabur Catalog names it: the
             component (`cert-manager`, `metrics-server`), or the capability (`ingress`) when any of its
             components can serve it. Otherwise `cluster-dns`, `node/<name>`, or a registry's host.
         fixer:
           $ref: "#/components/schemas/Fixer"
           description: Who can fix it.
-        origin:
-          $ref: "#/components/schemas/FaultOrigin"
-          description: Where the cause lies.
-    FaultOrigin:
+        layer:
+          $ref: "#/components/schemas/FaultLayer"
+          description: The layer the cause lies in.
+    FaultLayer:
       type: string
       description: >-
-        Where the cause of a failure lies, so a cluster's fault never reads as the
-        reader's.
+        The layer the cause of a failure lies in, so a cluster's fault never reads as
+        the reader's.
       enum:
       - code
       - configuration

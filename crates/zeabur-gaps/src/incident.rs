@@ -57,7 +57,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
 use zeabur_model::{
-    AffectedService, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident, IncidentKind, Message,
+    AffectedService, DiagnosisKind, Fault, FaultLayer, Fixer, Incident, IncidentKind, Message,
     ObjectReference, Project, Service, WorkloadKind,
 };
 
@@ -477,7 +477,7 @@ fn component_incident(
         cause: sentence("cause"),
         why: sentence("why"),
         fix: sentence("fix"),
-        fault: Fault::new(FaultOrigin::Component, Fixer::ComponentOwner).of(component.kind.name()),
+        fault: Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of(component.kind.name()),
         services: services.into_iter().collect(),
         domains: domains.into_iter().collect(),
         projects: namespaces.into_iter().collect(),
@@ -586,7 +586,7 @@ fn node_incident(node: &NodeState, projects: &[Reach<'_>], wide: &Wide<'_>) -> I
         cause: sentence("cause"),
         why: sentence("why"),
         fix: sentence("fix"),
-        fault: Fault::new(FaultOrigin::Cluster, Fixer::ClusterAdmin)
+        fault: Fault::new(FaultLayer::Cluster, Fixer::ClusterAdmin)
             .of(format!("node/{}", node.name)),
         services: services.into_iter().collect(),
         domains: Vec::new(),
@@ -719,7 +719,7 @@ mod tests {
             fix: Message::new("diagnosis.crashLoop.fix"),
             evidence: Vec::new(),
             last_seen_at: None,
-            fault: Fault::new(FaultOrigin::Code, Fixer::You),
+            fault: Fault::new(FaultLayer::Code, Fixer::You),
             incident: None,
             group: zeabur_model::DiagnosisGroup::of(
                 DiagnosisKind::CrashLoop,

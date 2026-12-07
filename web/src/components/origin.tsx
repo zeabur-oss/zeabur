@@ -1,8 +1,8 @@
 import { useT, type Translate } from "@/i18n"
-import type { Fixer, ObjectReference } from "@/model/origin"
+import type { Fixer, Layer } from "@/model/origin"
 
 /** Where a cause lies when it is not the reader's own service, as one sentence. */
-export function originSentence(t: Translate, origin: ObjectReference): string | undefined {
+export function originSentence(t: Translate, origin: Layer): string | undefined {
   return origin === "code" || origin === "configuration" || origin === "unknown"
     ? undefined
     : t(`origin.${origin}.hint`)

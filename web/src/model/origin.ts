@@ -4,16 +4,16 @@ import type { Schemas } from "@/api/client"
 
 type Diagnosis = Schemas.Diagnosis
 
-export type ObjectReference = Schemas.FaultOrigin
+export type Layer = Schemas.FaultLayer
 export type Fixer = Schemas.Fixer | "unknown"
 
 export interface ProblemOrigin {
-  origin: ObjectReference
+  origin: Layer
   fixer: Fixer
 }
 
 export function originOf(d: Diagnosis): ProblemOrigin {
-  if (d.fault) return { origin: d.fault.origin, fixer: d.fault.fixer }
+  if (d.fault) return { origin: d.fault.layer, fixer: d.fault.fixer }
   const cause = d.cause.key
   switch (d.kind) {
     case "crashLoop":
@@ -41,7 +41,7 @@ export function originOf(d: Diagnosis): ProblemOrigin {
   }
 }
 
-export const originRank: Record<ObjectReference, number> = {
+export const originRank: Record<Layer, number> = {
   cluster: 0,
   component: 1,
   zeabur: 2,

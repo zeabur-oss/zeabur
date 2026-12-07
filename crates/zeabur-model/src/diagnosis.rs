@@ -125,13 +125,13 @@ impl DiagnosisGroup {
     }
 }
 
-/// Where the cause of a failure lies, so a cluster's fault never reads as the reader's.
+/// The layer the cause of a failure lies in, so a cluster's fault never reads as the reader's.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub enum FaultOrigin {
+pub enum FaultLayer {
     /// The program in the image: it exits, crashes or does not answer.
     Code,
     /// How the service is set up: its command, ports, probes, variables, image name or limits.
@@ -170,10 +170,10 @@ pub enum Fixer {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Fault {
-    /// Where the cause lies.
-    pub origin: FaultOrigin,
-    /// The component or upstream service, for [`FaultOrigin::Component`] and
-    /// [`FaultOrigin::Upstream`]. A component is named as Zeabur Catalog names it: the
+    /// The layer the cause lies in.
+    pub layer: FaultLayer,
+    /// The component or upstream service, for [`FaultLayer::Component`] and
+    /// [`FaultLayer::Upstream`]. A component is named as Zeabur Catalog names it: the
     /// component (`cert-manager`, `metrics-server`), or the capability (`ingress`) when any of its
     /// components can serve it. Otherwise `cluster-dns`, `node/<name>`, or a registry's host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,11 +183,11 @@ pub struct Fault {
 }
 
 impl Fault {
-    /// A fault of `origin` that `fixer` removes.
+    /// A fault in `layer` that `fixer` removes.
     #[must_use]
-    pub const fn new(origin: FaultOrigin, fixer: Fixer) -> Self {
+    pub const fn new(layer: FaultLayer, fixer: Fixer) -> Self {
         Self {
-            origin,
+            layer,
             component: None,
             fixer,
         }
