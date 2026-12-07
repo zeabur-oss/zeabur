@@ -739,7 +739,7 @@ fn plan_statuses(objects: &[DynamicObject], extensions: &mut UpgradeExtensions) 
     let plans = zeabur_modules::system_upgrade_controller::plans(objects);
     let statuses = plans
         .iter()
-        .filter(|p| p.unread.is_empty())
+        .filter(|p| p.errors.is_empty())
         .map(|p| PlanStatus {
             latest_version: p.latest_version.clone(),
             applying: p.applying.clone(),

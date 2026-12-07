@@ -30,10 +30,8 @@ pub struct RuntimeAlerts {
     /// Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
     /// Falco), so older ones may be gone.
     pub items: Vec<Alert>,
-    /// Fields that could not be read, so what an alert shows is not known.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<zeabur_model::ViewGap>,
-    /// What could not be read.
+    /// What could not be read: a refusal, or a report that does not read as its kind, so its
+    /// alerts are not known.
     pub errors: Vec<Status>,
 }
 
@@ -52,20 +50,17 @@ async fn read(
             RuntimeAlerts {
                 state: ProviderState::Installed,
                 items: found.items,
-                unread: found.unread,
-                errors: Vec::new(),
+                errors: found.errors,
             }
         }
         Reading::NotInstalled => RuntimeAlerts {
             state: ProviderState::NotInstalled,
             items: Vec::new(),
-            unread: Vec::new(),
             errors: Vec::new(),
         },
         Reading::Refused(refusal) => RuntimeAlerts {
             state: ProviderState::Refused,
             items: Vec::new(),
-            unread: Vec::new(),
             errors: vec![refusal],
         },
     })

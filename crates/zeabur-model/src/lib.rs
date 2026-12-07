@@ -27,7 +27,6 @@ mod source;
 pub mod status;
 mod trace;
 mod verdict;
-mod view_gap;
 mod workload;
 
 pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownership, WorkloadRef};
@@ -66,7 +65,6 @@ pub use trace::{
     HopStatus, HopStep, RouteTrace, is_sslip, reads_as_address,
 };
 pub use verdict::{Headline, ServiceVerdict, Trouble};
-pub use view_gap::{ViewGap, ViewGapReason};
 pub use workload::{
     Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, Phase,
     PodSummary, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind, WorkloadSummary,

@@ -101,7 +101,7 @@ where
 /// Lists the `HTTPRoutes`, each read through the fields Zeabur uses.
 ///
 /// A route with a field outside the standard channel reads. A route whose spec or status does not
-/// read stays in the list with that part named in [`HttpRoute::unread`], and the rest of the list
+/// read stays in the list with that part named in [`HttpRoute::errors`], and the rest of the list
 /// goes on.
 async fn list_routes(
     client: &kube::Client,
@@ -1159,9 +1159,9 @@ mod tests {
         let routes = read_routes(&list).unwrap();
         let names: Vec<_> = routes.iter().map(|r| r.metadata.name.as_deref()).collect();
         assert_eq!(names, [Some("fine"), Some("odd"), Some("broken")]);
-        let unread: Vec<_> = routes.iter().map(|r| r.unread.len()).collect();
-        assert_eq!(unread, [0, 0, 1]);
-        assert_eq!(routes[2].unread[0].path, "spec");
+        let failed: Vec<_> = routes.iter().map(|r| r.errors.len()).collect();
+        assert_eq!(failed, [0, 0, 1]);
+        assert_eq!(routes[2].errors[0].causes()[0].field, "spec");
     }
 
     #[test]

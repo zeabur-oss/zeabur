@@ -58,7 +58,7 @@ pub mod crd;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
 use self::crd::{
@@ -258,9 +258,9 @@ impl StoreRead<'_> {
 fn recovery_window(
     spec: &ClusterSpec,
     conditions: &[crd::Condition],
-    server: &str,
+    (name, server): (&str, &str),
     store: Option<&StoreRead<'_>>,
-    gaps: &mut Vec<ViewGap>,
+    errors: &mut Vec<ApiStatus>,
 ) -> Option<RecoveryWindow> {
     true_since(conditions, "ContinuousArchiving")?;
     let first = store?
@@ -276,9 +276,11 @@ fn recovery_window(
         .map_or(Some(300), |setting| {
             let lag = seconds(&setting);
             if lag.is_none() {
-                gaps.push(ViewGap::unread(
-                    "spec.postgresql.parameters.archive_timeout",
+                errors.push(ApiStatus::invalid_field(
                     OPERATOR,
+                    "Cluster",
+                    name,
+                    "spec.postgresql.parameters.archive_timeout",
                     &format!("{setting:?} is not a time"),
                 ));
             }
@@ -406,9 +408,9 @@ fn application(spec: &ClusterSpec) -> Application {
     }
 }
 
-/// The gap an `ObjectStore` that does not read leaves: the backups are not known.
-fn unreadable_store(name: &str, error: &str) -> ViewGap {
-    ViewGap::unread(".", PLUGIN, &error).of(&format!("ObjectStore {name}"))
+/// The error an `ObjectStore` that does not read leaves: the backups are not known.
+fn unreadable_store(name: &str, error: &str) -> ApiStatus {
+    ApiStatus::invalid_field(PLUGIN, "ObjectStore", name, "", &error)
 }
 
 /// One `Cluster` as a database, with its backups from the namespace's `ObjectStore`s,
@@ -416,7 +418,7 @@ fn unreadable_store(name: &str, error: &str) -> ViewGap {
 ///
 /// The store is the `ObjectStore` the `Cluster` names; else the one Zeabur names for it
 /// ([`store_name`]), not yet in use, so a half-applied setup shows as such. A store that does not
-/// read leaves the backups unknown, and `backups.unread` names it.
+/// read leaves the backups unknown, and `backups.errors` names it.
 ///
 /// The `Cluster` also stays as read for [`Database::object`], so an edit starts from every field
 /// the cluster has. A `Cluster` with no status yet is starting.
@@ -447,14 +449,14 @@ pub fn database(
     // Only the store this cluster uses, or the one Zeabur names for it, so another cluster's
     // store that does not read does not hide this one.
     let store_shown = wanted_store.unwrap_or_else(|| store_name(&name));
-    let mut backups_unread = Vec::new();
+    let mut backup_errors = Vec::new();
     let store_object = stores
         .iter()
         .find(|s| s.metadata.name.as_deref() == Some(store_shown.as_str()));
     let read_store = store_object.and_then(|object| match try_parsed::<ObjectStore>(object) {
         Ok(store) => Some(StoreRead { object, store }),
         Err(error) => {
-            backups_unread.push(unreadable_store(&store_shown, &error.error));
+            backup_errors.push(unreadable_store(&store_shown, &error.error));
             None
         }
     });
@@ -506,8 +508,13 @@ pub fn database(
     let store_created = in_use_store
         .and_then(|s| s.object.metadata.creation_timestamp.as_ref())
         .map(|t| t.0);
-    let recovery_window =
-        recovery_window(spec, conditions, &server, in_use_store, &mut backups_unread);
+    let recovery_window = recovery_window(
+        spec,
+        conditions,
+        (&name, &server),
+        in_use_store,
+        &mut backup_errors,
+    );
     let archive_failure = archive_failure(conditions, store.as_ref());
     Ok(Database {
         group: None,
@@ -543,7 +550,7 @@ pub fn database(
         },
         app,
         backups: Backups {
-            ready: backups_unread.is_empty()
+            ready: backup_errors.is_empty()
                 && state == State::Ready
                 && store.as_ref().is_some_and(|s| s.in_use)
                 && backups_ready(conditions, store_created, &found.runs),
@@ -556,17 +563,16 @@ pub fn database(
             schedules: found.schedules,
             runs: found.runs,
             stored: has_backup,
-            recovery_window: recovery_window.filter(|_| backups_unread.is_empty()),
+            recovery_window: recovery_window.filter(|_| backup_errors.is_empty()),
             archive_failure,
-            unread: backups_unread,
+            errors: backup_errors,
         },
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }
@@ -1271,7 +1277,7 @@ mod tests {
         assert_eq!(db.storage_class.as_deref(), Some("standard"));
         assert_eq!(db.connection.secret, "cluster-example-app-user");
         assert!(db.resources.is_some());
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
         assert_eq!(found.schedules[0].unreadable, None);
@@ -1467,11 +1473,12 @@ mod tests {
             assert_eq!(db.backups.recovery_window, None, "{case}");
             assert_eq!(
                 db.backups
-                    .unread
+                    .errors
                     .iter()
-                    .map(|gap| gap.object.as_deref())
+                    .filter_map(|e| e.details.as_ref())
+                    .map(|d| (d.kind.as_str(), d.name.as_str()))
                     .collect::<Vec<_>>(),
-                [Some("ObjectStore pg-backups")],
+                [("ObjectStore", "pg-backups")],
                 "{case}"
             );
             let shown = db.backups.store.unwrap();
@@ -1485,6 +1492,6 @@ mod tests {
             &[],
         );
         assert!(db.backups.ready);
-        assert_eq!(db.backups.unread, []);
+        assert_eq!(db.backups.errors, []);
     }
 }

@@ -37,7 +37,6 @@ use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions,
     ResourceRef, WriteBody, WriteRequest,
 };
-use zeabur_model::ViewGap;
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
     ChannelsVerdict, VmAlertmanagerConfig,
@@ -83,10 +82,8 @@ pub struct Notifications {
     pub can_change: Permission,
     /// Whether the person may send a test.
     pub can_test: Permission,
-    /// The channels that do not read as a `VMAlertmanagerConfig`, so they are not in `channels`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
-    /// What could not be read.
+    /// What could not be read: a refusal, or a channel that does not read as a
+    /// `VMAlertmanagerConfig`, so it is not in `channels`.
     pub errors: Vec<Status>,
 }
 
@@ -328,7 +325,6 @@ async fn answer(
         rules: None,
         can_change: Permission::Unknown,
         can_test: Permission::Unknown,
-        unread: Vec::new(),
         errors: Vec::new(),
     };
     let objects = match crate::cluster::modules::read_in(cluster, &am::CONFIGS, Some(namespace))
@@ -348,17 +344,23 @@ async fn answer(
         }
     };
     let mut channels = Vec::new();
+    let mut unread = Vec::new();
     for object in objects {
         let name = object.metadata.name.clone().unwrap_or_default();
         match am::read(object) {
             Ok(config) => channels.push(am::channel(&config)),
-            Err(error) => out
-                .unread
-                .push(ViewGap::unread(".", am::VERSION, &error.error).of(&name)),
+            Err(error) => unread.push(Status::invalid_field(
+                am::VERSION,
+                "VMAlertmanagerConfig",
+                &name,
+                "",
+                &error.error,
+            )),
         }
     }
     channels.sort_by(|a, b| (!a.managed, &a.name).cmp(&(!b.managed, &b.name)));
-    out.verdict = ChannelsVerdict::of(&channels, out.unread.len());
+    out.verdict = ChannelsVerdict::of(&channels, unread.len());
+    unreadable.extend(unread);
     out.channels = channels;
     if scope == Scope::Cluster {
         out.rules = cluster

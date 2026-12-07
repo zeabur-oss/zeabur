@@ -842,7 +842,7 @@ pub struct NamespaceObjects {
     pub horizontal_pod_autoscalers: Vec<HorizontalPodAutoscaler>,
     /// `PodDisruptionBudgets` (`policy/v1`).
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
-    /// Gateway API HTTPRoutes, one that does not read fully with its [`HttpRoute::unread`]; empty
+    /// Gateway API HTTPRoutes, one that does not read fully with its [`HttpRoute::errors`]; empty
     /// when the CRD is not installed.
     pub http_routes: Vec<HttpRoute>,
     /// Kinds that could not be listed, with kube-apiserver's answer.

@@ -4,7 +4,6 @@ use zeabur_kube::{DynamicObject, ResourceRef};
 
 #[macro_use]
 mod plain_resource;
-mod view;
 
 pub mod alertmanager;
 pub mod backups;

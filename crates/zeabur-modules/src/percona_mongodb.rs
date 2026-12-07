@@ -248,7 +248,7 @@ fn backups_of(
         ready,
         recovery_window: None,
         archive_failure: None,
-        unread: Vec::new(),
+        errors: Vec::new(),
     }
 }
 
@@ -363,8 +363,7 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(cluster),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }
@@ -540,7 +539,6 @@ mod tests {
         let db = database("shop", &cluster(spec.clone(), None), &[]);
         assert_eq!(db.state, State::Progressing);
         assert_eq!(db.phase, None);
-        assert_eq!(db.unreadable, None);
         for status in [
             json!("ready"),
             json!({"state": 3}),
@@ -610,7 +608,6 @@ mod tests {
             ],
         );
         assert_eq!(db.state, State::Ready);
-        assert_eq!(db.unreadable, None);
         let runs: Vec<_> = db
             .backups
             .runs

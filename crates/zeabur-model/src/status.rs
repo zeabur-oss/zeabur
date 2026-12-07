@@ -132,6 +132,37 @@ impl Status {
         })
     }
 
+    /// The field `field` of the object `name` of `kind` in `api_version` is set to a value that
+    /// does not read, because of `error`: [`Status::invalid`] with one
+    /// [`StatusCause::invalid`]. An object that does not read at all is the field `""`.
+    #[must_use]
+    pub fn invalid_field(
+        api_version: &str,
+        kind: &str,
+        name: &str,
+        field: &str,
+        error: &impl ToString,
+    ) -> Self {
+        Self::invalid(
+            group_of(api_version),
+            kind,
+            name,
+            vec![StatusCause::invalid(field, error)],
+        )
+    }
+
+    /// The field `field` of the object `name` of `kind` in `api_version` is needed and not set:
+    /// [`Status::invalid`] with one [`StatusCause::required`].
+    #[must_use]
+    pub fn required_field(api_version: &str, kind: &str, name: &str, field: &str) -> Self {
+        Self::invalid(
+            group_of(api_version),
+            kind,
+            name,
+            vec![StatusCause::required(field)],
+        )
+    }
+
     /// The same status, with `details`.
     #[must_use]
     pub fn with_details(self, details: StatusDetails) -> Self {
@@ -188,6 +219,12 @@ impl Status {
     pub fn causes(&self) -> &[StatusCause] {
         self.details.as_ref().map_or(&[], |d| d.causes.as_slice())
     }
+
+    /// The object it names does not read at all: a cause names no field.
+    #[must_use]
+    pub fn names_whole_object(&self) -> bool {
+        self.causes().iter().any(|c| c.field.is_empty())
+    }
 }
 
 impl StatusCause {
@@ -214,7 +251,11 @@ impl StatusCause {
 
 impl std::fmt::Display for StatusCause {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.field, self.message)
+        if self.field.is_empty() {
+            f.write_str(&self.message)
+        } else {
+            write!(f, "{}: {}", self.field, self.message)
+        }
     }
 }
 
@@ -222,6 +263,12 @@ impl std::fmt::Display for Status {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
+}
+
+/// The group of `api_version` (`postgresql.cnpg.io/v1`), `""` for the core group (`v1`).
+#[must_use]
+pub fn group_of(api_version: &str) -> &str {
+    api_version.rsplit_once('/').map_or("", |(group, _)| group)
 }
 
 /// `kind.group`, or `kind` in the core group.
