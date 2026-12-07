@@ -1612,14 +1612,17 @@ paths:
       tags:
       - members
       summary: |-
-        Carries out a member plan by its token: checks it, dry-runs every write, then writes, and
-        makes the invitation's link last.
+        Carries out a member plan: checks each write is one this change makes, dry-runs them, then
+        writes; then issues an API token the change asks for.
+      description: |-
+        A new member's `uid` is known only once they are made, so the writes from their invitation on
+        are dry-run and written after them, with that `uid` filled in.
       operationId: applyMemberChange
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MemberApplyRequest"
+              $ref: "#/components/schemas/MemberApply"
         required: true
       responses:
         "200":
@@ -1673,9 +1676,7 @@ paths:
     post:
       tags:
       - members
-      summary: >-
-        Works out the objects a change to the members writes, and a token to apply it;
-        writes nothing.
+      summary: Works out the objects a change to the members writes; writes nothing.
       operationId: planMemberChange
       requestBody:
         content:
@@ -13782,20 +13783,21 @@ components:
           - $ref: "#/components/schemas/IssuedTokenView"
             description: "For a new or renewed API token: the token, shown once."
           - type: "null"
-        link:
-          oneOf:
-          - $ref: "#/components/schemas/SetupLinkView"
-            description: "For an invitation: the link, shown once."
-          - type: "null"
-    MemberApplyRequest:
+    MemberApply:
       type: object
-      description: The token of a member plan to apply.
+      description: "A member plan to apply: the change and the writes its plan returned."
       required:
-      - token
+      - change
+      - writes
       properties:
-        token:
-          type: string
-          description: The token `plan` returned.
+        change:
+          $ref: "#/components/schemas/MemberChange"
+          description: The change that was planned.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes `plan` returned.
     MemberChange:
       oneOf:
       - type: object
@@ -13944,34 +13946,33 @@ components:
       description: A change to the members, as a person asks for it.
     MemberPlan:
       type: object
-      description: A member plan and the token that applies it.
+      description: "A member plan: the writes, and for an invitation its link."
       required:
-      - token
-      - expiresAt
       - writes
       - newMember
       properties:
-        expiresAt:
-          type: string
-          format: date-time
-          description: When the token stops working.
-        linkSeconds:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: "For an invitation: how long its link will work once made, in seconds."
+        link:
+          oneOf:
+          - $ref: "#/components/schemas/SetupLinkView"
+            description: |-
+              For an invitation: the link. Only its hash is in the writes, and it works once they are
+              applied.
+          - type: "null"
         newMember:
           type: boolean
           description: "For an invitation: whether it makes a new member."
-        token:
-          type: string
-          description: Send this to `apply` to carry out exactly this plan.
+        tokenRequest:
+          oneOf:
+          - $ref: "#/components/schemas/ClusterWrite"
+            description: |-
+              For a new or renewed API token: the `TokenRequest` apply sends once the writes are made,
+              shown only; apply makes it from the change.
+          - type: "null"
         writes:
           type: array
           items:
-            $ref: "#/components/schemas/MemberWrite"
-          description: The writes, in order.
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes, in order; send them back to `apply` unchanged.
     MemberRole:
       type: string
       description: What a member may do in the cluster, as far as Zeabur Identity grants it.
@@ -14063,49 +14064,6 @@ components:
             type: boolean
             description: Whether this is the person asking.
       description: A person who can sign in.
-    MemberWrite:
-      type: object
-      description: One object a member plan writes.
-      required:
-      - apiVersion
-      - kind
-      - name
-      - action
-      properties:
-        action:
-          $ref: "#/components/schemas/MemberWriteAction"
-          description: The write.
-        afterYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it will be, YAML; absent when it is deleted.
-        apiVersion:
-          type: string
-          description: "`apiVersion`."
-        beforeYaml:
-          type:
-          - string
-          - "null"
-          description: The object as it is, YAML; absent when it is created or not shown.
-        kind:
-          type: string
-          description: The kind.
-        name:
-          type: string
-          description: Its name; for the invitation, the prefix its random name starts with.
-        namespace:
-          type:
-          - string
-          - "null"
-          description: Its namespace; absent for a cluster-scoped object.
-    MemberWriteAction:
-      type: string
-      description: How a planned write changes its object.
-      enum:
-      - create
-      - patch
-      - delete
     MembersView:
       type: object
       description: Everyone who can sign in, and the links waiting to be used.

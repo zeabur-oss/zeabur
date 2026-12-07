@@ -106,7 +106,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"token": plan["token"]})),
+            Some(&json!({"change": change, "writes": plan["writes"]})),
         )
         .await;
         (status, applied, plan)
@@ -189,13 +189,10 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|w| w["kind"].as_str().unwrap())
+            .map(|w| w["target"]["kind"].as_str().unwrap())
             .collect();
         assert_eq!(planned.first(), Some(&"ServiceAccount"));
-        assert_eq!(
-            planned[planned.len() - 2..],
-            ["TokenRequest", "ServiceAccount"]
-        );
+        assert_eq!(plan["tokenRequest"]["target"]["kind"], "TokenRequest");
 
         assert_eq!(
             held(&cluster, "ci"),
@@ -362,7 +359,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(plan["writes"][0]["kind"], "TokenRequest");
+        assert_eq!(plan["tokenRequest"]["target"]["kind"], "TokenRequest");
         assert_eq!(applied["issued"]["expiresAt"], "2026-11-06T02:30:00Z");
         let asked = cluster.inspect(|s| s.issued_tokens.clone()).unwrap();
         assert_eq!(asked.last().unwrap(), &(format!("{TOKENS}/ci"), 7200));
@@ -467,21 +464,21 @@ mod tests {
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"token": plan["token"]})),
+            Some(&json!({"change": create("ci", &json!([]), 3600), "writes": plan["writes"]})),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
     }
 
-    /// Applies the plan token `token` through `app` once on each of `times` tasks that start
-    /// together: the answers that succeeded.
-    async fn apply_together(app: &axum::Router, token: &Value, times: usize) -> Vec<Value> {
+    /// Applies `body` through `app` once on each of `times` tasks that start together: the
+    /// answers that succeeded.
+    async fn apply_together(app: &axum::Router, body: &Value, times: usize) -> Vec<Value> {
         let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(times));
         let mut tasks = Vec::new();
         for _ in 0..times {
             let app = app.clone();
             let barrier = std::sync::Arc::clone(&barrier);
-            let body = json!({"token": token});
+            let body = body.clone();
             tasks.push(tokio::spawn(async move {
                 barrier.wait().await;
                 let (status, answer) =
@@ -514,7 +511,13 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let applied = apply_together(&app, &plan["token"], 64).await;
+        let change = create(
+            "ci",
+            &json!([{"project": "shop", "role": "developer"}]),
+            3600,
+        );
+        let body = json!({"change": change, "writes": plan["writes"]});
+        let applied = apply_together(&app, &body, 64).await;
         let [won] = applied.as_slice() else {
             panic!("not exactly one apply won: {applied:?}");
         };
@@ -537,7 +540,8 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let body = json!({"token": plan["token"]});
+        let change = json!({"op": "renewToken", "name": "ci", "expirationSeconds": 7200});
+        let body = json!({"change": change, "writes": plan["writes"]});
         let (status, first) = send(&app, "POST", "/api/v1/members/apply", Some(&body)).await;
         assert_eq!(status, StatusCode::OK, "{first}");
         let before = cluster.inspect(|s| s.issued_tokens.clone()).unwrap();

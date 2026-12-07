@@ -18,7 +18,6 @@ use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
 use zeabur_plan::{FILLED_AT_APPLY, Write, api_token};
 
@@ -193,16 +192,20 @@ fn no_member(username: &str) -> ApiError {
 
 impl Computed {
     fn create(&mut self, target: WriteTarget, body: Value) {
-        self.writes
-            .push(ClusterWrite::create(target, body.clone(), &body));
+        let after_yaml = yaml(&body);
+        self.writes.push(ClusterWrite {
+            after_yaml,
+            ..ClusterWrite::new(target, Write::Create { body }, None, None)
+        });
     }
 
     /// A deletion that holds only while the object has `uid`; `before` is shown, `None` for
     /// objects whose contents are not shown (credentials).
     fn delete(&mut self, target: WriteTarget, uid: Option<String>, before: Option<Value>) {
-        let mut write = ClusterWrite::delete(target, uid, None);
-        write.before_yaml = before.as_ref().and_then(yaml);
-        self.writes.push(write);
+        self.writes.push(ClusterWrite {
+            before_yaml: before.and_then(|before| yaml(&before)),
+            ..ClusterWrite::delete(target, uid, None)
+        });
     }
 
     /// The baseline binding, created when it is not there yet.
@@ -287,9 +290,8 @@ impl Computed {
             // A failed patch leaves `after` as it was.
             json_patch::patch(&mut after, &patch).unwrap_or_default();
         }
-        let operations = match operations {
-            Value::Array(operations) => operations,
-            other => vec![other],
+        let Value::Array(operations) = operations else {
+            return;
         };
         self.writes.push(ClusterWrite::new(
             target,
@@ -415,9 +417,8 @@ async fn compute(
         } => {
             let projects = wanted_projects(*admin, projects, identity.project_roles)?;
             invite(
-                identity,
+                state,
                 cluster,
-                (state.clock)(),
                 registry,
                 username.trim(),
                 display_name.as_deref(),
@@ -498,8 +499,24 @@ async fn renew_token(
     seconds: i64,
 ) -> Result<Computed, ApiError> {
     api_token::check_seconds(seconds).map_err(tokens::refusal)?;
-    tokens::existing(cluster, name).await?;
+    let account = tokens::existing(cluster, name).await?;
+    // A patch that only tests the ServiceAccount as read: the expiry recorded after the token is
+    // issued moves its resourceVersion, so the same plan applied again issues no second token.
+    let shown = plain(&account);
+    let held = ClusterWrite::new(
+        account_target(name),
+        Write::Patch {
+            operations: vec![
+                json!({"op": "test", "path": "/metadata/uid", "value": account.metadata.uid}),
+                json!({"op": "test", "path": "/metadata/resourceVersion",
+                       "value": account.metadata.resource_version}),
+            ],
+        },
+        Some(&shown),
+        Some(&shown),
+    );
     Ok(Computed {
+        writes: vec![held],
         token_request: Some(token_request(name, seconds)),
         ..Computed::default()
     })
@@ -592,9 +609,8 @@ async fn token_access(
 /// made now, then the member's earlier invitations deleted, so an older link stops working only
 /// once the new one exists.
 async fn invite(
-    identity: &IdentitySettings,
+    state: &AppState,
     cluster: &dyn Cluster,
-    now: Timestamp,
     registry: Option<&str>,
     username: &str,
     display_name: Option<&str>,
@@ -607,6 +623,7 @@ async fn invite(
              most 63 characters."
         )));
     }
+    let identity = &state.settings.identity;
     let issuer = issuer_of(&setup_links(cluster, identity).await)?;
     let namespace = identity.namespace.as_str();
     let mut computed = Computed::default();
@@ -640,7 +657,7 @@ async fn invite(
             ..user.metadata
         }
     };
-    let made = made_invitation(namespace, &owner, now, INVITE_SECONDS)?;
+    let made = made_invitation(namespace, &owner, (state.clock)(), INVITE_SECONDS)?;
     computed.create(
         identity_target(IdentityKind::Invitation, namespace, made.invitation.name()),
         to_json(&made.invitation)?,
@@ -846,7 +863,10 @@ fn out_of_scope(
                                 matches!(write.write, Write::Patch { .. })
                             }
                             MemberChange::Remove { .. } => deletes,
-                            _ => false,
+                            MemberChange::CreateToken { .. }
+                            | MemberChange::TokenAccess { .. }
+                            | MemberChange::RenewToken { .. }
+                            | MemberChange::DeleteToken { .. } => false,
                         }
                 }
                 "invitations" => {
@@ -863,16 +883,19 @@ fn out_of_scope(
     } else if target.is(RBAC_GROUP, "rolebindings") {
         (target.name == holder.binding_name() || target.name == holder.registry_binding_name())
             && (creates || deletes)
-    } else if target.is("", "serviceaccounts") {
-        target.namespace == api_token::NAMESPACE
+    } else {
+        target.is("", "serviceaccounts")
+            && target.namespace == api_token::NAMESPACE
             && target.name == name
             && match change {
                 MemberChange::CreateToken { .. } => creates,
+                MemberChange::RenewToken { .. } => matches!(write.write, Write::Patch { .. }),
                 MemberChange::DeleteToken { .. } => deletes,
-                _ => false,
+                MemberChange::Invite { .. }
+                | MemberChange::Access { .. }
+                | MemberChange::Remove { .. }
+                | MemberChange::TokenAccess { .. } => false,
             }
-    } else {
-        false
     };
     (!fits).then_some("a member plan does not make that write")
 }
@@ -967,7 +990,11 @@ pub(crate) async fn apply(
             name,
             expiration_seconds,
         } => Some(issue_token(cluster, name, *expiration_seconds).await?),
-        _ => None,
+        MemberChange::Invite { .. }
+        | MemberChange::Access { .. }
+        | MemberChange::Remove { .. }
+        | MemberChange::TokenAccess { .. }
+        | MemberChange::DeleteToken { .. } => None,
     };
     Ok(Json(MemberApplied { issued }))
 }
@@ -1020,6 +1047,8 @@ async fn issue_token(
 
 #[cfg(test)]
 mod tests {
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
+
     use super::*;
     use crate::members::access::ProjectRole;
 
@@ -1047,7 +1076,10 @@ mod tests {
                 let verb = match w.write {
                     Write::Create { .. } => "create",
                     Write::Delete { .. } => "delete",
-                    _ => "patch",
+                    Write::Patch { .. }
+                    | Write::MergePatch { .. }
+                    | Write::Apply { .. }
+                    | Write::EphemeralContainers { .. } => "patch",
                 };
                 let t = &w.target;
                 format!("{verb} {}/{}/{}", t.kind, t.namespace, t.name)
@@ -1166,7 +1198,7 @@ mod tests {
     fn a_held_baseline_is_not_created_again() {
         let mut computed = Computed::default();
         computed.baseline(&Holder::member("bob"), Some(&ClusterRoleBinding::default()));
-        assert!(computed.writes.is_empty());
+        assert_eq!(computed.writes, []);
     }
 
     #[test]

@@ -8219,37 +8219,10 @@ export type MemberActions = {
 }
 
 /**
- * A one-time setup link, shown once: only its hash is kept.
- */
-export type SetupLinkView = {
-  /** Whether the member was created now. */
-  createdMember: boolean
-  /** When it stops working. */
-  expiresAt: string
-  /** The `Invitation` object's name, to revoke it. */
-  name: string
-  /** Whether their passkeys, sessions and other links were removed first. */
-  reset: boolean
-  /** The link; whoever opens it first adds a passkey to the account. */
-  url: string
-  /** Whose account it adds a passkey to. */
-  username: string
-}
-
-/**
  * What an applied member plan made.
  */
 export type MemberApplied = {
   issued?: IssuedTokenView | null
-  link?: SetupLinkView | null
-}
-
-/**
- * The token of a member plan to apply.
- */
-export type MemberApplyRequest = {
-  /** The token `plan` returned. */
-  token: string
 }
 
 /**
@@ -8322,62 +8295,43 @@ export type MemberChange =
     }
 
 /**
- * How a planned write changes its object.
+ * A member plan to apply: the change and the writes its plan returned.
  */
-export type MemberWriteAction = (typeof MemberWriteAction)[keyof typeof MemberWriteAction]
-
-export const MemberWriteAction = {
-  create: "create",
-  patch: "patch",
-  delete: "delete",
-} as const
-
-/**
- * One object a member plan writes.
- */
-export type MemberWrite = {
-  /** The write. */
-  action: MemberWriteAction
-  /**
-   * The object as it will be, YAML; absent when it is deleted.
-   * @nullable
-   */
-  afterYaml?: string | null
-  /** `apiVersion`. */
-  apiVersion: string
-  /**
-   * The object as it is, YAML; absent when it is created or not shown.
-   * @nullable
-   */
-  beforeYaml?: string | null
-  /** The kind. */
-  kind: string
-  /** Its name; for the invitation, the prefix its random name starts with. */
-  name: string
-  /**
-   * Its namespace; absent for a cluster-scoped object.
-   * @nullable
-   */
-  namespace?: string | null
+export type MemberApply = {
+  /** The change that was planned. */
+  change: MemberChange
+  /** The writes `plan` returned. */
+  writes: ClusterWrite[]
 }
 
 /**
- * A member plan and the token that applies it.
+ * A one-time setup link, shown once: only its hash is kept.
+ */
+export type SetupLinkView = {
+  /** Whether the member was created now. */
+  createdMember: boolean
+  /** When it stops working. */
+  expiresAt: string
+  /** The `Invitation` object's name, to revoke it. */
+  name: string
+  /** Whether their passkeys, sessions and other links were removed first. */
+  reset: boolean
+  /** The link; whoever opens it first adds a passkey to the account. */
+  url: string
+  /** Whose account it adds a passkey to. */
+  username: string
+}
+
+/**
+ * A member plan: the writes, and for an invitation its link.
  */
 export type MemberPlan = {
-  /** When the token stops working. */
-  expiresAt: string
-  /**
-   * For an invitation: how long its link will work once made, in seconds.
-   * @nullable
-   */
-  linkSeconds?: number | null
+  link?: SetupLinkView | null
   /** For an invitation: whether it makes a new member. */
   newMember: boolean
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
-  /** The writes, in order. */
-  writes: MemberWrite[]
+  tokenRequest?: ClusterWrite | null
+  /** The writes, in order; send them back to `apply` unchanged. */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -14103,18 +14057,20 @@ export const getApplyMemberChangeUrl = () => {
 }
 
 /**
- * @summary Carries out a member plan by its token: checks it, dry-runs every write, then writes, and
-makes the invitation's link last.
+ * A new member's `uid` is known only once they are made, so the writes from their invitation on
+ * are dry-run and written after them, with that `uid` filled in.
+ * @summary Carries out a member plan: checks each write is one this change makes, dry-runs them, then
+writes; then issues an API token the change asks for.
  */
 export const applyMemberChange = async (
-  memberApplyRequest: MemberApplyRequest,
+  memberApply: MemberApply,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<MemberApplied> => {
   return zeaburFetch<MemberApplied>(getApplyMemberChangeUrl(), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(memberApplyRequest),
+    body: JSON.stringify(memberApply),
   })
 }
 
@@ -14140,7 +14096,7 @@ export const getPlanMemberChangeUrl = () => {
 }
 
 /**
- * @summary Works out the objects a change to the members writes, and a token to apply it; writes nothing.
+ * @summary Works out the objects a change to the members writes; writes nothing.
  */
 export const planMemberChange = async (
   memberChange: MemberChange,

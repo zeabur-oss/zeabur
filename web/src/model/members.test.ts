@@ -25,7 +25,6 @@ import {
   signInWarning,
   sortMembers,
   writeCounts,
-  writtenName,
   type Member,
   type Passkey,
   type ProjectGrant,
@@ -288,12 +287,12 @@ describe("project roles", () => {
     expect(accessGains(member("ada", { role: "admin" }), true, new Map()).admin).toBe(false)
   })
 
-  it("names a plan's objects and counts its writes", () => {
-    expect(writtenName({ kind: "Invitation", name: "inv-" })).toBe("inv-…")
-    expect(writtenName({ kind: "RoleBinding", name: "zeabur-member-cy" })).toBe("zeabur-member-cy")
-    expect(
-      writeCounts([{ action: "delete" }, { action: "create" }, { action: "delete" }]),
-    ).toStrictEqual({ create: 1, patch: 0, delete: 2 })
+  it("counts a plan's writes", () => {
+    expect(writeCounts(["delete", "create", "delete"])).toStrictEqual({
+      create: 1,
+      patch: 0,
+      delete: 2,
+    })
   })
 
   it("names what a change of access takes away", () => {
