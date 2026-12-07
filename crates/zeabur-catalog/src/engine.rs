@@ -2377,18 +2377,22 @@ mod tests {
 
     /// Velero's layer with a store: the catalog's list item with a bucket and an S3 URL, since
     /// Helm replaces a list as a whole.
+    /// A location in Velero's layer, which the catalog leaves out.
     fn velero_layer(bucket: &str) -> Value {
-        let velero = &snapshot().components["velero"];
-        let release = velero
-            .declaration
-            .release("velero")
-            .unwrap()
-            .helm()
-            .unwrap();
-        let mut item = release.values["configuration"]["backupStorageLocation"][0].clone();
-        item["bucket"] = json!(bucket);
-        item["config"]["s3Url"] = json!("http://minio.minio:9000");
-        json!({"configuration": {"backupStorageLocation": [item]}})
+        json!({"configuration": {"backupStorageLocation": [{
+            "name": "default",
+            "annotations": {"helm.sh/resource-policy": "keep"},
+            "provider": "aws",
+            "default": true,
+            "caCertRef": {"name": "velero-ca", "key": "ca.crt"},
+            "bucket": bucket,
+            "config": {
+                "region": "us-east-1",
+                "s3ForcePathStyle": "true",
+                "customerKeyEncryptionSecret": "velero-backup-key/key",
+                "s3Url": "https://minio.example.com",
+            },
+        }]}})
     }
 
     const CLOUD: &str = "velero/velero-credentials/cloud";
@@ -2610,7 +2614,6 @@ mod tests {
                 "Namespace/velero",
                 "Secret/velero-credentials",
                 "Secret/velero-ca",
-                "Secret/velero-repo-credentials",
                 "Secret/velero-backup-key",
                 "HelmChartConfig/velero",
                 "HelmChart/velero",
@@ -2649,9 +2652,6 @@ mod tests {
             InputState::Empty
         );
         assert_eq!(secret(&install, "velero-ca")["ca.crt"], "");
-        let password = &secret(&install, "velero-repo-credentials")["repository-password"];
-        assert_eq!(password.len(), 128);
-        assert!(password.chars().all(|c| c.is_ascii_hexdigit()));
         let key = &secret(&install, "velero-backup-key")["key"];
         assert_eq!(key.len(), 32);
         assert_eq!(
@@ -2662,21 +2662,26 @@ mod tests {
 
     #[test]
     fn a_required_key_without_a_value_or_a_layer_that_fails_settings_is_refused() {
-        let install = with_inputs("velero", &Values::new(), &Values::new()).unwrap();
-        assert_eq!(state(&install, CLOUD), InputState::Missing);
+        const SECRET: &str = "tailscale/operator-oauth/client_secret";
+        let id = ("tailscale/operator-oauth/client_id", "id");
+        let given = settings_of("tailscale-operator", &[], &[id]);
+        let install = with_inputs("tailscale-operator", &given, &Values::new()).unwrap();
+        assert_eq!(state(&install, SECRET), InputState::Missing);
         assert_eq!(
             install.missing(),
             Some(Refusal::Missing {
-                component: "velero".to_owned(),
-                input: CLOUD.to_owned(),
+                component: "tailscale-operator".to_owned(),
+                input: SECRET.to_owned(),
             })
         );
         // An empty text is no value.
-        let given = settings_of("velero", &[], &[(CLOUD, "")]);
-        let install = with_inputs("velero", &given, &Values::new()).unwrap();
-        assert_eq!(state(&install, CLOUD), InputState::Missing);
+        let given = settings_of("tailscale-operator", &[], &[id, (SECRET, "")]);
+        let install = with_inputs("tailscale-operator", &given, &Values::new()).unwrap();
+        assert_eq!(state(&install, SECRET), InputState::Missing);
 
-        let given = settings_of("velero", &[], &[(CLOUD, "c")]);
+        let mut layer = velero_layer("backups");
+        layer["configuration"]["backupStorageLocation"][0]["bucket"] = json!(7);
+        let given = settings_of("velero", &[("velero", layer)], &[(CLOUD, "c")]);
         let install = with_inputs("velero", &given, &Values::new()).unwrap();
         let Some(Refusal::Invalid {
             component, release, ..
@@ -2692,21 +2697,11 @@ mod tests {
         let kept = settings_of(
             "velero",
             &[("velero", velero_layer("old"))],
-            &[
-                (CLOUD, "old credentials"),
-                (
-                    "velero/velero-repo-credentials/repository-password",
-                    "kept password",
-                ),
-            ],
+            &[(CLOUD, "old credentials")],
         );
         let install = with_inputs("velero", &Values::new(), &kept).unwrap();
         assert_eq!(install.missing(), None);
         assert_eq!(state(&install, CLOUD), InputState::Kept);
-        assert_eq!(
-            secret(&install, "velero-repo-credentials")["repository-password"],
-            "kept password"
-        );
         assert_eq!(velero_settings(&install).layer, map(velero_layer("old")));
         assert_eq!(layer_written(&install), None);
 
@@ -2768,7 +2763,6 @@ mod tests {
             [
                 "velero/velero-credentials",
                 "velero/velero-ca",
-                "velero/velero-repo-credentials",
                 "velero/velero-backup-key",
             ]
         );
@@ -2918,7 +2912,7 @@ mod tests {
         assert_eq!(label(&chart[1].object, MANAGED_BY), Some(MANAGED_BY_ZEABUR));
         assert_eq!(
             helm.metadata.annotations.unwrap_or_default()[CATALOG_VERSION],
-            "0.7.0"
+            "0.7.2"
         );
 
         // The release's values are the chart's values.
