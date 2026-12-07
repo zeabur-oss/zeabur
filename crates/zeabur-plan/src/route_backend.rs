@@ -28,12 +28,15 @@ use crate::route::{read_http_route, read_ingress};
 pub(crate) enum Feature {
     /// A certificate the person chooses for a hostname: an issuer, or their own.
     ChosenCertificate,
+    /// A password the route asks for.
+    BasicAuth,
 }
 
 impl Feature {
     const fn name(self) -> &'static str {
         match self {
             Self::ChosenCertificate => "a chosen certificate",
+            Self::BasicAuth => "basic auth",
         }
     }
 }
@@ -104,6 +107,23 @@ pub(crate) trait RouteBackend: Sync {
 
     /// Whether `hostname` is all that `object` routes, so removing it deletes the route.
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError>;
+
+    /// Sends `hostname` of route `name` to `to`, or stops its redirect when `to` is `None`.
+    fn redirect(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        object: Value,
+        redirect: &Redirect<'_>,
+    ) -> Result<(), PlanError>;
+}
+
+/// A redirect of one hostname of a route.
+pub(crate) struct Redirect<'a> {
+    pub(crate) hostname: &'a str,
+    /// The hostname it goes to; `None` stops the redirect.
+    pub(crate) to: Option<&'a str>,
+    pub(crate) permanent: bool,
 }
 
 /// The backend that writes routes of `kind`.
@@ -127,7 +147,7 @@ impl RouteBackend for TraefikIngress {
 
     fn supports(&self, feature: Feature) -> bool {
         match feature {
-            Feature::ChosenCertificate => true,
+            Feature::ChosenCertificate | Feature::BasicAuth => true,
         }
     }
 
@@ -285,6 +305,18 @@ impl RouteBackend for TraefikIngress {
             && rules.iter().all(|r| r.host.as_deref() == Some(hostname))
             && spec.default_backend.is_none())
     }
+
+    /// A Traefik `redirectRegex` Middleware the Ingress lists first. Needs Traefik.
+    fn redirect(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        object: Value,
+        redirect: &Redirect<'_>,
+    ) -> Result<(), PlanError> {
+        planner.refuse_without_traefik(&object, name)?;
+        planner.redirect_ingress(name, &object, redirect)
+    }
 }
 
 impl RouteBackend for GatewayApi {
@@ -294,7 +326,7 @@ impl RouteBackend for GatewayApi {
 
     fn supports(&self, feature: Feature) -> bool {
         match feature {
-            Feature::ChosenCertificate => false,
+            Feature::ChosenCertificate | Feature::BasicAuth => false,
         }
     }
 
@@ -395,6 +427,18 @@ impl RouteBackend for GatewayApi {
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
         let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
         Ok(matches!(hostnames.as_slice(), [only] if only == hostname))
+    }
+
+    /// A `RequestRedirect` filter, on a route of the hostname's own.
+    fn redirect(
+        &self,
+        planner: &mut Planner<'_>,
+        name: &str,
+        object: Value,
+        redirect: &Redirect<'_>,
+    ) -> Result<(), PlanError> {
+        let (name, object) = planner.own_http_route(name, object, redirect.hostname)?;
+        planner.redirect_http_route(&name, &object, redirect)
     }
 }
 

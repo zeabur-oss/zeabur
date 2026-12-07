@@ -42,6 +42,7 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::read_http_route;
+use crate::route_backend::{Feature, Redirect, backend, unsupported};
 use crate::rules::validate_hostname;
 
 const TRAEFIK_GROUP: &str = "traefik.io";
@@ -136,16 +137,13 @@ impl Planner<'_> {
                 ));
             }
         }
-        let object = self.access_route(route, hostname)?;
-        match route.kind {
-            RouteKind::Ingress => {
-                self.redirect_ingress(&route.name, &object, hostname, to.as_deref(), permanent)?;
-            }
-            RouteKind::HttpRoute => {
-                let (name, object) = self.own_http_route(&route.name, object, hostname)?;
-                self.redirect_http_route(&name, &object, to.as_deref(), permanent)?;
-            }
-        }
+        let object = self.checked_route(route, hostname)?;
+        let redirect = Redirect {
+            hostname,
+            to: to.as_deref(),
+            permanent,
+        };
+        backend(route.kind).redirect(self, &route.name, object, &redirect)?;
         if to.is_some() && permanent {
             self.warnings.push(Warning::PermanentRedirect {
                 hostname: hostname.to_owned(),
@@ -159,11 +157,12 @@ impl Planner<'_> {
         route: &RouteRef,
         user: Option<&BasicAuthUser>,
     ) -> Result<(), PlanError> {
-        if route.kind == RouteKind::HttpRoute {
-            return Err(error(
-                ErrorKind::Invalid,
-                "basic_auth_needs_ingress",
-                "Gateway API has no basic auth filter; add basic auth to a domain on an Ingress.",
+        let writer = backend(route.kind);
+        if !writer.supports(Feature::BasicAuth) {
+            return Err(unsupported(
+                Feature::BasicAuth,
+                writer,
+                "Gateway API has no basic auth filter. Add basic auth to a domain on an Ingress.",
             ));
         }
         if let Some(user) = user {
@@ -323,13 +322,15 @@ impl Planner<'_> {
         ))
     }
 
-    fn redirect_ingress(
+    pub(crate) fn redirect_ingress(
         &mut self,
         ingress: &str,
         object: &Value,
-        hostname: &str,
-        to: Option<&str>,
-        permanent: bool,
+        &Redirect {
+            hostname,
+            to,
+            permanent,
+        }: &Redirect<'_>,
     ) -> Result<(), PlanError> {
         let meta = meta_of(object);
         let name = traefik::redirect_name(ingress, hostname);
@@ -371,12 +372,11 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn redirect_http_route(
+    pub(crate) fn redirect_http_route(
         &mut self,
         name: &str,
         object: &Value,
-        to: Option<&str>,
-        permanent: bool,
+        &Redirect { to, permanent, .. }: &Redirect<'_>,
     ) -> Result<(), PlanError> {
         let route = read_http_route(object)?;
         // Edge: the rules as read, which a `test` operation pins and a copy carries over.
