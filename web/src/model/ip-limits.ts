@@ -1,5 +1,5 @@
-// IP limits of a service: the addresses that may open its domains (a Traefik `ipAllowList`
-// middleware per Ingress) and the addresses its pods may connect to (a NetworkPolicy).
+// IP limits: the addresses that may open a domain (a Traefik `ipAllowList` middleware on its
+// Ingress) and the addresses a service's pods may connect to (a NetworkPolicy).
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 
@@ -45,37 +45,12 @@ function listUnder(yaml: string | undefined, key: string): string[] {
 /** The addresses a Traefik `ipAllowList` Middleware lets through. */
 export const sourceRangeOf = (yaml: string | undefined) => listUnder(yaml, "sourceRange")
 
+/** Which addresses may open a domain (`in`, a Traefik `ipAllowList` on its Ingress) or which a
+ * service's pods may connect to (`out`, Zeabur's egress NetworkPolicy). */
 export type Kind = "in" | "out"
-
-/** What the addresses of a limit are now, for the row that says it. */
-export type Verdict =
-  | { is: "noLimit" | "limited" | "some" | "rules" }
-  | { is: "only"; addresses: string[] }
-
-/** The domains: `loaded` holds the addresses of each limited Ingress, `undefined` until read. */
-export function incomingVerdict(
-  ingresses: number,
-  loaded: readonly (string[] | undefined)[],
-): Verdict {
-  if (loaded.length === 0) return { is: "noLimit" }
-  const [first = []] = loaded
-  const known = loaded.every((set) => set !== undefined)
-  if (!known) return { is: "limited" }
-  const same = loaded.length === ingresses && loaded.every((set) => set?.join() === first.join())
-  return same ? { is: "only", addresses: first } : { is: "some" }
-}
-
-/** The pods: the ranges of Zeabur's egress limit when it selects them, else whether another
- * policy limits their egress. */
-export function outgoingVerdict(others: boolean, blocks: string[] | undefined): Verdict {
-  if (blocks) return { is: "only", addresses: blocks }
-  return { is: others ? "rules" : "noLimit" }
-}
 
 export interface Was {
   on: boolean
-  /** Every Ingress has these addresses now (domains). */
-  same: boolean
   cidrs: string[]
 }
 
@@ -89,27 +64,57 @@ export function problemOf(kind: Kind, on: boolean, cidrs: string[]): "bad" | "no
 /** Whether the form asks for what is already there. */
 export function isUnchanged(was: Was, on: boolean, cidrs: string[]): boolean {
   if (on !== was.on) return false
-  return !on || (was.same && cidrs.join() === was.cidrs.join())
+  return !on || cidrs.join() === was.cidrs.join()
 }
 
-/** The changes of a form: one for the pods, one for each Ingress that must change. */
-export function limitChanges(
-  kind: Kind,
+/** The addresses an Ingress lets through now: `loading` until read, and `unknown` with the
+ * error when its Middleware cannot be read. */
+export type Allowed =
+  | { is: "known"; cidrs: string[] }
+  | { is: "loading" }
+  | { is: "unknown"; error: unknown }
+
+/** What the form has typed or switched; each part is unset until changed. */
+export interface AllowForm {
+  on?: boolean
+  text?: string
+}
+
+/** An Ingress's allow list as the form has it, and the change it asks for. A list that is not
+ * known changes nothing: it is not "on, empty". */
+export function allowOf(
+  ingress: { name: string; listed: boolean },
+  allowed: Allowed,
+  form: AllowForm,
+) {
+  const was = { on: ingress.listed, cidrs: allowed.is === "known" ? allowed.cidrs : [] }
+  const on = form.on ?? was.on
+  const text = form.text ?? was.cidrs.join("\n")
+  const cidrs = splitAddresses(text)
+  const changes =
+    allowed.is !== "known" || isUnchanged(was, on, cidrs)
+      ? []
+      : [allowChange(ingress.name, on, cidrs)]
+  return { on, text, cidrs, changes }
+}
+
+/** The change of an Ingress's allow list. */
+export function allowChange(ingress: string, on: boolean, cidrs: string[]): Schemas.Change {
+  return {
+    op: "ipAllow",
+    route: { kind: "Ingress", name: ingress },
+    enabled: on,
+    cidrs: on ? cidrs : [],
+  }
+}
+
+/** The change of a service's egress limit. */
+export function egressChange(
   workload: Schemas.WorkloadRef,
-  ingresses: readonly { name: string; limited: boolean }[],
   on: boolean,
   cidrs: string[],
-): Schemas.Change[] {
-  const set = on ? cidrs : []
-  if (kind === "out") return [{ op: "egressLimit", workload, enabled: on, cidrs: set }]
-  return ingresses
-    .filter((r) => on || r.limited)
-    .map((r) => ({
-      op: "ipAllow",
-      route: { kind: "Ingress", name: r.name },
-      enabled: on,
-      cidrs: set,
-    }))
+): Schemas.Change {
+  return { op: "egressLimit", workload, enabled: on, cidrs: on ? cidrs : [] }
 }
 
 /** What a limit of the plan does, in a sentence. */

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState } from "react"
+import { useState } from "react"
 
 import { objectQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
@@ -7,15 +7,14 @@ import { FormField } from "@/components/form-field"
 import { ReviewWord } from "@/components/plan/draft"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import type { PlanAsk } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import type { Translate } from "@/i18n"
+import { middlewareAddress } from "@/model/domains"
 import type { Service } from "@/model/service"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { Switch } from "@zeabur-oss/design-system/components/switch"
 
 type Change = Schemas.Change
 
@@ -28,13 +27,6 @@ function redirectOf(yaml: string | undefined): { to: string; permanent: boolean 
   return to ? { to, permanent: /permanent:\s*true/.test(yaml ?? "") } : undefined
 }
 
-const middlewareAddress = (name: string) => ({
-  group: "traefik.io",
-  version: "v1alpha1",
-  resource: "middlewares",
-  name,
-})
-
 type Mode = "serve" | "redirect"
 
 interface RedirectForm {
@@ -44,31 +36,13 @@ interface RedirectForm {
   permanent?: boolean
 }
 
-interface PasswordForm {
-  on: boolean
-  /** A password already set stays until Change is chosen. */
-  changing: boolean
-  username: string
-  password: string
-}
-
 function redirectProblem(t: Translate, target: string, host: string): string | undefined {
   if (!HOST.test(target)) return t("domainAccess.badTo")
   return target === host ? t("domainAccess.sameTo") : undefined
 }
 
-/** Traefik reads `user:hash` lines; bcrypt reads at most 72 bytes. */
-function userProblems(t: Translate, form: PasswordForm) {
-  return {
-    username: /^[^\s:]+$/.test(form.username) ? undefined : t("domainAccess.badUser"),
-    password:
-      form.password.length < 8 || new TextEncoder().encode(form.password).length > 72
-        ? t("domainAccess.badPassword")
-        : undefined,
-  }
-}
-
-/** The redirect Zeabur wrote for `host`, with its target once the Middleware loads. */
+/** The redirect Zeabur wrote for `host`, with its target once the Middleware loads, or the error
+ * that kept it from loading. */
 function useExisting(project: string, route: Schemas.Route, host: string) {
   const redirect = route.redirects?.find((r) => r.host === host)
   const said = filterRedirect(redirect)
@@ -76,8 +50,9 @@ function useExisting(project: string, route: Schemas.Route, host: string) {
     ...objectQuery(project, middlewareAddress(redirect?.middleware ?? "")),
     enabled: redirect !== undefined && !said,
   })
-  const was = said ?? redirectOf(current.data?.yaml)
-  return redirect && { middleware: redirect.middleware, to: was?.to, permanent: was?.permanent }
+  if (!redirect) return undefined
+  if (said) return { ...said, error: undefined }
+  return { ...redirectOf(current.data?.yaml), error: current.error ?? undefined }
 }
 
 /** An HTTPRoute's redirect is a filter of the route, which the document already has. */
@@ -110,29 +85,8 @@ function redirectChanges(
   return same ? [] : [{ ...base, to: next.to, permanent: next.permanent }]
 }
 
-function passwordChanges(
-  route: Schemas.RouteRef,
-  form: PasswordForm,
-  protectedNow: boolean,
-): Change[] {
-  if (form.on && form.changing)
-    return [{ op: "basicAuth", route, user: { username: form.username, password: form.password } }]
-  return !form.on && protectedNow ? [{ op: "basicAuth", route }] : []
-}
-
-function problemsOf(
-  t: Translate,
-  host: string,
-  redirect: { mode: Mode; to: string },
-  password: PasswordForm,
-) {
-  return {
-    to: redirect.mode === "redirect" ? redirectProblem(t, redirect.to, host) : undefined,
-    ...(password.on && password.changing ? userProblems(t, password) : {}),
-  }
-}
-
-/** Redirect one domain of an Ingress, or ask for a password on all of its domains. */
+/** Send one domain to another. A password and an allow list belong to the whole Ingress, so they
+ * are in its own drawer (ingress-access.tsx). */
 export interface DomainDrawerProps {
   project: string
   service: Service
@@ -141,6 +95,24 @@ export interface DomainDrawerProps {
   /** The page's planner: on a service the changes wait in its draft. */
   plan: (ask: PlanAsk) => boolean
   onClose: () => void
+}
+
+/** What the form changes, and what is wrong with it. A redirect that cannot be read is not
+ * changed: replacing it unseen could lose its target. */
+function redirectPlan(
+  t: Translate,
+  route: Schemas.Route,
+  host: string,
+  existing: Existing,
+  form: RedirectForm,
+) {
+  const target = { mode: form.mode, ...resolved(form, existing) }
+  const routeRef = { kind: route.origin.kind as Schemas.RouteKind, name: route.name }
+  return {
+    target,
+    problem: target.mode === "redirect" ? redirectProblem(t, target.to, host) : undefined,
+    changes: existing?.error ? [] : redirectChanges(routeRef, host, existing, target),
+  }
 }
 
 export default function DomainAccessDrawer({
@@ -153,38 +125,23 @@ export default function DomainAccessDrawer({
 }: DomainDrawerProps) {
   const t = useT()
   const existing = useExisting(project, route, host)
-  const [redirectForm, setRedirectForm] = useState<RedirectForm>({
+  const [form, setForm] = useState<RedirectForm>(() => ({
     mode: existing ? "redirect" : "serve",
-  })
-  const target = { mode: redirectForm.mode, ...resolved(redirectForm, existing) }
-  const protectedNow = route.basicAuth != null
-  const [passwordForm, setPasswordForm] = useState<PasswordForm>({
-    on: protectedNow,
-    changing: !protectedNow,
-    username: "",
-    password: "",
-  })
+  }))
   const [tried, setTried] = useState(false)
-  const gateway = route.origin.kind === "HTTPRoute"
-  const routeRef = { kind: route.origin.kind as Schemas.RouteKind, name: route.name }
-  const workload = { kind: service.kind, name: service.name }
+  const { target, problem, changes } = redirectPlan(t, route, host, existing, form)
   const others = route.hostnames.filter((h) => h !== host)
-
-  // An HTTPRoute has no password to set or remove.
-  const password = gateway ? { ...passwordForm, on: false } : passwordForm
-  const problems = problemsOf(t, host, target, password)
-  const changes = [
-    ...redirectChanges(routeRef, host, existing, target),
-    ...passwordChanges(routeRef, password, protectedNow),
-  ]
   const nothing = tried && changes.length === 0
   const review = () => {
     setTried(true)
-    if (Object.values(problems).some(Boolean) || changes.length === 0) return
-    plan({ title: t("domainAccess.planTitle", host), service: workload, changes })
+    if (problem || changes.length === 0) return
+    plan({
+      title: t("domainAccess.planTitle", host),
+      service: { kind: service.kind, name: service.name },
+      changes,
+    })
     onClose()
   }
-  const shown = (message?: string) => (tried && message ? [message] : [])
   return (
     <FormDrawer
       onClose={onClose}
@@ -200,36 +157,24 @@ export default function DomainAccessDrawer({
       }
     >
       <ReviewForm onReview={review}>
-        <RedirectFields
-          service={service}
-          host={host}
-          others={others}
-          form={redirectForm}
-          onChange={setRedirectForm}
-          shownTo={target.shown}
-          permanent={target.permanent}
-          moves={gateway && others.length > 0 ? others : []}
-          errors={shown(problems.to)}
-        />
-        {gateway ? (
-          <GatewayAccess />
+        {existing?.error ? (
+          <Problem error={existing.error} what={t("refused.see", t("domainAccess.theRedirect"))} />
         ) : (
-          <PasswordFields
+          <RedirectFields
+            service={service}
+            host={host}
             others={others}
-            form={passwordForm}
-            onChange={setPasswordForm}
-            errors={{ username: shown(problems.username), password: shown(problems.password) }}
+            form={form}
+            onChange={setForm}
+            shownTo={target.shown}
+            permanent={target.permanent}
+            moves={route.origin.kind === "HTTPRoute" ? others : []}
+            errors={tried && problem ? [problem] : []}
           />
         )}
       </ReviewForm>
     </FormDrawer>
   )
-}
-
-/** Gateway API has no password filter; a redirect is the route's own filter. */
-function GatewayAccess() {
-  const t = useT()
-  return <p className="type-meta text-muted-foreground">{t("domainAccess.gatewayNoPassword")}</p>
 }
 
 function RedirectFields({
@@ -292,69 +237,6 @@ function RedirectFields({
                 { value: "permanent", label: t("domainAccess.permanent") },
                 { value: "temporary", label: t("domainAccess.temporary") },
               ]}
-            />
-          </FormField>
-        </div>
-      ) : null}
-    </fieldset>
-  )
-}
-
-function PasswordFields({
-  others,
-  form,
-  onChange,
-  errors,
-}: {
-  others: string[]
-  form: PasswordForm
-  onChange: (form: PasswordForm) => void
-  errors: { username: string[]; password: string[] }
-}) {
-  const t = useT()
-  const id = useId()
-  return (
-    <fieldset className="flex flex-col gap-3">
-      <legend className="sr-only">{t("domainAccess.password")}</legend>
-      <div className="flex items-center gap-2">
-        <Switch
-          id={id}
-          size="sm"
-          checked={form.on}
-          onCheckedChange={(on) => onChange({ ...form, on })}
-        />
-        <Label htmlFor={id}>{t("domainAccess.password")}</Label>
-      </div>
-      <p className="type-meta text-muted-foreground">
-        {t("domainAccess.passwordHint")}
-        {others.length > 0 ? ` ${t("domainAccess.passwordShared", t("common.list", others))}` : ""}
-      </p>
-      {form.on && !form.changing ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="type-meta text-muted-foreground">{t("domainAccess.passwordSet")}</span>
-          <Button variant="outline" size="xs" onClick={() => onChange({ ...form, changing: true })}>
-            {t("domainAccess.change")}
-          </Button>
-        </div>
-      ) : null}
-      {form.on && form.changing ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label={t("domainAccess.username")} errors={errors.username}>
-            <Input
-              size="sm"
-              value={form.username}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => onChange({ ...form, username: event.target.value })}
-            />
-          </FormField>
-          <FormField label={t("domainAccess.newPassword")} errors={errors.password}>
-            <Input
-              size="sm"
-              type="password"
-              value={form.password}
-              autoComplete="new-password"
-              onChange={(event) => onChange({ ...form, password: event.target.value })}
             />
           </FormField>
         </div>

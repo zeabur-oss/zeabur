@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
 import {
-  incomingVerdict,
+  allowChange,
+  allowOf,
+  type Allowed,
+  egressChange,
   isAddress,
   isUnchanged,
-  limitChanges,
-  outgoingVerdict,
   problemOf,
   sourceRangeOf,
   splitAddresses,
@@ -47,30 +48,8 @@ describe("what Zeabur wrote, read back from the object's YAML", () => {
   })
 })
 
-describe("what a row says", () => {
-  test("domains: free, limited while unread, the same everywhere, or not the same", () => {
-    expect(incomingVerdict(2, [])).toStrictEqual({ is: "noLimit" })
-    expect(incomingVerdict(2, [["10.0.0.0/8"], undefined])).toStrictEqual({ is: "limited" })
-    expect(incomingVerdict(2, [["10.0.0.0/8"], ["10.0.0.0/8"]])).toStrictEqual({
-      is: "only",
-      addresses: ["10.0.0.0/8"],
-    })
-    expect(incomingVerdict(2, [["10.0.0.0/8"], ["10.1.0.0/16"]])).toStrictEqual({ is: "some" })
-    expect(incomingVerdict(2, [["10.0.0.0/8"]])).toStrictEqual({ is: "some" })
-  })
-
-  test("pods: another policy's limit is not called free", () => {
-    expect(outgoingVerdict(false, undefined)).toStrictEqual({ is: "noLimit" })
-    expect(outgoingVerdict(true, undefined)).toStrictEqual({ is: "rules" })
-    expect(outgoingVerdict(true, ["10.0.0.0/8"])).toStrictEqual({
-      is: "only",
-      addresses: ["10.0.0.0/8"],
-    })
-  })
-})
-
 describe("the form of a limit", () => {
-  const was = { on: true, same: true, cidrs: ["10.0.0.0/8"] }
+  const was = { on: true, cidrs: ["10.0.0.0/8"] }
 
   test("domains need an address; pods may have none, which leaves the project and DNS", () => {
     expect(problemOf("in", true, [])).toBe("none")
@@ -82,26 +61,52 @@ describe("the form of a limit", () => {
   test("the same addresses, or off when off, change nothing", () => {
     expect(isUnchanged(was, true, ["10.0.0.0/8"])).toBe(true)
     expect(isUnchanged(was, true, ["10.1.0.0/16"])).toBe(false)
-    expect(isUnchanged({ ...was, same: false }, true, ["10.0.0.0/8"])).toBe(false)
-    expect(isUnchanged({ on: false, same: false, cidrs: [] }, false, [])).toBe(true)
+    expect(isUnchanged({ on: false, cidrs: [] }, false, [])).toBe(true)
     expect(isUnchanged(was, false, [])).toBe(false)
   })
 
-  test("limiting asks of every Ingress; stopping asks only of the limited ones", () => {
+  test("turning a limit off sends no addresses", () => {
     const api = { kind: "Deployment", name: "api" } as const
-    const routes = [
-      { name: "a", limited: true },
-      { name: "b", limited: false },
-    ]
-    expect(limitChanges("in", api, routes, true, ["10.0.0.0/8"]).map((c) => c.op)).toStrictEqual([
-      "ipAllow",
-      "ipAllow",
-    ])
-    expect(limitChanges("in", api, routes, false, ["10.0.0.0/8"])).toStrictEqual([
-      { op: "ipAllow", route: { kind: "Ingress", name: "a" }, enabled: false, cidrs: [] },
-    ])
-    expect(limitChanges("out", api, routes, false, ["10.0.0.0/8"])).toStrictEqual([
-      { op: "egressLimit", workload: api, enabled: false, cidrs: [] },
+    expect(allowChange("a", true, ["10.0.0.0/8"])).toStrictEqual({
+      op: "ipAllow",
+      route: { kind: "Ingress", name: "a" },
+      enabled: true,
+      cidrs: ["10.0.0.0/8"],
+    })
+    expect(allowChange("a", false, ["10.0.0.0/8"])).toStrictEqual({
+      op: "ipAllow",
+      route: { kind: "Ingress", name: "a" },
+      enabled: false,
+      cidrs: [],
+    })
+    expect(egressChange(api, false, ["10.0.0.0/8"])).toStrictEqual({
+      op: "egressLimit",
+      workload: api,
+      enabled: false,
+      cidrs: [],
+    })
+  })
+})
+
+describe("allowOf", () => {
+  const listed = { name: "api", listed: true }
+
+  test("a list that cannot be read is unknown, not on and empty, and changes nothing", () => {
+    const allow = allowOf(listed, { is: "unknown", error: new Error("forbidden") }, {})
+    expect(allow.changes).toEqual([])
+    expect(allowOf(listed, { is: "unknown", error: undefined }, { on: false }).changes).toEqual([])
+  })
+
+  test("a list still loading changes nothing", () => {
+    expect(allowOf(listed, { is: "loading" }, { text: "203.0.113.0/24" }).changes).toEqual([])
+  })
+
+  test("a read list changes only when the form differs from it", () => {
+    const known: Allowed = { is: "known", cidrs: ["203.0.113.0/24"] }
+    expect(allowOf(listed, known, {}).changes).toEqual([])
+    expect(allowOf(listed, known, { on: false }).changes).toEqual([allowChange("api", false, [])])
+    expect(allowOf(listed, known, { text: "198.51.100.7/32" }).changes).toEqual([
+      allowChange("api", true, ["198.51.100.7/32"]),
     ])
   })
 })
