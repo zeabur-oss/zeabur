@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
 )]
-use serde_json::Value;
+use serde_json::{Value, json};
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
@@ -1745,6 +1745,17 @@ impl Cluster for MemoryCluster {
                 }
             };
             release(&mut object, &taken);
+            if let WriteBody::Apply(body) = &request.body {
+                own(&mut object, crate::port::FIELD_MANAGER, body);
+            }
+            if let WriteBody::ApplyAs {
+                field_manager,
+                object: body,
+                ..
+            } = &request.body
+            {
+                own(&mut object, field_manager, body);
+            }
             if request.dry_run {
                 state.dry_runs += 1;
                 drop(state);
@@ -2141,7 +2152,7 @@ fn owned_elsewhere(current: &Value, body: &Value, manager: &str) -> Vec<OwnedFie
             .iter()
             .filter_map(|(key, child)| Some((key.strip_prefix("f:")?, child)))
             .collect();
-        if children.is_empty() && fields.keys().all(|k| k == ".") {
+        if !path.is_empty() && children.is_empty() && fields.keys().all(|k| k == ".") {
             out.push(path.clone());
         }
         for (key, child) in children {
@@ -2207,8 +2218,75 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     )
 }
 
+/// Records in `object`'s `metadata.managedFields` that `manager` applied `body`: an apply's
+/// manager owns the fields it sets, and no others [k8s-ssa-managers]. Only the fields of mappings
+/// (`f:`) are recorded; a list is one field.
+///
+/// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+fn own(object: &mut Value, manager: &str, body: &Value) {
+    /// The fields of `value`; a mapping is its fields, and an empty one has none.
+    fn fields(value: &Value) -> Value {
+        let map = value.as_object().into_iter().flatten();
+        Value::Object(
+            map.map(|(key, child)| (format!("f:{key}"), child, fields(child)))
+                .filter(|(_, child, fields)| !child.is_object() || fields != &json!({}))
+                .map(|(key, _, fields)| (key, fields))
+                .collect(),
+        )
+    }
+    let mut set = body.clone();
+    if let Some(map) = set.as_object_mut() {
+        map.remove("apiVersion");
+        map.remove("kind");
+    }
+    if let Some(metadata) = set.get_mut("metadata").and_then(Value::as_object_mut) {
+        for key in [
+            "name",
+            "namespace",
+            "managedFields",
+            "resourceVersion",
+            "uid",
+        ] {
+            metadata.remove(key);
+        }
+    }
+    let entry = json!({
+        "manager": manager,
+        "operation": "Apply",
+        "fieldsType": "FieldsV1",
+        "fieldsV1": fields(&set),
+    });
+    let Some(metadata) = object.get_mut("metadata").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let entries = metadata
+        .entry("managedFields")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Some(entries) = entries.as_array_mut() {
+        entries.retain(|e| {
+            e.get("manager").and_then(Value::as_str) != Some(manager)
+                || e.get("operation").and_then(Value::as_str) != Some("Apply")
+        });
+        entries.push(entry);
+    }
+}
+
 /// Takes the `taken` fields from the managers that owned them, as a forced apply does.
 fn release(object: &mut Value, taken: &[OwnedField]) {
+    /// Removes `path` from `fields`, and a mapping it leaves empty; true when `fields` is empty
+    /// after.
+    fn remove(fields: &mut Value, path: &[String]) -> bool {
+        let Some(map) = fields.as_object_mut() else {
+            return false;
+        };
+        if let Some((first, rest)) = path.split_first() {
+            let key = format!("f:{first}");
+            if rest.is_empty() || map.get_mut(&key).is_some_and(|child| remove(child, rest)) {
+                map.remove(&key);
+            }
+        }
+        map.is_empty()
+    }
     let Some(entries) = object
         .pointer_mut("/metadata/managedFields")
         .and_then(Value::as_array_mut)
@@ -2217,18 +2295,10 @@ fn release(object: &mut Value, taken: &[OwnedField]) {
     };
     for (manager, path) in taken {
         for entry in entries.iter_mut() {
-            if entry.get("manager").and_then(Value::as_str) != Some(manager) {
-                continue;
-            }
-            let Some((last, parents)) = path.split_last() else {
-                continue;
-            };
-            let mut parent = entry.get_mut("fieldsV1");
-            for key in parents {
-                parent = parent.and_then(|f| f.get_mut(format!("f:{key}").as_str()));
-            }
-            if let Some(parent) = parent.and_then(Value::as_object_mut) {
-                parent.remove(&format!("f:{last}"));
+            if entry.get("manager").and_then(Value::as_str) == Some(manager)
+                && let Some(fields) = entry.get_mut("fieldsV1")
+            {
+                remove(fields, path);
             }
         }
     }

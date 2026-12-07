@@ -62,7 +62,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the **Values** field shows it.
 
-Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If someone changed it, the chart's step shows **Failed**, and the dialog shows two commands: the first keeps the change in the `HelmChartConfig`, and the second clears the field managers of the `HelmChart` so Zeabur OSS can write it again. Run both, then review the plan again.
+Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the step shows **Failed**, and the dialog lists each field with the tool that set it, its value now and the value Zeabur OSS writes. Move a change you want to keep into the `HelmChartConfig` first. Then click **Take over fields** and install: Zeabur OSS writes its values and owns the fields from then on. If Flux or Argo CD set the field, it writes the field back, so change it in the repository it reads instead.
 
 ## Install with zeaburctl
 
