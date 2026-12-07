@@ -557,6 +557,7 @@ mod tests {
                 status: "False".to_owned(),
                 reason: Some("Failed".to_owned()),
                 message: Some("repository is locked".to_owned()),
+                ..Condition::default()
             }],
             ..GenericStatus::default()
         };

@@ -4,7 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::LocalObjectRef;
-use crate::readiness::Status;
+use crate::health::Health;
+use crate::readiness::{Readiness, Status};
 use crate::table::{Table, TableColumnDefinition};
 
 /// The objects of a project, placed.
@@ -68,8 +69,8 @@ pub struct PlacedRoot {
     pub object: LocalObjectRef,
     /// What it is.
     pub role: RootRole,
-    /// The worst state of its tabs; `None` when no tab has a known state.
-    pub state: Option<Status>,
+    /// The worst health of its tabs; `Idle` when no tab has a known readiness.
+    pub health: Health,
     /// The tabs with objects, in [`Capability`] order.
     pub tabs: Vec<Tab>,
 }
@@ -112,8 +113,8 @@ pub enum Capability {
 pub struct Tab {
     /// Which tab.
     pub capability: Capability,
-    /// The worst state of the items that count; `None` when none has a known state.
-    pub state: Option<Status>,
+    /// The worst health of the items that count; `Idle` when none has a known readiness.
+    pub health: Health,
     /// The objects on it, in object order.
     pub items: Vec<PlacedItem>,
 }
@@ -131,11 +132,11 @@ pub struct PlacedItem {
     pub parent: Option<LocalObjectRef>,
     /// Why it is here.
     pub rule: PlacementRule,
-    /// Its own state; `None` when Zeabur cannot judge it.
-    pub state: Option<Status>,
+    /// Its own readiness; `None` when Zeabur cannot judge it.
+    pub readiness: Option<Readiness>,
     /// Whether it is a run, such as a one-off backup.
     pub run: bool,
-    /// Whether it counts toward the tab's state: `false` for a run that is not the newest of its
+    /// Whether it counts toward the tab's health: `false` for a run that is not the newest of its
     /// kind on the tab.
     pub counts: bool,
     /// The runs it made, newest first; only the newest of each kind counts.
@@ -164,8 +165,8 @@ pub enum PlacementRule {
 pub struct PlacedRun {
     /// The run.
     pub object: LocalObjectRef,
-    /// Its state; `None` when Zeabur cannot judge it.
-    pub state: Option<Status>,
+    /// Its readiness; `None` when Zeabur cannot judge it.
+    pub readiness: Option<Readiness>,
     /// Whether it is the newest run of its kind, the one that counts.
     pub counts: bool,
 }
@@ -179,17 +180,19 @@ pub struct OtherResource {
     pub object: LocalObjectRef,
     /// Its `apiVersion`.
     pub api_version: String,
-    /// Its state; `None` when Zeabur cannot judge it.
-    pub state: Option<Status>,
+    /// Its readiness; `None` when Zeabur cannot judge it.
+    pub readiness: Option<Readiness>,
+    /// What its status dot shows: its readiness, `Idle` when there is none.
+    pub health: Health,
     /// Its value in each of its kind's [`KindColumns`], as `kubectl get` prints it; `None` for
     /// `<none>`. Empty when its kind has no columns.
     pub cells: Vec<Option<String>>,
 }
 
-/// The worse of two states: failed, then in progress, then current. An unknown state is never
-/// worse than a known one.
+/// The worse of two readinesses: failed, then in progress, then current. An unknown readiness
+/// is never worse than a known one.
 #[must_use]
-pub const fn worst(a: Option<Status>, b: Option<Status>) -> Option<Status> {
+pub const fn worst(a: Option<Readiness>, b: Option<Readiness>) -> Option<Readiness> {
     const fn rank(status: Status) -> u8 {
         match status {
             Status::Current => 0,
@@ -198,8 +201,32 @@ pub const fn worst(a: Option<Status>, b: Option<Status>) -> Option<Status> {
         }
     }
     match (a, b) {
-        (Some(a), Some(b)) => Some(if rank(b) > rank(a) { b } else { a }),
+        (Some(a), Some(b)) => Some(if rank(b.status) > rank(a.status) {
+            b
+        } else {
+            a
+        }),
         (a, None) => a,
         (None, b) => b,
+    }
+}
+
+/// What a status dot shows for `readiness`: `Idle` when Zeabur cannot judge it.
+#[must_use]
+pub const fn health(readiness: Option<Readiness>) -> Health {
+    match readiness {
+        Some(Readiness {
+            status: Status::Current,
+            ..
+        }) => Health::Ok,
+        Some(Readiness {
+            status: Status::InProgress,
+            ..
+        }) => Health::Progress,
+        Some(Readiness {
+            status: Status::Failed,
+            ..
+        }) => Health::Fail,
+        None => Health::Idle,
     }
 }

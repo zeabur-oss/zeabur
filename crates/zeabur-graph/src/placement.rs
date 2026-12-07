@@ -17,11 +17,11 @@
 //! An object whose parent the snapshot does not hold, such as one created first, is in Other
 //! resources; a later snapshot that holds the parent places it.
 //!
-//! A tab's state is the worst state of its items that count, and a root's the worst of its
-//! tabs. Of the runs of one kind on a tab or under one item, only the newest counts. A state is
-//! kstatus's [`readiness::generic`] for a custom object and [`readiness::job`] for a Job; a run's
-//! is also the worst of the Jobs it controls. An object whose state Zeabur cannot judge has
-//! none, and never makes a root worse.
+//! An object's readiness is kstatus's [`readiness::generic`] for a custom object and
+//! [`readiness::job`] for a Job; a run's is also the worst of the Jobs it controls. An object whose
+//! readiness Zeabur cannot judge has none. A tab's health is the worst health of its items that
+//! count, and a root's the worst of its tabs; an object with no readiness is idle and never makes
+//! a root worse. Of the runs of one kind on a tab or under one item, only the newest counts.
 //!
 //! [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
 
@@ -40,10 +40,10 @@ use zeabur_model::adapters::operators::database_engine;
 use zeabur_model::adapters::{api_group, selector};
 use zeabur_model::placement::{
     Capability, OtherResource, PlacedItem, PlacedRoot, PlacedRun, PlacementRule, ProjectPlacement,
-    RootRole, Tab, worst,
+    RootRole, Tab, health, worst,
 };
-use zeabur_model::readiness::{self, Status};
-use zeabur_model::{LocalObjectRef, RelationKind, WorkloadKind};
+use zeabur_model::readiness::{self, Readiness};
+use zeabur_model::{Health, LocalObjectRef, RelationKind, WorkloadKind};
 
 use crate::ownership::{ObjectKey, OwnerGraph, read_objects};
 use crate::{Snapshot, relations};
@@ -68,7 +68,7 @@ struct Facts<'a> {
     metadata: &'a ObjectMeta,
     /// Its `apiVersion`, for a custom object; empty for one of the built-in lists.
     api_version: String,
-    state: Option<Status>,
+    readiness: Option<Readiness>,
     /// Its declaration, for an object of a declared kind.
     declaration: Option<&'a Declaration>,
     /// The object, for the fields a declaration names.
@@ -103,7 +103,7 @@ impl<'a> Placer<'a> {
         let graph = OwnerGraph::new(snapshot);
         let mut facts = BTreeMap::new();
         for (key, metadata) in read_objects(snapshot) {
-            let state = (key.group == Job::GROUP && key.kind == Job::KIND)
+            let readiness = (key.group == Job::GROUP && key.kind == Job::KIND)
                 .then(|| {
                     snapshot
                         .jobs
@@ -111,13 +111,13 @@ impl<'a> Placer<'a> {
                         .find(|job| job.metadata.uid == metadata.uid)
                 })
                 .flatten()
-                .map(|job| readiness::job(job).status);
+                .map(readiness::job);
             facts.insert(
                 key,
                 Facts {
                     metadata,
                     api_version: String::new(),
-                    state,
+                    readiness,
                     declaration: None,
                     object: None,
                     custom: false,
@@ -136,10 +136,8 @@ impl<'a> Placer<'a> {
                 Facts {
                     metadata: &declared.metadata,
                     api_version: declared.api_version.clone(),
-                    state: Some(
-                        readiness::generic(&declared.metadata, &declared.status)
-                            .readiness
-                            .status,
+                    readiness: Some(
+                        readiness::generic(&declared.metadata, &declared.status).readiness,
                     ),
                     declaration,
                     object: Some(&declared.object),
@@ -160,7 +158,7 @@ impl<'a> Placer<'a> {
                 Facts {
                     metadata: &owner.metadata,
                     api_version: owner.api_version.clone(),
-                    state: Some(readiness::generic(&owner.metadata, status).readiness.status),
+                    readiness: Some(readiness::generic(&owner.metadata, status).readiness),
                     declaration: None,
                     object: None,
                     custom: true,
@@ -254,7 +252,8 @@ impl<'a> Placer<'a> {
                 other.push(OtherResource {
                     object: local(key),
                     api_version: facts.api_version.clone(),
-                    state: facts.state,
+                    readiness: facts.readiness,
+                    health: health(facts.readiness),
                     cells: Vec::new(),
                 });
             }
@@ -534,18 +533,18 @@ impl<'a> Placer<'a> {
         out
     }
 
-    /// The state of `key`; for a run, also of the Jobs it controls, since some operators do
+    /// The readiness of `key`; for a run, also of the Jobs it controls, since some operators do
     /// not mark a failed run's own conditions the way kstatus reads them (a mariadb-operator
     /// `Backup` sets `Complete` with reason `JobFailed`).
-    fn state(&self, key: &ObjectKey) -> Option<Status> {
-        let own = self.facts.get(key).and_then(|facts| facts.state);
+    fn readiness(&self, key: &ObjectKey) -> Option<Readiness> {
+        let own = self.facts.get(key).and_then(|facts| facts.readiness);
         if !self.is_run(key) {
             return own;
         }
         self.children_of(key)
             .iter()
             .filter(|child| is(child, Job::GROUP, Job::KIND))
-            .map(|job| self.facts.get(job).and_then(|facts| facts.state))
+            .map(|job| self.facts.get(job).and_then(|facts| facts.readiness))
             .fold(own, worst)
     }
 
@@ -585,7 +584,7 @@ impl<'a> Placer<'a> {
             .into_iter()
             .map(|run| PlacedRun {
                 object: local(run),
-                state: self.state(run),
+                readiness: self.readiness(run),
                 counts: counting.contains(run),
             })
             .collect();
@@ -593,7 +592,7 @@ impl<'a> Placer<'a> {
             object: local(&entry.object),
             parent: entry.parent.as_ref().map(local),
             rule: entry.rule,
-            state: self.state(&entry.object),
+            readiness: self.readiness(&entry.object),
             run: self.is_run(&entry.object),
             counts,
             runs,
@@ -626,21 +625,22 @@ impl<'a> Placer<'a> {
                     })
                     .collect();
                 items.sort_by(|a, b| a.object.cmp(&b.object));
-                let state = items
+                let worst_health = items
                     .iter()
                     .filter(|item| item.counts)
                     .flat_map(|item| {
-                        std::iter::once(item.state).chain(
+                        std::iter::once(item.readiness).chain(
                             item.runs
                                 .iter()
                                 .filter(|run| run.counts)
-                                .map(|run| run.state),
+                                .map(|run| run.readiness),
                         )
                     })
-                    .fold(None, worst);
+                    .map(health)
+                    .fold(Health::Idle, Ord::min);
                 Tab {
                     capability,
-                    state,
+                    health: worst_health,
                     items,
                 }
             })
@@ -648,7 +648,10 @@ impl<'a> Placer<'a> {
         PlacedRoot {
             object: local(root),
             role,
-            state: tabs.iter().map(|tab| tab.state).fold(None, worst),
+            health: tabs
+                .iter()
+                .map(|tab| tab.health)
+                .fold(Health::Idle, Ord::min),
             tabs,
         }
     }

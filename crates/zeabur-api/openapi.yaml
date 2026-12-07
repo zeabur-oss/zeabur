@@ -9532,6 +9532,35 @@ components:
         readOnly:
           type: boolean
           description: Mounted read-only.
+    Condition:
+      type: object
+      description: A status condition as the object writes it, with the fields [`generic`] reads.
+      required:
+      - type
+      - status
+      properties:
+        lastTransitionTime:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When `status` last changed.
+        message:
+          type:
+          - string
+          - "null"
+          description: Why, in words.
+        reason:
+          type:
+          - string
+          - "null"
+          description: Why, as one CamelCase word.
+        status:
+          type: string
+          description: "`True`, `False` or `Unknown`."
+        type:
+          type: string
+          description: Its type, such as `Ready`.
     ConfigMapList:
       type: object
       description: The ConfigMaps of a project.
@@ -15812,6 +15841,7 @@ components:
       required:
       - object
       - apiVersion
+      - health
       - cells
       properties:
         apiVersion:
@@ -15826,13 +15856,16 @@ components:
           description: |-
             Its value in each of its kind's [`KindColumns`], as `kubectl get` prints it; `None` for
             `<none>`. Empty when its kind has no columns.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: "What its status dot shows: its readiness, `Idle` when there is none."
         object:
           $ref: "#/components/schemas/LocalObjectRef"
           description: The object.
-        state:
+        readiness:
           oneOf:
-          - $ref: "#/components/schemas/ReadinessStatus"
-            description: Its state; `None` when Zeabur cannot judge it.
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its readiness; `None` when Zeabur cannot judge it.
           - type: "null"
     Owner:
       type: object
@@ -16024,20 +16057,6 @@ components:
           description: |-
             When the object was last written by a field manager that owns the key (for an `envFrom`
             import, any key).
-    Phase:
-      type: string
-      description: |-
-        A one-word aggregate of a workload's status for lists. The Kubernetes conditions stay the
-        authority; this is only the badge.
-      enum:
-      - Running
-      - Progressing
-      - Degraded
-      - Paused
-      - Suspended
-      - Completed
-      - Failed
-      - Unknown
     PinnedGitHost:
       type: string
       description: >-
@@ -16056,7 +16075,7 @@ components:
         counts:
           type: boolean
           description: |-
-            Whether it counts toward the tab's state: `false` for a run that is not the newest of its
+            Whether it counts toward the tab's health: `false` for a run that is not the newest of its
             kind on the tab.
         object:
           $ref: "#/components/schemas/LocalObjectRef"
@@ -16067,6 +16086,11 @@ components:
             description: |-
               The object it names as its parent, when that is not the root, such as a volume of the
               root that a backup schedule selects.
+          - type: "null"
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its own readiness; `None` when Zeabur cannot judge it.
           - type: "null"
         rule:
           $ref: "#/components/schemas/PlacementRule"
@@ -16079,30 +16103,24 @@ components:
           items:
             $ref: "#/components/schemas/PlacedRun"
           description: The runs it made, newest first; only the newest of each kind counts.
-        state:
-          oneOf:
-          - $ref: "#/components/schemas/ReadinessStatus"
-            description: Its own state; `None` when Zeabur cannot judge it.
-          - type: "null"
     PlacedRoot:
       type: object
       description: A service, database or volume and its tabs.
       required:
       - object
       - role
+      - health
       - tabs
       properties:
+        health:
+          $ref: "#/components/schemas/Health"
+          description: The worst health of its tabs; `Idle` when no tab has a known readiness.
         object:
           $ref: "#/components/schemas/LocalObjectRef"
           description: The object.
         role:
           $ref: "#/components/schemas/RootRole"
           description: What it is.
-        state:
-          oneOf:
-          - $ref: "#/components/schemas/ReadinessStatus"
-            description: The worst state of its tabs; `None` when no tab has a known state.
-          - type: "null"
         tabs:
           type: array
           items:
@@ -16121,10 +16139,10 @@ components:
         object:
           $ref: "#/components/schemas/LocalObjectRef"
           description: The run.
-        state:
+        readiness:
           oneOf:
-          - $ref: "#/components/schemas/ReadinessStatus"
-            description: Its state; `None` when Zeabur cannot judge it.
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its readiness; `None` when Zeabur cannot judge it.
           - type: "null"
     PlacementCapability:
       type: string
@@ -21496,21 +21514,22 @@ components:
       description: One tab of a root.
       required:
       - capability
+      - health
       - items
       properties:
         capability:
           $ref: "#/components/schemas/PlacementCapability"
           description: Which tab.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: >-
+            The worst health of the items that count; `Idle` when none has a known
+            readiness.
         items:
           type: array
           items:
             $ref: "#/components/schemas/PlacedItem"
           description: The objects on it, in object order.
-        state:
-          oneOf:
-          - $ref: "#/components/schemas/ReadinessStatus"
-            description: The worst state of the items that count; `None` when none has a known state.
-          - type: "null"
     TableColumnDefinition:
       type: object
       description: A column of a Table, as `meta.k8s.io/v1` `TableColumnDefinition` names it.
@@ -23384,10 +23403,15 @@ components:
         - kind
         - name
         - namespace
-        - phase
+        - readiness
         - provenance
         - origin
         properties:
+          conditions:
+            type: array
+            items:
+              $ref: "#/components/schemas/Condition"
+            description: Its `status.conditions`, as the controller writes them.
           createdAt:
             type:
             - string
@@ -23423,12 +23447,12 @@ components:
             items:
               type: object
             description: Its `metadata.ownerReferences`.
-          phase:
-            $ref: "#/components/schemas/Phase"
-            description: The status badge.
           provenance:
             $ref: "#/components/schemas/Provenance"
             description: The tool that manages the workload, if any.
+          readiness:
+            $ref: "#/components/schemas/ObjectReadiness"
+            description: Whether it has reached the state its spec asks for, as kstatus computes it.
           replicas:
             oneOf:
             - $ref: "#/components/schemas/Replicas"

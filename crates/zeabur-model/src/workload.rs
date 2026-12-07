@@ -5,6 +5,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::provenance::Provenance;
+use crate::readiness::{Condition, Readiness};
 use crate::source::ObjectReference;
 
 /// One pod of a workload.
@@ -190,29 +191,6 @@ impl WorkloadKind {
     }
 }
 
-/// A one-word aggregate of a workload's status for lists. The Kubernetes conditions stay the
-/// authority; this is only the badge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub enum Phase {
-    /// Every desired replica is up to date and ready.
-    Running,
-    /// A rollout is under way.
-    Progressing,
-    /// Nothing is ready although no rollout is pending.
-    Degraded,
-    /// Paused, or scaled to zero.
-    Paused,
-    /// A suspended Job or CronJob.
-    Suspended,
-    /// A Job that finished successfully.
-    Completed,
-    /// A rollout past its progress deadline, or a failed Job.
-    Failed,
-    /// The status says too little to tell.
-    Unknown,
-}
-
 /// Where a workload is listed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -249,8 +227,11 @@ pub struct WorkloadSummary {
     /// Its group.
     #[serde(flatten)]
     pub classification: Classification,
-    /// The status badge.
-    pub phase: Phase,
+    /// Whether it has reached the state its spec asks for, as kstatus computes it.
+    pub readiness: Readiness,
+    /// Its `status.conditions`, as the controller writes them.
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
     /// Ready and desired replicas; absent for a CronJob, which has no meaningful ratio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replicas: Option<Replicas>,

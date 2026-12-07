@@ -6,7 +6,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Deserialize;
 use serde_json::{Value, from_value, json, to_value};
 use zeabur_graph::{
-    OwnerGraph, Snapshot, Workload, attribution, classify, deployment_phase, env, env_from,
+    OwnerGraph, Snapshot, Workload, attribution, classify, deployment_stage, env, env_from,
     is_machinery_secret, mounts, pods_of, port_protocol, project, provenance, workloads,
 };
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, NoParams, run_op};
@@ -20,7 +20,7 @@ pub(crate) fn run(fixture: &Fixture) -> Result<Value, String> {
     match fixture.case.operation.as_str() {
         Classify::NAME => run_op::<Classify>(fixture),
         Attribution::NAME => run_op::<Attribution>(fixture),
-        DeploymentPhase::NAME => run_op::<DeploymentPhase>(fixture),
+        DeploymentStage::NAME => run_op::<DeploymentStage>(fixture),
         IsMachinerySecret::NAME => run_op::<IsMachinerySecret>(fixture),
         Env::NAME => run_op::<Env>(fixture),
         EnvFrom::NAME => run_op::<EnvFrom>(fixture),
@@ -143,10 +143,10 @@ impl FixtureOp for Ownership {
     }
 }
 
-struct DeploymentPhase;
+struct DeploymentStage;
 
-impl FixtureOp for DeploymentPhase {
-    const NAME: &'static str = "graph.deploymentPhase";
+impl FixtureOp for DeploymentStage {
+    const NAME: &'static str = "graph.deploymentStage";
     type Params = NoParams;
 
     fn run(input: &[Value], _: Self::Params) -> Result<Value, String> {
@@ -154,7 +154,7 @@ impl FixtureOp for DeploymentPhase {
         let [deployment] = snapshot.deployments.as_slice() else {
             return Err("expected one Deployment".to_owned());
         };
-        wire(deployment_phase(deployment))
+        wire(deployment_stage(deployment))
     }
 }
 

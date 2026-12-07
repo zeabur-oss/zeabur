@@ -168,6 +168,7 @@ fn generic_status(conditions: &[crd::Condition]) -> GenericStatus {
                 status: c.status.as_str().to_owned(),
                 reason: Some(c.reason.clone().unwrap_or_default()),
                 message: Some(c.message.clone().unwrap_or_default()),
+                ..Condition::default()
             })
             .collect(),
     }

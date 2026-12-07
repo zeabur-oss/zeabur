@@ -157,7 +157,9 @@ mod tests {
         assert_eq!(
             placement["other"][0],
             json!({"object": {"group": "k8up.io", "kind": "Schedule", "name": "daily"},
-                   "apiVersion": "k8up.io/v1", "state": "current",
+                   "apiVersion": "k8up.io/v1",
+                   "readiness": {"status": "current", "reason": "noReadyCondition"},
+                   "health": "ok",
                    "cells": ["daily", "Ready"]})
         );
     }

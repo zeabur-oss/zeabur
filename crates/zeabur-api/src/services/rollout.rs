@@ -357,7 +357,7 @@ mod tests {
     /// The status light's word and the rollout panel's status, with no pod and no release.
     fn both(workload: Workload<'_>) -> (StatusWord, RolloutStatus) {
         let summary = zeabur_graph::summarise(&Snapshot::default(), workload);
-        let light = zeabur_graph::status(&summary, &[], None).word;
+        let light = zeabur_graph::status(&summary, zeabur_graph::stage(workload), &[], None).word;
         (light, progress(workload, &[], &[], &[]).0)
     }
 

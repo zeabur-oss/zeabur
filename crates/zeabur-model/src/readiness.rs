@@ -175,8 +175,10 @@ impl Readiness {
     }
 }
 
-/// A status condition, with the fields [`generic`] reads.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// A status condition as the object writes it, with the fields [`generic`] reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct Condition {
     /// Its type, such as `Ready`.
     #[serde(rename = "type")]
@@ -189,6 +191,9 @@ pub struct Condition {
     /// Why, in words.
     #[serde(default)]
     pub message: Option<String>,
+    /// When `status` last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_transition_time: Option<Timestamp>,
 }
 
 /// The fields of `status` that [`generic`] reads; a custom resource's view embeds it with

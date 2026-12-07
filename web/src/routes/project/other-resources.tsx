@@ -6,13 +6,6 @@ import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey } from "@/lib/objects"
-import type { Health } from "@/model/service"
-
-const health: Record<Schemas.ReadinessStatus, Health> = {
-  current: "ok",
-  inProgress: "progress",
-  failed: "fail",
-}
 
 type Kind = Pick<Schemas.ObjectKind, "group" | "version" | "resource" | "kind">
 
@@ -156,7 +149,7 @@ function KindTable({
                 className={open ? "cursor-pointer border-b last:border-b-0 hover:bg-hover" : ""}
               >
                 <td className="py-2 pl-4">
-                  <StatusDot health={item.state ? health[item.state] : "idle"} />
+                  <StatusDot health={item.health} />
                 </td>
                 {cells.map((cell, index) => (
                   <td

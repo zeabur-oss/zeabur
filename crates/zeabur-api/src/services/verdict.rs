@@ -130,8 +130,9 @@ fn problem_tone(service: &Service, causes: &[&Diagnosis], now: Timestamp) -> Hea
 
 #[cfg(test)]
 mod tests {
+    use zeabur_model::readiness::{Readiness, Reason, Status};
     use zeabur_model::{
-        Classification, Fault, Message, ObjectReference, Phase, PodCause, PodSummary, Provenance,
+        Classification, Fault, Message, ObjectReference, PodCause, PodSummary, Provenance,
         Replicas, ServiceRole, ServiceStatus, StatusWord, WorkloadSummary,
     };
 
@@ -145,7 +146,11 @@ mod tests {
                 name: "web".to_owned(),
                 namespace: "p".to_owned(),
                 classification: Classification::default(),
-                phase: Phase::Running,
+                readiness: Readiness {
+                    status: Status::Current,
+                    reason: Reason::Available,
+                },
+                conditions: Vec::new(),
                 replicas: Some(Replicas { ready: 0, desired }),
                 image: None,
                 created_at: None,

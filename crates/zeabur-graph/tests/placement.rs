@@ -8,11 +8,11 @@ mod tests {
     use zeabur_catalog_format::placement::Placement as Declaration;
     use zeabur_graph::placement::place;
     use zeabur_graph::{DeclaredObject, OwnerObject, Snapshot};
-    use zeabur_model::LocalObjectRef;
     use zeabur_model::placement::{
         Capability, PlacedItem, PlacedRoot, PlacementRule, ProjectPlacement, RootRole,
     };
     use zeabur_model::readiness::{GenericStatus, Status};
+    use zeabur_model::{Health, LocalObjectRef};
 
     const NS: &str = "shop";
 
@@ -241,7 +241,7 @@ mod tests {
                 ]
             );
             // The old run failed, the newest one did not.
-            assert_eq!(volume.state, Some(Status::Current));
+            assert_eq!(volume.health, Health::Ok);
         }
         let cache = root(&placement, "PersistentVolumeClaim", "cache");
         assert_eq!(tab(cache, Capability::Backups), []);
@@ -315,7 +315,7 @@ mod tests {
         let placement = place(&failing_database(None), &declarations());
 
         let db = root(&placement, "MariaDB", "db");
-        assert_eq!(db.state, Some(Status::Failed));
+        assert_eq!(db.health, Health::Fail);
         let backups = tab(db, Capability::Backups);
         let counting: Vec<(&str, bool, bool)> = backups
             .iter()
@@ -331,7 +331,10 @@ mod tests {
         );
         let nightly = backups.iter().find(|i| i.object.name == "nightly").unwrap();
         assert_eq!(nightly.runs[0].object.name, "nightly-2");
-        assert_eq!(nightly.runs[0].state, Some(Status::Failed));
+        assert_eq!(
+            nightly.runs[0].readiness.map(|r| r.status),
+            Some(Status::Failed)
+        );
         assert!(!nightly.runs[1].counts);
     }
 
@@ -365,7 +368,7 @@ mod tests {
         assert_eq!(backups[0].rule, PlacementRule::Owner);
         assert_eq!(backups[0].runs.len(), 1);
         assert_eq!(tab(db, Capability::Runs), []);
-        assert_eq!(db.state, Some(Status::Failed));
+        assert_eq!(db.health, Health::Fail);
         assert_eq!(placement.other, []);
     }
 
@@ -379,10 +382,7 @@ mod tests {
 
         let placement = place(&snapshot, &declarations());
 
-        assert_eq!(
-            root(&placement, "MariaDB", "db").state,
-            Some(Status::Current)
-        );
+        assert_eq!(root(&placement, "MariaDB", "db").health, Health::Ok);
     }
 
     #[test]
@@ -431,8 +431,12 @@ mod tests {
 
         let placement = place(&snapshot, &declarations());
 
-        assert_eq!(placement.other[0].state, Some(Status::Failed));
-        assert_eq!(root(&placement, "Deployment", "web").state, None);
+        assert_eq!(
+            placement.other[0].readiness.map(|r| r.status),
+            Some(Status::Failed)
+        );
+        assert_eq!(placement.other[0].health, Health::Fail);
+        assert_eq!(root(&placement, "Deployment", "web").health, Health::Idle);
     }
 
     #[test]
