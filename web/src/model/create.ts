@@ -141,7 +141,7 @@ export function check(
   creatable: Schemas.CreatableList | undefined,
 ): Found[] {
   return documents
-    .filter((d) => d.error === undefined && servedKind(creatable, d)?.access === "denied")
+    .filter((d) => d.error === undefined && servedKind(creatable, d)?.access.denied)
     .map((d) => ({ line: lineOf(d, "kind"), document: d.index, kind: d.kind ?? "" }))
 }
 

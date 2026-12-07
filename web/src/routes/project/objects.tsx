@@ -33,6 +33,7 @@ import {
 } from "@zeabur-oss/design-system/components/empty"
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
+import { resourceOf } from "@/lib/status"
 
 const ObjectSheet = lazy(() =>
   import("@/components/object-sheet").then((m) => ({ default: m.ObjectSheet })),
@@ -52,7 +53,7 @@ type Row =
       refused: boolean
     }
   | { type: "object"; kind: Kind; object: Schemas.ObjectSummary }
-  | { type: "refused"; kind: Kind; refused: Schemas.UnreadableView }
+  | { type: "refused"; kind: Kind; refused: Schemas.Status }
 
 const HEAD = 40
 const ITEM = 34
@@ -91,11 +92,11 @@ export function ObjectsPage() {
 
   const reads = [pinnedRead, scanned]
   const kinds = new Map<string, Kind>()
-  const unreadable = new Map<string, Schemas.UnreadableView>()
+  const unreadable = new Map<string, Schemas.Status>()
   for (const answer of [base, ...reads]) {
     for (const kind of answer.data?.items ?? [])
       if (kind.listed || !kinds.has(kindKey(kind))) kinds.set(kindKey(kind), kind)
-    for (const refused of answer.data?.unreadable ?? []) unreadable.set(refused.resource, refused)
+    for (const refused of answer.data?.errors ?? []) unreadable.set(resourceOf(refused), refused)
   }
   const loading = new Set(
     [
@@ -188,7 +189,7 @@ function ObjectList({
   onOpen,
 }: {
   kinds: Kind[]
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
   loading: Set<string>
   pins: string[]
   scanning: boolean
@@ -208,7 +209,7 @@ function ObjectList({
   const needle = query.trim().toLowerCase()
   const folded = kinds.filter((k) => k.generated)
   const emptyKinds = kinds.filter((k) => k.listed && k.items.length === 0)
-  const refusedBy = new Map(unreadable.map((u) => [u.resource, u]))
+  const refusedBy = new Map(unreadable.map((u) => [resourceOf(u), u]))
   const isPinned = (k: Kind) => pins.includes(kindKey(k))
   const order = (k: Kind) => (isPinned(k) ? 0 : k.listed || refusedBy.has(resourceKey(k)) ? 1 : 2)
   const shown = kinds
@@ -235,7 +236,7 @@ function ObjectList({
     if (refused) rows.push({ type: "refused", kind, refused })
     for (const object of matching) rows.push({ type: "object", kind, object })
   }
-  const placed = new Set(rows.flatMap((r) => (r.type === "refused" ? [r.refused.resource] : [])))
+  const placed = new Set(rows.flatMap((r) => (r.type === "refused" ? [resourceOf(r.refused)] : [])))
   const total = kinds.reduce((n, k) => n + k.items.length, 0)
 
   // oxlint-disable-next-line react/incompatible-library -- the virtualizer returns new functions each render
@@ -294,7 +295,7 @@ function ObjectList({
           </Button>
         </span>
       </div>
-      <RefusedSome unreadable={unreadable.filter((u) => !placed.has(u.resource))} />
+      <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
       {rows.length === 0 ? (
         <Empty size="sm">
           <EmptyHeader>
@@ -340,7 +341,7 @@ function ObjectList({
                         line
                       >
                         <p className="font-mono text-xs text-muted-foreground">
-                          {row.refused.kubernetes.message}
+                          {row.refused.message}
                         </p>
                       </Refused>
                     </div>
@@ -408,7 +409,7 @@ function KindRow({ row, pinned }: { row: Extract<Row, { type: "kind" }>; pinned:
   const t = useT()
   const { kind } = row
   const plain = kindName(t, kind.kind)
-  const denied = kind.access === "denied"
+  const denied = kind.access.denied === true
   const label = (
     <>
       {kind.listed ? (

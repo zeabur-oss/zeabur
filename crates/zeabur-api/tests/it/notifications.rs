@@ -64,7 +64,7 @@ mod tests {
         let app = app(&MemoryCluster::new(State::default()));
         let (status, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["state"], "not-installed");
+        assert_eq!(crate::read_error(&found), "NotFound");
         assert_eq!(found["component"]["id"], "victoria-metrics");
         let (status, _) = send(&app, "POST", &format!("{BASE}/plan"), Some(&add())).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -79,8 +79,8 @@ mod tests {
         });
         let (status, found) = send(&app(&cluster), "GET", BASE, None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["state"], "refused");
-        assert_eq!(found["unreadable"].as_array().unwrap().len(), 1);
+        assert_eq!(crate::read_error(&found), "Forbidden");
+        assert_eq!(found["errors"][0]["reason"], "Forbidden");
     }
 
     #[tokio::test]
@@ -105,7 +105,7 @@ mod tests {
         let (status, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(!found.to_string().contains("very-secret"), "{found}");
-        assert_eq!(found["state"], "installed");
+        assert_eq!(crate::read_error(&found), "");
         let channel = &found["channels"][0];
         assert_eq!(channel["name"], "ops");
         assert_eq!(channel["kind"], "slack");

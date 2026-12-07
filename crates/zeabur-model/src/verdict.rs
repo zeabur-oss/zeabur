@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Health, StatusCause, StatusWord};
+use crate::{Health, PodCause, StatusWord};
 
 /// A service's verdict, from its status, its diagnoses and its pods.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +46,7 @@ pub enum Trouble {
     /// The word for the reason of a failing pod, or for a diagnosis.
     Reason {
         /// The word.
-        word: StatusCause,
+        word: PodCause,
     },
     /// The status word, when no reason or diagnosis has a word.
     Status {

@@ -27,7 +27,7 @@ pub mod crd;
 
 use k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
@@ -157,7 +157,7 @@ fn backups_of(
     backups: &[BackupRead],
     owners: &[String],
     jobs: &[Job],
-    unread: Vec<ViewGap>,
+    errors: Vec<ApiStatus>,
 ) -> Backups {
     let target = Target {
         kind: TargetKind::Database,
@@ -193,7 +193,7 @@ fn backups_of(
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
     Backups {
-        ready: unread.is_empty()
+        ready: errors.is_empty()
             && store.as_ref().is_some_and(|s| s.in_use)
             && state == State::Ready,
         endpoints,
@@ -203,7 +203,7 @@ fn backups_of(
         stored,
         recovery_window: None,
         archive_failure: None,
-        unread,
+        errors,
     }
 }
 
@@ -257,7 +257,7 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
 ///
 /// The `MariaDB` also stays as read for [`Database::object`], so an edit starts from every field
 /// the server has. A `Backup` of it that does not read is a gap of the backups, named in
-/// `Backups::unread`: what backups can do is not known, and the server still shows.
+/// `Backups::errors`: what backups can do is not known, and the server still shows.
 ///
 /// # Errors
 ///
@@ -274,7 +274,7 @@ pub fn database(
     // Only this server's own backups, so another server's unreadable one does not hide this one.
     let mut readable = Vec::new();
     let mut owners = Vec::new();
-    let mut unread = Vec::new();
+    let mut errors = Vec::new();
     for object in backups.iter().filter(|b| {
         b.data
             .pointer("/spec/mariaDbRef/name")
@@ -284,7 +284,13 @@ pub fn database(
         let backup = object.metadata.name.clone().unwrap_or_default();
         match try_parsed::<Backup>(object) {
             Ok(read) => readable.push(BackupRead::new(backup.clone(), read)),
-            Err(error) => unread.push(ViewGap::unread(".", VERSION, &error.error).of(&backup)),
+            Err(error) => errors.push(ApiStatus::invalid_field(
+                VERSION,
+                "Backup",
+                &backup,
+                "",
+                &error.error,
+            )),
         }
         owners.push(backup);
     }
@@ -341,14 +347,13 @@ pub fn database(
         resources: spec.resources.clone(),
         connection,
         app,
-        backups: backups_of(namespace, &name, state, &readable, &owners, &jobs, unread),
+        backups: backups_of(namespace, &name, state, &readable, &owners, &jobs, errors),
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }
@@ -501,20 +506,20 @@ mod tests {
             "status": {"startTime": "2026-10-20T03:00:00Z", "completionTime": "2026-10-20T03:01:00Z"}
         }));
         let db = database("shop", &server, &[backup], &[job]);
-        assert_eq!(db.unreadable, None);
         assert_eq!(db.version.as_deref(), Some("11.8.3"));
-        assert_eq!(db.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.errors, []);
         assert!(!db.backups.ready);
         assert_eq!(db.backups.store, None);
         assert_eq!(db.backups.runs.len(), 1);
-        assert_eq!(db.backups.unread.len(), 1);
-        let gap = &db.backups.unread[0];
-        assert_eq!(gap.object.as_deref(), Some("nightly"));
-        assert_eq!(gap.version, VERSION);
-        assert!(matches!(
-            gap.reason,
-            zeabur_model::ViewGapReason::Unread { .. }
-        ));
+        assert_eq!(db.backups.errors.len(), 1);
+        let error = &db.backups.errors[0];
+        let details = error.details.as_ref().unwrap();
+        assert_eq!(
+            (details.kind.as_str(), details.name.as_str()),
+            ("Backup", "nightly")
+        );
+        assert_eq!(details.group, "k8s.mariadb.com");
+        assert!(error.names_whole_object());
     }
 
     #[test]
@@ -580,7 +585,7 @@ mod tests {
         assert_eq!(db.state, State::Ready);
         assert_eq!(db.version.as_deref(), Some("11.8.3"));
         assert_eq!(db.storage.as_deref(), Some("5Gi"));
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
         assert_eq!(
             db.backups.store.and_then(|s| s.destination).as_deref(),
             Some("s3://b")
@@ -607,7 +612,7 @@ mod tests {
             db.app.as_ref().and_then(|a| a.database.as_deref()),
             Some("mariadb")
         );
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
         assert_eq!(db.backups.schedules[0].cron, "*/1 * * * *");
         let store = db.backups.store.unwrap();
         assert_eq!(store.destination.as_deref(), Some("s3://backups"));
@@ -630,6 +635,6 @@ mod tests {
             "spec": {"mariaDbRef": {"name": "other"}}
         }));
         let db = database("shop", &server, &[other], &[]);
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
     }
 }

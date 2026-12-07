@@ -80,11 +80,11 @@ pub(super) async fn compute(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let (snapshot, unread_objects) = snapshot(objects, read_at);
     let mut unreadable = Vec::new();
-    let services_unread = unread_objects.iter().any(|u| u.resource == "services");
+    let services_unread = unread_objects.iter().any(|u| u.resource() == "services");
     unreadable.extend(
         unread_objects
             .iter()
-            .filter(|u| u.resource == "services")
+            .filter(|u| u.resource() == "services")
             .map(|u| refused_list(u, Some(project))),
     );
     let databases = databases(cluster, project, &mut unreadable).await?;
@@ -235,7 +235,7 @@ async fn databases(
             .map_err(|e| ApiError::from(e.into_problem(&format!("databases of {project}"))))?
         {
             Reading::Objects(objects) => objects,
-            Reading::NotInstalled => continue,
+            Reading::NotInstalled(_) => continue,
             Reading::Refused(_) => {
                 unreadable.push(Denied::new(
                     "list",
@@ -275,19 +275,19 @@ async fn databases(
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
     let Some(database) = databases
         .iter()
-        .find(|d| d.unreadable.is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some()))
+        .find(|d| d.unread().is_some() || d.backups.runs.iter().any(|r| r.error.is_some()))
     else {
         return Ok(());
     };
     let reason = database
-        .unreadable
-        .clone()
+        .unread()
+        .map(ToString::to_string)
         .or_else(|| {
             database
                 .backups
                 .runs
                 .iter()
-                .find_map(|r| r.unreadable.clone())
+                .find_map(|r| r.error.as_ref().map(ToString::to_string))
         })
         .unwrap_or_default();
     Err(ApiError::from(Problem::new(
@@ -306,7 +306,7 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
     let mut out = Vec::new();
     for database in databases
         .iter()
-        .filter(|d| d.backups.stored || !d.backups.unread.is_empty())
+        .filter(|d| d.backups.stored || !d.backups.errors.is_empty())
     {
         let mut stores: Vec<BackupStore> = if database.backups.endpoints.is_empty() {
             vec![BackupStore::Unknown]
@@ -318,7 +318,7 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
                 .map(|e| e.clone().map_or(BackupStore::Aws, BackupStore::Endpoint))
                 .collect()
         };
-        if !database.backups.unread.is_empty() && !stores.contains(&BackupStore::Unknown) {
+        if !database.backups.errors.is_empty() && !stores.contains(&BackupStore::Unknown) {
             stores.push(BackupStore::Unknown);
         }
         out.extend(stores.into_iter().map(|store| ProjectBackup {
@@ -351,7 +351,7 @@ async fn backups(
     )? {
         unreadable.extend(
             databases
-                .unreadable
+                .errors
                 .iter()
                 .map(|u| refused_list(u, Some(project))),
         );
@@ -379,7 +379,7 @@ async fn backups(
                 store: BackupStore::Unknown,
             }));
         }
-        Reading::NotInstalled => {}
+        Reading::NotInstalled(_) => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, Some(project))),
     }
     let velero = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, None)
@@ -396,7 +396,7 @@ async fn backups(
                 });
             }
         }
-        Reading::NotInstalled => {}
+        Reading::NotInstalled(_) => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, None)),
     }
     Ok(out)
@@ -404,11 +404,9 @@ async fn backups(
 
 /// The `list` right a partial read was refused, from its resource
 /// (`objectstores.barmancloud.cnpg.io`), in `namespace` or cluster-wide.
-fn refused_list(unread: &crate::views::UnreadableView, namespace: Option<&str>) -> Denied {
-    let (resource, group) = unread
-        .resource
-        .split_once('.')
-        .unwrap_or((unread.resource.as_str(), ""));
+fn refused_list(unread: &zeabur_core::problem::Status, namespace: Option<&str>) -> Denied {
+    let details = unread.details.as_deref().cloned().unwrap_or_default();
+    let (resource, group) = (details.kind.as_str(), details.group.as_str());
     Denied::new("list", group, resource, namespace, None)
 }
 
@@ -645,6 +643,7 @@ mod tests {
         }))
         .unwrap();
         let error = NotReadable {
+            api_version: "postgresql.cnpg.io/v1".to_owned(),
             kind: "Cluster".to_owned(),
             name: "db".to_owned(),
             error: "missing field `spec`".to_owned(),
@@ -666,7 +665,7 @@ mod tests {
     #[test]
     fn a_backup_run_that_does_not_read_refuses_the_deletion() {
         let mut database = unreadable_database();
-        database.unreadable = None;
+        database.errors.clear();
         database.backups.runs.push(zeabur_modules::backups::Run {
             name: "odd".to_owned(),
             provider: "cloudnative-pg".to_owned(),
@@ -677,7 +676,13 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: Some("invalid type".to_owned()),
+            error: Some(zeabur_model::Status::invalid_field(
+                "postgresql.cnpg.io/v1",
+                "Backup",
+                "odd",
+                "",
+                &"invalid type",
+            )),
         });
         let refused = refuse_unreadable(&[database]).unwrap_err();
         assert_eq!(refused.0.kind, Kind::Conflict);
@@ -686,12 +691,17 @@ mod tests {
     #[test]
     fn a_backup_field_that_does_not_read_leaves_the_backups_unknown_and_does_not_refuse() {
         let mut database = unreadable_database();
-        database.unreadable = None;
-        database.backups.unread.push(zeabur_model::ViewGap::unread(
-            "spec.plugins",
-            "postgresql.cnpg.io/v1",
-            &"invalid type",
-        ));
+        database.errors.clear();
+        database
+            .backups
+            .errors
+            .push(zeabur_model::Status::invalid_field(
+                "postgresql.cnpg.io/v1",
+                "Cluster",
+                &database.name,
+                "spec.plugins",
+                &"invalid type",
+            ));
         assert!(refuse_unreadable(std::slice::from_ref(&database)).is_ok());
         let backups = database_backups(&[database]);
         assert_eq!(backups.len(), 1);
@@ -701,7 +711,7 @@ mod tests {
     #[test]
     fn readable_databases_do_not_refuse() {
         let mut database = unreadable_database();
-        database.unreadable = None;
+        database.errors.clear();
         assert!(refuse_unreadable(&[database]).is_ok());
     }
 }

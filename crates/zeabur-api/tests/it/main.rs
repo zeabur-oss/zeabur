@@ -58,3 +58,10 @@ mod velero;
 mod volume_restores;
 mod writes;
 mod zeabur_version;
+
+/// The `reason` of the Status an answer gives for its main read: `NotFound` when the component is
+/// not installed, `Forbidden` when the read was refused, empty when it read.
+#[cfg(test)]
+fn read_error(answer: &serde_json::Value) -> &str {
+    answer["error"]["reason"].as_str().unwrap_or_default()
+}

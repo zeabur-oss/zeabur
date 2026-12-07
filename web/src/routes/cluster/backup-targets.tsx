@@ -18,7 +18,7 @@ export function BackupTargets() {
       </Section>
     )
   const data = targets.data
-  if (!data || (data.projects.length === 0 && data.unread.length === 0)) return null
+  if (!data || data.projects.length === 0) return null
   return (
     <Section id="backup-targets" title={t("clusterBackups.targets.title")}>
       {data.projects.map((p) => (
@@ -36,13 +36,13 @@ export function BackupTargets() {
               <CoverageRow key={`${c.target.kind}:${c.target.name}`} coverage={c} />
             ))}
           </ul>
+          {p.errors.length > 0 ? (
+            <p className="type-meta text-muted-foreground" translate="no">
+              {t("clusterBackups.targets.unread", p.project)}
+            </p>
+          ) : null}
         </div>
       ))}
-      {data.unread.length > 0 ? (
-        <p className="type-meta text-muted-foreground" translate="no">
-          {t("clusterBackups.targets.unread", data.unread.join(", "))}
-        </p>
-      ) : null}
     </Section>
   )
 }

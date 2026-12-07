@@ -12,6 +12,7 @@ import {
   type TargetProblem,
 } from "@/model/databases"
 import { AWS_KEYS, keysSecret } from "@/model/s3-destinations"
+import { providerState, type ProviderState } from "@/lib/status"
 
 type Change = Schemas.Change
 type ProjectBackups = Schemas.ProjectBackups
@@ -214,7 +215,10 @@ export function backUpVolumeNow(schedule: Schedule, claim: string, now: Date): C
 
 export const k8upOf = (data: ProjectBackups) => data.providers.find((p) => p.module === "k8up")
 
-export const k8upState = (data: ProjectBackups) => k8upOf(data)?.state ?? "not-installed"
+export const k8upState = (data: ProjectBackups): ProviderState => {
+  const k8up = k8upOf(data)
+  return k8up ? providerState(k8up.error) : "not-installed"
+}
 
 type Template = Record<string, unknown> & {
   metadata?: Record<string, unknown>

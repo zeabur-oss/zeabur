@@ -23,6 +23,7 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_graph::Workload;
 use zeabur_graph::manifest::{HIDDEN, to_yaml};
 use zeabur_kube::k8s_openapi::Metadata;
@@ -37,7 +38,6 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::{ProjectRead, not_found};
 use crate::services::trace::{ServiceTrace, of_service};
-use crate::views::UnreadableView;
 
 const LOG_LINES: i64 = 50;
 const LOG_PODS: usize = 3;
@@ -70,7 +70,7 @@ pub struct EvidenceBundle {
     /// The text to copy.
     pub markdown: String,
     /// Reads the person was refused; the text names them too.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 fn word<T: Serialize>(value: &T) -> String {
@@ -373,10 +373,10 @@ pub(crate) async fn bundle(
     events(&mut out, read, service);
     logs(&mut out, cluster, project, service).await;
     objects(&mut out, read, service);
-    if !trace.unreadable.is_empty() {
+    if !trace.errors.is_empty() {
         out.push_str("\n## Not readable with your rights\n\n");
-        for u in &trace.unreadable {
-            out.line(format!("- `{}`: {}", u.resource, u.kubernetes.message));
+        for u in &trace.errors {
+            out.line(format!("- `{}`: {}", u.resource(), u.message));
         }
     }
     out.0
@@ -416,7 +416,7 @@ pub(crate) async fn evidence(
         id: format!("{}/evidence", id::service(&project, workload_kind, &name)),
         generated_at,
         markdown,
-        unreadable: trace.unreadable,
+        errors: trace.errors,
     }))
 }
 

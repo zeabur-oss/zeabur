@@ -8,6 +8,7 @@ import type { Problem as ProblemBody, Schemas } from "@/api/client"
 import { Problem } from "@/components/problem"
 import { Refused, refusedAmong, refusedElsewhere, RefusedKinds } from "@/components/refused"
 import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
+import { resourceOf } from "@/lib/status"
 
 const kubernetes = { code: 403, reason: "Forbidden", message: "nodes is forbidden" }
 
@@ -29,10 +30,14 @@ function render(element: ReactElement): string {
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, element))
 }
 
-const unreadable = (resource: string): Schemas.UnreadableView => ({
-  resource,
-  kubernetes: { ...kubernetes, message: `${resource} is forbidden` },
-})
+const unreadable = (resource: string): Schemas.Status => {
+  const [kind = "", ...group] = resource.split(".")
+  return {
+    ...kubernetes,
+    message: `${resource} is forbidden`,
+    details: { kind, group: group.join(".") },
+  }
+}
 
 describe("A refusal", () => {
   test("is a quiet line, while every other problem is an alert", () => {
@@ -70,11 +75,11 @@ describe("A refusal", () => {
   test("of kinds says which, in place", () => {
     const html = render(
       createElement(RefusedKinds, {
-        unreadable: [unreadable("secrets"), unreadable("configmaps")],
+        errors: [unreadable("secrets"), unreadable("configmaps")],
       }),
     )
     expect(html).toMatch(/Seeing Secrets and ConfigMaps needs more rights\./)
-    expect(render(createElement(RefusedKinds, { unreadable: [] }))).toBe("")
+    expect(render(createElement(RefusedKinds, { errors: [] }))).toBe("")
   })
 })
 
@@ -123,9 +128,9 @@ describe("Unreadable kinds on the service page", () => {
 
   test("show in their tab, and only the rest under the header", () => {
     const all = [...kinds, "leases.coordination.k8s.io"].map(unreadable)
-    const variables = refusedAmong(all, refusedPlaces.config).map((u) => u.resource)
+    const variables = refusedAmong(all, refusedPlaces.config).map(resourceOf)
     expect(variables).toStrictEqual(["secrets", "configmaps"])
-    const header = refusedElsewhere(all, inServiceTabs).map((u) => u.resource)
+    const header = refusedElsewhere(all, inServiceTabs).map(resourceOf)
     expect(header).toStrictEqual([...refusedPlaces.services, "leases.coordination.k8s.io"])
     expect(!header.includes("secrets")).toBeTruthy()
     expect(!header.includes("httproutes.gateway.networking.k8s.io")).toBeTruthy()
@@ -133,7 +138,7 @@ describe("Unreadable kinds on the service page", () => {
 })
 
 test("a refused node read is not a refused Service read", () => {
-  const nodes = { resource: "nodes", kubernetes } as Schemas.UnreadableView
+  const nodes = unreadable("nodes")
   expect(refusedAmong([nodes], refusedPlaces.endpoints)).toEqual([])
   expect(refusedAmong([nodes], refusedPlaces.nodes)).toEqual([nodes])
   expect(inServiceTabs).toContain("nodes")

@@ -140,8 +140,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         pods: Vec::new(),
         restored: databases::restored(store),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }

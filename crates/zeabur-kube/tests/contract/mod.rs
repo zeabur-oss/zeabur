@@ -14,7 +14,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
-use zeabur_core::problem::KubernetesStatus;
+use zeabur_core::problem::Status;
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest,
@@ -155,7 +155,7 @@ fn content(object: &Value) -> Value {
 }
 
 /// kube-apiserver's answer, or a panic naming what came instead.
-fn answer(result: Result<zeabur_kube::Written, ClusterError>) -> KubernetesStatus {
+fn answer(result: Result<zeabur_kube::Written, ClusterError>) -> Status {
     match result {
         Err(ClusterError::Status(status)) => status,
         other => panic!("a status answer: {other:?}"),
@@ -250,7 +250,7 @@ pub(crate) async fn a_test_that_fails_refuses_the_write_and_stores_nothing(
     for operations in stale {
         let answer = answer(cluster.write(&patch(&settings, operations)).await);
         assert_eq!((answer.code, answer.reason.as_str()), (422, "Invalid"));
-        assert!(!answer.names_invalid_field, "{answer:?}");
+        assert!(!answer.names_invalid_field(), "{answer:?}");
     }
     assert_eq!(stored(cluster, &settings).await, before);
 
@@ -262,7 +262,7 @@ pub(crate) async fn a_test_that_fails_refuses_the_write_and_stores_nothing(
     ]);
     let answer = answer(cluster.write(&patch(&web, operations)).await);
     assert_eq!((answer.code, answer.reason.as_str()), (422, "Invalid"));
-    assert!(!answer.names_invalid_field, "{answer:?}");
+    assert!(!answer.names_invalid_field(), "{answer:?}");
     let after = stored(cluster, &web).await;
     assert_eq!(after.pointer("/spec/replicas"), Some(&json!(0)));
     assert_eq!(generation(&after), generation(&before));
@@ -338,7 +338,7 @@ pub(crate) async fn a_dry_run_validates_strictly_and_stores_nothing(
             .await;
         let answer = answer(patched);
         assert_eq!((answer.code, answer.reason.as_str()), (422, "Invalid"));
-        assert!(answer.names_invalid_field, "{answer:?}");
+        assert!(answer.names_invalid_field(), "{answer:?}");
     }
 
     assert_eq!(stored(cluster, &settings).await, before);

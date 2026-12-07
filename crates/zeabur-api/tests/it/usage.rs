@@ -11,7 +11,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::Settings;
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
@@ -116,8 +116,8 @@ mod tests {
         });
         let usage = get(&cluster, "/api/v1/projects/shop/usage").await;
         assert_eq!(usage["state"], "unreadable");
-        assert_eq!(usage["unreadable"][0]["resource"], "pods.metrics.k8s.io");
-        assert_eq!(usage["unreadable"][0]["kubernetes"]["code"], 403);
+        assert_eq!(usage["errors"][0]["details"]["kind"], "pods");
+        assert_eq!(usage["errors"][0]["code"], 403);
     }
 
     #[tokio::test]
@@ -323,7 +323,7 @@ mod tests {
         });
         let usage = get(&cluster, "/api/v1/cluster/usage").await;
         assert_eq!(usage["metrics"], "unreadable");
-        assert_eq!(usage["unreadable"][0]["resource"], "pods.metrics.k8s.io");
+        assert_eq!(usage["errors"][0]["details"]["kind"], "pods");
         assert_eq!(item(&usage, "shop")["requests"]["cpuMillicores"], 350);
         assert!(item(&usage, "shop").get("usage").is_none());
     }
@@ -384,7 +384,7 @@ mod tests {
     /// A store with kube-state-metrics: two pods at a quarter core and 100 MiB, one of which
     /// restarted at its fourth point after an out-of-memory kill.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn store(path: &str) -> Result<Value, KubernetesStatus> {
+    fn store(path: &str) -> Result<Value, Status> {
         if path == "/api/v1/status/buildinfo" {
             return Ok(json!({"status": "success", "data": {"version": "2.24.0"}}));
         }
@@ -402,7 +402,7 @@ mod tests {
     }
 
     /// The same store without kube-state-metrics: no restart counts at all.
-    fn store_without_ksm(path: &str) -> Result<Value, KubernetesStatus> {
+    fn store_without_ksm(path: &str) -> Result<Value, Status> {
         let (query, ..) = range_query(path);
         if query.contains("kube_pod") {
             return Ok(
@@ -412,8 +412,8 @@ mod tests {
         store(path)
     }
 
-    fn refused(_: &str) -> Result<Value, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn refused(_: &str) -> Result<Value, Status> {
+        Err(Status::new(
             403,
             "Forbidden",
             "services \"vmsingle-vm-victoria-metrics-k8s-stack:8428\" is forbidden: User \"alice\" \
@@ -421,8 +421,8 @@ mod tests {
         ))
     }
 
-    fn no_endpoints(_: &str) -> Result<Value, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn no_endpoints(_: &str) -> Result<Value, Status> {
+        Err(Status::new(
             503,
             "ServiceUnavailable",
             "no endpoints available for service \"vmsingle-vm-victoria-metrics-k8s-stack:8428\"",
@@ -483,10 +483,7 @@ mod tests {
         });
         let history = get(&cluster, HISTORY).await;
         assert_eq!(history["state"], "unreadable");
-        assert_eq!(
-            history["unreadable"][0]["resource"],
-            "services/proxy (observability/vmsingle-vm-victoria-metrics-k8s-stack)"
-        );
+        assert_eq!(history["errors"][0]["details"]["kind"], "services/proxy");
         assert_eq!(history["cpu"], json!([]));
 
         cluster.update(|s| {
@@ -535,7 +532,10 @@ mod tests {
         assert_eq!(setting["service"], STORE);
         assert_eq!(setting["source"], "default");
         assert_eq!(setting["state"], "available");
-        assert_eq!(setting["canChange"], "denied");
+        assert_eq!(
+            setting["canChange"],
+            json!({"allowed": false, "denied": true})
+        );
         assert!(setting.get("storedIn").is_none());
         let change = json!({"service": "monitoring/prometheus-operated:9090"});
         let (status, problem) = call(
@@ -638,7 +638,7 @@ mod tests {
     /// A store scraping node-exporter, whose node is at its address, and the kubelet: vps-1's
     /// filesystem and shop's one volume, both nearly full.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn disk_store(path: &str) -> Result<Value, KubernetesStatus> {
+    fn disk_store(path: &str) -> Result<Value, Status> {
         let query = instant_query(path);
         let series = |name: &str, labels: Value, value: u64| {
             let mut metric = labels;
@@ -666,7 +666,7 @@ mod tests {
 
     /// A store that scrapes neither.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn bare_store(_: &str) -> Result<Value, KubernetesStatus> {
+    fn bare_store(_: &str) -> Result<Value, Status> {
         Ok(vector(&json!([])))
     }
 
@@ -732,10 +732,7 @@ mod tests {
         });
         let volumes = get(&cluster, "/api/v1/projects/shop/volumes").await;
         assert_eq!(volumes["state"], "unreadable");
-        assert_eq!(
-            volumes["unreadable"][0]["resource"],
-            "services/proxy (observability/vmsingle-vm-victoria-metrics-k8s-stack)"
-        );
+        assert_eq!(volumes["errors"][0]["details"]["kind"], "services/proxy");
         let nodes = get(&cluster, "/api/v1/cluster/nodes").await;
         assert_eq!(nodes["disk"], "unreadable");
         assert!(nodes["items"][0].get("disk").is_none());

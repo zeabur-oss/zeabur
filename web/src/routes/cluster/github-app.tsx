@@ -38,6 +38,7 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
+import { resourceOf } from "@/lib/status"
 
 type Installation = Schemas.GitHubInstallation
 
@@ -86,7 +87,7 @@ function GitHubAppSection({ project }: { project?: string }) {
 function NoApp({ data, gate, project }: { data: Schemas.GitHubApp; gate: Gate; project?: string }) {
   const t = useT()
   const [creating, setCreating] = useState(gate.open && project !== undefined)
-  if (data.unreadable.some((u) => u.resource === "secrets"))
+  if (data.errors.some((e) => resourceOf(e) === "secrets"))
     return (
       <Refused
         refusal="unreadable"

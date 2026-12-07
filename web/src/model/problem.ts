@@ -98,13 +98,13 @@ export function problemText(t: Translate, locale: Locale, problem: ReadProblem):
 
 /** A cause about `path`, a field inside it, or the object it is in. */
 export function refusedField(
-  fields: readonly Schemas.FieldCause[],
+  fields: readonly Schemas.StatusCause[],
   path: string,
 ): string | undefined {
   const within = (inner: string, outer: string) =>
     inner === outer || inner.startsWith(`${outer}.`) || inner.startsWith(`${outer}[`)
-  const cause = fields.find((f) => within(f.field, path) || within(path, f.field))
-  return cause ? (cause.message ?? cause.reason ?? cause.field) : undefined
+  const cause = fields.find((f) => within(f.field ?? "", path) || within(path, f.field ?? ""))
+  return cause ? (cause.message ?? cause.reason ?? cause.field ?? "") : undefined
 }
 
 /**

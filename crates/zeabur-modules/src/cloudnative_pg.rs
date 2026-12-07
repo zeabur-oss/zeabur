@@ -58,7 +58,7 @@ pub mod crd;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
 use self::crd::{
@@ -258,9 +258,9 @@ impl StoreRead<'_> {
 fn recovery_window(
     spec: &ClusterSpec,
     conditions: &[crd::Condition],
-    server: &str,
+    (name, server): (&str, &str),
     store: Option<&StoreRead<'_>>,
-    gaps: &mut Vec<ViewGap>,
+    errors: &mut Vec<ApiStatus>,
 ) -> Option<RecoveryWindow> {
     true_since(conditions, "ContinuousArchiving")?;
     let first = store?
@@ -276,9 +276,11 @@ fn recovery_window(
         .map_or(Some(300), |setting| {
             let lag = seconds(&setting);
             if lag.is_none() {
-                gaps.push(ViewGap::unread(
-                    "spec.postgresql.parameters.archive_timeout",
+                errors.push(ApiStatus::invalid_field(
                     OPERATOR,
+                    "Cluster",
+                    name,
+                    "spec.postgresql.parameters.archive_timeout",
                     &format!("{setting:?} is not a time"),
                 ));
             }
@@ -406,9 +408,9 @@ fn application(spec: &ClusterSpec) -> Application {
     }
 }
 
-/// The gap an `ObjectStore` that does not read leaves: the backups are not known.
-fn unreadable_store(name: &str, error: &str) -> ViewGap {
-    ViewGap::unread(".", PLUGIN, &error).of(&format!("ObjectStore {name}"))
+/// The error an `ObjectStore` that does not read leaves: the backups are not known.
+fn unreadable_store(name: &str, error: &str) -> ApiStatus {
+    ApiStatus::invalid_field(PLUGIN, "ObjectStore", name, "", &error)
 }
 
 /// One `Cluster` as a database, with its backups from the namespace's `ObjectStore`s,
@@ -416,7 +418,7 @@ fn unreadable_store(name: &str, error: &str) -> ViewGap {
 ///
 /// The store is the `ObjectStore` the `Cluster` names; else the one Zeabur names for it
 /// ([`store_name`]), not yet in use, so a half-applied setup shows as such. A store that does not
-/// read leaves the backups unknown, and `backups.unread` names it.
+/// read leaves the backups unknown, and `backups.errors` names it.
 ///
 /// The `Cluster` also stays as read for [`Database::object`], so an edit starts from every field
 /// the cluster has. A `Cluster` with no status yet is starting.
@@ -447,14 +449,14 @@ pub fn database(
     // Only the store this cluster uses, or the one Zeabur names for it, so another cluster's
     // store that does not read does not hide this one.
     let store_shown = wanted_store.unwrap_or_else(|| store_name(&name));
-    let mut backups_unread = Vec::new();
+    let mut backup_errors = Vec::new();
     let store_object = stores
         .iter()
         .find(|s| s.metadata.name.as_deref() == Some(store_shown.as_str()));
     let read_store = store_object.and_then(|object| match try_parsed::<ObjectStore>(object) {
         Ok(store) => Some(StoreRead { object, store }),
         Err(error) => {
-            backups_unread.push(unreadable_store(&store_shown, &error.error));
+            backup_errors.push(unreadable_store(&store_shown, &error.error));
             None
         }
     });
@@ -506,8 +508,13 @@ pub fn database(
     let store_created = in_use_store
         .and_then(|s| s.object.metadata.creation_timestamp.as_ref())
         .map(|t| t.0);
-    let recovery_window =
-        recovery_window(spec, conditions, &server, in_use_store, &mut backups_unread);
+    let recovery_window = recovery_window(
+        spec,
+        conditions,
+        (&name, &server),
+        in_use_store,
+        &mut backup_errors,
+    );
     let archive_failure = archive_failure(conditions, store.as_ref());
     Ok(Database {
         group: None,
@@ -543,7 +550,7 @@ pub fn database(
         },
         app,
         backups: Backups {
-            ready: backups_unread.is_empty()
+            ready: backup_errors.is_empty()
                 && state == State::Ready
                 && store.as_ref().is_some_and(|s| s.in_use)
                 && backups_ready(conditions, store_created, &found.runs),
@@ -556,17 +563,16 @@ pub fn database(
             schedules: found.schedules,
             runs: found.runs,
             stored: has_backup,
-            recovery_window: recovery_window.filter(|_| backups_unread.is_empty()),
+            recovery_window: recovery_window.filter(|_| backup_errors.is_empty()),
             archive_failure,
-            unread: backups_unread,
+            errors: backup_errors,
         },
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(object),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }
@@ -637,7 +643,7 @@ fn all_findings(
                         .and_then(target_named)
                         .into_iter()
                         .collect(),
-                    unreadable: Some(error.error),
+                    error: Some(error.status()),
                     ..Schedule::default()
                 });
                 continue;
@@ -681,7 +687,7 @@ fn all_findings(
                     message: None,
                     restore_from: None,
                     object: link,
-                    unreadable: Some(error.error),
+                    error: Some(error.status()),
                 });
                 continue;
             }
@@ -706,7 +712,7 @@ fn all_findings(
                 .then(|| filled(status.backup_id.as_ref()))
                 .flatten(),
             object: link,
-            unreadable: None,
+            error: None,
         });
     }
     out
@@ -1150,7 +1156,7 @@ mod tests {
         }));
         let found = findings("shop", &[], &[broken, good]);
         let odd = found.runs.iter().find(|r| r.name == "odd").unwrap();
-        assert!(odd.unreadable.is_some());
+        assert!(odd.error.is_some());
         assert_eq!(odd.targets, vec![target_named("db").unwrap()]);
         assert!(!odd.stored());
         assert_eq!(found.runs.iter().filter(|r| r.stored()).count(), 1);
@@ -1176,8 +1182,8 @@ mod tests {
         assert_eq!(points, ["odd"]);
         assert_eq!(covered[0].state, crate::backups::CoverageState::Unknown);
         assert_eq!(
-            covered[0].unreadable,
-            ["cloudnative-pg:shop/nightly", "cloudnative-pg:odd"]
+            unread(&covered[0].errors),
+            [("ScheduledBackup", "nightly"), ("Backup", "odd")]
         );
         let gaps = crate::backups::unscheduled(&covered);
         assert_eq!(
@@ -1186,6 +1192,20 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["other"]
         );
+    }
+
+    /// The kind and name of each object that does not read, checking each is `422 Invalid` with a
+    /// cause at the root field.
+    fn unread(errors: &[ApiStatus]) -> Vec<(&str, &str)> {
+        errors
+            .iter()
+            .map(|e| {
+                assert_eq!((e.code, e.reason.as_str()), (422, "Invalid"));
+                assert!(e.names_whole_object(), "{e:?}");
+                let details = e.details.as_ref().unwrap();
+                (details.kind.as_str(), details.name.as_str())
+            })
+            .collect()
     }
 
     fn nameless_again() -> DynamicObject {
@@ -1205,12 +1225,12 @@ mod tests {
         }));
         let found = all_findings("shop", &[], std::slice::from_ref(&nameless), Some("db"));
         assert_eq!(found.runs.len(), 1);
-        assert!(found.runs[0].unreadable.is_some());
+        assert!(found.runs[0].error.is_some());
         let covered = crate::backups::coverage(
             &[target_named("db").unwrap()],
             &[findings("shop", &[], &[nameless])],
         );
-        assert_eq!(covered[0].unreadable, ["cloudnative-pg:lost"]);
+        assert_eq!(unread(&covered[0].errors), [("Backup", "lost")]);
         assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
         let claim = Target {
             kind: TargetKind::Volume,
@@ -1219,7 +1239,7 @@ mod tests {
         };
         let volume =
             crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);
-        assert_eq!(volume[0].unreadable, Vec::<String>::new());
+        assert_eq!(volume[0].errors, []);
         assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
     }
 
@@ -1271,15 +1291,15 @@ mod tests {
         assert_eq!(db.storage_class.as_deref(), Some("standard"));
         assert_eq!(db.connection.secret, "cluster-example-app-user");
         assert!(db.resources.is_some());
-        assert_eq!(db.backups.unread, Vec::<ViewGap>::new());
+        assert_eq!(db.backups.errors, []);
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
-        assert_eq!(found.schedules[0].unreadable, None);
+        assert_eq!(found.schedules[0].error, None);
         assert_eq!(
             found.runs[0].targets,
             vec![target_named("pg-backup").unwrap()]
         );
-        assert_eq!(found.runs[0].unreadable, None);
+        assert_eq!(found.runs[0].error, None);
     }
 
     #[test]
@@ -1307,7 +1327,7 @@ mod tests {
         assert_eq!(db.storage.as_deref(), Some("5Gi"));
         assert_eq!(db.message, None);
         let found = findings("shop", &[], &[backup]);
-        assert_eq!(found.runs[0].unreadable, None);
+        assert_eq!(found.runs[0].error, None);
         assert_eq!(found.runs[0].outcome, Outcome::Unknown);
     }
 
@@ -1352,7 +1372,7 @@ mod tests {
         for waiting in [None, Some(serde_json::json!({}))] {
             let found = findings("shop", &[], &[backup(waiting)]);
             assert_eq!(
-                (found.runs[0].outcome, found.runs[0].unreadable.as_ref()),
+                (found.runs[0].outcome, found.runs[0].error.as_ref()),
                 (Outcome::Running, None)
             );
         }
@@ -1362,7 +1382,7 @@ mod tests {
         ] {
             let found = findings("shop", &[], &[backup(Some(status))]);
             assert_eq!(found.runs[0].outcome, Outcome::Unknown);
-            assert!(found.runs[0].unreadable.is_some());
+            assert!(found.runs[0].error.is_some());
             assert!(!found.runs[0].stored());
         }
     }
@@ -1399,7 +1419,7 @@ mod tests {
         let rows: Vec<_> = found
             .schedules
             .iter()
-            .map(|s| (s.name.as_str(), s.unreadable.is_some(), s.targets.len()))
+            .map(|s| (s.name.as_str(), s.error.is_some(), s.targets.len()))
             .collect();
         assert_eq!(rows, [("shop/broken", true, 1), ("shop/nightly", false, 1)]);
     }
@@ -1416,9 +1436,9 @@ mod tests {
         }));
         let found = findings("shop", &[schedule], &[backup]);
         assert_eq!(found.schedules.len(), 1);
-        assert!(found.schedules[0].unreadable.is_some());
+        assert!(found.schedules[0].error.is_some());
         assert_eq!(found.runs.len(), 1);
-        assert!(found.runs[0].unreadable.is_some());
+        assert!(found.runs[0].error.is_some());
     }
 
     #[test]
@@ -1467,11 +1487,12 @@ mod tests {
             assert_eq!(db.backups.recovery_window, None, "{case}");
             assert_eq!(
                 db.backups
-                    .unread
+                    .errors
                     .iter()
-                    .map(|gap| gap.object.as_deref())
+                    .filter_map(|e| e.details.as_ref())
+                    .map(|d| (d.kind.as_str(), d.name.as_str()))
                     .collect::<Vec<_>>(),
-                [Some("ObjectStore pg-backups")],
+                [("ObjectStore", "pg-backups")],
                 "{case}"
             );
             let shown = db.backups.store.unwrap();
@@ -1485,6 +1506,6 @@ mod tests {
             &[],
         );
         assert!(db.backups.ready);
-        assert_eq!(db.backups.unread, []);
+        assert_eq!(db.backups.errors, []);
     }
 }

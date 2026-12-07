@@ -135,7 +135,7 @@ async fn deleted(
     }
     let objects = match modules::read_in(cluster, &AUTOSCALERS, Some(project)).await {
         Ok(Reading::Objects(objects)) => objects,
-        Ok(Reading::NotInstalled | Reading::Refused(_)) => return Ok(Vec::new()),
+        Ok(Reading::NotInstalled(_) | Reading::Refused(_)) => return Ok(Vec::new()),
         Err(error) => {
             return Err(ApiError::from(
                 error.into_problem("the VerticalPodAutoscalers"),

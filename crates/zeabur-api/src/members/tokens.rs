@@ -14,11 +14,11 @@ use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, ServiceAccount};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
+use zeabur_model::AccessReview;
 use zeabur_plan::api_token::{self, NAMESPACE, Refusal};
 
 use super::access::{Binding, Holder, ProjectGrant, grants_of};
 use crate::error::{ApiError, read_problem};
-use crate::projects::namespace::Permission;
 
 const ROOT_CA: &str = "kube-root-ca.crt";
 
@@ -130,13 +130,9 @@ pub(crate) fn service_accounts() -> ResourceRef {
 }
 
 /// Whether the person may create ServiceAccounts in the token namespace.
-pub(crate) async fn can_manage(cluster: &dyn Cluster) -> Permission {
+pub(crate) async fn can_manage(cluster: &dyn Cluster) -> AccessReview {
     let request = Denied::new("create", "", "serviceaccounts", Some(NAMESPACE), None);
-    match cluster.review_access(&request).await {
-        Ok(true) => Permission::Allowed,
-        Ok(false) => Permission::Denied,
-        Err(_) => Permission::Unknown,
-    }
+    AccessReview::from(cluster.review_access(&request).await)
 }
 
 /// The read of the API tokens: the ServiceAccounts in the token namespace.

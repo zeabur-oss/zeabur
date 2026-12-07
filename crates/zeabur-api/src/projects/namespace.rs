@@ -45,46 +45,13 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
 use zeabur_core::problem::{Denied, Problem};
-use zeabur_kube::{AccessRules, Cluster, ClusterError, ResourceRef};
-use zeabur_model::{Origin, PodSecurityLevel, ProjectBuildLimits, ProjectDetails};
+use zeabur_kube::{AccessRules, Cluster, ResourceRef};
+use zeabur_model::{AccessReview, Origin, PodSecurityLevel, ProjectBuildLimits, ProjectDetails};
 
 use crate::account::{AccountRole, role};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-
-/// Whether the person may change something, as one `SelfSubjectAccessReview` answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum Permission {
-    /// kube-apiserver allows it.
-    Allowed,
-    /// kube-apiserver refuses it.
-    Denied,
-    /// The review failed: only trying tells.
-    Unknown,
-}
-
-impl Permission {
-    /// Allowed when both are, denied when either is.
-    pub(crate) const fn and(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Allowed, Self::Allowed) => Self::Allowed,
-            (Self::Denied, _) | (_, Self::Denied) => Self::Denied,
-            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
-        }
-    }
-}
-
-impl From<Result<bool, ClusterError>> for Permission {
-    fn from(answer: Result<bool, ClusterError>) -> Self {
-        match answer {
-            Ok(true) => Self::Allowed,
-            Ok(false) => Self::Denied,
-            Err(_) => Self::Unknown,
-        }
-    }
-}
 
 /// A project's Namespace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -113,11 +80,11 @@ pub struct ProjectNamespace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_build_cpu_millicores: Option<u64>,
     /// Whether the person may patch the Namespace: change its details.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// Whether the person may adopt it or let it go: patch it, and where the admission policy
     /// guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
     /// limits needs the same.
-    pub can_adopt: Permission,
+    pub can_adopt: AccessReview,
     /// The Pod Security level enforced in it, its `pod-security.kubernetes.io/enforce` label;
     /// absent when the label is not set, and the cluster's default applies, or names no level.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -130,10 +97,10 @@ pub struct ProjectNamespace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only: Option<bool>,
     /// Whether you may read the pods' logs (`get` on `pods/log`), which a Viewer may not.
-    pub can_read_logs: Permission,
+    pub can_read_logs: AccessReview,
     /// Whether you may read secret values (`get` on `secrets`), which a Viewer may not. A
     /// read-only project may still allow it.
-    pub can_read_secrets: Permission,
+    pub can_read_secrets: AccessReview,
     /// The chart's admission policy is installed: patching the Namespace without `zeabur-manage`
     /// changes only its details.
     pub labels_guarded: bool,
@@ -216,16 +183,16 @@ pub(crate) async fn rights(
     cluster: &dyn Cluster,
     project: &str,
     guarded: bool,
-) -> (Permission, Permission) {
+) -> (AccessReview, AccessReview) {
     let review = |verb: &str| Denied::new(verb, "", "namespaces", Some(project), Some(project));
     let patch = review("patch");
     let (patch, manage) = futures_util::join!(cluster.review_access(&patch), async {
         if guarded {
-            Permission::from(cluster.review_access(&review(MANAGE_VERB)).await)
+            AccessReview::from(cluster.review_access(&review(MANAGE_VERB)).await)
         } else {
-            Permission::Allowed
+            AccessReview::allowed()
         }
     });
-    let can_change = Permission::from(patch);
-    (can_change, can_change.and(manage))
+    let can_change = AccessReview::from(patch);
+    (can_change.clone(), can_change.and(manage))
 }

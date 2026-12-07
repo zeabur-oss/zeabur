@@ -14,6 +14,7 @@ import {
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
 import { folded, severityHealth, type Alert } from "@/model/alerts"
+import { isRefused, resourceOf } from "@/lib/status"
 
 export function AlertList({
   alerts,
@@ -90,12 +91,12 @@ export function RecentNote({ nodes = false }: { nodes?: boolean }) {
 
 export function AlertsRefused({ data }: { data: Schemas.RuntimeAlerts }) {
   const t = useT()
-  if (data.state !== "refused") return null
+  if (!isRefused(data.error)) return null
   return (
     <Refused
       refusal="unreadable"
       what={t("alerts.seeing")}
-      missing={data.unreadable.map((u) => permission("list", u.resource))}
+      missing={data.errors.map((e) => permission("list", resourceOf(e)))}
       line
     />
   )

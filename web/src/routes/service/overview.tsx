@@ -38,7 +38,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useSentence, useT, type Translate } from "@/i18n"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { GateTip, useGate } from "@/components/gate"
+import { GateTip, useGate, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
@@ -48,7 +48,7 @@ import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { kindName } from "@/i18n/kind-name"
 import { failureText, runsOf, type Build, type BuildRun } from "@/model/builds"
-import { isDomainEdge, neighboursOf, type Edge } from "@/model/connections"
+import { isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import { overviewOf, type Overview } from "@/model/overview"
 import { ADDRESSES_SHOWN, addressesOf, verdictOf, type Verdict } from "@/model/verdict"
@@ -57,7 +57,6 @@ import {
   isHealthy,
   isTask,
   replicaCounts,
-  serviceId,
   statusOf,
   type Event,
   type Service,
@@ -161,7 +160,7 @@ const ALERTS_SHOWN = 3
 function AlertsCard({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const data = useQuery(projectAlertsQuery(project)).data
-  const alerts = data?.state === "installed" ? alertsFor(data.items, service) : []
+  const alerts = data && !data.error ? alertsFor(data.items, service) : []
   if (alerts.length === 0) return null
   return (
     <Container
@@ -220,21 +219,7 @@ function AlsoMeans({
             </span>
           </p>
           {rollback ? (
-            <GateTip gate={gate}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void planner.plan({
-                    title: t("rollout.rollBack", service.name),
-                    changes: rollback.changes,
-                    service: { kind: service.kind, name: service.name },
-                  })
-                }
-              >
-                {t("rollout.rollBackButton")}
-              </Button>
-            </GateTip>
+            <RollBackButton service={service} rollback={rollback} planner={planner} gate={gate} />
           ) : null}
           {planner.dialog}
         </div>
@@ -300,21 +285,7 @@ function Rollout({
         ) : null}
         {rollback ? (
           <span className="ml-auto">
-            <GateTip gate={gate}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void planner.plan({
-                    title: t("rollout.rollBack", service.name),
-                    changes: rollback.changes,
-                    service: { kind: service.kind, name: service.name },
-                  })
-                }
-              >
-                {t("rollout.rollBackButton")}
-              </Button>
-            </GateTip>
+            <RollBackButton service={service} rollback={rollback} planner={planner} gate={gate} />
           </span>
         ) : null}
       </div>
@@ -375,8 +346,8 @@ function buildWhy(
   const { service, build, run, failed, waiting } = at
   if (!failed) return waiting ? t("builds.waitingUpload", service.name) : t("overview.building")
   if (build?.outOfMemory) return t("builds.reason.OutOfMemory")
-  const refused = build?.refused
-  return (refused ? t(`builds.refused.${refused}`) : undefined) ?? failureText(build, run)
+  const refused = build?.rejectedCredentials
+  return (refused ? t(`builds.rejected.${refused}`) : undefined) ?? failureText(build, run)
 }
 
 function Summary({
@@ -692,8 +663,7 @@ function ConnectionsCard({
   const { upstream, downstream } = neighboursOf(between, service)
   if (upstream.length + downstream.length === 0) return null
   const row = (edge: Edge, direction: "out" | "in") => {
-    const otherId = direction === "out" ? edge.to : edge.from
-    const other = services.find((s) => serviceId(s) === otherId)
+    const { id: otherId, service: other } = otherEnd(edge, direction, services)
     const DirectionIcon = direction === "out" ? ArrowRightIcon : ArrowLeftIcon
     return (
       <div key={edge.id} className="flex items-center gap-2.5 px-4 py-2.5 text-sm">
@@ -729,5 +699,36 @@ function ConnectionsCard({
       {downstream.map((e) => row(e, "out"))}
       {upstream.map((e) => row(e, "in"))}
     </Container>
+  )
+}
+
+function RollBackButton({
+  service,
+  rollback,
+  planner,
+  gate,
+}: {
+  service: Service
+  rollback: Schemas.PlanRequest
+  planner: ReturnType<typeof usePlanner>
+  gate: Gate
+}) {
+  const t = useT()
+  return (
+    <GateTip gate={gate}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          void planner.plan({
+            title: t("rollout.rollBack", service.name),
+            changes: rollback.changes,
+            service: { kind: service.kind, name: service.name },
+          })
+        }
+      >
+        {t("rollout.rollBackButton")}
+      </Button>
+    </GateTip>
   )
 }

@@ -147,7 +147,7 @@ function ServiceView({
   service: Service
   data: Project & {
     extensions?: Schemas.ProjectExtensions
-    unreadable: Schemas.UnreadableView[]
+    errors: Schemas.Status[]
   }
 }) {
   const t = useT()
@@ -183,7 +183,7 @@ function ServiceView({
       search: (previous) => ({ ...previous, pod: pod || undefined }),
       replace: true,
     })
-  const unreadable = data.unreadable
+  const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
   const draft = useDraftState()
@@ -369,7 +369,7 @@ function ServiceView({
             onCopyName={() => void copyName()}
           />
         }
-        banner={<RefusedSome unreadable={refusedElsewhere(unreadable, inServiceTabs)} />}
+        banner={<RefusedSome errors={refusedElsewhere(unreadable, inServiceTabs)} />}
         tab={tab}
         tabs={tabs}
         tabsLabel={t("service.tabs")}

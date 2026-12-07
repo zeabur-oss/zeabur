@@ -29,7 +29,7 @@ const storage: ProjectStorage = {
   id: "projects/shop/storage",
   classes: [local, kept],
   claims: [],
-  unreadable: [],
+  errors: [],
 }
 
 const field = (value: string) =>

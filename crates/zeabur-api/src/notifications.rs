@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_catalog::{engine, zeabur};
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -37,7 +37,7 @@ use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions,
     ResourceRef, WriteBody, WriteRequest,
 };
-use zeabur_model::ViewGap;
+use zeabur_model::AccessReview;
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
     ChannelsVerdict, VmAlertmanagerConfig,
@@ -47,9 +47,6 @@ use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError, token_problem};
-use crate::projects::backups::ProviderState;
-use crate::projects::namespace::Permission;
-use crate::views::UnreadableView;
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";
@@ -63,8 +60,10 @@ const HIDDEN: &str = "(hidden)";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Notifications {
-    /// Whether the operator's API is served and the channels could be read.
-    pub state: ProviderState,
+    /// Why the channels could not be read: `404 NotFound` when the operator's API is not served,
+    /// the refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The catalogue component that installs the operator.
     pub component: Option<zeabur_catalog::ComponentRef>,
     /// The namespace the channels are in.
@@ -80,14 +79,12 @@ pub struct Notifications {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,
     /// Whether the person may add, change and remove channels.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// Whether the person may send a test.
-    pub can_test: Permission,
-    /// The channels that do not read as a `VMAlertmanagerConfig`, so they are not in `channels`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
-    /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub can_test: AccessReview,
+    /// What could not be read: a refusal, or a channel that does not read as a
+    /// `VMAlertmanagerConfig`, so it is not in `channels`.
+    pub errors: Vec<Status>,
 }
 
 /// Zeabur's alert rules on the cluster, which it writes with VictoriaMetrics.
@@ -270,21 +267,18 @@ async fn permission(
     group: &str,
     resource: &str,
     namespace: &str,
-) -> Permission {
-    match cluster
-        .review_access(&Denied::new(
-            "create",
-            group,
-            resource,
-            Some(namespace),
-            None,
-        ))
-        .await
-    {
-        Ok(true) => Permission::Allowed,
-        Ok(false) => Permission::Denied,
-        Err(_) => Permission::Unknown,
-    }
+) -> AccessReview {
+    AccessReview::from(
+        cluster
+            .review_access(&Denied::new(
+                "create",
+                group,
+                resource,
+                Some(namespace),
+                None,
+            ))
+            .await,
+    )
 }
 
 async fn configs(
@@ -319,46 +313,51 @@ async fn answer(
 ) -> Result<Notifications, ApiError> {
     let mut unreadable = Vec::new();
     let mut out = Notifications {
-        state: ProviderState::Installed,
+        error: None,
         component: crate::cluster::modules::component(catalogue, &am::MODULE),
         namespace: namespace.to_owned(),
         events: scope.events().to_vec(),
         channels: Vec::new(),
         verdict: ChannelsVerdict::of(&[], 0),
         rules: None,
-        can_change: Permission::Unknown,
-        can_test: Permission::Unknown,
-        unread: Vec::new(),
-        unreadable: Vec::new(),
+        can_change: AccessReview::default(),
+        can_test: AccessReview::default(),
+        errors: Vec::new(),
     };
     let objects = match crate::cluster::modules::read_in(cluster, &am::CONFIGS, Some(namespace))
         .await
         .map_err(|e| ApiError::from(e.into_problem(&am::CONFIGS.resource().key())))?
     {
         zeabur_modules::Reading::Objects(objects) => objects,
-        zeabur_modules::Reading::NotInstalled => {
-            out.state = ProviderState::NotInstalled;
+        zeabur_modules::Reading::NotInstalled(absent) => {
+            out.error = Some(absent);
             return Ok(out);
         }
         zeabur_modules::Reading::Refused(refusal) => {
+            out.error = Some(refusal.clone());
             unreadable.push(refusal);
-            out.state = ProviderState::Refused;
-            out.unreadable = unreadable;
+            out.errors = unreadable;
             return Ok(out);
         }
     };
     let mut channels = Vec::new();
+    let mut unread = Vec::new();
     for object in objects {
         let name = object.metadata.name.clone().unwrap_or_default();
         match am::read(object) {
             Ok(config) => channels.push(am::channel(&config)),
-            Err(error) => out
-                .unread
-                .push(ViewGap::unread(".", am::VERSION, &error.error).of(&name)),
+            Err(error) => unread.push(Status::invalid_field(
+                am::VERSION,
+                "VMAlertmanagerConfig",
+                &name,
+                "",
+                &error.error,
+            )),
         }
     }
     channels.sort_by(|a, b| (!a.managed, &a.name).cmp(&(!b.managed, &b.name)));
-    out.verdict = ChannelsVerdict::of(&channels, out.unread.len());
+    out.verdict = ChannelsVerdict::of(&channels, unread.len());
+    unreadable.extend(unread);
     out.channels = channels;
     if scope == Scope::Cluster {
         out.rules = cluster
@@ -372,7 +371,7 @@ async fn answer(
     let secrets = permission(cluster, "", "secrets", namespace).await;
     out.can_change = configs.and(secrets);
     out.can_test = permission(cluster, "batch", "jobs", namespace).await;
-    out.unreadable = unreadable;
+    out.errors = unreadable;
     Ok(out)
 }
 

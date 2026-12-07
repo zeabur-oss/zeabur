@@ -10,7 +10,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_api::settings::IdentitySettings;
     use zeabur_core::names::MANAGE_VERB;
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{AccessRule, AccessRules, Identity, WriteBody};
@@ -158,7 +158,10 @@ mod tests {
         let app = app(&cluster);
         let (status, namespace) = send(&app, "GET", "/api/v1/projects/shop/namespace", None).await;
         assert_eq!(status, StatusCode::OK, "{namespace}");
-        assert_eq!(namespace["canChange"], "denied");
+        assert_eq!(
+            namespace["canChange"],
+            json!({"allowed": false, "denied": true})
+        );
         assert_eq!(namespace["adopted"], false);
         assert_eq!(namespace["system"], false);
 
@@ -206,7 +209,11 @@ mod tests {
                 &guarded["canAdopt"],
                 &guarded["labelsGuarded"]
             ),
-            (&json!("allowed"), &json!("denied"), &json!(true))
+            (
+                &json!({"allowed": true}),
+                &json!({"allowed": false, "denied": true}),
+                &json!(true)
+            )
         );
         let (_, open) = send(
             &TestApi::new(&cluster)
@@ -223,7 +230,11 @@ mod tests {
                 &open["canAdopt"],
                 &open["labelsGuarded"]
             ),
-            (&json!("allowed"), &json!("allowed"), &json!(false))
+            (
+                &json!({"allowed": true}),
+                &json!({"allowed": true}),
+                &json!(false)
+            )
         );
 
         cluster.update(|s| s.refused_rights.clear());
@@ -236,7 +247,7 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(manager["canAdopt"], "allowed");
+        assert_eq!(manager["canAdopt"], json!({"allowed": true}));
     }
 
     fn node(name: &str, memory: &str, cpu: &str) -> zeabur_kube::k8s_openapi::api::core::v1::Node {
@@ -343,9 +354,12 @@ mod tests {
             s.refused_rights.insert("get pods/log".to_owned());
         });
         let (_, logs) = send(&app, "GET", uri, None).await;
-        assert_eq!(logs["canReadLogs"], "denied");
+        assert_eq!(
+            logs["canReadLogs"],
+            json!({"allowed": false, "denied": true})
+        );
         // A read-only project may still let the person read secret values.
-        assert_eq!(logs["canReadSecrets"], "allowed");
+        assert_eq!(logs["canReadSecrets"], json!({"allowed": true}));
         let mut developer = viewer.clone();
         developer.rules.push(rule(&["patch"], "apps"));
         assert_eq!(
@@ -370,7 +384,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{open}");
         assert_eq!(
             open["can"],
-            json!({"changeNodes": "allowed", "deleteNodes": "allowed", "changeBackups": "allowed"})
+            json!({"changeNodes": {"allowed": true}, "deleteNodes": {"allowed": true}, "changeBackups": {"allowed": true}})
         );
         cluster.update(|s| {
             s.access_rules
@@ -380,7 +394,7 @@ mod tests {
         let (_, member) = send(&app, "GET", "/api/v1/cluster", None).await;
         assert_eq!(
             member["can"],
-            json!({"changeNodes": "denied", "deleteNodes": "denied", "changeBackups": "denied"})
+            json!({"changeNodes": {"allowed": false, "denied": true}, "deleteNodes": {"allowed": false, "denied": true}, "changeBackups": {"allowed": false, "denied": true}})
         );
     }
 
@@ -393,7 +407,7 @@ mod tests {
         cluster.update(|s| {
             s.admission_refusals.insert(
                 "Namespace/shop".to_owned(),
-                KubernetesStatus::new(
+                Status::new(
                     403,
                     "Forbidden",
                     format!(
@@ -450,7 +464,7 @@ mod tests {
         let app = app(&cluster);
         let (status, namespace) = send(&app, "GET", "/api/v1/projects/blog/namespace", None).await;
         assert_eq!(status, StatusCode::OK, "{namespace}");
-        assert_eq!(namespace["canChange"], "allowed");
+        assert_eq!(namespace["canChange"], json!({"allowed": true}));
         assert_eq!(namespace["adopted"], true);
         assert_eq!(namespace["displayName"], "Blog");
         // An icon outside the built-in set is no icon.
@@ -526,7 +540,7 @@ mod tests {
         let cluster = cluster();
         let app = app(&cluster);
         let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
-        assert_eq!(list["canCreate"], "allowed", "{list}");
+        assert_eq!(list["canCreate"], json!({"allowed": true}), "{list}");
 
         let (status, applied) = plan_and_apply(
             &app,
@@ -586,14 +600,22 @@ mod tests {
                 .and_then(|items| items.iter().find(|p| p["name"] == "legacy"))
                 .map(|p| p["canAdopt"].clone())
         };
-        assert_eq!(list["canCreate"], "denied", "{list}");
-        assert_eq!(legacy(&list), Some(json!("allowed")), "{list}");
+        assert_eq!(
+            list["canCreate"],
+            json!({"allowed": false, "denied": true}),
+            "{list}"
+        );
+        assert_eq!(legacy(&list), Some(json!({"allowed": true})), "{list}");
 
         cluster.update(|s| {
             s.refused_rights.insert("patch namespaces".to_owned());
         });
         let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
-        assert_eq!(legacy(&list), Some(json!("denied")), "{list}");
+        assert_eq!(
+            legacy(&list),
+            Some(json!({"allowed": false, "denied": true})),
+            "{list}"
+        );
     }
 
     #[tokio::test]
@@ -602,7 +624,11 @@ mod tests {
         cluster.update(|s| s.cluster_wide_denied = true);
         let app = app(&cluster);
         let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
-        assert_eq!(list["canCreate"], "denied", "{list}");
+        assert_eq!(
+            list["canCreate"],
+            json!({"allowed": false, "denied": true}),
+            "{list}"
+        );
         let (status, refused) =
             plan_and_apply(&app, "my-app", json!([{"op": "createProject"}])).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");

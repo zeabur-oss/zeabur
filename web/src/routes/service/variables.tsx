@@ -80,6 +80,7 @@ import {
 import { isLongList } from "@/model/lists"
 import type { Gate } from "@/components/gate"
 import { envSecretsOf, type Service } from "@/model/service"
+import { resourceOf } from "@/lib/status"
 
 const UseShared = lazy(() => import("@/routes/service/use-shared"))
 const DataEditor = lazy(() =>
@@ -105,7 +106,7 @@ export function VariablesTab({
   project: string
   service: Service
   edges: Edge[]
-  refused: Schemas.UnreadableView[]
+  refused: Schemas.Status[]
 }) {
   const t = useT()
   // Revealed values never go into the query cache or storage.
@@ -214,7 +215,7 @@ export function VariablesTab({
       return next
     })
   const refusedReveal = Object.entries(secrets).find(([, s]) => s.problem && isRefusal(s.problem))
-  const listRefused = refused.some((u) => u.resource === "secrets")
+  const listRefused = refused.some((u) => resourceOf(u) === "secrets")
   // Without the right to read Secrets, nothing offers to show their values.
   const locked = listRefused || refusedReveal !== undefined
   const anyShown = envSecrets.some((name) => secrets[name]?.values)
@@ -730,7 +731,7 @@ export function VariablesTab({
           </>
         }
       />
-      <RefusedKinds unreadable={refused} line />
+      <RefusedKinds errors={refused} line />
       {pending[0] ? (
         <Alert variant="warn" role="status">
           <ClockCounterClockwiseIcon aria-hidden="true" />

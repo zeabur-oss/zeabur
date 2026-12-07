@@ -29,6 +29,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
+import { isNotInstalled } from "@/lib/status"
 
 export interface AddChoices {
   image: boolean
@@ -54,16 +55,18 @@ export interface AddChoices {
 
 type Component = Schemas.ComponentRef
 
+const known = (error: Schemas.Status | null | undefined) => !error || isNotInstalled(error)
+
 /** Engines whose operator is known to be installed or not. An operator whose databases can't be
  * read is left out. */
 function knownEngines(operators: Schemas.DatabaseOperator[] = []) {
   return engines.flatMap((engine) => {
     const operator = creatable(operators).find((o) => o.engine === engine)
-    return operator?.state === "installed" || operator?.state === "not-installed"
+    return operator && known(operator.error)
       ? [
           {
             engine,
-            installed: operator.state === "installed",
+            installed: !operator.error,
             operator: operator.component ?? undefined,
           },
         ]
@@ -75,9 +78,8 @@ function knownEngines(operators: Schemas.DatabaseOperator[] = []) {
 function useObjectStorageChoice(project: string | undefined) {
   const gate = useGates(project)("changeObjectStorage")
   const data = useQuery({ ...objectStorageQuery(project ?? ""), enabled: !!project }).data
-  if (!gate.open || (data?.state !== "installed" && data?.state !== "not-installed"))
-    return undefined
-  return { installed: data.state === "installed", operator: data.component ?? undefined }
+  if (!gate.open || !data || !known(data.error)) return undefined
+  return { installed: !data.error, operator: data.component ?? undefined }
 }
 
 /** "Deploy from Git": open, or closed by the person's role or by what the cluster lacks. */
@@ -117,7 +119,7 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
   const imageGate = gates("deploy")
   const databaseGate = gates("changeDatabases")
   const offered = databaseGate.open ? knownEngines(databases.data?.operators) : []
-  const yaml = (creatable.data?.items ?? []).some((k) => k.access !== "denied")
+  const yaml = (creatable.data?.items ?? []).some((k) => !k.access.denied)
   return {
     image: imageGate.open,
     git,

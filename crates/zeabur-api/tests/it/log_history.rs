@@ -13,7 +13,7 @@ mod tests {
     use secrecy::ExposeSecret as _;
     use serde_json::json;
     use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
 
@@ -80,12 +80,12 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "a `ProxyTextAnswer`, which may fail"
     )]
-    fn store(_: &str) -> Result<String, KubernetesStatus> {
+    fn store(_: &str) -> Result<String, Status> {
         Ok(LINES.to_owned())
     }
 
-    fn store_refuses(_: &str) -> Result<String, KubernetesStatus> {
-        Err(KubernetesStatus::new(
+    fn store_refuses(_: &str) -> Result<String, Status> {
+        Err(Status::new(
             403,
             "Forbidden",
             "services \"vlsingle-victoria-logs:9428\" is forbidden: User \"alice\" cannot get resource \"services/proxy\"",
@@ -94,9 +94,7 @@ mod tests {
 
     /// Zeabur without Zeabur Proxy, as `zeaburctl ui` runs it, over a cluster whose log store
     /// answers `answer`.
-    fn without_proxy(
-        answer: fn(&str) -> Result<String, KubernetesStatus>,
-    ) -> (Router, MemoryCluster) {
+    fn without_proxy(answer: fn(&str) -> Result<String, Status>) -> (Router, MemoryCluster) {
         let cluster = MemoryCluster::new(State::default());
         cluster.update(|s| {
             s.proxied_text.insert(STORE.to_owned(), answer);
@@ -130,7 +128,7 @@ mod tests {
                 "id": "projects/shop/services/deployment/web/logs/history",
                 "state": "available",
                 "source": {"service": STORE, "via": "zeabur-proxy"},
-                "unreadable": [],
+                "errors": [],
                 "limit": 2,
                 "range": "6h",
                 "truncated": true,
@@ -195,14 +193,14 @@ mod tests {
             let (app, _) = app(answer);
             let (status, mut body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            let unreadable = body["unreadable"].take();
+            let errors = body["errors"].take();
             assert_eq!(
                 body,
                 json!({
                     "id": "projects/shop/services/deployment/web/logs/history",
                     "state": state,
                     "source": {"service": STORE, "via": "zeabur-proxy"},
-                    "unreadable": null,
+                    "errors": null,
                     "range": "1h",
                     "lines": [],
                     "limit": 1000,
@@ -211,9 +209,9 @@ mod tests {
                 })
             );
             if state == "unreadable" {
-                assert_eq!(unreadable[0]["resource"], "logs.proxy.zeabur.com (shop)");
+                assert_eq!(errors[0]["reason"], "Forbidden");
             } else {
-                assert_eq!(unreadable, json!([]));
+                assert_eq!(errors, json!([]));
             }
         }
     }
@@ -254,10 +252,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["state"], "unreadable", "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
-        assert_eq!(
-            body["unreadable"][0]["resource"],
-            "services/proxy (observability/vlsingle-victoria-logs)"
-        );
+        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
         assert_eq!(body["lines"], json!([]));
     }
 

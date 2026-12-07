@@ -18,12 +18,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use zeabur_api::projects::backups::ProviderState;
 use zeabur_api::projects::builds::{ProjectBuild, ProjectBuilds};
 use zeabur_api::projects::source_upload::UploadedSource;
 use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, reviewed};
 use zeabur_api::views::ProjectList;
-use zeabur_core::problem::Problem;
+use zeabur_core::problem::{Problem, Status};
 use zeabur_kube::{Cluster, UserClient, ZeaburInfo};
 use zeabur_plan::{BuildInput, BuildMethod, BuildSource, BuiltServiceChange, Change, PlanRequest};
 
@@ -409,7 +408,7 @@ async fn deploy(
     let builds: ProjectBuilds = api
         .get(&format!("/api/v1/projects/{project}/builds"))
         .await?;
-    if builds.state == ProviderState::NotInstalled {
+    if builds.error.as_ref().is_some_and(Status::is_not_found) {
         return Err(NO_BUILDER.to_owned());
     }
     let service = choose_service(target, &mut ask)?;

@@ -217,8 +217,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         pods: Vec::new(),
         restored: None,
         unmanaged: true,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }

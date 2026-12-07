@@ -23,12 +23,12 @@ export function NewProjectButton({
   canCreate,
   taken,
 }: {
-  canCreate: Schemas.Permission | undefined
+  canCreate: Schemas.AccessReview | undefined
   taken: string[]
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  if (canCreate === "denied") return null
+  if (canCreate?.denied) return null
   return (
     <>
       <Button size="sm" data-testid="new-project" onClick={() => setOpen(true)}>

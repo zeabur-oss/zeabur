@@ -19,13 +19,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::ViewGap;
+use crate::status::Status;
 
 /// The Gateway API group.
 pub const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
 
-/// The release of the Gateway API the view follows.
-const GATEWAY_API: &str = "Gateway API v1.4";
+/// The `apiVersion` the view reads.
+const GATEWAY_API_VERSION: &str = "gateway.networking.k8s.io/v1";
 
 /// An `HTTPRoute`, read through the fields Zeabur uses (`gateway.networking.k8s.io/v1`, Gateway API
 /// 1.4 [gateway-spec]).
@@ -45,14 +45,14 @@ pub struct HttpRoute {
     /// The fields that are set and do not read, each with why. The view leaves them out, so a
     /// conclusion drawn from this route may miss them: a plan that could change what the route
     /// does stops.
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<Status>,
     /// The object as listed, with every field it has. A plan writes on it.
     pub raw: Value,
 }
 
 impl HttpRoute {
     /// The route `object` is. A spec or a status that does not read (a `hostnames` that is a
-    /// string) is left out and named in [`HttpRoute::unread`]; the other part still reads.
+    /// string) is left out and named in [`HttpRoute::errors`]; the other part still reads.
     ///
     /// # Errors
     ///
@@ -75,14 +75,14 @@ impl HttpRoute {
                 message,
             })?
             .unwrap_or_default();
-        let mut unread = Vec::new();
-        let spec: Option<HttpRouteSpec> = read(fields, "spec", &mut unread);
-        let status: Option<HttpRouteStatus> = read(fields, "status", &mut unread);
+        let mut errors = Vec::new();
+        let spec: Option<HttpRouteSpec> = read(fields, &name, "spec", &mut errors);
+        let status: Option<HttpRouteStatus> = read(fields, &name, "status", &mut errors);
         Ok(Self {
             metadata,
             spec: spec.unwrap_or_default(),
             status,
-            unread,
+            errors,
             raw: object,
         })
     }
@@ -101,10 +101,10 @@ impl HttpRoute {
             metadata,
             spec: self.spec.clone(),
             status: None,
-            unread: self
-                .unread
+            errors: self
+                .errors
                 .iter()
-                .filter(|u| u.path.starts_with("spec"))
+                .filter(|e| e.causes().iter().all(|c| c.field.starts_with("spec")))
                 .cloned()
                 .collect(),
             raw,
@@ -114,14 +114,16 @@ impl HttpRoute {
     /// Whether every field Zeabur reads of the route read.
     #[must_use]
     pub const fn reads(&self) -> bool {
-        self.unread.is_empty()
+        self.errors.is_empty()
     }
 
     /// Whether the spec read: where the route sends and which hostnames it answers to. A plan that
     /// could change either needs it; the status only says what a controller made of the spec.
     #[must_use]
     pub fn spec_reads(&self) -> bool {
-        self.unread.iter().all(|u| u.path.starts_with("status"))
+        self.errors
+            .iter()
+            .all(|e| e.causes().iter().all(|c| c.field.starts_with("status")))
     }
 }
 
@@ -133,14 +135,21 @@ fn part<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Result<Option<
     }
 }
 
-/// The field `name` of `fields` as a `T`, and a gap in `unread` when it does not read.
+/// The field `field` of `fields` as a `T`, and an error in `errors` when it does not read.
 fn read<T: serde::de::DeserializeOwned>(
     fields: &serde_json::Map<String, Value>,
     name: &str,
-    unread: &mut Vec<ViewGap>,
+    field: &str,
+    errors: &mut Vec<Status>,
 ) -> Option<T> {
-    part(fields.get(name)).unwrap_or_else(|message| {
-        unread.push(ViewGap::unread(name, GATEWAY_API, &message));
+    part(fields.get(field)).unwrap_or_else(|message| {
+        errors.push(Status::invalid_field(
+            GATEWAY_API_VERSION,
+            "HTTPRoute",
+            name,
+            field,
+            &message,
+        ));
         None
     })
 }
@@ -599,6 +608,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::status::FIELD_VALUE_INVALID;
 
     /// The `HTTPRoute` of the Gateway API 1.4 guides on HTTP routing and redirects, with the status
     /// a controller writes.
@@ -723,13 +733,11 @@ mod tests {
         .expect("a route");
         assert!(!route.reads());
         assert!(!route.spec_reads());
-        let paths: Vec<_> = route.unread.iter().map(|u| u.path.as_str()).collect();
-        assert_eq!(paths, ["spec"]);
-        assert!(
-            matches!(route.unread[0].reason, crate::ViewGapReason::Unread { .. }),
-            "{:?}",
-            route.unread
-        );
+        let causes: Vec<_> = route.errors.iter().flat_map(Status::causes).collect();
+        assert_eq!(causes.len(), 1, "{causes:?}");
+        assert_eq!(causes[0].field, "spec");
+        assert_eq!(causes[0].reason, FIELD_VALUE_INVALID);
+        assert_eq!(route.errors[0].reason, "Invalid");
         assert_eq!(route.spec, HttpRouteSpec::default());
         assert!(route.status.is_some());
         assert_eq!(route.metadata.name.as_deref(), Some("broken"));

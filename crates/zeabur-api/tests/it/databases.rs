@@ -333,7 +333,7 @@ mod tests {
             .map(|o| {
                 (
                     o["module"].as_str().unwrap(),
-                    o["state"].as_str().unwrap(),
+                    crate::read_error(o),
                     o["component"]["id"].as_str(),
                 )
             })
@@ -341,20 +341,16 @@ mod tests {
         assert_eq!(
             engines,
             [
-                ("cloudnative-pg", "not-installed", Some("cloudnative-pg")),
+                ("cloudnative-pg", "NotFound", Some("cloudnative-pg")),
                 (
                     "percona-server-mongodb",
-                    "not-installed",
+                    "NotFound",
                     Some("percona-mongodb")
                 ),
-                ("mongodb-kubernetes", "installed", None),
-                ("moco", "installed", Some("moco")),
-                ("mariadb-operator", "installed", Some("mariadb-operator")),
-                (
-                    "dragonfly-operator",
-                    "installed",
-                    Some("dragonfly-operator")
-                )
+                ("mongodb-kubernetes", "", None),
+                ("moco", "", Some("moco")),
+                ("mariadb-operator", "", Some("mariadb-operator")),
+                ("dragonfly-operator", "", Some("dragonfly-operator"))
             ]
         );
         let mysql = named(&answer, "mysql");
@@ -427,8 +423,8 @@ mod tests {
             .iter()
             .find(|o| o["module"] == "moco")
             .unwrap();
-        assert_eq!(moco["state"], "installed");
-        assert_eq!(moco["backups"], "refused");
+        assert_eq!(crate::read_error(moco), "");
+        assert_eq!(moco["backupsError"]["reason"], "Forbidden");
         let mysql = named(&answer, "mysql");
         assert_eq!(mysql["backups"]["runs"], json!([]));
         assert_eq!(
@@ -436,11 +432,11 @@ mod tests {
             "shop/mysql-backups"
         );
         assert!(
-            answer["unreadable"]
+            answer["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "jobs.batch"),
+                .any(|u| u["details"]["kind"] == "jobs"),
             "{answer}"
         );
     }
@@ -547,13 +543,13 @@ mod tests {
             .iter()
             .find(|o| o["module"] == "mongodb-kubernetes")
             .unwrap();
-        assert_eq!(operator["state"], "refused");
+        assert_eq!(crate::read_error(operator), "Forbidden");
         assert!(
-            answer["unreadable"]
+            answer["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "mongodbcommunity.mongodbcommunity.mongodb.com"),
+                .any(|u| u["details"]["kind"] == "mongodbcommunity"),
             "{answer}"
         );
         assert!(

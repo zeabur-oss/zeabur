@@ -4,7 +4,7 @@ import type {
   MetricsStoreSetting,
   ProjectUsage,
   ServiceHistory,
-  UnreadableView,
+  Status,
 } from "../src/api/zeabur.ts"
 import { answer, answerWith } from "./api.ts"
 import { expect, test } from "./fixtures.ts"
@@ -19,9 +19,11 @@ const page_ = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${
 const STORE = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
 const MiB = 2 ** 20
 
-const forbidden = (resource: string): UnreadableView => ({
-  resource,
-  kubernetes: { code: 403, reason: "Forbidden", message: `${resource} is forbidden` },
+const forbidden = (kind: string, group = "", name?: string): Status => ({
+  code: 403,
+  reason: "Forbidden",
+  message: `${group ? `${kind}.${group}` : kind} is forbidden`,
+  details: { kind, group, name },
 })
 
 function usage(
@@ -32,7 +34,7 @@ function usage(
     id: `projects/${namespace}/usage`,
     state,
     window: "15s",
-    unreadable: state === "unreadable" ? [forbidden("pods.metrics.k8s.io")] : [],
+    errors: state === "unreadable" ? [forbidden("pods", "metrics.k8s.io")] : [],
     pods: pods.map((p) => ({
       origin: { apiVersion: "metrics.k8s.io/v1beta1", kind: "PodMetrics", name: p.pod },
       pod: p.pod,
@@ -57,7 +59,7 @@ function history(
     times: state === "available" ? times : [],
     cpu: [],
     memory: [],
-    unreadable: [],
+    errors: [],
     ...extra,
   }
 }
@@ -147,16 +149,12 @@ test("history in each state: no store, not allowed, not answering, no samples", 
 
   await stubHistory(page, {
     ...history("unreadable"),
-    unreadable: [
-      forbidden("services/proxy (observability/vmsingle-vm-victoria-metrics-k8s-stack)"),
-    ],
+    errors: [forbidden("services/proxy", "", "vmsingle-vm-victoria-metrics-k8s-stack")],
   })
   await page.reload()
   await expect(panel).toContainText("Seeing usage history")
   await panel.getByRole("button", { name: "Details" }).click()
-  await expect(panel).toContainText(
-    "get services/proxy (observability/vmsingle-vm-victoria-metrics-k8s-stack)",
-  )
+  await expect(panel).toContainText("get services/proxy")
 
   await stubHistory(page, { ...history("unavailable"), message: "no endpoints available" })
   await page.reload()
@@ -202,9 +200,9 @@ test("the metrics store setting says where it is kept, who may change it, and sa
     default: STORE,
     source: "default",
     storedIn: { apiVersion: "v1", kind: "ConfigMap", namespace: "zeabur", name: "zeabur-settings" },
-    canChange: "allowed",
+    canChange: { allowed: true },
     state: "not-configured",
-    unreadable: [],
+    errors: [],
   }
   let saved: unknown
   await answer(page, "getMetricsStore", [], setting)

@@ -24,42 +24,25 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::KubernetesStatus;
-use zeabur_kube::Unreadable;
+use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
-    Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service, WorkloadKind,
+    AccessReview, Endpoint, Health, Origin, Project, ProjectDetails, ProjectHealth, Route, Service,
+    WorkloadKind,
 };
 
-use crate::projects::namespace::Permission;
-
-/// A kind the person could not read, and kube-apiserver's answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UnreadableView {
-    /// The resource (`secrets`, `deployments.apps`, …).
-    pub resource: String,
-    /// kube-apiserver's answer.
-    pub kubernetes: KubernetesStatus,
-}
-
-impl From<Unreadable> for UnreadableView {
-    fn from(u: Unreadable) -> Self {
-        Self {
-            resource: u.resource,
-            kubernetes: u.status,
-        }
+/// kube-apiserver's refusal of a list of `resource` in `group`, naming the resource in `details`
+/// as `NewForbidden` does when the answer did not.
+pub(crate) fn refused(group: &str, resource: &str, status: Status) -> Status {
+    zeabur_kube::Unreadable {
+        resource: if group.is_empty() {
+            resource.to_owned()
+        } else {
+            format!("{resource}.{group}")
+        },
+        status,
     }
-}
-
-/// An object of another product that Zeabur read but does not know the shape of.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UndecodedView {
-    /// The object.
-    pub origin: Origin,
-    /// Why it does not decode.
-    pub error: String,
+    .into_status()
 }
 
 /// Who the cluster says the person is.
@@ -100,16 +83,16 @@ pub struct Cluster {
 
 /// What the person may change in the cluster itself, one cluster-wide `SelfSubjectAccessReview`
 /// per action. A binding in one namespace, even of `cluster-admin`, allows none of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterRights {
     /// Change nodes (labels, taints, cordon): `patch` on nodes.
-    pub change_nodes: Permission,
+    pub change_nodes: AccessReview,
     /// Remove nodes: `delete` on nodes.
-    pub delete_nodes: Permission,
+    pub delete_nodes: AccessReview,
     /// Set up Velero backups: `create` on `schedules.velero.io` in every namespace. The backups
     /// page asks again in Velero's own namespace.
-    pub change_backups: Permission,
+    pub change_backups: AccessReview,
 }
 
 impl ClusterRights {
@@ -300,7 +283,7 @@ pub struct ProjectSummary {
     /// Whether the person may adopt it, as `canAdopt` of the namespace. Only for namespaces that
     /// are not projects yet, not deleted and not kept by Kubernetes.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub can_adopt: Option<Permission>,
+    pub can_adopt: Option<AccessReview>,
 }
 
 /// One service of a project in the list: which it is, how healthy and why, without its
@@ -337,7 +320,7 @@ pub struct ProjectList {
     /// Adopted projects first, then the other namespaces, each sorted by name.
     pub items: Vec<ProjectSummary>,
     /// Whether the person may create a project (`create` on `namespaces`, cluster-wide).
-    pub can_create: Permission,
+    pub can_create: AccessReview,
 }
 
 /// A project: its services, the resources they use and how they relate, read as the person.
@@ -355,7 +338,7 @@ pub struct ProjectDocument {
     #[serde(flatten)]
     pub project: Project,
     /// Kinds the person could not list; the projection is missing what they hide.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// What the integrations add, by module; a module whose API is not served adds nothing.
     pub extensions: ProjectExtensions,
 }
@@ -387,7 +370,7 @@ pub struct ServiceDocument {
     /// The Ingresses routing to them, in the order of `routeNames`.
     pub routes: Vec<Route>,
     /// Kinds the person could not list.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// One event about an object.
@@ -767,7 +750,7 @@ pub struct NodeList {
     /// Whether the nodes' disks could be read.
     pub disk: DiskState,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// The thresholds the nodes are judged by.
     pub thresholds: crate::cluster::node_health::NodeThresholds,
     /// Each kind of issue over every node that has it, worst first.
@@ -818,7 +801,7 @@ pub struct Upgrades {
     /// Nodes system-upgrade-controller is upgrading now.
     pub upgrading: Vec<String>,
     /// What could not be read (nodes, Plans); the rest is still right.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// What the integrations add, by module; a module whose component is not installed adds
     /// nothing.
     pub extensions: UpgradeExtensions,
