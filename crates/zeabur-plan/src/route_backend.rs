@@ -157,9 +157,13 @@ impl RouteBackend for TraefikIngress {
                     format!("Ingress {name} does not route to the service."),
                 )
             })?;
-        let has_rules = object.pointer("/spec/rules").is_some();
         let index = planner.working(ingress_target(name), object);
         planner.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
+        let has_rules = planner
+            .objects
+            .get(index)
+            .and_then(|w| w.current.pointer("/spec/rules"))
+            .is_some();
         let rule = json!({"host": host.hostname, "http": {"paths": [
             {"path": "/", "pathType": "Prefix", "backend": to_json(&backend)?}]}});
         let operation = if has_rules {
