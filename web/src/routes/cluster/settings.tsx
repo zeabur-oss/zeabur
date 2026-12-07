@@ -75,8 +75,7 @@ function NameForm({ setting, cluster }: { setting: NameSetting; cluster: Schemas
       toast.success(t("settings.storeSaved"))
     },
   })
-  const keeps = Boolean(setting.storedIn)
-  const editable = keeps && !setting.canChange.denied
+  const { keeps, editable } = rightsOf(setting)
   const changed = draft.trim() !== "" && draft.trim() !== cluster.name
   const source = <span className="text-xs text-muted-foreground">{nameSourceOf(cluster, t)}</span>
   const who = (
@@ -167,8 +166,7 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
       toast.success(t("settings.storeSaved"))
     },
   })
-  const keeps = Boolean(setting.storedIn)
-  const editable = keeps && !setting.canChange.denied
+  const { keeps, editable } = rightsOf(setting)
   const changed = draft.trim() !== setting.service
   const isDefault = setting.service === setting.default
   const defaultMark = isDefault ? (
@@ -491,4 +489,10 @@ function AddDeviceBoundPasskey() {
       )}
     </p>
   )
+}
+
+/** Whether Zeabur keeps the setting, and whether the person may change it there. */
+function rightsOf(setting: { storedIn?: Schemas.Origin | null; canChange: Schemas.AccessReview }) {
+  const keeps = Boolean(setting.storedIn)
+  return { keeps, editable: keeps && !setting.canChange.denied }
 }

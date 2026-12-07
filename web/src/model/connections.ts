@@ -61,6 +61,12 @@ export function edgesOf(project: Document): Edge[] {
 /** An edge from a public domain to the service it routes to. */
 export const isDomainEdge = (edge: Edge) => edge.from.startsWith("domain:")
 
+/** The id at the other end of `edge` from the service, and that service when it is one. */
+export function otherEnd(edge: Edge, direction: "in" | "out", services: Service[]) {
+  const id = direction === "out" ? edge.to : edge.from
+  return { id, service: services.find((s) => serviceId(s) === id) }
+}
+
 export function neighboursOf(edges: Edge[], service: Service) {
   const id = serviceId(service)
   return {
