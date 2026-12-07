@@ -1,17 +1,17 @@
 import type { Page } from "@playwright/test"
 
+import type { LogHistory } from "../src/api/zeabur.ts"
+import { answer, refuse } from "./api.ts"
 import { expect, test } from "./fixtures.ts"
 
-// /logs/history is stubbed (page.route) for each state but the first: local mode runs without
+// /logs/history is stubbed for each state but the first: local mode runs without
 // Zeabur Proxy. ZEABUR_E2E_NAMESPACE, ZEABUR_E2E_SERVICE and ZEABUR_E2E_POD as in ui.spec.ts.
 const env = (name: string, fallback = "") => process.env[name] ?? fallback
 const namespace = env("ZEABUR_E2E_NAMESPACE")
 const service = env("ZEABUR_E2E_SERVICE", "talker")
 const pod = env("ZEABUR_E2E_POD")
 const logsPage = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=logs`
-const historyPath = /\/api\/v1\/projects\/[^/]+\/services\/[^/]+\/[^/]+\/logs\/history(\?.*)?$/
-
-function logHistory(state: string, extra: object = {}) {
+function logHistory(state: LogHistory["state"], extra: Partial<LogHistory> = {}): LogHistory {
   return {
     id: `projects/${namespace}/services/deployment/${service}/logs/history`,
     state,
@@ -25,11 +25,8 @@ function logHistory(state: string, extra: object = {}) {
   }
 }
 
-async function stub(page: Page, body: object) {
-  await page.unroute(historyPath)
-  await page.route(historyPath, (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify(body) }),
-  )
+async function stub(page: Page, body: LogHistory) {
+  await answer(page, "getServiceLogHistory", [namespace, "deployment", service], body)
 }
 
 async function openHistory(page: Page) {
@@ -118,24 +115,16 @@ test("a container that has not started says so and stays, instead of reloading",
   page,
 }) => {
   // The kubelet's refusal for a container still pulling its image, as Zeabur answers it.
-  const logPath = /\/api\/v1\/projects\/[^/]+\/pods\/[^/]+\/logs(\?.*)?$/
-  let reads = 0
-  await page.route(logPath, (route) => {
-    reads += 1
-    return route.fulfill({
-      status: 404,
-      contentType: "application/problem+json",
-      body: JSON.stringify({
-        type: "/problems/log-unavailable",
-        title: "The log is not available",
-        status: 404,
-        detail: `There is no log of pod ${pod} yet: the container has not started.`,
-        fix: "Wait for the container to start; the replica's events say what it is waiting for.",
-        fixKey: { key: "problem.logUnavailable.fix.notStarted" },
-        kind: "log-unavailable",
-        unavailableLog: "not-started",
-      }),
-    })
+  const reads = await refuse(page, "getPodLogs", [namespace, pod], {
+    type: "/problems/log-unavailable",
+    title: "The log is not available",
+    status: 404,
+    detail: `There is no log of pod ${pod} yet: the container has not started.`,
+    fix: "Wait for the container to start; the replica's events say what it is waiting for.",
+    fixKey: { key: "problem.logUnavailable.fix.notStarted" },
+    kind: "log-unavailable",
+    summary: { key: "problem.summary.log-unavailable" },
+    unavailableLog: "not-started",
   })
   await page.goto(logsPage)
   const logs = page.getByRole("tabpanel", { name: "Logs" })
@@ -145,5 +134,5 @@ test("a container that has not started says so and stays, instead of reloading",
   await page.waitForResponse((response) => new URL(response.url()).pathname === projectPath)
   await page.waitForResponse((response) => new URL(response.url()).pathname === projectPath)
   await expect(logs).toContainText("No log yet: the container has not started.")
-  expect(reads).toBe(1)
+  expect(reads()).toBe(1)
 })

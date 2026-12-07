@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import * as api from "./api.ts"
 import { expect, test } from "./fixtures.ts"
 
 // A click answers before its data or code arrives. Runs where ui.spec.ts runs, with its variables.
@@ -13,12 +14,17 @@ test.beforeAll(() => {
   if (!namespace) throw new Error("ZEABUR_E2E_NAMESPACE is not set")
 })
 
-/** Holds the requests `match` selects until `release`; none is answered before. */
-async function hold(page: Page, match: (url: URL) => boolean) {
+function released() {
   let release!: () => void
-  const released = new Promise<void>((resolve) => (release = resolve))
-  await page.route(match, async (route) => {
-    await released
+  const until = new Promise<void>((resolve) => (release = resolve))
+  return { until, release }
+}
+
+/** Holds the plan dialog's code until `release`. */
+async function holdPlanChunk(page: Page) {
+  const { until, release } = released()
+  await page.route(/\/assets\/plan-dialog-[^/]*\.js$/, async (route) => {
+    await until
     await route.continue().catch(() => undefined)
   })
   return release
@@ -26,15 +32,18 @@ async function hold(page: Page, match: (url: URL) => boolean) {
 
 // The project page waits for its events, which Home never reads. Home can already hold the
 // project and its namespace: a problem row reads the namespace to offer its logs.
-const projectEvents = (url: URL) => url.pathname === `/api/v1/projects/${namespace}/events`
-const planChunk = (url: URL) => /\/assets\/plan-dialog-[^/]*\.js$/.test(url.pathname)
+async function holdProjectEvents(page: Page) {
+  const { until, release } = released()
+  await api.hold(page, "listProjectEvents", [namespace], until)
+  return release
+}
 
 // The router swaps the old page for the route's skeleton after its pending delay (1 s), so what
 // stood under the bar is read when the bar appears, not by a later assertion.
 async function navigateWhileHeld(page: Page) {
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-  const release = await hold(page, projectEvents)
+  const release = await holdProjectEvents(page)
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {
       if (!document.querySelector('[role="progressbar"]')) return
@@ -50,7 +59,7 @@ async function navigateWhileHeld(page: Page) {
 const underBar = (page: Page) => page.evaluate(() => window.underBar)
 
 async function saveWhileHeld(page: Page) {
-  const release = await hold(page, planChunk)
+  const release = await holdPlanChunk(page)
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await panel.getByRole("button", { name: "Edit", exact: true }).click()

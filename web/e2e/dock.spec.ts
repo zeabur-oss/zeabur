@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ServerFrame } from "../src/api/zeabur.ts"
 import { expect, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -133,7 +134,7 @@ test("a terminal closed for being idle keeps its tab and reopens", async ({ page
   let opened = 0
   await page.routeWebSocket(/\/exec/, (socket) => {
     opened += 1
-    socket.send(JSON.stringify({ type: "ready", container: healthy }))
+    socket.send(JSON.stringify({ type: "ready", container: healthy } satisfies ServerFrame))
     socket.send(Buffer.from("$ "))
     if (opened === 1) setTimeout(() => socket.close({ code: 4001, reason: "idle" }), 400)
   })

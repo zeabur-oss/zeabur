@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test"
 
+import { answer, change } from "./api.ts"
 import { expect, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -233,26 +234,19 @@ for (const width of [1440, 390, 1960]) {
 }
 
 test("the account card's lines share one left edge", async ({ page }) => {
-  await page.route("**/api/v1/session", (route) => route.fulfill({ json: { signsIn: true } }))
-  await page.route("**/api/v1/whoami", (route) =>
-    route.fulfill({
-      json: {
-        username: "zeabur:ada.lovelace.with.a.rather.long.address@example.com",
-        groups: ["system:authenticated"],
-        member: true,
-        admin: false,
-      },
-    }),
-  )
-  await page.route("**/api/v1/cluster", (route) =>
-    route.fulfill({
-      json: {
-        name: "zeabur-l2",
-        nameSource: "install",
-        kubernetesVersion: "v1.36.5+k3s1",
-      },
-    }),
-  )
+  await answer(page, "getSession", [], { signsIn: true })
+  await answer(page, "getWhoAmI", [], {
+    username: "zeabur:ada.lovelace.with.a.rather.long.address@example.com",
+    groups: ["system:authenticated"],
+    member: true,
+    admin: false,
+  })
+  await change(page, "getCluster", [], (cluster) => ({
+    ...cluster,
+    name: "zeabur-l2",
+    nameSource: "install" as const,
+    kubernetesVersion: "v1.36.5+k3s1",
+  }))
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("/")
   const card = page
