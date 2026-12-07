@@ -1,5 +1,6 @@
 // JSON values written as YAML block style, for objects a form made: strings that YAML would read
-// as something else are quoted.
+// as something else, in YAML 1.1 as Helm reads it, are quoted. The `yaml` package does this too,
+// but only the lazy map editor loads it; the component review would load it for this alone.
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined }
 
 const plain = /^[A-Za-z0-9/._-][A-Za-z0-9/._ :-]*$/

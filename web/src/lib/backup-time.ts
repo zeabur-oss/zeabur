@@ -1,4 +1,6 @@
-// When a backup runs. Controllers read cron in UTC; the form shows the browser's time.
+// When a backup runs. Controllers read cron in UTC; the form shows the browser's time, which only
+// the browser knows. `backupTimeOf` reads only the shape `backupCron` writes, so the form can
+// edit it; `parseCron` in ./cron.ts puts many more shapes into words.
 import type { Translate } from "@/i18n"
 
 const DAY = 24 * 60

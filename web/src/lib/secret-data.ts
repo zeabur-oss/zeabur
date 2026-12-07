@@ -1,4 +1,4 @@
-// A Secret's `data` values as the objects API sends them, in base64.
+// A Secret's `data` values as the objects API sends them, in base64, Kubernetes' own shape.
 
 export interface SecretValue {
   bytes: Uint8Array<ArrayBuffer>

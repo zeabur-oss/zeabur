@@ -1,5 +1,6 @@
 // Where an object lives in the objects API (`group/version/resource/name`, `core` for the empty
 // group), for the kinds the projection names and for any object the Objects page lists.
+// `addressOf` keeps a kind-to-resource table that the API should send instead (#1320).
 import type { ObjectAddress } from "@/api/queries"
 
 /** The API resource of each kind the projection names. */
