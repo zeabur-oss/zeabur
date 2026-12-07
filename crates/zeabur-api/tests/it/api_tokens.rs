@@ -381,12 +381,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(
-            cluster
-                .inspect(|s| s.issued_tokens.clone())
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(cluster.inspect(|s| s.issued_tokens.len()).unwrap(), 0);
     }
 
     #[tokio::test]
