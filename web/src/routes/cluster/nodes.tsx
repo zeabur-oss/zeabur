@@ -418,7 +418,7 @@ function NodeHeader() {
   const t = useT()
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 type-meta text-muted-foreground md:hidden">
+      <div className="flex flex-wrap items-center gap-x-3 type-meta text-muted-foreground">
         <span>{t("cluster.memory")}</span>
         <MemoryLegend />
       </div>
@@ -428,10 +428,7 @@ function NodeHeader() {
       >
         <span>{t("cluster.nodes")}</span>
         <span>{t("cluster.cpu")}</span>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>{t("cluster.memory")}</span>
-          <MemoryLegend />
-        </div>
+        <span>{t("cluster.memory")}</span>
         <span>{t("cluster.disk")}</span>
         <span>{t("pod.pods")}</span>
         <span />

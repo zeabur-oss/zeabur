@@ -21,7 +21,7 @@
   --grid-template-columns-attention: minmax(12rem, 1.3fr) minmax(10rem, 1fr) minmax(10rem, 1fr) auto;
   --grid-template-columns-warning: minmax(10rem, 1fr) minmax(0, 2fr) auto;
   --grid-template-columns-nodes: minmax(14rem, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr)
-    4.5rem auto;
+    4.5rem 4rem;
   --grid-template-columns-member: minmax(0, 3fr) minmax(8rem, 2fr) 8rem 9rem 4.5rem;
   --grid-template-columns-member-phone: minmax(0, 1fr) auto auto;
   --grid-template-columns-invitation-phone: minmax(0, 1fr) auto;
