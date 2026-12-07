@@ -428,7 +428,7 @@ function Summary({
         {!isHealthy(status) && !explained && !buildSaid ? <Exceptions service={service} /> : null}
         {warnings > 0 ? (
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
-            {t("overview.warnings", warnings)}
+            {t("overview.recentWarnings", warnings)}
             <More onClick={() => onTab("deployments")}>{t("overview.seeDeployments")}</More>
           </p>
         ) : null}

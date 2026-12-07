@@ -218,7 +218,7 @@ describe("verdictOf", () => {
       resolved: ["198.51.100.7"],
       setup: "elsewhere",
     }
-    const of = (r: Route, checks = none) =>
+    const of = (r: Route, checks: (address: string) => BrowserCheck | undefined = none) =>
       verdictOf({ verdict: running, said: said(), routes: [r], checks })
     expect(of(withDomain(route("shop.example.com", "unknown"), missing))).toMatchObject({
       tone: "fail",
