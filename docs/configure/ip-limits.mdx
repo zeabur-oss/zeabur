@@ -28,14 +28,14 @@ Under **Password and allowed IPs**, click the button in the Ingress's row, turn 
 
 ### Review and apply
 
-Click **Add to changes**, then review and apply from the bottom of the page. The list applies to every domain on the Ingress, which the panel names, and to its rules without a host.
+Click **Add to changes**, then review and apply from the bottom of the page. The panel lists the Ingress's domains. The list applies to all of them, and to the Ingress's rules without a hostname.
 
 Other IPs receive a 403 when they access a domain. The restriction runs first in the Ingress middleware chain, before redirects and password protection.
 
 </Step>
 </Steps>
 
-To remove the restriction, return to the same panel and turn off the switch. Each change replaces the entire previous list. An Ingress with a list shows **Some IPs only** in its row. If Zeabur OSS can't read the list, the panel shows the error instead of the switch and changes nothing in the list.
+To remove the restriction, return to the same panel and turn off the switch. Each change replaces the entire previous list. An Ingress with a list shows **Some IPs only** in its row. If Zeabur OSS can't read the list, the panel shows the error in place of the switch, and the list stays as it is.
 
 ### The IP Traefik sees
 
