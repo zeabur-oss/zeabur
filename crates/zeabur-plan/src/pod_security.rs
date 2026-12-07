@@ -27,6 +27,10 @@ use crate::plan::{
 };
 
 /// A `securityContext` to write: where, who may own it, and its value before and after.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 struct Edit {
     pointer: String,
     name_test: Option<(String, String)>,
@@ -36,6 +40,10 @@ struct Edit {
     after: Option<Value>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn object(value: Option<&Value>) -> Map<String, Value> {
     value
         .and_then(Value::as_object)
@@ -43,16 +51,29 @@ fn object(value: Option<&Value>) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn non_empty(map: Map<String, Value>) -> Option<Value> {
     (!map.is_empty()).then_some(Value::Object(map))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn seccomp(map: &Map<String, Value>) -> Option<&str> {
     map.get("seccompProfile")
         .and_then(|p| p.get("type"))
         .and_then(Value::as_str)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn pod_context(before: Option<&Value>, profile: PodSecurityLevel) -> Option<Value> {
     let mut map = object(before);
     if profile == PodSecurityLevel::Restricted {
@@ -69,6 +90,10 @@ fn pod_context(before: Option<&Value>, profile: PodSecurityLevel) -> Option<Valu
     non_empty(map)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn container_context(before: Option<&Value>, profile: PodSecurityLevel) -> Option<Value> {
     let mut map = object(before);
     let mut capabilities = object(map.get("capabilities"));
@@ -109,6 +134,11 @@ fn container_context(before: Option<&Value>, profile: PodSecurityLevel) -> Optio
 
 /// The `securityContext` edits of the pod and each of its containers, `spec` being the pod
 /// spec at `spec_pointer` of a workload of `kind`.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn edits(
     spec: &Value,
     kind: WorkloadKind,
@@ -169,6 +199,10 @@ fn spec_tokens(kind: WorkloadKind) -> Vec<&'static str> {
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn security_profile(
         &mut self,
         reference: &WorkloadRef,

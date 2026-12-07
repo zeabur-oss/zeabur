@@ -3,6 +3,14 @@
 
 // A Windows release build is a GUI program, with no console window beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
 
 mod chrome;
 mod cluster;

@@ -42,6 +42,10 @@ pub struct ServedKind {
 ///
 /// When the YAML does not read, or holds no object or more than one.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn created_object(change: &Change) -> Option<Result<Value, PlanError>> {
     let Change::Create { object, yaml } = change else {
         return None;
@@ -52,6 +56,10 @@ pub fn created_object(change: &Change) -> Option<Result<Value, PlanError>> {
     )
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn read_yaml(yaml: &str) -> Result<Value, PlanError> {
     let objects: Vec<Value> = serde_saphyr::from_multiple(yaml).map_err(|e| {
         let mut refused = error(
@@ -121,6 +129,11 @@ pub fn create_order(objects: &[(&str, &str)]) -> Vec<usize> {
 
 /// The indices of `changes` in the order they are planned: every other change as asked, then
 /// the creations in dependency order, each rank in the order written.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn order(changes: &[Change]) -> Vec<usize> {
     let mut keyed: Vec<(u8, usize)> = changes
         .iter()
@@ -174,6 +187,11 @@ impl Planner<'_> {
     }
 
     /// The same for an object the planner made itself.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn create_object(&mut self, object: &Value, index: usize) -> Result<(), PlanError> {
         let target = self.created_target(object)?;
         let namespace = self.input.snapshot.namespace.clone();
@@ -210,6 +228,11 @@ impl Planner<'_> {
     }
 
     /// The object a create makes, once it is known to be one the project may hold.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn created_target(&self, object: &Value) -> Result<Target, PlanError> {
         if !object.is_object() {
             return Err(error(
@@ -306,6 +329,10 @@ impl Planner<'_> {
 
 /// Refuses an object whose `zeabur.com/database` label is not a database name: the operators
 /// derive longer names from it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn check_database_label(object: &Value) -> Result<(), PlanError> {
     let label = meta_of(object)
         .labels

@@ -7,6 +7,14 @@
 //! as one replica; a restart signs everyone out.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
 
 mod components;
 mod config;

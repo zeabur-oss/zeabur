@@ -131,6 +131,10 @@ fn certificates() -> ResourceRef {
 }
 
 /// The `tls` entries of Ingress `object`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn tls_of(object: &Value) -> Vec<IngressTLS> {
     read_ingress(object)
         .spec
@@ -175,6 +179,10 @@ fn with_own_entry(tls: &[IngressTLS], hostname: &str, secret: &str) -> Vec<Ingre
 }
 
 /// Whether Ingress `object` names an issuer and routes hostnames other than `hostname`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn issuing_others(object: &Value, hostname: &str) -> bool {
     let annotations = meta_of(object).annotations.unwrap_or_default();
     let named = [CLUSTER_ISSUER, ISSUER]
@@ -217,6 +225,10 @@ fn refuse_move(
 /// Ingress `name` for `hostname` alone, from Ingress `from`: its rules for the hostname, its
 /// class, labels and annotations, without the issuer and the
 /// middlewares Zeabur made for `from`. `pages` is the new Ingress's own errors middleware.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn moved_ingress(
     from: &Value,
     namespace: &str,
@@ -275,10 +287,18 @@ fn moved_ingress(
 }
 
 /// The Secret the `tls` entry of `hostname` names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn listed_secret(object: &Value, hostname: &str) -> Option<String> {
     listed(&tls_of(object), hostname).and_then(|t| t.secret_name.clone())
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn rule_hosts(object: &Value) -> Vec<String> {
     crate::route::ingress_hosts(object)
 }
@@ -532,6 +552,10 @@ impl Planner<'_> {
     }
 
     /// The operations that make the Ingress name `issuer` only, or no issuer for `None`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn annotate(
         &mut self,
         index: usize,
@@ -575,6 +599,11 @@ impl Planner<'_> {
         Ok(operations)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn set_tls(
         &mut self,
         index: usize,

@@ -1,4 +1,9 @@
 #![doc = include_str!("../README.md")]
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "development tool, not shipped"
+)]
 
 mod checkout;
 mod dev_cluster;

@@ -15,11 +15,16 @@ use std::collections::BTreeMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_model::{
     Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object is the provider's own kind, sent for the run as it is"
+)]
+type ProviderObject = serde_json::Value;
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -158,7 +163,7 @@ pub struct Schedule {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     // Edge: the object is the provider's own kind, sent for the run as it is.
-    pub run_now: Option<Value>,
+    pub run_now: Option<ProviderObject>,
     /// The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]

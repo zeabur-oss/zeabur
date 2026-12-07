@@ -8,6 +8,12 @@
 //! `scripts/builder-crds.sh` copies that CRD next to this file; a pin without its copy fails here,
 //! so a Builder release that changes the `Build` fails the pull request that moves the pin.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

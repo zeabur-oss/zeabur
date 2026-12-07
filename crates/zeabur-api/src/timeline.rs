@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
+#[expect(clippy::disallowed_types, reason = "`FieldsV1` holds the trie as JSON")]
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
@@ -225,6 +226,7 @@ impl FieldsTrie {
 /// The fields a `fieldsV1` trie owns, to two levels under `spec` and one under `metadata`.
 ///
 /// The trie is a raw wire format and an edge: `FieldsV1` holds it as JSON.
+#[expect(clippy::disallowed_types, reason = "`FieldsV1` holds it as JSON")]
 fn owned_fields(fields: &Value) -> Vec<String> {
     let Ok(trie) = FieldsTrie::deserialize(fields) else {
         return Vec::new();

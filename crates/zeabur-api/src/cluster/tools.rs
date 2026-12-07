@@ -190,6 +190,10 @@ pub(crate) async fn plan(
               Problems<403>,
               Problems<409>,
               Problems<422>))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,

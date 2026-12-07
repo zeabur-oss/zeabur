@@ -73,6 +73,10 @@ async fn facts(cluster: &dyn Cluster) -> Result<Facts, ApiError> {
 }
 
 /// The cluster's `IngressClasses`; a refusal is added to `unreadable` and gives none.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a module reads any kind through the generic list path"
+)]
 pub(crate) async fn ingress_class_facts(
     cluster: &dyn Cluster,
     unreadable: &mut Vec<Status>,

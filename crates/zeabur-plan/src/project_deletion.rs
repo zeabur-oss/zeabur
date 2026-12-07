@@ -65,13 +65,19 @@ use crate::checks::ResourceRef;
 use crate::json::{meta_of, read_at, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+type WorkingObject = Value;
+
 /// An object of the project, as read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectObject {
     /// Its resource.
     pub resource: ResourceRef,
     /// The object, with `kind` and `metadata`.
-    pub object: Value,
+    pub object: WorkingObject,
 }
 
 /// What deleting the project reads beyond the project's objects.
@@ -406,6 +412,11 @@ impl<'a> Planner<'a> {
 
     /// The project's Namespace as read, refused when it is not a project of the person's to
     /// delete.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn project_namespace(
         &self,
         deletion: &DeletionInput,
@@ -425,6 +436,10 @@ impl<'a> Planner<'a> {
         Ok((object, meta))
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn push_deletion(&mut self, target: Target, object: Value, foreground: bool) {
         self.objects.push(Working {
             target,
@@ -438,6 +453,10 @@ impl<'a> Planner<'a> {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn kind_text(object: &Value) -> String {
     read_at(object, "/kind").unwrap_or_default()
 }
@@ -543,6 +562,10 @@ fn refuse_namespace(
 }
 
 /// The objects Helm, Argo CD or Flux manages, by tool: the tool can create them again.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn recreated(
     namespace: &ObjectMeta,
     snapshot: &zeabur_graph::Snapshot,

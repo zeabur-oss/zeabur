@@ -234,6 +234,11 @@ pub enum Finding {
 /// # Errors
 ///
 /// When the YAML does not read, is too large, or holds no services.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 pub fn convert(request: &ComposeRequest, wait_image: &str) -> Result<Conversion, PlanError> {
     if request.yaml.len() > MAX_YAML {
         return Err(error(
@@ -304,6 +309,10 @@ struct Reader {
 }
 
 impl Reader {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a Compose file the person wrote, read as it is"
+    )]
     fn interpolate(&mut self, value: Value) -> Value {
         match value {
             Value::String(text) => Value::String(self.text(&text)),
@@ -409,6 +418,11 @@ fn label(text: &str, max: usize) -> String {
     out.trim_end_matches('-').to_owned()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn service(
     compose_name: &str,
     name: &str,
@@ -457,6 +471,11 @@ fn service(
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn refused_fields(spec: &Value, findings: &mut Vec<Finding>) {
     if spec.get("privileged").and_then(Value::as_bool) == Some(true) {
         findings.push(Finding::Privileged);
@@ -492,12 +511,20 @@ fn counterpart(image: &str) -> Option<Counterpart> {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn strings(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
         .map_or_else(Vec::new, |items| items.iter().filter_map(scalar).collect())
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn scalar(value: &Value) -> Option<String> {
     match value {
         Value::String(s) => Some(s.clone()),
@@ -508,6 +535,10 @@ fn scalar(value: &Value) -> Option<String> {
 }
 
 /// `command` and `entrypoint`: a list as it is, a string split as a shell does.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn words(value: Option<&Value>) -> Vec<String> {
     match value {
         Some(Value::String(line)) => split_words(line),
@@ -555,6 +586,11 @@ fn split_words(line: &str) -> Vec<String> {
 }
 
 /// The container ports, and whether Compose publishes any on the host.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn ports(spec: &Value, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
     let mut found: Vec<u16> = Vec::new();
     let mut published = false;
@@ -602,10 +638,19 @@ fn ports(spec: &Value, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
     (found, published)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn port_number(value: &Value) -> Option<u16> {
     scalar(value)?.parse().ok().filter(|p| *p > 0)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn depends_on(spec: &Value) -> Vec<String> {
     match spec.get("depends_on") {
         Some(Value::Object(map)) => map.keys().cloned().collect(),
@@ -614,6 +659,11 @@ fn depends_on(spec: &Value) -> Vec<String> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn replicas(spec: &Value) -> u32 {
     let asked = spec
         .pointer("/deploy/replicas")
@@ -624,6 +674,11 @@ fn replicas(spec: &Value) -> u32 {
 }
 
 /// `env_file` first, then `environment` over it.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn variables(
     spec: &Value,
     request: &ComposeRequest,
@@ -671,6 +726,10 @@ fn variables(
     out
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn env_file_paths(value: Option<&Value>) -> Vec<(String, bool)> {
     match value {
         Some(Value::String(path)) => vec![(path.clone(), true)],
@@ -709,6 +768,11 @@ fn parse_env(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn volumes(spec: &Value, findings: &mut Vec<Finding>) -> Vec<ComposeVolume> {
     let mut out: Vec<ComposeVolume> = Vec::new();
     for entry in spec
@@ -782,6 +846,10 @@ fn short_volume(text: &str) -> (Mount, String, Option<String>, bool) {
     (kind, source.to_owned(), target, read_only)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn long_volume(map: &Map<String, Value>) -> (Mount, String, Option<String>, bool) {
     let text = |key: &str| map.get(key).and_then(Value::as_str).unwrap_or_default();
     let kind = match text("type") {
@@ -798,6 +866,11 @@ fn long_volume(map: &Map<String, Value>) -> (Mount, String, Option<String>, bool
 }
 
 /// Named volumes that several services mount: each service gets its own claim, so say so.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn mark_shared_volumes(out: &mut [ComposeService], services: &Map<String, Value>) {
     let mut users: BTreeMap<String, usize> = BTreeMap::new();
     let named: Vec<Vec<String>> = services
@@ -913,6 +986,11 @@ const URL_SCHEMES: [&str; 8] = [
 ];
 
 /// Marks the variables of other services that point at a database service.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
 fn link_databases(out: &mut [ComposeService], services: &Map<String, Value>, reader: &mut Reader) {
     let databases: Vec<(String, Vec<String>, Credentials)> = out
         .iter()

@@ -4,6 +4,10 @@
 use std::collections::BTreeSet;
 
 use k8s_openapi::api::networking::v1::Ingress;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 use zeabur_model::http_route::HttpRoute;
 
@@ -53,6 +57,10 @@ impl RouteKind {
     /// # Errors
     ///
     /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn hosts(self, object: &Value) -> Result<Vec<String>, PlanError> {
         match self {
             Self::Ingress => Ok(ingress_hosts(object)),
@@ -65,6 +73,10 @@ impl RouteKind {
     /// # Errors
     ///
     /// When an `HTTPRoute` does not read ([`read_http_route`]).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn services(self, object: &Value) -> Result<BTreeSet<String>, PlanError> {
         match self {
             Self::Ingress => Ok(ingress_services(object)),
@@ -81,11 +93,19 @@ impl RouteKind {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn read_ingress(object: &Value) -> Ingress {
     serde_json::from_value(object.clone()).unwrap_or_default()
 }
 
 /// The hostnames of Ingress `object`, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn ingress_hosts(object: &Value) -> Vec<String> {
     read_ingress(object)
         .spec
@@ -96,6 +116,10 @@ pub(crate) fn ingress_hosts(object: &Value) -> Vec<String> {
 }
 
 /// The names of the Services Ingress `object` sends to.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn ingress_services(object: &Value) -> BTreeSet<String> {
     read_ingress(object)
         .spec
@@ -114,6 +138,10 @@ pub(crate) fn ingress_services(object: &Value) -> BTreeSet<String> {
 ///
 /// When a field Zeabur reads has the wrong type. The error names the route and the field.
 /// Reading it as a route without rules would let a plan miss its hostnames and backends.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn read_http_route(object: &Value) -> Result<HttpRoute, PlanError> {
     HttpRoute::from_value(object.clone()).map_err(|e| unreadable_route(&e.to_string()))
 }

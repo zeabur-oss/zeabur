@@ -9,7 +9,17 @@
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
 use serde::Deserialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the graph reads objects of any kind as on the wire"
+)]
 use serde_json::Value;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the JSON object the free-form `fieldsV1` key holds"
+)]
+type KeyJson = Value;
 
 /// One step of a field path, in `managedFields` terms.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +29,7 @@ pub enum Step {
     /// The entry of a keyed list whose fields equal these (`k:{…}`).
     ///
     /// Edge: the JSON object the free-form `fieldsV1` key holds.
-    Key(Value),
+    Key(KeyJson),
 }
 
 impl Step {
@@ -36,6 +46,7 @@ impl Step {
     }
 
     /// Edge: a `k:` token holds free-form JSON.
+    #[expect(clippy::disallowed_types, reason = "a `k:` token holds free-form JSON")]
     fn matches(&self, token: &str) -> bool {
         match self {
             Self::Field(name) => token.strip_prefix("f:") == Some(name.as_str()),
@@ -52,6 +63,10 @@ impl Step {
 /// Edge: `object` is the plan's working object, which stays JSON; its `managedFields` read as
 /// k8s-openapi's entries.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "`object` is the plan's working object, which stays JSON"
+)]
 pub fn owners(object: &Value, path: &[Step]) -> Vec<String> {
     #[derive(Deserialize)]
     struct Object {
@@ -84,6 +99,10 @@ pub fn owners(object: &Value, path: &[Step]) -> Vec<String> {
 ///
 /// Edge: `fields` is a `fieldsV1` value, which Kubernetes defines as free-form JSON.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "`fields` is a `fieldsV1` value, which Kubernetes defines as free-form JSON"
+)]
 pub fn reaches(fields: &Value, path: &[Step]) -> bool {
     let Some((step, rest)) = path.split_first() else {
         return true;

@@ -3,6 +3,10 @@
 use k8s_openapi::api::core::v1::{ExecAction, GRPCAction, HTTPGetAction, Probe, TCPSocketAction};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::quantity;
@@ -209,6 +213,10 @@ pub struct ProbeRequest {
 ///
 /// `missing_probe_port`, `invalid_probe_port`, `undeclared_probe_port`, `invalid_probe_path`,
 /// `invalid_probe_scheme`, `missing_probe_command`, `invalid_probe_timing`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn probe_config(request: &ProbeRequest, ports: &[i32]) -> Result<Value, Refusal> {
     let checked_port = || -> Result<i32, Refusal> {
         let port = request.port.ok_or_else(|| refusal("missing_probe_port"))?;
@@ -306,6 +314,11 @@ type Parse = fn(&str) -> Option<u64>;
 /// # Errors
 ///
 /// `invalid_quantity`, `request_above_limit`.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn validate_resources(resources: &Value) -> Result<(), Refusal> {
     for section in ["requests", "limits"] {
         for (name, value) in resources
@@ -416,6 +429,11 @@ pub fn resource_allowed(resource: &ResourceRef) -> Allowed {
 ///
 /// `missing_api_version_or_kind`, `api_version_mismatch`, `kind_mismatch`, `name_mismatch`,
 /// `namespace_mismatch`.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn reconcile_identity(
     resource: &ResourceRef,
     kind: &str,

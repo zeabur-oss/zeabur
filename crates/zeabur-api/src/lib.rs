@@ -33,6 +33,15 @@
 //! [aip-180]: https://google.aip.dev/180
 //! [k8s-api-changes]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api_changes.md
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
+
 pub mod access;
 pub mod account;
 pub mod alerts;

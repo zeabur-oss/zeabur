@@ -39,6 +39,9 @@ use crate::port::{
 };
 use crate::{UserClient, names, wide};
 
+#[expect(clippy::disallowed_types, reason = "a printer column holds any JSON")]
+type Cell = serde_json::Value;
+
 /// The buffer of each of [`Cluster::stream`]'s pipes: large enough that a file moves in
 /// WebSocket frames of tens of kilobytes rather than kube's default kilobyte.
 const STREAM_BUFFER: usize = 64 * 1024;
@@ -276,7 +279,7 @@ struct TableColumn {
 /// Edge: its cells are whatever the printer columns hold.
 #[derive(serde::Deserialize)]
 struct TableRow {
-    cells: Option<Vec<serde_json::Value>>,
+    cells: Option<Vec<Cell>>,
     object: Option<RowObject>,
 }
 
@@ -291,6 +294,10 @@ struct RowObject {
 /// the values. Anything else in the answer is ignored.
 ///
 /// Edge: a Table's cells are free-form; the two read here are a string and a number.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Table's cells are free-form; the two read here are a string and a number"
+)]
 fn parse_secret_table(body: &[u8]) -> Result<Vec<SecretSummary>, ClusterError> {
     let table: SecretTable =
         serde_json::from_slice(body).map_err(|e| ClusterError::Decode(e.to_string()))?;
@@ -845,6 +852,7 @@ impl Cluster for UserClient {
     }
 
     /// Edge: any kind the cluster serves.
+    #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -928,6 +936,7 @@ impl Cluster for UserClient {
     }
 
     /// Edge: any kind the cluster serves.
+    #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,

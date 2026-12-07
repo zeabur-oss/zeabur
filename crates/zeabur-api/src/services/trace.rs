@@ -61,6 +61,10 @@ fn challenges() -> ResourceRef {
 }
 
 /// `object` as `T`; the default when it does not read, as the trace reads a cert-manager object.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers objects of any kind"
+)]
 fn cert_manager<T: Default + serde::de::DeserializeOwned>(object: zeabur_kube::DynamicObject) -> T {
     serde_json::to_value(object)
         .and_then(serde_json::from_value)

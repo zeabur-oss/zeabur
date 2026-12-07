@@ -1,4 +1,9 @@
 //! A case whose parameters do not fit its operation fails when it loads.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 mod ops;
 

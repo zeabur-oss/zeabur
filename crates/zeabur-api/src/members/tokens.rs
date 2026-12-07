@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, ServiceAccount};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::AccessReview;
 use zeabur_plan::api_token::{self, NAMESPACE, Refusal};
 
@@ -230,9 +230,10 @@ pub(crate) fn refusal(refused: Refusal) -> ApiError {
 
 /// kube-apiserver's CA bundle, from the token namespace's `kube-root-ca.crt`.
 pub(crate) async fn root_ca(cluster: &dyn Cluster) -> Option<String> {
-    let found: DynamicObject = cluster
-        .get_object(&ResourceRef::of::<ConfigMap>(), Some(NAMESPACE), ROOT_CA)
+    cluster
+        .find::<ConfigMap>(Some(NAMESPACE), ROOT_CA)
         .await
-        .ok()??;
-    found.try_parse::<ConfigMap>().ok()?.data?.remove("ca.crt")
+        .ok()??
+        .data?
+        .remove("ca.crt")
 }

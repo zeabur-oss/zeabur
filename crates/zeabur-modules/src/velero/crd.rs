@@ -15,7 +15,13 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Map;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the rest of the spec, kept whole so the object serializes as it was read"
+)]
+type Rest = serde_json::Value;
 
 /// `Backup`: what it backs up, and where.
 ///
@@ -51,7 +57,7 @@ pub struct BackupSpec {
     ///
     /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, Rest>,
 }
 
 /// A `Backup`'s status.
@@ -140,7 +146,7 @@ pub struct ScheduleSpec {
     ///
     /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, Rest>,
 }
 
 /// A `Schedule`'s status.
@@ -183,7 +189,7 @@ pub struct BackupStorageLocationSpec {
     ///
     /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, Rest>,
 }
 
 /// A location's bucket.
@@ -205,7 +211,7 @@ pub struct ObjectStorage {
     ///
     /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, Rest>,
 }
 
 /// A location's status.
@@ -245,7 +251,7 @@ pub struct PodVolumeBackupSpec {
     ///
     /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
-    pub other: Map<String, Value>,
+    pub other: Map<String, Rest>,
 }
 
 /// A `PodVolumeBackup`'s status.

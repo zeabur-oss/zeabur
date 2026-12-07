@@ -2,6 +2,12 @@
 //! (<https://doc.rust-lang.org/cargo/reference/cargo-targets.html#integration-tests>); the
 //! cluster tests on k3s are their own binary, `kubernetes`.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 mod account;
 mod api;
 mod api_tokens;

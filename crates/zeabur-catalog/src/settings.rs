@@ -12,12 +12,20 @@ use serde_json::{Map, Value};
 /// The problems of `values` against `schema`, each as `<dotted path>: <what is wrong>`. Empty
 /// when the values pass.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the catalog's JSON Schema checks values the person owns"
+)]
 pub fn problems(schema: &Map<String, Value>, values: &Map<String, Value>) -> Vec<String> {
     let mut found = Vec::new();
     check(schema, &Value::Object(values.clone()), "", &mut found);
     found
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the catalog's JSON Schema checks values the person owns"
+)]
 fn check(schema: &Map<String, Value>, value: &Value, at: &str, found: &mut Vec<String>) {
     let name = if at.is_empty() { "the values" } else { at };
     if let Some(want) = schema.get("const")
@@ -83,6 +91,10 @@ fn join(at: &str, key: &str) -> String {
 }
 
 /// Whether `value` is of the JSON Schema `type` `kind`: one name or a list of names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the catalog's JSON Schema checks values the person owns"
+)]
 fn type_admits(kind: &Value, value: &Value) -> bool {
     let one = |name: &str| match name {
         "object" => value.is_object(),

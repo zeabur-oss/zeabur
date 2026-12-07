@@ -72,6 +72,10 @@ pub struct HeldObject {
 
 /// What the namespace controller says is left of `namespace`; `None` when it is not being
 /// deleted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers objects of any kind"
+)]
 pub(super) async fn read(
     cluster: &dyn Cluster,
     project: &str,
@@ -105,6 +109,10 @@ pub(super) async fn read(
 
 /// The objects with finalizers among what the namespace controller says is left of `namespace`,
 /// read as the person.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers objects of any kind"
+)]
 pub(crate) async fn held_objects(
     cluster: &dyn Cluster,
     project: &str,
@@ -115,6 +123,11 @@ pub(crate) async fn held_objects(
 }
 
 /// The message of `namespace`'s condition `kind` when it is `True`; empty otherwise.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the cluster port answers objects of any kind"
+)]
 fn condition(namespace: &DynamicObject, kind: &str) -> String {
     namespace
         .data
@@ -169,6 +182,10 @@ fn finalizers(message: &str) -> Vec<RemainingFinalizer> {
 
 /// The objects with finalizers among `remaining`, read as the person; a resource that is not
 /// served or not readable is left out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers objects of any kind"
+)]
 async fn held(
     cluster: &dyn Cluster,
     project: &str,

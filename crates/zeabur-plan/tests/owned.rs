@@ -1,4 +1,9 @@
 //! What deleting a service takes with it, for snapshot objects the fixtures cannot hold.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 #[cfg(test)]
 mod tests {

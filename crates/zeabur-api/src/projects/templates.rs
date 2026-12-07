@@ -8,6 +8,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
 use serde_json::Value;
 use zeabur_catalog::{Catalog, RenderError, RenderOptions};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
@@ -254,6 +258,10 @@ fn at(change: usize, problem: Problem) -> ApiError {
 }
 
 /// The catalog renders any kind, so its objects stay raw `Value`s.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
 fn render(
     catalog: &Catalog,
     namespace: &str,
@@ -316,6 +324,10 @@ fn problem(error: &RenderError, change: usize, template: &str) -> ApiError {
 
 /// Writes `pages` into `object` when it is the page server's ConfigMap of pages. `object` is a
 /// rendered document of any kind, so it stays a raw `Value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
 fn write_pages(object: &mut Value, pages: &ErrorPageHtml) {
     let html = [
         ("502.html", &pages.bad_gateway),

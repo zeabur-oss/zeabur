@@ -1,4 +1,9 @@
 //! The slow-test threshold that names a slow fixture case in the test run.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 #[cfg(test)]
 mod tests {

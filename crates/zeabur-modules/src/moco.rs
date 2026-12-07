@@ -37,6 +37,10 @@ pub mod crd;
 
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status as ApiStatus;
 use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
@@ -180,6 +184,10 @@ struct PolicyRead {
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
     let name = object.metadata.name.clone();
     let labels_database = object
@@ -331,6 +339,10 @@ fn backups_of(
 #[expect(
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
 )]
 pub fn database(
     namespace: &str,

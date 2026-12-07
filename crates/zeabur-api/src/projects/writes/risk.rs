@@ -236,6 +236,11 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
 /// Kubernetes adds the rules of every policy that selects a pod [k8s-network-policies].
 ///
 /// [k8s-network-policies]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn isolates(object: &serde_json::Value) -> bool {
     if object.get("kind").and_then(serde_json::Value::as_str) != Some("NetworkPolicy") {
         return false;

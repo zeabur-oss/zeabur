@@ -103,6 +103,10 @@ fn encode(segment: &str) -> String {
 /// Sends `request` as the person `client` is bound to.
 ///
 /// Edge: the object written and the answer are of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the object written and the answer are of any kind"
+)]
 pub(crate) async fn write(
     client: &kube::Client,
     request: &WriteRequest,
@@ -191,6 +195,10 @@ fn built_wrong(error: &kube::core::request::Error) -> ClusterError {
 /// The operations of a plan as kube's JSON Patch.
 ///
 /// Edge: the operations are a JSON Patch, whose values are JSON of any shape.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the operations are a JSON Patch, whose values are JSON of any shape"
+)]
 fn json_patch(operations: &serde_json::Value) -> Result<Patch<()>, ClusterError> {
     serde_json::from_value(operations.clone())
         .map(Patch::Json)

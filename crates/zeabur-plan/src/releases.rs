@@ -19,10 +19,20 @@ use k8s_openapi::api::core::v1::{Container, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
 use crate::json::{meta_of, read_at};
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the pod template as the workload would hold it again"
+)]
+type PodTemplateJson = Value;
 
 /// The annotation numbering a Deployment's ReplicaSets.
 pub const REVISION: &str = "deployment.kubernetes.io/revision";
@@ -68,7 +78,7 @@ pub struct Release {
     pub pods: ReleasePods,
     /// The pod template, as the workload would hold it again after a rollback.
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
-    pub template: Value,
+    pub template: PodTemplateJson,
     /// `template` as YAML, written as the object's YAML view writes it.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -79,6 +89,10 @@ fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
     zeabur_model::adapters::controller_of(meta).is_some_and(|o| o.kind == kind && o.name == name)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn images(template: &Value) -> Vec<String> {
     read_at::<Vec<Container>>(template, "/spec/containers")
         .into_iter()
@@ -100,6 +114,10 @@ fn created(meta: &ObjectMeta) -> Option<Timestamp> {
 /// `object` is the workload as JSON; `replica_sets`, `revisions` and `pods` are those of its
 /// namespace (only the ones it controls are used). Jobs and CronJobs have no releases.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn releases(
     workload: &WorkloadRef,
     object: &Value,
@@ -118,6 +136,11 @@ pub fn releases(
     out
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn deployment_releases(name: &str, object: &Value, replica_sets: &[ReplicaSet]) -> Vec<Release> {
     let current = annotation(&meta_of(object), REVISION).and_then(|r| r.parse::<i64>().ok());
     replica_sets
@@ -151,6 +174,11 @@ fn deployment_releases(name: &str, object: &Value, replica_sets: &[ReplicaSet]) 
         .collect()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn revision_releases(
     workload: &WorkloadRef,
     object: &Value,

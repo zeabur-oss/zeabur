@@ -15,6 +15,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use http_body_util::Full;
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "the raw GitHub API answer before it reads as its type"
+)]
 use serde_json::Value;
 use zeabur_http::Https;
 
@@ -106,6 +110,10 @@ pub(crate) fn jwt(issuer: &str, pem: &str, now: i64) -> Result<String, String> {
 }
 
 impl GitHub<'_> {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the raw GitHub API answer before it reads as its type"
+    )]
     async fn call(
         &self,
         method: http::Method,
@@ -136,6 +144,11 @@ impl GitHub<'_> {
         Ok((status, value))
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "the raw GitHub API answer before it reads as its type"
+    )]
     async fn expect<T: serde::de::DeserializeOwned>(
         &self,
         method: http::Method,

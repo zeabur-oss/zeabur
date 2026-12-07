@@ -128,6 +128,11 @@ pub fn builds() -> ResourceRef {
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn image(
         &mut self,
         reference: &WorkloadRef,
@@ -195,6 +200,10 @@ impl Planner<'_> {
         ))
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn rebuild(&mut self, name: &str) -> Result<(), PlanError> {
         let index = self.build(name)?;
         self.claim(
@@ -234,6 +243,11 @@ impl Planner<'_> {
         Ok(index)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn upload_token(&mut self, name: &str, request: &str) -> Result<(), PlanError> {
         if request.is_empty()
             || request.len() > MAX_UPLOAD_REQUEST
@@ -270,6 +284,11 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn archive_digest(&mut self, name: &str, digest: &str) -> Result<(), PlanError> {
         if !archive_digest_valid(digest) {
             return Err(error(
@@ -330,6 +349,10 @@ impl Planner<'_> {
 
     /// Writes the Keel annotations `update` asks for on the workload; returns whether any
     /// changed. A `Build`'s notify target is the caller's.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn write_keel(
         &mut self,
         reference: &WorkloadRef,
@@ -530,6 +553,10 @@ impl Planner<'_> {
 
     /// Sets [`PLAN`] to [`PLAN_FRESH`], which has every run of an `agent` `Build` ask the model
     /// for a new Dockerfile, or removes it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn fresh_plan(&mut self, index: usize, fresh: bool) -> Result<(), PlanError> {
         let path = pointer(&["metadata", "annotations", PLAN]);
         let current = self.current(index);
@@ -549,6 +576,10 @@ impl Planner<'_> {
     }
 
     /// Sets `spec.source.<field>` to `value`, or removes it when `value` is empty.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn build_path_field(
         &mut self,
         index: usize,

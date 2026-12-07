@@ -96,6 +96,12 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a chart value, whose schema the chart owns"
+)]
+type ChartValue = Value;
+
 const WHAT: &str = "installing components";
 
 async fn send(
@@ -354,14 +360,14 @@ pub struct ComponentRelease {
     pub release: String,
     /// The JSON Schema of the values a person may set, from the catalog's `settings`.
     #[schema(value_type = Object)]
-    pub schema: Map<String, Value>,
+    pub schema: Map<String, ChartValue>,
     /// The catalog's values, which the layer goes over.
     #[schema(value_type = Object)]
-    pub catalog: Map<String, Value>,
+    pub catalog: Map<String, ChartValue>,
     /// The person's layer: the given one, else the one on the cluster, with the values Zeabur
     /// generates.
     #[schema(value_type = Object)]
-    pub layer: Map<String, Value>,
+    pub layer: Map<String, ChartValue>,
     /// The dotted paths of the values this plan generates.
     pub generated: Vec<String>,
     /// How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
@@ -648,6 +654,10 @@ fn completes_install(
 }
 
 /// One object of a step, to apply or to delete.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 struct Placed {
     target: ObjectTarget,
     /// The object to apply.
@@ -1466,6 +1476,11 @@ impl World {
     ///
     /// A removal runs them first, so helm-controller installs each target without the values
     /// before the objects it used go, and deletes an empty config last.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     async fn rewrites_without(
         &self,
         cluster: &dyn Cluster,
@@ -1671,6 +1686,10 @@ impl World {
         })
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     async fn progress(
         &self,
         cluster: &dyn Cluster,
@@ -1772,6 +1791,10 @@ impl World {
         Ok(checks)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "chart values and component objects of any kind"
+    )]
     async fn check_objects(
         &self,
         cluster: &dyn Cluster,
@@ -1815,6 +1838,10 @@ impl World {
 }
 
 /// How far deleting `found` has come.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 const fn gone(found: Option<&DynamicObject>) -> Progress {
     match found {
         None => Progress::Ready,
@@ -1834,6 +1861,11 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
 ///
 /// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
 /// [helm-controller]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn edited_values(
     component: &str,
     chart: &str,
@@ -1905,6 +1937,10 @@ fn edited_values(
 /// `null` stays, as Helm removes the key then [helm-null].
 ///
 /// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn overlay(base: Value, patch: Value) -> Value {
     match (base, patch) {
         (Value::Object(mut base), Value::Object(patch)) => {
@@ -1920,6 +1956,11 @@ fn overlay(base: Value, patch: Value) -> Value {
 
 /// The `spec.values` of the `HelmChartConfig` named `chart`, whoever wrote it; empty when there is
 /// none.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 async fn config_values_of(
     cluster: &dyn Cluster,
     chart: &str,
@@ -1941,6 +1982,10 @@ async fn config_values_of(
 /// for a key `to` lacks. Helm also removes a key whose value is `null` [helm-null].
 ///
 /// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn merge_diff(from: &Value, to: &Value) -> Value {
     let (Value::Object(from), Value::Object(to)) = (from, to) else {
         return to.clone();
@@ -1999,6 +2044,10 @@ fn combine(progress: &[Progress]) -> (StepState, Option<String>) {
     (state, None)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 async fn read(
     cluster: &dyn Cluster,
     target: &ObjectTarget,
@@ -2078,6 +2127,10 @@ fn ours(metadata: &ObjectMeta, component: &str) -> bool {
         })
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn kind(object: &DynamicObject) -> &str {
     object.types.as_ref().map_or("", |t| t.kind.as_str())
 }
@@ -2151,6 +2204,10 @@ async fn config_has_values(cluster: &dyn Cluster) -> Result<bool, ApiError> {
 
 /// The body of an apply as `field_manager`. The apply of the person's layer is forced: the
 /// person's values replace a value that another manager set at the same key.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn apply_body(field_manager: &'static str, body: Value) -> WriteBody {
     if field_manager == FIELD_MANAGER {
         WriteBody::Apply(body)
@@ -2164,6 +2221,10 @@ fn apply_body(field_manager: &'static str, body: Value) -> WriteBody {
 }
 
 /// Whether `desired` sets a label that `found` lacks or holds with another value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn relabels(desired: &DynamicObject, found: &DynamicObject) -> bool {
     let found = found.metadata.labels.as_ref();
     desired
@@ -2176,6 +2237,10 @@ fn relabels(desired: &DynamicObject, found: &DynamicObject) -> bool {
 
 /// What kube-apiserver warns about applying `body` to `target`, from a dry run; none when it
 /// refuses, which the apply's own dry run reports.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 async fn warnings(
     cluster: &dyn Cluster,
     target: &ObjectTarget,
@@ -2204,6 +2269,11 @@ async fn warnings(
 }
 
 /// What a step writes, as the review shows it: a Secret without its values.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 fn view(
     object: &DynamicObject,
     target: Option<&ObjectTarget>,
@@ -2346,6 +2416,11 @@ fn edited_message(warning: &ComponentWarning) -> String {
 
 /// Puts the values of a Secret Zeabur wrote for `component` into `found`, which is read without
 /// them, so that the plan compares them with the desired ones.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "chart values and component objects of any kind"
+)]
 async fn with_secret_values(
     cluster: &dyn Cluster,
     target: &ObjectTarget,

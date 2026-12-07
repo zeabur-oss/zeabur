@@ -78,6 +78,10 @@ pub(crate) trait RouteBackend: Sync {
     fn supports(&self, feature: Feature) -> bool;
 
     /// Adds `host` to the existing route `object`, named `name`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn join(
         &self,
         planner: &mut Planner<'_>,
@@ -95,6 +99,10 @@ pub(crate) trait RouteBackend: Sync {
     ) -> Result<(), PlanError>;
 
     /// The patch that renames `from` to `to` in `object`, and whether a `tls` entry changed.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn rename_host(
         &self,
         object: &Value,
@@ -103,12 +111,24 @@ pub(crate) trait RouteBackend: Sync {
     ) -> Result<(Vec<Value>, bool), PlanError>;
 
     /// The patch that removes `hostname` from `object`; empty when it does not route it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError>;
 
     /// Whether `hostname` is all that `object` routes, so removing it deletes the route.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError>;
 
     /// Sends `hostname` of route `name` to `to`, or stops its redirect when `to` is `None`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn redirect(
         &self,
         planner: &mut Planner<'_>,
@@ -151,6 +171,11 @@ impl RouteBackend for TraefikIngress {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn join(
         &self,
         planner: &mut Planner<'_>,
@@ -236,6 +261,10 @@ impl RouteBackend for TraefikIngress {
         planner.secure(index, route.name, host.hostname, host.certificate)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn rename_host(
         &self,
         object: &Value,
@@ -261,6 +290,10 @@ impl RouteBackend for TraefikIngress {
         Ok((operations, tls_changed))
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
         let rules = read_ingress(object)
             .spec
@@ -298,6 +331,10 @@ impl RouteBackend for TraefikIngress {
     }
 
     /// Without its last rule, an Ingress with no default backend is invalid.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
         let spec = read_ingress(object).spec.unwrap_or_default();
         let rules = spec.rules.unwrap_or_default();
@@ -307,6 +344,10 @@ impl RouteBackend for TraefikIngress {
     }
 
     /// A Traefik `redirectRegex` Middleware the Ingress lists first. Needs Traefik.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn redirect(
         &self,
         planner: &mut Planner<'_>,
@@ -330,6 +371,10 @@ impl RouteBackend for GatewayApi {
         }
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn join(
         &self,
         planner: &mut Planner<'_>,
@@ -361,6 +406,10 @@ impl RouteBackend for GatewayApi {
         planner.patch(index, vec![add("/spec/hostnames/-", json!(host.hostname))])
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn create(
         &self,
         planner: &mut Planner<'_>,
@@ -391,6 +440,10 @@ impl RouteBackend for GatewayApi {
         planner.created(http_route_target(route.name), &object)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn rename_host(
         &self,
         object: &Value,
@@ -410,6 +463,10 @@ impl RouteBackend for GatewayApi {
         Ok((operations, false))
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
         let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
         Ok(hostnames
@@ -424,12 +481,20 @@ impl RouteBackend for GatewayApi {
     }
 
     /// Without hostnames, an `HTTPRoute` answers every host.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
         let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
         Ok(matches!(hostnames.as_slice(), [only] if only == hostname))
     }
 
     /// A `RequestRedirect` filter, on a route of the hostname's own.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn redirect(
         &self,
         planner: &mut Planner<'_>,
@@ -444,6 +509,10 @@ impl RouteBackend for GatewayApi {
 
 /// Each `tls` entry of Ingress `object` that lists `hostname`: the entry's index, the host's index
 /// in it, and whether it is the entry's only host.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn tls_hosts(object: &Value, hostname: &str) -> Vec<(usize, usize, bool)> {
     let tls = read_ingress(object).spec.unwrap_or_default().tls;
     tls.iter()

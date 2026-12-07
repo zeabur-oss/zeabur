@@ -14,7 +14,12 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "shown as the operator stores them, so a quantity keeps its number or string form"
+)]
+type StoredResources = serde_json::Value;
 
 /// `Dragonfly`: a Redis-compatible store with its replicas.
 #[derive(CustomResource, Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -43,7 +48,7 @@ pub struct DragonflySpec {
     ///
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resources: Option<Value>,
+    pub resources: Option<StoredResources>,
 }
 
 /// How clients sign in.

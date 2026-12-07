@@ -1,4 +1,9 @@
 //! The size of the project document on generated namespaces.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 mod generated;
 

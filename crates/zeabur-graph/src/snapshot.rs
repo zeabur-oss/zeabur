@@ -87,6 +87,10 @@ pub struct OwnerObject {
 
 /// An object of a kind the catalog declares a placement for.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "an object of a kind the catalogue declares, read only at the paths it names"
+)]
 pub struct DeclaredObject {
     /// Its `apiVersion`, as read.
     pub api_version: String,
@@ -129,6 +133,11 @@ impl Snapshot {
     /// # Errors
     ///
     /// When `object` is not an object of its kind.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "`object` is a wire object of any kind, the cluster reader's answer"
+    )]
     pub fn insert(&mut self, object: serde_json::Value) -> Result<bool, serde_json::Error> {
         use serde_json::from_value;
         let kind = object

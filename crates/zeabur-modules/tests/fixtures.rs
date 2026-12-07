@@ -1,4 +1,9 @@
 //! Runs each case of the `modules` fixture area as a test of its own.
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
 
 mod ops;
 

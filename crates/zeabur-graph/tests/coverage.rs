@@ -6,6 +6,12 @@
 //! projection does not lose them, but a person sees them outside any service. Coverage is placed
 //! objects over all objects of those kinds; it must be at least 80%.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

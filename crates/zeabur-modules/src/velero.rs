@@ -31,6 +31,10 @@ pub mod crd;
 pub mod server;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 
 use self::crd::{Backup, BackupPhase, Schedule as VeleroSchedule};
@@ -150,6 +154,10 @@ fn backup_outcome(backup: &Backup) -> Outcome {
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn stored(namespace: &str, backups: &[DynamicObject], unread: &mut Vec<NotReadable>) -> bool {
     let mut stored = false;
     for object in backups {
@@ -190,6 +198,10 @@ fn namespaced_name(metadata: &ObjectMeta) -> (&str, &str) {
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn findings(
     namespace: &str,
     schedules: &[DynamicObject],

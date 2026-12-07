@@ -191,6 +191,10 @@ fn no_member(username: &str) -> ApiError {
 }
 
 impl Computed {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     fn create(&mut self, target: WriteTarget, body: Value) {
         let after_yaml = yaml(&body);
         self.writes.push(ClusterWrite {
@@ -201,6 +205,10 @@ impl Computed {
 
     /// A deletion that holds only while the object has `uid`; `before` is shown, `None` for
     /// objects whose contents are not shown (credentials).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     fn delete(&mut self, target: WriteTarget, uid: Option<String>, before: Option<Value>) {
         self.writes.push(ClusterWrite {
             before_yaml: before.and_then(|before| yaml(&before)),
@@ -307,6 +315,10 @@ fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarg
 }
 
 /// A typed object as a raw `Value`, as a write carries it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn plain(object: impl Serialize) -> Value {
     serde_json::to_value(object).unwrap_or_default()
 }
@@ -930,6 +942,10 @@ fn out_of_scope(
 }
 
 /// Whether `write` creates a binding that gives `holder`, and no one else, one of `roles`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn binds_alone(write: &ClusterWrite, holder: &Holder, roles: &[&str]) -> bool {
     let Write::Create { body } = &write.write else {
         return false;
@@ -956,6 +972,11 @@ fn is_token_request(write: &ClusterWrite) -> bool {
 
 /// Whether `write` makes an invitation for `username`, owned by their `User`, whose `uid` apply
 /// fills in.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn invites(write: &ClusterWrite, username: &str) -> bool {
     let Write::Create { body } = &write.write else {
         return false;
@@ -973,6 +994,11 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
 }
 
 /// The `uid` of the owner `write` names first, as planned.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn owner_uid(write: &ClusterWrite) -> Option<&str> {
     let Write::Create { body } = &write.write else {
         return None;
@@ -984,6 +1010,11 @@ fn owner_uid(write: &ClusterWrite) -> Option<&str> {
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or
 /// grant is refused when the object, read now as the person, belongs to another member than
 /// `username`.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 async fn present(
     cluster: &dyn Cluster,
     username: &str,
@@ -1068,6 +1099,10 @@ async fn send(cluster: &dyn Cluster, writes: &[ClusterWrite]) -> Result<(), ApiE
               Problems<403>,
               Problems<409>,
               Problems<422>))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -1189,6 +1224,11 @@ async fn api_token_account(cluster: &dyn Cluster, name: &str) -> Result<(), ApiE
 }
 
 /// The ServiceAccount and lifetime a `TokenRequest` write asks for.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn requested_token(request: &ClusterWrite) -> Result<(&str, i64), ApiError> {
     let Write::Create { body } = &request.write else {
         return Err(bad("A token request must be a create."));

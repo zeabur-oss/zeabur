@@ -24,8 +24,16 @@ use std::collections::BTreeMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 use zeabur_model::{Health, ServiceStatus, Status as ApiStatus};
@@ -33,6 +41,18 @@ use zeabur_model::{Health, ServiceStatus, Status as ApiStatus};
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+type ListedObject = DynamicObject;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the `Seaweed` as written, for the YAML view"
+)]
+type WrittenSeaweed = Value;
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -202,7 +222,7 @@ pub struct ObjectStorage {
     /// The object as written, without `status` and `managedFields`.
     #[schema(value_type = Object)]
     // Edge: the `Seaweed` as written, for the YAML view.
-    pub object: Value,
+    pub object: WrittenSeaweed,
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
@@ -222,6 +242,10 @@ struct Gaps {
 }
 
 /// Edge: the name of an object of any kind the store reads.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the name of an object of any kind the store reads"
+)]
 fn name_of(object: &DynamicObject) -> String {
     object.metadata.name.clone().unwrap_or_default()
 }
@@ -244,6 +268,10 @@ fn store_in(namespace: Option<&str>, reference: &SeaweedRef) -> Option<String> {
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 struct Located<'a, K> {
     object: &'a DynamicObject,
     kind: K,
@@ -256,6 +284,10 @@ struct Located<'a, K> {
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 fn locate<'a, K>(
     objects: &'a [DynamicObject],
     store_of: impl Fn(&K) -> Option<&SeaweedRef>,
@@ -432,17 +464,21 @@ fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64
 #[derive(Debug, Clone, Copy)]
 pub struct Iam<'a> {
     /// Its `S3Identity` objects.
-    pub identities: &'a [DynamicObject],
+    pub identities: &'a [ListedObject],
     /// Its `S3Policy` objects.
-    pub policies: &'a [DynamicObject],
+    pub policies: &'a [ListedObject],
     /// Its `S3PolicyBinding` objects.
-    pub bindings: &'a [DynamicObject],
+    pub bindings: &'a [ListedObject],
 }
 
 /// The object as written, without `status` and `managedFields`, and with its `apiVersion` and
 /// `kind`: the YAML view.
 ///
 /// Edge: the `Seaweed` as written, for the YAML view.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the `Seaweed` as written, for the YAML view"
+)]
 fn written(object: &DynamicObject) -> Value {
     let mut object = object.clone();
     object.types = Some(kube::api::TypeMeta {
@@ -589,6 +625,10 @@ fn iam_origins(
 ///
 /// When the `Seaweed` does not read as its kind: a missing `spec` or part count, a `status` of
 /// another shape than the CRD gives.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn object_storage(
     namespace: &str,
     seaweed: &DynamicObject,
@@ -709,6 +749,10 @@ impl ObjectStorage {
     ///
     /// Edge: the object does not read as a `Seaweed`, so only its generic fields are known.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the object does not read as a `Seaweed`, so only its generic fields are known"
+    )]
     pub fn unreadable(namespace: &str, seaweed: &DynamicObject, error: &NotReadable) -> Self {
         let name = name_of(seaweed);
         Self {

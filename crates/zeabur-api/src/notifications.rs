@@ -387,6 +387,10 @@ pub(crate) async fn cluster_get(
 
 /// Whether `found`, the rule set on the cluster, holds what this Zeabur writes, as the
 /// VictoriaMetrics component's plan judges it with [`engine::holds`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
     let Some(found) = found else {
         return Ok(RulesState::Missing);
@@ -399,6 +403,10 @@ fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
 }
 
 /// The rule set as this Zeabur writes it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn rules_object() -> Result<DynamicObject, ApiError> {
     let objects = zeabur::objects(RULES_COMPONENT, "")
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
@@ -466,6 +474,10 @@ struct Stored {
 
 /// `secret` is a `DynamicObject` because a Secret read as the person has its values hidden, so it
 /// does not read as a typed `Secret`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Secret read as the person has its values hidden, so it does not read as a `Secret`"
+)]
 fn stored(secret: DynamicObject) -> Stored {
     #[derive(Default, Deserialize)]
     #[serde(default)]
@@ -483,6 +495,10 @@ fn stored(secret: DynamicObject) -> Stored {
 }
 
 /// A typed object as the plan holds it: the raw `Value` the write sends and the plan shows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     serde_json::to_value(object).map_err(|e| {
         ApiError::from(Problem::new(
@@ -492,6 +508,10 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     })
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn delete(
     resource: &ResourceRef,
     namespace: &str,
@@ -511,6 +531,10 @@ fn delete(
     write
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn create(
     resource: &ResourceRef,
     namespace: &str,
@@ -670,6 +694,10 @@ impl Edit<'_> {
     }
 
     /// The patch of the channel's `VMAlertmanagerConfig` to `edited`, when it changes.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     fn config_write(
         &self,
         object: &VmAlertmanagerConfig,

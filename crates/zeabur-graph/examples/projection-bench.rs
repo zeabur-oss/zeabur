@@ -22,6 +22,11 @@
 //!                                                     # each case's project, to compare outputs
 //! ```
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "example, not shipped"
+)]
 #![expect(
     clippy::print_stdout,
     clippy::expect_used,

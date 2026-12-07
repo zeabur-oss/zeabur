@@ -23,6 +23,10 @@ use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port carries objects of any kind as on the wire"
+)]
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Problem, Status};
@@ -44,6 +48,7 @@ pub type LogLines = Pin<Box<dyn Stream<Item = Result<String, ClusterError>> + Se
 /// exist.
 ///
 /// Edge: the object is of any kind.
+#[expect(clippy::disallowed_types, reason = "the object is of any kind")]
 pub type ObjectStates<'a> =
     Pin<Box<dyn Stream<Item = Result<Option<DynamicObject>, ClusterError>> + Send + 'a>>;
 
@@ -250,6 +255,10 @@ pub trait Cluster: Send + Sync {
     /// API is not installed. A Secret's values are hidden ([`crate::objects`]).
     ///
     /// Edge: `resource` is any kind the cluster serves.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "`resource` is any kind the cluster serves"
+    )]
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -320,6 +329,10 @@ pub trait Cluster: Send + Sync {
     /// values are hidden ([`crate::objects`]). `resource.kind` may be empty.
     ///
     /// Edge: `resource` is any kind the cluster serves.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "`resource` is any kind the cluster serves"
+    )]
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -402,6 +415,10 @@ pub trait ClusterExt: Cluster {
     /// The objects of a built-in kind as [`DynamicObject`]s, as [`Cluster::list_raw`] reads them.
     ///
     /// Edge: for a caller that reads each object alone, so one that does not read is named.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "for a caller that reads each object alone, so one that does not read is named"
+    )]
     fn list_kind(
         &self,
         resource: &ResourceRef,
@@ -413,6 +430,10 @@ pub trait ClusterExt: Cluster {
     /// [`Cluster::get_object`], with an object that does not exist as `None`.
     ///
     /// Edge: `resource` is any kind the cluster serves.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "`resource` is any kind the cluster serves"
+    )]
     fn find_object(
         &self,
         resource: &ResourceRef,
@@ -509,6 +530,7 @@ impl RawList {
     ///
     /// # Errors
     /// [`ClusterError::Decode`] when the body is not a list of objects.
+    #[expect(clippy::disallowed_types, reason = "the list is of any kind")]
     pub fn objects(&self) -> Result<Vec<DynamicObject>, ClusterError> {
         if self.secrets {
             return crate::secrets::list(&self.body);
@@ -523,6 +545,7 @@ impl RawList {
     /// # Errors
     /// [`ClusterError::Decode`] when an object cannot be written out.
     #[cfg(feature = "memory")]
+    #[expect(clippy::disallowed_types, reason = "the objects are of any kind")]
     pub fn of(resource: &ResourceRef, objects: &[DynamicObject]) -> Result<Self, ClusterError> {
         let body = serde_json::to_vec(&serde_json::json!({ "items": objects }))
             .map_err(|e| ClusterError::Decode(e.to_string()))?;
@@ -688,24 +711,24 @@ impl ObjectTarget {
 pub enum WriteBody {
     /// A new object, `apiVersion`, `kind` and `metadata` included, created with `POST` to its
     /// collection; refused (`409 AlreadyExists`) when one of that name exists.
-    Create(serde_json::Value),
+    Create(WireJson),
     /// An RFC 6902 JSON Patch, an array of operations [rfc6902]; its `test` operations make it
     /// all-or-nothing against what was read.
     ///
     /// [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
-    JsonPatch(serde_json::Value),
+    JsonPatch(WireJson),
     /// An RFC 7386 JSON Merge Patch [rfc7386]: the fields it names are set, a `null` removes one,
     /// and nothing is tested against what was read.
     ///
     /// [rfc7386]: https://www.rfc-editor.org/rfc/rfc7386
-    MergePatch(serde_json::Value),
+    MergePatch(WireJson),
     /// A server-side apply of the whole object [k8s-ssa], `apiVersion`, `kind` and `metadata`
     /// included: it creates the object or sets the fields it names, and kube-apiserver records
     /// them as Zeabur's. Never forced, so a field another manager owns fails the write with
     /// `409 Conflict` and names that manager.
     ///
     /// [k8s-ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/
-    Apply(serde_json::Value),
+    Apply(WireJson),
     /// A server-side apply as [`WriteBody::Apply`], as another field manager. A later apply by
     /// one manager removes only the fields it owns, so an apply as Zeabur that leaves out a field
     /// keeps the field this manager wrote [k8s-ssa-managers].
@@ -715,7 +738,7 @@ pub enum WriteBody {
         /// The field manager.
         field_manager: &'static str,
         /// The object.
-        object: serde_json::Value,
+        object: WireJson,
         /// Send `force=true`: a field that another manager owns with another value becomes this
         /// manager's, and the write does not fail with `409 Conflict` [k8s-ssa-conflicts].
         ///
@@ -728,7 +751,7 @@ pub enum WriteBody {
     /// `pods/ephemeralcontainers`.
     ///
     /// [k8s-ephemeral]: https://kubernetes.io/docs/concepts/workloads/pods/ephemeral-containers/
-    EphemeralContainers(serde_json::Value),
+    EphemeralContainers(WireJson),
     /// A deletion, `DELETE` of the object with background propagation and these
     /// [`Preconditions`]; refused (`409 Conflict`) when the object no longer meets them.
     Delete(Preconditions),
@@ -796,13 +819,19 @@ pub struct Written {
     /// for a delete.
     ///
     /// Edge: the object is of any kind.
-    pub object: Option<serde_json::Value>,
+    pub object: Option<WireJson>,
     /// The text of each `Warning` header of the answer, a dry run's too: what Pod Security
     /// admission, a deprecated API or a `ValidatingAdmissionPolicy` says about a write it allows.
     pub warnings: Vec<String>,
 }
 
 pub use zeabur_core::names::GatewayRef;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "a write body or its answer is JSON of any kind on the wire"
+)]
+type WireJson = serde_json::Value;
 
 /// The person, as the cluster sees them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

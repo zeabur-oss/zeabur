@@ -195,6 +195,10 @@ const fn account_type(admin: bool) -> AccountType {
 
 /// The JSON Patch that makes `user` an admin account or a regular one, against the object as
 /// read; `None` when it already is what is asked.
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub(crate) fn admin_patch(user: &User, admin: bool) -> Option<Value> {
     if (user.spec.account_type == AccountType::Admin) == admin {
         return None;

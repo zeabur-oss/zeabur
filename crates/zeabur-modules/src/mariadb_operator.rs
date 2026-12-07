@@ -26,6 +26,10 @@
 pub mod crd;
 
 use k8s_openapi::api::batch::v1::Job;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
@@ -271,6 +275,11 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
 /// # Errors
 ///
 /// When the `MariaDB` or one of its backup Jobs does not read as its kind.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn database(
     namespace: &str,
     object: &DynamicObject,

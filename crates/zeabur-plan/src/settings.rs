@@ -361,6 +361,11 @@ impl<'a> Planner<'a> {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn label_volume(
         &mut self,
         name: &str,
@@ -405,6 +410,10 @@ impl<'a> Planner<'a> {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn group(
         &mut self,
         reference: &WorkloadRef,
@@ -463,6 +472,10 @@ impl<'a> Planner<'a> {
     }
 
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn add_volume(
         &mut self,
         reference: &WorkloadRef,
@@ -674,6 +687,10 @@ impl<'a> Planner<'a> {
 
     /// Mounts claim `to` wherever the workload's pod template mounts claim `from`; a Deployment
     /// is set to `Recreate`.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn swap_claim(
         &mut self,
         reference: &WorkloadRef,
@@ -819,6 +836,10 @@ impl<'a> Planner<'a> {
 
     // ── Probes and compute ───────────────────────────────────────────────────────────────────
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn probe(
         &mut self,
         reference: &WorkloadRef,
@@ -869,6 +890,10 @@ impl<'a> Planner<'a> {
         )
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn scale(
         &mut self,
         reference: &WorkloadRef,
@@ -912,6 +937,11 @@ impl<'a> Planner<'a> {
         self.patch(index, vec![operation])
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn resources(
         &mut self,
         reference: &WorkloadRef,
@@ -992,6 +1022,11 @@ impl<'a> Planner<'a> {
     // ── YAML edits ───────────────────────────────────────────────────────────────────────────
 
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn edit(
         &mut self,
         resource: &ResourceRef,
@@ -1147,6 +1182,11 @@ impl<'a> Planner<'a> {
 }
 
 /// Whether `operation` tests a Secret's `data` or one of its values.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn tests_secret_value(operation: &Value) -> bool {
     operation.get("op").and_then(Value::as_str) == Some("test")
         && operation
@@ -1159,6 +1199,10 @@ fn tests_secret_value(operation: &Value) -> bool {
 /// The first path where the merge patch `patch` gives a list, a map or a text where `stored` holds
 /// another of the three: the stored value is not the shape the edit was made for, and the patch
 /// would replace it unseen. A number and a text count as one, as a quantity may be either.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn replaced_shape(stored: &Value, patch: &Value, at: &str) -> Option<String> {
     let class = |value: &Value| match value {
         Value::Array(_) => Some(0),

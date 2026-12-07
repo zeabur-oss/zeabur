@@ -54,6 +54,10 @@ pub struct VolumeRestores {
     pub errors: Vec<Status>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 async fn k8up_objects(
     cluster: &dyn Cluster,
     project: &str,

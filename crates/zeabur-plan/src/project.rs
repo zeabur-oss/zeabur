@@ -77,6 +77,10 @@ const ADOPTED: &str = "true";
 /// A new project's Namespace: the project label, the Pod Security labels at `level`, and the
 /// display name when given.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub fn project_namespace(
     conventions: &Conventions,
     name: &str,
@@ -264,6 +268,10 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn unadopt(&mut self) -> Result<(), PlanError> {
         let conventions = self.conventions;
         let (index, name) = self.namespace_object()?;
@@ -402,6 +410,11 @@ impl Planner<'_> {
 
     /// Sets each annotation to its value, or removes it when there is none; those already so
     /// are left alone, and nothing to change is `unchanged`.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn set_annotations<const N: usize>(
         &mut self,
         index: usize,
@@ -503,6 +516,11 @@ pub(crate) fn shown(map: &str, key: &str) -> String {
 
 /// The operations adding `key: value` to the metadata map `map` (`labels`, `annotations`), which
 /// may not exist yet.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn set_key(object: &Value, map: &str, key: &str, value: &str) -> Vec<Value> {
     if object.pointer(&pointer(&["metadata", map])).is_some() {
         vec![add(&pointer(&["metadata", map, key]), json!(value))]

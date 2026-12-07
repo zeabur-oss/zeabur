@@ -25,6 +25,15 @@
 //! [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 //! [k8s-impersonation]: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#user-impersonation
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "tests build JSON fixtures; the non-test build checks production code"
+    )
+)]
+
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -54,6 +63,10 @@ pub use k8s_openapi;
 /// An object of a kind Zeabur has no struct for, as the cluster port answers it.
 ///
 /// Edge: the generic read and write paths carry objects of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the generic read and write paths carry objects of any kind"
+)]
 pub use kube::api::DynamicObject;
 pub use logs::unavailable_log;
 pub use objects::{AccessRule, AccessRules, ResourceRef, ServedResource};

@@ -34,6 +34,10 @@
 
 pub mod crd;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 
 use self::crd::{MongoDBCommunity, MongoDBCommunitySpec, Phase};
@@ -129,6 +133,10 @@ fn first_user(spec: &MongoDBCommunitySpec, name: &str) -> Option<AppUser> {
 ///
 /// When the object does not read as its kind: a missing `spec.users`, a status
 /// without `phase`, a field of another shape than the CRD gives.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, NotReadable> {
     let name = cluster.metadata.name.clone().unwrap_or_default();
     let parsed = try_parsed::<MongoDBCommunity>(cluster)?;

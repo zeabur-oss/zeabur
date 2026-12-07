@@ -15,7 +15,12 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "shown as the operator stores them, so a quantity keeps its number or string form"
+)]
+type StoredResources = serde_json::Value;
 
 /// `Cluster`: a PostgreSQL primary and its replicas.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -50,7 +55,7 @@ pub struct ClusterSpec {
     ///
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resources: Option<Value>,
+    pub resources: Option<StoredResources>,
 }
 
 /// How the first instance of a `Cluster` starts.

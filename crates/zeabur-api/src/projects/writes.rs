@@ -59,6 +59,10 @@ use releases::releases_to_roll_back;
 use risk::ReadyPods;
 use secrets::secret_values;
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 use volumes::storage_class;
@@ -155,6 +159,11 @@ pub struct Applied {
 impl Applied {
     /// `target` as `written` answers it: a create's object is named by kube-apiserver when its
     /// body has only a `metadata.generateName`.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     pub(crate) fn of(mut target: Target, written: zeabur_kube::Written) -> Self {
         if let Some(name) = written
             .object
@@ -633,6 +642,11 @@ async fn in_scope(
 /// Why `write` is outside `project`, if it is: the cluster does not serve its group and plural as
 /// its kind, it is neither in the project's namespace nor the project's Namespace, or it
 /// creates a body that names another object.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn out_of_scope(
     served: &[zeabur_kube::ServedResource],
     project: &str,

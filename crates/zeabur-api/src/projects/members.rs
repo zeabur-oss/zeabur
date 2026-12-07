@@ -70,6 +70,10 @@ impl Members {
     }
 
     /// The pods, by name, and the claims' names that `object` (as `written`) owns.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan write carries the raw object of any kind"
+    )]
     pub(crate) fn of(&self, object: &serde_json::Value) -> (Vec<PodSummary>, Vec<String>) {
         let Ok(head) = Head::deserialize(object) else {
             return (Vec::new(), Vec::new());

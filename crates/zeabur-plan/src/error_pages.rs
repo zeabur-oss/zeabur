@@ -143,6 +143,11 @@ fn several_page_servers(kind: &str, names: &[String]) -> PlanError {
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn error_page_html(&mut self, pages: &ErrorPageHtml) -> Result<(), PlanError> {
         let given = given(pages)?;
         let labelled: Vec<&ConfigMap> = self
@@ -361,6 +366,10 @@ impl Planner<'_> {
             })
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn start_ingress_maintenance(
         &mut self,
         ingress: &str,
@@ -487,6 +496,10 @@ impl Planner<'_> {
 
     /// Sets the `backendRefs` of `HTTPRoute` `name` to weight 0 and adds the maintenance port of
     /// `server` with weight 1.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn weigh_backends(
         &mut self,
         name: &str,
@@ -542,6 +555,10 @@ impl Planner<'_> {
 
     /// Removes the page server's `backendRefs` from `HTTPRoute` `name` and sets the others back to
     /// weight 1.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn restore_backends(
         &mut self,
         name: &str,

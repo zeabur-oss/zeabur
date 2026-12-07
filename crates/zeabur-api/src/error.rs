@@ -69,6 +69,10 @@ pub(crate) fn read_problem(error: ClusterError, what: &str, read: Denied) -> Api
 }
 
 /// `object` as JSON, for the body of a write.
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub(crate) fn to_json(object: &impl serde::Serialize) -> Result<serde_json::Value, ApiError> {
     serde_json::to_value(object).map_err(|e| {
         ApiError::from(Problem::new(

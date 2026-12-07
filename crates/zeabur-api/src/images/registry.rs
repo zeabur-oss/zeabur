@@ -598,9 +598,13 @@ struct ImageConfig {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[expect(
+    clippy::zero_sized_map_values,
+    reason = "OCI `ExposedPorts` maps each port to an empty object; only the keys are read"
+)]
 struct RuntimeConfig {
     #[serde(rename = "ExposedPorts")]
-    exposed_ports: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    exposed_ports: Option<std::collections::BTreeMap<String, serde::de::IgnoredAny>>,
     #[serde(rename = "User")]
     user: Option<String>,
 }

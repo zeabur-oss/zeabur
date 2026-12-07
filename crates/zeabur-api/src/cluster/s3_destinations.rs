@@ -223,10 +223,18 @@ struct DataView {
     data: BTreeMap<String, String>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
 fn data_of(object: &DynamicObject) -> BTreeMap<String, String> {
     DataView::deserialize(&object.data).map_or_default(|view| view.data)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
 fn text(object: &DynamicObject, key: &str) -> String {
     data_of(object).remove(key).unwrap_or_default()
 }
@@ -235,6 +243,10 @@ fn labelled(meta: &ObjectMeta) -> bool {
     meta.labels.as_ref().is_some_and(|l| l.contains_key(LABEL))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
 fn destination(object: &DynamicObject) -> Option<S3Destination> {
     if !labelled(&object.metadata) {
         return None;
@@ -365,6 +377,10 @@ pub(crate) fn mark(secret: &mut Secret, destination: &str, keys: &str) {
 /// The JSON Patch operations that mark the Secret with the metadata `existing` as a copy of
 /// `destination` with the keys in `keys`, or remove the marks when `destination` is `None`. The
 /// operations are the patch body, so they are `Value`s: an edge of this module.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 pub(crate) fn mark_ops(existing: &ObjectMeta, destination: Option<&str>, keys: &str) -> Vec<Value> {
     let mut ops = Vec::new();
     for (field, key, value, current) in [
@@ -497,16 +513,28 @@ fn own(resource: &ResourceRef, name: &str) -> WriteTarget {
     WriteTarget::of(resource, namespace, name)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
 fn version(object: Option<&DynamicObject>) -> String {
     object
         .and_then(|o| o.metadata.resource_version.clone())
         .unwrap_or_default()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn create(resource: &ResourceRef, name: &str, body: Value, shown: &Value) -> ClusterWrite {
     ClusterWrite::create(own(resource, name), body, shown)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn patch(
     resource: &ResourceRef,
     before: &DynamicObject,
@@ -530,6 +558,10 @@ fn patch(
     ))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn delete(resource: &ResourceRef, before: &DynamicObject) -> Result<ClusterWrite, ApiError> {
     let metadata = &before.metadata;
     let mut write = ClusterWrite::delete(
@@ -644,6 +676,10 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
 }
 
 /// What a plan reads: the namespace, and the destination's ConfigMap and Secret.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
 struct Current {
     namespace: Option<DynamicObject>,
     config_map: Option<DynamicObject>,

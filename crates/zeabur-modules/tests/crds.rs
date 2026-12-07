@@ -2,6 +2,12 @@
 //! the catalogue installs (`fixtures/crds`): each field Zeabur declares is in the CRD, with its
 //! type and enum values.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

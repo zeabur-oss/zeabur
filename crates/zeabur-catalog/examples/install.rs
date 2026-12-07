@@ -11,6 +11,12 @@
 //!   zot:service.clusterIP=10.43.0.50 | bash
 //! ```
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "example, not shipped"
+)]
+
 use std::error::Error;
 use std::io::Write as _;
 

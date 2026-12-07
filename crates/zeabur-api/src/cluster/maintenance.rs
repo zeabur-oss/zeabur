@@ -281,6 +281,10 @@ fn node_target(name: &str) -> WriteTarget {
 
 /// The JSON Patch that sets the node's `spec.unschedulable` to `cordon`, refused when the node
 /// was replaced; `None` when it already is.
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<Value>> {
     if is_cordoned(node) == cordon {
         return None;

@@ -10,6 +10,12 @@ mod prelude {
 
 use self::prelude::*;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the free-form values of a Helm chart"
+)]
+type ChartValues = serde_json::Value;
+
 #[derive(CustomResource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[kube(
     group = "helm.cattle.io",
@@ -42,7 +48,7 @@ pub struct HelmChartConfigSpec {
     pub server_side: Option<HelmChartConfigServerSide>,
     /// Edge: the free-form values of a Helm chart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub values: Option<serde_json::Value>,
+    pub values: Option<ChartValues>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

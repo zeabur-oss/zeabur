@@ -32,6 +32,10 @@ use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Pod, Secret};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, Time};
+#[expect(
+    clippy::disallowed_types,
+    reason = "the graph reads objects of any kind as on the wire"
+)]
 use serde_json::Value;
 use zeabur_catalog_format::placement::{
     Capability as Declared, NameField, Parent, Placement as Declaration, RefField, Selects,
@@ -64,6 +68,10 @@ pub fn place(snapshot: &Snapshot, declarations: &[Declaration]) -> ProjectPlacem
 }
 
 /// What one object of the snapshot says about itself.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an object of a kind the catalogue declares, read only at the paths it names"
+)]
 struct Facts<'a> {
     metadata: &'a ObjectMeta,
     /// Its `apiVersion`, for a custom object; empty for one of the built-in lists.
@@ -349,6 +357,11 @@ impl<'a> Placer<'a> {
     /// The objects `parent` names in `object`.
     ///
     /// Edge: `object` is of a declared kind; the declaration names the fields to read.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "`object` is of a declared kind; the declaration names the fields to read"
+    )]
     fn parents(&self, parent: &Parent, object: &Value) -> Vec<ObjectKey> {
         if let Some(NameField {
             path,
@@ -387,6 +400,10 @@ impl<'a> Placer<'a> {
     /// The objects of the kind `selects` names that `object` selects.
     ///
     /// Edge: `object` is of a declared kind; the declaration names the selector field.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "`object` is of a declared kind; the declaration names the selector field"
+    )]
     fn selected(&self, selects: &Selects, object: &Value) -> Vec<ObjectKey> {
         let at = selects
             .selectors_path
@@ -693,6 +710,11 @@ const fn capability(declared: Declared) -> Option<Capability> {
 /// The value at a dot-delimited field `path` of `object`.
 ///
 /// Edge: `path` comes from a catalogue declaration, so the field has no type here.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "`path` comes from a catalogue declaration, so the field has no type here"
+)]
 fn field<'v>(object: &'v Value, path: &str) -> Option<&'v Value> {
     path.split('.').try_fold(object, |at, name| at.get(name))
 }

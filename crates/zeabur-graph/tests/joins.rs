@@ -2,6 +2,12 @@
 //! name, Ingress backend to Service) give what scanning every pair gives, checked on generated
 //! namespaces whose names and labels collide often.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};

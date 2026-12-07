@@ -15,6 +15,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port carries objects of any kind as on the wire"
+)]
 use kube::api::DynamicObject;
 use zeabur_core::problem::Denied;
 use zeabur_model::table::Table;
@@ -228,6 +232,10 @@ impl<C: Cluster> Cluster for Recording<C> {
     }
 
     /// Edge: passes the port's answer on, of any kind.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "passes the port's answer on, of any kind"
+    )]
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -295,6 +303,10 @@ impl<C: Cluster> Cluster for Recording<C> {
     }
 
     /// Edge: passes the port's answer on, of any kind.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "passes the port's answer on, of any kind"
+    )]
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,

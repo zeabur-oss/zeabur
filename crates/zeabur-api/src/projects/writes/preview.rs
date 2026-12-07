@@ -44,6 +44,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
@@ -194,10 +198,18 @@ fn workload_of(object: &PlannedObject) -> Option<WorkloadRef> {
     })
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn after_of(object: &PlannedObject) -> Option<&Value> {
     (!object.raw_after.is_null()).then_some(&object.raw_after)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn replicas(object: Option<&Value>) -> Option<i32> {
     read_at(object?, "/spec/replicas")
 }
@@ -229,6 +241,10 @@ fn resolve(value: Option<&IntOrString>, default: &str, replicas: i32, up: bool) 
 
 /// The strategy of `object`, whether it leaves a moment with no pod, and how many pods it adds
 /// while rolling.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn strategy(kind: WorkloadKind, object: &Value) -> (String, bool, i32) {
     let replicas = replicas(Some(object)).unwrap_or(1);
     match kind {
@@ -281,6 +297,10 @@ fn template_fields(object: &PlannedObject) -> Vec<String> {
 }
 
 /// The rollouts of `plan`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn rollouts(plan: &Plan) -> Vec<Rollout> {
     let mut out: BTreeMap<WorkloadRef, Rollout> = BTreeMap::new();
     for object in &plan.objects {
@@ -425,6 +445,10 @@ fn domains(plan: &Plan, serving: &BTreeSet<String>) -> Vec<String> {
     out.into_iter().filter(|h| !serving.contains(h)).collect()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
 fn mounts(template: &Value, volume: &str) -> Vec<String> {
     list_at::<Container>(template, "/spec/template/spec/containers")
         .into_iter()

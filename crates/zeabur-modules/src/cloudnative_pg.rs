@@ -57,6 +57,10 @@ pub mod crd;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
@@ -143,6 +147,10 @@ fn target_named(cluster: &str) -> Option<Target> {
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); only names are read.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`); only names are read"
+)]
 pub fn databases(clusters: &[DynamicObject]) -> Vec<Target> {
     let mut out: Vec<Target> = clusters
         .iter()
@@ -240,6 +248,10 @@ fn seconds(setting: &str) -> Option<u64> {
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 struct StoreRead<'a> {
     object: &'a DynamicObject,
     store: ObjectStore,
@@ -440,6 +452,10 @@ fn unreadable_store(name: &str, error: &str) -> ApiStatus {
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
 )]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn database(
     namespace: &str,
     object: &DynamicObject,
@@ -603,6 +619,10 @@ pub fn database(
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn findings(
     namespace: &str,
     scheduled: &[DynamicObject],
@@ -614,6 +634,11 @@ pub fn findings(
 /// The cluster `object` is for, from its raw `spec.cluster.name`.
 ///
 /// Edge: an object that does not read can still say whose it is.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "an object that does not read can still say whose it is"
+)]
 fn cluster_of(object: &DynamicObject) -> Option<&str> {
     object
         .data
@@ -644,6 +669,10 @@ const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 fn all_findings(
     namespace: &str,
     scheduled: &[DynamicObject],

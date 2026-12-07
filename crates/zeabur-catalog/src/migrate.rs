@@ -57,6 +57,10 @@ const MOVED: &[(&str, &str, &str, &str)] = &[
 /// When a path goes through a list that `layer` does not have, the list of the catalog's layer
 /// goes in first: Helm replaces a list, so the person's list holds whole items.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values, whose schema the chart owns"
+)]
 pub fn layer(
     file: &ComponentFile,
     release: &str,
@@ -99,6 +103,10 @@ pub fn layer(
 
 /// Velero's location as catalog v0.7.0 shipped it. Catalog v0.7.2 ships none, and the old inputs
 /// gave only its bucket, URL and region.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values, whose schema the chart owns"
+)]
 fn velero_location() -> Value {
     serde_json::json!([{
         "name": "default",
@@ -115,6 +123,10 @@ fn velero_location() -> Value {
 }
 
 /// The value at a dotted `path`, where a number indexes a list.
+#[expect(
+    clippy::disallowed_types,
+    reason = "chart values, whose schema the chart owns"
+)]
 fn lookup<'a>(values: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
     let mut keys = path.split('.');
     let mut node = values.get(keys.next()?)?;

@@ -5,6 +5,10 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Health, Status, placement};
@@ -77,6 +81,11 @@ fn acme_solvers(acme: &Acme) -> (Vec<String>, bool) {
 ///
 /// Edge: reads the spec alone when the whole object does not read, so it removes `status` from the
 /// generic object.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "reads the spec alone when the whole object does not read"
+)]
 fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<Status>) {
     let name = object.metadata.name.as_deref().unwrap_or_default();
     match try_parsed::<ClusterIssuer>(object) {
@@ -123,6 +132,10 @@ fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<Status>) {
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 pub fn issuer(object: &DynamicObject) -> IssuerView {
     let (issuer, gap) = parts(object);
     let spec = issuer.as_ref().map(|i| &i.spec);

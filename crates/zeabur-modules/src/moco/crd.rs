@@ -12,7 +12,12 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "shown as the operator stores them, so a quantity keeps its number or string form"
+)]
+type StoredResources = serde_json::Value;
 
 /// `MySQLCluster`: a MySQL primary and its replicas.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -69,7 +74,7 @@ pub struct Container {
     ///
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resources: Option<Value>,
+    pub resources: Option<StoredResources>,
 }
 
 /// A claim of each member.

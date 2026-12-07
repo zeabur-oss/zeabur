@@ -256,6 +256,10 @@ impl Planner<'_> {
 
     /// Route `route` as read, after the checks both changes share. An empty `hostname` is not
     /// checked.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn access_route(
         &mut self,
         route: &RouteRef,
@@ -270,6 +274,10 @@ impl Planner<'_> {
 
     /// Route `route` as read, after it is found not managed by a tool and to route `hostname`
     /// (when not empty). Its workloads join the plan's impact.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn checked_route(
         &mut self,
         route: &RouteRef,
@@ -289,6 +297,10 @@ impl Planner<'_> {
         Ok(object)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn refuse_without_traefik(
         &self,
         ingress: &Value,
@@ -322,6 +334,10 @@ impl Planner<'_> {
         ))
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn redirect_ingress(
         &mut self,
         ingress: &str,
@@ -372,6 +388,11 @@ impl Planner<'_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn redirect_http_route(
         &mut self,
         name: &str,
@@ -458,6 +479,11 @@ impl Planner<'_> {
     /// `HTTPRoute` `name` as read, when `hostname` is its only hostname. Otherwise the hostname
     /// moves to a new route of its own, as "Add domain" names one, with the same parents and
     /// rules: a filter applies to every hostname of a route.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn own_http_route(
         &mut self,
         name: &str,
@@ -511,6 +537,10 @@ impl Planner<'_> {
         Ok((own, body))
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn fetched_middleware(&self, name: &str) -> Option<Value> {
         let resource = middleware_resource();
         self.input
@@ -600,6 +630,11 @@ impl Planner<'_> {
     }
 
     /// Sets annotation `key` of object `index` to `after`, or removes it when `after` is empty.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn set_annotation(
         &mut self,
         index: usize,

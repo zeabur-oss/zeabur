@@ -1,6 +1,12 @@
 //! Runs the cases of the `mutation` fixture area that plans and their writes rest on, one test
 //! per case.
 
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
 mod ops;
 
 use std::path::Path;

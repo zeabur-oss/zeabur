@@ -12,6 +12,10 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status;
 
@@ -81,6 +85,10 @@ pub struct Upgrades {
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
 pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
     let mut plans: Vec<Plan> = objects.iter().map(plan).collect();
     plans.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
@@ -89,6 +97,10 @@ pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
 
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
 fn plan(object: &DynamicObject) -> Plan {
     let namespace = object.metadata.namespace.clone().unwrap_or_default();
     let name = object.metadata.name.clone().unwrap_or_default();

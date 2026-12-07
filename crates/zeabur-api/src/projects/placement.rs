@@ -143,6 +143,10 @@ async fn add_columns(
 }
 
 /// The objects of each declared kind in `namespace`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a module reads any kind through the generic list path"
+)]
 async fn read(
     cluster: &dyn Cluster,
     namespace: &str,
