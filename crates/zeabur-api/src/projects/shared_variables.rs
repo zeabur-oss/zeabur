@@ -19,7 +19,9 @@ use crate::handlers::Person;
 /// The kind of object that keeps the values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 pub enum SharedKind {
+    /// Anyone who can read the project can read the values.
     ConfigMap,
+    /// The values are kept apart from the project's other objects.
     Secret,
 }
 
