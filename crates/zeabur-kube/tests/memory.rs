@@ -106,4 +106,13 @@ mod tests {
     async fn a_deletion_keeps_to_its_preconditions() {
         contract::a_deletion_keeps_to_its_preconditions(&cluster(), NAMESPACE).await;
     }
+
+    #[tokio::test]
+    async fn an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced() {
+        contract::an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced(
+            &cluster(),
+            NAMESPACE,
+        )
+        .await;
+    }
 }

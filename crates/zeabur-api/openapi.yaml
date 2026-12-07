@@ -9276,6 +9276,13 @@ components:
           description: |-
             For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
             another since.
+        takeOver:
+          type: array
+          items:
+            $ref: "#/components/schemas/TakeOver"
+          description: |-
+            The fields Zeabur takes over from other field managers, by object: a write whose
+            `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
         values:
           type: object
           description: |-
@@ -9432,39 +9439,6 @@ components:
             type: string
             enum:
             - someNodes
-      - type: object
-        description: |-
-          Someone changed the values in a chart's `HelmChart`, and owns `spec.valuesContent`, so
-          Zeabur's write of it fails. The change belongs in the `spec.values` of the
-          `HelmChartConfig` of the same name, which Zeabur keeps.
-        required:
-        - component
-        - chart
-        - managers
-        - config
-        - type
-        properties:
-          chart:
-            type: string
-            description: The `HelmChart`, in `kube-system`.
-          component:
-            type: string
-            description: The component.
-          config:
-            type: string
-            description: |-
-              The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
-              already there with the difference between the `HelmChart`'s values and Zeabur's over
-              them. A person applies it as `zeabur-settings`.
-          managers:
-            type: array
-            items:
-              type: string
-            description: The field managers that own `spec.valuesContent`, such as `kubectl-edit`.
-          type:
-            type: string
-            enum:
-            - edited
       description: What to know before installing.
     ComposeRequest:
       type: object
@@ -11622,6 +11596,43 @@ components:
         path:
           type: string
           description: The field, dotted; keyed list entries as `[name=app]`, others by position.
+    FieldConflict:
+      type: object
+      description: |-
+        A field of an object that another field manager owns with another value than Zeabur writes.
+
+        Zeabur's apply is not forced, so kube-apiserver refuses it with a conflict that names the
+        field and its manager [ssa-conflicts]. A forced apply takes the field over.
+
+        [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+      required:
+      - field
+      - manager
+      - controller
+      properties:
+        controller:
+          type: boolean
+          description: |-
+            The manager is a controller that writes the field again from its own source, such as
+            Flux or Argo CD, so a value Zeabur writes does not stay.
+        field:
+          type: string
+          description: The field, as kube-apiserver names it, such as `.spec.version`.
+        manager:
+          type: string
+          description: The field manager that owns it, such as `kubectl`.
+        now:
+          type:
+          - string
+          - "null"
+          description: The value now, YAML; absent when Zeabur cannot find the field in the object.
+        zeabur:
+          type:
+          - string
+          - "null"
+          description: >-
+            The value Zeabur writes, YAML; absent when Zeabur cannot find the field in the
+            object.
     FileEntry:
       type: object
       description: One entry of a folder.
@@ -15753,6 +15764,13 @@ components:
       - kind
       - name
       properties:
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldConflict"
+          description: |-
+            The fields another field manager owns with another value, from a dry run of the write.
+            The step fails on them unless the request takes them over.
         kind:
           type: string
           description: The object's kind.
@@ -15767,6 +15785,9 @@ components:
         op:
           $ref: "#/components/schemas/WriteOp"
           description: What the write does.
+        takeOver:
+          type: boolean
+          description: The write is forced, so Zeabur takes over the fields of `conflicts`.
         warnings:
           type: array
           items:
@@ -21582,6 +21603,30 @@ components:
           - string
           - "null"
           description: Its value.
+    TakeOver:
+      type: object
+      description: The fields of one object that Zeabur takes over.
+      required:
+      - kind
+      - name
+      - fields
+      properties:
+        fields:
+          type: array
+          items:
+            type: string
+          description: The fields, as a conflict names them.
+        kind:
+          type: string
+          description: The object's kind.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace, for a namespaced object.
     TaskConcurrency:
       type: string
       description: |-

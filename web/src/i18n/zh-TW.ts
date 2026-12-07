@@ -1246,8 +1246,15 @@ export const zhTW: Messages = {
       : `${name} 無法在此叢集的 ${others} 節點上執行，而且 ${name} 的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
-  "components.edited": (managers, chart) =>
-    `${managers} 修改了 HelmChart ${chart} 的設定值，因此 Zeabur 無法再寫入。第一個指令會將此修改保留在同名的 HelmChartConfig，第二個指令會將 HelmChart 交還給 Zeabur。執行這兩個指令後，請重新檢查變更。`,
+  "components.conflicts":
+    "其他工具改過這些欄位。接管欄位後，Zeabur 才會寫入這個物件，並改成 Zeabur 要寫入的值。",
+  "components.takingOver": "Zeabur 會接管這些欄位，改成它要寫入的值。",
+  "components.conflictOwner": (manager) => `由 ${manager} 設定`,
+  "components.conflictNow": "目前值",
+  "components.conflictZeabur": "Zeabur 要寫入的值",
+  "components.conflictController": (managers) =>
+    `${managers} 同步時會把這些欄位寫回去，Zeabur 寫入的值不會留下。請改它同步的儲存庫，或照下方說明改用 Flux 或 Argo CD 安裝元件。`,
+  "components.takeOver": "接管欄位",
   "components.steps": "步驟",
   "components.rewrite": (name) => `會繼續執行，只移除 ${name} 加入的設定。`,
   "components.op.apply": "更新",

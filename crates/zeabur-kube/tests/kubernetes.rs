@@ -991,4 +991,15 @@ mod tests {
         let sandbox = Sandbox::new("zeabur-contract", rules()).await;
         contract::a_deletion_keeps_to_its_preconditions(sandbox.user(), sandbox.namespace()).await;
     }
+
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn contract_an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced() {
+        let sandbox = Sandbox::new("zeabur-contract", rules()).await;
+        contract::an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced(
+            sandbox.user(),
+            sandbox.namespace(),
+        )
+        .await;
+    }
 }

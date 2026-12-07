@@ -7,8 +7,11 @@
 //!
 //! An install is the steps of [`zeabur_catalog::engine::install`]: each release's objects,
 //! with the files of manifest releases downloaded and checked by
-//! [`super::catalog::Catalog::manifests`], server-side applied with field manager `zeabur` and
-//! never forced, so a field someone else owns fails the write and names them. A release often needs
+//! [`super::catalog::Catalog::manifests`], server-side applied with field manager `zeabur`. The
+//! apply is not forced, so a field that another manager owns with another value fails the write
+//! [ssa-conflicts]. The plan dry-runs the write of each object that exists and shows those fields,
+//! and the step fails. The person can take the fields over: the request lists them, and the write
+//! of the object is forced. A release often needs
 //! the one before it (cert-manager's `ClusterIssuers` need its CRDs), so `apply` writes one step at
 //! a time, with a dry run first, and the page calls it again until every step and health check is
 //! ready. A component's health checks run once its steps are ready, and the next component's steps
@@ -56,6 +59,7 @@
 //! [installers]: https://github.com/zeabur-oss/catalog/blob/main/docs/reference/installers.mdx
 //! [helm-controller]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go
 //! [ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+//! [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -85,8 +89,8 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{
-    Cluster, ClusterExt, DynamicObject, ObjectTarget, Preconditions, ResourceRef, ServedResource,
-    WriteBody, WriteRequest, Written,
+    Cluster, ClusterError, ClusterExt, DynamicObject, ObjectTarget, Preconditions, ResourceRef,
+    ServedResource, WriteBody, WriteRequest, Written,
 };
 use zeabur_model::PodSecurityLevel;
 
@@ -149,6 +153,49 @@ pub struct ComponentRequest {
     #[serde(default)]
     #[schema(value_type = BTreeMap<String, Settings>)]
     pub values: Values,
+    /// The fields Zeabur takes over from other field managers, by object: a write whose
+    /// `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub take_over: Vec<TakeOver>,
+}
+
+/// The fields of one object that Zeabur takes over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeOver {
+    /// The object's kind.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// Its namespace, for a namespaced object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// The fields, as a conflict names them.
+    pub fields: Vec<String>,
+}
+
+/// A field of an object that another field manager owns with another value than Zeabur writes.
+///
+/// Zeabur's apply is not forced, so kube-apiserver refuses it with a conflict that names the
+/// field and its manager [ssa-conflicts]. A forced apply takes the field over.
+///
+/// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldConflict {
+    /// The field, as kube-apiserver names it, such as `.spec.version`.
+    pub field: String,
+    /// The field manager that owns it, such as `kubectl`.
+    pub manager: String,
+    /// The value now, YAML; absent when Zeabur cannot find the field in the object.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub now: Option<String>,
+    /// The value Zeabur writes, YAML; absent when Zeabur cannot find the field in the object.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zeabur: Option<String>,
+    /// The manager is a controller that writes the field again from its own source, such as
+    /// Flux or Argo CD, so a value Zeabur writes does not stay.
+    pub controller: bool,
 }
 
 /// How far a step or check has come.
@@ -200,6 +247,13 @@ pub struct ObjectWrite {
     /// [k8s-psa-labels]: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The fields another field manager owns with another value, from a dry run of the write.
+    /// The step fails on them unless the request takes them over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<FieldConflict>,
+    /// The write is forced, so Zeabur takes over the fields of `conflicts`.
+    #[serde(default)]
+    pub take_over: bool,
 }
 
 /// What one write of `apply` left on the cluster.
@@ -308,22 +362,6 @@ pub enum ComponentWarning {
         /// Its charts select nodes by `kubernetes.io/arch`. When false, its pods can go to nodes
         /// it does not run on.
         selected: bool,
-    },
-    /// Someone changed the values in a chart's `HelmChart`, and owns `spec.valuesContent`, so
-    /// Zeabur's write of it fails. The change belongs in the `spec.values` of the
-    /// `HelmChartConfig` of the same name, which Zeabur keeps.
-    #[serde(rename_all = "camelCase")]
-    Edited {
-        /// The component.
-        component: String,
-        /// The `HelmChart`, in `kube-system`.
-        chart: String,
-        /// The field managers that own `spec.valuesContent`, such as `kubectl-edit`.
-        managers: Vec<String>,
-        /// The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
-        /// already there with the difference between the `HelmChart`'s values and Zeabur's over
-        /// them. A person applies it as `zeabur-settings`.
-        config: String,
     },
 }
 
@@ -539,7 +577,10 @@ pub(crate) async fn apply(
                 (Some(body), _) => {
                     let body = serde_json::to_value(body)
                         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
-                    (apply_body(object.field_manager, body), "patch")
+                    (
+                        apply_body(object.field_manager, body, object.force),
+                        "patch",
+                    )
                 }
                 (None, Some(uid)) => {
                     let preconditions = Preconditions {
@@ -669,6 +710,28 @@ struct Placed {
     resource_version: Option<String>,
     /// The field manager of the apply.
     field_manager: &'static str,
+    /// The apply is forced: the request takes over every field it conflicts on.
+    force: bool,
+}
+
+impl Placed {
+    /// The deletion of `found`; an object already being deleted needs no second delete.
+    #[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+    fn deletion(target: ObjectTarget, found: Option<DynamicObject>) -> Self {
+        let (uid, resource_version) = found
+            .filter(|o| o.metadata.deletion_timestamp.is_none())
+            .map_or((None, None), |o| {
+                (o.metadata.uid, o.metadata.resource_version)
+            });
+        Self {
+            target,
+            body: None,
+            uid,
+            resource_version,
+            field_manager: FIELD_MANAGER,
+            force: false,
+        }
+    }
 }
 
 /// One install step against the cluster.
@@ -679,8 +742,6 @@ struct PlannedStep {
     ours: bool,
     /// An object of the step that exists and that Zeabur did not write.
     foreign: Option<String>,
-    /// A `HelmChart` of the step whose values someone else changed.
-    edited: Option<ComponentWarning>,
 }
 
 /// What a plan is made against.
@@ -819,8 +880,11 @@ impl World {
         request: &ComponentRequest,
     ) -> Result<Planned, ApiError> {
         match request.action {
-            ComponentAction::Install => self.install(cluster, id, &request.values).await,
-            ComponentAction::Remove => self.remove(cluster, id).await,
+            ComponentAction::Install => {
+                self.install(cluster, id, &request.values, &request.take_over)
+                    .await
+            }
+            ComponentAction::Remove => self.remove(cluster, id, &request.take_over).await,
         }
     }
 
@@ -942,6 +1006,7 @@ impl World {
         cluster: &dyn Cluster,
         id: &str,
         given: &Values,
+        taken: &[TakeOver],
     ) -> Result<Planned, ApiError> {
         self.refuse_installed_elsewhere(id)?;
         let install = self.engine_install(cluster, id, given).await?;
@@ -966,7 +1031,7 @@ impl World {
             held |= steps_ready && !checks_ready;
             let later = install.steps.get(i + 1..).unwrap_or_default();
             let planned = self
-                .install_step(cluster, step, later, steps_ready && checks_ready)
+                .install_step(cluster, step, later, steps_ready && checks_ready, taken)
                 .await?;
             if planned.foreign.is_some()
                 && let Some(values) = config_values(step)
@@ -990,7 +1055,6 @@ impl World {
             if planned.ours {
                 managed.insert(step.component.clone());
             }
-            warnings.extend(planned.edited);
             steps.push(planned.view);
             placed_steps.push(planned.placed);
             // A component's health checks run once its steps are ready, and the next component's
@@ -1086,19 +1150,24 @@ impl World {
     /// An object a `later` step of the plan writes again is also current when it holds that
     /// write: a target written before its contributor and again after it is done once it has
     /// the contributor's values.
+    ///
+    /// The write of an object that exists and changes is dry-run first: a field another manager
+    /// owns with another value fails the step, unless `taken` lists it for the object, which
+    /// forces the write.
     async fn install_step(
         &self,
         cluster: &dyn Cluster,
         step: &engine::Step,
         later: &[engine::Step],
         earlier_ready: bool,
+        taken: &[TakeOver],
     ) -> Result<PlannedStep, ApiError> {
         let mut progress = Vec::new();
+        let mut refused = None;
         let mut writes = Vec::new();
         let mut placed = Vec::new();
         let mut zeaburs = false;
         let mut foreign = None;
-        let mut edited = None;
         for desired in &step.objects {
             let Some(target) = self.place(desired) else {
                 let kind = kind(&desired.object);
@@ -1138,32 +1207,32 @@ impl World {
                 .flat_map(|s| &s.objects)
                 .rev()
                 .find(|d| self.place(d).as_ref() == Some(&target));
-            // A later step writes the chart Zeabur leaves, so an edit is measured against it.
-            let last = again.map_or(&body, |d| &d.object);
-            let changed = match &found {
-                Some(found) if target.kind == HelmChart::KIND && !engine::holds(last, found) => {
-                    let config = config_values_of(cluster, &target.name).await?;
-                    edited_values(&step.component, &target.name, last, found, &config)
-                }
-                _ => None,
-            };
-            if let Some(warning) = changed {
-                progress.push(Progress::Failed(edited_message(&warning)));
-                edited.get_or_insert(warning);
-            } else {
-                progress.push(match &found {
-                    Some(found)
-                        if (!engine::holds(&body, found)
-                            || (target.kind == Namespace::KIND && relabels(&body, found)))
-                            && !again.is_some_and(|d| engine::holds(&d.object, found)) =>
-                    {
-                        Progress::Pending
-                    }
-                    _ => self.progress(cluster, &target, found.as_ref()).await?,
+            let held = again
+                .zip(found.as_ref())
+                .is_some_and(|(d, found)| engine::holds(&d.object, found));
+            let changes = !held
+                && found.as_ref().is_some_and(|found| {
+                    !engine::holds(&body, found)
+                        || (target.kind == Namespace::KIND && relabels(&body, found))
                 });
+            let conflicts = if changes && desired.field_manager == FIELD_MANAGER {
+                conflicts(cluster, &target, &body, found.as_ref()).await?
+            } else {
+                Vec::new()
+            };
+            let force = !conflicts.is_empty() && takes_over(taken, &target, &conflicts);
+            if !conflicts.is_empty() && !force {
+                refused.get_or_insert_with(|| conflict_message(&target, &conflicts));
             }
+            progress.push(if changes {
+                Progress::Pending
+            } else {
+                self.progress(cluster, &target, found.as_ref()).await?
+            });
             let mut write = view(&body, Some(&target), None);
             write.warnings = admission;
+            write.conflicts = conflicts;
+            write.take_over = force;
             writes.push(write);
             placed.push(Placed {
                 target,
@@ -1171,9 +1240,13 @@ impl World {
                 uid: None,
                 resource_version: None,
                 field_manager: desired.field_manager,
+                force,
             });
         }
-        let (state, message) = combine(&progress);
+        let (state, message) = refused.map_or_else(
+            || combine(&progress),
+            |message| (StepState::Failed, Some(message)),
+        );
         let view = ComponentStep {
             component: step.component.clone(),
             release: step.release.clone(),
@@ -1186,7 +1259,6 @@ impl World {
             placed,
             ours: zeaburs,
             foreign,
-            edited,
         })
     }
 
@@ -1203,7 +1275,12 @@ impl World {
         .map_err(|r| refusal(&r))
     }
 
-    async fn remove(&self, cluster: &dyn Cluster, id: &str) -> Result<Planned, ApiError> {
+    async fn remove(
+        &self,
+        cluster: &dyn Cluster,
+        id: &str,
+        taken: &[TakeOver],
+    ) -> Result<Planned, ApiError> {
         let file = self
             .snapshot
             .components
@@ -1219,7 +1296,7 @@ impl World {
         let mut zeaburs = false;
         let mut leftovers = file.declaration.leftovers.clone();
         leftovers.extend(engine::input_secrets(file));
-        let (rewrites, emptied) = self.rewrites_without(cluster, id).await?;
+        let (rewrites, emptied) = self.rewrites_without(cluster, id, taken).await?;
         let (mut steps, mut placed_steps): (Vec<_>, Vec<_>) =
             rewrites.into_iter().map(|p| (p.view, p.placed)).unzip();
         for step in own.iter().rev().chain(&emptied) {
@@ -1256,19 +1333,7 @@ impl World {
                 write.op = WriteOp::Delete;
                 write.yaml = None;
                 writes.push(write);
-                // An object already being deleted needs no second delete.
-                let (uid, resource_version) = found
-                    .filter(|o| o.metadata.deletion_timestamp.is_none())
-                    .map_or((None, None), |o| {
-                        (o.metadata.uid, o.metadata.resource_version)
-                    });
-                placed.push(Placed {
-                    uid,
-                    resource_version,
-                    target,
-                    body: None,
-                    field_manager: FIELD_MANAGER,
-                });
+                placed.push(Placed::deletion(target, found));
             }
             if writes.is_empty() {
                 continue;
@@ -1390,9 +1455,8 @@ impl World {
         if !needed {
             return Ok(None);
         }
-        let problem = |e: zeabur_kube::ClusterError| {
-            ApiError::from(e.into_problem("the cluster's Service addresses"))
-        };
+        let problem =
+            |e: ClusterError| ApiError::from(e.into_problem("the cluster's Service addresses"));
         let cidrs = cluster
             .list::<ServiceCIDR>(None)
             .await
@@ -1485,6 +1549,7 @@ impl World {
         &self,
         cluster: &dyn Cluster,
         id: &str,
+        taken: &[TakeOver],
     ) -> Result<(Vec<PlannedStep>, Vec<engine::Step>), ApiError> {
         let targets = self.targets(&[id.to_owned()]);
         let (kept, unmigrated) = self.kept(cluster, &targets).await?;
@@ -1541,7 +1606,7 @@ impl World {
                 .iter()
                 .all(|s| s.view.state == StepState::Ready);
             let planned = self
-                .install_step(cluster, &step, &[], earlier_ready)
+                .install_step(cluster, &step, &[], earlier_ready, taken)
                 .await?;
             if planned.foreign.is_some() {
                 continue;
@@ -1709,9 +1774,7 @@ impl World {
                 .map(DynamicObject::try_parse::<HelmChart>)
                 .transpose()
                 .map_err(|e| {
-                    ApiError::from(
-                        zeabur_kube::ClusterError::Decode(e.to_string()).into_problem(&what),
-                    )
+                    ApiError::from(ClusterError::Decode(e.to_string()).into_problem(&what))
                 })?
                 .unwrap_or_default();
             let job = self.job(cluster, &chart).await?;
@@ -1848,166 +1911,6 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
         Some(o) if o.metadata.deletion_timestamp.is_some() => Progress::Waiting,
         Some(_) => Progress::Pending,
     }
-}
-
-/// The warning for a `HelmChart` whose `spec.valuesContent` another field manager than Zeabur's
-/// owns, such as `kubectl edit`: Zeabur's apply is not forced, so it fails with a conflict that
-/// names them [ssa-conflicts]. The `HelmChartConfig` it shows keeps the change in `spec.values`,
-/// which helm-controller merges over the `HelmChart`'s values [helm-controller], with the chart's
-/// labels, so that Zeabur keeps the config as the component's. It holds the `layer` already there
-/// too: it is applied as [`engine::SETTINGS_FIELD_MANAGER`], and an apply removes the fields its
-/// manager owned and left out [ssa-conflicts]. `None` when the field holds the value Zeabur writes,
-/// as a shared owner does not stop the apply then, or when no other manager owns the field.
-///
-/// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
-/// [helm-controller]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/apis/helm.cattle.io/v1/types.go
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "chart values and component objects of any kind"
-)]
-fn edited_values(
-    component: &str,
-    chart: &str,
-    desired: &DynamicObject,
-    found: &DynamicObject,
-    layer: &Map<String, Value>,
-) -> Option<ComponentWarning> {
-    let text = |object: &DynamicObject| {
-        object
-            .data
-            .get("spec")
-            .and_then(|s| s.get("valuesContent"))
-            .cloned()
-    };
-    if text(desired) == text(found) {
-        return None;
-    }
-    let managers: Vec<String> = found
-        .metadata
-        .managed_fields
-        .iter()
-        .flatten()
-        .filter(|m| m.manager.as_deref() != Some(FIELD_MANAGER))
-        .filter(|m| {
-            m.fields_v1
-                .as_ref()
-                .and_then(|f| f.0.get("f:spec")?.get("f:valuesContent"))
-                .is_some()
-        })
-        .filter_map(|m| m.manager.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    if managers.is_empty() {
-        return None;
-    }
-    let values = |object: &DynamicObject| -> Value {
-        object
-            .data
-            .get("spec")
-            .and_then(|s| s.get("valuesContent"))
-            .and_then(Value::as_str)
-            .and_then(|text| serde_saphyr::from_str::<Value>(text).ok())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| Value::Object(Map::new()))
-    };
-    let labels: BTreeMap<&str, &str> = [MANAGED_BY, COMPONENT, engine::RELEASE]
-        .into_iter()
-        .filter_map(|key| Some((key, found.metadata.labels.as_ref()?.get(key)?.as_str())))
-        .collect();
-    let config = serde_json::json!({
-        "apiVersion": "helm.cattle.io/v1",
-        "kind": HelmChartConfig::KIND,
-        "metadata": {"name": chart, "namespace": CHART_NAMESPACE, "labels": labels},
-        "spec": {"values": overlay(
-            Value::Object(layer.clone()),
-            merge_diff(&values(desired), &values(found)),
-        )},
-    });
-    Some(ComponentWarning::Edited {
-        component: component.to_owned(),
-        chart: chart.to_owned(),
-        managers,
-        config: crate::writes::yaml(&config).unwrap_or_default(),
-    })
-}
-
-/// `patch` over `base`: a mapping goes in key by key, anything else, `null` too, replaces. A
-/// `null` stays, as Helm removes the key then [helm-null].
-///
-/// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
-#[expect(
-    clippy::disallowed_types,
-    reason = "chart values and component objects of any kind"
-)]
-fn overlay(base: Value, patch: Value) -> Value {
-    match (base, patch) {
-        (Value::Object(mut base), Value::Object(patch)) => {
-            for (key, value) in patch {
-                let old = base.remove(&key).unwrap_or(Value::Null);
-                base.insert(key, overlay(old, value));
-            }
-            Value::Object(base)
-        }
-        (_, patch) => patch,
-    }
-}
-
-/// The `spec.values` of the `HelmChartConfig` named `chart`, whoever wrote it; empty when there is
-/// none.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "chart values and component objects of any kind"
-)]
-async fn config_values_of(
-    cluster: &dyn Cluster,
-    chart: &str,
-) -> Result<Map<String, Value>, ApiError> {
-    let found = cluster
-        .find_object(
-            &ResourceRef::of::<HelmChartConfig>(),
-            Some(CHART_NAMESPACE),
-            chart,
-        )
-        .await
-        .map_err(|e| ApiError::from(e.into_problem(&format!("HelmChartConfig {chart}"))))?;
-    Ok(found
-        .and_then(|o| o.data.get("spec")?.get("values")?.as_object().cloned())
-        .unwrap_or_default())
-}
-
-/// The merge patch (RFC 7396) that turns `from` into `to`: the keys whose values differ, `null`
-/// for a key `to` lacks. Helm also removes a key whose value is `null` [helm-null].
-///
-/// [helm-null]: https://helm.sh/docs/chart_template_guide/values_files/#deleting-a-default-key
-#[expect(
-    clippy::disallowed_types,
-    reason = "chart values and component objects of any kind"
-)]
-fn merge_diff(from: &Value, to: &Value) -> Value {
-    let (Value::Object(from), Value::Object(to)) = (from, to) else {
-        return to.clone();
-    };
-    let mut patch = Map::new();
-    for (key, old) in from {
-        match to.get(key) {
-            None => {
-                patch.insert(key.clone(), Value::Null);
-            }
-            Some(new) if new != old => {
-                patch.insert(key.clone(), merge_diff(old, new));
-            }
-            Some(_) => {}
-        }
-    }
-    for (key, new) in to {
-        if !from.contains_key(key) {
-            patch.insert(key.clone(), new.clone());
-        }
-    }
-    Value::Object(patch)
 }
 
 /// The values of a step's `HelmChartConfig`; `None` when it has none or the step writes
@@ -2203,13 +2106,14 @@ async fn config_has_values(cluster: &dyn Cluster) -> Result<bool, ApiError> {
 }
 
 /// The body of an apply as `field_manager`. The apply of the person's layer is forced: the
-/// person's values replace a value that another manager set at the same key.
+/// person's values replace a value that another manager set at the same key. Zeabur's own apply
+/// is forced when the person takes over its conflicts.
 #[expect(
     clippy::disallowed_types,
     reason = "chart values and component objects of any kind"
 )]
-fn apply_body(field_manager: &'static str, body: Value) -> WriteBody {
-    if field_manager == FIELD_MANAGER {
+fn apply_body(field_manager: &'static str, body: Value, force: bool) -> WriteBody {
+    if field_manager == FIELD_MANAGER && !force {
         WriteBody::Apply(body)
     } else {
         WriteBody::ApplyAs {
@@ -2218,6 +2122,189 @@ fn apply_body(field_manager: &'static str, body: Value) -> WriteBody {
             force: true,
         }
     }
+}
+
+/// The fields of `found` that another manager owns with another value than `body`, from a dry
+/// run of Zeabur's apply: kube-apiserver refuses it with `409 Conflict` and a
+/// `FieldManagerConflict` cause for each field [k8s-conflict-error]. None when the dry run
+/// passes or fails for another reason, which the apply's own dry run reports.
+///
+/// [k8s-conflict-error]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/conflict.go
+#[expect(
+    clippy::disallowed_types,
+    reason = "a conflict names a field path into an object of any kind"
+)]
+async fn conflicts(
+    cluster: &dyn Cluster,
+    target: &ObjectTarget,
+    body: &DynamicObject,
+    found: Option<&DynamicObject>,
+) -> Result<Vec<FieldConflict>, ApiError> {
+    let body = serde_json::to_value(body)
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
+    let write = WriteRequest {
+        target: target.clone(),
+        body: WriteBody::Apply(body.clone()),
+        dry_run: true,
+    };
+    let Err(ClusterError::Status(status)) = cluster.write(&write).await else {
+        return Ok(Vec::new());
+    };
+    // A Secret's values are not shown.
+    let shown = target.kind != Secret::KIND;
+    let found = found
+        .filter(|_| shown)
+        .and_then(|f| serde_json::to_value(f).ok());
+    let body = shown.then_some(body);
+    let yaml_at = |object: Option<&Value>, field: &str| {
+        object
+            .and_then(|o| field_value(o, field))
+            .and_then(crate::writes::yaml)
+    };
+    Ok(status
+        .causes()
+        .iter()
+        .filter(|c| status.code == 409 && c.reason == "FieldManagerConflict")
+        .filter_map(|c| {
+            let manager = conflict_manager(&c.message)?;
+            Some(FieldConflict {
+                field: c.field.clone(),
+                now: yaml_at(found.as_ref(), &c.field),
+                zeabur: yaml_at(body.as_ref(), &c.field),
+                controller: zeabur_plan::fields::reapplying_tool(&manager).is_some(),
+                manager,
+            })
+        })
+        .collect())
+}
+
+/// The manager a conflict's message names, the Go-quoted string after `conflict with`, as in
+/// `conflict with "kubectl" using v1` [k8s-conflict-error].
+///
+/// [k8s-conflict-error]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/conflict.go
+fn conflict_manager(message: &str) -> Option<String> {
+    let quoted = message.strip_prefix("conflict with ")?;
+    let mut end = None;
+    let mut escaped = false;
+    for (i, c) in quoted.char_indices().skip(1) {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => {
+                end = Some(i);
+                break;
+            }
+            _ => {}
+        }
+    }
+    serde_json::from_str(quoted.get(..=end?)?).ok()
+}
+
+/// The value at `field` of `object`, a path as kube-apiserver prints it: `.name` for a field,
+/// `[key="value",…]` for the item of a list with those keys, `[="value"]` for the item of a
+/// set, `[0]` for an index [smd-path]. A field name can hold dots, as a label's does, so the
+/// longest name the mapping has wins. `None` when the path is not in the object.
+///
+/// [smd-path]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/fieldpath/element.go
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a conflict names a field path into an object of any kind"
+)]
+fn field_value<'a>(object: &'a Value, field: &str) -> Option<&'a Value> {
+    if field.is_empty() {
+        return Some(object);
+    }
+    if let Some(rest) = field.strip_prefix('.') {
+        let map = object.as_object()?;
+        let (name, value) = map
+            .iter()
+            .filter(|(name, _)| {
+                rest.strip_prefix(name.as_str())
+                    .is_some_and(|after| after.is_empty() || after.starts_with(['.', '[']))
+            })
+            .max_by_key(|(name, _)| name.len())?;
+        return field_value(value, rest.get(name.len()..)?);
+    }
+    let rest = field.strip_prefix('[')?;
+    let close = item_end(rest)?;
+    let (selector, after) = (rest.get(..close)?, rest.get(close + 1..)?);
+    let items = object.as_array()?;
+    let item = if let Some(value) = selector.strip_prefix('=') {
+        let value: Value = serde_json::from_str(value).ok()?;
+        items.iter().find(|i| **i == value)?
+    } else if let Ok(index) = selector.parse::<usize>() {
+        items.get(index)?
+    } else {
+        let keys = split_keys(selector)?;
+        items
+            .iter()
+            .find(|i| keys.iter().all(|(k, v)| i.get(k) == Some(v)))?
+    };
+    field_value(item, after)
+}
+
+/// Where the selector of a list item ends: its `]`, outside a quoted value.
+fn item_end(selector: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, c) in selector.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ']' if !quoted => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The keys of a list item's selector, `name="a",port=80`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a conflict names a field path into an object of any kind"
+)]
+fn split_keys(selector: &str) -> Option<Vec<(&str, Value)>> {
+    let mut keys = Vec::new();
+    let mut rest = selector;
+    while !rest.is_empty() {
+        let (key, value) = rest.split_once('=')?;
+        let mut stream = serde_json::Deserializer::from_str(value).into_iter::<Value>();
+        let parsed = stream.next()?.ok()?;
+        let used = stream.byte_offset();
+        keys.push((key, parsed));
+        rest = value.get(used..)?;
+        rest = rest.strip_prefix(',').unwrap_or(rest);
+    }
+    Some(keys)
+}
+
+/// The request takes over every field of `conflicts` on `target`.
+fn takes_over(taken: &[TakeOver], target: &ObjectTarget, conflicts: &[FieldConflict]) -> bool {
+    taken
+        .iter()
+        .filter(|t| {
+            t.kind == target.kind
+                && t.name == target.name
+                && t.namespace.as_deref() == target.namespace()
+        })
+        .any(|t| conflicts.iter().all(|c| t.fields.contains(&c.field)))
+}
+
+/// Why a step fails on the fields another manager owns.
+fn conflict_message(target: &ObjectTarget, conflicts: &[FieldConflict]) -> String {
+    let fields: Vec<String> = conflicts
+        .iter()
+        .map(|c| format!("{} ({})", c.field, c.manager))
+        .collect();
+    format!(
+        "Other field managers own fields of {} {} with other values: {}. Take the fields over \
+         to write it.",
+        target.kind,
+        target.name,
+        fields.join(", "),
+    )
 }
 
 /// Whether `desired` sets a label that `found` lacks or holds with another value.
@@ -2236,7 +2323,8 @@ fn relabels(desired: &DynamicObject, found: &DynamicObject) -> bool {
 }
 
 /// What kube-apiserver warns about applying `body` to `target`, from a dry run; none when it
-/// refuses, which the apply's own dry run reports.
+/// refuses, which the apply's own dry run reports. The dry run is forced, so a field another
+/// manager owns does not hide the warnings of a write the person may take over.
 #[expect(
     clippy::disallowed_types,
     reason = "chart values and component objects of any kind"
@@ -2251,7 +2339,7 @@ async fn warnings(
     let dry_run = send(
         cluster,
         target.clone(),
-        WriteBody::Apply(body),
+        apply_body(FIELD_MANAGER, body, true),
         true,
         Denied::new(
             "patch",
@@ -2298,6 +2386,8 @@ fn view(
             .as_ref()
             .and_then(crate::writes::yaml),
         warnings: Vec::new(),
+        conflicts: Vec::new(),
+        take_over: false,
     }
 }
 
@@ -2399,21 +2489,6 @@ fn refusal(refusal: &Refusal) -> ApiError {
     ApiError::from(problem)
 }
 
-/// Why the step of a HelmChart that another manager edited fails.
-fn edited_message(warning: &ComponentWarning) -> String {
-    let ComponentWarning::Edited {
-        chart, managers, ..
-    } = warning
-    else {
-        return String::new();
-    };
-    format!(
-        "{} changed spec.valuesContent of HelmChart {chart}, so Zeabur cannot write it. Move the \
-         change into the HelmChartConfig {chart}, then clear the HelmChart's field managers.",
-        managers.join(", "),
-    )
-}
-
 /// Puts the values of a Secret Zeabur wrote for `component` into `found`, which is read without
 /// them, so that the plan compares them with the desired ones.
 #[expect(
@@ -2442,4 +2517,53 @@ async fn with_secret_values(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{conflict_manager, field_value};
+
+    #[test]
+    fn a_conflicts_field_finds_its_value_in_mappings_lists_and_dotted_names() {
+        let object = json!({
+            "metadata": {"labels": {"app.kubernetes.io/name": "a", "app": "b"}},
+            "spec": {
+                "containers": [{"name": "web", "image": "nginx"}, {"name": "x", "image": "y"}],
+                "ports": [{"port": 80, "protocol": "TCP", "name": "http"}],
+                "finalizers": ["one", "two"],
+            },
+        });
+        let at = |field| field_value(&object, field).cloned();
+        assert_eq!(
+            at(".metadata.labels.app.kubernetes.io/name"),
+            Some(json!("a"))
+        );
+        assert_eq!(at(".metadata.labels.app"), Some(json!("b")));
+        assert_eq!(
+            at(".spec.containers[name=\"web\"].image"),
+            Some(json!("nginx"))
+        );
+        assert_eq!(
+            at(".spec.ports[port=80,protocol=\"TCP\"].name"),
+            Some(json!("http"))
+        );
+        assert_eq!(at(".spec.finalizers[=\"two\"]"), Some(json!("two")));
+        assert_eq!(at(".spec.containers[1].name"), Some(json!("x")));
+        assert_eq!(at(".spec.missing"), None);
+    }
+
+    #[test]
+    fn a_conflicts_message_names_its_manager() {
+        assert_eq!(
+            conflict_manager("conflict with \"kubectl\" using v1"),
+            Some("kubectl".to_owned())
+        );
+        assert_eq!(
+            conflict_manager("conflict with \"helm-controller\""),
+            Some("helm-controller".to_owned())
+        );
+        assert_eq!(conflict_manager("something else"), None);
+    }
 }

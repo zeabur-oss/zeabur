@@ -1240,8 +1240,15 @@ export const zhCN: Messages = {
       : `${name} 无法在此集群的 ${others} 节点上运行，而且 ${name} 的 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
-  "components.edited": (managers, chart) =>
-    `${managers} 修改了 HelmChart ${chart} 的设置值，因此 Zeabur 无法再写入。第一个命令会将此修改保留在同名的 HelmChartConfig，第二个命令会将 HelmChart 交还给 Zeabur。运行这两个命令后，请重新检查变更。`,
+  "components.conflicts":
+    "其他工具改过这些字段。接管字段后，Zeabur 才会写入这个对象，并改成 Zeabur 要写入的值。",
+  "components.takingOver": "Zeabur 会接管这些字段，改成它要写入的值。",
+  "components.conflictOwner": (manager) => `由 ${manager} 设置`,
+  "components.conflictNow": "当前值",
+  "components.conflictZeabur": "Zeabur 要写入的值",
+  "components.conflictController": (managers) =>
+    `${managers} 同步时会把这些字段写回去，Zeabur 写入的值不会保留。请修改它同步的仓库，或按下方说明改用 Flux 或 Argo CD 安装组件。`,
+  "components.takeOver": "接管字段",
   "components.steps": "步骤",
   "components.rewrite": (name) => `会继续运行，只移除 ${name} 添加的设置。`,
   "components.op.apply": "更新",

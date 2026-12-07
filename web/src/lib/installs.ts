@@ -13,6 +13,8 @@ export interface Install {
   name: string
   action: Schemas.ComponentAction
   values: Schemas.ComponentRequestValues
+  /** The fields Zeabur takes over from other tools, as the person reviewed them. */
+  takeOver: Schemas.TakeOver[]
   /** The plan of the last apply. */
   plan?: Schemas.ComponentPlan
   running: boolean
@@ -32,7 +34,7 @@ const stopped = (plan: Schemas.ComponentPlan) =>
 /** Applies the plan's next step, then asks again every few seconds until the plan is done or a
  * step or health check failed. One run per component; starting it again replaces the last. */
 export function startInstall(
-  job: Pick<Install, "id" | "name" | "action" | "values">,
+  job: Pick<Install, "id" | "name" | "action" | "values" | "takeOver">,
   catalogVersion: string,
 ) {
   const current = installOf(installs.get(), job.id)
@@ -43,11 +45,19 @@ export function startInstall(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function run(job: Pick<Install, "id" | "action" | "values">, catalogVersion: string) {
+async function run(
+  job: Pick<Install, "id" | "action" | "values" | "takeOver">,
+  catalogVersion: string,
+) {
   try {
     // Stops early when the install was forgotten.
     while (installOf(installs.get(), job.id)) {
-      const request = { action: job.action, catalogVersion, values: job.values }
+      const request = {
+        action: job.action,
+        catalogVersion,
+        values: job.values,
+        takeOver: job.takeOver,
+      }
       const { plan } = await applyComponent(job.id, request)
       update(job.id, { plan, error: undefined })
       if (stopped(plan)) break

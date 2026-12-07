@@ -718,52 +718,72 @@ mod tests {
         assert_eq!(config["spec"]["values"]["podLabels"]["team"], "ops");
     }
 
-    #[tokio::test]
-    async fn a_chart_edited_with_kubectl_fails_its_step_and_shows_the_config_to_write() {
-        let cluster = cluster();
-        let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.3").await;
-        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
-        let mut values: Value =
-            serde_saphyr::from_str(chart["spec"]["valuesContent"].as_str().unwrap()).unwrap();
-        values["replicaCount"] = json!(2);
-        chart["spec"]["valuesContent"] = json!(serde_saphyr::to_string(&values).unwrap());
+    /// The cert-manager chart after `manager` changed `spec.version`, which it now owns.
+    fn chart_version_set_by(cluster: &MemoryCluster, manager: &str) {
+        let mut chart = dynamic(cluster, "HelmChart", "cert-manager").unwrap();
+        chart["spec"]["version"] = json!("0.0.1");
         chart["metadata"]["managedFields"] = json!([
             {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
              "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
-            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
-             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
+            {"manager": manager, "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:version": {}}}},
         ]);
-        put(&cluster, chart.clone());
+        put(cluster, chart);
+    }
+
+    /// The conflicts of the cert-manager `HelmChart`'s write in a plan.
+    fn chart_conflicts(plan: &Value) -> (Value, Value) {
+        let write = plan["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|s| s["writes"].as_array().unwrap())
+            .find(|w| w["kind"] == "HelmChart" && w["name"] == "cert-manager")
+            .expect("the chart's write");
+        (
+            write.get("conflicts").cloned().unwrap_or_else(|| json!([])),
+            write["takeOver"].clone(),
+        )
+    }
+
+    async fn taking_over(app: &Router, verb: &str, version: &str) -> (StatusCode, Value) {
+        send(
+            app,
+            "POST",
+            &format!("/api/v1/cluster/components/cert-manager/{verb}"),
+            Some(&json!({
+                "action": "install",
+                "catalogVersion": version,
+                "takeOver": [{"kind": "HelmChart", "name": "cert-manager",
+                              "namespace": "kube-system", "fields": [".spec.version"]}],
+            })),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_field_kubectl_owns_fails_the_plan_until_the_person_takes_it_over() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.3").await;
+        let version =
+            dynamic(&cluster, "HelmChart", "cert-manager").unwrap()["spec"]["version"].clone();
+        chart_version_set_by(&cluster, "kubectl");
 
         let (status, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(plan["steps"][0]["state"], "failed", "{plan}");
-        let message = plan["steps"][0]["message"].as_str().unwrap();
-        assert!(message.contains("kubectl-edit"), "{message}");
-        let edited = plan["warnings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|w| w["type"] == "edited")
-            .expect("an edited warning");
-        assert_eq!(edited["chart"], "cert-manager");
-        assert_eq!(edited["managers"], json!(["kubectl-edit"]));
-        let config: Value = serde_saphyr::from_str(edited["config"].as_str().unwrap()).unwrap();
-        assert_eq!(config["kind"], "HelmChartConfig");
-        assert_eq!(config["metadata"]["namespace"], "kube-system");
+        let (conflicts, take_over) = chart_conflicts(&plan);
+        assert_eq!(take_over, false);
         assert_eq!(
-            config["metadata"]["labels"]["catalog.zeabur.com/component"],
-            "cert-manager"
-        );
-        assert_eq!(
-            config["metadata"]["labels"]["app.kubernetes.io/managed-by"],
-            "zeabur"
-        );
-        assert_eq!(
-            config["spec"]["values"],
-            json!({"replicaCount": 2}),
-            "{config}"
+            conflicts,
+            json!([{
+                "field": ".spec.version",
+                "manager": "kubectl",
+                "now": "\"0.0.1\"\n",
+                "zeabur": format!("{}\n", version.as_str().unwrap()),
+                "controller": false,
+            }]),
         );
         let before = cluster.inspect(|s| s.writes.len()).unwrap();
         let (status, applied) = call(&app, "apply", "install", "0.7.3").await;
@@ -774,23 +794,84 @@ mod tests {
             "nothing written"
         );
 
-        // The person clears the HelmChart's field managers: the plan writes Zeabur's values again.
-        chart["metadata"]["managedFields"] = json!([{}]);
-        put(&cluster, chart);
-        let (_, plan) = call(&app, "plan", "install", "").await;
+        let (_, plan) = taking_over(&app, "plan", "").await;
         assert_eq!(plan["steps"][0]["state"], "pending", "{plan}");
+        assert_eq!(chart_conflicts(&plan).1, true);
+        let (status, applied) = taking_over(&app, "apply", "0.7.3").await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        let chart_write = writes
+            .iter()
+            .skip(before)
+            .find(|w| w.target.kind == "HelmChart")
+            .expect("the chart is written");
         assert!(
-            plan["warnings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|w| w["type"] != "edited"),
-            "{plan}"
+            matches!(
+                chart_write.body,
+                WriteBody::ApplyAs {
+                    field_manager: "zeabur",
+                    force: true,
+                    ..
+                }
+            ),
+            "{chart_write:?}"
+        );
+        let chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
+        assert_eq!(chart["spec"]["version"], version);
+
+        // Zeabur owns the field now, so a plan without the take-over has no conflict.
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(chart_conflicts(&plan).0, json!([]), "{plan}");
+    }
+
+    #[tokio::test]
+    async fn a_conflict_fails_its_step_even_when_another_object_of_it_needs_a_write() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.3").await;
+        chart_version_set_by(&cluster, "kubectl");
+        cluster.update(|s| {
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() != Some("cert-manager"));
+        });
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(plan["steps"][0]["state"], "failed", "{plan}");
+        let before = cluster.inspect(|s| s.writes.len()).unwrap();
+        call(&app, "apply", "install", "0.7.3").await;
+        assert_eq!(
+            cluster.inspect(|s| s.writes.len()),
+            Some(before),
+            "nothing written"
         );
     }
 
     #[tokio::test]
-    async fn a_chart_that_shares_its_values_unchanged_is_not_edited() {
+    async fn a_field_flux_owns_is_marked_as_written_back_by_a_controller() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.3").await;
+        chart_version_set_by(&cluster, "kustomize-controller");
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        let (conflicts, _) = chart_conflicts(&plan);
+        assert_eq!(conflicts[0]["manager"], "kustomize-controller", "{plan}");
+        assert_eq!(conflicts[0]["controller"], true);
+    }
+
+    #[tokio::test]
+    async fn a_field_argo_cds_application_controller_owns_is_marked_as_written_back() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.3").await;
+        chart_version_set_by(&cluster, "argocd-application-controller");
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(chart_conflicts(&plan).0[0]["controller"], true, "{plan}");
+    }
+
+    #[tokio::test]
+    async fn a_field_another_manager_owns_with_zeaburs_value_is_no_conflict() {
         let cluster = cluster();
         let app = app(&cluster, false);
         call(&app, "apply", "install", "0.7.3").await;
@@ -807,14 +888,7 @@ mod tests {
         let (status, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(plan["steps"][0]["state"], "pending", "{plan}");
-        assert!(
-            plan["warnings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|w| w["type"] != "edited"),
-            "{plan}"
-        );
+        assert_eq!(chart_conflicts(&plan).0, json!([]));
     }
 
     #[tokio::test]
@@ -1172,6 +1246,49 @@ mod tests {
             .find(|w| w["kind"] == "Namespace")
             .unwrap();
         assert_eq!(namespace["warnings"], json!(warnings), "{plan}");
+        assert!(
+            namespace["yaml"]
+                .as_str()
+                .unwrap()
+                .contains("enforce: privileged"),
+            "{namespace}"
+        );
+        call(&app, "apply", "install", "0.7.3").await;
+        assert_eq!(enforce(&cluster), "privileged");
+    }
+
+    #[tokio::test]
+    async fn a_namespace_whose_level_kubectl_set_keeps_it_when_its_pods_break_the_declared_one() {
+        let cluster = cluster();
+        let namespace = serde_json::from_value(json!({
+            "metadata": {"name": "cert-manager",
+                         "labels": {"pod-security.kubernetes.io/enforce": "privileged"},
+                         "managedFields": [{"manager": "kubectl", "operation": "Update",
+                             "apiVersion": "v1", "fieldsType": "FieldsV1", "fieldsV1": {
+                                 "f:metadata": {"f:labels": {
+                                     "f:pod-security.kubernetes.io/enforce": {}}}}}]},
+        }))
+        .unwrap();
+        cluster.update(|s| {
+            s.namespaces.push(namespace);
+            s.write_warnings.insert(
+                "Namespace/cert-manager".to_owned(),
+                vec![
+                    "existing pods in namespace \"cert-manager\" violate the new PodSecurity \
+                     enforce level \"restricted:latest\""
+                        .to_owned(),
+                ],
+            );
+        });
+        let app = app(&cluster, false);
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        let namespace = plan["steps"][0]["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == "Namespace")
+            .unwrap();
+        assert!(namespace.get("conflicts").is_none(), "{namespace}");
         assert!(
             namespace["yaml"]
                 .as_str()
@@ -1686,55 +1803,6 @@ mod tests {
             now.last().map(String::as_str),
             Some("cert-manager ready"),
             "{now:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_edit_of_a_chart_written_twice_leaves_the_later_value_out_of_the_config() {
-        let cluster = cluster();
-        let app = TestApi::new(&cluster)
-            .signed_in(TOKEN)
-            .with_catalog(Arc::new(Api {
-                contributes: Some(Contributes::ToNeeded),
-                ..Api::default()
-            }))
-            .router();
-        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.3").await;
-        chart_installed(&cluster);
-        let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
-        let values = chart["spec"]["valuesContent"].as_str().unwrap().to_owned();
-        chart["spec"]["valuesContent"] = json!(format!("added: cnpg\nreplicaCount: 9\n{values}"));
-        chart["metadata"]["managedFields"] = json!([
-            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
-             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
-            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
-             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:valuesContent": {}}}},
-        ]);
-        put(&cluster, chart);
-        // A value set in the config before: applying the config as one manager removes the
-        // fields that manager set and left out, so the config holds it too.
-        put(
-            &cluster,
-            json!({
-                "apiVersion": "helm.cattle.io/v1",
-                "kind": "HelmChartConfig",
-                "metadata": {"name": "cert-manager", "namespace": "kube-system"},
-                "spec": {"values": {"podLabels": {"team": "ops"}}},
-            }),
-        );
-        let (_, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
-        let edited = plan["warnings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|w| w["type"] == "edited")
-            .expect("an edited warning");
-        let config: Value = serde_saphyr::from_str(edited["config"].as_str().unwrap()).unwrap();
-        // Only the person's edit moves into the config: cloudnative-pg's value stays the catalog's.
-        assert_eq!(
-            config["spec"]["values"],
-            json!({"podLabels": {"team": "ops"}, "replicaCount": 9}),
-            "{config}"
         );
     }
 

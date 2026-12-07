@@ -555,3 +555,67 @@ pub(crate) async fn a_secret_read_generically_keeps_its_keys_but_not_its_values(
     assert_eq!(revealed["password"], b"hunter2-value");
     assert_eq!(revealed["user"], b"admin-value");
 }
+
+/// Given a ConfigMap whose field another manager applied, when Zeabur applies another value
+/// without `force`, then kube-apiserver refuses it with `409 Conflict` and a
+/// `FieldManagerConflict` cause that names the field and the manager [k8s-ssa-conflicts]; a dry
+/// run is refused too. A forced apply writes the value and takes the field over, so a later apply
+/// without `force` passes.
+///
+/// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+pub(crate) async fn an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced(
+    cluster: &impl Cluster,
+    namespace: &str,
+) {
+    let target = config_map(namespace, "owned");
+    let body = |mode: &str| {
+        json!({"apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": "owned", "namespace": namespace}, "data": {"mode": mode}})
+    };
+    let as_other = WriteBody::ApplyAs {
+        field_manager: "contract-other",
+        object: body("fast"),
+        force: false,
+    };
+    cluster
+        .write(&write(&target, as_other, false))
+        .await
+        .expect("the other manager applies");
+
+    for dry_run in [true, false] {
+        let refused = answer(
+            cluster
+                .write(&write(&target, WriteBody::Apply(body("slow")), dry_run))
+                .await,
+        );
+        assert_eq!((refused.code, refused.reason.as_str()), (409, "Conflict"));
+        let cause = refused
+            .causes()
+            .iter()
+            .find(|c| c.reason == "FieldManagerConflict")
+            .expect("a FieldManagerConflict cause");
+        assert_eq!(cause.field, ".data.mode");
+        assert!(
+            cause
+                .message
+                .starts_with("conflict with \"contract-other\""),
+            "{cause:?}"
+        );
+    }
+    assert_eq!(text(&stored(cluster, &target).await, "/data/mode"), "fast");
+
+    let forced = WriteBody::ApplyAs {
+        field_manager: zeabur_kube::FIELD_MANAGER,
+        object: body("slow"),
+        force: true,
+    };
+    cluster
+        .write(&write(&target, forced, false))
+        .await
+        .expect("the forced apply");
+    assert_eq!(text(&stored(cluster, &target).await, "/data/mode"), "slow");
+    cluster
+        .write(&write(&target, WriteBody::Apply(body("slower")), false))
+        .await
+        .expect("Zeabur owns the field now");
+}

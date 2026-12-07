@@ -149,6 +149,7 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
             action: ComponentAction::Install,
             catalog_version: None,
             values: BTreeMap::new(),
+            take_over: Vec::new(),
         };
         let plan: ComponentPlan = api.post(&plan_path, &request).await.map_err(describe)?;
         match progress(&plan) {

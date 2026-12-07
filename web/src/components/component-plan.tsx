@@ -24,7 +24,7 @@ import { StatusPill } from "@/components/status"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { dismissInstall, installOf, installs, startInstall } from "@/lib/installs"
+import { type Install, dismissInstall, installOf, installs, startInstall } from "@/lib/installs"
 import { useNow } from "@/lib/page-visible"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -36,10 +36,15 @@ const health = {
   failed: "fail",
 } as const
 
-const planQuery = (id: string, action: Schemas.ComponentAction, values: Values = {}) => ({
-  queryKey: ["component-plan", id, action, values],
+const planQuery = (
+  id: string,
+  action: Schemas.ComponentAction,
+  values: Values = {},
+  takeOver: Schemas.TakeOver[] = [],
+) => ({
+  queryKey: ["component-plan", id, action, values, takeOver],
   queryFn: ({ signal }: { signal: AbortSignal }) =>
-    planComponent(id, { action, values }, { signal }),
+    planComponent(id, { action, values, takeOver }, { signal }),
   ...reviewOnce,
 })
 
@@ -199,12 +204,27 @@ function PlanDialog({
   onEdit?: () => void
 }) {
   const t = useT()
-  const [values, setValues] = useState<Values>(() => {
+  const [{ values, takeOver }, setRequest] = useState<{
+    values: Values
+    takeOver: Schemas.TakeOver[]
+  }>(() => {
     const install = installOf(installs.get(), id)
-    return install?.action === action ? install.values : {}
+    return install?.action === action ? install : { values: {}, takeOver: [] }
   })
-  const plan = useQuery(planQuery(id, action, values))
-  const { shown, running, start, error } = useApplying(id, name, action, values, plan.data)
+  const setValues = (next: Values) => setRequest({ values: next, takeOver })
+  const plan = useQuery(planQuery(id, action, values, takeOver))
+  const { shown, running, start, error } = useApplying(
+    id,
+    name,
+    action,
+    values,
+    takeOver,
+    plan.data,
+  )
+  const takeOverOf = running
+    ? undefined
+    : (write: Schemas.ObjectWrite) =>
+        setRequest({ values, takeOver: [...takeOver, takenOver(write)] })
   const form = useInputs(shown, running, editing, setValues)
   return (
     <Frame
@@ -240,6 +260,7 @@ function PlanDialog({
         pending={plan.isPending}
         error={plan.isError ? plan.error : undefined}
         plan={form.asking ? undefined : shown}
+        onTakeOver={takeOverOf}
       />
       {error ? <Problem error={error} /> : null}
       <GitOpsExport id={id} action={action} plan={shown} />
@@ -313,30 +334,33 @@ function PlanContent({
   pending,
   error,
   plan,
+  onTakeOver,
 }: {
   name: string
   pending: boolean
   error: Error | undefined
   plan: Schemas.ComponentPlan | undefined
+  onTakeOver?: (write: Schemas.ObjectWrite) => void
 }) {
   const t = useT()
-  if (plan) return <PlanBody name={name} plan={plan} />
+  if (plan) return <PlanBody name={name} plan={plan} onTakeOver={onTakeOver} />
   if (pending) return <LoadingRows label={t("plan.planning")} rows={3} />
   return error ? <Problem error={error} /> : null
 }
 
-/** The install this tab runs for the component, while it has the action and values the dialog
- * shows: its plan replaces the dialog's own once it applied a step. */
+/** The install this tab runs for the component, while it has the action, values and take-over the
+ * dialog shows: its plan replaces the dialog's own once it applied a step. */
 function useApplying(
   id: string,
   name: string,
   action: Schemas.ComponentAction,
   values: Values,
+  takeOver: Schemas.TakeOver[],
   planned: Schemas.ComponentPlan | undefined,
 ) {
   const install = installOf(installs.useValue(), id)
-  const mine = install?.action === action && install.values === values ? install : undefined
-  const start = (version: string) => startInstall({ id, name, action, values }, version)
+  const mine = install && runs(install, action, values, takeOver) ? install : undefined
+  const start = (version: string) => startInstall({ id, name, action, values, takeOver }, version)
   return {
     shown: mine?.plan ?? planned,
     running: mine?.running ?? false,
@@ -344,6 +368,13 @@ function useApplying(
     error: mine?.error,
   }
 }
+
+const runs = (
+  install: Install,
+  action: Schemas.ComponentAction,
+  values: Values,
+  takeOver: Schemas.TakeOver[],
+) => install.action === action && install.values === values && install.takeOver === takeOver
 
 /** The footer button of each action: before it starts, and while it runs. */
 const labels = {
@@ -460,7 +491,15 @@ function GitOpsExport({
   )
 }
 
-function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan }) {
+function PlanBody({
+  name,
+  plan,
+  onTakeOver,
+}: {
+  name: string
+  plan: Schemas.ComponentPlan
+  onTakeOver?: (write: Schemas.ObjectWrite) => void
+}) {
   const t = useT()
   return (
     <div className="flex flex-col gap-5">
@@ -487,19 +526,6 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
                   warning.selected,
                 )
               : null}
-            {warning.type === "edited" ? (
-              <>
-                {t("components.edited", warning.managers.join(", "), warning.chart)}
-                <div className="mt-2 flex flex-col gap-2">
-                  <Command
-                    text={`kubectl apply --server-side --field-manager=zeabur-settings -f - <<'EOF'\n${warning.config.trimEnd()}\nEOF`}
-                  />
-                  <Command
-                    text={`kubectl patch helmchart ${warning.chart} -n kube-system --type=merge -p '{"metadata":{"managedFields":[{}]}}'`}
-                  />
-                </div>
-              </>
-            ) : null}
             {warning.type === "unchanged" ? (
               <>
                 {t("components.unchanged", warning.component)}
@@ -518,6 +544,7 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
               key={`${i}/${step.component}/${step.release}`}
               step={step}
               removing={plan.action === "remove" ? name : undefined}
+              onTakeOver={onTakeOver}
             />
           ))}
         </ol>
@@ -551,7 +578,15 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
 
 /** In a removal, a step that applies writes another component again without the values of the
  * one removed. */
-function Step({ step, removing }: { step: Schemas.ComponentStep; removing?: string }) {
+function Step({
+  step,
+  removing,
+  onTakeOver,
+}: {
+  step: Schemas.ComponentStep
+  removing?: string
+  onTakeOver?: (write: Schemas.ObjectWrite) => void
+}) {
   const t = useT()
   const rewrite = removing !== undefined && step.writes.some((w) => w.op === "apply")
   return (
@@ -588,11 +623,87 @@ function Step({ step, removing }: { step: Schemas.ComponentStep; removing?: stri
                 </span>
               )}
               <KubeWarnings warnings={write.warnings} />
+              <Conflicts write={write} onTakeOver={onTakeOver} />
             </li>
           )
         })}
       </ul>
     </li>
+  )
+}
+
+/** The take-over of every field a write conflicts on. */
+const takenOver = (write: Schemas.ObjectWrite): Schemas.TakeOver => ({
+  kind: write.kind,
+  name: write.name,
+  namespace: write.namespace,
+  fields: (write.conflicts ?? []).map((c) => c.field),
+})
+
+/** The fields of a write that other tools own with other values: the step fails until the person
+ * takes them over, and a controller writes its fields back. */
+function Conflicts({
+  write,
+  onTakeOver,
+}: {
+  write: Schemas.ObjectWrite
+  onTakeOver?: (write: Schemas.ObjectWrite) => void
+}) {
+  const t = useT()
+  const conflicts = write.conflicts ?? []
+  if (conflicts.length === 0) return null
+  const controllers = [...new Set(conflicts.filter((c) => c.controller).map((c) => c.manager))]
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border p-3">
+      <p className="text-pretty">
+        {t(write.takeOver ? "components.takingOver" : "components.conflicts")}
+      </p>
+      <ul className="flex flex-col gap-3">
+        {conflicts.map((conflict) => (
+          <li key={conflict.field} className="flex flex-col gap-2">
+            <p className="text-sm">
+              <span className="font-mono break-all" translate="no">
+                {conflict.field}
+              </span>
+              <span className="ml-2 type-meta text-muted-foreground">
+                {t("components.conflictOwner", conflict.manager)}
+              </span>
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {conflict.now ? (
+                <ConflictValue label={t("components.conflictNow")} yaml={conflict.now} />
+              ) : null}
+              {conflict.zeabur ? (
+                <ConflictValue label={t("components.conflictZeabur")} yaml={conflict.zeabur} />
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {controllers.length > 0 ? (
+        <Alert variant="warn" role="note">
+          <AlertDescription>
+            {t("components.conflictController", controllers.join(", "))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {!write.takeOver && onTakeOver ? (
+        <div>
+          <Button variant="outline" size="sm" onClick={() => onTakeOver(write)}>
+            {t("components.takeOver")}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ConflictValue({ label, yaml }: { label: string; yaml: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="type-meta text-muted-foreground">{label}</span>
+      <YamlBlock yaml={yaml} label={label} />
+    </div>
   )
 }
 
