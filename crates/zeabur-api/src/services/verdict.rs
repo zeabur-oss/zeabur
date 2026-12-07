@@ -281,6 +281,22 @@ mod tests {
         assert_eq!(of(&s, now()).tone, Health::Fail);
     }
 
+    /// The web e2e stubs this state from `web/e2e/server/crashing.json`.
+    #[test]
+    fn a_service_whose_last_run_ended_with_an_error_matches_the_web_fixture() {
+        let mut s = service(WorkloadKind::Deployment, Health::Fail, 1);
+        s.status = ServiceStatus {
+            health: Health::Fail,
+            word: StatusWord::Failing,
+            reason: Some("Error".to_owned()),
+            cause: StatusCause::of(Some("Error"), false),
+        };
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../web/e2e/server/crashing.json")).unwrap();
+        let state = serde_json::json!({ "status": s.status, "verdict": of(&s, now()) });
+        assert_eq!(state, fixture);
+    }
+
     #[test]
     fn a_warning_service_keeps_its_tone() {
         let mut s = service(WorkloadKind::Deployment, Health::Warn, 2);

@@ -5,9 +5,9 @@ import MinusCircleIcon from "~icons/ph/minus-circle"
 import XCircleFillIcon from "~icons/ph/x-circle-fill"
 
 import type { Schemas } from "@/api/client"
-import { CopyButton } from "@/components/bits"
+import { CopyButton, More } from "@/components/bits"
 import { BrowserCheckLine } from "@/components/browser-check"
-import { DomainSetup, DomainState } from "@/components/domain-setup"
+import { DomainState } from "@/components/domain-setup"
 import { StatusDot } from "@/components/status"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -42,15 +42,18 @@ const verdict = {
   unknown: { health: "idle", key: "trace.unverified", tone: "text-secondary" },
 } as const
 
+type Said = { health: Parameters<typeof StatusDot>[0]["health"]; text: string; tone: string }
+
 /**
- * One address in a line with its verdict; where it stops, the hop in plain words and its fix.
- * The hops themselves wait behind a disclosure.
+ * One address in a line with its state; where it stops, the hop in plain words and its fix. The
+ * record to add waits in Networking (`onSetup`), the hops behind a disclosure.
  */
 export function RouteLine({
   route,
   waiting,
   fix,
   onFix,
+  onSetup,
 }: {
   route: Route
   /** Said in place of the verdict when the address only waits on a cause shown elsewhere. */
@@ -59,82 +62,127 @@ export function RouteLine({
   fix?: Schemas.Message
   /** Plans the change the API proposes for the hop that fails. */
   onFix?: () => void
+  /** Opens Networking, where a domain not set up shows what to change. */
+  onSetup?: () => void
+}) {
+  const t = useT()
+  const stop = waiting ? undefined : route.hops.find((h) => h.status === "failed")
+  const said: Said = waiting
+    ? { health: "idle", text: waiting, tone: "text-secondary" }
+    : { ...verdict[route.status], text: t(verdict[route.status].key) }
+  const lead = conclusion(route, waiting)
+  const checks = stop !== undefined || (route.status === "unknown" && lead.kind !== "setup")
+  return (
+    <li className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <Address route={route} />
+        <LeadLine route={route} lead={lead} said={said} onSetup={onSetup} />
+      </div>
+      {stop ? <Stop hop={stop} fix={fix} onFix={onFix} /> : null}
+      {checks ? (
+        <Collapsible>
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("trace.showChecks")}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {lead.kind === "verdict" ? null : <Verdict said={said} className="pt-2" />}
+            <Hops route={route} />
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+    </li>
+  )
+}
+
+/** A domain as a link to it, or a private address to copy. */
+function Address({ route }: { route: Route }) {
+  const t = useT()
+  if (route.kind !== "domain")
+    return (
+      <span className="flex min-w-0 items-center gap-1.5 text-sm">
+        <span className="shrink-0 text-secondary">{t("status.private")}</span>
+        <span className="truncate font-mono text-xs" translate="no" title={route.address}>
+          {route.address}
+        </span>
+        <CopyButton value={route.address} />
+      </span>
+    )
+  const secure = route.hops.some((h) => h.step === "certificate" && h.status === "ok")
+  return (
+    <a
+      href={`${secure ? "https" : "http"}://${route.address}`}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:underline"
+      translate="no"
+    >
+      <span className="truncate">{route.address}</span>
+      {secure ? (
+        <Badge variant="ok" translate="no">
+          HTTPS
+        </Badge>
+      ) : null}
+      <ArrowUpRightIcon className="size-4 shrink-0 text-tertiary" aria-hidden="true" />
+      <span className="sr-only"> {t("common.newTab")}</span>
+    </a>
+  )
+}
+
+function LeadLine({
+  route,
+  lead,
+  said,
+  onSetup,
+}: {
+  route: Route
+  lead: Lead
+  said: Said
+  onSetup?: () => void
+}) {
+  const t = useT()
+  if (lead.kind === "browser") return <BrowserCheckLine address={route.address} tls={lead.tls} />
+  if (lead.kind === "verdict") return <Verdict said={said} />
+  const record = lead.check.dns !== "pointsHere" && lead.check.target.length > 0
+  return (
+    <span className="flex flex-wrap items-center gap-x-2">
+      <DomainState check={lead.check} size="text-sm" />
+      {onSetup ? (
+        <More onClick={onSetup}>
+          {t(record ? "verdict.reach.seeRecord" : "verdict.reach.seeDetails")}
+        </More>
+      ) : null}
+    </span>
+  )
+}
+
+/** The hop where the address stops, in plain words, and its fix. */
+function Stop({
+  hop,
+  fix,
+  onFix,
+}: {
+  hop: Route["hops"][number]
+  fix?: Schemas.Message
+  onFix?: () => void
 }) {
   const t = useT()
   const write = useSentence()
-  const stop = waiting ? undefined : route.hops.find((h) => h.status === "failed")
-  const secure = route.hops.some((h) => h.step === "certificate" && h.status === "ok")
-  const said = waiting
-    ? { health: "idle" as const, text: waiting, tone: "text-secondary" }
-    : { ...verdict[route.status], text: t(verdict[route.status].key) }
-  const lead = conclusion(route, waiting)
   return (
-    <div className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex min-w-0 items-center">
-        {route.kind === "domain" ? (
-          <a
-            href={`${secure ? "https" : "http"}://${route.address}`}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="flex min-w-0 items-center gap-2 text-sm font-medium hover:underline"
-            translate="no"
-          >
-            <span className="truncate">{route.address}</span>
-            {secure ? (
-              <Badge variant="ok" translate="no">
-                HTTPS
-              </Badge>
-            ) : null}
-            <ArrowUpRightIcon className="size-4 shrink-0 text-tertiary" aria-hidden="true" />
-            <span className="sr-only"> {t("common.newTab")}</span>
-          </a>
-        ) : (
-          <span className="flex min-w-0 items-center gap-1.5 text-sm">
-            <span className="shrink-0 text-secondary">{t("status.private")}</span>
-            <span className="truncate font-mono text-xs" translate="no" title={route.address}>
-              {route.address}
-            </span>
-            <CopyButton value={route.address} />
-          </span>
-        )}
-      </div>
-      {lead.kind === "setup" ? (
-        <div className="flex flex-col gap-2">
-          <DomainState check={lead.check} size="text-sm" />
-          <DomainSetup host={route.address} check={lead.check} />
-        </div>
-      ) : lead.kind === "browser" ? (
-        <BrowserCheckLine address={route.address} tls={lead.tls} />
-      ) : (
-        <Verdict said={said} />
-      )}
-      {stop ? (
-        <div className="flex flex-col gap-1 text-sm">
-          <p>{write(stop.message)}</p>
-          {fix ? (
-            <p className="text-secondary">
-              <span className="font-medium text-main">{t("trace.howToFix")}</span>
-              {t("common.colon")}
-              {write(fix)}
-            </p>
-          ) : null}
-          {onFix ? (
-            <Button variant="outline" size="sm" className="mt-1 self-start" onClick={onFix}>
-              {t("trace.fix")}
-            </Button>
-          ) : null}
-        </div>
+    <div className="flex flex-col gap-1 text-sm">
+      <p>{write(hop.message)}</p>
+      {fix ? (
+        <p className="text-secondary">
+          <span className="font-medium text-main">{t("trace.howToFix")}</span>
+          {t("common.colon")}
+          {write(fix)}
+        </p>
       ) : null}
-      <Collapsible>
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t("trace.showChecks")}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          {lead.kind === "verdict" ? null : <Verdict said={said} className="pt-2" />}
-          <Hops route={route} />
-        </CollapsibleContent>
-      </Collapsible>
+      {onFix ? (
+        <Button variant="outline" size="sm" className="mt-1 self-start" onClick={onFix}>
+          {t("trace.fix")}
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -155,13 +203,7 @@ function conclusion(route: Route, waiting: string | undefined): Lead {
   return { kind: "verdict" }
 }
 
-function Verdict({
-  said,
-  className,
-}: {
-  said: { health: Parameters<typeof StatusDot>[0]["health"]; text: string; tone: string }
-  className?: string
-}) {
+function Verdict({ said, className }: { said: Said; className?: string }) {
   return (
     <span className={cn("flex items-center gap-1.5 text-sm", said.tone, className)}>
       <StatusDot health={said.health} />

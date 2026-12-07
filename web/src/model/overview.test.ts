@@ -91,13 +91,11 @@ describe("a service's overview", () => {
     expect(o.causes).toStrictEqual([imagePull])
     expect(o.waiting.get("blog.example.com")).toBe("cause")
     expect(o.waiting.get("web.blog.svc.cluster.local")).toBe("cause")
-    expect(o.alsoDown).toStrictEqual({ domains: ["blog.example.com"], private: true })
   })
 
   test("keeps no ready replica as the cause when nothing else explains it", () => {
     const o = overviewOf({ diagnoses: [noReady], stopped: false }, undefined, [privateAddress], [])
     expect(o.causes).toStrictEqual([noReady])
-    expect(o.alsoDown).toStrictEqual({ domains: [], private: true })
   })
 
   test("leaves an address red when its own hop fails", () => {
@@ -107,13 +105,11 @@ describe("a service's overview", () => {
     ])
     const o = overviewOf({ diagnoses: [imagePull], stopped: false }, undefined, [wrongPort], [])
     expect(o.waiting.size).toBe(0)
-    expect(o.alsoDown).toBeUndefined()
   })
 
   test("says an address of a service scaled to zero waits for it, without a cause", () => {
     const o = overviewOf({ diagnoses: [], stopped: true }, undefined, [privateAddress], [])
     expect(o.waiting.get("web.blog.svc.cluster.local")).toBe("stopped")
-    expect(o.alsoDown).toBeUndefined()
   })
 
   test("an address the cluster could not check waits while no replica is ready", () => {

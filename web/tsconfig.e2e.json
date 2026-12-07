@@ -8,6 +8,7 @@
     "types": ["node", "vite/client", "unplugin-icons/types/react"],
     "jsx": "react-jsx",
     "allowArbitraryExtensions": true,
+    "resolveJsonModule": true,
     "paths": { "@/*": ["./src/*"] },
     "skipLibCheck": true,
 
