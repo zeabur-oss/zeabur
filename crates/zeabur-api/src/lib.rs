@@ -572,6 +572,11 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         used,
         changes,
     };
+    // The in-cluster server reads the catalog now, so the first request does not wait for it.
+    if state.terminals.is_some() && state.settings.namespace.is_some() {
+        let state = state.clone();
+        tokio::spawn(async move { cluster::catalog::current(&state).await });
+    }
     routes()
         .method_not_allowed_fallback(handlers::method_not_allowed)
         .route("/api", axum::routing::any(handlers::not_found))
