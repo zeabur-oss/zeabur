@@ -1,0 +1,142 @@
+//! The apply's check that no field a reviewed patch writes was taken by Helm, Argo CD or Flux
+//! after the plan. The generation pin of a patch does not see it: a change of `managedFields`
+//! alone leaves `metadata.generation` as it was. Zeabur's patches are not server-side apply, so
+//! kube-apiserver does not refuse them for a field another manager owns; the tool would undo the
+//! write at its next sync.
+
+use serde_json::Value;
+use zeabur_core::problem::{Kind, Problem};
+use zeabur_graph::fields::owners_at;
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
+use zeabur_plan::Write;
+use zeabur_plan::fields::reapplying_tool;
+
+use super::{ReviewedWrite, write_request};
+use crate::error::{ApiError, get_read, read_problem};
+
+/// Refuses the first patch of `writes` that writes a field a reapplying tool owns now.
+pub(super) async fn refuse_taken(
+    cluster: &dyn Cluster,
+    project: &str,
+    writes: &[ReviewedWrite],
+) -> Result<(), ApiError> {
+    for reviewed in writes {
+        let paths = patched(&reviewed.write);
+        if paths.is_empty() {
+            continue;
+        }
+        let target = write_request(project, &reviewed.target, &reviewed.write).target;
+        let resource = target.resource();
+        let what = format!("{} {}", target.kind, target.name);
+        let Some(object) = cluster
+            .find_object(&resource, target.namespace(), &target.name)
+            .await
+            .map_err(|e| {
+                read_problem(
+                    e,
+                    &what,
+                    get_read(
+                        &resource.group,
+                        &resource.resource,
+                        target.namespace(),
+                        &target.name,
+                    ),
+                )
+            })?
+        else {
+            continue;
+        };
+        let object = serde_json::to_value(object)
+            .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem(&what)))?;
+        for (pointer, added) in &paths {
+            let owners = owners_at(&object, pointer, *added);
+            if let Some((manager, tool)) = owners
+                .iter()
+                .find_map(|m| reapplying_tool(m).map(|tool| (m, tool)))
+            {
+                return Err(ApiError::from(Problem {
+                    managed_by: Some(tool),
+                    ..Problem::new(
+                        Kind::Managed,
+                        format!(
+                            "{pointer} of {what} has been managed by {manager} since the plan, \
+                             which would restore it; change it there instead, or plan again."
+                        ),
+                    )
+                }));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The JSON Pointers a patch writes, each with the value an `add` puts there.
+fn patched(write: &Write) -> Vec<(String, Option<&Value>)> {
+    match write {
+        Write::Patch { operations } => operations
+            .iter()
+            .filter(|op| op.get("op").and_then(Value::as_str) != Some("test"))
+            .filter_map(|op| {
+                let path = op.get("path").and_then(Value::as_str)?;
+                let added = (op.get("op").and_then(Value::as_str) == Some("add"))
+                    .then(|| op.get("value"))
+                    .flatten();
+                Some((path.to_owned(), added))
+            })
+            .collect(),
+        Write::MergePatch { body } => {
+            let mut out = Vec::new();
+            leaves(body, String::new(), &mut out);
+            out.into_iter().map(|p| (p, None)).collect()
+        }
+        Write::Create { .. } | Write::Delete { .. } | Write::EphemeralContainers { .. } => {
+            Vec::new()
+        }
+    }
+}
+
+/// The pointers of the leaves of the merge patch `body` under `at`. `stringData` is written to
+/// `data`, which is where kube-apiserver keeps it.
+fn leaves(body: &Value, at: String, out: &mut Vec<String>) {
+    let Some(map) = body.as_object() else {
+        out.push(at);
+        return;
+    };
+    for (key, value) in map {
+        let key = if at.is_empty() && key == "stringData" {
+            "data"
+        } else {
+            key.as_str()
+        };
+        let escaped = key.replace('~', "~0").replace('/', "~1");
+        leaves(value, format!("{at}/{escaped}"), out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_merge_patch_writes_its_leaves_and_string_data_lands_in_data() {
+        let write = Write::MergePatch {
+            body: json!({
+                "data": {"a": null},
+                "stringData": {"b": "x"},
+                "metadata": {"labels": {"app.kubernetes.io/name": "y"}}
+            }),
+        };
+        let mut paths: Vec<String> = patched(&write).into_iter().map(|(p, _)| p).collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [
+                "/data/a",
+                "/data/b",
+                "/metadata/labels/app.kubernetes.io~1name"
+            ]
+        );
+    }
+}

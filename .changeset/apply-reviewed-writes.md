@@ -10,3 +10,4 @@ default: patch
 - Each write that was applied now reports its uid and generation along with its resourceVersion.
 - `POST /api/v1/projects/{project}/apply` takes `changes` and `writes` instead of `token`. The plan answer has no `token` or `expiresAt`.
 - kube-apiserver now names a new tools pod. The plan shows the start of its name, and the apply answer gives the full name. The `toolsPod` warning has no `pod` field.
+- Applying refuses with `409` when Helm, Argo CD or Flux took a field the plan writes after the plan, and when a project deletion finds a database the plan did not show.

@@ -521,14 +521,28 @@ mod tests {
         assert_eq!(two["risk"], json!({"level": "low", "reasons": []}));
     }
 
-    /// Given a plan, when Argo CD takes over the field it changes before the apply, then the
-    /// apply is refused with `409` and nothing is written; the plan made again is refused with
-    /// `managedBy: "Argo CD"`, which the interface reads instead of the wording of `detail`.
+    /// Given a plan, when Argo CD takes over the field it changes before the apply, which leaves
+    /// `metadata.generation` as it was, then the apply is refused with `409` and nothing is
+    /// written; the apply and the plan made again name the tool in `managedBy`, which the
+    /// interface reads instead of the wording of `detail`.
     #[tokio::test]
     async fn an_apply_refused_for_a_managing_tool_names_the_tool() {
         let cluster = cluster();
+        cluster.update(|s| {
+            if let Some(web) = s.objects.get_mut("shop").and_then(|o| {
+                o.deployments
+                    .iter_mut()
+                    .find(|d| d.metadata.name.as_deref() == Some("web"))
+            }) {
+                web.metadata.generation = Some(4);
+            }
+        });
         let app = app(&cluster);
         let planned = plan(&app, &set_env("web")).await;
+        assert_eq!(
+            planned["objects"][0]["write"]["operations"][0]["path"], "/metadata/generation",
+            "{planned}"
+        );
         cluster.update(|s| {
             let web = s
                 .objects
@@ -555,6 +569,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["managedBy"], "Argo CD", "{problem}");
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
         let (status, problem) =
             post(app.clone(), "/api/v1/projects/shop/plan", &set_env("web")).await;

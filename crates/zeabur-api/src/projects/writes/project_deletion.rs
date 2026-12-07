@@ -514,6 +514,7 @@ pub(super) async fn apply(
     project: &str,
     writes: &[ReviewedWrite],
 ) -> Result<Vec<Applied>, ApiError> {
+    refuse_unreviewed(cluster, project, writes).await?;
     let requests: Vec<(&Target, WriteRequest)> = writes
         .iter()
         .map(|w| (&w.target, write_request(project, &w.target, &w.write)))
@@ -542,6 +543,37 @@ pub(super) async fn apply(
     }
     delete_tools_pods(planner, cluster, project).await;
     Ok(applied)
+}
+
+/// Refuses when the project has a database object the reviewed writes do not delete: one made
+/// after the plan, whose loss the review did not show.
+async fn refuse_unreviewed(
+    cluster: &dyn Cluster,
+    project: &str,
+    writes: &[ReviewedWrite],
+) -> Result<(), ApiError> {
+    let reviewed = |database: &ProjectObject| {
+        let name = meta_of(&database.object).name.unwrap_or_default();
+        writes.iter().any(|w| {
+            let group = w.target.api_version.rsplit_once('/').map_or("", |(g, _)| g);
+            group == database.resource.group
+                && w.target.plural == database.resource.resource
+                && w.target.name == name
+        })
+    };
+    let mut unreadable = Vec::new();
+    let databases = databases(cluster, project, &mut unreadable).await?;
+    let Some(database) = databases.iter().find(|d| !reviewed(d)) else {
+        return Ok(());
+    };
+    Err(ApiError::from(Problem::new(
+        Kind::Changed,
+        format!(
+            "{} {} was made in project {project} after the plan, so the review does not show its loss. Plan the deletion again.",
+            read_at::<String>(&database.object, "/kind").unwrap_or_default(),
+            meta_of(&database.object).name.unwrap_or_default()
+        ),
+    )))
 }
 
 async fn write_one(
