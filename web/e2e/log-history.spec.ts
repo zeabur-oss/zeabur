@@ -16,7 +16,7 @@ function logHistory(state: LogHistory["state"], extra: Partial<LogHistory> = {})
     id: `projects/${namespace}/services/deployment/${service}/logs/history`,
     state,
     source: { service: "observability/vlsingle-victoria-logs:9428", via: "zeabur-proxy" },
-    unreadable: [],
+    errors: [],
     range: "1h",
     lines: [],
     limit: 1000,
@@ -81,9 +81,13 @@ test("history shows replaced replicas' lines, oldest first, and keeps the range"
 })
 
 test("history in each state: not allowed, not answering, cut at the limit", async ({ page }) => {
-  const resource = "logs.proxy.zeabur.com"
-  const forbidden = { code: 403, reason: "Forbidden", message: `${resource} is forbidden` }
-  await stub(page, logHistory("unreadable", { unreadable: [{ resource, kubernetes: forbidden }] }))
+  const forbidden = {
+    code: 403,
+    reason: "Forbidden",
+    message: "logs.proxy.zeabur.com is forbidden",
+    details: { kind: "logs", group: "proxy.zeabur.com" },
+  }
+  await stub(page, logHistory("unreadable", { errors: [forbidden] }))
   const logs = await openHistory(page)
   await expect(logs).toContainText(/Reading this project's log history needs /)
   await logs.getByRole("button", { name: "Details" }).click()
