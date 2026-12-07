@@ -22,7 +22,7 @@ pub(super) async fn refuse_taken(
     project: &str,
     writes: &[ReviewedWrite],
 ) -> Result<(), ApiError> {
-    let mut listed: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut listed: BTreeMap<String, Option<Vec<Value>>> = BTreeMap::new();
     for reviewed in writes {
         let paths = patched(&reviewed.write);
         if paths.is_empty() {
@@ -56,50 +56,59 @@ pub(super) async fn refuse_taken(
 }
 
 /// The object `target` names as it is now; `None` when it is gone. A namespaced object is found
-/// in one list of its resource, kept in `listed`, which needs only the `list` right the plan
-/// needed too; the Namespace is read with `get`, as the plan reads it.
+/// in one list of its resource, kept in `listed`, so a person who may list but not get (Secrets)
+/// is served; when the list is refused (`None` in `listed`), or for the Namespace, the object is
+/// read by name, as a YAML edit reads it.
 async fn current(
     cluster: &dyn Cluster,
     target: &ObjectTarget,
-    listed: &mut BTreeMap<String, Vec<Value>>,
+    listed: &mut BTreeMap<String, Option<Vec<Value>>>,
 ) -> Result<Option<Value>, ApiError> {
     let resource = target.resource();
     let what = format!("{} {}", target.kind, target.name);
     let decode = |e: serde_json::Error| {
         ApiError::from(ClusterError::Decode(e.to_string()).into_problem(&what))
     };
-    let Some(namespace) = target.namespace() else {
-        let object = cluster
-            .find_object(&resource, None, &target.name)
-            .await
-            .map_err(|e| {
-                let right = get_read(&resource.group, &resource.resource, None, &target.name);
-                read_problem(e, &what, right)
-            })?;
-        return object.map(serde_json::to_value).transpose().map_err(decode);
-    };
-    let key = format!("{}/{}", target.api_version, target.plural);
-    if !listed.contains_key(&key) {
-        let objects = cluster
-            .list_objects(&resource, Some(namespace))
-            .await
-            .map_err(|e| {
-                let right = list_read(&resource.group, &resource.resource, Some(namespace));
-                read_problem(e, &what, right)
-            })?
-            .unwrap_or_default()
-            .into_iter()
-            .map(serde_json::to_value)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(decode)?;
-        listed.insert(key.clone(), objects);
+    if let Some(namespace) = target.namespace() {
+        let key = format!("{}/{}", target.api_version, target.plural);
+        if !listed.contains_key(&key) {
+            let objects = match cluster.list_objects(&resource, Some(namespace)).await {
+                Ok(objects) => Some(
+                    objects
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(serde_json::to_value)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(decode)?,
+                ),
+                Err(e) if e.is_refused() => None,
+                Err(e) => {
+                    let right = list_read(&resource.group, &resource.resource, Some(namespace));
+                    return Err(read_problem(e, &what, right));
+                }
+            };
+            listed.insert(key.clone(), objects);
+        }
+        if let Some(Some(objects)) = listed.get(&key) {
+            return Ok(objects
+                .iter()
+                .find(|o| o.pointer("/metadata/name").and_then(Value::as_str) == Some(&target.name))
+                .cloned());
+        }
     }
-    Ok(listed.get(&key).and_then(|objects| {
-        objects
-            .iter()
-            .find(|o| o.pointer("/metadata/name").and_then(Value::as_str) == Some(&target.name))
-            .cloned()
-    }))
+    let object = cluster
+        .find_object(&resource, target.namespace(), &target.name)
+        .await
+        .map_err(|e| {
+            let right = get_read(
+                &resource.group,
+                &resource.resource,
+                target.namespace(),
+                &target.name,
+            );
+            read_problem(e, &what, right)
+        })?;
+    object.map(serde_json::to_value).transpose().map_err(decode)
 }
 
 /// The JSON Pointers a patch writes, each with the value an `add` puts there.

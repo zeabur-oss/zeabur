@@ -521,6 +521,26 @@ mod tests {
         assert_eq!(two["risk"], json!({"level": "low", "reasons": []}));
     }
 
+    /// A person who may get and patch a Deployment but not list Deployments applies an env edit:
+    /// the apply reads the patched object by name when its list is refused.
+    #[tokio::test]
+    async fn an_apply_reads_a_patched_object_by_name_when_its_list_is_refused() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.unlistable.insert("deployments.apps".to_owned());
+        });
+        let app = app(&cluster);
+        let planned = plan(&app, &set_env("web")).await;
+        let (status, applied) = post(
+            app.clone(),
+            "/api/v1/projects/shop/apply",
+            &apply_body(&set_env("web")["changes"], &planned),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
+    }
+
     /// Given a plan, when Argo CD takes over the field it changes before the apply, which leaves
     /// `metadata.generation` as it was, then the apply is refused with `409` and nothing is
     /// written; the apply and the plan made again name the tool in `managedBy`, which the
