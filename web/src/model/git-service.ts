@@ -98,8 +98,21 @@ export const buildProfile = (method: BuildMethod, folderDockerfile: boolean | un
 
 const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
 
-/** What is wrong with the address: nothing typed, or an address the server's read refused. */
-export type UrlProblem = "empty" | "invalid" | undefined
+/** What is wrong with the address: nothing typed, a read of it not answered yet, an address the
+ * server's read refused, or a read that failed otherwise. Review waits for the read, since the
+ * access the form sends depends on it. */
+export type UrlProblem = "empty" | "pending" | "invalid" | "unread" | undefined
+
+export function urlProblem(
+  url: string,
+  read: { current: boolean; answered: boolean; refused: boolean; failed: boolean },
+): UrlProblem {
+  if (url.trim() === "") return "empty"
+  if (!read.current) return "pending"
+  if (read.refused) return "invalid"
+  if (read.failed) return "unread"
+  return read.answered ? undefined : "pending"
+}
 
 export function branchProblem(branch: string): "invalid" | undefined {
   const value = branch.trim()

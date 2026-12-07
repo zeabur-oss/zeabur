@@ -24,6 +24,7 @@ import {
   offeredMethods,
   pathProblem,
   repositoryProblems,
+  urlProblem,
   withPathsOf,
   type GitNeeds,
   type GitService,
@@ -44,6 +45,20 @@ const form = (patch: Partial<GitService>): GitService => ({
 })
 
 describe("the branch and folders of a repository", () => {
+  test("review waits until the server has read this very address", () => {
+    const read = { current: true, answered: true, refused: false, failed: false }
+    expect(urlProblem(" ", read)).toBe("empty")
+    expect(urlProblem("git@github.com:acme/site.git", read)).toBeUndefined()
+    expect(urlProblem("git@github.com:acme/site.git", { ...read, current: false })).toBe("pending")
+    expect(urlProblem("git@github.com:acme/site.git", { ...read, answered: false })).toBe("pending")
+    expect(
+      urlProblem("github.com/acme/site", { ...read, answered: false, refused: true, failed: true }),
+    ).toBe("invalid")
+    expect(
+      urlProblem("git@github.com:acme/site.git", { ...read, answered: false, failed: true }),
+    ).toBe("unread")
+  })
+
   test("branches and folders are checked as Git takes them", () => {
     expect(branchProblem("main")).toBeUndefined()
     expect(branchProblem("release/1.2")).toBeUndefined()

@@ -2798,6 +2798,8 @@ export const zhTW: Messages = {
   "add.field.repository": "儲存庫",
   "add.problem.repository.empty": "請輸入儲存庫網址。",
   "add.problem.repository.invalid": "HTTPS 或 SSH 網址，例如 https://github.com/acme/web。",
+  "add.problem.repository.pending": "正在檢查網址…",
+  "add.problem.repository.unread": "Zeabur 無法檢查這個網址。修改網址後會自動再試一次。",
   "add.field.branch": "分支",
   "add.problem.branch": "分支名稱，例如 main。",
   "add.branchDefault": "預設分支",

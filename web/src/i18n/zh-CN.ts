@@ -2785,6 +2785,8 @@ export const zhCN: Messages = {
   "add.field.repository": "仓库",
   "add.problem.repository.empty": "请输入仓库地址。",
   "add.problem.repository.invalid": "HTTPS 或 SSH 地址，例如 https://github.com/acme/web。",
+  "add.problem.repository.pending": "正在检查地址…",
+  "add.problem.repository.unread": "Zeabur 无法检查这个地址。修改地址后会自动再试一次。",
   "add.field.branch": "分支",
   "add.problem.branch": "分支名称，例如 main。",
   "add.branchDefault": "默认分支",

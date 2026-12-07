@@ -51,7 +51,6 @@ export function useGitSource<F extends GitSource>(
     fromGitHub: github.source === "github",
     readByApp: readByApp !== undefined,
     secrets,
-    keyHost,
   })
   const username = userSet ? form.username : (repo?.tokenUser ?? "")
   const resolved = { url, access, installationId: readByApp?.installationId, username }
@@ -271,19 +270,14 @@ function TokenFields({
 }
 
 /** The access the form builds with: the App for a GitHub repository it can read; otherwise what
- * the person chose, as far as their rights and the host allow. */
+ * the person chose, as far as their rights allow. */
 function accessOf(
   chosen: Access,
-  {
-    fromGitHub,
-    readByApp,
-    secrets,
-    keyHost,
-  }: { fromGitHub: boolean; readByApp: boolean; secrets: boolean; keyHost?: string },
+  { fromGitHub, readByApp, secrets }: { fromGitHub: boolean; readByApp: boolean; secrets: boolean },
 ): Access {
   if (fromGitHub || readByApp) return "githubApp"
   if (!secrets || chosen === "githubApp") return "public"
-  return chosen === "deployKey" && !keyHost ? "public" : chosen
+  return chosen
 }
 
 /** A deploy key for the repository's host, made when the service is created. A host whose key
