@@ -432,7 +432,6 @@ function Summary({
             <More onClick={() => onTab("deployments")}>{t("overview.seeDeployments")}</More>
           </p>
         ) : null}
-
         {status.unchecked ? (
           <p className="mt-2 flex max-w-prose flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-secondary">
             {t("status.uncheckedWhy")}
