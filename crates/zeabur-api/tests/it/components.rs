@@ -825,6 +825,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_conflict_fails_its_step_even_when_another_object_of_it_needs_a_write() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.3").await;
+        chart_version_set_by(&cluster, "kubectl");
+        cluster.update(|s| {
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() != Some("cert-manager"));
+        });
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(plan["steps"][0]["state"], "failed", "{plan}");
+        let before = cluster.inspect(|s| s.writes.len()).unwrap();
+        call(&app, "apply", "install", "0.7.3").await;
+        assert_eq!(
+            cluster.inspect(|s| s.writes.len()),
+            Some(before),
+            "nothing written"
+        );
+    }
+
+    #[tokio::test]
     async fn a_field_flux_owns_is_marked_as_written_back_by_a_controller() {
         let cluster = cluster();
         let app = app(&cluster, false);

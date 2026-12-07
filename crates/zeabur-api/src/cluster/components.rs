@@ -1162,6 +1162,7 @@ impl World {
         taken: &[TakeOver],
     ) -> Result<PlannedStep, ApiError> {
         let mut progress = Vec::new();
+        let mut refused = None;
         let mut writes = Vec::new();
         let mut placed = Vec::new();
         let mut zeaburs = false;
@@ -1219,9 +1220,10 @@ impl World {
                 Vec::new()
             };
             let force = !conflicts.is_empty() && takes_over(taken, &target, &conflicts);
-            progress.push(if !conflicts.is_empty() && !force {
-                Progress::Failed(conflict_message(&target, &conflicts))
-            } else if changes {
+            if !conflicts.is_empty() && !force {
+                refused.get_or_insert_with(|| conflict_message(&target, &conflicts));
+            }
+            progress.push(if changes {
                 Progress::Pending
             } else {
                 self.progress(cluster, &target, found.as_ref()).await?
@@ -1240,7 +1242,10 @@ impl World {
                 force,
             });
         }
-        let (state, message) = combine(&progress);
+        let (state, message) = refused.map_or_else(
+            || combine(&progress),
+            |message| (StepState::Failed, Some(message)),
+        );
         let view = ComponentStep {
             component: step.component.clone(),
             release: step.release.clone(),
