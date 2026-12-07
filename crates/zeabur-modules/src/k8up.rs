@@ -250,7 +250,7 @@ fn unreadable_schedule(
     namespace: &str,
     object: &DynamicObject,
     volumes: &[Volume],
-    error: String,
+    error: zeabur_model::Status,
 ) -> Schedule {
     let name = object.metadata.name.as_deref().unwrap_or_default();
     Schedule {
@@ -258,7 +258,7 @@ fn unreadable_schedule(
         name: format!("{namespace}/{name}"),
         provider: MODULE.id.to_owned(),
         targets: covered(&[], volumes),
-        unreadable: Some(error),
+        error: Some(error),
         ..Schedule::default()
     }
 }
@@ -277,8 +277,12 @@ pub fn findings(
         let schedule = match try_parsed::<K8upSchedule>(object) {
             Ok(schedule) => schedule,
             Err(error) => {
-                out.schedules
-                    .push(unreadable_schedule(namespace, object, volumes, error.error));
+                out.schedules.push(unreadable_schedule(
+                    namespace,
+                    object,
+                    volumes,
+                    error.status(),
+                ));
                 continue;
             }
         };
@@ -297,14 +301,20 @@ pub fn findings(
                     namespace,
                     object,
                     volumes,
-                    format!("the run-now Backup cannot be written: {error}"),
+                    zeabur_model::Status::invalid_field(
+                        &SCHEDULES.resource().api_version(),
+                        SCHEDULES.kind,
+                        object.metadata.name.as_deref().unwrap_or_default(),
+                        "spec.backup",
+                        &format!("the run-now Backup cannot be written: {error}"),
+                    ),
                 ));
                 continue;
             }
         };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            unreadable: None,
+            error: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),
             provider: MODULE.id.to_owned(),
@@ -336,12 +346,12 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         finished_at: None,
         message: None,
         restore_from: None,
-        unreadable: None,
+        error: None,
     };
     let backup = match try_parsed::<Backup>(object) {
         Ok(backup) => backup,
         Err(error) => {
-            row.unreadable = Some(error.error);
+            row.error = Some(error.status());
             return row;
         }
     };
@@ -684,7 +694,7 @@ mod tests {
             &[claim("uploads"), claim("cache")],
         );
         let schedule = &found.schedules[0];
-        assert_eq!(schedule.unreadable, None);
+        assert_eq!(schedule.error, None);
         assert_eq!(schedule.targets.len(), 1);
         assert_eq!(
             schedule.destination.as_deref(),
@@ -765,11 +775,11 @@ mod tests {
             let found = findings("shop", &[schedule(spec.clone()), other], &[], &volumes);
             let odd = &found.schedules[1];
             assert_eq!(odd.name, "shop/uploads-backup", "{spec}");
-            assert!(odd.unreadable.is_some(), "{spec}");
+            assert!(odd.error.is_some(), "{spec}");
             assert_eq!(odd.targets.len(), 2, "{spec}");
             assert_eq!(odd.run_now, None, "{spec}");
             let fine = &found.schedules[0];
-            assert_eq!(fine.unreadable, None, "{spec}");
+            assert_eq!(fine.error, None, "{spec}");
             assert_eq!(fine.cron, "0 4 * * *", "{spec}");
         }
     }
@@ -840,15 +850,15 @@ mod tests {
         );
         let odd = found.runs.iter().find(|r| r.name == "nightly-x").unwrap();
         assert!(
-            odd.unreadable
-                .as_deref()
-                .is_some_and(|e| e.contains("lastTransitionTime")),
+            odd.error
+                .as_ref()
+                .is_some_and(|e| e.message.contains("lastTransitionTime")),
             "{odd:?}"
         );
         assert_eq!(odd.outcome, Outcome::Unknown);
         assert_eq!(odd.finished_at, None);
         let fine = found.runs.iter().find(|r| r.name == "nightly-y").unwrap();
-        assert_eq!(fine.unreadable, None);
+        assert_eq!(fine.error, None);
         assert_eq!(fine.outcome, Outcome::Succeeded);
     }
 
@@ -863,7 +873,7 @@ mod tests {
             &[claim("uploads")],
         );
         let run = &found.runs[0];
-        assert!(run.unreadable.is_some(), "{run:?}");
+        assert!(run.error.is_some(), "{run:?}");
         assert_eq!(run.outcome, Outcome::Unknown);
         assert_eq!(run.targets.len(), 1);
     }
@@ -879,7 +889,7 @@ mod tests {
             &[claim("uploads")],
         );
         for run in &found.runs {
-            assert_eq!(run.unreadable, None, "{}", run.name);
+            assert_eq!(run.error, None, "{}", run.name);
             assert_eq!(run.outcome, Outcome::Running, "{}", run.name);
         }
     }
@@ -916,7 +926,7 @@ mod tests {
         let found = findings("shop", &[], &odd, &[claim("uploads"), claim("cache")]);
         assert_eq!(found.runs.len(), odd.len());
         for run in &found.runs {
-            assert!(run.unreadable.is_some(), "{}", run.name);
+            assert!(run.error.is_some(), "{}", run.name);
             assert_eq!(run.outcome, Outcome::Unknown, "{}", run.name);
             assert_eq!(run.finished_at, None, "{}", run.name);
             assert_eq!(run.targets.len(), 2, "{}", run.name);
@@ -936,7 +946,7 @@ mod tests {
         odd.data["status"]["started"] = json!(true);
         let found = findings("shop", &[], &[odd], &[claim("uploads")]);
         let run = &found.runs[0];
-        assert_eq!(run.unreadable, None);
+        assert_eq!(run.error, None);
         assert_eq!(run.outcome, Outcome::Unknown);
         assert_eq!(
             run.finished_at.map(|t| t.to_string()).as_deref(),
@@ -969,7 +979,7 @@ mod tests {
             Some(link("schedules", "nightly"))
         );
         assert_eq!(found.runs[0].object, Some(link("backups", "nightly-1")));
-        assert_eq!(found.runs[0].unreadable, None);
+        assert_eq!(found.runs[0].error, None);
     }
 
     #[expect(

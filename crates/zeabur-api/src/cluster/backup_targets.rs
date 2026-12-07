@@ -9,6 +9,7 @@ use futures_util::StreamExt as _;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
+use zeabur_core::problem::Status;
 use zeabur_modules::backups::{Coverage, CoverageState};
 
 use crate::error::{ApiError, Problems};
@@ -23,13 +24,11 @@ const CONCURRENCY: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterBackupTargets {
-    /// Projects with a failing or unreadable target, the most failing first.
+    /// Projects with a failing or unknown target, or whose backups could not be read in full, the
+    /// most failing first.
     pub projects: Vec<ProjectBackupTargets>,
     /// How many projects were read.
     pub read: usize,
-    /// Projects whose backups could not be read in full: the read failed, or the project's
-    /// Backups tab names something in `unreadable`.
-    pub unread: Vec<String>,
 }
 
 /// One project's failing and unreadable targets.
@@ -40,6 +39,8 @@ pub struct ProjectBackupTargets {
     pub project: String,
     /// Its targets that fail or cannot be read, failing ones first.
     pub targets: Vec<Coverage>,
+    /// What could not be read of the project's backups.
+    pub errors: Vec<Status>,
 }
 
 /// The targets that fail or cannot be read, failing ones first.
@@ -101,25 +102,22 @@ pub(crate) async fn get(
         .await;
     let total = read.len();
     let mut projects = Vec::new();
-    let mut unread = Vec::new();
     for (project, backups) in read {
-        match backups {
-            Ok(backups) => {
-                if !backups.errors.is_empty() {
-                    unread.push(project.clone());
-                }
-                let targets = needing_a_look(backups.coverage);
-                if !targets.is_empty() {
-                    projects.push(ProjectBackupTargets { project, targets });
-                }
-            }
-            Err(_) => unread.push(project),
+        let (targets, errors) = match backups {
+            Ok(backups) => (needing_a_look(backups.coverage), backups.errors),
+            Err(e) => (Vec::new(), vec![e.0.to_status()]),
+        };
+        if !targets.is_empty() || !errors.is_empty() {
+            projects.push(ProjectBackupTargets {
+                project,
+                targets,
+                errors,
+            });
         }
     }
     projects.sort_by_key(|p| std::cmp::Reverse(failing(p)));
     Ok(Json(ClusterBackupTargets {
         projects,
         read: total,
-        unread,
     }))
 }

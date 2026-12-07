@@ -17,7 +17,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, WorkloadRef};
+use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, Status, WorkloadRef};
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -111,10 +111,11 @@ pub struct Run {
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the run counts for no target and for no restore.
+    /// Why the object could not be read: `422 Invalid` when it does not match its definition.
+    /// Every other field is then empty or unknown, and the run counts for no target and for no
+    /// restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub error: Option<Status>,
 }
 
 /// When a backup started, else when its object was created.
@@ -177,10 +178,10 @@ pub struct Schedule {
     /// schedule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectLink>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty, and the schedule covers no target.
+    /// Why the object could not be read: `422 Invalid` when it does not match its definition.
+    /// Every other field is then empty, and the schedule covers no target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub error: Option<Status>,
 }
 
 /// What one provider found for a project.
@@ -227,11 +228,9 @@ pub struct Coverage {
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
     /// every unreadable one that names it.
     pub points: Vec<Run>,
-    /// The schedules and runs that name it but do not read as their kind (`<provider>:<name>`).
-    /// Neither answer above is then certain: the unreadable object may be a schedule or a later
-    /// run of it.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub unreadable: Vec<String>,
+    /// Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
+    /// unreadable object may be a schedule or a later run of it.
+    pub errors: Vec<Status>,
 }
 
 /// How many readable backups a target lists.
@@ -241,7 +240,7 @@ impl Coverage {
     /// Its newest finished or running backup that reads.
     #[must_use]
     pub fn last(&self) -> Option<&Run> {
-        self.points.iter().find(|r| r.unreadable.is_none())
+        self.points.iter().find(|r| r.error.is_none())
     }
 }
 
@@ -254,7 +253,7 @@ fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
     }
     let finished = points
         .iter()
-        .filter(|r| r.unreadable.is_none() && r.outcome != Outcome::Running)
+        .filter(|r| r.error.is_none() && r.outcome != Outcome::Running)
         .max_by(|a, b| a.time().cmp(&b.time()).then_with(|| b.name.cmp(&a.name)));
     match finished.map(|r| r.outcome) {
         Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
@@ -307,7 +306,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             let scheduled_by = findings
                 .iter()
                 .flat_map(|f| &f.schedules)
-                .filter(|s| !s.paused && s.unreadable.is_none() && s.targets.contains(target))
+                .filter(|s| !s.paused && s.error.is_none() && s.targets.contains(target))
                 .map(|s| format!("{}:{}", s.provider, s.name))
                 .collect::<Vec<_>>();
             let mut points: Vec<Run> = findings
@@ -316,38 +315,38 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 .filter(|r| r.targets.contains(target))
                 .cloned()
                 .collect();
-            let unreadable = findings
+            let errors = findings
                 .iter()
                 .flat_map(|f| {
                     let schedules = f
                         .schedules
                         .iter()
                         .filter(|s| {
-                            s.unreadable.is_some()
+                            s.error.is_some()
                                 && (s.targets.contains(target)
                                     || s.targets.is_empty() && of_engine(&s.provider, target))
                         })
-                        .map(|s| format!("{}:{}", s.provider, s.name));
+                        .filter_map(|s| s.error.clone());
                     let runs = f
                         .runs
                         .iter()
                         .filter(|r| {
-                            r.unreadable.is_some()
+                            r.error.is_some()
                                 && (r.targets.contains(target)
                                     || r.targets.is_empty() && of_engine(&r.provider, target))
                         })
-                        .map(|r| format!("{}:{}", r.provider, r.name));
+                        .filter_map(|r| r.error.clone());
                     schedules.chain(runs)
                 })
                 .collect::<Vec<_>>();
-            let state = state(!scheduled_by.is_empty(), &points, !unreadable.is_empty());
+            let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
             newest(&mut points, POINTS);
             Coverage {
                 target: target.clone(),
                 state,
                 scheduled_by,
                 points,
-                unreadable,
+                errors,
             }
         })
         .collect()
@@ -368,7 +367,7 @@ pub fn unscheduled(coverage: &[Coverage]) -> Vec<&Coverage> {
                     .engine
                     .is_none_or(|e| e == crate::databases::Engine::Postgresql)
                 && c.scheduled_by.is_empty()
-                && c.unreadable.is_empty()
+                && c.errors.is_empty()
         })
         .collect()
 }
@@ -481,7 +480,7 @@ pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     runs.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.name.cmp(&b.name)));
     let mut readable = 0;
     runs.retain(|r| {
-        if r.unreadable.is_some() {
+        if r.error.is_some() {
             return true;
         }
         readable += 1;
@@ -542,15 +541,19 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: unreadable.then(|| "bad".to_owned()),
+            error: unreadable.then(|| bad(name)),
         };
         let mut runs: Vec<Run> = (1..=25)
             .map(|d| run(&format!("ok{d}"), false, d + 10))
             .collect();
         runs.push(run("odd", true, 1));
         newest(&mut runs, 20);
-        assert_eq!(runs.iter().filter(|r| r.unreadable.is_none()).count(), 20);
+        assert_eq!(runs.iter().filter(|r| r.error.is_none()).count(), 20);
         assert!(runs.iter().any(|r| r.name == "odd"));
+    }
+
+    fn bad(name: &str) -> Status {
+        Status::invalid_field("k8up.io/v1", "Backup", name, "", &"invalid type")
     }
 
     fn volume(name: &str) -> Target {
@@ -572,7 +575,7 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: None,
+            error: None,
         }
     }
 
@@ -639,7 +642,7 @@ mod tests {
     fn an_unreadable_schedule_makes_the_state_unknown() {
         let data = volume("data");
         let broken = Schedule {
-            unreadable: Some("invalid type".to_owned()),
+            error: Some(bad("shop/daily")),
             ..scheduled(&data)
         };
         let runs = vec![run_of(&data, "new", Outcome::Failed, 2)];
@@ -650,7 +653,7 @@ mod tests {
     fn an_unreadable_backup_stays_in_its_targets_points() {
         let data = volume("data");
         let mut odd = run_of(&data, "odd", Outcome::Unknown, 1);
-        odd.unreadable = Some("missing field `status`".to_owned());
+        odd.error = Some(bad("odd"));
         let covered = coverage(
             std::slice::from_ref(&data),
             &[Findings {
@@ -710,7 +713,7 @@ mod tests {
             schedules: vec![Schedule {
                 name: "lost".to_owned(),
                 provider: crate::cloudnative_pg::MODULE.id.to_owned(),
-                unreadable: Some("no cluster".to_owned()),
+                error: Some(bad("lost")),
                 ..Schedule::default()
             }],
             runs: Vec::new(),
@@ -734,7 +737,7 @@ mod tests {
             state: CoverageState::Unscheduled,
             scheduled_by: Vec::new(),
             points: Vec::new(),
-            unreadable: Vec::new(),
+            errors: Vec::new(),
         }];
         let db = WorkloadRef {
             kind: WorkloadKind::StatefulSet,

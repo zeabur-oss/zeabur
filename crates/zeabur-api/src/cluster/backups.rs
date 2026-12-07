@@ -105,8 +105,9 @@ pub struct ClusterBackups {
 pub enum VerdictState {
     /// Velero is not installed.
     NotInstalled,
-    /// The person may not read Velero's objects.
-    Refused,
+    /// A location, schedule or backup list could not be read, or an object in it does not match
+    /// its definition, so what the others say may not be the whole truth. `error` says why.
+    Unknown,
     /// There is no main location: none is the default and none is named `default`.
     NoLocation,
     /// Velero's last check could not reach the main location.
@@ -123,9 +124,6 @@ pub enum VerdictState {
     Running,
     /// The newest backup succeeded.
     Ok,
-    /// A location, schedule or backup does not match its definition, so what the others say may
-    /// not be the whole truth.
-    Unreadable,
 }
 
 /// What the Backups tab says first: the state, how it shows, and the backup it is about.
@@ -141,15 +139,16 @@ pub struct Verdict {
     /// and `ok`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// Why the state is `unknown`: the read that failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
 }
 
 impl Verdict {
     const fn of(state: VerdictState) -> Self {
         let health = match state {
-            VerdictState::NotInstalled | VerdictState::Refused | VerdictState::Paused => {
-                Health::Idle
-            }
-            VerdictState::NoLocation | VerdictState::NoSchedule | VerdictState::Unreadable => {
+            VerdictState::NotInstalled | VerdictState::Paused => Health::Idle,
+            VerdictState::NoLocation | VerdictState::NoSchedule | VerdictState::Unknown => {
                 Health::Warn
             }
             VerdictState::LocationUnavailable | VerdictState::Failed => Health::Fail,
@@ -160,6 +159,15 @@ impl Verdict {
             state,
             health,
             backup: None,
+            error: None,
+        }
+    }
+
+    /// `unknown`, because of `error`.
+    fn unknown(error: Status) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::of(VerdictState::Unknown)
         }
     }
 
@@ -619,19 +627,19 @@ pub(crate) async fn installed_velero(cluster: &dyn Cluster) -> Result<String, Ap
     }
 }
 
-/// What one read gave: the objects that read as `K`, those that do not, and whether the person
-/// may not list them at all.
+/// What one read gave: the objects that read as `K`, those that do not, and the refusal when the
+/// person may not list them at all.
 struct Parsed<K> {
     objects: Vec<K>,
     unparsed: Vec<Unparsed>,
-    refused: bool,
+    refusal: Option<Status>,
 }
 
 /// An object that does not read as its kind: where it is and why.
 struct Unparsed {
     namespace: String,
     name: String,
-    error: String,
+    error: Status,
     labels: BTreeMap<String, String>,
 }
 
@@ -640,33 +648,35 @@ impl<K> Default for Parsed<K> {
         Self {
             objects: Vec::new(),
             unparsed: Vec::new(),
-            refused: false,
+            refusal: None,
         }
     }
 }
 
 impl<K> Parsed<K> {
-    /// Some objects may be missing: the list was refused, or an object does not read.
-    const fn incomplete(&self) -> bool {
-        self.refused || !self.unparsed.is_empty()
+    /// Why some objects may be missing: the refused list, else the first object that does not
+    /// read.
+    fn error(&self) -> Option<&Status> {
+        self.refusal
+            .as_ref()
+            .or_else(|| self.unparsed.first().map(|u| &u.error))
     }
 }
 
 /// A backup's size is a sum over its volume backups, so one that does not read makes the sum
 /// unknown, not smaller. A volume backup that names no backup could belong to any.
 fn unknown_size_if_volumes_unreadable(backup: &mut v::BackupView, unparsed: &[Unparsed]) {
-    let errors: Vec<String> = unparsed
+    backup.bytes_errors = unparsed
         .iter()
         .filter(|u| {
             u.labels
                 .get(v::BACKUP_LABEL)
                 .is_none_or(|name| *name == backup.name)
         })
-        .map(|u| format!("{}: {}", u.name, u.error))
+        .map(|u| u.error.clone())
         .collect();
-    if !errors.is_empty() {
+    if !backup.bytes_errors.is_empty() {
         backup.bytes = None;
-        backup.bytes_unreadable = Some(errors.join("; "));
     }
 }
 
@@ -689,11 +699,11 @@ fn newest_restores(restores: &Parsed<VeleroRestore>) -> Vec<v::RestoreView> {
 fn with_unreadable<V, U: std::borrow::Borrow<Unparsed>>(
     mut readable: Vec<V>,
     unparsed: &[U],
-    unreadable: fn(&str, &str, &str) -> V,
+    unreadable: fn(&str, &str, Status) -> V,
 ) -> Vec<V> {
     readable.extend(unparsed.iter().map(|u| {
         let u = u.borrow();
-        unreadable(&u.namespace, &u.name, &u.error)
+        unreadable(&u.namespace, &u.name, u.error.clone())
     }));
     readable
 }
@@ -723,7 +733,7 @@ where
                     Err(error) => parsed.unparsed.push(Unparsed {
                         namespace: object.metadata.namespace.clone().unwrap_or_default(),
                         name: object.metadata.name.clone().unwrap_or_default(),
-                        error: error.to_string(),
+                        error: error.status(),
                         labels: object.metadata.labels.clone().unwrap_or_default(),
                     }),
                 }
@@ -732,9 +742,9 @@ where
         }
         Reading::NotInstalled(_) => Ok(None),
         Reading::Refused(refusal) => {
-            unreadable.push(refusal);
+            unreadable.push(refusal.clone());
             Ok(Some(Parsed {
-                refused: true,
+                refusal: Some(refusal),
                 ..Parsed::default()
             }))
         }
@@ -748,11 +758,11 @@ fn empty(
     providers: Vec<BackupProvider>,
 ) -> ClusterBackups {
     ClusterBackups {
-        verdict: Verdict::of(if error.is_refusal() {
-            VerdictState::Refused
+        verdict: if error.is_not_found() {
+            Verdict::of(VerdictState::NotInstalled)
         } else {
-            VerdictState::NotInstalled
-        }),
+            Verdict::unknown(error.clone())
+        },
         error: Some(error),
         namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
         locations: Vec::new(),
@@ -837,7 +847,7 @@ pub(crate) async fn get(
             return Ok(Json(empty(None, refusal, unreadable, providers)));
         }
     };
-    read_velero(cluster, &namespace, k8up.clone(), unreadable, providers)
+    read_velero(cluster, &namespace, unreadable, providers)
         .await
         .map(Json)
 }
@@ -846,7 +856,6 @@ pub(crate) async fn get(
 async fn read_velero(
     cluster: &dyn Cluster,
     namespace: &str,
-    k8up: Option<Status>,
     mut unreadable: Vec<Status>,
     providers: impl Fn(Option<Status>) -> Vec<BackupProvider>,
 ) -> Result<ClusterBackups, ApiError> {
@@ -865,8 +874,6 @@ async fn read_velero(
     let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, within, &mut unreadable)
         .await?
         .unwrap_or_default();
-    let before = usize::from(k8up.as_ref().is_some_and(Status::is_refusal));
-    let refused = unreadable.len() - before;
     let volumes =
         reading::<PodVolumeBackup>(cluster, &v::POD_VOLUME_BACKUPS, within, &mut unreadable)
             .await?
@@ -874,7 +881,10 @@ async fn read_velero(
     let restores = reading::<VeleroRestore>(cluster, &v::RESTORES, within, &mut unreadable)
         .await?
         .unwrap_or_default();
-    if let (3, Some(error)) = (refused, unreadable.get(before).cloned()) {
+    if let (Some(error), Some(_), Some(_)) =
+        (&schedules.refusal, &locations.refusal, &backups.refusal)
+    {
+        let error = error.clone();
         let providers = providers(Some(error.clone()));
         return Ok(empty(Some(namespace), error, unreadable, providers));
     }
@@ -883,7 +893,7 @@ async fn read_velero(
         locations.objects.iter().map(v::location).collect();
     let mut listed = newest_first(&backups, &bytes, &readable_locations, &volumes);
     let total_backups = listed.len();
-    v::locate(&mut readable_locations, &listed, backups.incomplete());
+    v::locate(&mut readable_locations, &listed, backups.error().is_some());
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
@@ -895,11 +905,14 @@ async fn read_velero(
     let can_restore = may_create(cluster, "restores", namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
     // verdict about them is certain.
-    let verdict = if !locations.incomplete() && !schedules.incomplete() && !backups.incomplete() {
-        Verdict::read(&readable_locations, &readable_schedules, &listed)
-    } else {
-        Verdict::of(VerdictState::Unreadable)
-    };
+    let missing = locations
+        .error()
+        .or_else(|| schedules.error())
+        .or_else(|| backups.error());
+    let verdict = missing.map_or_else(
+        || Verdict::read(&readable_locations, &readable_schedules, &listed),
+        |error| Verdict::unknown(error.clone()),
+    );
     Ok(ClusterBackups {
         verdict,
         error: None,
@@ -1500,7 +1513,7 @@ async fn restore_writes(
         into: into.unwrap_or(source).to_owned(),
         same_name: into.is_none(),
         inventory: None,
-        unread: None,
+        error: None,
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
     writes.push(create(&v::RESTORES.resource(), namespace, name, object));
@@ -1926,7 +1939,7 @@ pub(crate) async fn plan(
     {
         match backup_download::resource_list(&state, cluster.as_ref(), backup).await {
             Ok(list) => copy.inventory = Some(v::inventory(&list, &copy.source)),
-            Err(e) => copy.unread = Some(e.0.detail),
+            Err(e) => copy.error = Some(e.0.to_status()),
         }
     }
     let restoring = restores(&request);

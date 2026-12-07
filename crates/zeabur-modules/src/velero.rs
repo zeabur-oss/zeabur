@@ -202,7 +202,7 @@ pub fn findings(
             Ok(schedule) => schedule,
             Err(error) => {
                 row.targets = unknown_scope(namespace, volumes);
-                row.unreadable = Some(error.error);
+                row.error = Some(error.status());
                 out.schedules.push(row);
                 continue;
             }
@@ -223,7 +223,7 @@ pub fn findings(
     for object in backups {
         let (object_namespace, object_name) = namespaced_name(object);
         let mut row = Run {
-            unreadable: None,
+            error: None,
             name: object_name.to_owned(),
             provider: MODULE.id.to_owned(),
             targets: unknown_scope(namespace, volumes),
@@ -237,7 +237,7 @@ pub fn findings(
         let backup = match try_parsed::<Backup>(object) {
             Ok(backup) => backup,
             Err(error) => {
-                row.unreadable = Some(error.error);
+                row.error = Some(error.status());
                 out.runs.push(row);
                 continue;
             }
@@ -438,16 +438,16 @@ mod tests {
             .iter()
             .find(|s| s.name == "velero/odd")
             .unwrap();
-        assert!(odd.unreadable.is_some());
+        assert!(odd.error.is_some());
         assert!(odd.targets.iter().any(|t| t.name == "data"));
         let daily = found
             .schedules
             .iter()
             .find(|s| s.name == "velero/daily")
             .unwrap();
-        assert_eq!(daily.unreadable, None);
+        assert_eq!(daily.error, None);
         let broken_run = found.runs.iter().find(|r| r.name == "daily-2").unwrap();
-        assert!(broken_run.unreadable.is_some());
+        assert!(broken_run.error.is_some());
         assert_eq!(broken_run.outcome, Outcome::Unknown);
         let done_run = found.runs.iter().find(|r| r.name == "daily-1").unwrap();
         assert_eq!(done_run.outcome, Outcome::Succeeded);

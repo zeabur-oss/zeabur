@@ -8,14 +8,13 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, DynamicObject};
-use zeabur_model::Origin;
+use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
 
 use super::backups::read_all;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::views::UndecodedView;
 
 /// What a claim can be restored from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -35,10 +34,8 @@ pub struct VolumeRestores {
     /// A `Restore` with the backup's backend and Pod security, for a snapshot and a method.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<Value>,
-    /// What could not be read.
+    /// What could not be read. A K8up object that does not read leaves out only itself.
     pub errors: Vec<Status>,
-    /// The K8up objects that do not read; each leaves out only itself.
-    pub undecoded: Vec<UndecodedView>,
 }
 
 async fn k8up_objects(
@@ -76,7 +73,6 @@ pub(crate) async fn get(
         restores: Vec::new(),
         template: None,
         errors: unreadable,
-        undecoded: Vec::new(),
     };
     match found {
         Ok([schedules, snapshots, restores]) => {
@@ -92,13 +88,7 @@ pub(crate) async fn get(
                     ))
                 })?);
             }
-            out.undecoded = unread
-                .into_iter()
-                .map(|n| UndecodedView {
-                    origin: Origin::complete("k8up.io/v1", &n.kind, Some(&project), &n.name),
-                    error: n.error,
-                })
-                .collect();
+            out.errors.extend(unread.iter().map(NotReadable::status));
         }
         Err(error) => out.error = Some(error),
     }

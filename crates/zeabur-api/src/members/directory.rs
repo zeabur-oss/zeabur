@@ -19,7 +19,6 @@ use super::access::ProjectGrant;
 use super::{API_VERSION, DEPLOYMENT, GROUP, USER_PREFIX, VERSION};
 use crate::error::{ApiError, list_read, read_problem};
 use crate::settings::IdentitySettings;
-use crate::views::UndecodedView;
 
 /// One of Zeabur Identity's kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,8 +97,6 @@ pub(crate) struct Directory {
     pub(crate) invitations: Vec<Invitation>,
     pub(crate) grants: Vec<Grant>,
     pub(crate) errors: Vec<Status>,
-    /// Objects of a shape Zeabur does not know.
-    pub(crate) undecoded: Vec<UndecodedView>,
     /// Each member's projects, by user name; `None` when the bindings were not read.
     pub(crate) projects: Option<std::collections::BTreeMap<String, Vec<ProjectGrant>>>,
 }
@@ -108,12 +105,11 @@ pub(crate) struct Directory {
 /// Zeabur does not know must not hide everyone else, nor be left out unsaid.
 pub(crate) struct Decoded<O> {
     pub(crate) objects: Vec<O>,
-    pub(crate) undecoded: Vec<UndecodedView>,
+    pub(crate) undecoded: Vec<Status>,
 }
 
 fn decode<O: Resource + DeserializeOwned>(
     objects: Vec<DynamicObject>,
-    namespace: &str,
     kind: IdentityKind,
 ) -> Decoded<O> {
     let mut decoded = Decoded {
@@ -124,10 +120,13 @@ fn decode<O: Resource + DeserializeOwned>(
         let name = object.metadata.name.clone().unwrap_or_default();
         match object.try_parse::<O>() {
             Ok(object) => decoded.objects.push(object),
-            Err(error) => decoded.undecoded.push(UndecodedView {
-                origin: Origin::complete(API_VERSION, kind.kind(), Some(namespace), &name),
-                error: error.to_string(),
-            }),
+            Err(error) => decoded.undecoded.push(Status::invalid_field(
+                API_VERSION,
+                kind.kind(),
+                &name,
+                "",
+                &error,
+            )),
         }
     }
     decoded
@@ -149,7 +148,7 @@ pub(crate) async fn read<O: Resource + DeserializeOwned>(
         .list_objects(&kind.resource(), Some(namespace))
         .await?
         .map_or(Read::NotInstalled, |objects| {
-            Read::Objects(decode(objects, namespace, kind))
+            Read::Objects(decode(objects, kind))
         }))
 }
 
@@ -167,7 +166,7 @@ fn optional<O>(
     read: Result<Read<O>, ClusterError>,
     kind: IdentityKind,
     unreadable: &mut Vec<Status>,
-    undecoded: &mut Vec<UndecodedView>,
+    undecoded: &mut Vec<Status>,
 ) -> Vec<O> {
     match read {
         Ok(Read::Objects(decoded)) => {
@@ -225,8 +224,7 @@ impl Directory {
             credentials,
             invitations,
             grants,
-            errors: unreadable,
-            undecoded,
+            errors: unreadable.into_iter().chain(undecoded).collect(),
             projects: None,
         }))
     }
@@ -426,7 +424,6 @@ impl Directory {
             api_tokens: Vec::new(),
             can_manage_tokens: AccessReview::default(),
             errors: self.errors.clone(),
-            undecoded: self.undecoded.clone(),
         })
     }
 }
@@ -701,12 +698,10 @@ pub struct MembersView {
     pub assignable_roles: Vec<super::access::ProjectRole>,
     /// The role a new member gets in a project unless another is chosen.
     pub default_role: super::access::ProjectRole,
-    /// Kinds the person may not read (invitations, grants, role bindings), whose parts are left
-    /// out.
+    /// What could not be read, which is left out of the members and invitations above: kinds the
+    /// person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
+    /// whose shape Zeabur does not know.
     pub errors: Vec<Status>,
-    /// Zeabur Identity's objects whose shape Zeabur does not know, which are left out of the
-    /// members and invitations above.
-    pub undecoded: Vec<UndecodedView>,
 }
 
 #[cfg(test)]
@@ -765,7 +760,6 @@ mod tests {
                     "expiresAt": 2_000_000_000, "initialIdleExpiresAt": 2_000_000_000,
                     "initialHash": format!("sha256:{}", "0".repeat(64))}}))],
             errors: Vec::new(),
-            undecoded: Vec::new(),
             projects: None,
         }
     }
@@ -943,20 +937,28 @@ mod tests {
              "metadata": {"name": "c-2"},
              "spec": {"user": "ada", "securityKey": {"credentialId": "abc"}}},
         ]));
-        let decoded = decode::<Credential>(objects, "zeabur-identity", IdentityKind::Credential);
+        let decoded = decode::<Credential>(objects, IdentityKind::Credential);
         let names: Vec<_> = decoded.objects.iter().map(Named::name).collect();
         assert_eq!(names, ["c-1"]);
         let [undecoded] = decoded.undecoded.as_slice() else {
             panic!("one undecoded object, got {:?}", decoded.undecoded);
         };
         assert_eq!(
-            undecoded.origin,
-            Origin::complete(API_VERSION, "Credential", Some("zeabur-identity"), "c-2")
+            (undecoded.code, undecoded.reason.as_str()),
+            (422, "Invalid")
         );
-        assert!(
-            undecoded.error.contains("CredentialKind"),
-            "{}",
-            undecoded.error
+        let details = undecoded.details.as_ref().unwrap();
+        assert_eq!(
+            (details.kind.as_str(), details.name.as_str()),
+            ("Credential", "c-2")
         );
+        let [cause] = undecoded.causes() else {
+            panic!("one cause, got {undecoded:?}");
+        };
+        assert_eq!(
+            (cause.reason.as_str(), cause.field.as_str()),
+            (zeabur_model::status::FIELD_VALUE_INVALID, "")
+        );
+        assert!(cause.message.contains("CredentialKind"), "{undecoded:?}");
     }
 }

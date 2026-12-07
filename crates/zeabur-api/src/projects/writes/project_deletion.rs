@@ -275,7 +275,7 @@ async fn databases(
 fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Result<(), ApiError> {
     let Some(database) = databases
         .iter()
-        .find(|d| d.unread().is_some() || d.backups.runs.iter().any(|r| r.unreadable.is_some()))
+        .find(|d| d.unread().is_some() || d.backups.runs.iter().any(|r| r.error.is_some()))
     else {
         return Ok(());
     };
@@ -287,7 +287,7 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
                 .backups
                 .runs
                 .iter()
-                .find_map(|r| r.unreadable.clone())
+                .find_map(|r| r.error.as_ref().map(ToString::to_string))
         })
         .unwrap_or_default();
     Err(ApiError::from(Problem::new(
@@ -624,6 +624,7 @@ mod tests {
         }))
         .unwrap();
         let error = NotReadable {
+            api_version: "postgresql.cnpg.io/v1".to_owned(),
             kind: "Cluster".to_owned(),
             name: "db".to_owned(),
             error: "missing field `spec`".to_owned(),
@@ -656,7 +657,13 @@ mod tests {
             message: None,
             restore_from: None,
             object: None,
-            unreadable: Some("invalid type".to_owned()),
+            error: Some(zeabur_model::Status::invalid_field(
+                "postgresql.cnpg.io/v1",
+                "Backup",
+                "odd",
+                "",
+                &"invalid type",
+            )),
         });
         let refused = refuse_unreadable(&[database]).unwrap_err();
         assert_eq!(refused.0.kind, Kind::Conflict);

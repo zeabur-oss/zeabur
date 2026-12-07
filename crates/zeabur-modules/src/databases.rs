@@ -614,21 +614,12 @@ impl Database {
     /// (`refused`), comes with a schedule that does not read, so its state is unknown and not a
     /// guess from what is left.
     #[must_use]
-    pub fn backup_findings(&self, refused: bool) -> Findings {
-        let why = if let Some(unread) = self.unread() {
-            Some(unread.to_string())
-        } else if refused {
-            Some("its backup objects are not readable".to_owned())
-        } else {
-            (!self.backups.errors.is_empty()).then(|| {
-                self.backups
-                    .errors
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-        };
+    pub fn backup_findings(&self, refused: Option<&Status>) -> Findings {
+        let why = self
+            .unread()
+            .or(refused)
+            .or_else(|| self.backups.errors.first())
+            .cloned();
         let mut schedules = self.backups.schedules.clone();
         schedules.extend(why.map(|why| Schedule {
             name: format!(
@@ -638,7 +629,7 @@ impl Database {
             ),
             provider: self.provider.clone(),
             targets: vec![self.backup_target()],
-            unreadable: Some(why),
+            error: Some(why),
             ..Schedule::default()
         }));
         Findings {
@@ -685,7 +676,7 @@ pub(crate) fn job_runs(
                 Outcome::Running
             };
             Run {
-                unreadable: None,
+                error: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
                 targets: vec![target.clone()],

@@ -502,6 +502,15 @@ impl UnavailableLog {
 }
 
 impl Problem {
+    /// kube-apiserver's own answer when the problem came from the cluster, else the problem as a
+    /// `meta/v1` `Status` with its code and detail.
+    #[must_use]
+    pub fn to_status(&self) -> Status {
+        self.kubernetes
+            .clone()
+            .unwrap_or_else(|| Status::from_code(self.status, &self.detail))
+    }
+
     /// A problem of `kind` with a plain-language `detail`.
     #[must_use]
     pub fn new(kind: Kind, detail: impl Into<String>) -> Self {

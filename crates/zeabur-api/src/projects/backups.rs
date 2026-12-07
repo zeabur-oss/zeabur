@@ -288,10 +288,11 @@ async fn gather(
     .await?;
     g.unreadable.extend(other.errors);
     for database in &other.items {
-        let refused = other.operators.iter().any(|o| {
-            o.module == database.provider
-                && o.backups_error.as_ref().is_some_and(Status::is_refusal)
-        });
+        let refused = other
+            .operators
+            .iter()
+            .filter(|o| o.module == database.provider)
+            .find_map(|o| o.backups_error.as_ref().filter(|e| e.is_refusal()));
         g.databases.push(database.backup_target());
         g.findings.push(database.backup_findings(refused));
     }

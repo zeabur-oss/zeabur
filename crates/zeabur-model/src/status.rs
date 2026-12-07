@@ -83,6 +83,31 @@ impl Status {
         }
     }
 
+    /// A status for an answer with only `code` and `message`, with the reason
+    /// `NewGenericServerResponse` gives that code [apimachinery-errors].
+    ///
+    /// [apimachinery-errors]: https://github.com/kubernetes/apimachinery/blob/master/pkg/api/errors/errors.go
+    #[must_use]
+    pub fn from_code(code: u16, message: impl Into<String>) -> Self {
+        let reason = match code {
+            400 => "BadRequest",
+            401 => "Unauthorized",
+            403 => "Forbidden",
+            404 => "NotFound",
+            405 => "MethodNotAllowed",
+            406 => "NotAcceptable",
+            409 => "Conflict",
+            415 => "UnsupportedMediaType",
+            422 => "Invalid",
+            429 => "TooManyRequests",
+            503 => "ServiceUnavailable",
+            504 => "Timeout",
+            500.. => "InternalError",
+            _ => "",
+        };
+        Self::new(code, reason, message)
+    }
+
     /// The person may not do `verb` on `resource`, as `NewForbidden` writes it: `403
     /// Forbidden`, with the resource in `details.kind`.
     #[must_use]
