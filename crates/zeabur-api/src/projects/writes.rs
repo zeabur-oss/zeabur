@@ -33,7 +33,6 @@ mod deletions;
 mod edits;
 mod made;
 mod namespace;
-mod ownership;
 mod pods;
 pub(crate) mod preview;
 mod project_deletion;
@@ -578,7 +577,6 @@ async fn apply_writes(
     if changes.changes.iter().any(Change::is_project_deletion) {
         return project_deletion::apply(&planner, cluster.as_ref(), project, &writes).await;
     }
-    ownership::refuse_taken(cluster.as_ref(), project, &writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
     let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;

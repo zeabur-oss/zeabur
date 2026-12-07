@@ -78,83 +78,6 @@ pub fn reaches(fields: &Value, path: &[Step]) -> bool {
     })
 }
 
-/// The managers that own the field the JSON Pointer `pointer` [rfc6901] names in `object`, or
-/// anything under it, sorted and without duplicates.
-///
-/// A list entry is matched by its key fields (`k:`), its value (`v:`) or its position (`i:`).
-/// `added`, the value an RFC 6902 `add` puts at `pointer`, stands for a list entry that `pointer`
-/// names by `-` or by a position it inserts at.
-///
-/// [rfc6901]: https://www.rfc-editor.org/rfc/rfc6901
-#[must_use]
-pub fn owners_at(object: &Value, pointer: &str, added: Option<&Value>) -> Vec<String> {
-    let tokens: Vec<String> = pointer
-        .split('/')
-        .skip(1)
-        .map(|t| t.replace("~1", "/").replace("~0", "~"))
-        .collect();
-    let mut managers: Vec<String> = object
-        .pointer("/metadata/managedFields")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|entry| {
-            entry
-                .get("fieldsV1")
-                .is_some_and(|fields| owns(fields, object, &tokens, added))
-        })
-        .filter_map(|entry| entry.get("manager").and_then(Value::as_str))
-        .map(str::to_owned)
-        .collect();
-    managers.sort();
-    managers.dedup();
-    managers
-}
-
-/// Whether the trie `fields` reaches `tokens`, walked down `node` to match list entries.
-fn owns(fields: &Value, node: &Value, tokens: &[String], added: Option<&Value>) -> bool {
-    let Some((token, rest)) = tokens.split_first() else {
-        return true;
-    };
-    let Some(children) = fields.as_object() else {
-        return false;
-    };
-    if let Value::Array(items) = node {
-        let index = token.parse::<usize>().ok();
-        let item = match added {
-            Some(value) if rest.is_empty() => Some(value),
-            _ => index.and_then(|i| items.get(i)),
-        };
-        let Some(item) = item else {
-            return false;
-        };
-        return children
-            .iter()
-            .any(|(t, child)| entry_matches(t, item, index) && owns(child, item, rest, added));
-    }
-    let next = node.get(token).unwrap_or(&Value::Null);
-    children
-        .get(&format!("f:{token}"))
-        .is_some_and(|child| owns(child, next, rest, added))
-}
-
-/// Whether the `managedFields` token `token` names the list entry `item` at `index`.
-fn entry_matches(token: &str, item: &Value, index: Option<usize>) -> bool {
-    let parsed = |json: &str| serde_json::from_str::<Value>(json).ok();
-    if let Some(key) = token.strip_prefix("k:").and_then(parsed) {
-        return key
-            .as_object()
-            .is_some_and(|key| key.iter().all(|(k, v)| item.get(k) == Some(v)));
-    }
-    if let Some(value) = token.strip_prefix("v:").and_then(parsed) {
-        return &value == item;
-    }
-    token
-        .strip_prefix("i:")
-        .and_then(|i| i.parse::<usize>().ok())
-        .is_some_and(|i| Some(i) == index)
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -193,41 +116,5 @@ mod tests {
         let fields = json!({"f:ports": {"k:{\"protocol\":\"TCP\",\"containerPort\":80}": {}}});
         let port = Step::Key(json!({"containerPort": 80, "protocol": "TCP"}));
         assert!(reaches(&fields, &[Step::field("ports"), port]));
-    }
-    #[test]
-    fn a_pointer_reaches_a_list_entry_by_its_key_fields() {
-        let object = json!({
-            "metadata": {"managedFields": [
-                {"manager": "argocd-controller", "fieldsV1": {"f:spec": {"f:containers": {
-                    "k:{\"name\":\"app\"}": {"f:image": {}}}}}}
-            ]},
-            "spec": {"containers": [{"name": "side", "image": "b"}, {"name": "app", "image": "a"}]}
-        });
-        assert_eq!(
-            owners_at(&object, "/spec/containers/1/image", None),
-            ["argocd-controller"]
-        );
-        assert_eq!(
-            owners_at(&object, "/spec/containers/0/image", None),
-            Vec::<String>::new()
-        );
-        let added = json!({"name": "app", "image": "c"});
-        assert_eq!(
-            owners_at(&object, "/spec/containers/-", Some(&added)),
-            ["argocd-controller"]
-        );
-    }
-
-    #[test]
-    fn a_pointer_unescapes_its_tokens() {
-        let object = json!({"metadata": {
-            "labels": {"app.kubernetes.io/name": "x"},
-            "managedFields": [{"manager": "helm", "fieldsV1": {"f:metadata": {"f:labels": {
-                "f:app.kubernetes.io/name": {}}}}}]
-        }});
-        assert_eq!(
-            owners_at(&object, "/metadata/labels/app.kubernetes.io~1name", None),
-            ["helm"]
-        );
     }
 }

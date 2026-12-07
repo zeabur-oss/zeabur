@@ -100,10 +100,6 @@ pub struct State {
     /// namespace's objects leave them out and name them in `unreadable`. `secrets` also refuses
     /// a Secret's values.
     pub forbidden_in_namespaces: BTreeSet<String>,
-    /// Resources, by [`ResourceRef::key`], whose [`Cluster::list_objects`] is refused with
-    /// `403 Forbidden` while [`Cluster::get_object`] reads them: a person with `get` but not
-    /// `list`.
-    pub unlistable: BTreeSet<String>,
     /// Every write that was persisted (not dry runs), in order.
     pub writes: Vec<WriteRequest>,
     /// How many dry-run writes were made.
@@ -677,25 +673,6 @@ impl MemoryCluster {
     }
 
     /// The state, unless reading `resource` in `namespace` (cluster-wide when `None`) is refused.
-    /// The objects of `resource` [`Cluster::list_objects`] answers, without its `list` check.
-    async fn listed(
-        &self,
-        resource: &ResourceRef,
-        namespace: Option<&str>,
-    ) -> Result<Option<Vec<DynamicObject>>, ClusterError> {
-        if !self.lock()?.serves(&resource.api_version()) {
-            return Ok(None);
-        }
-        let hangs = self.lock()?.hanging.contains(&resource.key());
-        if hangs {
-            std::future::pending::<()>().await;
-        }
-        let items = self
-            .readable(resource, namespace)?
-            .objects_of(resource, namespace)?;
-        Ok(Some(RawList::of(resource, &items)?.objects()?))
-    }
-
     fn readable(
         &self,
         resource: &ResourceRef,
@@ -1202,10 +1179,14 @@ impl Cluster for MemoryCluster {
             if !self.lock()?.serves(&resource.api_version()) {
                 return Ok(None);
             }
-            if self.lock()?.unlistable.contains(&resource.key()) {
-                return Err(forbidden(&resource.key()));
+            let hangs = self.lock()?.hanging.contains(&resource.key());
+            if hangs {
+                std::future::pending::<()>().await;
             }
-            self.listed(resource, namespace).await
+            let items = self
+                .readable(resource, namespace)?
+                .objects_of(resource, namespace)?;
+            Ok(Some(RawList::of(resource, &items)?.objects()?))
         })
     }
 
@@ -1342,7 +1323,7 @@ impl Cluster for MemoryCluster {
             }
             let resource = &resource;
             self.lock()?.object_reads += 1;
-            let Some(items) = self.listed(resource, namespace).await? else {
+            let Some(items) = self.list_objects(resource, namespace).await? else {
                 return Ok(None);
             };
             items

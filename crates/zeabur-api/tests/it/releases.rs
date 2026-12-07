@@ -199,8 +199,7 @@ mod tests {
     }
 
     /// A Secret's key changes are one merge patch of those keys: the Secret's values are not
-    /// read, and the plan shows none of them. Neither the plan nor the apply reads the Secret by
-    /// name, so a person who may list and patch Secrets but not get one can make the edit.
+    /// read, and the plan shows none of them.
     #[tokio::test]
     async fn a_secret_key_edit_is_a_merge_patch_that_reads_no_value() {
         let cluster = cluster();
@@ -218,7 +217,6 @@ mod tests {
             )]
         );
         assert_eq!(cluster.inspect(|s| s.secret_reads).unwrap(), 0);
-        assert_eq!(cluster.inspect(|s| s.object_reads).unwrap(), 0);
         let shown = planned.to_string();
         for value in ["aHVudGVyMg==", "hunter2"] {
             assert!(
