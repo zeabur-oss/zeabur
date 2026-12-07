@@ -8,28 +8,21 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # The zh-TW wording check (scripts/check-zh-tw.sh, `nix develop .#zh`). Upstream has no
-    # release tags, so it is pinned to a commit; bump it here, to a commit at least seven days old
-    # (the same delay as crates and web packages), then `nix flake lock`.
-    zhtw-mcp = {
-      url = "github:sysprog21/zhtw-mcp/37995816d042b58b3670a63fdd673cd556a2ce20";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     # Zeabur Catalog's source at a release tag, the same tag as zeabur-catalog-format in
     # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
     # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.7.0";
+      url = "github:zeabur-oss/catalog/v0.7.3";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
     # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
     catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/api-v2.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/api-v2.tar.gz";
       flake = false;
     };
     catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/bundle.tar.gz";
       flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
@@ -121,6 +114,11 @@
               victoriametrics
             ];
 
+            # Format check before each commit (scripts/hooks/pre-commit).
+            shellHook = ''
+              git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath scripts/hooks
+            '';
+
             env = {
               # Required by rust-analyzer
               RUST_SRC_PATH = "${pkgs.rustToolchain}/lib/rustlib/src/rust/library";
@@ -180,19 +178,7 @@
                 ]
               );
           });
-
-          # Only for the zh-TW wording check: zhtw-mcp builds from source, so it stays out of the
-          # default shell that every other CI job enters.
-          zh = pkgs.mkShell {
-            inputsFrom = [ inputs.oss.devShells.${system}.base ];
-            packages = [ inputs.zhtw-mcp.packages.${system}.zhtw-mcp ];
-          };
         }
-      );
-
-      # zhtw-mcp on its own, so CI can key a cache on its derivation (`.#zhtw-mcp.drvPath`).
-      packages = forEachSupportedSystem (
-        { system, ... }: { inherit (inputs.zhtw-mcp.packages.${system}) zhtw-mcp; }
       );
 
       # `nix run .#dev-cluster -- up`: scripts/dev-cluster.sh of the checkout it runs in, not of

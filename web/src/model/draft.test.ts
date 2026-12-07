@@ -86,10 +86,18 @@ describe("draft", () => {
     })
     const password: Change = { op: "basicAuth", route, user: { username: "u", password: "p" } }
     const pages: Change = { op: "maintenance", route, hostname: "b.example.com", enabled: true }
-    expect(draftable([redirect("x"), password, pages])).toBe(true)
-    const staged = mergeChanges([redirect("x"), password, pages], [redirect("y")])
-    expect(staged).toEqual([redirect("y"), password, pages])
-    expect(stagedSettings(staged, "api", "a.example.com")).toEqual([redirect("y"), password])
+    const allow = (cidrs: string[]): Change => ({ op: "ipAllow", route, enabled: true, cidrs })
+    expect(draftable([redirect("x"), password, pages, allow(["10.0.0.0/8"])])).toBe(true)
+    const staged = mergeChanges(
+      [redirect("x"), password, pages, allow(["10.0.0.0/8"])],
+      [redirect("y"), allow(["192.0.2.1/32"])],
+    )
+    expect(staged).toEqual([redirect("y"), password, pages, allow(["192.0.2.1/32"])])
+    expect(stagedSettings(staged, "api", "a.example.com")).toEqual([
+      redirect("y"),
+      password,
+      allow(["192.0.2.1/32"]),
+    ])
     expect(stagedSettings(staged, "web", "a.example.com")).toEqual([])
   })
 

@@ -12,6 +12,7 @@ import GlobeIcon from "~icons/ph/globe"
 import HardHatIcon from "~icons/ph/hard-hat"
 import HourglassMediumIcon from "~icons/ph/hourglass-medium-bold"
 import LockKeyIcon from "~icons/ph/lock-key"
+import ShieldCheckIcon from "~icons/ph/shield-check"
 import LockSimpleBoldIcon from "~icons/ph/lock-simple-bold"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import PlugsIcon from "~icons/ph/plugs"
@@ -56,7 +57,14 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { createdKey, entrance } from "@/lib/created"
 import { cn } from "@/lib/utils"
-import { domainsLead, filterRoutes, plainFirst } from "@/model/domains"
+import {
+  domainsLead,
+  filterRoutes,
+  isGateway,
+  plainFirst,
+  servedByTraefik,
+  withAccess,
+} from "@/model/domains"
 import { stagedDomains, stagedSettings } from "@/model/draft"
 import type { Gate } from "@/components/gate"
 import { canIssue } from "@/model/cluster-issuers"
@@ -76,11 +84,11 @@ import { exposureOf, imagePorts, isPort, likelyPort } from "@/model/private-addr
 import { generatedHost, rightsOf } from "@/model/image-service"
 import { refusedPlaces } from "@/routes/project/data"
 import { hasNodePort } from "@/model/port-addresses"
-import { IpLimits } from "@/routes/service/ip-limits"
 import { ServiceAddresses } from "@/routes/service/service-addresses"
 import { Reachability } from "@/routes/service/reachability"
 
 const DomainAccess = lazy(() => import("@/routes/service/domain-access"))
+const IngressAccess = lazy(() => import("@/routes/service/ingress-access"))
 const DomainPages = lazy(() => import("@/routes/service/domain-pages"))
 const DomainCertificate = lazy(() => import("@/routes/service/domain-certificate"))
 
@@ -532,6 +540,16 @@ export function NetworkingTab({
                 </Table>
               </>
             )}
+            <IngressAccessList
+              ingresses={routesOf(network, service).filter(
+                (route) => !isGateway(route) && servedByTraefik(route),
+              )}
+              managed={managed}
+              gate={domainGate}
+              project={project}
+              service={service}
+              plan={planner.plan}
+            />
           </section>
 
           <ServiceAddresses
@@ -563,13 +581,6 @@ export function NetworkingTab({
           />
         </>
       )}
-      <IpLimits
-        project={project}
-        service={service}
-        ingresses={ingressesOf(network, service)}
-        gateway={routesOf(network, service).some(isGateway)}
-        reachability={reachability?.services.find((s) => s.service === service.id)}
-      />
       {reachability ? (
         <ReachabilityFor
           project={project}
@@ -751,20 +762,6 @@ function PrivateAddressFields({
   )
 }
 
-// On an Ingress, redirects and passwords are Traefik middlewares, which only an Ingress that
-// Traefik serves can list. An HTTPRoute redirects with a filter.
-function withAccess(route?: Schemas.Route): Schemas.Route | undefined {
-  return route && (isGateway(route) || servedByTraefik(route)) ? route : undefined
-}
-
-/** The Ingresses of a service that Traefik serves, which an IP limit can list a middleware on. */
-const ingressesOf = (network: Network, service: Service) =>
-  routesOf(network, service).filter((r) => !isGateway(r) && servedByTraefik(r))
-
-const isGateway = (route: Schemas.Route) => route.origin.kind === "HTTPRoute"
-
-const servedByTraefik = (route: Schemas.Route) => !route.class || route.class.includes("traefik")
-
 function routeFor(
   network: Network,
   service: Service,
@@ -814,24 +811,87 @@ function AccessMarks({ route, host }: { route?: Schemas.Route; host?: string | n
           {t("domainAccess.redirects")}
         </span>
       ) : null}
+    </>
+  )
+}
+
+/** The Ingresses that Traefik serves, each with its password and allow list: they cover every
+ * domain of the Ingress, and its rules without a host. */
+function IngressAccessList({
+  ingresses,
+  ...rest
+}: Omit<RowDrawerProps, "route" | "host"> & { ingresses: Schemas.Route[] }) {
+  const t = useT()
+  if (ingresses.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{t("ingressAccess.heading")}</h3>
+      <ul className="divide-y rounded-xl border">
+        {ingresses.map((route) => (
+          <li key={route.name} className="flex min-w-0 items-center gap-3 px-4 py-2.5">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate font-mono text-xs" translate="no">
+                {route.name}
+              </span>
+              <span className="truncate type-meta text-muted-foreground" translate="no">
+                {route.hostnames.length > 0 ? t("common.list", route.hostnames) : t("net.anyHost")}
+              </span>
+            </span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 type-meta text-muted-foreground">
+              <IngressMarks route={route} />
+            </span>
+            <RowDrawer
+              {...rest}
+              label={t("ingressAccess.open", route.name)}
+              icon={<SlidersHorizontalIcon aria-hidden="true" />}
+              testid="ingress-access"
+            >
+              {(onClose) => (
+                <IngressAccess
+                  project={rest.project}
+                  service={rest.service}
+                  route={route}
+                  plan={rest.plan}
+                  onClose={onClose}
+                />
+              )}
+            </RowDrawer>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The password and allow list of an Ingress, which cover all of its domains. */
+function IngressMarks({ route }: { route: Schemas.Route }) {
+  const t = useT()
+  return (
+    <>
       {route.basicAuth ? (
-        <span className="flex shrink-0 items-center gap-1 type-meta text-muted-foreground">
+        <span className="flex shrink-0 items-center gap-1">
           <LockKeyIcon aria-hidden="true" />
           {t("domainAccess.protected")}
+        </span>
+      ) : null}
+      {route.ipAllow ? (
+        <span className="flex shrink-0 items-center gap-1">
+          <ShieldCheckIcon aria-hidden="true" />
+          {t("domainAccess.allowed")}
         </span>
       ) : null}
     </>
   )
 }
 
-/** Opens the redirect and password drawer of one domain. */
+/** Opens the redirect drawer of one domain. */
 function AccessButton({ route, host, ...rest }: RowDrawerProps) {
   const t = useT()
   if (!route || !host) return null
   return (
     <RowDrawer
       {...rest}
-      label={t("domainAccess.open", host)}
+      label={t("domainAccess.open", host ?? route.name)}
       icon={<SlidersHorizontalIcon aria-hidden="true" />}
       testid="domain-access"
     >

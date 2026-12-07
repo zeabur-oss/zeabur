@@ -4,7 +4,8 @@ import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
-import { formatTime, updatedWords } from "@/lib/format"
+import { formatDate, formatTime, updatedWords } from "@/lib/format"
+import { timeZoneChoice } from "@/lib/stores"
 
 const at = Date.UTC(2026, 9, 21, 12)
 const later = (seconds: number) => at + seconds * 1000
@@ -50,5 +51,19 @@ describe("formatTime", () => {
 
   test("an unreadable time stays as written", () => {
     expect(formatTime("soon", "en-US")).toBe("soon")
+  })
+
+  test("follows the person's choice of UTC, and the browser's zone again after", () => {
+    timeZoneChoice.set("utc")
+    try {
+      expect(formatTime(nearMidnight, "en-US")).toContain("11:30 PM UTC")
+      expect(formatDate("2026-11-22T23:30:00Z", "en-US")).toBe("Nov 22, 2026")
+    } finally {
+      timeZoneChoice.set("browser")
+    }
+    const local = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+      .formatToParts(new Date(nearMidnight))
+      .find((part) => part.type === "timeZoneName")?.value
+    expect(formatTime(nearMidnight, "en-US")).toContain(local ?? "")
   })
 })

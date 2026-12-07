@@ -73,3 +73,23 @@ export function dnsSetup(host: string, check: DomainCheck, suffixes?: readonly s
   if (check.dns === "elsewhere") return { as: "elsewhere", records, resolved: check.resolved ?? [] }
   return { as: "unknown", records }
 }
+
+export const isGateway = (route: Schemas.Route) => route.origin.kind === "HTTPRoute"
+
+export const servedByTraefik = (route: Schemas.Route) =>
+  !route.class || route.class.includes("traefik")
+
+/** The route, if its access settings can be read: on an Ingress, redirects and passwords are
+ * Traefik middlewares, which only an Ingress that Traefik serves can list. An HTTPRoute redirects
+ * with a filter. */
+export function withAccess(route?: Schemas.Route): Schemas.Route | undefined {
+  return route && (isGateway(route) || servedByTraefik(route)) ? route : undefined
+}
+
+/** A Traefik Middleware of the project, as the object reader addresses it. */
+export const middlewareAddress = (name: string) => ({
+  group: "traefik.io",
+  version: "v1alpha1",
+  resource: "middlewares",
+  name,
+})

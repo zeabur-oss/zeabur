@@ -84,13 +84,34 @@ pub fn layer(
         }
         if let Some(list) = list_path(path)
             && lookup(&layer, &list).is_none()
-            && let Some(items) = catalog.and_then(|c| lookup(c, &list))
+            && let Some(items) = catalog
+                .and_then(|c| lookup(c, &list))
+                .filter(|items| items.as_array().is_none_or(|a| !a.is_empty()))
+                .cloned()
+                .or_else(|| (file.id == "velero").then(velero_location))
         {
-            let _ignored = set_path(&mut layer, &list, items.clone());
+            let _ignored = set_path(&mut layer, &list, items);
         }
         let _ignored = set_path(&mut layer, path, value.clone());
     }
     layer
+}
+
+/// Velero's location as catalog v0.7.0 shipped it. Catalog v0.7.2 ships none, and the old inputs
+/// gave only its bucket, URL and region.
+fn velero_location() -> Value {
+    serde_json::json!([{
+        "name": "default",
+        "annotations": {"helm.sh/resource-policy": "keep"},
+        "provider": "aws",
+        "default": true,
+        "caCertRef": {"name": "velero-ca", "key": "ca.crt"},
+        "config": {
+            "region": "us-east-1",
+            "s3ForcePathStyle": "true",
+            "customerKeyEncryptionSecret": "velero-backup-key/key",
+        },
+    }])
 }
 
 /// The value at a dotted `path`, where a number indexes a list.
@@ -185,7 +206,7 @@ mod tests {
         assert_eq!(item["config"]["s3Url"], "https://s3.example.com");
         assert_eq!(item["config"]["region"], "eu-west-1");
         assert_eq!(moved["deployNodeAgent"], true);
-        // The fixed fields of the catalog's item are there, so the item passes `settings`.
+        // The fixed fields of the location are there, so the item passes `settings`.
         let catalog = &velero
             .declaration
             .release("velero")

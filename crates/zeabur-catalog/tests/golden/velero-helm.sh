@@ -2,7 +2,7 @@
 kubectl create namespace velero --dry-run=client -o yaml | kubectl apply -f -
 kubectl label namespace velero --overwrite \
   zeabur.com/platform=true
-# Velero reads the bucket's credentials from this AWS-style credentials file.
+# Velero reads the bucket's credentials for the location in the settings from this AWS-style credentials file. Leave it empty when Zeabur's Backups page sets the location.
 kubectl -n velero create secret generic velero-credentials \
   --from-literal=cloud='<cloud>' \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -10,36 +10,16 @@ kubectl -n velero create secret generic velero-credentials \
 kubectl -n velero create secret generic velero-ca \
   --from-literal=ca.crt='<ca.crt>' \
   --dry-run=client -o yaml | kubectl apply -f -
-# Kopia encrypts file-system backups with this password. Without the Secret, Velero uses its built-in password, which is public.
-kubectl -n velero create secret generic velero-repo-credentials \
-  --from-literal=repository-password="$(openssl rand -hex 64)" \
-  --dry-run=client -o yaml | kubectl apply -f -
 # The S3 server encrypts every backup object, Secrets included, with this SSE-C key. The AWS plugin needs exactly 32 bytes.
 kubectl -n velero create secret generic velero-backup-key \
   --from-literal=key="$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # velero
-# Set these values before install (Helm replaces a list as a whole):
-#   configuration.backupStorageLocation.0.bucket: needs a value
-#   configuration.backupStorageLocation.0.config.s3Url: needs a value
 cat > velero-values.yaml <<'ZEABUR_VALUES'
 configuration:
-  backupStorageLocation:
-  - annotations:
-      helm.sh/resource-policy: keep
-    caCertRef:
-      key: ca.crt
-      name: velero-ca
-    config:
-      customerKeyEncryptionSecret: velero-backup-key/key
-      region: us-east-1
-      s3ForcePathStyle: "true"
-    default: true
-    name: default
-    provider: aws
+  backupStorageLocation: []
   defaultVolumesToFsBackup: false
-  uploaderType: kopia
 containerSecurityContext:
   allowPrivilegeEscalation: false
   capabilities:
@@ -51,10 +31,10 @@ credentials:
 deployNodeAgent: false
 image:
   repository: docker.io/velero/velero
-  tag: v1.18.4@sha256:c89fb5b6d1fd6afd368e0f483e6f5555fd62851a1eada8ac5c72482e674ca17b
+  tag: v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
 initContainers:
 - image: >-
-    velero/velero-plugin-for-aws:v1.14.4@sha256:c85a7fa803569e3128c33e4f5766f84ab156c8d171c9f1dd2715581d45ce98fa
+    velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
   name: velero-plugin-for-aws
   securityContext:
     allowPrivilegeEscalation: false

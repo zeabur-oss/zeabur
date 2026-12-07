@@ -1621,14 +1621,7 @@ mod tests {
             capabilities["installed"],
             counted(|c| c["existing"] == true)
         );
-        assert_eq!(
-            capabilities["recommended"],
-            counted(|c| c["suggestion"] == "recommended")
-        );
-        assert!(
-            capabilities["recommended"].as_u64().unwrap() > 0,
-            "{capabilities}"
-        );
+        assert!(capabilities.get("recommended").is_none(), "{capabilities}");
 
         cluster.update(|s| {
             s.facts.unreadable.push(zeabur_kube::Unreadable {

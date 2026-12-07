@@ -80,7 +80,7 @@ function sourceOf(
 }
 
 /** Where one domain of an Ingress gets its certificate: an issuer, or the person's own. */
-export default function DomainCertificateDrawer(props: DomainDrawerProps) {
+export default function DomainCertificateDrawer(props: DomainDrawerProps & { host: string }) {
   const { project, service, route, host, plan, onClose } = props
   const t = useT()
   const choice = useChoice(route, host)

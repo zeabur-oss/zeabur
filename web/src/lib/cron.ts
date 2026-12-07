@@ -1,5 +1,6 @@
 // Cron expressions in words, for the common shapes only; anything else stays as written.
-// Five fields, or six with seconds first as CloudNativePG writes them (robfig/cron).
+// Five fields, or six with seconds first as CloudNativePG writes them (robfig/cron). The API
+// sends a schedule as written, without its next runs, so the words are made here.
 import type { Translate } from "@/i18n"
 
 type CronPlan =

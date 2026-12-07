@@ -932,7 +932,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -6764,7 +6764,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.0#19bee73807767ef06c3a9b08a91ac6c5ccc251e4"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.3#50b3887af96f1bd73a84328f8f88ce2adc42602d"
 dependencies = [
  "serde",
  "serde-saphyr",

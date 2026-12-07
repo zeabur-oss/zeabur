@@ -62,13 +62,6 @@ interface Line {
 const ansi = /\u001b\[[0-?]*[ -/]*[@-~]/g
 const stampRe = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\s/
 
-const clock = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-})
-
 export function parseLine(raw: string, source?: string): Line {
   const match = raw.match(stampRe)
   const body = match ? raw.slice(match[0].length) : raw
@@ -581,7 +574,7 @@ function LogView({
 }: { lines: string[]; sources?: string[]; status: ReactNode } & ViewProps) {
   "use no memo" // TanStack Virtual's instance is mutable; the React Compiler must not memoise it.
   const t = useT()
-  const { locale } = useI18n()
+  const { locale, timeZone } = useI18n()
   const scroller = useRef<HTMLDivElement>(null)
   const [stick, setStick] = useState(true)
   const lines = rawLines.map((raw, i) => parseLine(raw, sources?.[i]))
@@ -616,7 +609,14 @@ function LogView({
     else bucket.normal++
   })
   const fmt = (ms: number) =>
-    new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms)
+    new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone }).format(ms)
+  const clock = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone,
+  })
 
   // oxlint-disable-next-line react/incompatible-library -- this component opts out of the compiler
   const virtualizer = useVirtualizer({

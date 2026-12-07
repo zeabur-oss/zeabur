@@ -118,3 +118,17 @@ export const canvasViewport = {
   get: (project: string) => viewports.get(project),
   set: (project: string, view: Viewport) => void viewports.set(project, view),
 }
+
+/** The time zone the person reads times in: the browser's, or UTC as kubectl and most logs print
+ * them. */
+export const timeZoneChoice = persisted<"browser" | "utc">(
+  "zeabur.timeZone",
+  z.enum(["browser", "utc"]),
+  "browser",
+)
+
+/** The `timeZone` of `Intl.DateTimeFormat` for a choice; `undefined` is the browser's. */
+export const zoneOf = (choice: "browser" | "utc"): string | undefined =>
+  choice === "utc" ? "UTC" : undefined
+
+export const shownZone = (): string | undefined => zoneOf(timeZoneChoice.get())

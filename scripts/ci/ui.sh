@@ -23,4 +23,4 @@ git diff --exit-code -- web/src/api/zeabur.ts web/src/api/rules.ts
 ./scripts/ui-budget.sh
 ZEABUR_UI_DIST="$PWD/web/dist" cargo build --profile ci --locked -p zeabur -p zeaburctl
 ZEABUR_UI_DIST="$PWD/web/dist" cargo nextest run --cargo-profile ci --locked -p zeabur-ui --features interface
-(cd web; bun run fallow health --report-only --top 10; bun run fallow dupes --summary)
+(cd web; bun run fallow dupes --summary)

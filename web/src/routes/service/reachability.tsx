@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { lazy, Suspense, useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CaretUpDownIcon from "~icons/ph/caret-up-down"
@@ -33,6 +33,8 @@ import {
 import type { Health, Service } from "@/model/service"
 
 type Access = Schemas.NetworkPolicyAccess
+
+const EgressLimitDrawer = lazy(() => import("@/routes/service/egress-limit-drawer"))
 
 const health: Record<Access, Health> = { allowed: "ok", limited: "warn", blocked: "fail" }
 
@@ -115,6 +117,7 @@ export function Reachability({
   const [problem, setProblem] = useState<string>()
   const [open, setOpen] = useState<Access>()
   const [drawer, setDrawer] = useState<"rules" | "pick" | Access>()
+  const egress = useEgressLimit(project, service, reach)
   const name = (id: string) => services.find((s) => s.id === id)?.name ?? id.split("/").pop() ?? id
   const summary = reachSummary(reach, name)
   const choose = async (kind: string, from?: string) => {
@@ -127,12 +130,7 @@ export function Reachability({
       if (!preset) return
       setDrawer(undefined)
       plan({
-        title:
-          kind === "isolate"
-            ? t("reach.planIsolate", service.name)
-            : kind === "allow-from-ingress-controller"
-              ? t("reach.planAllowIngress", service.name)
-              : t("reach.planAllowFrom", name(from ?? ""), service.name),
+        title: planTitle(t, kind, service.name, name(from ?? "")),
         changes: [{ op: "create", object: preset.object }],
         service: { kind: service.kind, name: service.name },
       })
@@ -151,7 +149,6 @@ export function Reachability({
     if (narrow()) setDrawer(access)
     else setOpen((was) => (was === access ? undefined : access))
   }
-  const shown = drawer && drawer !== "rules" && drawer !== "pick" ? drawer : undefined
 
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-labelledby="net-rules">
@@ -177,7 +174,7 @@ export function Reachability({
             </GateTip>
           ) : (
             <Menu>
-              <MenuTrigger render={<Button variant="outline" size="xs" />}>
+              <MenuTrigger render={<Button variant="outline" size="xs" data-testid="reach-add" />}>
                 <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
                 {t("reach.addPolicy")}
                 <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
@@ -190,6 +187,7 @@ export function Reachability({
                 {closed.length > 0 ? (
                   <MenuItem onClick={() => setDrawer("pick")}>{t("reach.allowFromPick")}</MenuItem>
                 ) : null}
+                <LimitOutItem offer={egress.offer} onClick={egress.open} />
               </MenuContent>
             </Menu>
           )
@@ -261,46 +259,164 @@ export function Reachability({
                 {t("reach.outside")}
                 <AccessPill access={reach.toOutside} />
               </span>
+              <EgressLimit
+                name={service.name}
+                limit={egress.limit}
+                managed={Boolean(service.provenance.tool)}
+                onEdit={egress.open}
+              />
             </span>
           </div>
         </div>
       )}
       <p className="type-meta text-muted-foreground">{t("reach.cni")}</p>
+      {egress.drawer}
       {problem ? <p className="type-meta text-fail">{problem}</p> : null}
-      <Drawer
-        open={drawer !== undefined}
-        onOpenChange={(next) => (next ? undefined : setDrawer(undefined))}
-        size="md"
-        closeLabel={t("common.close")}
-        title={
-          drawer === "rules"
-            ? t("reach.policies")
-            : drawer === "pick"
-              ? t("reach.allowFromPick")
-              : shown
-                ? `${t(`reach.${shown}`)} ${summary.groups.find((g) => g.access === shown)?.peers.length ?? 0}`
-                : undefined
-        }
-      >
-        {drawer === "rules" ? (
-          <ul className="flex flex-col divide-y divide-v2-border">
-            {rules.map((policy) => (
-              <li key={policy} className="truncate py-2.5">
-                <RuleLink project={project} name={policy} />
-              </li>
-            ))}
-          </ul>
-        ) : drawer === "pick" ? (
-          <PeerList peers={closed} project={via ? project : undefined} onAllow={allow} />
-        ) : shown ? (
-          <PeerList
-            peers={summary.groups.find((g) => g.access === shown)?.peers ?? []}
-            project={via ? project : undefined}
-            onAllow={shown === "allowed" ? undefined : allow}
-          />
-        ) : null}
-      </Drawer>
+      <ReachDrawer
+        drawer={drawer}
+        onClose={() => setDrawer(undefined)}
+        project={project}
+        rules={rules}
+        groups={summary.groups}
+        closed={closed}
+        via={via}
+        onAllow={allow}
+      />
     </section>
+  )
+}
+
+/** The drawer a narrow screen opens for the rule list, the peer picker or one access group. */
+function ReachDrawer({
+  drawer,
+  onClose,
+  project,
+  rules,
+  groups,
+  closed,
+  via,
+  onAllow,
+}: {
+  drawer: "rules" | "pick" | Access | undefined
+  onClose: () => void
+  project: string
+  rules: string[]
+  groups: ReturnType<typeof reachSummary>["groups"]
+  closed: Peer[]
+  via: boolean
+  onAllow: (peer: Peer) => void
+}) {
+  const t = useT()
+  const view = reachView(t, drawer, groups)
+  const peerProject = via ? project : undefined
+  return (
+    <Drawer
+      open={drawer !== undefined}
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      size="md"
+      closeLabel={t("common.close")}
+      title={view?.title}
+    >
+      {view?.kind === "rules" ? (
+        <ul className="flex flex-col divide-y divide-v2-border">
+          {rules.map((policy) => (
+            <li key={policy} className="truncate py-2.5">
+              <RuleLink project={project} name={policy} />
+            </li>
+          ))}
+        </ul>
+      ) : view ? (
+        <PeerList
+          peers={view.kind === "pick" ? closed : view.peers}
+          project={peerProject}
+          onAllow={view.kind === "allowed" ? undefined : onAllow}
+        />
+      ) : null}
+    </Drawer>
+  )
+}
+
+function reachView(
+  t: Translate,
+  drawer: "rules" | "pick" | Access | undefined,
+  groups: ReturnType<typeof reachSummary>["groups"],
+) {
+  if (drawer === undefined) return undefined
+  if (drawer === "rules") return { kind: drawer, title: t("reach.policies"), peers: [] }
+  if (drawer === "pick") return { kind: drawer, title: t("reach.allowFromPick"), peers: [] }
+  const peers = groups.find((g) => g.access === drawer)?.peers ?? []
+  return { kind: drawer, title: `${t(`reach.${drawer}`)} ${peers.length}`, peers }
+}
+
+function planTitle(t: Translate, kind: string, service: string, from: string) {
+  if (kind === "isolate") return t("reach.planIsolate", service)
+  if (kind === "allow-from-ingress-controller") return t("reach.planAllowIngress", service)
+  return t("reach.planAllowFrom", from, service)
+}
+
+function LimitOutItem({ offer, onClick }: { offer: boolean; onClick: () => void }) {
+  const t = useT()
+  if (!offer) return null
+  return (
+    <MenuItem data-testid="limit-out" onClick={onClick}>
+      {t("reach.limitOut")}
+    </MenuItem>
+  )
+}
+
+/** Zeabur's egress limit of a service: whether to offer one, and its drawer. */
+function useEgressLimit(project: string, service: Service, reach: Schemas.NetworkPolicyService) {
+  const [open, setOpen] = useState(false)
+  const limit = reach.egressLimit ?? undefined
+  return {
+    limit,
+    offer: !limit && !service.provenance.tool,
+    open: () => setOpen(true),
+    drawer: open ? (
+      <Suspense fallback={null}>
+        <EgressLimitDrawer
+          project={project}
+          service={service}
+          was={limit}
+          onClose={() => setOpen(false)}
+        />
+      </Suspense>
+    ) : null,
+  }
+}
+
+/** The addresses Zeabur's egress limit lets the pods reach, with a way to change them. */
+function EgressLimit({
+  name,
+  limit,
+  managed,
+  onEdit,
+}: {
+  name: string
+  limit?: string[]
+  managed: boolean
+  onEdit: () => void
+}) {
+  const t = useT()
+  const gate = useHereGate("changeNetworkPolicies")
+  if (!limit) return null
+  return (
+    <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="type-meta break-words text-muted-foreground">
+        {limit.length > 0 ? t("ip.out.only", t("common.list", limit)) : t("ip.out.none")}
+      </span>
+      <GateTip gate={gate}>
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={managed}
+          aria-label={t("ip.editOut", name)}
+          onClick={onEdit}
+        >
+          {t("ip.edit")}
+        </Button>
+      </GateTip>
+    </span>
   )
 }
 

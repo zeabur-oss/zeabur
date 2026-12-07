@@ -33,8 +33,8 @@ use zeabur_api::gaps::GapList;
 use zeabur_api::projects::namespace::ProjectNamespace;
 use zeabur_api::resources::objects::{ObjectDocument, ObjectList};
 use zeabur_api::views::{CapabilityList, ProjectList, Upgrades, WhoAmI};
+use zeabur_catalog::ComponentUpgrade;
 use zeabur_catalog::versions::UpgradeState;
-use zeabur_catalog::{ComponentUpgrade, Suggestion};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::denied::Denied;
 use zeabur_model::{FixKind, Health};
@@ -448,8 +448,7 @@ fn cluster_version(answer: &Result<Upgrades, Box<Problem>>) -> Check {
     check
 }
 
-/// Missing recommended components and installed ones behind the tested version, from
-/// `GET /cluster/capabilities`.
+/// Installed components behind the tested version, from `GET /cluster/capabilities`.
 fn components(answer: &Result<CapabilityList, Box<Problem>>) -> Check {
     const NAME: &str = "components";
     let capabilities = match answer {
@@ -458,19 +457,6 @@ fn components(answer: &Result<CapabilityList, Box<Problem>>) -> Check {
     };
     let mut check = Check::new(NAME);
     for capability in &capabilities.items {
-        if !capability.existing && capability.suggestion == Some(Suggestion::Recommended) {
-            let choices: Vec<&str> = capability
-                .components
-                .iter()
-                .map(|c| c.display_name.as_str())
-                .collect();
-            check.raise(Status::Warning);
-            check.findings.push(format!(
-                "{} is missing (recommended: {})",
-                capability.name,
-                choices.join(" or ")
-            ));
-        }
         check.findings.extend(
             capability
                 .installations
@@ -494,9 +480,6 @@ fn components(answer: &Result<CapabilityList, Box<Problem>>) -> Check {
                     )
                 }),
         );
-    }
-    if check.status == Status::Warning {
-        check.add_fix("`zeaburctl ui` shows how to install each: Cluster, Components");
     }
     check
 }
@@ -940,18 +923,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_recommended_components_are_a_warning_with_where_to_install_them() {
+    async fn missing_components_are_not_a_finding() {
         let report = report(&cluster("v1.36.5+k3s1")).await;
         let components = check(&report, "components");
-        assert_eq!(components.status, Status::Warning);
-        assert!(
-            components
-                .findings
-                .iter()
-                .all(|f| f.contains(" is missing (recommended: ")),
-            "{components:#?}"
-        );
-        assert_eq!(report.exit_code(), 1);
+        assert_eq!(components.status, Status::Ok, "{components:#?}");
+        assert!(components.findings.is_empty(), "{components:#?}");
     }
 
     #[tokio::test]

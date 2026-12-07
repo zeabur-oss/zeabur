@@ -24,32 +24,26 @@ import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/al
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@zeabur-oss/design-system/components/empty"
-import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 type Account = Schemas.AccountView
 
-export function AccountPage() {
+/** Who the person is, the projects they can open and where they manage their sign-in: the top of
+ * the settings page. */
+export function AccountPanels() {
   const t = useT()
   const account = useQuery(accountQuery)
+  if (account.isPending) return <Skeleton variant="card" className="h-40" />
+  if (account.isError)
+    return <Problem error={account.error} what={t("refused.see", t("account.yours"))} />
   return (
-    <PageColumn width="content" gap="md" className="my-6 md:my-8">
-      <PageHeader title={t("account.title")} />
-      {account.isPending ? (
-        <Skeleton variant="card" className="h-40" />
-      ) : account.isError ? (
-        <Problem error={account.error} what={t("refused.see", t("account.yours"))} />
-      ) : (
-        <>
-          <You account={account.data} />
-          <Panel title={t("account.access")}>
-            <Access account={account.data} />
-          </Panel>
-          {account.data.manageSignInUrl ? <SignIn url={account.data.manageSignInUrl} /> : null}
-        </>
-      )}
-    </PageColumn>
+    <>
+      <You account={account.data} />
+      <Panel title={t("account.access")}>
+        <Access account={account.data} />
+      </Panel>
+      {account.data.manageSignInUrl ? <SignIn url={account.data.manageSignInUrl} /> : null}
+    </>
   )
 }
 

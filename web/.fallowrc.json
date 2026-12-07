@@ -9,7 +9,6 @@
   // lazyRouteComponent(() => import(…), "<name>"), which fallow does not follow.
   "ignoreExports": [
     { "file": "src/api/zeabur.ts", "exports": ["*"] },
-    { "file": "src/routes/account.tsx", "exports": ["AccountPage"] },
     { "file": "src/routes/cluster/backups.tsx", "exports": ["BackupsPage"] },
     { "file": "src/routes/cluster/components.tsx", "exports": ["ComponentsPage"] },
     { "file": "src/routes/cluster/settings.tsx", "exports": ["ClusterSettingsPage"] },

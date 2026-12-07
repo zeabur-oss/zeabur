@@ -4,7 +4,7 @@ import * as z from "zod/mini"
 
 import { core } from "@/i18n/en-core"
 import type { Messages } from "@/i18n/en"
-import { persisted } from "@/lib/stores"
+import { persisted, timeZoneChoice, zoneOf } from "@/lib/stores"
 
 type Loader = () => Promise<Messages>
 
@@ -151,11 +151,14 @@ interface I18n {
   locale: Locale
   setLocale: (locale: Locale) => void
   t: Translate
+  /** The `timeZone` the person chose for times; `undefined` is the browser's. */
+  timeZone: string | undefined
 }
 
 const I18nContext = createContext<I18n>({
   locale: "en",
   setLocale: () => {},
+  timeZone: undefined,
   // Outside a provider (unit tests), English once it has loaded.
   t: (key, ...args) => translator(catalogues.cached("en")?.messages ?? fallback)(key, ...args),
 })
@@ -167,6 +170,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       catalogues.cached("en") ?? { locale: "en", messages: fallback },
   )
 
+  const timeZone = zoneOf(timeZoneChoice.useValue())
+
   const setLocale = (next: Locale) => {
     savedLocale.set(next)
     void catalogues.choose(next).then((chosen) => {
@@ -177,7 +182,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <I18nContext value={{ locale: catalogue.locale, setLocale, t: translator(catalogue.messages) }}>
+    <I18nContext
+      value={{ locale: catalogue.locale, setLocale, t: translator(catalogue.messages), timeZone }}
+    >
       {children}
     </I18nContext>
   )

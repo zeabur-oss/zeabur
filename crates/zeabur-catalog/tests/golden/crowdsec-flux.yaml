@@ -123,6 +123,14 @@ spec:
             agents_autodelete:
               # Deletes the machine a restarted agent leaves behind.
               cert: 7d
+      parsers:
+        s02-enrich:
+          shared-address-space.yaml: |
+            name: zeabur/shared-address-space
+            description: Never ban RFC 6598 shared address space (100.64.0.0/10).
+            whitelist:
+              reason: node, tailnet or source-NAT address
+              cidr: ["100.64.0.0/10"]
     container_runtime: containerd
     image:
       repository: crowdsecurity/crowdsec
