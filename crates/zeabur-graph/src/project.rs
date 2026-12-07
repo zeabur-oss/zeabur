@@ -552,7 +552,12 @@ fn service(
     let pods = crate::pods::pods_of(snapshot, workload);
     let mut service = Service {
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
-        status: crate::health::status(&summary, &pods, snapshot.now),
+        status: crate::health::status(
+            &summary,
+            crate::workload::stage(workload),
+            &pods,
+            snapshot.now,
+        ),
         workload: summary,
         pods,
         containers: projected,

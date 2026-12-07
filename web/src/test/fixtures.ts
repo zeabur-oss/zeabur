@@ -25,7 +25,7 @@ export const service = (over: Partial<Schemas.Service> = {}): Schemas.Service =>
     name,
     namespace: "shop",
     origin: origin(kind, name),
-    phase: "Running",
+    readiness: { status: "current", reason: "available" },
     provenance: { warnBeforeEdit: false },
     containers: [],
     endpointNames: [],

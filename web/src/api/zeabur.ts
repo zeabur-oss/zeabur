@@ -5169,6 +5169,31 @@ export type ComposeService = {
 }
 
 /**
+ * A status condition as the object writes it, with the fields [`generic`] reads.
+ */
+export type Condition = {
+  /**
+   * When `status` last changed.
+   * @nullable
+   */
+  lastTransitionTime?: string | null
+  /**
+   * Why, in words.
+   * @nullable
+   */
+  message?: string | null
+  /**
+   * Why, as one CamelCase word.
+   * @nullable
+   */
+  reason?: string | null
+  /** `True`, `False` or `Unknown`. */
+  status: string
+  /** Its type, such as `Ready`. */
+  type: string
+}
+
+/**
  * Its text values.
  */
 export type ConfigMapViewData = { [key: string]: string }
@@ -9464,9 +9489,11 @@ export type OtherResource = {
    * `<none>`. Empty when its kind has no columns.
    */
   cells: (string | null)[]
+  /** What its status dot shows: its readiness, `Idle` when there is none. */
+  health: Health
   /** The object. */
   object: LocalObjectRef
-  state?: ReadinessStatus | null
+  readiness?: ObjectReadiness | null
 }
 
 /**
@@ -9533,23 +9560,6 @@ export type PageServer = {
 }
 
 /**
- * A one-word aggregate of a workload's status for lists. The Kubernetes conditions stay the
- * authority; this is only the badge.
- */
-export type Phase = (typeof Phase)[keyof typeof Phase]
-
-export const Phase = {
-  Running: "Running",
-  Progressing: "Progressing",
-  Degraded: "Degraded",
-  Paused: "Paused",
-  Suspended: "Suspended",
-  Completed: "Completed",
-  Failed: "Failed",
-  Unknown: "Unknown",
-} as const
-
-/**
  * A Git host whose SSH host keys Zeabur pins; any other host takes the person's known_hosts.
  * @pattern ^(github\.com|gitlab\.com)$
  */
@@ -9574,7 +9584,7 @@ export type PlacedRun = {
   counts: boolean
   /** The run. */
   object: LocalObjectRef
-  state?: ReadinessStatus | null
+  readiness?: ObjectReadiness | null
 }
 
 /**
@@ -9582,20 +9592,20 @@ export type PlacedRun = {
  */
 export type PlacedItem = {
   /**
-   * Whether it counts toward the tab's state: `false` for a run that is not the newest of its
+   * Whether it counts toward the tab's health: `false` for a run that is not the newest of its
    * kind on the tab.
    */
   counts: boolean
   /** The object. */
   object: LocalObjectRef
   parent?: LocalObjectRef | null
+  readiness?: ObjectReadiness | null
   /** Why it is here. */
   rule: PlacementRule
   /** Whether it is a run, such as a one-off backup. */
   run: boolean
   /** The runs it made, newest first; only the newest of each kind counts. */
   runs?: PlacedRun[]
-  state?: ReadinessStatus | null
 }
 
 /**
@@ -9615,20 +9625,22 @@ export const RootRole = {
 export type Tab = {
   /** Which tab. */
   capability: PlacementCapability
+  /** The worst health of the items that count; `Idle` when none has a known readiness. */
+  health: Health
   /** The objects on it, in object order. */
   items: PlacedItem[]
-  state?: ReadinessStatus | null
 }
 
 /**
  * A service, database or volume and its tabs.
  */
 export type PlacedRoot = {
+  /** The worst health of its tabs; `Idle` when no tab has a known readiness. */
+  health: Health
   /** The object. */
   object: LocalObjectRef
   /** What it is. */
   role: RootRole
-  state?: ReadinessStatus | null
   /** The tabs with objects, in [`Capability`] order. */
   tabs: Tab[]
 }
@@ -10222,6 +10234,8 @@ export type WorkloadSummaryOwnerReferencesItem = { [key: string]: unknown }
  * A workload as lists show it.
  */
 export type WorkloadSummary = Classification & {
+  /** Its `status.conditions`, as the controller writes them. */
+  conditions?: Condition[]
   /**
    * When the workload was created.
    * @nullable
@@ -10248,10 +10262,10 @@ export type WorkloadSummary = Classification & {
   origin: ObjectReference
   /** Its `metadata.ownerReferences`. */
   ownerReferences?: WorkloadSummaryOwnerReferencesItem[]
-  /** The status badge. */
-  phase: Phase
   /** The tool that manages the workload, if any. */
   provenance: Provenance
+  /** Whether it has reached the state its spec asks for, as kstatus computes it. */
+  readiness: ObjectReadiness
   replicas?: Replicas | null
   schedule?: TaskSchedule | null
 }

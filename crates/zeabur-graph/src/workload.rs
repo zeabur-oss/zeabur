@@ -7,11 +7,12 @@ use k8s_openapi::api::core::v1::{
     ResourceRequirements, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
+use serde::Serialize;
 use zeabur_model::adapters::group::group_with;
 use zeabur_model::adapters::{Conventions, documentation};
-use zeabur_model::readiness::{self, Reason, Status};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 use zeabur_model::{
-    Classification, ObjectReference, Phase, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
+    Classification, ObjectReference, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
     WorkloadRef, WorkloadSummary,
 };
 
@@ -252,26 +253,49 @@ pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Class
     }
 }
 
-/// The phase of a Deployment.
+/// Where a workload stands, for its [`Health`](zeabur_model::Health) and
+/// [`StatusWord`](zeabur_model::StatusWord): its [`readiness()`] joined with the spec's pause,
+/// suspension and replica counts. The server's own conclusion, never sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Stage {
+    /// Every desired replica is up to date and ready.
+    Running,
+    /// A rollout is under way.
+    Progressing,
+    /// Nothing is ready although no rollout is pending.
+    Degraded,
+    /// Paused, or scaled to zero.
+    Paused,
+    /// A suspended Job or CronJob.
+    Suspended,
+    /// A Job that finished successfully.
+    Completed,
+    /// A rollout past its progress deadline, or a failed Job.
+    Failed,
+    /// The status says too little to tell.
+    Unknown,
+}
+
+/// The stage of a Deployment.
 ///
 /// [`readiness::deployment`] decides whether it runs or failed. A Deployment that is not current
 /// is degraded when no pod is ready and no rollout is under way: pods that were
 /// once available have stopped serving. Otherwise it progresses.
 #[must_use]
-pub fn deployment_phase(deployment: &Deployment) -> Phase {
+pub fn deployment_stage(deployment: &Deployment) -> Stage {
     let spec = deployment.spec.as_ref();
     if spec.and_then(|spec| spec.paused) == Some(true) {
-        return Phase::Paused;
+        return Stage::Paused;
     }
     let readiness = readiness::deployment(deployment);
     if readiness.status == Status::Failed {
-        return Phase::Failed;
+        return Stage::Failed;
     }
     if desired_replicas(spec.and_then(|spec| spec.replicas)) == 0 {
-        return Phase::Paused;
+        return Stage::Paused;
     }
     if readiness.is_current() {
-        return Phase::Running;
+        return Stage::Running;
     }
     let ready = deployment
         .status
@@ -279,9 +303,9 @@ pub fn deployment_phase(deployment: &Deployment) -> Phase {
         .and_then(|status| status.ready_replicas)
         .unwrap_or_default();
     if ready == 0 && !rolling(deployment) {
-        Phase::Degraded
+        Stage::Degraded
     } else {
-        Phase::Progressing
+        Stage::Progressing
     }
 }
 
@@ -336,10 +360,10 @@ pub fn on_delete(workload: Workload<'_>) -> bool {
 
 /// Whether every pod of the workload runs its current template and is ready.
 ///
-/// The [`readiness`] of a Deployment, StatefulSet or DaemonSet decides. An `OnDelete` StatefulSet
-/// is rolled out once `status.updatedReplicas` and `status.readyReplicas` reach `spec.replicas`, as
-/// its controller moves `status.currentRevision` only for `RollingUpdate` ([k8s-sts-utils]). A Job
-/// or CronJob has nothing to roll out.
+/// The [`mod@readiness`] of a Deployment, StatefulSet or DaemonSet decides. An `OnDelete`
+/// StatefulSet is rolled out once `status.updatedReplicas` and `status.readyReplicas` reach
+/// `spec.replicas`, as its controller moves `status.currentRevision` only for `RollingUpdate`
+/// ([k8s-sts-utils]). A Job or CronJob has nothing to roll out.
 ///
 /// [k8s-sts-utils]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/controller/statefulset/stateful_set_utils.go
 #[must_use]
@@ -366,24 +390,24 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
     }
 }
 
-/// The workload's phase.
+/// The workload's stage.
 ///
 /// A StatefulSet or DaemonSet runs once [`rolled_out`]; with `OnDelete`, once every pod is ready,
 /// whichever template it runs. One that does not run is degraded with no pod ready, and
 /// progresses otherwise. A StatefulSet scaled to zero is paused.
 #[must_use]
-pub fn phase(workload: Workload<'_>) -> Phase {
+pub fn stage(workload: Workload<'_>) -> Stage {
     match workload {
-        Workload::Deployment(deployment) => deployment_phase(deployment),
+        Workload::Deployment(deployment) => deployment_stage(deployment),
         Workload::StatefulSet(_) | Workload::DaemonSet(_) => {
             let Some(Replicas { ready, desired }) = replicas(workload) else {
-                return Phase::Unknown;
+                return Stage::Unknown;
             };
             if desired == 0 {
                 return if matches!(workload, Workload::StatefulSet(_)) {
-                    Phase::Paused
+                    Stage::Paused
                 } else {
-                    Phase::Unknown
+                    Stage::Unknown
                 };
             }
             let running = if on_delete(workload) {
@@ -392,26 +416,26 @@ pub fn phase(workload: Workload<'_>) -> Phase {
                 rolled_out(workload)
             };
             if running {
-                Phase::Running
+                Stage::Running
             } else if ready == 0 {
-                Phase::Degraded
+                Stage::Degraded
             } else {
-                Phase::Progressing
+                Stage::Progressing
             }
         }
-        Workload::Job(job) => job_phase(job),
+        Workload::Job(job) => job_stage(job),
         Workload::CronJob(cron_job) => {
             if cron_job.spec.as_ref().and_then(|spec| spec.suspend) == Some(true) {
-                Phase::Suspended
+                Stage::Suspended
             } else {
-                Phase::Running
+                Stage::Running
             }
         }
     }
 }
 
-/// The phase of a Job: [`readiness::job`] and its pod counts.
-fn job_phase(job: &Job) -> Phase {
+/// The stage of a Job: [`readiness::job`] and its pod counts.
+fn job_stage(job: &Job) -> Stage {
     let status = job.status.as_ref();
     let count = |field: fn(&k8s_openapi::api::batch::v1::JobStatus) -> Option<i32>| {
         status.and_then(field).unwrap_or_default()
@@ -423,18 +447,63 @@ fn job_phase(job: &Job) -> Phase {
         .unwrap_or(1);
     let readiness = readiness::job(job);
     if job.spec.as_ref().and_then(|spec| spec.suspend) == Some(true) {
-        Phase::Suspended
+        Stage::Suspended
     } else if readiness.reason == Reason::JobComplete || count(|status| status.succeeded) >= desired
     {
-        Phase::Completed
+        Stage::Completed
     } else if readiness.status == Status::Failed {
-        Phase::Failed
+        Stage::Failed
     } else if count(|status| status.active) > 0 {
-        Phase::Progressing
+        Stage::Progressing
     } else if count(|status| status.failed) > 0 {
-        Phase::Failed
+        Stage::Failed
     } else {
-        Phase::Unknown
+        Stage::Unknown
+    }
+}
+
+/// The workload's kstatus readiness. A CronJob has no kstatus rule of its own, so the generic
+/// rule reads its conditions, of which it writes none.
+#[must_use]
+pub fn readiness(workload: Workload<'_>) -> Readiness {
+    match workload {
+        Workload::Deployment(object) => readiness::deployment(object),
+        Workload::StatefulSet(object) => readiness::stateful_set(object),
+        Workload::DaemonSet(object) => readiness::daemon_set(object),
+        Workload::Job(object) => readiness::job(object),
+        Workload::CronJob(object) => {
+            readiness::generic(&object.metadata, &GenericStatus::default()).readiness
+        }
+    }
+}
+
+/// The `status.conditions` of a workload's object, as written.
+macro_rules! conditions_of {
+    ($object:expr) => {
+        $object
+            .status
+            .iter()
+            .flat_map(|status| status.conditions.iter().flatten())
+            .map(|condition| Condition {
+                type_: condition.type_.clone(),
+                status: condition.status.clone(),
+                reason: condition.reason.clone(),
+                message: condition.message.clone(),
+                last_transition_time: condition.last_transition_time.as_ref().map(|time| time.0),
+            })
+            .collect()
+    };
+}
+
+/// The workload's `status.conditions`, as its controller writes them; a CronJob has none.
+#[must_use]
+pub fn conditions(workload: Workload<'_>) -> Vec<Condition> {
+    match workload {
+        Workload::Deployment(object) => conditions_of!(object),
+        Workload::StatefulSet(object) => conditions_of!(object),
+        Workload::DaemonSet(object) => conditions_of!(object),
+        Workload::Job(object) => conditions_of!(object),
+        Workload::CronJob(_) => Vec::new(),
     }
 }
 
@@ -506,7 +575,8 @@ pub fn summarise_with(
             .clone()
             .unwrap_or_else(|| snapshot.namespace.clone()),
         classification: classify_with(workload, conventions),
-        phase: phase(workload),
+        readiness: readiness(workload),
+        conditions: conditions(workload),
         replicas: replicas(workload),
         image: workload
             .pod_spec()
@@ -572,5 +642,211 @@ fn shell_command(cron_job: &CronJob) -> Option<String> {
     match container.command.as_deref()? {
         [shell, flag, command] if shell == "/bin/sh" && flag == "-c" => Some(command.clone()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::de::DeserializeOwned;
+    use serde_json::{Value, from_value, json};
+
+    use super::*;
+
+    fn typed<T: DeserializeOwned>(object: Value) -> T {
+        from_value(object).unwrap()
+    }
+
+    /// A `kind` of `apiVersion` at generation 1 with `spec` and `status`.
+    fn object(api_version: &str, kind: &str, spec: &Value, status: &Value) -> Value {
+        let mut spec = spec.clone();
+        spec["template"] = json!({});
+        if kind != "Job" {
+            spec["selector"] = json!({});
+        }
+        json!({
+            "apiVersion": api_version,
+            "kind": kind,
+            "metadata": {"name": "web", "namespace": "p", "generation": 1},
+            "spec": spec,
+            "status": status,
+        })
+    }
+
+    fn summary(workload: Workload<'_>) -> WorkloadSummary {
+        summarise(&Snapshot::default(), workload)
+    }
+
+    fn reasons(summary: &WorkloadSummary) -> Vec<Option<&str>> {
+        summary
+            .conditions
+            .iter()
+            .map(|condition| condition.reason.as_deref())
+            .collect()
+    }
+
+    fn deployment(conditions: &Value) -> Deployment {
+        typed(object(
+            "apps/v1",
+            "Deployment",
+            &json!({"replicas": 2}),
+            &json!({
+                "observedGeneration": 1, "replicas": 2, "updatedReplicas": 2,
+                "readyReplicas": 2, "availableReplicas": 2, "conditions": conditions,
+            }),
+        ))
+    }
+
+    #[test]
+    fn a_deployment_sends_its_readiness_and_conditions_as_written() {
+        let stuck = deployment(&json!([
+            {"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded",
+             "lastTransitionTime": "2026-12-01T00:00:00Z"},
+        ]));
+        let read = summary(Workload::Deployment(&stuck));
+        assert_eq!(
+            read.readiness,
+            Readiness {
+                status: Status::Failed,
+                reason: Reason::ProgressDeadlineExceeded,
+            }
+        );
+        assert_eq!(read.conditions[0].type_, "Progressing");
+        assert_eq!(reasons(&read), [Some("ProgressDeadlineExceeded")]);
+        assert_eq!(
+            read.conditions[0].last_transition_time,
+            Some("2026-12-01T00:00:00Z".parse().unwrap())
+        );
+
+        let unknown = deployment(&json!([
+            {"type": "Available", "status": "True", "reason": "ANewReason"},
+            {"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable"},
+        ]));
+        let read = summary(Workload::Deployment(&unknown));
+        assert_eq!(read.readiness.reason, Reason::Available);
+        assert_eq!(
+            reasons(&read),
+            [Some("ANewReason"), Some("NewReplicaSetAvailable")]
+        );
+
+        // With no condition, kstatus waits for `Available`.
+        let read = summary(Workload::Deployment(&deployment(&json!(null))));
+        assert_eq!(read.conditions, []);
+        assert_eq!(
+            read.readiness,
+            Readiness {
+                status: Status::InProgress,
+                reason: Reason::DeploymentNotAvailable,
+            }
+        );
+    }
+
+    fn stateful_set(ready: i32, conditions: &Value) -> StatefulSet {
+        typed(object(
+            "apps/v1",
+            "StatefulSet",
+            &json!({"replicas": 2}),
+            &json!({
+                "observedGeneration": 1, "replicas": 2, "readyReplicas": ready,
+                "currentReplicas": 2, "updatedReplicas": 2, "currentRevision": "a",
+                "updateRevision": "a", "conditions": conditions,
+            }),
+        ))
+    }
+
+    #[test]
+    fn a_stateful_set_sends_its_readiness_and_conditions_as_written() {
+        let read = summary(Workload::StatefulSet(&stateful_set(1, &json!(null))));
+        assert_eq!(
+            read.readiness,
+            Readiness {
+                status: Status::InProgress,
+                reason: Reason::LessReady,
+            }
+        );
+        assert_eq!(read.conditions, []);
+
+        let unknown = stateful_set(
+            2,
+            &json!([{"type": "ANewCondition", "status": "True", "reason": "ANewReason"}]),
+        );
+        let read = summary(Workload::StatefulSet(&unknown));
+        assert_eq!(read.readiness.reason, Reason::Available);
+        assert_eq!(read.conditions[0].type_, "ANewCondition");
+        assert_eq!(reasons(&read), [Some("ANewReason")]);
+    }
+
+    fn daemon_set(ready: i32, conditions: &Value) -> DaemonSet {
+        typed(object(
+            "apps/v1",
+            "DaemonSet",
+            &json!({}),
+            &json!({
+                "observedGeneration": 1, "desiredNumberScheduled": 2,
+                "currentNumberScheduled": 2, "updatedNumberScheduled": 2, "numberAvailable": 2,
+                "numberReady": ready, "numberMisscheduled": 0, "conditions": conditions,
+            }),
+        ))
+    }
+
+    #[test]
+    fn a_daemon_set_sends_its_readiness_and_conditions_as_written() {
+        let read = summary(Workload::DaemonSet(&daemon_set(1, &json!(null))));
+        assert_eq!(
+            read.readiness,
+            Readiness {
+                status: Status::InProgress,
+                reason: Reason::LessReady,
+            }
+        );
+        assert_eq!(read.conditions, []);
+
+        let unknown = daemon_set(
+            2,
+            &json!([{"type": "ANewCondition", "status": "False", "reason": "ANewReason"}]),
+        );
+        let read = summary(Workload::DaemonSet(&unknown));
+        assert_eq!(read.readiness.reason, Reason::Available);
+        assert_eq!(reasons(&read), [Some("ANewReason")]);
+    }
+
+    fn job(conditions: &Value) -> Job {
+        typed(object(
+            "batch/v1",
+            "Job",
+            &json!({}),
+            &json!({"startTime": "2026-12-01T00:00:00Z", "conditions": conditions}),
+        ))
+    }
+
+    #[test]
+    fn a_job_sends_its_readiness_and_conditions_as_written() {
+        let failed = job(&json!([
+            {"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded"},
+        ]));
+        let read = summary(Workload::Job(&failed));
+        assert_eq!(
+            read.readiness,
+            Readiness {
+                status: Status::Failed,
+                reason: Reason::JobFailed,
+            }
+        );
+        assert_eq!(reasons(&read), [Some("BackoffLimitExceeded")]);
+
+        // kstatus reads the type, so a reason Zeabur does not know still fails the Job.
+        let unknown = job(&json!([{"type": "Failed", "status": "True", "reason": "ANewReason"}]));
+        let read = summary(Workload::Job(&unknown));
+        assert_eq!(read.readiness.reason, Reason::JobFailed);
+        assert_eq!(reasons(&read), [Some("ANewReason")]);
+
+        let read = summary(Workload::Job(&job(&json!(null))));
+        assert_eq!(read.conditions, []);
+        assert_eq!(
+            read.readiness,
+            Readiness {
+                status: Status::Current,
+                reason: Reason::JobRunning,
+            }
+        );
     }
 }

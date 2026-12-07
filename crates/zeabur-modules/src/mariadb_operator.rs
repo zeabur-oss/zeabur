@@ -89,6 +89,7 @@ fn state(server: &MariaDB) -> State {
                 status: c.status.as_str().to_owned(),
                 reason: c.reason.clone(),
                 message: c.message.clone(),
+                ..Condition::default()
             })
             .collect(),
     };

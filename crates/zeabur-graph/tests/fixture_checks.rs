@@ -46,9 +46,9 @@ mod tests {
                 "{params}: {error}"
             );
         }
-        let phase = case("graph", "deployment-phase-fully-rolled-out-is-running");
-        let error = with_params(phase, json!({"namespace": "demo"})).unwrap_err();
-        assert!(error.contains("params of graph.deploymentPhase"), "{error}");
+        let stage = case("graph", "deployment-stage-fully-rolled-out-is-running");
+        let error = with_params(stage, json!({"namespace": "demo"})).unwrap_err();
+        assert!(error.contains("params of graph.deploymentStage"), "{error}");
     }
 
     /// The claim in `Snapshot`'s documentation: a Secret's values never reach a projected view,

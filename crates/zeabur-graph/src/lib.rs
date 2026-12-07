@@ -30,6 +30,6 @@ pub use pods::{PodUse, pod_uses, pods_of, summary as pod_summary};
 pub use project::{endpoint, project, project_with, provenance, with_http_routes};
 pub use snapshot::{DeclaredObject, OtherObject, OwnerObject, Snapshot};
 pub use workload::{
-    Workload, classify, classify_with, deployment_phase, on_delete, phase, replicas, rolled_out,
-    summarise, summarise_with, workloads,
+    Stage, Workload, classify, classify_with, conditions, deployment_stage, on_delete, readiness,
+    replicas, rolled_out, stage, summarise, summarise_with, workloads,
 };
