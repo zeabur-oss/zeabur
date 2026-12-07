@@ -213,8 +213,8 @@ export function NodesSection() {
               />
             </div>
             <Worst data={data} />
+            <Notes data={data} />
           </div>
-          <Notes data={data} />
           <NodeList data={data} skew={skew} />
         </div>
       ) : null}
@@ -304,7 +304,7 @@ function NodeList({ data, skew }: { data: Schemas.NodeList; skew: readonly Schem
       {needle && matching.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("cluster.noNodeMatch", query.trim())}</p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col">
           <NodeHeader />
           <ul aria-label={t("cluster.nodes")} className="flex flex-col">
             {shown.map((node) => (
@@ -400,14 +400,19 @@ function NodePills({ node }: { node: NodeView }) {
 /** The columns of the node table; under `md` a node stacks into two columns. */
 const COLUMNS = "grid grid-cols-2 items-center gap-x-6 gap-y-2 md:grid-cols-nodes"
 
-function MemoryLegend() {
+/** The memory bar's parts, with a colour key, for its tooltip. */
+function MemoryParts({ parts }: { parts: number[] }) {
   const t = useT()
+  const { memory } = useQuantityFormat()
   return (
-    <ul className="flex flex-wrap gap-x-2.5 gap-y-1">
+    <ul className="flex flex-col gap-0.5">
       {MEMORY_PARTS.map((part, i) => (
-        <li key={part} className="flex items-center gap-1">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", meterPartTone(i))} />
-          {t(`node.part.${part}`)}
+        <li key={part} className="flex justify-between gap-4">
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-full", meterPartTone(i))} />
+            {t(`node.part.${part}`)}
+          </span>
+          <span className="tabular-nums">{memory(parts[i] ?? 0)}</span>
         </li>
       ))}
     </ul>
@@ -417,23 +422,14 @@ function MemoryLegend() {
 function NodeHeader() {
   const t = useT()
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-x-3 type-meta text-muted-foreground">
-        <span>{t("cluster.memory")}</span>
-        <MemoryLegend />
-      </div>
-      <div
-        aria-hidden
-        className={cn(COLUMNS, "hidden pb-2 type-meta text-muted-foreground md:grid")}
-      >
-        <span>{t("cluster.nodes")}</span>
-        <span>{t("cluster.cpu")}</span>
-        <span>{t("cluster.memory")}</span>
-        <span>{t("cluster.disk")}</span>
-        <span>{t("pod.pods")}</span>
-        <span />
-      </div>
-    </>
+    <div aria-hidden className={cn(COLUMNS, "hidden pb-2 type-meta text-muted-foreground md:grid")}>
+      <span>{t("cluster.nodes")}</span>
+      <span>{t("cluster.cpu")}</span>
+      <span>{t("cluster.memory")}</span>
+      <span>{t("cluster.disk")}</span>
+      <span>{t("pod.pods")}</span>
+      <span />
+    </div>
   )
 }
 
@@ -626,8 +622,10 @@ function Gauge({
         ) : null}
       </div>
       {parts && said ? (
-        <Tooltip content={<span className="whitespace-pre-line">{said.join("\n")}</span>}>
-          <div className="relative">
+        <Tooltip
+          content={<MemoryParts parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]} />}
+        >
+          <div className="relative cursor-help">
             <MeterStack
               size="sm"
               parts={[...parts.slice(0, 3), Math.max(allocatable - used, 0)]}
