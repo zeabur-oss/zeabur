@@ -7,15 +7,19 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
 
-static() {
+fmt() {
   cargo fmt --all --check
   nixfmt --check flake.nix
-  shellcheck scripts/*.sh scripts/ci/*.sh
-  ./scripts/ci/patterns.sh
-  jactionlint
   (cd web; bun run fmt:check)
   (cd scripts/shots; bun run fmt:check)
   bun fmt --check scripts/*.ts
+}
+
+static() {
+  fmt
+  shellcheck scripts/*.sh scripts/ci/*.sh scripts/hooks/*
+  ./scripts/ci/patterns.sh
+  jactionlint
   bun check scripts/
   bun test scripts/
 }
@@ -34,8 +38,9 @@ cargo_checks() {
 }
 
 case "${1:-all}" in
+  fmt) fmt ;;
   static) static ;;
   cargo) cargo_checks ;;
   all) bun install --frozen-lockfile; static; cargo_checks ;;
-  *) echo "usage: lint.sh [static|cargo]" >&2; exit 2 ;;
+  *) echo "usage: lint.sh [fmt|static|cargo]" >&2; exit 2 ;;
 esac

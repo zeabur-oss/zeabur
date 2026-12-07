@@ -24,7 +24,6 @@ rulebook.
 5. **Check**, inside `nix develop`:
    ```sh
    (cd web && bun run typecheck && bun run test)
-   nix develop .#zh -c ./scripts/check-zh-tw.sh
    ```
    Then read the strings on the rendered page in all three
    locales at desktop and narrow widths (`zeabur-ui` for the demo server).
