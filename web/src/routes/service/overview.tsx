@@ -203,28 +203,11 @@ function AlsoMeans({
   const t = useT()
   const planner = usePlanner(project)
   const gate = useGate(project, "changeServices")
-  const down = said.alsoDown
   const line = said.rollout.as === "line" && rollout ? said.rollout : undefined
-  if (!down && !line) return null
+  if (!line) return null
   const rollback = rollout?.rollback
   return (
     <>
-      {down ? (
-        <p>
-          <span className="font-medium">
-            {t("overview.alsoMeans")}
-            {t("common.colon")}
-          </span>
-          {t(
-            "overview.alsoDown",
-            t("common.list", [
-              ...down.domains,
-              ...(down.private ? [t("overview.privateAddress")] : []),
-            ]),
-            service.name,
-          )}
-        </p>
-      ) : null}
       {line && rollout ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <p className="min-w-0 flex-1 basis-60">

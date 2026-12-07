@@ -4179,10 +4179,6 @@ export const en = {
   "rollout.stuckLine": "Deployment stuck",
   "rollout.waitsLine": "The new release waits on this",
   "rollout.rollingOut": (name: string) => `${name} is rolling out`,
-  "overview.alsoMeans": "This also means",
-  "overview.alsoDown": (list: string, name: string) =>
-    `${list} can't be reached until ${name} has a ready replica.`,
-  "overview.privateAddress": "the private address",
   "trace.waiting": (name: string) => `Waiting for ${name} to be ready`,
   "trace.stopped": (name: string) => `${name} is scaled to 0`,
   "trace.noReplica": "No replica is ready",

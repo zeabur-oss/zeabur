@@ -1,5 +1,5 @@
-// What a service's Overview says, each cause once: the diagnoses that are causes, what they also
-// take down, whether a rollout gets a card of its own, and the warnings no diagnosis explains.
+// What a service's Overview says, each cause once: the diagnoses that are causes, the addresses
+// that wait on them, whether a rollout gets a card of its own, and the warnings no diagnosis explains.
 import type { Schemas } from "@/api/client"
 import { isWarning, type Event } from "@/model/service"
 
@@ -50,8 +50,6 @@ export interface Overview {
   causes: Diagnosis[]
   /** Addresses whose only failing hop is that no replica is ready, and why that is. */
   waiting: Map<string, Waiting>
-  /** The domains and whether the private address are down because of the first cause. */
-  alsoDown: { domains: string[]; private: boolean } | undefined
   rollout: RolloutShown
   /** Warnings no diagnosis explains. */
   warnings: Event[]
@@ -93,18 +91,9 @@ export function overviewOf(
   const waiting = new Map<string, Waiting>()
   if (known) for (const route of routes) if (stopsAtReady(route)) waiting.set(route.address, known)
   markNoReplica(waiting, routes, service.replicas)
-  const down = routes.filter((r) => waiting.get(r.address) === "cause")
-  const alsoDown =
-    down.length > 0
-      ? {
-          domains: down.filter((r) => r.kind === "domain").map((r) => r.address),
-          private: down.some((r) => r.kind !== "domain"),
-        }
-      : undefined
   return {
     causes,
     waiting,
-    alsoDown,
     rollout: rolloutShown(rollout, causes),
     warnings: events.filter((e) => isWarning(e) && !explainedBy(e, diagnoses)),
   }
