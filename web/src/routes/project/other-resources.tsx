@@ -1,4 +1,7 @@
+import { useQuery } from "@tanstack/react-query"
+
 import type { Schemas } from "@/api/client"
+import { placementQuery } from "@/api/queries"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -14,24 +17,34 @@ const health: Record<Schemas.ReadinessStatus, Health> = {
 type Kind = Pick<Schemas.ObjectKind, "group" | "version" | "resource" | "kind">
 
 /**
- * The objects that belong to no service, database or volume, one table per kind with the columns
+ * The objects that belong to no service, database or disk, one table per kind with the columns
  * `kubectl get` prints, as the server read them.
  */
 export function OtherResources({
-  placement,
+  project,
   kinds,
   onOpen,
 }: {
-  placement: Schemas.PlacementDocument
+  project: string
   kinds: Kind[]
   onOpen: (key: string) => void
 }) {
   const t = useT()
-  if (placement.other.length === 0) return null
-  const groups = new Map<string, Schemas.OtherResource[]>()
+  const placement = useQuery(placementQuery(project)).data
+  if (!placement || placement.other.length === 0) return null
+  const groups = new Map<string, Group>()
   for (const item of placement.other) {
     const key = `${item.apiVersion} ${item.object.kind}`
-    groups.set(key, [...(groups.get(key) ?? []), item])
+    const group = groups.get(key)
+    if (group) group.items.push(item)
+    else
+      groups.set(key, {
+        key,
+        apiVersion: item.apiVersion,
+        group: item.object.group,
+        kind: item.object.kind,
+        items: [item],
+      })
   }
   return (
     <section aria-labelledby="other-resources" className="flex flex-col gap-2">
@@ -42,18 +55,15 @@ export function OtherResources({
         <p className="type-meta text-muted-foreground">{t("objects.other.description")}</p>
       </div>
       <div className="flex flex-col gap-3">
-        {[...groups.values()].map((items) => (
+        {[...groups.values()].map((g) => (
           <KindTable
-            key={`${items[0]!.apiVersion} ${items[0]!.object.kind}`}
-            items={items}
+            key={g.key}
+            group={g}
             columns={
-              placement.columns.find(
-                (c) => c.apiVersion === items[0]!.apiVersion && c.kind === items[0]!.object.kind,
-              )?.columns
+              placement.columns.find((c) => c.apiVersion === g.apiVersion && c.kind === g.kind)
+                ?.columns
             }
-            kind={kinds.find(
-              (k) => k.group === items[0]!.object.group && k.kind === items[0]!.object.kind,
-            )}
+            kind={kinds.find((k) => k.group === g.group && k.kind === g.kind)}
             onOpen={onOpen}
           />
         ))}
@@ -62,30 +72,37 @@ export function OtherResources({
   )
 }
 
+interface Group {
+  key: string
+  apiVersion: string
+  group: string
+  kind: string
+  items: Schemas.OtherResource[]
+}
+
 function KindTable({
-  items,
+  group,
   columns,
   kind,
   onOpen,
 }: {
-  items: Schemas.OtherResource[]
+  group: Group
   columns?: Schemas.TableColumnDefinition[]
   kind?: Kind
   onOpen: (key: string) => void
 }) {
   const t = useT()
-  const first = items[0]!
-  const plain = kindName(t, first.object.kind)
-  const version = first.apiVersion.split("/").at(-1) ?? first.apiVersion
+  const plain = kindName(t, group.kind)
+  const version = group.apiVersion.split("/").at(-1) ?? group.apiVersion
   const headings = columns?.map((c) => c.name) ?? ["Name"]
   return (
     <div className="overflow-x-auto rounded-xl border border-v2-border bg-card">
       <table className="w-full text-sm">
         <caption className="border-b bg-muted/30 px-4 py-2 text-left font-medium">
-          <span translate={plain === first.object.kind ? "no" : undefined}>{plain}</span>
-          {plain === first.object.kind ? null : (
+          <span translate={plain === group.kind ? "no" : undefined}>{plain}</span>
+          {plain === group.kind ? null : (
             <span className="ml-2 type-meta text-muted-foreground" translate="no">
-              {first.object.kind}
+              {group.kind}
             </span>
           )}
         </caption>
@@ -98,7 +115,7 @@ function KindTable({
               <th
                 key={index}
                 scope="col"
-                className="px-3 py-1.5 font-normal whitespace-nowrap uppercase"
+                className="px-3 py-1.5 font-normal whitespace-nowrap"
                 translate="no"
               >
                 {name}
@@ -107,7 +124,7 @@ function KindTable({
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => {
+          {group.items.map((item) => {
             const cells = columns ? item.cells : [item.object.name]
             const open = kind
               ? () =>
