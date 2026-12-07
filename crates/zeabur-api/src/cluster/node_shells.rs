@@ -23,6 +23,10 @@ use axum::extract::State;
 use axum::extract::ws::WebSocket;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
@@ -238,6 +242,10 @@ struct Opening {
     namespace: Option<Namespace>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the Node as an object"
+)]
 async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<DynamicObject, ApiError> {
     let nodes = ResourceRef::new("", "v1", "nodes", "Node");
     cluster
@@ -258,6 +266,10 @@ async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<DynamicObject, A
         })
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the Node as an object"
+)]
 async fn opening(cluster: &dyn Cluster, node: &str) -> Result<Opening, ApiError> {
     let found = read_node(cluster, node).await?;
     let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
@@ -312,6 +324,10 @@ fn namespace_write(namespace: Option<&Namespace>) -> Option<ClusterWrite> {
     ))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the Pod as an object"
+)]
 async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Pod, ApiError> {
     let found = cluster
         .find_object(&pods(), Some(NAMESPACE), pod)
@@ -491,6 +507,11 @@ fn out_of_scope(write: &ClusterWrite, person: &str) -> Option<&'static str> {
               Problems<404>,
               Problems<409>,
               Problems<422>))]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "write bodies and JSON Patch operations are raw JSON"
+)]
 pub(crate) async fn apply(
     Person(cluster): Person,
     Json(request): Json<NodeShellApply>,

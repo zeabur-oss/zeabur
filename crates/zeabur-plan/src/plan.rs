@@ -53,6 +53,12 @@ use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
 };
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+type WorkingObject = Value;
+
 /// The annotation `kubectl rollout restart` sets on the pod template.
 pub const RESTARTED_AT: &str = "kubectl.kubernetes.io/restartedAt";
 
@@ -93,7 +99,7 @@ pub struct Reads<'a> {
     pub reclaim_policies: &'a BTreeMap<String, String>,
     /// The project's Namespace, as read, with `managedFields`: needed to adopt it, let it go
     /// or change its details; `None` when the request does none of these.
-    pub namespace: Option<&'a Value>,
+    pub namespace: Option<&'a WorkingObject>,
     /// What deleting the project reads besides its objects; `None` when the request does not
     /// delete it.
     pub deletion: Option<&'a crate::project_deletion::DeletionInput>,
@@ -230,7 +236,7 @@ pub struct Fetched {
     /// Its name.
     pub name: String,
     /// The object, with `managedFields`.
-    pub object: Value,
+    pub object: WorkingObject,
 }
 
 /// Why a plan cannot be made.
@@ -299,6 +305,10 @@ pub(crate) fn error(kind: ErrorKind, code: &str, detail: impl Into<String>) -> P
 /// Edge: `original`, `current` and `operations` stay `serde_json::Value`. The plan carries any
 /// object, edits `current` with JSON Patch and shows the patch; a read of a known kind goes
 /// through `crate::json::read_at` and `meta_of`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "`original`, `current` and `operations` stay `serde_json::Value`"
+)]
 pub(crate) struct Working {
     pub(crate) target: Target,
     /// The object as read, with `managedFields`; `None` for a creation.
@@ -313,6 +323,10 @@ pub(crate) struct Working {
     pub(crate) foreground: bool,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) struct Planner<'a> {
     pub(crate) input: Input<'a>,
     pub(crate) conventions: &'a Conventions,
@@ -335,6 +349,10 @@ pub(crate) struct Planner<'a> {
 
 /// The merge patch of a Secret.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) struct Merge {
     /// `data` keys set (base64) or removed (`null`).
     pub(crate) data: serde_json::Map<String, Value>,
@@ -347,7 +365,15 @@ pub(crate) struct Merge {
 }
 
 impl Merge {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn body(self) -> Value {
+        #[expect(
+            clippy::disallowed_types,
+            reason = "a plan's working object is a Value edited by JSON Patch"
+        )]
         fn put(
             into: &mut serde_json::Map<String, Value>,
             field: &str,
@@ -678,6 +704,11 @@ impl<'a> Planner<'a> {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn restart_root(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
         let object = self
             .input
@@ -729,6 +760,10 @@ impl<'a> Planner<'a> {
     }
 
     /// The working copy of an object, read once.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn working(&mut self, target: Target, object: Value) -> usize {
         if let Some(index) = self.objects.iter().position(|w| w.target == target) {
             return index;
@@ -785,6 +820,10 @@ impl<'a> Planner<'a> {
     }
 
     /// Object `index` after the edits so far.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn current(&self, index: usize) -> Value {
         self.objects
             .get(index)
@@ -792,6 +831,10 @@ impl<'a> Planner<'a> {
     }
 
     /// Applies `operations` to object `index` now, so later edits see their effect.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn patch(&mut self, index: usize, operations: Vec<Value>) -> Result<(), PlanError> {
         let Some(working) = self.objects.get_mut(index) else {
             return Ok(());
@@ -914,6 +957,11 @@ impl<'a> Planner<'a> {
     /// # Errors
     ///
     /// When they were not read: the edit would be compared with an object without its keys.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn with_secret_values(
         &self,
         name: &str,
@@ -948,6 +996,10 @@ impl<'a> Planner<'a> {
     /// which needs no read of its values: the last write to a key wins. A Secret's set value is
     /// plain text.
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn data(
         &mut self,
         kind: DataKind,
@@ -1548,6 +1600,11 @@ impl<'a> Planner<'a> {
     /// chart's `ClusterIssuer` when the Ingress lists no certificates of its own. The hostname
     /// gets its own `tls` entry, so a host whose DNS is not ready does not hold up the others'
     /// renewals; the Secret is `<ingress>-tls` while that is free, as a new service's is.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn https(
         &mut self,
         index: usize,
@@ -1632,6 +1689,10 @@ impl<'a> Planner<'a> {
     }
 
     /// The route object `route`, its metadata and the Services it routes to.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     pub(crate) fn route(
         &self,
         route: &RouteRef,
@@ -1856,6 +1917,11 @@ impl<'a> Planner<'a> {
 }
 
 /// Puts an empty `data.<key>` in `object` when it has none, for a Secret key that was not read.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn show_key(object: &mut Value, key: &str) {
     let Some(object) = object.as_object_mut() else {
         return;
@@ -1878,6 +1944,11 @@ fn show_key(object: &mut Value, key: &str) {
 /// [k8s-conventions-metadata]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#metadata
 /// [k8s-status-subresource]: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#status-subresource
 /// [k8s-resource-version]: https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn precondition(original: Option<&Value>) -> Option<Value> {
     let original = original?;
     if let Some(generation) = original
@@ -1894,17 +1965,30 @@ fn precondition(original: Option<&Value>) -> Option<Value> {
 
 /// `object` as a person may see it: the YAML view's trimming and hiding
 /// ([`zeabur_graph::manifest::clean`]), so a plan and the object's page show the same text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn shown(object: &Value) -> Value {
     zeabur_graph::manifest::clean(object)
 }
 
 /// A shown object as the object's YAML view writes it ([`zeabur_graph::manifest::to_yaml`]).
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn yaml(object: Option<&Value>) -> Option<String> {
     object.and_then(|o| zeabur_graph::manifest::to_yaml(o).ok())
 }
 
 /// `route` as the plan's working object: the object as listed, with the `apiVersion` and `kind`
 /// that a list leaves out of its items, and every field Zeabur does not read.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Value {
     let mut object = route.raw.clone();
     if let Some(fields) = object.as_object_mut() {
@@ -1917,6 +2001,10 @@ pub(crate) fn route_json(route: &httproutes::HttpRoute) -> Value {
     object
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn to_json<T: serde::Serialize>(object: &T) -> Result<Value, PlanError> {
     serde_json::to_value(object)
         .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
@@ -1954,6 +2042,10 @@ pub(crate) fn container_at(
     Ok((name, position))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 pub(crate) fn workload_json(workload: Workload<'_>) -> Result<Value, PlanError> {
     match workload {
         Workload::CronJob(o) => to_json(o),
@@ -2001,6 +2093,11 @@ pub(crate) fn pod_spec_steps(kind: WorkloadKind) -> Vec<Step> {
 
 /// The operations that set [`RESTARTED_AT`] to `now` in the metadata at `metadata`, testing the
 /// value it had when it was set before.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<Value> {
     let metadata_pointer = pointer(metadata);
     let mut annotation = metadata.to_vec();
