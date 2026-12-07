@@ -196,7 +196,7 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
 }
 
 function warningText(t: ReturnType<typeof useT>, warning: RemovalWarning): string {
-  switch (warning.kind) {
+  switch (warning.type) {
     case "onlyNode":
       return t("maint.warn.onlyNode")
     case "lastControlPlane":
@@ -218,7 +218,7 @@ function PlanSummary({ plan, action }: { plan: Schemas.MaintenancePlan; action: 
         <Consequence>
           <ul className="flex list-disc flex-col gap-1 pl-4">
             {plan.warnings.map((warning) => (
-              <li key={warning.kind}>{warningText(t, warning)}</li>
+              <li key={warning.type}>{warningText(t, warning)}</li>
             ))}
           </ul>
         </Consequence>

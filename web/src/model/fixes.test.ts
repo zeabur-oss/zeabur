@@ -21,7 +21,7 @@ describe("fixTemplates", () => {
   test("resources are set to the server's values on the server's workload", () => {
     const fix = template("compute.resources")
     const values = {
-      set: "resources" as const,
+      type: "resources" as const,
       container: "app",
       requests: { cpu: "100m", memory: "1Gi" },
       limits: { memory: "256Mi" },
@@ -39,7 +39,7 @@ describe("fixTemplates", () => {
   test("a readiness check is a TCP check on the port the server chose", () => {
     const fix = template("probes.readiness")
     const values = {
-      set: "tcpReadiness" as const,
+      type: "tcpReadiness" as const,
       container: "app",
       port: 8443,
       periodSeconds: 10,
@@ -57,7 +57,7 @@ describe("fixTemplates", () => {
   test("a new disk is mounted where the server said", () => {
     const fix = template("storage.addVolume")
     const values = {
-      set: "volume" as const,
+      type: "volume" as const,
       container: "app",
       mountPath: "/var/lib/postgresql",
       size: "1Gi",
@@ -75,7 +75,7 @@ describe("fixTemplates", () => {
   })
 
   test("without values, or with values of another kind, a person must choose", () => {
-    const volume = { set: "volume" as const, container: "app", mountPath: "/data", size: "1Gi" }
+    const volume = { type: "volume" as const, container: "app", mountPath: "/data", size: "1Gi" }
     expect(template("storage.addVolume")(gap({ workload: api }), project, t)).toBe(undefined)
     expect(template("compute.resources")(gap({ workload: api, values: volume }), project, t)).toBe(
       undefined,
@@ -148,7 +148,7 @@ describe("fixLink", () => {
 
 describe("fixOf", () => {
   test("a plan when a template writes one, else the form, and nothing without the project", () => {
-    const values = { set: "resources" as const, container: "app", requests: {}, limits: {} }
+    const values = { type: "resources" as const, container: "app", requests: {}, limits: {} }
     const resources = gap({ id: "compute.resources", workload: api, values })
     expect(fixOf(resources, project, t).ask?.title).toBe("fix.resources")
     const declined = gap({ id: "probes.readiness", workload: api })

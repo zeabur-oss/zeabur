@@ -24,7 +24,7 @@ use crate::rules::{EnvEdit, FieldChange};
 /// Which new images Keel moves a workload to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Update {
     /// None: the person deploys each image.
     Off,
@@ -1030,7 +1030,7 @@ pub struct CertificateChange {
 /// Where the certificate of a hostname comes from.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "from", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum CertificateSource {
     /// cert-manager issues and renews it through this `ClusterIssuer`.
     Issuer {
@@ -1262,7 +1262,7 @@ pub struct PlannedObject {
 /// in: a value the server makes, or one it reads as the person. The plan never holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
     /// The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
     DeployKey,
@@ -1331,7 +1331,7 @@ impl Write {
 /// Something a person should know before applying.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "code", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", schema(as = PlanWarning))]
 pub enum Warning {
     /// These workloads read a changed ConfigMap or Secret into environment variables, which a

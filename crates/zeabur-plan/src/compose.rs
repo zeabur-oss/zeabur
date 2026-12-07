@@ -181,7 +181,7 @@ pub struct ComposeVolume {
 /// A field of a service that is left out, or a difference to know of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "code", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Finding {
     /// `privileged: true`.
     Privileged,

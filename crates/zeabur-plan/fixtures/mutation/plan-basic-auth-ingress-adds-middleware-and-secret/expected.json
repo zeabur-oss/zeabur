@@ -24,5 +24,5 @@
       }
     }
   ],
-  "warnings": [{"code": "passwordOverHttp", "route": "shop", "hostnames": ["www.shop.example.test"]}]
+  "warnings": [{"type": "passwordOverHttp", "route": "shop", "hostnames": ["www.shop.example.test"]}]
 }

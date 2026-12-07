@@ -108,7 +108,7 @@ mod tests {
             .map(|w| w["kind"].as_str().unwrap())
             .collect();
         assert_eq!(kinds, ["Pod"]);
-        assert_eq!(planned["warnings"][0]["code"], "toolsPod");
+        assert_eq!(planned["warnings"][0]["type"], "toolsPod");
         assert_eq!(planned["warnings"][0]["namespace"], NAMESPACE);
         let prefix = planned["pod"].as_str().unwrap().to_owned();
         assert!(
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{again}");
         assert_eq!(again["writes"], json!([]));
         assert_eq!(again["pod"], name.as_str());
-        assert_eq!(again["warnings"][0]["code"], "toolsPodReused");
+        assert_eq!(again["warnings"][0]["type"], "toolsPodReused");
 
         let (_, listed) = send(&app, "GET", "/api/v1/cluster/tools", None).await;
         assert_eq!(listed["available"], true);
@@ -278,7 +278,7 @@ mod tests {
         let (status, _) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::OK);
         let (_, stale) = plan(&app).await;
-        assert_eq!(stale["warnings"][0]["code"], "toolsPodReused", "{stale}");
+        assert_eq!(stale["warnings"][0]["type"], "toolsPodReused", "{stale}");
         zeabur.update(|s| {
             let pod = &mut s.objects.get_mut(NAMESPACE).unwrap().pods[0];
             pod.metadata.name = Some("zeabur-tools-other".to_owned());

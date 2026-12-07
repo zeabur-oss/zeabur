@@ -305,7 +305,7 @@ stringData:
         assert_eq!(status, StatusCode::OK, "{planned}");
         assert_eq!(
             planned["warnings"],
-            json!([{"code": "httpsCertificate", "hostname": "www.example.com", "issuer": "letsencrypt"}])
+            json!([{"type": "httpsCertificate", "hostname": "www.example.com", "issuer": "letsencrypt"}])
         );
         let (status, applied) = apply(&app, &request, &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");

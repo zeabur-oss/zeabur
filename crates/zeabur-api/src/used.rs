@@ -468,15 +468,15 @@ mod tests {
         let update =
             |update: Value| json!([{"op": "autoUpdate", "workload": web(), "update": update}]);
         assert_eq!(
-            features(update(json!({"kind": "image", "policy": "sameTag"}))),
+            features(update(json!({"type": "image", "policy": "sameTag"}))),
             [Feature::AutoUpdateEnabled(UpdatePolicy::SameTag)]
         );
         assert_eq!(
-            features(update(json!({"kind": "image", "policy": "minor"}))),
+            features(update(json!({"type": "image", "policy": "minor"}))),
             [Feature::AutoUpdateEnabled(UpdatePolicy::Minor)]
         );
         assert_eq!(
-            features(update(json!({"kind": "off"}))),
+            features(update(json!({"type": "off"}))),
             Vec::<Feature>::new()
         );
     }

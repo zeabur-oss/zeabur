@@ -60,7 +60,7 @@ describe("project deletion", () => {
 
   test("the deletion is found among a plan's warnings", () => {
     const deletion = {
-      code: "deletesProject" as const,
+      type: "deletesProject" as const,
       namespace: "shop",
       services: [],
       databases: [],
@@ -71,13 +71,13 @@ describe("project deletion", () => {
     }
     expect(
       projectDeletionOf([
-        { code: "configNotRolledBack", workload: { kind: "Deployment", name: "web" } },
+        { type: "configNotRolledBack", workload: { kind: "Deployment", name: "web" } },
         deletion,
       ]),
     ).toBe(deletion)
     expect(
       projectDeletionOf([
-        { code: "configNotRolledBack", workload: { kind: "Deployment", name: "web" } },
+        { type: "configNotRolledBack", workload: { kind: "Deployment", name: "web" } },
       ]),
     ).toBeUndefined()
   })

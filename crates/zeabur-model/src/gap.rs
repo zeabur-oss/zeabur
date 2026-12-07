@@ -87,7 +87,7 @@ impl Fix {
 /// The values a fix's plan sets in one container.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "set", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum FixValues {
     /// CPU and memory requests and limits: what the container sets, and starting values for
     /// what it does not.

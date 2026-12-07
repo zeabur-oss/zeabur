@@ -7,6 +7,6 @@
     }
   ],
   "warnings": [
-    {"code": "podReplaced", "pod": "web-7d9f-abcde", "owner": {"kind": "ReplicaSet", "name": "web-7d9f"}}
+    {"type": "podReplaced", "pod": "web-7d9f-abcde", "owner": {"kind": "ReplicaSet", "name": "web-7d9f"}}
   ]
 }

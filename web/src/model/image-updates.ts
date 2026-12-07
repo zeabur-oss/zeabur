@@ -72,14 +72,14 @@ function toLocal(
  */
 export function keptPolicy(updates: Schemas.ImageUpdates | null | undefined): string | undefined {
   const setting = updates?.setting
-  if (setting?.kind === "other") return setting.policy
-  return setting?.kind === "newBuilds" ? "force" : undefined
+  if (setting?.type === "other") return setting.policy
+  return setting?.type === "newBuilds" ? "force" : undefined
 }
 
 /** The form for what the service does now. */
 export function formOf(updates: Schemas.ImageUpdates | null | undefined, now: Date): UpdateForm {
   const setting = updates?.setting
-  if (setting?.kind !== "image") {
+  if (setting?.type !== "image") {
     return {
       policy: keptPolicy(updates) ? "other" : "off",
       when: "hourly",
@@ -106,7 +106,7 @@ function windowOf(
   now: Date,
 ): UpdateWindow | undefined {
   const setting = updates?.setting
-  if (setting?.kind !== "image") return toUtc(form, now)
+  if (setting?.type !== "image") return toUtc(form, now)
   const kept = timeKey(toLocal(setting.window, now)) === timeKey(form)
   return kept ? (setting.window ?? undefined) : toUtc(form, now)
 }
@@ -118,11 +118,11 @@ export function updateOf(
   now: Date,
 ): Schemas.Update | undefined {
   if (form.policy === "other") return undefined
-  if (form.policy === "off") return { kind: "off" }
+  if (form.policy === "off") return { type: "off" }
   const window = windowOf(updates, form, now)
   return window
-    ? { kind: "image", policy: form.policy, window }
-    : { kind: "image", policy: form.policy }
+    ? { type: "image", policy: form.policy, window }
+    : { type: "image", policy: form.policy }
 }
 
 /**
@@ -130,7 +130,7 @@ export function updateOf(
  * longer allows it, so the form shows it and can still turn it off.
  */
 export function policyChoices(updates: Schemas.ImageUpdates): ImagePolicy[] {
-  const saved = updates.setting?.kind === "image" ? updates.setting.policy : undefined
+  const saved = updates.setting?.type === "image" ? updates.setting.policy : undefined
   return saved && !updates.allowed.includes(saved) ? [...updates.allowed, saved] : updates.allowed
 }
 
@@ -167,7 +167,7 @@ export function policyHint(
 ): string {
   const { setting } = updates
   if (form.policy === "other")
-    return t("imageUpdates.other", setting?.kind === "other" ? setting.policy : "")
+    return t("imageUpdates.other", setting?.type === "other" ? setting.policy : "")
   if (form.policy === "off" && !updates.allowed.includes("patch"))
     return t("imageUpdates.tagOnly", tag)
   if (form.policy === "off" || form.policy === "sameTag")

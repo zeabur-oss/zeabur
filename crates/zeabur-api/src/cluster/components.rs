@@ -248,7 +248,7 @@ pub struct ComponentCheck {
 
 /// What to know before installing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+#[serde(rename_all = "camelCase", tag = "type")]
 pub enum ComponentWarning {
     /// The catalog's tests have not passed the component on this distribution and platform.
     #[serde(rename_all = "camelCase")]

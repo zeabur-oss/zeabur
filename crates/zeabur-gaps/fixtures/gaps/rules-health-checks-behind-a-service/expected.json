@@ -13,7 +13,7 @@
       "kind": "plan",
       "id": "probes.readiness",
       "workload": {"kind": "Deployment", "name": "api"},
-      "values": {"set": "tcpReadiness", "container": "api", "port": 8080, "periodSeconds": 10}
+      "values": {"type": "tcpReadiness", "container": "api", "port": 8080, "periodSeconds": 10}
     }
   }
 ]

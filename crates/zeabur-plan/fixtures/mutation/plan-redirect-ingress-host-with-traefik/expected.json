@@ -29,5 +29,5 @@
       }
     }
   ],
-  "warnings": [{"code": "permanentRedirect", "hostname": "www.shop.example.test"}]
+  "warnings": [{"type": "permanentRedirect", "hostname": "www.shop.example.test"}]
 }

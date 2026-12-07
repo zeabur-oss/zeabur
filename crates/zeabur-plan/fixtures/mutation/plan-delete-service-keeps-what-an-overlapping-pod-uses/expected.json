@@ -20,7 +20,7 @@
   ],
   "warnings": [
     {
-      "code": "deletesDependents",
+      "type": "deletesDependents",
       "dependents": [
         {
           "kind": "ReplicaSet",
@@ -37,7 +37,7 @@
       }
     },
     {
-      "code": "stays",
+      "type": "stays",
       "object": {
         "kind": "ConfigMap",
         "name": "legacy"

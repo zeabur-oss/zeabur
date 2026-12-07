@@ -1,9 +1,7 @@
 import type { Schemas } from "@/api/client"
 import { domainsOf, serviceId, type Project, type Service } from "@/model/service"
 
-export type Evidence =
-  | { basis: "route"; host: string; ingress: string }
-  | Schemas.ConnectionEvidence
+export type Evidence = { type: "route"; host: string; ingress: string } | Schemas.ConnectionEvidence
 
 export interface Edge {
   id: string
@@ -39,7 +37,7 @@ export function edgesOf(project: Document): Edge[] {
         from: domainNode(domain.host),
         to: serviceId(service),
         inferred: false,
-        evidence: [{ basis: "route", host: domain.host, ingress: domain.ingress }],
+        evidence: [{ type: "route", host: domain.host, ingress: domain.ingress }],
         access: fromIngress.get(serviceId(service)),
       })
   for (const connection of project.connections) {

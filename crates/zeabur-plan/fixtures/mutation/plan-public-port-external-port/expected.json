@@ -24,6 +24,6 @@
   ],
   "impact": [{"kind": "Deployment", "name": "web"}],
   "warnings": [
-    {"code": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 12345, "health": "warn"}
+    {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 12345, "health": "warn"}
   ]
 }

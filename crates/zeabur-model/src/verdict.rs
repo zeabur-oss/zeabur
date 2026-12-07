@@ -18,7 +18,7 @@ pub struct ServiceVerdict {
 /// What a verdict says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "as", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Headline {
     /// It runs and nothing is wrong.
     Running,
@@ -41,7 +41,7 @@ pub enum Headline {
 /// What is wrong, in a few words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "as", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Trouble {
     /// The word for the reason of a failing pod, or for a diagnosis.
     Reason {

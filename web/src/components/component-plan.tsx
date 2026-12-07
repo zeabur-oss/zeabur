@@ -473,13 +473,13 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
       ) : null}
       {isEmpty(fieldsOf(plan)) ? null : <InputsReview fields={fieldsOf(plan)} />}
       {plan.warnings.map((warning) => (
-        <Alert key={`${warning.kind}/${warning.component}`} variant="warn" role="note">
+        <Alert key={`${warning.type}/${warning.component}`} variant="warn" role="note">
           <AlertDescription>
-            {warning.kind === "untested" ? t("components.untested", warning.component) : null}
-            {warning.kind === "privileged"
+            {warning.type === "untested" ? t("components.untested", warning.component) : null}
+            {warning.type === "privileged"
               ? t("components.privileged", warning.component, warning.level)
               : null}
-            {warning.kind === "someNodes"
+            {warning.type === "someNodes"
               ? t(
                   "components.someNodes",
                   warning.component,
@@ -487,7 +487,7 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
                   warning.selected,
                 )
               : null}
-            {warning.kind === "edited" ? (
+            {warning.type === "edited" ? (
               <>
                 {t("components.edited", warning.managers.join(", "), warning.chart)}
                 <div className="mt-2 flex flex-col gap-2">
@@ -500,7 +500,7 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
                 </div>
               </>
             ) : null}
-            {warning.kind === "unchanged" ? (
+            {warning.type === "unchanged" ? (
               <>
                 {t("components.unchanged", warning.component)}
                 <YamlBlock yaml={warning.values} label={warning.component} className="mt-2" />

@@ -24,7 +24,7 @@ import {
 } from "@/model/project-deletion"
 import { backUpVolumeNow, scheduleOf } from "@/model/volume-backups"
 
-type DeletesProject = Extract<Schemas.PlanWarning, { code: "deletesProject" }>
+type DeletesProject = Extract<Schemas.PlanWarning, { type: "deletesProject" }>
 type Target = Schemas.BackupTarget
 
 function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): Coverage {

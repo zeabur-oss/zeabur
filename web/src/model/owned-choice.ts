@@ -52,10 +52,10 @@ export function offeredOf(
   const deletion = serviceDeletion(changes)
   if (!deletion || !plan) return undefined
   const offered: Offered[] = plan.warnings.flatMap((w): Offered[] => {
-    if (w.code === "deletesOwned" && w.target.name === deletion.name)
+    if (w.type === "deletesOwned" && w.target.name === deletion.name)
       return w.objects.map((object) => ({ object, selected: true }))
     // A chosen certificate Secret stays while its Ingress does; it is still the person's choice.
-    if (w.code === "stays" && (w.reason === "notSelected" || w.reason === "usedByRoute"))
+    if (w.type === "stays" && (w.reason === "notSelected" || w.reason === "usedByRoute"))
       return [{ object: w.object, selected: false }]
     return []
   })
@@ -94,6 +94,6 @@ export function toggled(offered: Offered[], object: ObjectName, selected: boolea
 /** `warnings` but those `offeredOf` lists: the person chooses those objects in a list instead. */
 export function withoutOffered(warnings: Warning[]): Warning[] {
   return warnings.filter(
-    (w) => w.code !== "deletesOwned" && !(w.code === "stays" && w.reason === "notSelected"),
+    (w) => w.type !== "deletesOwned" && !(w.type === "stays" && w.reason === "notSelected"),
   )
 }

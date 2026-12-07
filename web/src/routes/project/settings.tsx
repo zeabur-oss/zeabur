@@ -528,7 +528,7 @@ function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
   const t = useT()
   const { locale } = useI18n()
   const line = (() => {
-    switch (coverage.as) {
+    switch (coverage.type) {
       case "noVelero":
         return t("clusterBackups.project.noVelero")
       case "notCovered":

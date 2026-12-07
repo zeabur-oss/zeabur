@@ -216,7 +216,7 @@ pub struct ImportedEnv {
 /// variable with a same-named `env` entry, which takes precedence and leaves the import alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "reason", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ReadOnlyReason {
     /// Another field manager owns the container's `envFrom`. The list is atomic, so changing one
     /// entry takes the whole list from that manager and its next apply conflicts.

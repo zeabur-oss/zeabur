@@ -161,8 +161,8 @@ mod tests {
         assert_eq!(
             warnings(&cluster).await,
             json!([
-                {"code": "reloaderRestarts", "workloads": web, "confirmed": true},
-                {"code": "restartNeeded", "workloads": worker},
+                {"type": "reloaderRestarts", "workloads": web, "confirmed": true},
+                {"type": "restartNeeded", "workloads": worker},
             ])
         );
         // Someone who may not see Reloader is told it restarts web, unconfirmed.
@@ -177,7 +177,7 @@ mod tests {
         });
         assert_eq!(
             warnings(&cluster).await,
-            json!([{"code": "restartNeeded",
+            json!([{"type": "restartNeeded",
                 "workloads": [{"kind": "Deployment", "name": "web"},
                               {"kind": "Deployment", "name": "worker"}]}])
         );

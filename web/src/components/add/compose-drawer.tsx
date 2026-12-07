@@ -583,9 +583,9 @@ function keptText(t: Translate, kept: KeptReason, image: string, service: Compos
   return KEPT[kept](t, image, counterpart ? managedName(t, counterpart) : "")
 }
 
-type Of<C extends Finding["code"]> = Extract<Finding, { code: C }>
+type Of<C extends Finding["type"]> = Extract<Finding, { type: C }>
 const FINDING: {
-  [C in Finding["code"]]: (t: Translate, finding: Of<C>, service: ComposeService) => string
+  [C in Finding["type"]]: (t: Translate, finding: Of<C>, service: ComposeService) => string
 } = {
   privileged: (t) => t("add.composeFinding.privileged"),
   hostNetwork: (t) => t("add.composeFinding.hostNetwork"),
@@ -603,7 +603,7 @@ const FINDING: {
 }
 
 const findingText = (t: Translate, finding: Finding, service: ComposeService) =>
-  (FINDING[finding.code] as (t: Translate, f: Finding, s: ComposeService) => string)(
+  (FINDING[finding.type] as (t: Translate, f: Finding, s: ComposeService) => string)(
     t,
     finding,
     service,

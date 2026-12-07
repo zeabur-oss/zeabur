@@ -64,9 +64,9 @@ export function restoreAfterDeletion(backups: Backup[]): "project" | "s3" | unde
 /** The deletion warning of a plan, when it deletes the project. */
 export function projectDeletionOf(
   warnings: Schemas.PlanWarning[],
-): Extract<Schemas.PlanWarning, { code: "deletesProject" }> | undefined {
+): Extract<Schemas.PlanWarning, { type: "deletesProject" }> | undefined {
   for (const warning of warnings) {
-    if (warning.code === "deletesProject") return warning
+    if (warning.type === "deletesProject") return warning
   }
   return undefined
 }

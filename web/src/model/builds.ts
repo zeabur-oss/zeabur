@@ -105,19 +105,19 @@ export function durationOf(run: BuildRun, now: number): number | undefined {
 /** The update of the "Auto-deploy new builds" switch, on or off. */
 export const newBuildsUpdate = (build: Build, on: boolean, keelWebhook: string): Schemas.Update =>
   on
-    ? { kind: "newBuilds", build: build.name, webhook: build.keelWebhooks[0] ?? keelWebhook }
-    : { kind: "off" }
+    ? { type: "newBuilds", build: build.name, webhook: build.keelWebhooks[0] ?? keelWebhook }
+    : { type: "off" }
 
 /** Whether Keel deploys `service`'s new builds: an image policy Zeabur set keeps the old tag. */
 export const takesNewBuilds = (service: Service) => {
-  const kind = service.imageUpdates?.setting?.kind
+  const kind = service.imageUpdates?.setting?.type
   return kind === "newBuilds" || kind === "other"
 }
 
 /** A Keel policy set outside Zeabur, to name beside the switch. */
 export const foreignPolicy = (service: Service) => {
   const setting = service.imageUpdates?.setting
-  return setting?.kind === "other" ? setting.policy : undefined
+  return setting?.type === "other" ? setting.policy : undefined
 }
 
 /** A commit's or an uploaded folder's short form. */

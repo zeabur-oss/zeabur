@@ -67,7 +67,7 @@ mod tests {
 
     fn add() -> Value {
         json!({"op": "add", "name": "ops", "events": ["deploy-failed", "crash-loop"],
-               "settings": {"kind": "slack", "webhookUrl": HOOK}})
+               "settings": {"type": "slack", "webhookUrl": HOOK}})
     }
 
     #[tokio::test]
@@ -142,7 +142,7 @@ mod tests {
             &app,
             BASE,
             &json!({"op": "edit", "name": "ops", "events": ["deploy-failed"],
-                    "settings": {"kind": "slack", "webhookUrl": ""}}),
+                    "settings": {"type": "slack", "webhookUrl": ""}}),
         )
         .await;
         assert_eq!(planned["writes"].as_array().unwrap().len(), 1, "{planned}");
@@ -154,7 +154,7 @@ mod tests {
             &app,
             BASE,
             &json!({"op": "edit", "name": "ops", "events": ["deploy-failed"],
-                    "settings": {"kind": "slack", "webhookUrl": "https://hooks.slack.com/services/new-secret"}}),
+                    "settings": {"type": "slack", "webhookUrl": "https://hooks.slack.com/services/new-secret"}}),
         )
         .await;
         assert_eq!(
@@ -169,7 +169,7 @@ mod tests {
             &format!("{BASE}/plan"),
             Some(
                 &json!({"op": "edit", "name": "ops", "events": ["deploy-failed"],
-                         "settings": {"kind": "discord", "webhookUrl": HOOK}}),
+                         "settings": {"type": "discord", "webhookUrl": HOOK}}),
             ),
         )
         .await;
@@ -270,7 +270,7 @@ mod tests {
             &format!("{BASE}/plan"),
             Some(
                 &json!({"op": "add", "name": "ops", "events": ["node-not-ready"],
-                         "settings": {"kind": "slack", "webhookUrl": HOOK}}),
+                         "settings": {"type": "slack", "webhookUrl": HOOK}}),
             ),
         )
         .await;
@@ -425,7 +425,7 @@ mod tests {
             &app,
             cluster_base,
             &json!({"op": "add", "name": "ops", "events": ["node-not-ready"],
-                    "settings": {"kind": "slack", "webhookUrl": HOOK}}),
+                    "settings": {"type": "slack", "webhookUrl": HOOK}}),
         )
         .await;
         assert_eq!(taken(&seen).last(), Some(&Feature::NotificationsConfigured));

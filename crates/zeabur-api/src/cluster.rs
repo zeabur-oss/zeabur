@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | `GET /cluster` | `/version` | nothing: every signed-in person (`system:public-info-viewer`) |
 //! | `GET /cluster/zeabur` | Zeabur's Deployment | nothing; without them, how Zeabur was installed is not known |
-//! | `GET /cluster/zeabur/update` | nothing in the cluster: GitHub's releases, at most once an hour (see [`update`]) | nothing: every signed-in person |
+//! | `GET /cluster/zeabur/upgrade` | nothing in the cluster: GitHub's releases, at most once an hour (see [`upgrade`]) | nothing: every signed-in person |
 //! | `GET /cluster/upgrades` | `/version`; nodes and Plans when allowed | nothing; nodes and Plans add skew and progress |
 //! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `list pods.metrics.k8s.io` and `list namespaces` for the memory split; `get` on the metrics store's `services/proxy` for disks |
 //! | `GET /cluster/usage` | pods, all namespaces; pod metrics and namespaces when allowed | `list pods` (all namespaces); `list pods.metrics.k8s.io` for usage; `list namespaces` to tell projects apart (see [`usage`]) |
@@ -74,7 +74,7 @@ pub mod s3;
 pub mod s3_destinations;
 pub mod templates;
 pub mod tools;
-pub mod update;
+pub mod upgrade;
 pub mod usage;
 pub(crate) mod zeabur;
 

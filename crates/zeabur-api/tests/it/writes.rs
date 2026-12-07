@@ -854,8 +854,8 @@ mod tests {
         assert_eq!(
             planned["warnings"],
             json!([
-                {"code": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "health": "warn"},
-                {"code": "publicPortBlocked", "workload": {"kind": "Deployment", "name": "web"},
+                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "health": "warn"},
+                {"type": "publicPortBlocked", "workload": {"kind": "Deployment", "name": "web"},
                     "port": 8080, "policies": ["web-isolate"]}
             ]),
             "{planned}"
@@ -951,7 +951,7 @@ mod tests {
         assert!(object.get("after").is_none(), "{object}");
         assert_eq!(
             planned["warnings"],
-            json!([{"code": "networkPolicyRemoved", "policy": "zeabur-isolate-web",
+            json!([{"type": "networkPolicyRemoved", "policy": "zeabur-isolate-web",
                 "ingressOpened": [{"kind": "Deployment", "name": "web"}],
                 "egressOpened": [], "connectionsOpened": []}])
         );
@@ -1127,7 +1127,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|w| w["code"] == "claimDataMayBeLost")
+            .filter(|w| w["type"] == "claimDataMayBeLost")
             .map(|w| &w["claim"])
             .collect();
         assert_eq!(
@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!(planned["objects"].as_array().unwrap().len(), 1, "{planned}");
         assert_eq!(
             planned["warnings"],
-            json!([{"code": "deletesDependents",
+            json!([{"type": "deletesDependents",
                 "target": {"kind": "PerconaServerMongoDB", "name": "mongo"},
                 "dependents": [
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-0"},
@@ -1248,7 +1248,7 @@ mod tests {
         assert_eq!(deleted, [&json!("pg"), &json!("pg-daily")], "{planned}");
         let warnings = planned["warnings"].as_array().unwrap();
         assert!(
-            warnings.contains(&json!({"code": "madeUnlisted",
+            warnings.contains(&json!({"type": "madeUnlisted",
                 "label": "zeabur.com/database=pg",
                 "resources": ["backups.k8s.mariadb.com"]})),
             "{planned}"

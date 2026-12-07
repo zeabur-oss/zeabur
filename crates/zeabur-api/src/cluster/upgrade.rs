@@ -19,7 +19,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::releases::{self, Answer, RELEASES_URL};
-use crate::views::{ZeaburRelease, ZeaburUpdate};
+use crate::views::{ZeaburRelease, ZeaburUpgrade};
 
 /// How long an answer is used before GitHub is asked again.
 const EVERY: Duration = Duration::from_hours(1);
@@ -28,17 +28,17 @@ const RETRY: Duration = Duration::from_mins(1);
 
 /// Whether a newer release than the running Zeabur is out. While the update check is off, the
 /// answer is that none is, and GitHub is not asked.
-#[utoipa::path(get, path = "/api/v1/cluster/zeabur/update", tag = "cluster",
-    operation_id = "getZeaburUpdate",
-    responses((status = 200, body = ZeaburUpdate),
+#[utoipa::path(get, path = "/api/v1/cluster/zeabur/upgrade", tag = "cluster",
+    operation_id = "getZeaburUpgrade",
+    responses((status = 200, body = ZeaburUpgrade),
         Problems<401>,
         (status = 503, description = "GitHub has not answered since the server started", body = Problem, content_type = PROBLEM)))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
-) -> Result<Json<ZeaburUpdate>, ApiError> {
+) -> Result<Json<ZeaburUpgrade>, ApiError> {
     if !state.settings.update_check {
-        return Ok(Json(ZeaburUpdate { newer: None }));
+        return Ok(Json(ZeaburUpgrade { newer: None }));
     }
     let Some(http) = state.github.as_ref() else {
         return Err(unavailable("TLS could not be set up"));
@@ -55,7 +55,7 @@ pub(crate) async fn get(
         let by = super::zeabur::installed_by(cluster.as_ref(), &state.settings).await;
         newer.upgrade = releases::upgrade_commands(by, &newer.latest.version);
     }
-    Ok(Json(ZeaburUpdate { newer }))
+    Ok(Json(ZeaburUpgrade { newer }))
 }
 
 fn unavailable(error: &str) -> ApiError {

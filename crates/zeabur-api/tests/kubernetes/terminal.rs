@@ -234,7 +234,7 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
     let (planned, _) =
         plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
     let stays = &planned["warnings"][0];
-    assert_eq!(stays["code"], "debugContainerStays", "{planned}");
+    assert_eq!(stays["type"], "debugContainerStays", "{planned}");
     let name = stays["container"].as_str().unwrap().to_owned();
     let status = until(&app, &status_uri, |s| s["container"]["state"] == "running").await;
     assert_eq!(status["container"]["name"], name.as_str());
@@ -265,7 +265,7 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
     let (again, _) =
         plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
     assert_eq!(again["objects"], json!([]));
-    assert_eq!(again["warnings"][0]["code"], "debugContainerReused");
+    assert_eq!(again["warnings"][0]["type"], "debugContainerReused");
 }
 
 #[tokio::test]

@@ -14,6 +14,6 @@
     }
   ],
   "warnings": [
-    {"code": "httpsCertificate", "hostname": "www.example.test", "issuer": "letsencrypt"}
+    {"type": "httpsCertificate", "hostname": "www.example.test", "issuer": "letsencrypt"}
   ]
 }

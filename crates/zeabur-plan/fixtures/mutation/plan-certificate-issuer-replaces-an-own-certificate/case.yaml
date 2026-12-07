@@ -7,4 +7,4 @@ params:
       - op: certificate
         route: {kind: Ingress, name: shop}
         hostname: shop.example.test
-        certificate: {from: issuer, name: letsencrypt-dns}
+        certificate: {type: issuer, name: letsencrypt-dns}

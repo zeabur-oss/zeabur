@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
 
     use axum::Router;
@@ -833,7 +833,7 @@ mod tests {
             .unwrap()
         };
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(coverage["cluster"], json!({"as": "noVelero"}));
+        assert_eq!(coverage["cluster"], json!({"type": "noVelero"}));
 
         cluster.update(|s| {
             for (resource, kind) in [("schedules", "Schedule"), ("backups", "Backup")] {
@@ -848,7 +848,7 @@ mod tests {
             crate::velero::run_velero(s, "velero");
         });
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(coverage["cluster"], json!({"as": "notCovered"}));
+        assert_eq!(coverage["cluster"], json!({"type": "notCovered"}));
 
         cluster.update(|s| {
             s.dynamic.push(velero(
@@ -859,7 +859,7 @@ mod tests {
             ));
         });
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(coverage["cluster"], json!({"as": "waiting"}));
+        assert_eq!(coverage["cluster"], json!({"type": "waiting"}));
 
         cluster.update(|s| {
             s.dynamic.push(velero(
@@ -872,7 +872,7 @@ mod tests {
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
         assert_eq!(
             coverage["cluster"],
-            json!({"as": "last", "at": "2026-10-23T03:10:00Z", "outcome": "succeeded"})
+            json!({"type": "last", "at": "2026-10-23T03:10:00Z", "outcome": "succeeded"})
         );
     }
 
@@ -2156,7 +2156,7 @@ mod tests {
             "upload",
         ];
         let description = serde_json::to_value(zeabur_api::openapi()).unwrap();
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for (path, item) in description["paths"].as_object().unwrap() {
             for (method, operation) in item.as_object().unwrap() {
                 let Some(id) = operation.get("operationId").and_then(Value::as_str) else {
@@ -2528,6 +2528,91 @@ mod tests {
                     "{name} sends a ready of its own next to its conditions"
                 );
             }
+        }
+    }
+
+    /// `schema` itself, or the schema it refers to.
+    fn resolved<'a>(schemas: &'a Value, schema: &'a Value) -> &'a Value {
+        schema["$ref"].as_str().map_or(schema, |r| {
+            &schemas[r.trim_start_matches("#/components/schemas/")]
+        })
+    }
+
+    /// The required properties of a union's variant that hold a single value: its tags.
+    fn tags_of(schemas: &Value, variant: &Value) -> BTreeSet<String> {
+        let variant = resolved(schemas, variant);
+        let required: Vec<&str> = variant["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let own = variant["properties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(name, field)| {
+                required.contains(&name.as_str())
+                    && resolved(schemas, field)["enum"]
+                        .as_array()
+                        .is_some_and(|e| e.len() == 1)
+            })
+            .map(|(name, _)| name.clone());
+        let parts = variant["allOf"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|part| tags_of(schemas, part));
+        own.chain(parts).collect()
+    }
+
+    /// Every union the server sends tags its variants by `type`. Request unions tag them by
+    /// `op`, as JSON Patch does.
+    #[test]
+    fn every_response_union_tags_by_type() {
+        const REQUESTS: [(&str, &str); 6] = [
+            ("Change", "the changes of a project plan request"),
+            ("MemberChange", "the changes of a members plan request"),
+            ("BackupsPlanRequest", "the body of the cluster backups plan"),
+            ("NodeShellPlanRequest", "the body of the node shell plan"),
+            (
+                "NotificationsPlanRequest",
+                "the body of the notifications plan",
+            ),
+            (
+                "S3DestinationsPlanRequest",
+                "the body of the S3 destinations plan",
+            ),
+        ];
+        let schemas = described_schemas();
+        let mut unions = BTreeMap::new();
+        for (name, schema) in schemas.as_object().unwrap() {
+            let Some(variants) = schema["oneOf"].as_array() else {
+                continue;
+            };
+            let shared = variants
+                .iter()
+                .map(|v| tags_of(&schemas, v))
+                .reduce(|a, b| &a & &b)
+                .unwrap_or_default();
+            if !shared.is_empty() {
+                unions.insert(name.as_str(), shared);
+            }
+        }
+        for (name, tag) in &unions {
+            let expected = if REQUESTS.iter().any(|(r, _)| r == name) {
+                "op"
+            } else {
+                "type"
+            };
+            assert_eq!(
+                tag,
+                &BTreeSet::from([expected.to_owned()]),
+                "{name} tags by {tag:?}"
+            );
+        }
+        for (name, _) in REQUESTS {
+            assert!(unions.contains_key(name), "{name} is no request union");
         }
     }
 

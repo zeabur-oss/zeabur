@@ -175,7 +175,7 @@ mod tests {
         let planned = plan(&app, "remove").await;
         assert_eq!(
             planned["warnings"],
-            json!([{"kind": "podsLeft", "pods": 2}])
+            json!([{"type": "podsLeft", "pods": 2}])
         );
         let (status, body) = send(
             &app,

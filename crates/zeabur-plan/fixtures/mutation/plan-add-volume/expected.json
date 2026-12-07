@@ -126,7 +126,7 @@
   ],
   "warnings": [
     {
-      "code": "readWriteOnceShared",
+      "type": "readWriteOnceShared",
       "workload": {
         "kind": "Deployment",
         "name": "web"

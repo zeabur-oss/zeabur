@@ -11,6 +11,6 @@
     }
   ],
   "warnings": [
-    {"code": "claimDataMayBeLost", "claim": "data", "volume": "pv-data", "reclaimPolicy": "Delete"}
+    {"type": "claimDataMayBeLost", "claim": "data", "volume": "pv-data", "reclaimPolicy": "Delete"}
   ]
 }

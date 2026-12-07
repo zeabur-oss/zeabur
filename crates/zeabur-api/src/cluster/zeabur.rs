@@ -1,6 +1,6 @@
 //! Zeabur's own version and how it was installed, for the interface's update check.
 //!
-//! [`super::update`] compares it with the releases on GitHub.
+//! [`super::upgrade`] compares it with the releases on GitHub.
 
 use axum::extract::State;
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};

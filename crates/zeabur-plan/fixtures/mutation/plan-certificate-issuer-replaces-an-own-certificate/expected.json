@@ -18,6 +18,6 @@
     }
   ],
   "warnings": [
-    {"code": "httpsCertificate", "hostname": "shop.example.test", "issuer": "letsencrypt-dns"}
+    {"type": "httpsCertificate", "hostname": "shop.example.test", "issuer": "letsencrypt-dns"}
   ]
 }

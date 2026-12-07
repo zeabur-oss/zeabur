@@ -13,6 +13,6 @@
     }
   ],
   "warnings": [
-    {"code": "httpsCertificate", "hostname": "www.example.test", "issuer": "shop-issuer"}
+    {"type": "httpsCertificate", "hostname": "www.example.test", "issuer": "shop-issuer"}
   ]
 }

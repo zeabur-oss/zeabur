@@ -24,7 +24,7 @@
   ],
   "warnings": [
     {
-      "code": "readWriteOncePodShared",
+      "type": "readWriteOncePodShared",
       "workload": {
         "kind": "Deployment",
         "name": "web"

@@ -45,7 +45,7 @@ pub enum NodeAction {
 
 /// Why removing a node may hurt. The plan shows each one; apply removes the node anyway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum RemovalWarning {
     /// It is the cluster's only node.
     OnlyNode,

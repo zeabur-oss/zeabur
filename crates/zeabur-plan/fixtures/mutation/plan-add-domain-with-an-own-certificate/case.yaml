@@ -16,4 +16,4 @@ params:
       - op: addDomain
         workload: {kind: Deployment, name: web}
         hostname: web.example.test
-        certificate: {from: own, certificate: "PEM", key: "PEM"}
+        certificate: {type: own, certificate: "PEM", key: "PEM"}

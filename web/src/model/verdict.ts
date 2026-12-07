@@ -12,11 +12,11 @@ type Route = Schemas.RouteTraceView
 /** What is wrong, in a few words. */
 export type Trouble =
   | Schemas.Trouble
-  | { as: "unreachable" | "notSetUp" | "elsewhere"; domain: string }
+  | { type: "unreachable" | "notSetUp" | "elsewhere"; domain: string }
 
 export type Headline =
-  | Exclude<Schemas.Headline, { as: "problem" }>
-  | { as: "problem"; trouble: Trouble }
+  | Exclude<Schemas.Headline, { type: "problem" }>
+  | { type: "problem"; trouble: Trouble }
 
 /** Whether people reach the public domains, from the cluster's trace or the person's browser;
  * a domain not set up yet says so in the words Networking uses. */
@@ -96,23 +96,24 @@ export function verdictOf({
   routes: Route[]
   checks: (address: string) => BrowserCheck | undefined
 }): Verdict {
-  const { tone, headline } = verdict ?? { tone: "idle", headline: { as: "stopped" } }
-  if (headline.as === "stopped" || headline.as === "status") return { tone, headline }
+  const { tone, headline } = verdict ?? { tone: "idle", headline: { type: "stopped" } }
+  if (headline.type === "stopped" || headline.type === "status") return { tone, headline }
   const reach = reachOf(routes, said.waiting, checks)
-  if (headline.as !== "running") return { tone, headline, reach }
-  if (said.rollout.as === "card") return { tone: "progress", headline: { as: "deploying" }, reach }
+  if (headline.type !== "running") return { tone, headline, reach }
+  if (said.rollout.as === "card")
+    return { tone: "progress", headline: { type: "deploying" }, reach }
   const failed = routes.find((r) => isPublic(r) && r.status === "failed")
   if (failed)
     return {
       tone: severity.unreachable,
-      headline: { as: "problem", trouble: { as: "unreachable", domain: failed.address } },
+      headline: { type: "problem", trouble: { type: "unreachable", domain: failed.address } },
       reach: reach?.as === "unreachable" ? undefined : reach,
     }
   const trouble = reach ? domainTrouble[reach.as] : undefined
   if (!reach || !trouble) return { tone, headline, reach }
   return {
     tone: reach.browser ? severity.dnsElsewhere : reachHealth[reach.as],
-    headline: { as: "problem", trouble: { as: trouble, domain: reach.domains[0] ?? "" } },
+    headline: { type: "problem", trouble: { type: trouble, domain: reach.domains[0] ?? "" } },
     reach,
   }
 }

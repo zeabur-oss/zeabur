@@ -3,4 +3,4 @@ operation: mutation.plan
 params:
   request:
     changes:
-      - {op: autoUpdate, workload: {kind: StatefulSet, name: redis}, update: {kind: image, policy: patch, window: {day: sunday, hour: 3}}}
+      - {op: autoUpdate, workload: {kind: StatefulSet, name: redis}, update: {type: image, policy: patch, window: {day: sunday, hour: 3}}}

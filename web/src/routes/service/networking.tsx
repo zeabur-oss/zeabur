@@ -1122,7 +1122,7 @@ function HostForm({
 }
 
 const issuerChoice = (issuer: string): Pick<Choice, "certificate"> =>
-  issuer ? { certificate: { from: "issuer", name: issuer } } : {}
+  issuer ? { certificate: { type: "issuer", name: issuer } } : {}
 
 /** Ingress, or one of `listeners`. Shown only when there is one. */
 function GatewayChoice({

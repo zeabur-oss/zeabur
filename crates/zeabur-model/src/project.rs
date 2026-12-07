@@ -111,7 +111,7 @@ pub struct Connection {
 /// Why a [`Connection`] is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "basis", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ConnectionEvidence {
     /// The caller and a data store read the same Secret or ConfigMap, which usually holds the
     /// store's address or credentials.

@@ -183,7 +183,7 @@ impl UpdateWindow {
 /// What Keel does with a workload now, by its annotations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum UpdateSetting {
     /// Keel looks for new image tags itself, as Zeabur's setting writes it.
     #[serde(rename_all = "camelCase")]

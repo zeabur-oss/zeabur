@@ -5,13 +5,13 @@
     {"target": {"kind": "ScheduledBackup", "name": "pg-daily"}, "write": {"type": "delete", "uid": "s-pg-daily", "resourceVersion": "13"}}
   ],
   "warnings": [
-    {"code": "deletesDependents", "target": {"kind": "Cluster", "name": "pg"}, "dependents": [{"kind": "Secret", "name": "pg-app"}]},
+    {"type": "deletesDependents", "target": {"kind": "Cluster", "name": "pg"}, "dependents": [{"kind": "Secret", "name": "pg-app"}]},
     {
-      "code": "deletesOwned",
+      "type": "deletesOwned",
       "target": {"kind": "Cluster", "name": "pg"},
       "objects": [{"kind": "ObjectStore", "name": "pg-backups"}, {"kind": "ScheduledBackup", "name": "pg-daily"}]
     },
-    {"code": "stays", "object": {"kind": "Secret", "name": "shared-s3"}, "reason": "usedByDatabase", "database": "orders"},
-    {"code": "madeUnlisted", "label": "zeabur.com/database=pg", "resources": ["backups.k8s.mariadb.com"]}
+    {"type": "stays", "object": {"kind": "Secret", "name": "shared-s3"}, "reason": "usedByDatabase", "database": "orders"},
+    {"type": "madeUnlisted", "label": "zeabur.com/database=pg", "resources": ["backups.k8s.mariadb.com"]}
   ]
 }

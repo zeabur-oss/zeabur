@@ -36,7 +36,7 @@
   ],
   "warnings": [
     {
-      "code": "tlsHostChanged",
+      "type": "tlsHostChanged",
       "route": "shop",
       "hostname": "store.example.test"
     }

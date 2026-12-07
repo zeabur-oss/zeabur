@@ -7,7 +7,7 @@
     }
   ],
   "warnings": [
-    {"code": "routeDeleted", "hostname": "shop.example.test", "route": {"kind": "Ingress", "name": "shop"}},
-    {"code": "httpOnly", "hostname": "www.example.test", "reason": "noIssuer"}
+    {"type": "routeDeleted", "hostname": "shop.example.test", "route": {"kind": "Ingress", "name": "shop"}},
+    {"type": "httpOnly", "hostname": "www.example.test", "reason": "noIssuer"}
   ]
 }
