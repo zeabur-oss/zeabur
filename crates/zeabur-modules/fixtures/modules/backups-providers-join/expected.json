@@ -14,11 +14,10 @@
         "finishedAt": "2026-10-14T02:03:00Z",
         "name": "nightly-1",
         "object": {
-          "group": "k8up.io",
+          "apiVersion": "k8up.io/v1",
+          "kind": "Backup",
           "name": "nightly-1",
-          "namespace": "shop",
-          "resource": "backups",
-          "version": "v1"
+          "namespace": "shop"
         },
         "outcome": "succeeded",
         "provider": "k8up",

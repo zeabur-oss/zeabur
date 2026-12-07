@@ -34,11 +34,11 @@ pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownersh
 pub use build_limits::{ProjectBuildLimits, is_build_quantity};
 pub use container::{
     Container, ContainerPort, ContainerResources, EnvVar, ImportedEnv, Mount, MountCategory,
-    PendingRestart, ProbeHandler, ProbeSummary, Probes, Quantities, ReadOnlyReason,
+    PendingRestart, ProbeHandler, ProbeSummary, Probes, ReadOnlyReason,
 };
 pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon};
 pub use diagnosis::{
-    AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultOrigin, Fixer, Incident,
+    AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultLayer, Fixer, Incident,
     IncidentKind, Message,
 };
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
@@ -48,6 +48,7 @@ pub use image_updates::{
     ImagePolicy, ImageUpdates, KEEL_ANNOTATIONS, KEEL_FORCE, KEEL_HOURLY, KEEL_MATCH_TAG,
     KEEL_POLICY, KEEL_POLL, KEEL_POLL_SCHEDULE, KEEL_TRIGGER, UpdateSetting, UpdateWindow, Weekday,
 };
+pub use kernel::quantity::ResourceList;
 pub use network::{
     Endpoint, InferredFrom, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol,
     ProtocolInference, Route, RouteMiddleware, RouteRule, RouteTls,
@@ -59,7 +60,7 @@ pub use project::{
 };
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
-pub use source::{ObjectRef, Origin, Source, SourceKind};
+pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
 pub use status::{AccessReview, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, CertificateState, DnsState, DomainCheck, DomainSetup, Hop,

@@ -206,6 +206,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_edit_may_name_its_resource_by_kind() {
+        let yaml = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: shop}\nspec:\n  replicas: 1\n  strategy: {type: Recreate}\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: app\n        image: example/app:1\n";
+        let edit = |resource: &str| {
+            json!([{"op": "edit",
+                "resource": {"group": "apps", "version": "v1", "resource": resource},
+                "name": "web", "yaml": yaml}])
+        };
+        let by_kind = preview(&cluster("0"), edit("Deployment")).await;
+        assert_eq!(by_kind["rollouts"][0]["strategy"], "Recreate", "{by_kind}");
+        assert_eq!(by_kind, preview(&cluster("0"), edit("deployments")).await);
+    }
+
+    #[tokio::test]
     async fn maintenance_on_a_serving_domain_does_not_list_it_as_starting() {
         let cluster = cluster("0");
         cluster.update(|s| {

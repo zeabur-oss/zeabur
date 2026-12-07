@@ -16,7 +16,7 @@ use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
 use zeabur_model::adapters::{api_group, controller_of};
 use zeabur_model::readiness::{self, Cause, GenericStatus, Status};
-use zeabur_model::{Message, Origin};
+use zeabur_model::{Evidence, Message, ObjectReference};
 
 /// The object that controls a Job, as far as a diagnosis reads it: its `status`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,14 +134,14 @@ impl<'a> JobFailure<'a> {
     }
 
     /// The fields the sentences rest on.
-    pub(super) fn evidence(&self) -> Vec<Origin> {
+    pub(super) fn evidence(&self) -> Vec<Evidence> {
         let mut evidence = vec![
-            Origin::field("Job", self.job, "status.conditions[type=Failed]".to_owned())
+            ObjectReference::field("Job", self.job, "status.conditions[type=Failed]".to_owned())
                 .with_value(self.reason),
         ];
         if let Some(owner) = &self.owner {
             evidence.push(
-                Origin::field(
+                ObjectReference::field(
                     owner.kind,
                     owner.name,
                     format!("status.conditions[type={}]", owner.cause.condition),

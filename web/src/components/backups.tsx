@@ -31,11 +31,12 @@ export function ObjectName({
   link,
   children,
 }: {
-  link?: Schemas.ObjectLink | null
+  link?: Schemas.ObjectReference | null
   children: ReactNode
 }) {
-  if (!link) return children
-  const { project, object } = objectPlace(link)
+  const place = link ? objectPlace(link) : undefined
+  if (!place) return children
+  const { project, object } = place
   return (
     <Link
       to="/projects/$project/objects"

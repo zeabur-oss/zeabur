@@ -41,6 +41,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { Input } from "@zeabur-oss/design-system/components/input"
+import { memoryOf, millicoresOf } from "@/lib/amount"
 
 /** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
@@ -150,8 +151,8 @@ function TemplateRow({
         <span className="type-meta text-muted-foreground">
           {t(
             "add.templateNeeds",
-            q.cpu(template.requests.cpuMillicores),
-            q.memory(template.requests.memoryBytes),
+            q.cpu(millicoresOf(template.requests) ?? 0),
+            q.memory(memoryOf(template.requests) ?? 0),
           )}
         </span>
         {absent.length > 0 ? (

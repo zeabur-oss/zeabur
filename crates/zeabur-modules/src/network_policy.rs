@@ -71,7 +71,7 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_model::adapters::selector::{is_empty, matches};
 use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, Origin, Severity, WorkloadKind};
+use zeabur_model::{Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, WorkloadKind};
 
 use crate::{Module, Read};
 
@@ -1137,7 +1137,7 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
             Some(Gap {
                 rule: BLOCKED_CONNECTION.to_owned(),
                 severity: Severity::Warning,
-                subject: Origin::object(to_kind, to_name),
+                subject: ObjectReference::object(to_kind, to_name),
                 service: Some(to.id.clone()),
                 message,
                 fix,
@@ -1207,7 +1207,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
     Some(Gap {
             rule: NO_NETWORK_POLICY.to_owned(),
             severity: Severity::Advice,
-            subject: Origin::object("Namespace", input.namespace),
+            subject: ObjectReference::object("Namespace", input.namespace),
             service: None,
             message: Message::new("gap.noNetworkPolicy")
                 .with("services", names.join(","))
@@ -1651,7 +1651,7 @@ mod tests {
         .unwrap();
         assert_eq!(gap.rule, NO_NETWORK_POLICY);
         assert_eq!(gap.severity, Severity::Advice);
-        assert_eq!(gap.subject, Origin::object("Namespace", "shop"));
+        assert_eq!(gap.subject, ObjectReference::object("Namespace", "shop"));
         assert_eq!(gap.message.params["services"], "web,api");
         // Only other projects lose access: the internet, egress and the ingress controller stay.
         assert_eq!(gap.message.params["cuts"], "otherNamespaces");

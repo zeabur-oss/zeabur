@@ -4,7 +4,7 @@ use k8s_openapi::api::core::v1::{Node, Pod, Service as KubeService, ServicePort}
 use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::{
-    Endpoint, InferredFrom, Origin, Port, PortAddress, PortAddressKind, PortProtocol,
+    Endpoint, InferredFrom, ObjectReference, Port, PortAddress, PortAddressKind, PortProtocol,
     ProtocolInference, RouteRule,
 };
 
@@ -87,7 +87,7 @@ pub fn ports(service: &KubeService) -> Vec<Port> {
             node_port: port.node_port,
             protocol: port_protocol(port),
             addresses: addresses(service, port.port),
-            origin: Origin::field(
+            origin: ObjectReference::field(
                 "Service",
                 service_name,
                 format!(
@@ -250,7 +250,11 @@ pub(crate) fn route_rules(ingress: &Ingress) -> Vec<RouteRule> {
             path_type: None,
             service: service.name.clone(),
             port: port(service),
-            origin: Origin::field("Ingress", name, "spec.defaultBackend.service".to_owned()),
+            origin: ObjectReference::field(
+                "Ingress",
+                name,
+                "spec.defaultBackend.service".to_owned(),
+            ),
         });
     let rules = spec
         .rules
@@ -268,7 +272,7 @@ pub(crate) fn route_rules(ingress: &Ingress) -> Vec<RouteRule> {
                         path_type: Some(entry.path_type.clone()),
                         service: service.name.clone(),
                         port: port(service),
-                        origin: Origin::field(
+                        origin: ObjectReference::field(
                             "Ingress",
                             name,
                             format!(

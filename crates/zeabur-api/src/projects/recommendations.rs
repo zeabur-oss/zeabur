@@ -14,7 +14,7 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{Origin, WorkloadKind, WorkloadRef};
+use zeabur_model::{ObjectReference, WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
 use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
 use zeabur_modules::vertical_pod_autoscaler::{self as vpa, AUTOSCALERS};
@@ -46,7 +46,7 @@ pub struct MeasuredWorkload {
     /// The workload.
     pub workload: WorkloadRef,
     /// Its autoscaler.
-    pub origin: Origin,
+    pub origin: ObjectReference,
     /// The suggestion for each container; empty until the recommender has measured the pods.
     pub containers: Vec<SuggestedRequests>,
 }
@@ -130,7 +130,7 @@ pub(crate) async fn get(
                         memory: s.memory,
                     })
                     .collect(),
-                origin: Origin::complete(
+                origin: ObjectReference::complete(
                     "autoscaling.k8s.io/v1",
                     AUTOSCALERS.kind,
                     Some(&project),

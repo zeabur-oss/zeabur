@@ -492,7 +492,10 @@ function AddDeviceBoundPasskey() {
 }
 
 /** Whether Zeabur keeps the setting, and whether the person may change it there. */
-function rightsOf(setting: { storedIn?: Schemas.Origin | null; canChange: Schemas.AccessReview }) {
+function rightsOf(setting: {
+  storedIn?: Schemas.ObjectReference | null
+  canChange: Schemas.AccessReview
+}) {
   const keeps = Boolean(setting.storedIn)
   return { keeps, editable: keeps && !setting.canChange.denied }
 }

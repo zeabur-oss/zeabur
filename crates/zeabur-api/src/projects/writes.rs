@@ -49,7 +49,7 @@ use axum::extract::State;
 use creations::{refuse_existing, served_kinds};
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
-    replica_sets_of_deleted,
+    replica_sets_of_deleted, with_plurals,
 };
 use edits::edited_objects;
 use namespace::compute_namespace;
@@ -446,6 +446,7 @@ pub(crate) async fn plan(
         state.settings.domains.cluster_issuer.as_deref(),
         request.clone(),
     )?;
+    let opened = with_plurals(cluster.as_ref(), opened).await?;
     let placed = if placements.is_empty() {
         Vec::new()
     } else {

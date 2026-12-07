@@ -188,7 +188,8 @@ pub fn status(
 #[cfg(test)]
 mod tests {
     use zeabur_model::{
-        Classification, ContainerTermination, ContainerWaiting, Origin, Provenance, Replicas,
+        Classification, ContainerTermination, ContainerWaiting, ObjectReference, Provenance,
+        Replicas,
     };
 
     use super::*;
@@ -220,7 +221,7 @@ mod tests {
                     managed_by: None,
                     warn_before_edit: false,
                 },
-                origin: Origin::object(kind.as_str(), "y"),
+                origin: ObjectReference::object(kind.as_str(), "y"),
                 owner_references: Vec::new(),
             },
             pods: Vec::new(),
@@ -242,7 +243,7 @@ mod tests {
             node: None,
             terminating: false,
             container_statuses: Vec::new(),
-            origin: Origin::object("Pod", "y-1"),
+            origin: ObjectReference::object("Pod", "y-1"),
         }
     }
 

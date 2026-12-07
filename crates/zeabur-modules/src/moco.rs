@@ -378,7 +378,7 @@ pub fn database(
     });
     Ok(Database {
         group: None,
-        origin: zeabur_model::Origin::complete(
+        origin: zeabur_model::ObjectReference::complete(
             "moco.cybozu.com/v1beta2",
             "MySQLCluster",
             Some(namespace),

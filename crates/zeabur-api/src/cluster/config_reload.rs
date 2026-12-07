@@ -10,7 +10,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
-use zeabur_model::Origin;
+use zeabur_model::ObjectReference;
 use zeabur_modules::reloader;
 
 use crate::error::{ApiError, Problems};
@@ -51,11 +51,11 @@ pub struct ConfigReloadView {
     /// Whether Reloader runs.
     pub reloader: ReloaderState,
     /// Its Deployments, when found.
-    pub deployments: Vec<Origin>,
+    pub deployments: Vec<ObjectReference>,
 }
 
 /// Reads whether Reloader runs, and its Deployments.
-pub(crate) async fn read(cluster: &dyn Cluster) -> (ReloaderState, Vec<Origin>) {
+pub(crate) async fn read(cluster: &dyn Cluster) -> (ReloaderState, Vec<ObjectReference>) {
     let resource = reloader::DEPLOYMENTS.resource();
     let metadata = match cluster.list_metadata(&resource, None).await {
         Ok(Some(list)) => list,
@@ -69,7 +69,7 @@ pub(crate) async fn read(cluster: &dyn Cluster) -> (ReloaderState, Vec<Origin>) 
         else {
             continue;
         };
-        origins.push(Origin::complete(
+        origins.push(ObjectReference::complete(
             "apps/v1",
             "Deployment",
             Some(namespace),

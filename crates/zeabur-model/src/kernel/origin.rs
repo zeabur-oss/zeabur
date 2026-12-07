@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct Origin {
+pub struct ObjectReference {
     /// The object's `apiVersion`, when the response stands alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_version: Option<String>,
@@ -31,16 +31,42 @@ pub struct Origin {
     pub namespace: Option<String>,
     /// The object's name.
     pub name: String,
+    /// The object's `metadata.uid`, where the response names one object instance, such as an
+    /// object an apply wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
+    /// The object's `metadata.resourceVersion`, where the response names one version of it, such
+    /// as the version an apply wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_version: Option<String>,
     /// The field inside the object, absent when the value is the object as a whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_path: Option<String>,
-    /// The value read at that field, as evidence names it (`4` at a quota's
-    /// `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
+}
+
+/// What a conclusion rests on: the object and field it read, and the value read there (`4` at a
+/// quota's `status.hard.requests.cpu`), when the value is what matters.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Evidence {
+    /// The object and field.
+    #[serde(flatten)]
+    pub object: ObjectReference,
+    /// The value read at that field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
 
-impl Origin {
+impl From<ObjectReference> for Evidence {
+    fn from(object: ObjectReference) -> Self {
+        Self {
+            object,
+            value: None,
+        }
+    }
+}
+
+impl ObjectReference {
     /// The object `kind`/`name` of the projected namespace, as a whole.
     #[must_use]
     pub fn object(kind: &str, name: &str) -> Self {
@@ -49,8 +75,9 @@ impl Origin {
             kind: kind.to_owned(),
             namespace: None,
             name: name.to_owned(),
+            uid: None,
+            resource_version: None,
             field_path: None,
-            value: None,
         }
     }
 
@@ -72,12 +99,12 @@ impl Origin {
         }
     }
 
-    /// This origin with the value read at it.
+    /// The evidence of the value read at this reference.
     #[must_use]
-    pub fn with_value(self, value: impl Into<String>) -> Self {
-        Self {
+    pub fn with_value(self, value: impl Into<String>) -> Evidence {
+        Evidence {
+            object: self,
             value: Some(value.into()),
-            ..self
         }
     }
 

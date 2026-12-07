@@ -18,7 +18,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zeabur_core::message::Message;
-use zeabur_core::origin::Origin;
+use zeabur_core::origin::ObjectReference;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::core::v1::{
@@ -312,7 +312,7 @@ fn over(
     let quota = quota.metadata.name.as_deref()?;
     let name = workload.object.target.name.as_str();
     let field = |part: &str| {
-        Origin::complete("v1", "ResourceQuota", Some(project), quota)
+        ObjectReference::complete("v1", "ResourceQuota", Some(project), quota)
             .with_field(format!("status.{part}.{resource}"))
     };
     let mut problem = Problem::new(

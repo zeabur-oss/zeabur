@@ -28,6 +28,6 @@
       }
     ],
     "lastSeenAt": "2026-10-15T11:50:00Z",
-    "fault": {"origin": "cluster", "fixer": "clusterAdmin"}
+    "fault": {"layer": "cluster", "fixer": "clusterAdmin"}
   }
 ]

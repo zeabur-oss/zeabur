@@ -25,35 +25,32 @@ describe("objectKey", () => {
   })
 })
 
-// The server names each backup object; a row opens that object in its own namespace.
+// The server names each backup object by its ObjectReference; a row opens it in its own namespace.
 describe("objectPlace", () => {
-  const link = (group: string, resource: string, namespace: string, name: string) => ({
-    namespace,
-    group,
-    version: "v1",
-    resource,
-    name,
-  })
-
-  test("opens the object the server named, for K8up, Velero and CloudNativePG", () => {
+  test("opens the object the server named, by its kind", () => {
     const cases = [
-      [link("k8up.io", "backups", "shop", "run-1"), "shop", "k8up.io/v1/backups/run-1"],
-      [link("velero.io", "schedules", "velero", "daily"), "velero", "velero.io/v1/schedules/daily"],
       [
-        link("postgresql.cnpg.io", "backups", "shop", "db-1"),
+        { apiVersion: "k8up.io/v1", kind: "Backup", namespace: "shop", name: "run-1" },
         "shop",
-        "postgresql.cnpg.io/v1/backups/db-1",
+        "k8up.io/v1/Backup/run-1",
+      ],
+      [
+        { apiVersion: "velero.io/v1", kind: "Schedule", namespace: "velero", name: "daily" },
+        "velero",
+        "velero.io/v1/Schedule/daily",
+      ],
+      [
+        { apiVersion: "v1", kind: "Pod", namespace: "shop", name: "web-1" },
+        "shop",
+        "core/v1/Pod/web-1",
       ],
     ] as const
-    for (const [address, project, object] of cases) {
-      const place = objectPlace(address)
-      expect(place).toEqual({ project, object })
-      expect(parseObjectKey(place.object)).toEqual({
-        group: address.group,
-        version: address.version,
-        resource: address.resource,
-        name: address.name,
-      })
-    }
+    for (const [reference, project, object] of cases)
+      expect(objectPlace(reference)).toEqual({ project, object })
+  })
+
+  test("a reference without its namespace or apiVersion opens nowhere", () => {
+    expect(objectPlace({ kind: "Backup", namespace: "shop", name: "run-1" })).toBeUndefined()
+    expect(objectPlace({ apiVersion: "k8up.io/v1", kind: "Backup", name: "run-1" })).toBeUndefined()
   })
 })

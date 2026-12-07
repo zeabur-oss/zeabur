@@ -21,7 +21,7 @@
     ],
     "fault": {
       "fixer": "you",
-      "origin": "unknown"
+      "layer": "unknown"
     },
     "fix": {
       "key": "diagnosis.unexplained.fix.notReady",

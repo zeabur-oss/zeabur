@@ -11,7 +11,7 @@ use crate::health::Health;
 pub use crate::kernel::data_store::DataStore;
 use crate::network::{Endpoint, Route};
 use crate::provenance::Provenance;
-use crate::source::{ObjectRef, Origin};
+use crate::source::{ObjectRef, ObjectReference};
 use crate::workload::WorkloadSummary;
 
 /// One namespace projected into services, the resources around them and how they relate.
@@ -322,7 +322,7 @@ pub struct Resource {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared_variables: bool,
     /// The resource object.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// How a workload uses a resource.
@@ -363,7 +363,7 @@ pub struct Relation {
     pub kind: RelationKind,
     /// Where the reference is written: in the workload, or for `Selector`, `Route`,
     /// `ScaleTarget` and `Owner` in the resource.
-    pub origin: Origin,
+    pub origin: ObjectReference,
 }
 
 /// The resource kinds' Kubernetes names.

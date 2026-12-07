@@ -4,7 +4,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 pub use crate::kernel::message::Message;
-use crate::source::Origin;
+use crate::source::Evidence;
 
 /// What kind of failure a diagnosis explains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -60,7 +60,7 @@ pub struct Diagnosis {
     /// What to do about it, in one sentence.
     pub fix: Message,
     /// The status fields and events it rests on.
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<Evidence>,
     /// When it last happened, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_at: Option<Timestamp>,
@@ -125,13 +125,13 @@ impl DiagnosisGroup {
     }
 }
 
-/// Where the cause of a failure lies, so a cluster's fault never reads as the reader's.
+/// The layer the cause of a failure lies in, so a cluster's fault never reads as the reader's.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub enum FaultOrigin {
+pub enum FaultLayer {
     /// The program in the image: it exits, crashes or does not answer.
     Code,
     /// How the service is set up: its command, ports, probes, variables, image name or limits.
@@ -170,10 +170,10 @@ pub enum Fixer {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Fault {
-    /// Where the cause lies.
-    pub origin: FaultOrigin,
-    /// The component or upstream service, for [`FaultOrigin::Component`] and
-    /// [`FaultOrigin::Upstream`]. A component is named as Zeabur Catalog names it: the
+    /// The layer the cause lies in.
+    pub layer: FaultLayer,
+    /// The component or upstream service, for [`FaultLayer::Component`] and
+    /// [`FaultLayer::Upstream`]. A component is named as Zeabur Catalog names it: the
     /// component (`cert-manager`, `metrics-server`), or the capability (`ingress`) when any of its
     /// components can serve it. Otherwise `cluster-dns`, `node/<name>`, or a registry's host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,11 +183,11 @@ pub struct Fault {
 }
 
 impl Fault {
-    /// A fault of `origin` that `fixer` removes.
+    /// A fault in `layer` that `fixer` removes.
     #[must_use]
-    pub const fn new(origin: FaultOrigin, fixer: Fixer) -> Self {
+    pub const fn new(layer: FaultLayer, fixer: Fixer) -> Self {
         Self {
-            origin,
+            layer,
             component: None,
             fixer,
         }
@@ -258,7 +258,7 @@ pub struct Incident {
     /// The projects it reaches, sorted.
     pub projects: Vec<String>,
     /// The objects and fields it rests on.
-    pub evidence: Vec<Origin>,
+    pub evidence: Vec<Evidence>,
     /// Since when, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,

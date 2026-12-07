@@ -11,8 +11,8 @@ use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
-    Citation, Container, Fix, FixKind, FixValues, Gap, HttpRouteExt, Message, Origin, ParentKey,
-    Project, Service, Severity, WorkloadKind, WorkloadRef, accepted,
+    Citation, Container, Fix, FixKind, FixValues, Gap, HttpRouteExt, Message, ObjectReference,
+    ParentKey, Project, Service, Severity, WorkloadKind, WorkloadRef, accepted,
 };
 
 /// What a rule may look at.
@@ -115,7 +115,7 @@ const STARTING_MEMORY_LIMIT: &str = "256Mi";
 /// limit stays unset when the container sets none.
 fn starting_resources(container: &Container) -> FixValues {
     let set = container.resources.clone().unwrap_or_default();
-    let or = |value: Option<String>, start: &str| Some(value.unwrap_or_else(|| start.to_owned()));
+    let or = |value: Option<&str>, start: &str| Some(value.unwrap_or(start).to_owned());
     let amounts = |entries: [(&str, Option<String>); 2]| -> BTreeMap<String, String> {
         entries
             .into_iter()
@@ -125,12 +125,15 @@ fn starting_resources(container: &Container) -> FixValues {
     FixValues::Resources {
         container: container.name.clone(),
         requests: amounts([
-            ("cpu", or(set.requests.cpu, STARTING_CPU)),
-            ("memory", or(set.requests.memory, STARTING_MEMORY)),
+            ("cpu", or(set.requests.get("cpu"), STARTING_CPU)),
+            ("memory", or(set.requests.get("memory"), STARTING_MEMORY)),
         ]),
         limits: amounts([
-            ("cpu", set.limits.cpu),
-            ("memory", or(set.limits.memory, STARTING_MEMORY_LIMIT)),
+            ("cpu", set.limits.get("cpu").map(str::to_owned)),
+            (
+                "memory",
+                or(set.limits.get("memory"), STARTING_MEMORY_LIMIT),
+            ),
         ]),
     }
 }
@@ -203,9 +206,12 @@ impl Rule for ResourceLimits {
             for container in service.containers.iter().filter(|c| !c.init) {
                 let resources = container.resources.clone().unwrap_or_default();
                 let missing: Vec<&str> = [
-                    ("requests.cpu", resources.requests.cpu.is_none()),
-                    ("requests.memory", resources.requests.memory.is_none()),
-                    ("limits.memory", resources.limits.memory.is_none()),
+                    ("requests.cpu", resources.requests.get("cpu").is_none()),
+                    (
+                        "requests.memory",
+                        resources.requests.get("memory").is_none(),
+                    ),
+                    ("limits.memory", resources.limits.get("memory").is_none()),
                 ]
                 .into_iter()
                 .filter_map(|(field, absent)| absent.then_some(field))
@@ -366,7 +372,7 @@ impl Rule for IngressToHttpRoute {
                 gaps.push(Gap {
                     rule: self.id().to_owned(),
                     severity: Severity::Warning,
-                    subject: Origin::object("Ingress", &route.name),
+                    subject: ObjectReference::object("Ingress", &route.name),
                     service: None,
                     message: Message::new("gap.ingressToHttpRoute.retired")
                         .with("ingress", &route.name)
@@ -479,7 +485,7 @@ impl Rule for DanglingRoute {
 }
 
 impl DanglingRoute {
-    fn gap(self, subject: Origin, message: Message, fix: Fix) -> Gap {
+    fn gap(self, subject: ObjectReference, message: Message, fix: Fix) -> Gap {
         Gap {
             rule: self.id().to_owned(),
             severity: Severity::Warning,
@@ -518,7 +524,7 @@ impl DanglingRoute {
         }
         Some(
             self.gap(
-                Origin::field(kind, name, path),
+                ObjectReference::field(kind, name, path),
                 Message::new("gap.danglingRoute.noService")
                     .with("kind", kind)
                     .with("route", name)
@@ -560,7 +566,7 @@ impl DanglingRoute {
         let index = first?;
         Some(
             self.gap(
-                Origin::field(
+                ObjectReference::field(
                     "HTTPRoute",
                     route.route_name(),
                     format!("spec.parentRefs[{index}]"),
@@ -586,7 +592,7 @@ impl DanglingRoute {
             route.gateway_parent_statuses().collect()
         } else {
             return Some(self.gap(
-                Origin::field(
+                ObjectReference::field(
                     "HTTPRoute",
                     route.route_name(),
                     "spec.parentRefs".to_owned(),
@@ -609,7 +615,7 @@ impl DanglingRoute {
             message = message.with("reason", *reason);
         }
         Some(self.gap(
-            Origin::field("HTTPRoute", route.route_name(), "status.parents".to_owned()),
+            ObjectReference::field("HTTPRoute", route.route_name(), "status.parents".to_owned()),
             message,
             plan("domains.parent", &[("route", route.route_name())]),
         ))
@@ -690,7 +696,7 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
         .map(|class| Gap {
             rule: "retired-ingress-controller".to_owned(),
             severity: Severity::Warning,
-            subject: Origin::object("IngressClass", &class.name),
+            subject: ObjectReference::object("IngressClass", &class.name),
             service: None,
             message: Message::new("gap.retiredIngressController")
                 .with("class", &class.name)
@@ -707,7 +713,7 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
                 .map(|namespace| Gap {
                     rule: "project-without-network-policy".to_owned(),
                     severity: Severity::Warning,
-                    subject: Origin::object("Namespace", &namespace.name),
+                    subject: ObjectReference::object("Namespace", &namespace.name),
                     service: None,
                     message: Message::new("gap.projectWithoutNetworkPolicy")
                         .with("namespace", &namespace.name)
@@ -746,7 +752,10 @@ mod tests {
         ];
         let gaps = cluster_gaps(&classes, &[]);
         assert_eq!(gaps.len(), 1);
-        assert_eq!(gaps[0].subject, Origin::object("IngressClass", "nginx"));
+        assert_eq!(
+            gaps[0].subject,
+            ObjectReference::object("IngressClass", "nginx")
+        );
         assert_eq!(gaps[0].fix.kind, FixKind::Install);
         assert_eq!(gaps[0].fix.id, "traefik");
         assert_eq!(
@@ -776,8 +785,8 @@ mod tests {
         let mut labelled = namespaces.to_vec();
         labelled.push(namespace("traefik", false, true, false));
         let gaps = cluster_gaps(&[], &labelled);
-        let subjects: Vec<&Origin> = gaps.iter().map(|g| &g.subject).collect();
-        assert_eq!(subjects, [&Origin::object("Namespace", "shop")]);
+        let subjects: Vec<&ObjectReference> = gaps.iter().map(|g| &g.subject).collect();
+        assert_eq!(subjects, [&ObjectReference::object("Namespace", "shop")]);
         let objects: Value = serde_json::from_str(&gaps[0].fix.params["objects"]).unwrap();
         assert_eq!(objects, json!([project_policy("shop")]));
     }
@@ -802,7 +811,7 @@ mod tests {
         let found = Gap {
             rule: "rule-no-list-names".to_owned(),
             severity: Severity::Advice,
-            subject: Origin::object("PersistentVolumeClaim", "data"),
+            subject: ObjectReference::object("PersistentVolumeClaim", "data"),
             service: None,
             message: Message::new("gap.module"),
             fix: Fix::new(FixKind::Install, "k8up"),

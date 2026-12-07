@@ -24,6 +24,42 @@ const USERS: [&str; 6] = [
     "cronjobs.batch",
 ];
 
+/// `request` with each `delete` and `edit` that names its resource by kind, as an
+/// [`ObjectReference`] does, named by the resource's plural instead, from the cluster's discovery.
+/// A plural is lowercase [k8s-names], so a resource with an uppercase letter is a kind. A kind the
+/// cluster does not serve stays, and reading the object fails as for any unknown resource.
+///
+/// [`ObjectReference`]: zeabur_model::ObjectReference
+/// [k8s-names]: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
+pub(super) async fn with_plurals(
+    cluster: &dyn Cluster,
+    mut request: PlanRequest,
+) -> Result<PlanRequest, ApiError> {
+    let by_kind = |c: &Change| {
+        matches!(c, Change::Delete { resource, .. } | Change::Edit { resource, .. }
+            if resource.resource.chars().any(|ch| ch.is_ascii_uppercase()))
+    };
+    if !request.changes.iter().any(by_kind) {
+        return Ok(request);
+    }
+    let served = cluster
+        .served_resources()
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's APIs")))?;
+    for change in &mut request.changes {
+        if let Change::Delete { resource, .. } | Change::Edit { resource, .. } = change
+            && let Some(found) = served.iter().find(|s| {
+                let (group, version, kind) =
+                    (&resource.group, &resource.version, &resource.resource);
+                s.group == *group && s.version == *version && s.kind == *kind
+            })
+        {
+            resource.resource.clone_from(&found.resource);
+        }
+    }
+    Ok(request)
+}
+
 /// Refuses deleting a workload with what only it uses (`owned`) when the person may not list
 /// what could use those objects (`unreadable`): an object a pod or workload they cannot see
 /// uses would look as if only the workload used it.

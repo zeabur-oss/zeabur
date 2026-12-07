@@ -8,6 +8,6 @@
       "params": {"container": "worker", "restarts": "5", "exitCode": "127", "reason": "Error"}
     },
     "fix": {"key": "diagnosis.crashLoop.fix.command", "params": {"container": "worker"}},
-    "fault": {"origin": "configuration", "fixer": "you"}
+    "fault": {"layer": "configuration", "fixer": "you"}
   }
 ]

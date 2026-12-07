@@ -11,8 +11,8 @@ function namespace(name: string, over: Partial<NamespaceUsage> = {}): NamespaceU
     adopted: false,
     system: false,
     pods: 1,
-    requests: { cpuMillicores: 100, memoryBytes: 128 * MiB },
-    limits: { cpuMillicores: 0, memoryBytes: 0 },
+    requests: { cpu: "100m", memory: "128Mi" },
+    limits: { cpu: "0", memory: "0" },
     unlimited: { cpu: 1, memory: 1 },
     ...over,
   } as NamespaceUsage
@@ -22,7 +22,7 @@ describe("cluster usage", () => {
   test("a row leads with measured use, and with what it reserves before metrics answer", () => {
     const reservedOnly = namespace("shop")
     const measured = namespace("shop", {
-      usage: { cpuMillicores: 40, memoryBytes: 300 * MiB, pods: 1 },
+      usage: { cpu: "40m", memory: "300Mi", pods: "1" },
     })
     expect(lead(reservedOnly, "memory")).toBe(128 * MiB)
     expect(lead(measured, "memory")).toBe(300 * MiB)
@@ -36,7 +36,7 @@ describe("cluster usage", () => {
         namespace("lab"),
         namespace("big", {
           adopted: true,
-          requests: { cpuMillicores: 100, memoryBytes: 900 * MiB },
+          requests: { cpu: "100m", memory: "900Mi" },
         }),
       ],
       "memory",
@@ -53,7 +53,7 @@ describe("cluster usage", () => {
   })
 
   test("the maximum is known only when every pod sets a limit", () => {
-    const limits = { cpuMillicores: 1000, memoryBytes: 512 * MiB }
+    const limits = { cpu: "1", memory: "512Mi" }
     const someUnlimited = namespace("shop", { limits, unlimited: { cpu: 0, memory: 1 } })
     const allLimited = namespace("shop", { limits, unlimited: { cpu: 0, memory: 0 } })
     expect(maximum(someUnlimited, "memory")).toBeUndefined()

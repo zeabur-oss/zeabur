@@ -1313,6 +1313,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_object_opens_by_its_kind_as_by_its_plural() {
+        let cluster = cluster_with_a_certificate();
+        let by_plural = get(
+            &cluster,
+            "/api/v1/projects/shop/objects/cert-manager.io/v1/certificates/shop-tls",
+        )
+        .await;
+        let by_kind = get(
+            &cluster,
+            "/api/v1/projects/shop/objects/cert-manager.io/v1/Certificate/shop-tls",
+        )
+        .await;
+        assert_eq!(by_kind, by_plural);
+        let (status, _, body) = call(
+            app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/objects/cert-manager.io/v1/Widget/shop-tls",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+
+    #[tokio::test]
     async fn every_object_of_a_project_is_readable_as_yaml() {
         let cluster = cluster_with_a_certificate();
         let object = get(
@@ -1679,17 +1702,17 @@ mod tests {
         assert_eq!(node["problems"][0]["type"], "MemoryPressure");
         assert_eq!(
             node["allocatable"],
-            json!({"cpuMillicores": 1900, "memoryBytes": 1800 << 20, "pods": 110})
+            json!({"cpu": "1900m", "memory": "1800Mi", "pods": "110"})
         );
         assert_eq!(
             node["requests"],
-            json!({"cpuMillicores": 250, "memoryBytes": 512 << 20, "pods": 1})
+            json!({"cpu": "250m", "memory": "512Mi", "pods": "1"})
         );
-        assert_eq!(node["limits"]["memoryBytes"], 1 << 30);
+        assert_eq!(node["limits"]["memory"], "1Gi");
         assert!(node.get("usage").is_none());
         assert_eq!(list["metrics"], "not-installed");
         assert_eq!(list["podScan"], "complete");
-        assert_eq!(list["totals"]["requests"]["cpuMillicores"], 250);
+        assert_eq!(list["totals"]["requests"]["cpu"], "250m");
 
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
@@ -1710,8 +1733,8 @@ mod tests {
             s.forbidden_resources.insert("pods".to_owned());
         });
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
-        assert_eq!(list["items"][0]["usage"]["cpuMillicores"], 480);
-        assert_eq!(list["items"][0]["usage"]["memoryBytes"], 1 << 30);
+        assert_eq!(list["items"][0]["usage"]["cpu"], "480m");
+        assert_eq!(list["items"][0]["usage"]["memory"], "1Gi");
         assert_eq!(list["metrics"], "available");
         assert_eq!(list["podScan"], "unreadable");
         assert!(list["items"][0].get("requests").is_none());
@@ -1793,7 +1816,7 @@ mod tests {
         });
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
         assert!(list["items"][0].get("memory").is_none(), "{list}");
-        assert_eq!(list["items"][0]["usage"]["memoryBytes"], 1 << 30);
+        assert_eq!(list["items"][0]["usage"]["memory"], "1Gi");
         assert_eq!(list["errors"][0]["details"]["kind"], "pods");
     }
 
