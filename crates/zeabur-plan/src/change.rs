@@ -1268,13 +1268,14 @@ pub enum Fill {
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.
     S3Keys(S3Keys),
-    /// A value the server got that the person never saw, such as a GitHub App's private key,
-    /// under `key`. It travels sealed, bound to the object, the key, the person and an expiry.
+    /// Values the server got that the person never saw, such as a GitHub App's private key,
+    /// under `keys`. They travel sealed together, bound to the object, the keys, the person and
+    /// an expiry.
     #[serde(rename_all = "camelCase")]
     Sealed {
-        /// The `stringData` key.
-        key: String,
-        /// The sealed value.
+        /// The `stringData` keys.
+        keys: Vec<String>,
+        /// The sealed values.
         sealed: String,
     },
 }

@@ -7,8 +7,8 @@
 //! | `POST /api/v1/cluster/github-app/manifest` | a sealed `state` for GitHub's manifest flow, bound to the person for an hour |
 //! | `GET /api/v1/cluster/github-app/form` | where the page [`CONTINUE_PATH`] sends the manifest, and the manifest |
 //! | `POST /api/v1/cluster/github-app/conversion` | turns the code GitHub sent back into the App, and plans storing it; writes nothing |
-//! | `POST /api/v1/cluster/github-app/plan` | what granting an installation to projects writes, and a token; writes nothing |
-//! | `POST /api/v1/cluster/github-app/apply` | carries out a plan by its token |
+//! | `POST /api/v1/cluster/github-app/plan` | what granting an installation to projects writes; writes nothing |
+//! | `POST /api/v1/cluster/github-app/apply` | sends the writes of a plan |
 //! | `GET /api/v1/projects/{p}/github-app` | the installations granted to the project, and the repositories each can build |
 //!
 //! Zeabur Builder reads the App from the Secret [`SECRET`] in [`NAMESPACE`] (`app-id`,
@@ -22,8 +22,8 @@
 //! from the web interface's page [`CONTINUE_PATH`], which the server sends with GitHub's origin
 //! in `form-action`; every other page keeps `'self'`. GitHub sends the browser back with a code and
 //! the `state`; the conversion opens the `state`, checks it is the person's and fresh, and
-//! exchanges the code once. The private key and the webhook secret travel only in the sealed plan
-//! token, and the plan shows the Secret with its values hidden.
+//! exchanges the code once. The private key and the webhook secret travel only sealed to the
+//! Secret, the person and ten minutes, and the plan shows the Secret with its values hidden.
 //!
 //! Project members cannot read `builder-system`, so a grant also writes what the project may
 //! build into the project: the ConfigMap [`PROJECT_CONFIG_MAP`], one key per installation, with
@@ -41,21 +41,20 @@ use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_kube::k8s_openapi::ByteString;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
+use zeabur_plan::Write;
 
 use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
 use crate::github::{self, Conversion, GitHub};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError, token_problem};
+use crate::plan_token as token;
 use crate::projects::namespace::Permission;
 use crate::views::UnreadableView;
+use crate::writes::{self, ClusterWrite, Sealer, WriteTarget};
 
 /// Zeabur Builder's namespace.
 pub const NAMESPACE: &str = "builder-system";
@@ -71,7 +70,6 @@ pub const LABEL: &str = "zeabur.com/github-app";
 pub const PAGE_ANNOTATION: &str = "builder.zeabur.com/github-app";
 /// The web interface's page that sends the manifest to GitHub.
 pub const CONTINUE_PATH: &str = "/cluster/github-app/continue";
-const PLAN_PREFIX: &str = "gha1.";
 const STATE_PREFIX: &str = "ghs1.";
 /// How long the manifest flow may take, as long as GitHub keeps the code.
 const STATE_SECONDS: i64 = 60 * 60;
@@ -189,35 +187,6 @@ pub struct GitHubGrantRequest {
     pub namespaces: Vec<String>,
 }
 
-/// What a write does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum GitHubAppWriteAction {
-    /// Creates the object.
-    Create,
-    /// Changes it.
-    Patch,
-}
-
-/// One object a plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GitHubAppWrite {
-    /// What it does.
-    pub action: GitHubAppWriteAction,
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace.
-    pub namespace: String,
-    /// The object as it is, YAML; absent for a creation and for a Secret.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_yaml: Option<String>,
-    /// The object as it will be, YAML, a Secret's values hidden.
-    pub after_yaml: Option<String>,
-}
-
 /// What the person should know before applying a plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -232,31 +201,30 @@ pub enum GitHubAppWarning {
     RemovesNamespaces,
 }
 
-/// A plan, and the token that applies it.
+/// A plan: the writes to send to `apply`.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubAppPlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
     /// The writes, in order; empty when nothing changes.
-    pub writes: Vec<GitHubAppWrite>,
+    pub writes: Vec<ClusterWrite>,
+    /// When the sealed values of the writes stop opening; absent when none are sealed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<Timestamp>,
     /// What to know first.
     pub warnings: Vec<GitHubAppWarning>,
 }
 
-/// The token of a plan to apply.
+/// The writes of a plan to send.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct GitHubAppApply {
-    /// The token a plan returned.
-    pub token: String,
+    /// The writes the plan returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// What an apply wrote.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct GitHubAppApplied {
-    /// The objects written, `Kind/namespace/name`.
+    /// The objects written, `Kind/name`.
     pub written: Vec<String>,
 }
 
@@ -299,29 +267,6 @@ struct FlowState {
     person: String,
     groups: Vec<String>,
     request: GitHubManifestRequest,
-    expires_at: i64,
-}
-
-/// What a plan carries out, with what it read from GitHub.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "camelCase")]
-enum Intent {
-    Save {
-        app: Conversion,
-        api_url: String,
-    },
-    Grant {
-        installation: ProjectInstallation,
-        namespaces: Vec<String>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    intent: Intent,
-    versions: BTreeMap<String, String>,
     expires_at: i64,
 }
 
@@ -800,7 +745,7 @@ pub(crate) async fn form(
 }
 
 /// Turns the code GitHub sent back into the App, and plans storing it in Builder's Secret;
-/// writes nothing. The private key and the webhook secret travel only sealed in the token.
+/// writes nothing. The private key and the webhook secret travel only sealed.
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/conversion", tag = "cluster",
     operation_id = "convertGitHubApp", request_body = GitHubConversionRequest,
     responses((status = 200, body = GitHubAppPlan),
@@ -817,11 +762,9 @@ pub(crate) async fn conversion(
     if (state.clock)().as_second() >= opened.expires_at {
         return Err(flow_problem());
     }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
+    let sealer = Sealer::new(&state, cluster.as_ref()).await?;
+    let person = sealer.person();
+    if (person.username.as_str(), person.groups.as_slice())
         != (opened.person.as_str(), opened.groups.as_slice())
     {
         return Err(person_mismatch());
@@ -834,8 +777,12 @@ pub(crate) async fn conversion(
     .convert(&request.code)
     .await
     .map_err(|e| github_problem(&e))?;
-    let intent = Intent::Save { app, api_url: api };
-    planned(&state, cluster.as_ref(), identity, intent).await
+    let (writes, warnings) = save(cluster.as_ref(), &sealer, &app, &api).await?;
+    Ok(Json(GitHubAppPlan {
+        writes,
+        expires_at: Some(sealer.expires_at()),
+        warnings,
+    }))
 }
 
 /// Plans granting an installation to projects: Builder's grant, and the repositories it can read
@@ -865,10 +812,6 @@ pub(crate) async fn plan(
             "Choose an installation and projects by their names.",
         ));
     }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let (issuer, key, api) = credentials(cluster.as_ref(), &state.settings.github.api_url).await?;
     let now = (state.clock)();
     let jwt = github::jwt(&issuer, &key, now.as_second()).map_err(|e| problem(Kind::Invalid, e))?;
@@ -897,64 +840,13 @@ pub(crate) async fn plan(
             .collect(),
         refreshed_at: now,
     };
-    let intent = Intent::Grant {
-        installation,
-        namespaces: namespaces.into_iter().collect(),
-    };
-    planned(&state, cluster.as_ref(), identity, intent).await
-}
-
-async fn planned(
-    state: &AppState,
-    cluster: &dyn Cluster,
-    identity: zeabur_kube::Identity,
-    intent: Intent,
-) -> Result<Json<GitHubAppPlan>, ApiError> {
-    let Computed {
-        versions,
-        writes,
-        warnings,
-    } = compute(cluster, &intent).await?;
-    let expires_at = token::expiry((state.clock)())?;
-    let claims = Claims {
-        person: identity.username,
-        groups: identity.groups,
-        intent,
-        versions,
-        expires_at: expires_at.as_second(),
-    };
+    let namespaces: Vec<String> = namespaces.into_iter().collect();
+    let (writes, warnings) = grant(cluster.as_ref(), &installation, &namespaces).await?;
     Ok(Json(GitHubAppPlan {
-        token: sealed(state, PLAN_PREFIX, &claims)?,
-        expires_at,
-        writes: writes
-            .iter()
-            .map(|w| GitHubAppWrite {
-                action: w.action,
-                kind: w.target.kind.clone(),
-                name: w.target.name.clone(),
-                namespace: w.target.namespace.clone(),
-                before_yaml: w.before.as_ref().and_then(yaml),
-                after_yaml: yaml(&w.shown),
-            })
-            .collect(),
+        writes,
+        expires_at: None,
         warnings,
     }))
-}
-
-/// One write of a plan. `body`, `before` and `shown` are JSON: the write sends the body, and the
-/// plan shows the other two as YAML.
-struct Planned {
-    target: ObjectTarget,
-    body: WriteBody,
-    action: GitHubAppWriteAction,
-    before: Option<Value>,
-    shown: Value,
-}
-
-struct Computed {
-    versions: BTreeMap<String, String>,
-    writes: Vec<Planned>,
-    warnings: Vec<GitHubAppWarning>,
 }
 
 fn version(object: Option<&DynamicObject>) -> String {
@@ -963,58 +855,43 @@ fn version(object: Option<&DynamicObject>) -> String {
         .unwrap_or_default()
 }
 
-/// The write that makes `after` exist at `target`, replacing `/data` of `before` with `data`;
-/// `shown` is what the plan shows.
+/// The write that makes `after` exist at `target`: its creation, or a patch of `before` that
+/// replaces `/data` with `data` and then adds `extra`. `shown` is what the plan shows.
 fn put(
-    target: ObjectTarget,
+    target: WriteTarget,
     before: Option<&DynamicObject>,
     after: Value,
     data: &impl Serialize,
-    shown: Value,
+    shown: &Value,
     extra: Vec<Value>,
-) -> Result<Planned, ApiError> {
+) -> Result<ClusterWrite, ApiError> {
     Ok(match before {
-        None => Planned {
-            target,
-            body: WriteBody::Create(after),
-            action: GitHubAppWriteAction::Create,
-            before: None,
-            shown,
-        },
+        None => ClusterWrite::create(target, after, shown),
         Some(before) => {
-            let mut ops = vec![
+            let mut operations = vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
                 json!({"op": "add", "path": "/data", "value": to_json(data)?}),
             ];
-            ops.extend(extra);
-            Planned {
-                before: (target.kind != "Secret")
-                    .then(|| to_json(before))
-                    .transpose()?,
+            operations.extend(extra);
+            let before = (target.kind != "Secret")
+                .then(|| to_json(before))
+                .transpose()?;
+            ClusterWrite::new(
                 target,
-                body: WriteBody::JsonPatch(Value::Array(ops)),
-                action: GitHubAppWriteAction::Patch,
-                shown,
-            }
+                Write::Patch { operations },
+                before.as_ref(),
+                Some(shown),
+            )
         }
     })
 }
 
-async fn compute(cluster: &dyn Cluster, intent: &Intent) -> Result<Computed, ApiError> {
-    match intent {
-        Intent::Save { app, api_url } => save(cluster, app, api_url).await,
-        Intent::Grant {
-            installation,
-            namespaces,
-        } => grant(cluster, installation, namespaces).await,
-    }
-}
-
 async fn save(
     cluster: &dyn Cluster,
+    sealer: &Sealer,
     app: &Conversion,
     api_url: &str,
-) -> Result<Computed, ApiError> {
+) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
     let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
     if find(cluster, &namespace, "", NAMESPACE).await?.is_none() {
         return Err(problem(
@@ -1023,18 +900,30 @@ async fn save(
         ));
     }
     let before = find(cluster, &secrets(), NAMESPACE, SECRET).await?;
+    // The private key and the webhook secret were never shown, so they travel sealed.
+    let mut sealed = BTreeMap::from([("private-key", app.pem.clone())]);
+    if let Some(secret) = app.webhook_secret.as_ref().filter(|s| !s.is_empty()) {
+        sealed.insert("webhook-secret", secret.clone());
+    }
     let mut values = BTreeMap::from([
         ("app-id", app.id.to_string()),
         ("client-id", app.client_id.clone()),
-        ("private-key", app.pem.clone()),
     ]);
-    if let Some(secret) = app.webhook_secret.as_ref().filter(|s| !s.is_empty()) {
-        values.insert("webhook-secret", secret.clone());
-    }
     if api_url.trim_end_matches('/') != crate::settings::GITHUB_API {
         values.insert("api-url", api_url.to_owned());
     }
-    let secret = |string_data: BTreeMap<String, String>, data| Secret {
+    let string_data = |value: &dyn Fn(&str) -> String| -> BTreeMap<String, String> {
+        values
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), value(v)))
+            .chain(
+                sealed
+                    .keys()
+                    .map(|k| ((*k).to_owned(), value(zeabur_plan::FILLED_AT_APPLY))),
+            )
+            .collect()
+    };
+    let secret = |string_data: BTreeMap<String, String>| Secret {
         metadata: ObjectMeta {
             name: Some(SECRET.to_owned()),
             namespace: Some(NAMESPACE.to_owned()),
@@ -1045,60 +934,46 @@ async fn save(
             ..ObjectMeta::default()
         },
         type_: Some("Opaque".to_owned()),
-        string_data: (!string_data.is_empty()).then_some(string_data),
-        data,
+        string_data: Some(string_data),
         ..Secret::default()
     };
-    let named = |value: fn(&String) -> String| {
-        values
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), value(v)))
-            .collect::<BTreeMap<_, _>>()
+    let shown = to_json(&secret(string_data(&|_| HIDDEN.to_owned())))?;
+    let written = string_data(&str::to_owned);
+    let target = WriteTarget::of(&secrets(), NAMESPACE, SECRET);
+    let mut write = match before.as_ref() {
+        None => ClusterWrite::create(target, to_json(&secret(written))?, &shown),
+        Some(before) => {
+            let mut kept = before.metadata.annotations.clone().unwrap_or_default();
+            kept.insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
+            // `data` empties first, so keys this App does not have go.
+            let operations = vec![
+                json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
+                json!({"op": "add", "path": "/data", "value": {}}),
+                json!({"op": "add", "path": "/stringData", "value": written}),
+                json!({"op": "add", "path": "/metadata/annotations", "value": kept}),
+            ];
+            ClusterWrite::new(target, Write::Patch { operations }, None, Some(&shown))
+        }
     };
-    let after = if before.is_none() {
-        secret(named(String::clone), None)
-    } else {
-        let data = values
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), ByteString(v.clone().into_bytes())))
-            .collect();
-        secret(BTreeMap::new(), Some(data))
-    };
-    let data = after.data.clone().unwrap_or_default();
-    let after = to_json(&after)?;
-    let shown = to_json(&secret(named(|_| HIDDEN.to_owned()), None))?;
-    let mut kept = before
-        .as_ref()
-        .and_then(|b| b.metadata.annotations.clone())
-        .unwrap_or_default();
-    kept.insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
-    let extra = vec![json!({"op": "add", "path": "/metadata/annotations", "value": kept})];
     let mut warnings = Vec::new();
     if before.is_some() {
         warnings.push(GitHubAppWarning::ReplacesApp);
     }
-    if !values.contains_key("webhook-secret") {
+    if !sealed.contains_key("webhook-secret") {
         warnings.push(GitHubAppWarning::NoWebhook);
     }
-    Ok(Computed {
-        versions: BTreeMap::from([("Secret".to_owned(), version(before.as_ref()))]),
-        writes: vec![put(
-            secrets().target(NAMESPACE, SECRET),
-            before.as_ref(),
-            after,
-            &data,
-            shown,
-            extra,
-        )?],
-        warnings,
-    })
+    sealer.seal(
+        &mut write,
+        sealed.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+    )?;
+    Ok((vec![write], warnings))
 }
 
 async fn grant(
     cluster: &dyn Cluster,
     installation: &ProjectInstallation,
     namespaces: &[String],
-) -> Result<Computed, ApiError> {
+) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
     let key = installation.id.to_string();
     let grants = find(cluster, &config_maps(), NAMESPACE, GRANTS).await?;
     let mut data = data_of(grants.as_ref());
@@ -1121,16 +996,15 @@ async fn grant(
     } else {
         data.insert(key.clone(), namespaces.join(", "));
     }
-    let mut versions = BTreeMap::from([("ConfigMap".to_owned(), version(grants.as_ref()))]);
     let mut writes = Vec::new();
     let after = to_json(&config_map(GRANTS, NAMESPACE, None, &data))?;
     if data_of(grants.as_ref()) != data || grants.is_none() && !namespaces.is_empty() {
         writes.push(put(
-            config_maps().target(NAMESPACE, GRANTS),
+            WriteTarget::of(&config_maps(), NAMESPACE, GRANTS),
             grants.as_ref(),
             after.clone(),
             &data,
-            after,
+            &after,
             Vec::new(),
         )?);
     }
@@ -1141,7 +1015,6 @@ async fn grant(
         .chain(removed.iter().copied())
     {
         let before = find(cluster, &config_maps(), namespace, PROJECT_CONFIG_MAP).await?;
-        versions.insert(format!("ConfigMap/{namespace}"), version(before.as_ref()));
         let mut data = data_of(before.as_ref());
         if chosen.contains(namespace) {
             data.insert(key.clone(), snapshot.clone());
@@ -1156,19 +1029,15 @@ async fn grant(
             &data,
         ))?;
         writes.push(put(
-            config_maps().target(namespace, PROJECT_CONFIG_MAP),
+            WriteTarget::of(&config_maps(), namespace, PROJECT_CONFIG_MAP),
             before.as_ref(),
             after.clone(),
             &data,
-            after,
+            &after,
             Vec::new(),
         )?);
     }
-    Ok(Computed {
-        versions,
-        writes,
-        warnings,
-    })
+    Ok((writes, warnings))
 }
 
 fn config_map(
@@ -1189,35 +1058,21 @@ fn config_map(
     }
 }
 
-fn yaml(object: &Value) -> Option<String> {
-    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
-}
-
-async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(), ApiError> {
-    let request = WriteRequest {
-        target: write.target.clone(),
-        body: write.body.clone(),
-        dry_run,
-    };
+/// Whether a GitHub App plan makes `write`: Builder's Secret and grants, and a project's
+/// installations.
+fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
-    let create = write.action == GitHubAppWriteAction::Create;
-    let denied = Denied::new(
-        if create { "create" } else { "patch" },
-        "",
-        &target.plural,
-        Some(&target.namespace),
-        (!create).then_some(target.name.as_str()),
-    );
-    cluster.write(&request).await.map(|_| ()).map_err(|error| {
-        read_problem(
-            error,
-            &format!("{} {} in {}", target.kind, target.name, target.namespace),
-            denied,
-        )
-    })
+    let ours = match (target.plural.as_str(), target.name.as_str()) {
+        ("secrets", SECRET) | ("configmaps", GRANTS) => target.namespace == NAMESPACE,
+        ("configmaps", PROJECT_CONFIG_MAP) => !target.namespace.is_empty(),
+        _ => false,
+    };
+    let made = matches!(write.write, Write::Create { .. } | Write::Patch { .. });
+    (!(target.group().is_empty() && ours && made))
+        .then_some("the GitHub App does not make that write")
 }
 
-/// Carries out a GitHub App plan by its token: checks it, dry-runs every write, then writes.
+/// Sends the writes of a GitHub App plan as the person: dry-runs every write, then writes.
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/apply", tag = "cluster",
     operation_id = "applyGitHubApp", request_body = GitHubAppApply,
     responses((status = 200, body = GitHubAppApplied),
@@ -1228,44 +1083,12 @@ async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Json(request): Json<GitHubAppApply>,
+    Json(apply): Json<GitHubAppApply>,
 ) -> Result<Json<GitHubAppApplied>, ApiError> {
-    let claims: Claims =
-        token::open_as(&*sealing(&state)?, PLAN_PREFIX, &request.token).map_err(token_problem)?;
-    if (state.clock)().as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
-    }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
-    {
-        return Err(person_mismatch());
-    }
-    let Computed {
-        versions, writes, ..
-    } = compute(cluster.as_ref(), &claims.intent).await?;
-    if versions != claims.versions {
-        return Err(problem(
-            Kind::Conflict,
-            "The GitHub App or a project's grant changed after the plan was made.",
-        ));
-    }
-    for write in &writes {
-        send(cluster.as_ref(), write, true).await?;
-    }
-    for write in &writes {
-        send(cluster.as_ref(), write, false).await?;
-    }
+    writes::in_scope(&apply.writes, out_of_scope)?;
+    let written = writes::apply(&state, cluster.as_ref(), apply.writes).await?;
     crate::used::tell(&state, zeabur_telemetry::Feature::GithubAppConnected);
-    Ok(Json(GitHubAppApplied {
-        written: writes
-            .iter()
-            .map(|w| format!("{}/{}/{}", w.target.kind, w.target.namespace, w.target.name))
-            .collect(),
-    }))
+    Ok(Json(GitHubAppApplied { written }))
 }
 
 /// The installations granted to the project, and the repositories each could read when it was

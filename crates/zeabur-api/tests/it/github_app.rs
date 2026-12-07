@@ -22,9 +22,11 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_api::settings::GitHubSettings;
     use zeabur_api::used::Used;
-    use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Secret};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
+    use zeabur_kube::{
+        Cluster as _, Identity, NamespaceObjects, ResourceRef, WriteBody, WriteRequest,
+    };
     use zeabur_telemetry::Feature;
 
     use crate::common::send;
@@ -236,7 +238,7 @@ mod tests {
             app,
             "POST",
             &format!("{BASE}/apply"),
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"writes": planned["writes"]})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{done}");
@@ -256,7 +258,38 @@ mod tests {
         let key_line = fake.pem.lines().nth(1).unwrap();
         assert!(!planned.to_string().contains(key_line), "{planned}");
         assert!(!planned.to_string().contains(WEBHOOK_SECRET), "{planned}");
+        assert!(planned["expiresAt"].is_string(), "{planned}");
         apply(app, &planned).await;
+    }
+
+    #[tokio::test]
+    async fn an_apply_refuses_a_secret_the_app_is_not_kept_in() {
+        let (cluster, app, fake) = setup().await;
+        made(&app, &fake).await;
+        let (status, planned) = send(
+            &app,
+            "POST",
+            &format!("{BASE}/plan"),
+            Some(&json!({"installationId": INSTALLATION, "namespaces": ["shop"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert!(planned.get("expiresAt").is_none(), "{planned}");
+        let mut writes = planned["writes"].clone();
+        writes[0]["target"]["namespace"] = json!("shop");
+        writes[0]["target"]["name"] = json!("github-app");
+        writes[0]["target"]["kind"] = json!("Secret");
+        writes[0]["target"]["plural"] = json!("secrets");
+        let before = cluster.inspect(|s| s.writes.len());
+        let (status, refused) = send(
+            &app,
+            "POST",
+            &format!("{BASE}/apply"),
+            Some(&json!({"writes": writes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), before);
     }
 
     #[tokio::test]
@@ -279,6 +312,28 @@ mod tests {
         );
         assert_eq!(found["installations"][0]["account"], "acme", "{found}");
         assert_eq!(found["canChange"], "allowed");
+    }
+
+    #[tokio::test]
+    async fn making_the_app_again_replaces_its_secret() {
+        let (cluster, app, fake) = setup().await;
+        let old = json!({"apiVersion": "v1", "kind": "Secret",
+            "metadata": {"name": "github-app", "namespace": "builder-system"},
+            "stringData": {"app-id": "1", "private-key": "old", "api-url": "https://old.example"}});
+        cluster
+            .write(&WriteRequest {
+                target: ResourceRef::of::<Secret>().target("builder-system", "github-app"),
+                body: WriteBody::Create(old),
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+        made(&app, &fake).await;
+        let values = cluster
+            .inspect(|s| s.secret_values["builder-system/github-app"].clone())
+            .unwrap();
+        assert_eq!(values["private-key"], fake.pem.as_bytes());
+        assert_ne!(values["api-url"], b"https://old.example");
     }
 
     #[tokio::test]
@@ -488,7 +543,7 @@ mod tests {
             &app,
             "POST",
             &format!("{BASE}/apply"),
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"writes": planned["writes"]})),
         )
         .await;
         assert_ne!(status, StatusCode::OK);

@@ -1123,7 +1123,10 @@ async fn location_writes(
             Some(&shown),
         );
         if destination.is_some() {
-            sealer.seal(&mut write, v::CREDENTIALS_KEY, file)?;
+            sealer.seal(
+                &mut write,
+                BTreeMap::from([(v::CREDENTIALS_KEY.to_owned(), file)]),
+            )?;
         }
         writes.push(write);
     }
@@ -1231,7 +1234,10 @@ async fn backup_key_write(
         ))?,
         &value(&v::backup_key_secret(namespace, HIDDEN))?,
     );
-    sealer.seal(&mut write, v::BACKUP_KEY_KEY, key)?;
+    sealer.seal(
+        &mut write,
+        BTreeMap::from([(v::BACKUP_KEY_KEY.to_owned(), key)]),
+    )?;
     Ok(Some(write))
 }
 

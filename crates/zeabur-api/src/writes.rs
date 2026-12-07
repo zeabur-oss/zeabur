@@ -6,6 +6,7 @@
 //! refused by kube-apiserver. A value the person never saw, such as a GitHub App's private key,
 //! travels sealed ([`Fill::Sealed`]) and bound to its object, its key, the person and an expiry.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -434,18 +435,17 @@ fn names_another(write: &ClusterWrite) -> Option<&'static str> {
     None
 }
 
-/// The prefix of a sealed value, also its associated data.
+/// The prefix of sealed values, also their associated data.
 const SEALED_PREFIX: &str = "s1.";
 
-/// What a sealed value is bound to, sealed with it.
+/// What sealed values are bound to, sealed with them.
 #[derive(Serialize, Deserialize)]
 struct Sealed {
     target: (String, String, String, String),
-    key: String,
     person: String,
     groups: Vec<String>,
     expires_at: i64,
-    value: String,
+    values: BTreeMap<String, String>,
 }
 
 fn bound(target: &WriteTarget) -> (String, String, String, String) {
@@ -484,13 +484,18 @@ impl Sealer {
         })
     }
 
+    /// The person it seals for.
+    pub(crate) const fn person(&self) -> &Identity {
+        &self.person
+    }
+
     /// When the values it sealed stop opening.
     pub(crate) const fn expires_at(&self) -> Timestamp {
         self.expires_at
     }
 
-    /// Puts `value` in `stringData[key]` of `write` as a sealed fill, bound to its object, the
-    /// key, the person and the expiry; the plan shows [`zeabur_plan::FILLED_AT_APPLY`] there.
+    /// Puts `values` in the `stringData` of `write` as one sealed fill, bound to its object, the
+    /// keys, the person and the expiry; the plan shows [`zeabur_plan::FILLED_AT_APPLY`] there.
     ///
     /// # Errors
     ///
@@ -498,16 +503,15 @@ impl Sealer {
     pub(crate) fn seal(
         &self,
         write: &mut ClusterWrite,
-        key: &str,
-        value: String,
+        values: BTreeMap<String, String>,
     ) -> Result<(), ApiError> {
+        let keys: Vec<String> = values.keys().cloned().collect();
         let sealed = Sealed {
             target: bound(&write.target),
-            key: key.to_owned(),
             person: self.person.username.clone(),
             groups: self.person.groups.clone(),
             expires_at: self.expires_at.as_second(),
-            value,
+            values,
         };
         let sealed = token::sign_as(&self.key, SEALED_PREFIX, &sealed).map_err(|_random| {
             ApiError::from(Problem::new(
@@ -519,19 +523,18 @@ impl Sealer {
             ApiError::from(Problem::new(
                 Kind::Internal,
                 format!(
-                    "Zeabur sealed a value for {}, which writes no stringData.",
+                    "Zeabur sealed values for {}, which writes no stringData.",
                     write.target.shown()
                 ),
             ))
         })?;
-        string_data.insert(
-            key.to_owned(),
-            Value::String(zeabur_plan::FILLED_AT_APPLY.to_owned()),
-        );
-        write.fill = Some(Fill::Sealed {
-            key: key.to_owned(),
-            sealed,
-        });
+        for key in &keys {
+            string_data.insert(
+                key.clone(),
+                Value::String(zeabur_plan::FILLED_AT_APPLY.to_owned()),
+            );
+        }
+        write.fill = Some(Fill::Sealed { keys, sealed });
         Ok(())
     }
 }
@@ -564,7 +567,7 @@ pub(crate) fn open_sealed(
 ) -> Result<(), ApiError> {
     for write in writes {
         let Some(fill) = &write.fill else { continue };
-        let Fill::Sealed { key, sealed } = fill else {
+        let Fill::Sealed { keys, sealed } = fill else {
             return Err(refuse_fill(
                 &write.target,
                 "this apply fills in only sealed values",
@@ -574,23 +577,23 @@ pub(crate) fn open_sealed(
             refuse_fill(
                 &write.target,
                 match e {
-                    TokenError::Malformed => "the sealed value is malformed",
+                    TokenError::Malformed => "the sealed values are malformed",
                     TokenError::Altered | TokenError::Expired => {
-                        "the sealed value was altered or is not from this server"
+                        "the sealed values were altered or are not from this server"
                     }
                 },
             )
         })?;
         let reason = if opened.target != bound(&write.target) {
-            Some("the value was sealed for another object")
-        } else if &opened.key != key {
-            Some("the value was sealed for another key")
+            Some("the values were sealed for another object")
+        } else if !opened.values.keys().eq(keys.iter()) {
+            Some("the values were sealed for other keys")
         } else if (opened.person.as_str(), opened.groups.as_slice())
             != (person.username.as_str(), person.groups.as_slice())
         {
-            Some("the value was sealed for someone else, or for other group memberships")
+            Some("the values were sealed for someone else, or for other group memberships")
         } else if now.as_second() >= opened.expires_at {
-            Some("the sealed value expired; make the plan again")
+            Some("the sealed values expired; make the plan again")
         } else {
             None
         };
@@ -602,7 +605,12 @@ pub(crate) fn open_sealed(
             .write
             .string_data_mut()
             .ok_or_else(|| refuse_fill(&target, "its write has no stringData"))?;
-        string_data.insert(opened.key, Value::String(opened.value));
+        string_data.extend(
+            opened
+                .values
+                .into_iter()
+                .map(|(key, value)| (key, Value::String(value))),
+        );
     }
     Ok(())
 }
@@ -650,4 +658,116 @@ pub(crate) async fn apply(
         .iter()
         .map(|w| format!("{}/{}", w.target.kind, w.target.name))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use zeabur_kube::k8s_openapi::api::core::v1::Secret;
+
+    use super::*;
+
+    const HOUR: i64 = 60 * 60;
+
+    fn person(name: &str) -> Identity {
+        Identity {
+            username: name.to_owned(),
+            groups: vec!["admins".to_owned()],
+        }
+    }
+
+    fn secret(name: &str) -> ClusterWrite {
+        let target = WriteTarget::of(&ResourceRef::of::<Secret>(), "builder-system", name);
+        let body = json!({"apiVersion": "v1", "kind": "Secret",
+            "metadata": {"name": name, "namespace": "builder-system"}, "stringData": {}});
+        ClusterWrite::create(target, body.clone(), &body)
+    }
+
+    /// A key, and a write of `github-app` with two values sealed for `ada` until an hour on.
+    fn sealed() -> (Arc<PlanKey>, ClusterWrite) {
+        let key = Arc::new(PlanKey::random().unwrap());
+        let sealer = Sealer {
+            key: key.clone(),
+            person: person("ada"),
+            expires_at: Timestamp::from_second(HOUR).unwrap(),
+        };
+        let mut write = secret("github-app");
+        let values = BTreeMap::from([
+            ("private-key".to_owned(), "PEM".to_owned()),
+            ("webhook-secret".to_owned(), "hook".to_owned()),
+        ]);
+        sealer.seal(&mut write, values).unwrap();
+        (key, write)
+    }
+
+    fn opened(key: &PlanKey, who: &str, at: i64, write: ClusterWrite) -> Result<Value, String> {
+        let mut writes = [write];
+        let now = Timestamp::from_second(at).unwrap();
+        open_sealed(key, &person(who), now, &mut writes).map_err(|e| e.0.detail.clone())?;
+        let [write] = writes;
+        let Write::Create { body } = write.write else {
+            unreachable!()
+        };
+        Ok(body["stringData"].clone())
+    }
+
+    #[test]
+    fn a_sealed_value_opens_for_its_secret_key_and_person_in_time() {
+        let (key, write) = sealed();
+        assert_eq!(
+            write.after_yaml.as_deref().map(|y| y.contains("PEM")),
+            Some(false)
+        );
+        assert_eq!(
+            opened(&key, "ada", 0, write),
+            Ok(json!({"private-key": "PEM", "webhook-secret": "hook"}))
+        );
+    }
+
+    #[test]
+    fn a_sealed_value_moved_to_another_secret_is_refused() {
+        let (key, sealed) = sealed();
+        let mut write = secret("mine");
+        write
+            .write
+            .string_data_mut()
+            .unwrap()
+            .insert("private-key".to_owned(), json!(""));
+        write.fill = sealed.fill;
+        let refused = opened(&key, "ada", 0, write).unwrap_err();
+        assert!(refused.contains("another object"), "{refused}");
+    }
+
+    #[test]
+    fn sealed_values_claimed_for_other_keys_are_refused() {
+        let (key, mut write) = sealed();
+        let Some(Fill::Sealed { keys, .. }) = &mut write.fill else {
+            unreachable!()
+        };
+        keys.pop();
+        let refused = opened(&key, "ada", 0, write).unwrap_err();
+        assert!(refused.contains("other keys"), "{refused}");
+    }
+
+    #[test]
+    fn a_sealed_value_is_refused_to_someone_else() {
+        let (key, write) = sealed();
+        let refused = opened(&key, "eve", 0, write).unwrap_err();
+        assert!(refused.contains("someone else"), "{refused}");
+    }
+
+    #[test]
+    fn a_sealed_value_is_refused_once_it_expires() {
+        let (key, write) = sealed();
+        let refused = opened(&key, "ada", HOUR, write).unwrap_err();
+        assert!(refused.contains("expired"), "{refused}");
+    }
+
+    #[test]
+    fn a_value_sealed_by_another_key_is_refused() {
+        let (_, write) = sealed();
+        let other = PlanKey::random().unwrap();
+        let refused = opened(&other, "ada", 0, write).unwrap_err();
+        assert!(refused.contains("altered"), "{refused}");
+    }
 }

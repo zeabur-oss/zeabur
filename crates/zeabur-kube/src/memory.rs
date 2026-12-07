@@ -1571,6 +1571,22 @@ impl Cluster for MemoryCluster {
                     ..Written::default()
                 });
             }
+            // A Secret's values are held apart; a patch sees them as kube-apiserver keeps them.
+            let current = match current {
+                Some(mut secret) if target.kind == "Secret" => {
+                    let data: BTreeMap<String, k8s_openapi::ByteString> = state
+                        .secret_values
+                        .get(&format!("{}/{}", target.namespace, target.name))
+                        .into_iter()
+                        .flatten()
+                        .map(|(k, v)| (k.clone(), k8s_openapi::ByteString(v.clone())))
+                        .collect();
+                    secret["data"] = serde_json::to_value(data)
+                        .map_err(|e| ClusterError::Decode(e.to_string()))?;
+                    Some(secret)
+                }
+                current => current,
+            };
             let mut object = match (&request.body, &current) {
                 (WriteBody::Delete(_), _) => return Err(not_applied()),
                 (WriteBody::Create(_), Some(_)) => {
@@ -1603,10 +1619,6 @@ impl Cluster for MemoryCluster {
                 }
                 (WriteBody::JsonPatch(operations), Some(current)) => {
                     patched(target, current, operations)?
-                }
-                // The values are not here to change.
-                (WriteBody::MergePatch(_), Some(current)) if target.kind == "Secret" => {
-                    current.clone()
                 }
                 (
                     WriteBody::MergePatch(body)
@@ -1925,10 +1937,11 @@ fn keep_string_data(state: &mut State, target: &ObjectTarget, object: &Value) {
         .flatten()
         .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.as_bytes().to_vec())));
     let values: BTreeMap<String, Vec<u8>> = data.chain(string_data).collect();
-    if !values.is_empty() {
-        state
-            .secret_values
-            .insert(format!("{}/{}", target.namespace, target.name), values);
+    let key = format!("{}/{}", target.namespace, target.name);
+    if values.is_empty() {
+        state.secret_values.remove(&key);
+    } else {
+        state.secret_values.insert(key, values);
     }
 }
 
@@ -1940,21 +1953,6 @@ fn patched(
     operations: &Value,
 ) -> Result<Value, ClusterError> {
     let operations = operations.as_array().map_or(&[][..], Vec::as_slice);
-    if target.kind == "Secret" {
-        // The values are not here to patch; only what a plan tests of the metadata is checked.
-        let tests: Vec<Value> = operations
-            .iter()
-            .filter(|op| {
-                op.get("op").and_then(Value::as_str) == Some("test")
-                    && op
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .is_some_and(|p| p.starts_with("/metadata/"))
-            })
-            .cloned()
-            .collect();
-        return apply_patch(current, &tests);
-    }
     let mut object = apply_patch(current, operations)?;
     if let Some(field) = unknown_field(&target.kind, &object) {
         return Err(invalid(&field));
