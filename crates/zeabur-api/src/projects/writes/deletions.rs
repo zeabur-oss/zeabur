@@ -112,23 +112,17 @@ pub(super) fn deleted(
     })
 }
 
-/// The project's ReplicaSets when `request` deletes a Deployment, so the plan can list them
-/// with its pods, or a workload with what only it uses, so the plan can tie each pod to its
+/// The project's ReplicaSets when `wanted`: a request deletes a Deployment, so the plan can list
+/// them with its pods, or a workload with what only it uses, so the plan can tie each pod to its
 /// Deployment. Empty when the person may not list them: the deleted Deployment's pods are still
 /// found by its selector, but what only it uses is then not offered, as its pods' own uses no
 /// longer lead to it.
 pub(super) async fn replica_sets_of_deleted(
     cluster: &dyn Cluster,
     project: &str,
-    request: &PlanRequest,
+    wanted: bool,
 ) -> Result<Vec<ReplicaSet>, ApiError> {
-    let with_owned = request.changes.iter().any(|c| {
-        matches!(c, Change::Delete { resource, name, owned: true, .. }
-            if zeabur_plan::workload_of(resource, name).is_some())
-    });
-    if !with_owned
-        && !deleted(request).any(|(r, _)| r.group == "apps" && r.resource == "deployments")
-    {
+    if !wanted {
         return Ok(Vec::new());
     }
     match cluster.list::<ReplicaSet>(Some(project)).await {

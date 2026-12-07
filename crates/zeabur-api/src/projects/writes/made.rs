@@ -17,18 +17,13 @@ use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
 
 use crate::error::ApiError;
 
-/// What deleting a database with what Zeabur made for it reads; `None` when `request` deletes
-/// none that way.
+/// What deleting a database with what Zeabur made for it reads; `None` when not `wanted`.
 pub(super) async fn made_reads(
     cluster: &dyn Cluster,
     project: &str,
-    request: &PlanRequest,
+    wanted: bool,
 ) -> Result<Option<MadeReads>, ApiError> {
-    let deletes_root = request.changes.iter().any(|c| {
-        matches!(c, Change::Delete { resource, name, owned: true, .. }
-            if zeabur_plan::workload_of(resource, name).is_none())
-    });
-    if !deletes_root {
+    if !wanted {
         return Ok(None);
     }
     let mut reads = MadeReads::default();

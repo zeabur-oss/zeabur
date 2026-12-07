@@ -38,8 +38,8 @@ use crate::certificates::{
 };
 use crate::change::{
     AddDomainChange, CertificateSource, Change, DataEdit, DataKind, FieldOwners, Fill,
-    GatewayParent, HttpOnlyReason, ObjectName, Plan, PlanRequest, PlannedObject, RouteKind,
-    RouteRef, Target, Warning, Write,
+    GatewayParent, HttpOnlyReason, ObjectName, Plan, PlanClass, PlanRequest, PlannedObject,
+    RouteKind, RouteRef, Target, Warning, Write,
 };
 use crate::checks::ResourceRef;
 use crate::create::ServedKind;
@@ -408,6 +408,56 @@ pub fn plan(input: Input<'_>, request: &PlanRequest) -> Result<Plan, PlanError> 
     plan_with(input, request, &Conventions::ZEABUR)
 }
 
+/// The class of `changes`, which all share it; [`PlanClass::Objects`] when there are none.
+///
+/// # Errors
+///
+/// When a change that is planned alone comes with others, or a namespace change comes with
+/// changes to objects.
+pub fn class_of(changes: &[Change]) -> Result<PlanClass, PlanError> {
+    let Some(first) = changes.first().map(Change::class) else {
+        return Ok(PlanClass::Objects);
+    };
+    if changes.len() == 1 {
+        return Ok(first);
+    }
+    if let Some(alone) = changes.iter().map(Change::class).find(|c| c.alone()) {
+        return Err(alone_problem(alone));
+    }
+    if changes.iter().all(|c| c.class() == first) {
+        Ok(first)
+    } else {
+        Err(alone_problem(PlanClass::Namespace))
+    }
+}
+
+/// The problem of a change of `class` that comes with changes of another class.
+fn alone_problem(class: PlanClass) -> PlanError {
+    let (code, detail) = match class {
+        PlanClass::Objects | PlanClass::Namespace => (
+            "namespace_change_alone",
+            "Adopting a namespace, letting it go and a project's details are planned apart from \
+             changes to the objects in it.",
+        ),
+        PlanClass::CreateProject => (
+            "create_project_alone",
+            "A new project is planned on its own; add what goes in it once it exists.",
+        ),
+        PlanClass::DeleteProject | PlanClass::ForceDeleteProject => (
+            "delete_project_alone",
+            "Deleting a project is planned on its own.",
+        ),
+        PlanClass::DebugContainer | PlanClass::ClusterTools => {
+            (TERMINAL_ALONE, TERMINAL_ALONE_DETAIL)
+        }
+    };
+    error(ErrorKind::BadRequest, code, detail)
+}
+
+const TERMINAL_ALONE: &str = "terminal_change_alone";
+const TERMINAL_ALONE_DETAIL: &str = "A debug container and a tools pod are planned on their own, \
+                                     from what the pod or the person's session says.";
+
 /// [`plan`] under the labels, annotations and field manager of `conventions`.
 ///
 /// # Errors
@@ -429,38 +479,7 @@ pub fn plan_with(
             "The plan has no changes.",
         ));
     }
-    let namespace_changes = request
-        .changes
-        .iter()
-        .filter(|c| c.is_namespace_change())
-        .count();
-    if namespace_changes > 0 && namespace_changes < request.changes.len() {
-        return Err(error(
-            ErrorKind::BadRequest,
-            "namespace_change_alone",
-            "Adopting a namespace, letting it go and a project's details are planned apart from \
-             changes to the objects in it.",
-        ));
-    }
-    if request.changes.len() > 1 && request.changes.iter().any(Change::deletes_project) {
-        return Err(error(
-            ErrorKind::BadRequest,
-            "delete_project_alone",
-            "Deleting a project is planned on its own.",
-        ));
-    }
-    if request.changes.len() > 1
-        && request
-            .changes
-            .iter()
-            .any(|c| matches!(c, Change::CreateProject { .. }))
-    {
-        return Err(error(
-            ErrorKind::BadRequest,
-            "create_project_alone",
-            "A new project is planned on its own; add what goes in it once it exists.",
-        ));
-    }
+    class_of(&request.changes)?;
     let mut planner = Planner {
         input,
         conventions,
@@ -679,9 +698,8 @@ impl<'a> Planner<'a> {
             )),
             Change::DebugContainer { .. } | Change::ClusterTools => Err(error(
                 ErrorKind::BadRequest,
-                "terminal_change_alone",
-                "A debug container and a tools pod are planned on their own, from what the \
-                 pod or the person's session says.",
+                TERMINAL_ALONE,
+                TERMINAL_ALONE_DETAIL,
             )),
         }
     }
@@ -2121,5 +2139,123 @@ fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<Value> {
                 ]
             },
         ),
+    }
+}
+
+#[cfg(test)]
+mod class_tests {
+    use zeabur_model::{WorkloadKind, WorkloadRef};
+
+    use super::class_of;
+    use crate::change::{AddDomainChange, Change, ChangeReads, PlanClass};
+    use crate::checks::ResourceRef;
+
+    fn restart() -> Change {
+        Change::Restart {
+            workload: WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "web".to_owned(),
+            },
+        }
+    }
+
+    fn resource(group: &str, resource: &str) -> ResourceRef {
+        ResourceRef {
+            group: group.to_owned(),
+            version: "v1".to_owned(),
+            resource: resource.to_owned(),
+        }
+    }
+
+    fn delete(resource: ResourceRef, owned: bool) -> Change {
+        Change::Delete {
+            resource,
+            name: "web".to_owned(),
+            resource_version: None,
+            owned,
+            with: None,
+        }
+    }
+
+    #[test]
+    fn a_change_planned_alone_is_refused_with_others_by_its_class() {
+        let debug = Change::DebugContainer {
+            pod: "web-1".to_owned(),
+            container: None,
+        };
+        for (first, code) in [
+            (Change::Adopt, "namespace_change_alone"),
+            (
+                Change::CreateProject { display_name: None },
+                "create_project_alone",
+            ),
+            (Change::DeleteProject, "delete_project_alone"),
+            (Change::ForceDeleteProject, "delete_project_alone"),
+            (debug, "terminal_change_alone"),
+            (Change::ClusterTools, "terminal_change_alone"),
+        ] {
+            let mixed = class_of(&[first.clone(), restart()]).unwrap_err();
+            assert_eq!(mixed.code, code, "{first:?}");
+            assert_eq!(
+                class_of(std::slice::from_ref(&first)).unwrap(),
+                first.class()
+            );
+        }
+    }
+
+    #[test]
+    fn changes_of_one_class_that_is_not_alone_are_planned_together() {
+        assert_eq!(
+            class_of(&[Change::Adopt, Change::Unadopt]).unwrap(),
+            PlanClass::Namespace
+        );
+        assert_eq!(
+            class_of(&[restart(), restart()]).unwrap(),
+            PlanClass::Objects
+        );
+        let twice = class_of(&[Change::ClusterTools, Change::ClusterTools]).unwrap_err();
+        assert_eq!(twice.code, "terminal_change_alone");
+    }
+
+    #[test]
+    fn only_a_request_that_adds_a_domain_reads_the_gateways() {
+        let add = Change::AddDomain(AddDomainChange {
+            workload: WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "web".to_owned(),
+            },
+            hostname: "shop.example.com".to_owned(),
+            certificate: None,
+            parent: None,
+        });
+        assert!(ChangeReads::of(&[restart(), add]).gateways);
+        assert!(!ChangeReads::of(&[restart()]).gateways);
+    }
+
+    #[test]
+    fn an_edit_reads_the_config_reloader_only_for_a_configmap_or_secret() {
+        let edit = |resource| Change::Edit {
+            resource,
+            name: "web".to_owned(),
+            yaml: String::new(),
+            spec_only: false,
+        };
+        assert!(edit(resource("", "secrets")).reads().config_reload);
+        assert!(!edit(resource("apps", "deployments")).reads().config_reload);
+    }
+
+    #[test]
+    fn deleting_with_what_it_owns_reads_replica_sets_for_a_workload_and_made_objects_otherwise() {
+        let workload = delete(resource("apps", "statefulsets"), true).reads();
+        assert!(workload.replica_sets && !workload.made);
+        let database = delete(resource("example.com", "databases"), true).reads();
+        assert!(database.made && !database.replica_sets);
+        let alone = delete(resource("apps", "statefulsets"), false).reads();
+        assert_eq!(alone, ChangeReads::default());
+        assert!(
+            delete(resource("apps", "deployments"), false)
+                .reads()
+                .replica_sets
+        );
     }
 }

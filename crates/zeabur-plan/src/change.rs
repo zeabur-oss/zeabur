@@ -592,38 +592,250 @@ pub enum Change {
     ClusterTools,
 }
 
+/// How the server plans a request: what it reads and writes, and whether the change goes alone.
+/// A request has one class; [`crate::class_of`] refuses a mix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanClass {
+    /// Changes to the objects in the project.
+    Objects,
+    /// Changes to the project's Namespace only: adopting it, letting it go, its details. The
+    /// objects in it are not read.
+    Namespace,
+    /// A new project's Namespace. Planned alone.
+    CreateProject,
+    /// Deleting the project. Planned alone.
+    DeleteProject,
+    /// Finishing a project's deletion. Planned alone.
+    ForceDeleteProject,
+    /// A debug container for a terminal. Planned alone.
+    DebugContainer,
+    /// A tools pod for a terminal, written with Zeabur's service account. Planned alone.
+    ClusterTools,
+}
+
+impl PlanClass {
+    /// Whether a change of this class is planned without other changes.
+    #[must_use]
+    pub const fn alone(self) -> bool {
+        match self {
+            Self::Objects | Self::Namespace => false,
+            Self::CreateProject
+            | Self::DeleteProject
+            | Self::ForceDeleteProject
+            | Self::DebugContainer
+            | Self::ClusterTools => true,
+        }
+    }
+}
+
+/// The cluster reads a request needs besides the project's objects. Each is skipped when no
+/// change needs it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each read is a separate yes or no"
+)]
+pub struct ChangeReads {
+    /// The cluster's `StorageClasses`.
+    pub storage_classes: bool,
+    /// The gateways a route can attach to.
+    pub gateways: bool,
+    /// Whether a config reloader runs.
+    pub config_reload: bool,
+    /// The project's `Build`s.
+    pub builds: bool,
+    /// The largest node's allocatable memory and CPU.
+    pub node_capacity: bool,
+    /// The project's `ReplicaSets`.
+    pub replica_sets: bool,
+    /// What Zeabur made for a deleted database (see the `made` module).
+    pub made: bool,
+}
+
+impl ChangeReads {
+    /// The reads of all `changes`.
+    #[must_use]
+    pub fn of(changes: &[Change]) -> Self {
+        changes
+            .iter()
+            .map(Change::reads)
+            .fold(Self::default(), Self::or)
+    }
+
+    const fn or(self, other: Self) -> Self {
+        Self {
+            storage_classes: self.storage_classes || other.storage_classes,
+            gateways: self.gateways || other.gateways,
+            config_reload: self.config_reload || other.config_reload,
+            builds: self.builds || other.builds,
+            node_capacity: self.node_capacity || other.node_capacity,
+            replica_sets: self.replica_sets || other.replica_sets,
+            made: self.made || other.made,
+        }
+    }
+}
+
 impl Change {
-    /// Whether the change is planned for a terminal, alone ([`Change::DebugContainer`],
-    /// [`Change::ClusterTools`]).
+    /// How the change is planned.
     #[must_use]
-    pub const fn is_terminal_change(&self) -> bool {
-        matches!(self, Self::DebugContainer { .. } | Self::ClusterTools)
+    pub const fn class(&self) -> PlanClass {
+        match self {
+            Self::Env { .. }
+            | Self::Data { .. }
+            | Self::AddDomain(_)
+            | Self::RenameDomain { .. }
+            | Self::RemoveDomain { .. }
+            | Self::Redirect(_)
+            | Self::BasicAuth(_)
+            | Self::IpAllow(_)
+            | Self::EgressLimit(_)
+            | Self::ErrorPageHtml(_)
+            | Self::PageServer(_)
+            | Self::Template(_)
+            | Self::ErrorPages(_)
+            | Self::Maintenance(_)
+            | Self::Certificate(_)
+            | Self::EnvImport(_)
+            | Self::PublicPort(_)
+            | Self::Restart { .. }
+            | Self::RestartRoot { .. }
+            | Self::Rollback { .. }
+            | Self::ExpandVolume { .. }
+            | Self::LabelVolume(_)
+            | Self::AddVolume { .. }
+            | Self::EditMount { .. }
+            | Self::SwapClaim { .. }
+            | Self::RemoveVolume { .. }
+            | Self::Probe { .. }
+            | Self::Port { .. }
+            | Self::ConfigReload { .. }
+            | Self::Image { .. }
+            | Self::Rebuild { .. }
+            | Self::UploadToken { .. }
+            | Self::ArchiveDigest { .. }
+            | Self::BuildOptions(_)
+            | Self::AutoUpdate { .. }
+            | Self::Group { .. }
+            | Self::Scale { .. }
+            | Self::Resources { .. }
+            | Self::SecurityProfile { .. }
+            | Self::Edit { .. }
+            | Self::Create { .. }
+            | Self::CreateBuiltService(_)
+            | Self::SetBuild(_)
+            | Self::RemoveBuild { .. }
+            | Self::CreateImageService(_)
+            | Self::CopyS3Keys(_)
+            | Self::Delete { .. }
+            | Self::ScheduleTask { .. }
+            | Self::RunTask { .. }
+            | Self::EditTask { .. } => PlanClass::Objects,
+            Self::Adopt | Self::Unadopt | Self::Details { .. } | Self::BuildLimits { .. } => {
+                PlanClass::Namespace
+            }
+            Self::CreateProject { .. } => PlanClass::CreateProject,
+            Self::DeleteProject => PlanClass::DeleteProject,
+            Self::ForceDeleteProject => PlanClass::ForceDeleteProject,
+            Self::DebugContainer { .. } => PlanClass::DebugContainer,
+            Self::ClusterTools => PlanClass::ClusterTools,
+        }
     }
 
-    /// Whether the change deletes the project ([`Change::DeleteProject`]).
+    /// The cluster reads the change needs besides the project's objects.
     #[must_use]
-    pub const fn is_project_deletion(&self) -> bool {
-        matches!(self, Self::DeleteProject)
-    }
-
-    /// Whether the change deletes the project or finishes its deletion, alone.
-    #[must_use]
-    pub const fn deletes_project(&self) -> bool {
-        matches!(self, Self::DeleteProject | Self::ForceDeleteProject)
-    }
-
-    /// Whether the change writes the project's Namespace (creating it, adopting it, letting it
-    /// go, its details) rather than objects in it.
-    #[must_use]
-    pub const fn is_namespace_change(&self) -> bool {
-        matches!(
-            self,
-            Self::CreateProject { .. }
-                | Self::Adopt
-                | Self::Unadopt
-                | Self::Details { .. }
-                | Self::BuildLimits { .. }
-        )
+    pub fn reads(&self) -> ChangeReads {
+        let none = ChangeReads::default();
+        match self {
+            Self::ExpandVolume { .. } | Self::AddVolume { .. } => ChangeReads {
+                storage_classes: true,
+                ..none
+            },
+            Self::AddDomain(_) => ChangeReads {
+                gateways: true,
+                ..none
+            },
+            Self::Data { .. } => ChangeReads {
+                config_reload: true,
+                ..none
+            },
+            Self::Edit { resource, .. } => ChangeReads {
+                config_reload: resource.group.is_empty()
+                    && matches!(resource.resource.as_str(), "configmaps" | "secrets"),
+                ..none
+            },
+            Self::SetBuild(_) | Self::RemoveBuild { .. } => ChangeReads {
+                builds: true,
+                ..none
+            },
+            Self::BuildLimits { .. } => ChangeReads {
+                node_capacity: true,
+                ..none
+            },
+            Self::Delete {
+                resource,
+                name,
+                owned,
+                ..
+            } => {
+                let workload = crate::owned::workload_of(resource, name).is_some();
+                ChangeReads {
+                    replica_sets: (*owned && workload)
+                        || (resource.group == "apps" && resource.resource == "deployments"),
+                    made: *owned && !workload,
+                    ..none
+                }
+            }
+            Self::Env { .. }
+            | Self::RenameDomain { .. }
+            | Self::RemoveDomain { .. }
+            | Self::Redirect(_)
+            | Self::BasicAuth(_)
+            | Self::IpAllow(_)
+            | Self::EgressLimit(_)
+            | Self::ErrorPageHtml(_)
+            | Self::PageServer(_)
+            | Self::Template(_)
+            | Self::ErrorPages(_)
+            | Self::Maintenance(_)
+            | Self::Certificate(_)
+            | Self::EnvImport(_)
+            | Self::PublicPort(_)
+            | Self::Restart { .. }
+            | Self::RestartRoot { .. }
+            | Self::Rollback { .. }
+            | Self::LabelVolume(_)
+            | Self::EditMount { .. }
+            | Self::SwapClaim { .. }
+            | Self::RemoveVolume { .. }
+            | Self::Probe { .. }
+            | Self::Port { .. }
+            | Self::ConfigReload { .. }
+            | Self::Image { .. }
+            | Self::Rebuild { .. }
+            | Self::UploadToken { .. }
+            | Self::ArchiveDigest { .. }
+            | Self::BuildOptions(_)
+            | Self::AutoUpdate { .. }
+            | Self::Group { .. }
+            | Self::Scale { .. }
+            | Self::Resources { .. }
+            | Self::SecurityProfile { .. }
+            | Self::Create { .. }
+            | Self::CreateBuiltService(_)
+            | Self::CreateImageService(_)
+            | Self::CopyS3Keys(_)
+            | Self::Adopt
+            | Self::Unadopt
+            | Self::DeleteProject
+            | Self::ForceDeleteProject
+            | Self::CreateProject { .. }
+            | Self::Details { .. }
+            | Self::ScheduleTask { .. }
+            | Self::RunTask { .. }
+            | Self::EditTask { .. }
+            | Self::DebugContainer { .. }
+            | Self::ClusterTools => none,
+        }
     }
 }
 

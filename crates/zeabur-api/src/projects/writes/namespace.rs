@@ -5,26 +5,23 @@ use zeabur_core::isolation::PLATFORM_LABEL;
 use zeabur_core::quantity::{bytes, millicores};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_plan::{Change, ClusterFacts, Input, NodeCapacity, Plan, PlanRequest, Reads};
+use zeabur_plan::{ChangeReads, ClusterFacts, Input, NodeCapacity, Plan, PlanRequest, Reads};
 
 use super::plan_problem;
 use crate::error::{ApiError, get_read, read_problem};
 
 /// Plans adopting the namespace, letting it go or the project's details: these read and write
 /// the Namespace only, so the objects in it are not read (a person may be allowed to label a
-/// namespace without reading what is in it). The planner refuses them mixed with other changes.
+/// namespace without reading what is in it). `creating` is a new project's plan.
 pub(super) async fn compute_namespace(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
     now: &str,
+    creating: bool,
 ) -> Result<Plan, ApiError> {
     let resource = zeabur_kube::ResourceRef::new("", "v1", "namespaces", "Namespace");
     let what = format!("namespace {project}");
-    let creating = request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::CreateProject { .. }));
     let namespace = match cluster.get_object(&resource, None, project).await {
         Err(e) if creating && e.is_not_found() => Ok(None),
         read => read,
@@ -38,11 +35,7 @@ pub(super) async fn compute_namespace(
         ..zeabur_graph::Snapshot::default()
     };
     let platform_namespaces = creating && platform_namespaces(cluster).await;
-    let node_capacity = if request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::BuildLimits { .. }))
-    {
+    let node_capacity = if ChangeReads::of(&request.changes).node_capacity {
         node_capacity(cluster).await
     } else {
         None

@@ -71,8 +71,8 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
-    Change, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanError, PlanRequest, PlanSettings,
-    Reads, Target, Write,
+    Change, ChangeReads, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanClass, PlanError,
+    PlanRequest, PlanSettings, Reads, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -216,17 +216,12 @@ pub(crate) fn plan_problem(error: PlanError) -> ApiError {
     ApiError::from(problem)
 }
 
-/// The cluster's `StorageClasses` when `request` adds or expands a volume; `None` when the person
-/// may not list them.
+/// The cluster's `StorageClasses` when `wanted`; `None` when the person may not list them.
 async fn storage_classes(
     cluster: &dyn Cluster,
-    request: &PlanRequest,
+    wanted: bool,
 ) -> Result<Option<Vec<zeabur_plan::StorageClassInfo>>, ApiError> {
-    if !request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::ExpandVolume { .. } | Change::AddVolume { .. }))
-    {
+    if !wanted {
         return Ok(Some(Vec::new()));
     }
     match cluster.list::<StorageClass>(None).await {
@@ -246,10 +241,6 @@ async fn compute(
     settings: &Settings,
 ) -> Result<(Plan, ReadyPods), ApiError> {
     let cluster_issuer = settings.domains.cluster_issuer.as_deref();
-    if request.changes.iter().any(Change::is_namespace_change) {
-        let plan = compute_namespace(cluster, project, request, now).await?;
-        return Ok((plan, ReadyPods::new()));
-    }
     let objects = cluster
         .namespace_objects(project)
         .await
@@ -257,27 +248,24 @@ async fn compute(
     let routes = objects.http_routes.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
     refuse_unread_users(request, &unreadable)?;
-    let wants_gateways = request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::AddDomain(_)));
-    let gateways = if wants_gateways {
+    let kinds = served_kinds(cluster, request).await?;
+    let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
+    let wanted = ChangeReads::of(&request.changes);
+    let gateways = if wanted.gateways {
         super::gateways::attachable(cluster, project).await?
     } else {
         Some(Vec::new())
     };
-    let kinds = served_kinds(cluster, request).await?;
-    let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     refuse_existing(cluster, project, request, &kinds).await?;
     let secret_values = secret_values(cluster, project, request, &unreadable).await?;
     let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;
-    let storage_classes = storage_classes(cluster, request).await?;
+    let storage_classes = storage_classes(cluster, wanted.storage_classes).await?;
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let mut objects = edited_objects(cluster, project, request).await?;
+    let mut objects = edited_objects(cluster, project, request, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
-    let replica_sets = replica_sets_of_deleted(cluster, project, request).await?;
-    let made = made::made_reads(cluster, project, request).await?;
+    let replica_sets = replica_sets_of_deleted(cluster, project, wanted.replica_sets).await?;
+    let made = made::made_reads(cluster, project, wanted.made).await?;
     let reclaim_policies = reclaim_policies(
         cluster,
         request,
@@ -287,12 +275,7 @@ async fn compute(
         &objects,
     )
     .await?;
-    let changes_data = request.changes.iter().any(|c| {
-        matches!(c, Change::Data { .. })
-            || matches!(c, Change::Edit { resource, .. } if resource.group.is_empty()
-                && matches!(resource.resource.as_str(), "configmaps" | "secrets"))
-    });
-    let reloader = if changes_data {
+    let reloader = if wanted.config_reload {
         crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
         None
@@ -379,16 +362,13 @@ async fn compute_any(
 ) -> Result<(Plan, ReadyPods), ApiError> {
     let none = |plan| (plan, ReadyPods::new());
     made::refuse_unknown_restarts(request)?;
-    if request.changes.iter().any(Change::is_terminal_change) {
-        terminal::compute(planner, cluster, project, request, now)
-            .await
-            .map(none)
-    } else if request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::ForceDeleteProject))
-    {
-        project_deletion::compute_force(
+    match class_of(&request.changes).map_err(plan_problem)? {
+        PlanClass::DebugContainer | PlanClass::ClusterTools => {
+            terminal::compute(planner, cluster, project, request, now)
+                .await
+                .map(none)
+        }
+        PlanClass::ForceDeleteProject => project_deletion::compute_force(
             cluster,
             project,
             request,
@@ -396,9 +376,8 @@ async fn compute_any(
             project_deletion::zeabur_namespaces(settings),
         )
         .await
-        .map(none)
-    } else if request.changes.iter().any(Change::is_project_deletion) {
-        project_deletion::compute(
+        .map(none),
+        PlanClass::DeleteProject => project_deletion::compute(
             planner,
             cluster,
             project,
@@ -408,9 +387,14 @@ async fn compute_any(
             project_deletion::zeabur_namespaces(settings),
         )
         .await
-        .map(none)
-    } else {
-        compute(cluster, project, request, now, read_at, settings).await
+        .map(none),
+        class @ (PlanClass::Namespace | PlanClass::CreateProject) => {
+            let creating = class == PlanClass::CreateProject;
+            compute_namespace(cluster, project, request, now, creating)
+                .await
+                .map(none)
+        }
+        PlanClass::Objects => compute(cluster, project, request, now, read_at, settings).await,
     }
 }
 
@@ -569,22 +553,19 @@ async fn apply_writes(
     let changes = PlanRequest {
         changes: request.changes,
     };
-    if changes
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::ClusterTools))
-    {
+    let class = class_of(&changes.changes).map_err(plan_problem)?;
+    if class == PlanClass::ClusterTools {
         // Zeabur's own service account writes a tools pod, so the pod is built here from the
         // request, after the person's access check, and never taken from the browser.
         let made_at = token::whole_second((state.clock)())?.to_string();
         let plan =
             terminal::compute(&planner, cluster.as_ref(), project, &changes, &made_at).await?;
-        let (namespace, zeabur) = planner.writer(&changes, project, cluster.as_ref())?;
+        let (namespace, zeabur) = planner.tools_writer()?;
         return write_plan(zeabur, namespace, &reviewed(&plan)).await;
     }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
-    if changes.changes.iter().any(Change::is_project_deletion) {
+    if class == PlanClass::DeleteProject {
         return project_deletion::apply(&planner, cluster.as_ref(), project, &writes).await;
     }
     fill(cluster.as_ref(), project, &mut writes).await?;
