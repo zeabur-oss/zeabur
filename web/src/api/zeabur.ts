@@ -13889,7 +13889,7 @@ export const getPlanClusterNotificationsUrl = () => {
 
 /**
  * @summary Works out what adding, changing, testing or removing one of the cluster's channels writes,
-and a token to apply it; writes nothing. Secrets never appear in the answer.
+as the writes to send to `apply`; writes nothing. Secrets never appear in the YAML it shows.
  */
 export const planClusterNotifications = async (
   notificationsPlanRequest: NotificationsPlanRequest,

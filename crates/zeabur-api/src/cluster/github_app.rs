@@ -558,20 +558,11 @@ fn person_mismatch() -> ApiError {
     )
 }
 
-fn sealing(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        problem(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        )
-    })
-}
-
 fn sealed<T: Serialize>(state: &AppState, prefix: &str, claims: &T) -> Result<String, ApiError> {
-    token::sign_as(&*sealing(state)?, prefix, claims).map_err(|_random| {
+    token::sign_as(&*writes::plan_key(state)?, prefix, claims).map_err(|_random| {
         problem(
             Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the token.",
+            "The system random number generator failed, so Zeabur could not seal the state.",
         )
     })
 }
@@ -721,7 +712,7 @@ pub(crate) async fn form(
     let sealed = form_urlencoded::parse(query.unwrap_or_default().as_bytes())
         .find(|(k, _)| k == "state")
         .map_or_default(|(_, v)| v.into_owned());
-    let claims = sealing(&state)
+    let claims = writes::plan_key(&state)
         .ok()
         .and_then(|key| token::open_as::<FlowState>(&key, STATE_PREFIX, &sealed).ok())
         .filter(|c| (state.clock)().as_second() < c.expires_at)
@@ -757,8 +748,9 @@ pub(crate) async fn conversion(
     Person(cluster): Person,
     Json(request): Json<GitHubConversionRequest>,
 ) -> Result<Json<GitHubAppPlan>, ApiError> {
-    let opened: FlowState = token::open_as(&*sealing(&state)?, STATE_PREFIX, &request.state)
-        .map_err(|_error| flow_problem())?;
+    let opened: FlowState =
+        token::open_as(&*writes::plan_key(&state)?, STATE_PREFIX, &request.state)
+            .map_err(|_error| flow_problem())?;
     if (state.clock)().as_second() >= opened.expires_at {
         return Err(flow_problem());
     }
