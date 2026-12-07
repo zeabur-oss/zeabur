@@ -423,7 +423,15 @@ mod tests {
         ))
     }
 
-    const HISTORY: &str = "/api/v1/projects/shop/services/deployment/web/history";
+    const HISTORY: &str = "/api/v1/projects/shop/services/deployment/web/metrics";
+
+    fn seconds(time: &Value) -> i64 {
+        time.as_str()
+            .unwrap()
+            .parse::<zeabur_kube::k8s_openapi::jiff::Timestamp>()
+            .unwrap()
+            .as_second()
+    }
 
     #[tokio::test]
     async fn history_comes_from_the_store_as_the_person() {
@@ -441,14 +449,22 @@ mod tests {
             (history["range"].as_str(), history["step"].as_i64()),
             (Some("6h"), Some(60))
         );
-        let times = history["times"].as_array().unwrap();
-        assert_eq!(times.len(), 361);
-        assert_eq!(history["cpu"][0]["pod"], "web-7c9d8-abcde");
-        assert_eq!(history["cpu"][0]["values"][0], 250.0);
-        assert_eq!(history["memory"][1]["values"][360], 104_857_600.0);
+        let end = seconds(&history["end"]);
+        let items = history["items"].as_array().unwrap();
+        let first = &items[0];
+        assert_eq!(first["metadata"]["name"], "web-7c9d8-abcde");
+        assert_eq!(seconds(&first["timestamp"]), end - 6 * 3_600);
+        assert_eq!(first["window"], "120s");
+        assert_eq!(
+            first["usage"],
+            json!({"cpu": "250000000n", "memory": "104857600"})
+        );
+        let last = items.last().unwrap();
+        assert_eq!(last["metadata"]["name"], "web-7c9d8-fghij");
+        assert_eq!(seconds(&last["timestamp"]), end);
         assert_eq!(
             history["restarts"],
-            json!([{"pod": "web-7c9d8-abcde", "at": times[3], "oomKilled": true}])
+            json!([{"pod": "web-7c9d8-abcde", "at": end - 6 * 3_600 + 3 * 60, "oomKilled": true}])
         );
         // Zeabur's own queries, naming the project and the service's pods; the person's words
         // never reach the store.
@@ -469,7 +485,7 @@ mod tests {
         });
         let history = get(&cluster, HISTORY).await;
         assert_eq!(history["state"], "available");
-        assert_eq!(history["times"].as_array().unwrap().len(), 241);
+        assert_eq!(history["items"][0]["window"], "120s");
         assert!(history.get("restarts").is_none(), "unknown, not none");
 
         cluster.update(|s| {
@@ -478,7 +494,7 @@ mod tests {
         let history = get(&cluster, HISTORY).await;
         assert_eq!(history["state"], "unreadable");
         assert_eq!(history["errors"][0]["details"]["kind"], "services/proxy");
-        assert_eq!(history["cpu"], json!([]));
+        assert_eq!(history["items"], json!([]));
 
         cluster.update(|s| {
             s.proxied.insert(STORE.to_owned(), no_endpoints);
@@ -498,8 +514,8 @@ mod tests {
         let cluster = cluster();
         for uri in [
             format!("{HISTORY}?range=30d"),
-            "/api/v1/projects/shop/services/service/web/history".to_owned(),
-            "/api/v1/projects/shop/services/deployment/web%7C.*/history".to_owned(),
+            "/api/v1/projects/shop/services/service/web/metrics".to_owned(),
+            "/api/v1/projects/shop/services/deployment/web%7C.*/metrics".to_owned(),
         ] {
             let (status, body) = call(&cluster, Settings::default(), "GET", &uri, None).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");

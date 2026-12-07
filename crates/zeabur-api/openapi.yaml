@@ -2027,7 +2027,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BuildOptionsChanges"
+                $ref: "#/components/schemas/Draft"
         "404":
           content:
             application/problem+json:
@@ -2453,6 +2453,9 @@ paths:
     post:
       tags:
       - projects
+      summary: |-
+        A draft that creates each object of the service (`create`), in the order a plan creates
+        them. Secret values are in the objects, as the form gave them.
       operationId: previewImageService
       parameters:
       - name: project
@@ -2472,7 +2475,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ServiceYaml"
+                $ref: "#/components/schemas/Draft"
         "400":
           content:
             application/problem+json:
@@ -2625,7 +2628,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/IsolationChanges"
+                $ref: "#/components/schemas/Draft"
         "422":
           content:
             application/problem+json:
@@ -2657,7 +2660,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/IsolationChanges"
+                $ref: "#/components/schemas/Draft"
         "422":
           content:
             application/problem+json:
@@ -2683,7 +2686,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/IsolationChanges"
+                $ref: "#/components/schemas/Draft"
   "/api/v1/projects/{project}/network-policy/presets":
     get:
       tags:
@@ -4457,55 +4460,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/services/{kind}/{name}/history":
-    get:
-      tags:
-      - services
-      summary: |-
-        What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
-        as you: CPU (millicores) and memory (the working set, bytes) per pod, and restarts when the
-        store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
-        are included. Always `200` once the parameters are valid: `state` says when there is no
-        store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
-        Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
-        which project members have; otherwise it is `get` on the store's `services/proxy`, which is
-        reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
-      operationId: getServiceHistory
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: kind
-        in: path
-        description: "`deployment`, `statefulset`, `daemonset`, `job` or `cronjob` (any case)"
-        required: true
-        schema:
-          type: string
-      - name: name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: range
-        in: query
-        description: "`1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min)."
-        required: false
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ServiceHistory"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/logs/history":
     get:
       tags:
@@ -4567,14 +4521,62 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/metrics":
+    get:
+      tags:
+      - services
+      summary: |-
+        What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
+        as you: CPU (nanocores) and memory (the working set, bytes) per pod, and restarts when the
+        store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
+        are included. Always `200` once the parameters are valid: `state` says when there is no
+        store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
+        Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
+        which project members have; otherwise it is `get` on the store's `services/proxy`, which is
+        reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
+      operationId: getServiceMetrics
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: "`deployment`, `statefulset`, `daemonset`, `job` or `cronjob` (any case)"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        description: "`1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min)."
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceMetrics"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/private-address":
     get:
       tags:
       - services
       summary: |-
         The ClusterIP Service that gives a workload a private address on one port, to plan as a new
-        object (`create`), with the same Service as YAML and a `kubectl apply` command. Nothing is
-        written.
+        object (`create`), with its address and the other ports it has as notes. Nothing is written.
       operationId: getPrivateAddress
       parameters:
       - name: project
@@ -4605,7 +4607,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PrivateAddress"
+                $ref: "#/components/schemas/Draft"
         "404":
           content:
             application/problem+json:
@@ -6736,17 +6738,6 @@ components:
             For the `agent` method: `true` has every run ask the model for a new Dockerfile
             instead of building the one it saved (the `builder.zeabur.com/plan: fresh` annotation),
             `false` goes back to the saved one.
-    BuildOptionsChanges:
-      type: object
-      description: The changes to plan.
-      required:
-      - changes
-      properties:
-        changes:
-          type: array
-          items:
-            $ref: "#/components/schemas/Change"
-          description: Empty when the form changes nothing.
     BuildOptionsForm:
       type: object
       description: What the options form holds.
@@ -11049,6 +11040,56 @@ components:
           description: |-
             The addresses the cluster's Ingresses are served on: what a wildcard record points to.
             Empty when none could be read.
+    Draft:
+      type: object
+      description: Changes to plan, with notes.
+      required:
+      - changes
+      - notes
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          description: |-
+            The changes, as `POST /api/v1/projects/{project}/plan` takes them; empty when there is
+            nothing to change.
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DraftNote"
+          description: What the changes do not say themselves.
+    DraftNote:
+      oneOf:
+      - type: object
+        description: The address other services reach a new Service at.
+        required:
+        - address
+        - type
+        properties:
+          address:
+            type: string
+            description: "`<service>.<namespace>.svc:<port>`."
+          type:
+            type: string
+            enum:
+            - privateAddress
+      - type: object
+        description: The other ports the containers declare, which the new Service also has.
+        required:
+        - ports
+        - type
+        properties:
+          ports:
+            type: array
+            items:
+              type: string
+            description: Each port, as `8080` or `53/UDP`.
+          type:
+            type: string
+            enum:
+            - otherPorts
+      description: A note of a draft. An open set.
     DrainPodSelector:
       type: string
       description: The drain flag that leaves Zeabur's terminal pods out.
@@ -13297,17 +13338,6 @@ components:
         route:
           $ref: "#/components/schemas/RouteRef"
           description: The Ingress.
-    IsolationChanges:
-      type: object
-      description: The changes to plan.
-      required:
-      - changes
-      properties:
-        changes:
-          type: array
-          items:
-            $ref: "#/components/schemas/Change"
-          description: One change.
     IssuedTokenView:
       type: object
       description: A token kube-apiserver issued, shown once.
@@ -17254,6 +17284,33 @@ components:
       - gaveUp
       - buildFailed
       - security
+    PodSample:
+      type: object
+      description: |-
+        What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
+
+        [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
+      required:
+      - metadata
+      - timestamp
+      - window
+      - usage
+      properties:
+        metadata:
+          $ref: "#/components/schemas/SampleMetadata"
+          description: The pod.
+        timestamp:
+          type: string
+          format: date-time
+          description: The end of the window the sample covers.
+        usage:
+          $ref: "#/components/schemas/ResourceList"
+          description: |-
+            `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
+            in bytes), each left out when the store has no value.
+        window:
+          type: string
+          description: How long CPU is averaged over, as `120s`.
     PodScan:
       type: string
       description: How much of the pods were read for the requests. An open set.
@@ -17502,27 +17559,6 @@ components:
           items:
             $ref: "#/components/schemas/Rollout"
           description: The workloads whose pods change, sorted.
-    PrivateAddress:
-      type: object
-      description: The Service that gives a workload a private address.
-      required:
-      - address
-      - object
-      - also
-      properties:
-        address:
-          type: string
-          description: "The address inside the cluster: `<service>.<namespace>.svc:<port>`."
-        also:
-          type: array
-          items:
-            type: string
-          description: |-
-            The other ports the containers declare, which the Service also has, as `8080` or
-            `53/UDP`.
-        object:
-          type: object
-          description: The Service to create.
     ProbeHandler:
       type: string
       description: How a probe checks the container.
@@ -18726,24 +18762,6 @@ components:
         pod:
           type: string
           description: The pod.
-    PrometheusSeries:
-      type: object
-      description: One pod's values, one per time of the range; `null` where it had no sample.
-      required:
-      - pod
-      - values
-      properties:
-        pod:
-          type: string
-          description: The pod.
-        values:
-          type: array
-          items:
-            type:
-            - number
-            - "null"
-            format: double
-          description: The values.
     ProtocolInference:
       type: object
       description: A port's application protocol and how it was decided.
@@ -20268,6 +20286,15 @@ components:
         secretAccessKey:
           type: string
           description: The key the secret access key goes under.
+    SampleMetadata:
+      type: object
+      description: The name of the pod a sample is of.
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: The pod's name.
     SeaweedAccessKey:
       type: object
       description: The access key services use, from an `S3Credentials` of the store.
@@ -20673,27 +20700,23 @@ components:
         In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
         `routeNames` name its own; here they are only the service's, so the document stays the size of
         one workload.
-    ServiceHistory:
+    ServiceMetrics:
       type: object
-      description: A service's CPU, memory and restarts over a range, one value per pod and time.
+      description: A service's CPU, memory and restarts over a range, one sample per pod and time.
       required:
       - id
       - state
       - source
       - range
       - step
-      - times
-      - cpu
-      - memory
+      - end
+      - items
       - errors
       properties:
-        cpu:
-          type: array
-          items:
-            $ref: "#/components/schemas/PrometheusSeries"
-          description: |-
-            CPU per pod, in millicores; every pod the store knows in the range, also those replaced
-            since.
+        end:
+          type: string
+          format: date-time
+          description: "The time of the range's last step: the range is `range` long and ends here."
         errors:
           type: array
           items:
@@ -20701,12 +20724,14 @@ components:
           description: The settings ConfigMap or the store, when the person may not read it.
         id:
           type: string
-          description: "`projects/{project}/services/{kind}/{name}/history`."
-        memory:
+          description: "`projects/{project}/services/{kind}/{name}/metrics`."
+        items:
           type: array
           items:
-            $ref: "#/components/schemas/PrometheusSeries"
-          description: Memory per pod, the working set's highest in each step, in bytes.
+            $ref: "#/components/schemas/PodSample"
+          description: |-
+            The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
+            store knows in the range, also those replaced since. A time without a sample has no item.
         message:
           type:
           - string
@@ -20733,13 +20758,7 @@ components:
         step:
           type: integer
           format: int64
-          description: Seconds between two times.
-        times:
-          type: array
-          items:
-            type: integer
-            format: int64
-          description: The times of the values (Unix seconds), oldest first.
+          description: Seconds between two samples of a pod.
     ServiceRole:
       type: string
       description: What a service does for its project, for how a client groups and draws it.
@@ -20923,15 +20942,6 @@ components:
         size:
           type: string
           description: The size, a Kubernetes quantity such as `1Gi`.
-    ServiceYaml:
-      type: object
-      description: The objects as YAML documents, in the order a plan creates them.
-      required:
-      - yaml
-      properties:
-        yaml:
-          type: string
-          description: One document per object, separated by `---`.
     SessionView:
       type: object
       description: How the person is signed in to Zeabur.

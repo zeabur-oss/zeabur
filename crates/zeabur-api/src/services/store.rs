@@ -1,6 +1,6 @@
 //! How a service's history is read from a store (the metrics store, the log store): through Zeabur
 //! Proxy when Zeabur has one, else through kube-apiserver's service proxy as the person. Who may
-//! read what each way is in [`crate::services::history`].
+//! read what each way is in [`crate::services::metrics`].
 
 use futures_util::future::BoxFuture;
 use zeabur_core::problem::Status;

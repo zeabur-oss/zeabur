@@ -1487,7 +1487,7 @@ mod tests {
         assert_eq!(web["containers"][0]["name"], "web");
 
         // `view` has no `services/proxy`: the store refuses the person.
-        let history_uri = format!("/api/v1/projects/{ns}/services/deployment/web/history");
+        let history_uri = format!("/api/v1/projects/{ns}/services/deployment/web/metrics");
         let history = until(&app, &history_uri, 30, |h| h["state"] != "unavailable").await;
         assert_eq!(history["state"], "unreadable", "{history}");
         assert_eq!(
@@ -1515,20 +1515,14 @@ mod tests {
         .await;
         let history = until(&app, &history_uri, 240, |h| {
             h["state"] == "available"
-                && h["cpu"].as_array().is_some_and(|series| {
-                    series.iter().any(|s| {
-                        s["values"]
-                            .as_array()
-                            .is_some_and(|values| values.iter().any(Value::is_f64))
-                    })
+                && h["items"].as_array().is_some_and(|items| {
+                    items.iter().any(|i| i["usage"]["cpu"].is_string())
+                        && items.iter().any(|i| i["usage"]["memory"].is_string())
                 })
-                && h["memory"]
-                    .as_array()
-                    .is_some_and(|series| !series.is_empty())
         })
         .await;
         assert!(
-            history["cpu"][0]["pod"]
+            history["items"][0]["metadata"]["name"]
                 .as_str()
                 .unwrap()
                 .starts_with("web-"),

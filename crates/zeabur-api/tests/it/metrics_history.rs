@@ -137,7 +137,7 @@ mod tests {
     }
 
     fn history(project: &str) -> String {
-        format!("/api/v1/projects/{project}/services/deployment/web/history")
+        format!("/api/v1/projects/{project}/services/deployment/web/metrics")
     }
 
     #[tokio::test]
@@ -147,8 +147,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["state"], "available", "{body}");
         assert_eq!(body["source"]["via"], "zeabur-proxy");
-        assert_eq!(body["cpu"][0]["pod"], "web-7c9d8-abcde");
-        assert_eq!(body["cpu"][0]["values"][0], 250.0);
+        assert_eq!(body["items"][0]["metadata"]["name"], "web-7c9d8-abcde");
+        assert_eq!(body["items"][0]["usage"]["cpu"], "250000000n");
         assert!(body.get("restarts").is_none(), "{body}");
         let asked = fake.asked.lock().unwrap().clone();
         for (token, path) in &asked {
@@ -177,8 +177,7 @@ mod tests {
             body["errors"][0]["details"]["kind"],
             "metrics.proxy.zeabur.com"
         );
-        assert_eq!(body["cpu"], json!([]));
-        assert_eq!(body["memory"], json!([]));
+        assert_eq!(body["items"], json!([]));
         assert_eq!(store.inspect(|s| s.proxy_requests.len()), Some(0));
     }
 

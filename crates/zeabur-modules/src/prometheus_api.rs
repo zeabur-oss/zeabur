@@ -12,7 +12,7 @@
 //! Prometheus-compatible stack scrapes ([kps-values], [vmks-values]), so they need no recording
 //! rule:
 //!
-//! - CPU: `rate` of `container_cpu_usage_seconds_total`, summed per pod, in millicores.
+//! - CPU: `rate` of `container_cpu_usage_seconds_total`, summed per pod, in nanocores.
 //! - Memory: the highest `container_memory_working_set_bytes` of each step (`max_over_time`),
 //!   summed per pod, so a climb just before an out-of-memory kill is not averaged away.
 //! - Restarts (Extended): `increase` of kube-state-metrics'
@@ -178,15 +178,17 @@ pub fn pod_pattern(kind: &str, name: &str) -> Option<String> {
 pub struct Query {
     /// The PromQL.
     pub promql: String,
-    /// What each value is multiplied by (1,000 for cores to millicores).
+    /// What each value is multiplied by (10⁹ for cores to nanocores).
     pub scale: f64,
 }
 
 /// The queries of one history.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Queries {
-    /// CPU per pod, in millicores.
+    /// CPU per pod, in nanocores.
     pub cpu: Query,
+    /// The seconds CPU is averaged over.
+    pub cpu_window: i64,
     /// Memory per pod, the working set's highest in each step, in bytes.
     pub memory: Query,
     /// Restarts per pod during each step.
@@ -213,8 +215,9 @@ pub fn queries(namespace: &str, pods: &str, range: PrometheusRange) -> Queries {
             promql: format!(
                 "sum by (pod) (rate(container_cpu_usage_seconds_total{{{containers}}}[{rate_window}s]))"
             ),
-            scale: 1_000.0,
+            scale: 1e9,
         },
+        cpu_window: rate_window,
         memory: Query {
             promql: format!(
                 "sum by (pod) (max_over_time(container_memory_working_set_bytes{{{containers}}}[{sample_window}s]))"
@@ -519,7 +522,7 @@ mod tests {
                 .contains("max_over_time(container_memory_working_set_bytes")
         );
         assert!(q.memory.promql.ends_with("[60s]))"));
-        assert_eq!(q.cpu.scale, 1_000.0);
+        assert_eq!(q.cpu.scale, 1e9);
         let q = queries("shop", "web-[0-9]+", PrometheusRange::Week);
         assert!(q.cpu.promql.ends_with("[1800s]))"));
     }

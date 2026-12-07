@@ -18,7 +18,7 @@ import { usePlanStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
-import { handOff } from "@/lib/adding"
+import { createdYaml, handOff } from "@/lib/adding"
 import { serviceLink } from "@/lib/place"
 import { portNote, shownPort } from "@/model/image-ports"
 import {
@@ -155,8 +155,8 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     })
   }
   const editYaml = async () => {
-    const { yaml } = await zeabur.previewImageService(project, imageChange(service()))
-    handOff(project, yaml)
+    const { changes } = await zeabur.previewImageService(project, imageChange(service()))
+    handOff(project, createdYaml(changes))
     onClose()
     void navigate({ to: "/projects/$project/create", params: { project } })
   }

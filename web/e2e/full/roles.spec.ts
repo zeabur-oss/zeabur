@@ -138,7 +138,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     const usage = async (project: string) =>
       (await (
         await developer.request.get(
-          `/api/v1/projects/${encodeURIComponent(project)}/services/deployment/${service}/history`,
+          `/api/v1/projects/${encodeURIComponent(project)}/services/deployment/${service}/metrics`,
         )
       ).json()) as {
         state: string

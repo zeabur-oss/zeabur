@@ -2,8 +2,8 @@
 //! history of its usage.
 
 pub mod evidence;
-pub mod history;
 pub mod logs;
+pub mod metrics;
 pub mod proxy;
 pub mod releases;
 pub mod rollout;

@@ -641,19 +641,21 @@ type PrivateAddressProps = {
   onDomain: () => void
 }
 
-function privateAsk(
-  t: ReturnType<typeof useT>,
-  service: Service,
-  made: Schemas.PrivateAddress,
-): PlanAsk {
+function privateNote(t: ReturnType<typeof useT>, note: Schemas.DraftNote): string {
+  switch (note.type) {
+    case "privateAddress":
+      return t("net.privateWillBe", note.address)
+    case "otherPorts":
+      return t("net.privateAlso", t("common.list", note.ports))
+  }
+}
+
+function privateAsk(t: ReturnType<typeof useT>, service: Service, draft: Schemas.Draft): PlanAsk {
   return {
     title: t("title.addPrivate", service.name),
     service: { kind: service.kind, name: service.name },
-    changes: [{ op: "create", object: made.object }],
-    notes: [
-      t("net.privateWillBe", made.address),
-      ...(made.also.length > 0 ? [t("net.privateAlso", t("common.list", made.also))] : []),
-    ],
+    changes: draft.changes,
+    notes: draft.notes.map((note) => privateNote(t, note)),
   }
 }
 

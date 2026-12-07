@@ -1,5 +1,5 @@
 // What a service's pods use, against what they request and are limited to: live usage from
-// `GET /projects/{p}/usage` (metrics-server) and history from `.../history` (the metrics store).
+// `GET /projects/{p}/usage` (metrics-server) and history from `.../metrics` (the metrics store).
 // Requests and limits come from the pod template. Over its memory limit a container is
 // OOM-killed; over its CPU limit it is throttled, slower but not restarted [k8s-resources]. Under
 // node memory pressure, pods using more than they request are evicted first [k8s-eviction].
@@ -8,11 +8,15 @@
 // [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
 import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
-import { memoryOf, millicoresOf } from "@/lib/amount"
+import { memoryOf, millicoresOf, parseQuantity } from "@/lib/amount"
 
 export type ProjectUsage = Schemas.ProjectUsage
-export type ServiceHistory = Schemas.ServiceHistory
-export type Series = Schemas.PrometheusSeries
+export type ServiceMetrics = Schemas.ServiceMetrics
+/** One pod's values, one per time of the range; `null` where it had no sample. */
+export interface Series {
+  pod: string
+  values: (number | null)[]
+}
 export type Restart = Schemas.PrometheusRestart
 
 export const ranges = [
@@ -148,6 +152,45 @@ export function usageBar({
 // ---------------------------------------------------------------------------------------------
 // History
 
+const RANGE_SECONDS: Record<Schemas.PrometheusRange, number> = {
+  "1h": 3_600,
+  "6h": 21_600,
+  "24h": 86_400,
+  "7d": 604_800,
+}
+
+/** The range's times (Unix seconds, oldest first), and CPU (millicores) and memory (bytes) per
+ * pod on them, from the samples. A pod is in a list when it has a sample of it. */
+export function seriesOf(metrics: ServiceMetrics): {
+  times: number[]
+  cpu: Series[]
+  memory: Series[]
+} {
+  const end = Math.floor(Date.parse(metrics.end) / 1000)
+  const start = end - RANGE_SECONDS[metrics.range]
+  const times: number[] = []
+  for (let time = start; time <= end; time += metrics.step) times.push(time)
+  const cpu = new Map<string, (number | null)[]>()
+  const memory = new Map<string, (number | null)[]>()
+  const put = (into: Map<string, (number | null)[]>, pod: string, at: number, value?: number) => {
+    if (value === undefined) return
+    const values = into.get(pod) ?? times.map(() => null)
+    values[at] = value
+    into.set(pod, values)
+  }
+  for (const item of metrics.items) {
+    const at = Math.round((Date.parse(item.timestamp) / 1000 - start) / metrics.step)
+    if (at < 0 || at >= times.length) continue
+    const nanocores = item.usage.cpu === undefined ? undefined : parseQuantity(item.usage.cpu, -9)
+    const bytes = item.usage.memory === undefined ? undefined : parseQuantity(item.usage.memory)
+    put(cpu, item.metadata.name, at, nanocores === undefined ? undefined : nanocores / 1e6)
+    put(memory, item.metadata.name, at, bytes)
+  }
+  const listed = (by: Map<string, (number | null)[]>) =>
+    [...by].map(([pod, values]) => ({ pod, values })).sort((a, b) => a.pod.localeCompare(b.pod))
+  return { times, cpu: listed(cpu), memory: listed(memory) }
+}
+
 /** The sum of every series at each time; `null` where none has a value. */
 export function total(series: Series[]): Series {
   const length = series[0]?.values.length ?? 0
@@ -179,9 +222,9 @@ export const hasValues = (series: Series[]) =>
   series.some((s) => s.values.some((v) => v !== null && v !== undefined))
 
 /** The pods of a history that no longer exist (a rollout replaced them). */
-export const replaced = (history: ServiceHistory, service: Service): Set<string> => {
+export const replaced = (memory: Series[], service: Service): Set<string> => {
   const now = new Set(service.pods.map((p) => p.name))
-  return new Set(history.memory.map((s) => s.pod).filter((pod) => !now.has(pod)))
+  return new Set(memory.map((s) => s.pod).filter((pod) => !now.has(pod)))
 }
 
 /** The colours of `series`, in order: current pods take the theme's chart colours in turn (the

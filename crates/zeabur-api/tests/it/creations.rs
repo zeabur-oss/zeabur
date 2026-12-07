@@ -210,8 +210,8 @@ stringData:
 
     /// The "Docker image" form sends the service, and the server makes its objects: a Deployment,
     /// its Service, an Ingress asking the configured issuer for HTTPS, and a volume claim, planned
-    /// without discovery and created claim first, Ingress last. Its YAML hand-off lists the same
-    /// objects in plan order.
+    /// without discovery and created claim first, Ingress last. Its YAML hand-off is a draft that
+    /// creates the same objects in plan order, and plans.
     #[tokio::test]
     async fn a_service_from_an_image_is_created_without_discovery() {
         let cluster = cluster();
@@ -226,24 +226,23 @@ stringData:
         let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4", "port": 8080,
             "host": "site-shop.apps.example.com", "size": "small", "replicas": 1, "secretVariables": true,
             "security": "baseline", "volumes": [{"name": "data", "mountPath": "/data", "size": "1Gi"}]});
-        let (status, yaml) = send(
+        let (status, draft) = send(
             &app,
             "POST",
             "/api/v1/projects/shop/image-service/yaml",
             Some(&change),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{yaml}");
-        let kinds: Vec<Value> = yaml["yaml"]
-            .as_str()
-            .unwrap()
-            .split("---\n")
-            .map(|d| serde_saphyr::from_str::<Value>(d).unwrap()["kind"].clone())
-            .collect();
+        assert_eq!(status, StatusCode::OK, "{draft}");
+        let created = draft["changes"].as_array().unwrap();
+        assert!(created.iter().all(|c| c["op"] == "create"), "{draft}");
+        let kinds: Vec<&Value> = created.iter().map(|c| &c["object"]["kind"]).collect();
         assert_eq!(
             kinds,
             ["PersistentVolumeClaim", "Deployment", "Service", "Ingress"]
         );
+        let (status, planned) = plan(&app, &json!({"changes": draft["changes"]})).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
         let mut op = change.clone();
         op["op"] = json!("createImageService");
         let request = json!({"changes": [op]});
@@ -266,6 +265,34 @@ stringData:
         );
         assert_eq!(ingress["spec"]["tls"][0]["secretName"], "site-tls");
         assert_eq!(ingress["metadata"]["namespace"], "shop");
+    }
+
+    /// The YAML hand-off keeps the variables' values: the person edits the objects the form
+    /// would create, so nothing in them is hidden.
+    #[tokio::test]
+    async fn the_yaml_hand_off_keeps_secret_values() {
+        let cluster = cluster();
+        let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4", "size": "small",
+            "replicas": 1, "secretVariables": true, "security": "baseline",
+            "variables": [{"name": "TOKEN", "value": "s3cr3t"}]});
+        let (status, draft) = send(
+            &app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/image-service/yaml",
+            Some(&change),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{draft}");
+        let secret = draft["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["object"]["kind"] == "Secret")
+            .unwrap();
+        assert_eq!(
+            secret["object"]["stringData"]["TOKEN"], "s3cr3t",
+            "{secret}"
+        );
     }
 
     /// A hostname added to a service whose Ingress has no HTTPS yet gets it from the chart's

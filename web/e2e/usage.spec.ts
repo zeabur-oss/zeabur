@@ -2,14 +2,15 @@ import type { Page } from "@playwright/test"
 
 import type {
   MetricsStoreSetting,
+  PodSample,
   ProjectUsage,
-  ServiceHistory,
+  ServiceMetrics,
   Status,
 } from "../src/api/zeabur.ts"
 import { answer, answerWith } from "./api.ts"
 import { expect, test } from "./fixtures.ts"
 
-// /usage, /history and /settings/metrics-store are stubbed through ./api.ts, so every state shows on
+// /usage, /metrics and /settings/metrics-store are stubbed through ./api.ts, so every state shows on
 // any server. ZEABUR_E2E_NAMESPACE, ZEABUR_E2E_SERVICE and ZEABUR_E2E_POD as in ui.spec.ts.
 const env = (name: string, fallback = "") => process.env[name] ?? fallback
 const namespace = env("ZEABUR_E2E_NAMESPACE")
@@ -45,35 +46,46 @@ function usage(
   }
 }
 
+const END = 1_760_003_600
+
 function history(
-  state: ServiceHistory["state"],
-  extra: Partial<ServiceHistory> = {},
-): ServiceHistory {
-  const times = Array.from({ length: 241 }, (_, i) => 1_760_000_000 + i * 15)
+  state: ServiceMetrics["state"],
+  extra: Partial<ServiceMetrics> = {},
+): ServiceMetrics {
   return {
-    id: `projects/${namespace}/services/deployment/${service}/history`,
+    id: `projects/${namespace}/services/deployment/${service}/metrics`,
     state,
     source: { service: STORE, via: "service-proxy" },
     range: "1h",
     step: 15,
-    times: state === "available" ? times : [],
-    cpu: [],
-    memory: [],
+    end: new Date(END * 1000).toISOString(),
+    items: [],
     errors: [],
     ...extra,
   }
 }
 
-const series = (scale: number) => [
-  { pod, values: Array.from({ length: 241 }, (_, i) => scale * (1 + Math.sin(i / 20) / 4)) },
-]
+/** A sample of the pod at each of the hour's 241 steps. */
+const samples = (millicores: number, bytes: number): PodSample[] =>
+  Array.from({ length: 241 }, (_, i) => {
+    const wave = 1 + Math.sin(i / 20) / 4
+    return {
+      metadata: { name: pod },
+      timestamp: new Date((END - 3_600 + i * 15) * 1000).toISOString(),
+      window: "120s",
+      usage: {
+        cpu: `${Math.round(millicores * wave * 1e6)}n`,
+        memory: String(Math.round(bytes * wave)),
+      },
+    }
+  })
 
 async function stubUsage(page: Page, body: ProjectUsage) {
   await answer(page, "getProjectUsage", [namespace], body)
 }
 
-async function stubHistory(page: Page, body: ServiceHistory) {
-  await answer(page, "getServiceHistory", [namespace, "deployment", service], body)
+async function stubHistory(page: Page, body: ServiceMetrics) {
+  await answer(page, "getServiceMetrics", [namespace, "deployment", service], body)
 }
 
 test.beforeAll(() => {
@@ -160,7 +172,7 @@ test("history in each state: no store, not allowed, not answering, no samples", 
   await page.reload()
   await expect(panel).toContainText("The metrics store did not respond.")
 
-  await stubHistory(page, history("available", { cpu: [], memory: [] }))
+  await stubHistory(page, history("available"))
   await page.reload()
   await expect(panel).toContainText(`No samples for ${service} in the last hour.`)
 })
@@ -172,9 +184,8 @@ test("history draws a line per replica or the total, and keeps the choice in the
   await stubHistory(
     page,
     history("available", {
-      cpu: series(40),
-      memory: series(100 * MiB),
-      restarts: [{ pod, at: 1_760_001_800, oomKilled: true }],
+      items: samples(40, 100 * MiB),
+      restarts: [{ pod, at: END - 1_800, oomKilled: true }],
     }),
   )
   await page.goto(page_)
