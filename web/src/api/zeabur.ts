@@ -4781,6 +4781,36 @@ export type ComponentSecret = {
 }
 
 /**
+ * A field of an object that another field manager owns with another value than Zeabur writes.
+ *
+ * Zeabur's apply is not forced, so kube-apiserver refuses it with a conflict that names the
+ * field and its manager [ssa-conflicts]. A forced apply takes the field over.
+ *
+ * [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+ */
+export type FieldConflict = {
+  /**
+   * The manager is a controller that writes the field again from its own source, such as
+   * Flux or Argo CD, so a value Zeabur writes does not stay.
+   */
+  controller: boolean
+  /** The field, as kube-apiserver names it, such as `.spec.version`. */
+  field: string
+  /** The field manager that owns it, such as `kubectl`. */
+  manager: string
+  /**
+   * The value now, YAML; absent when Zeabur cannot find the field in the object.
+   * @nullable
+   */
+  now?: string | null
+  /**
+   * The value Zeabur writes, YAML; absent when Zeabur cannot find the field in the object.
+   * @nullable
+   */
+  zeabur?: string | null
+}
+
+/**
  * What a write does to its object.
  */
 export type WriteOp = (typeof WriteOp)[keyof typeof WriteOp]
@@ -4794,6 +4824,11 @@ export const WriteOp = {
  * One write of a step.
  */
 export type ObjectWrite = {
+  /**
+   * The fields another field manager owns with another value, from a dry run of the write.
+   * The step fails on them unless the request takes them over.
+   */
+  conflicts?: FieldConflict[]
   /** The object's kind. */
   kind: string
   /** Its name. */
@@ -4805,6 +4840,8 @@ export type ObjectWrite = {
   namespace?: string | null
   /** What the write does. */
   op: WriteOp
+  /** The write is forced, so Zeabur takes over the fields of `conflicts`. */
+  takeOver?: boolean
   /**
    * What kube-apiserver warned about when the plan dry-ran the write, as the text of its
    * `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
@@ -4875,21 +4912,6 @@ export type ComponentWarning =
        */
       selected: boolean
       type: "someNodes"
-    }
-  | {
-      /** The `HelmChart`, in `kube-system`. */
-      chart: string
-      /** The component. */
-      component: string
-      /**
-       * The `HelmChartConfig` that keeps the change, YAML: its `spec.values` are the ones
-       * already there with the difference between the `HelmChart`'s values and Zeabur's over
-       * them. A person applies it as `zeabur-settings`.
-       */
-      config: string
-      /** The field managers that own `spec.valuesContent`, such as `kubectl-edit`. */
-      managers: string[]
-      type: "edited"
     }
 
 /**
@@ -4998,6 +5020,23 @@ export type Settings = {
 export type ComponentRequestValues = { [key: string]: Settings }
 
 /**
+ * The fields of one object that Zeabur takes over.
+ */
+export type TakeOver = {
+  /** The fields, as a conflict names them. */
+  fields: string[]
+  /** The object's kind. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * Its namespace, for a namespaced object.
+   * @nullable
+   */
+  namespace?: string | null
+}
+
+/**
  * What to plan.
  */
 export type ComponentRequest = {
@@ -5009,6 +5048,11 @@ export type ComponentRequest = {
    * @nullable
    */
   catalogVersion?: string | null
+  /**
+   * The fields Zeabur takes over from other field managers, by object: a write whose
+   * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
+   */
+  takeOver?: TakeOver[]
   /**
    * For an install: what the person sets, by component. Send the same to `plan` and to every
    * `apply`. A release or Secret key left out keeps what is on the cluster.

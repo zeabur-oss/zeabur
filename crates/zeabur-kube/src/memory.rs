@@ -1679,6 +1679,24 @@ impl Cluster for MemoryCluster {
                 }
                 current => current,
             };
+            let taken = match (&request.body, &current) {
+                (WriteBody::Apply(body), Some(current)) => {
+                    owned_elsewhere(current, body, crate::port::FIELD_MANAGER)
+                }
+                (
+                    WriteBody::ApplyAs {
+                        field_manager,
+                        object: body,
+                        ..
+                    },
+                    Some(current),
+                ) => owned_elsewhere(current, body, field_manager),
+                _ => Vec::new(),
+            };
+            let forced = matches!(request.body, WriteBody::ApplyAs { force: true, .. });
+            if !taken.is_empty() && !forced {
+                return Err(apply_conflict(&taken));
+            }
             let mut object = match (&request.body, &current) {
                 (WriteBody::Delete(_), _) => return Err(not_applied()),
                 (WriteBody::Create(_), Some(_)) => {
@@ -1726,6 +1744,7 @@ impl Cluster for MemoryCluster {
                     with_ephemeral_containers(current, operations)?
                 }
             };
+            release(&mut object, &taken);
             if request.dry_run {
                 state.dry_runs += 1;
                 drop(state);
@@ -2101,6 +2120,118 @@ fn patched(
         *generation = Value::from(value.saturating_add(1));
     }
     Ok(object)
+}
+
+/// A field of an object that a field manager owns: the manager, and the field's keys from the
+/// object's root.
+type OwnedField = (String, Vec<String>);
+
+/// The fields that `body` sets with another value than `current` holds and that another manager
+/// than `manager` owns, from `current`'s `metadata.managedFields`: a server-side apply without
+/// `force` fails on them [k8s-ssa-conflicts]. Only the fields of mappings (`f:`) are compared, not
+/// the items of lists.
+///
+/// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+fn owned_elsewhere(current: &Value, body: &Value, manager: &str) -> Vec<OwnedField> {
+    fn leaves(fields: &Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+        let Some(fields) = fields.as_object() else {
+            return;
+        };
+        let children: Vec<_> = fields
+            .iter()
+            .filter_map(|(key, child)| Some((key.strip_prefix("f:")?, child)))
+            .collect();
+        if children.is_empty() && fields.keys().all(|k| k == ".") {
+            out.push(path.clone());
+        }
+        for (key, child) in children {
+            path.push(key.to_owned());
+            leaves(child, path, out);
+            path.pop();
+        }
+    }
+    let at = |object: &Value, path: &[String]| {
+        path.iter()
+            .try_fold(object, |value, key| value.get(key))
+            .cloned()
+    };
+    let entries = current
+        .pointer("/metadata/managedFields")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let mut taken = Vec::new();
+    for entry in entries {
+        let Some(owner) = entry.get("manager").and_then(Value::as_str) else {
+            continue;
+        };
+        if owner == manager {
+            continue;
+        }
+        let mut paths = Vec::new();
+        if let Some(fields) = entry.get("fieldsV1") {
+            leaves(fields, &mut Vec::new(), &mut paths);
+        }
+        for path in paths {
+            let wanted = at(body, &path);
+            if wanted.is_some() && wanted != at(current, &path) {
+                taken.push((owner.to_owned(), path));
+            }
+        }
+    }
+    taken
+}
+
+/// kube-apiserver's answer to a server-side apply that conflicts with other managers: `409
+/// Conflict` with one `FieldManagerConflict` cause per field [k8s-conflict-error].
+///
+/// [k8s-conflict-error]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/conflict.go
+fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
+    let causes = taken
+        .iter()
+        .map(|(manager, path)| StatusCause {
+            reason: "FieldManagerConflict".to_owned(),
+            message: format!("conflict with {manager:?}"),
+            field: path.iter().flat_map(|key| [".", key.as_str()]).collect(),
+        })
+        .collect();
+    ClusterError::Status(
+        Status::new(
+            409,
+            "Conflict",
+            format!("Apply failed with {} conflicts", taken.len()),
+        )
+        .with_details(StatusDetails {
+            causes,
+            ..StatusDetails::default()
+        }),
+    )
+}
+
+/// Takes the `taken` fields from the managers that owned them, as a forced apply does.
+fn release(object: &mut Value, taken: &[OwnedField]) {
+    let Some(entries) = object
+        .pointer_mut("/metadata/managedFields")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for (manager, path) in taken {
+        for entry in entries.iter_mut() {
+            if entry.get("manager").and_then(Value::as_str) != Some(manager) {
+                continue;
+            }
+            let Some((last, parents)) = path.split_last() else {
+                continue;
+            };
+            let mut parent = entry.get_mut("fieldsV1");
+            for key in parents {
+                parent = parent.and_then(|f| f.get_mut(format!("f:{key}").as_str()));
+            }
+            if let Some(parent) = parent.and_then(Value::as_object_mut) {
+                parent.remove(&format!("f:{last}"));
+            }
+        }
+    }
 }
 
 /// `document` with the JSON Patch `operations` applied, all or nothing.
