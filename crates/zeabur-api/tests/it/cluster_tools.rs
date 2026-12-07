@@ -149,7 +149,6 @@ mod tests {
         let cluster = cluster();
         let zeabur = zeabur();
         let app = signed(&cluster, &zeabur);
-        let (_, planned) = plan(&app).await;
         let (status, applied) = apply(&app).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let name = applied["pod"].as_str().unwrap().to_owned();
