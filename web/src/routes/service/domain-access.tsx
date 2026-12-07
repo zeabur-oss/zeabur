@@ -154,7 +154,7 @@ function useAllow(project: string, route: Schemas.Route, traefik: boolean) {
   const [form, setForm] = useState<AllowForm>({})
   const shown = traefik && route.origin.kind !== "HTTPRoute"
   const allow = allowOf(route, allowed, form)
-  const change = (next: AllowForm) => setForm({ on: allow.on, text: allow.text, ...next })
+  const change = (next: AllowForm) => setForm((was) => ({ ...was, ...next }))
   return shown
     ? { ...allow, shown, change, lead: "domainAccess.leadAllow" as const }
     : { ...allow, shown, change, changes: [], on: false, lead: "domainAccess.lead" as const }
