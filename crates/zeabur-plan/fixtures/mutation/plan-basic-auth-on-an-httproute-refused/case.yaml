@@ -1,0 +1,8 @@
+description: "Gateway API has no basic auth filter, so basic auth on an HTTPRoute is refused as a feature the route cannot take."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: basicAuth
+        route: {kind: HTTPRoute, name: web-www}
+        user: {username: ops, password: correct horse}
