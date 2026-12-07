@@ -284,7 +284,7 @@ async fn compute(
                 && matches!(resource.resource.as_str(), "configmaps" | "secrets"))
     });
     let reloader = if changes_data {
-        crate::cluster::config_reload::read(cluster).await.0.runs()
+        crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
         None
     };

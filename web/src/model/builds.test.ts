@@ -7,6 +7,7 @@ import {
   builtContainers,
   durationOf,
   failureText,
+  notReadyMessage,
   reasonKey,
   repositoryOf,
   runsLatest,
@@ -30,6 +31,8 @@ const build = (over: Partial<Build> = {}): Build => ({
   env: [],
   envSecret: "web-build-env",
   outOfMemory: false,
+  readiness: { status: "current", reason: "ready" },
+  conditions: [],
   ...over,
 })
 
@@ -147,9 +150,25 @@ describe("shortSha", () => {
 describe("failureText", () => {
   test("the build's problem comes before the run's words, and those before the resource's", () => {
     const run = { message: "run said", reason: "RunReason" } as BuildRun
-    expect(failureText(build({ message: "build said" }), run)).toBe("run said")
-    expect(failureText(build({ reason: "BuildReason" }), undefined)).toBe("BuildReason")
+    const ready = (said: { message?: string; reason?: string }) => [
+      { type: "Ready", status: "False", ...said },
+    ]
+    expect(failureText(build({ conditions: ready({ message: "build said" }) }), run)).toBe(
+      "run said",
+    )
+    expect(failureText(build({ conditions: ready({ reason: "BuildReason" }) }), undefined)).toBe(
+      "BuildReason",
+    )
     expect(failureText(undefined, undefined)).toBeUndefined()
+  })
+})
+
+describe("notReadyMessage", () => {
+  test("only a Ready condition that is False speaks", () => {
+    const said = (status: string) => [{ type: "Ready", status, message: "pushing failed" }]
+    expect(notReadyMessage(build({ conditions: said("False") }))).toBe("pushing failed")
+    expect(notReadyMessage(build({ conditions: said("True") }))).toBeUndefined()
+    expect(notReadyMessage(build({ conditions: [] }))).toBeUndefined()
   })
 })
 

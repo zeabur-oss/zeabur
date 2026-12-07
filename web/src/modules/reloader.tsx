@@ -9,12 +9,21 @@ import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { useId } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import type { Schemas } from "@/api/client"
 import { configReloadQuery } from "@/api/queries"
 import { ManagedTip } from "@/components/bits"
 import { useHereGate } from "@/components/gate"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
 import type { ServiceSettingsProps, ServiceSettingsSection } from "@/modules/service-settings"
+
+/** Reloader as the setting words it, from the server's health: none when it could not be read. */
+const reloaderState = (data?: Schemas.ConfigReloadView) => {
+  if (!data) return undefined
+  if (data.health == null) return "unknown"
+  if (data.health === "ok") return "running"
+  return data.health === "idle" ? "notInstalled" : "stopped"
+}
 
 /** Whether Stakater Reloader replaces the service's pods when a ConfigMap or Secret it reads
  * changes: the workload's `reloader.stakater.com/auto` annotation. */
@@ -28,7 +37,7 @@ function ConfigReloadSetting({ service, plan }: ServiceSettingsProps) {
   const gate = useHereGate("changeServices")
   const workload = { kind: service.kind, name: service.name }
   const named = [...(reload?.configMaps ?? []), ...(reload?.secrets ?? [])]
-  const state = cluster.data?.reloader
+  const state = reloaderState(cluster.data)
   return (
     <div className="flex flex-col gap-2 border-t pt-3">
       <div className="flex items-start gap-3">

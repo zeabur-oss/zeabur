@@ -141,10 +141,9 @@ pub const SCHEDULE_LABEL: &str = "velero.io/schedule-name";
 pub const BACKUP_LABEL: &str = "velero.io/backup-name";
 const API_VERSION: &str = "velero.io/v1";
 
-/// Whether Velero can reach a location.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = VeleroLocationPhase)]
+/// Whether Velero can reach a location, from its `status.phase`. Sent as that phase, as Velero
+/// writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocationPhase {
     /// Velero's last check reached it.
     Available,
@@ -185,7 +184,13 @@ pub struct Location {
     /// it trusts the system's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_cert_ref: Option<String>,
-    /// Whether Velero can reach it.
+    /// Velero's `status.phase`, as written (`Available`, `Unavailable`); absent before Velero
+    /// checks it.
+    #[serde(
+        serialize_with = "written_phase",
+        skip_serializing_if = "LocationPhase::unchecked"
+    )]
+    #[schema(value_type = Option<String>)]
     pub phase: LocationPhase,
     /// How it stands: not reachable, or the newest finished backup that wrote to it.
     pub state: CoverageState,
@@ -475,6 +480,31 @@ fn name(meta: &ObjectMeta) -> String {
 /// A count Velero writes, as a `u64`; `None` when absent or negative.
 fn count(value: Option<i64>) -> Option<u64> {
     value.and_then(|n| u64::try_from(n).ok())
+}
+
+impl LocationPhase {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
+    const fn unchecked(&self) -> bool {
+        matches!(self, Self::Unknown)
+    }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's serialize_with passes a reference"
+)]
+fn written_phase<S: serde::Serializer>(
+    phase: &LocationPhase,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match phase {
+        LocationPhase::Available => serializer.serialize_str("Available"),
+        LocationPhase::Unavailable => serializer.serialize_str("Unavailable"),
+        LocationPhase::Unknown => serializer.serialize_none(),
+    }
 }
 
 /// A location as the interface shows it.
@@ -1493,6 +1523,20 @@ mod tests {
                               "customerKeyEncryptionSecret": "velero-backup-key/key"},
                    "credential": {"name": CREDENTIALS, "key": "cloud"}})
         );
+    }
+
+    #[test]
+    fn a_location_sends_the_phase_velero_writes_and_none_before_velero_checks_it() {
+        for phase in [json!("Available"), json!("Unavailable"), Value::Null] {
+            let read: BackupStorageLocation = typed(json!({
+                "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
+                "metadata": {"name": "default", "namespace": "velero"},
+                "spec": {"provider": "aws", "objectStorage": {"bucket": "b"}},
+                "status": {"phase": phase}
+            }));
+            let sent = serde_json::to_value(location(&read)).unwrap();
+            assert_eq!(sent.get("phase").unwrap_or(&Value::Null), &phase);
+        }
     }
 
     #[test]

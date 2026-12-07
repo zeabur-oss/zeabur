@@ -5465,13 +5465,23 @@ components:
       type: object
       description: "The `agent` `ClusterBuilder`: whether it builds, and how its runs sign in to the model."
       required:
-      - ready
+      - health
+      - readiness
+      - conditions
       properties:
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as the controller writes them.
         credential:
           oneOf:
           - $ref: "#/components/schemas/AgentCredential"
             description: What each project whose services build with it needs, to sign in to the model.
           - type: "null"
+        health:
+          $ref: "#/components/schemas/Health"
+          description: What its status dot shows; the controller always writes `Ready`.
         model:
           type:
           - string
@@ -5482,9 +5492,9 @@ components:
           - string
           - "null"
           description: The model provider, such as `anthropic`.
-        ready:
-          type: boolean
-          description: Its `Ready` condition is `True`.
+        readiness:
+          $ref: "#/components/schemas/ObjectReadiness"
+          description: Its kstatus readiness.
     AgentCredential:
       oneOf:
       - type: object
@@ -6981,8 +6991,19 @@ components:
       type: object
       description: A domain's certificate, as cert-manager reports it.
       required:
-      - state
+      - health
       properties:
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: The `Certificate`'s `status.conditions`, as cert-manager writes them.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: |-
+            How it stands, with its ACME challenge: `Ok` issued, `Progress` issuing, `Fail` failed
+            (cert-manager retries on its own), `Idle` when no `Certificate` manages it or it could not
+            be read.
         message:
           type:
           - string
@@ -7004,14 +7025,16 @@ components:
           description: >-
             It failed because Let's Encrypt refused for its rate limit, in cert-manager's
             words.
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: The `Certificate`'s kstatus readiness, when one manages it.
+          - type: "null"
         reason:
           type:
           - string
           - "null"
           description: cert-manager's reason (`Failed`, `DoesNotExist`) or the ACME challenge's state.
-        state:
-          $ref: "#/components/schemas/CertificateState"
-          description: How it stands.
     CertificateDates:
       type: object
       description: The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
@@ -7066,14 +7089,6 @@ components:
             type: string
             description: Its private key, PEM. It is never shown again.
       description: Where the certificate of a hostname comes from.
-    CertificateState:
-      type: string
-      description: How a domain's certificate stands.
-      enum:
-      - ready
-      - issuing
-      - failed
-      - notChecked
     Change:
       oneOf:
       - type: object
@@ -9643,20 +9658,24 @@ components:
       description: Whether the cluster restarts workloads when their configuration changes.
       required:
       - id
-      - reloader
       - deployments
       properties:
         deployments:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectReference"
+            $ref: "#/components/schemas/ReloaderDeployment"
           description: Its Deployments, when found.
+        health:
+          oneOf:
+          - $ref: "#/components/schemas/Health"
+            description: |-
+              Whether Reloader runs: `Ok` when a Deployment of it has an available replica, `Fail` when
+              none has, `Idle` when none is installed. None when Deployments of every namespace could not
+              be read with the person's rights.
+          - type: "null"
         id:
           type: string
           description: "`cluster/config-reload`."
-        reloader:
-          $ref: "#/components/schemas/ReloaderState"
-          description: Whether Reloader runs.
     Connection:
       type: object
       description: |-
@@ -13333,24 +13352,30 @@ components:
       - staging
       - solvers
       - wildcards
-      - ready
+      - health
+      - conditions
       properties:
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as cert-manager writes them.
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
           description: Fields that could not be read, so a conclusion above is not known.
-        message:
-          type:
-          - string
-          - "null"
-          description: The condition's message.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: What its status dot shows, from `readiness`; cert-manager always writes `Ready`.
         name:
           type: string
           description: Its name.
-        ready:
-          $ref: "#/components/schemas/Readiness"
-          description: Its `Ready` condition.
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its kstatus readiness; none when its `status` does not read.
+          - type: "null"
         solvers:
           type: array
           items:
@@ -14689,31 +14714,6 @@ components:
       - cordon
       - uncordon
       - remove
-    NodeCondition:
-      type: object
-      description: |-
-        A node condition that is not as it should be: `Ready` not `True`, or a pressure that is
-        `True`.
-      required:
-      - type
-      - status
-      properties:
-        message:
-          type:
-          - string
-          - "null"
-          description: The kubelet's message.
-        reason:
-          type:
-          - string
-          - "null"
-          description: The kubelet's reason.
-        status:
-          type: string
-          description: "`True`, `False` or `Unknown`."
-        type:
-          type: string
-          description: "`Ready`, `MemoryPressure`, `DiskPressure`, `PIDPressure` or `NetworkUnavailable`."
     NodeIssue:
       type: object
       description: One thing wrong with a node.
@@ -15109,8 +15109,8 @@ components:
       - origin
       - name
       - roles
-      - ready
-      - problems
+      - readiness
+      - conditions
       - cordoned
       - taints
       - kubeletVersion
@@ -15131,6 +15131,11 @@ components:
         capacity:
           $ref: "#/components/schemas/ResourceList"
           description: The machine's capacity.
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as the kubelet writes them.
         containerRuntime:
           type: string
           description: The container runtime (`containerd://2.1.4-k3s1`).
@@ -15213,14 +15218,9 @@ components:
             Pods maintenance leaves here because a volume they use is only on this node, not counted
             in `movablePods`; absent when `movablePods` is.
           minimum: 0
-        problems:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeCondition"
-          description: Conditions that are not as they should be.
-        ready:
-          type: string
-          description: "The `Ready` condition: `True`, `False` or `Unknown`."
+        readiness:
+          $ref: "#/components/schemas/ObjectReadiness"
+          description: Its kstatus readiness.
         requests:
           oneOf:
           - $ref: "#/components/schemas/ResourceList"
@@ -18891,13 +18891,6 @@ components:
       description: |-
         Why an `envFrom` entry is read-only. Either way the way out is the same: override one
         variable with a same-named `env` entry, which takes precedence and leaves the import alone.
-    Readiness:
-      type: string
-      description: Whether an issuer is ready, from its `Ready` condition.
-      enum:
-      - ready
-      - notReady
-      - unknown
     ReadinessReason:
       type: string
       description: |-
@@ -19235,14 +19228,26 @@ components:
           type: integer
           format: int64
           description: Its number.
-    ReloaderState:
-      type: string
-      description: Whether Reloader runs.
-      enum:
-      - running
-      - stopped
-      - notInstalled
-      - unknown
+    ReloaderDeployment:
+      type: object
+      description: One Deployment of Reloader.
+      required:
+      - object
+      - conditions
+      properties:
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as the controller writes them.
+        object:
+          $ref: "#/components/schemas/ObjectReference"
+          description: The Deployment.
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its kstatus readiness; none when it could not be read.
+          - type: "null"
     RemainingContent:
       type: object
       description: Objects of one resource that are left.
@@ -22682,7 +22687,6 @@ components:
       - default
       - provider
       - bucket
-      - phase
       - state
       properties:
         bucket:
@@ -22733,8 +22737,12 @@ components:
           type: string
           description: Velero's namespace.
         phase:
-          $ref: "#/components/schemas/VeleroLocationPhase"
-          description: Whether Velero can reach it.
+          type:
+          - string
+          - "null"
+          description: |-
+            Velero's `status.phase`, as written (`Available`, `Unavailable`); absent before Velero
+            checks it.
         prefix:
           type:
           - string
@@ -22751,13 +22759,6 @@ components:
         state:
           $ref: "#/components/schemas/BackupState"
           description: "How it stands: not reachable, or the newest finished backup that wrote to it."
-    VeleroLocationPhase:
-      type: string
-      description: Whether Velero can reach a location.
-      enum:
-      - available
-      - unavailable
-      - unknown
     VeleroRestore:
       type: object
       description: One restore.
@@ -23489,6 +23490,8 @@ components:
       - awaitingUpload
       - env
       - suspended
+      - readiness
+      - conditions
       - keelWebhooks
       properties:
         access:
@@ -23512,6 +23515,11 @@ components:
           - string
           - "null"
           description: The `ClusterBuilder`.
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as the controller writes them.
         contextDir:
           type:
           - string
@@ -23571,11 +23579,6 @@ components:
           - string
           - "null"
           description: The commit it was built from.
-        message:
-          type:
-          - string
-          - "null"
-          description: The message.
         name:
           type: string
           description: Its name.
@@ -23584,16 +23587,9 @@ components:
           - $ref: "#/components/schemas/ZeaburBuilderProblem"
             description: "Why it cannot build: `SourceReady` or `BuilderReady` when `False`."
           - type: "null"
-        ready:
-          type:
-          - string
-          - "null"
-          description: "The `Ready` condition: `True`, `False` or `Unknown`."
-        reason:
-          type:
-          - string
-          - "null"
-          description: Its reason and message, as the controller wrote them.
+        readiness:
+          $ref: "#/components/schemas/ObjectReadiness"
+          description: Its kstatus readiness.
         rebuildRequested:
           type:
           - string

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::LocalObjectRef;
 use crate::health::Health;
-use crate::readiness::{Readiness, Status};
+use crate::readiness::{Readiness, Reason, Status};
 use crate::table::{Table, TableColumnDefinition};
 
 /// The objects of a project, placed.
@@ -228,5 +228,18 @@ pub const fn health(readiness: Option<Readiness>) -> Health {
             ..
         }) => Health::Fail,
         None => Health::Idle,
+    }
+}
+
+/// [`health`] for an object whose controller always writes a `Ready` condition: one without it
+/// is not observed yet, so it is in progress rather than ok.
+#[must_use]
+pub const fn health_once_ready(readiness: Option<Readiness>) -> Health {
+    match readiness {
+        Some(Readiness {
+            status: Status::Current,
+            reason: Reason::NoReadyCondition,
+        }) => Health::Progress,
+        _ => health(readiness),
     }
 }

@@ -406,7 +406,9 @@ function ClusterUpgradeBadge({ badge }: { badge: ReturnType<typeof useUpgradeBad
 function ClusterNodeCount({ items }: { items?: Schemas.NodeList["items"] }) {
   const t = useT()
   if (!items?.length) return null
-  const ready = items.filter((node) => node.ready === "True").length
+  const ready = items.filter(
+    (node) => !node.issues.some((issue) => issue.kind === "notReady"),
+  ).length
   const text = t("home.nodesReady", ready, items.length)
   return (
     <span className="truncate" title={text}>

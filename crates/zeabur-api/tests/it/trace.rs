@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(domain["target"], json!(["203.0.113.10"]), "{trace}");
         assert_eq!(domain["dns"], "elsewhere");
         assert_eq!(domain["resolved"], json!(["198.51.100.7"]));
-        assert_eq!(domain["certificate"]["state"], "issuing");
+        assert_eq!(domain["certificate"]["health"], "progress");
         assert_eq!(domain["certificate"]["name"], "web-tls");
         assert_eq!(
             domain["certificate"]["message"],

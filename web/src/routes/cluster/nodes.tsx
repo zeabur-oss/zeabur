@@ -376,7 +376,8 @@ function NodePills({ node }: { node: NodeView }) {
     ) : (
       issues.map((issue) => (
         <StatusPill key={issue.kind} health={issue.health} size="sm">
-          {issue.kind === "notReady" && node.ready === "Unknown"
+          {issue.kind === "notReady" &&
+          node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
             ? t("status.unknown")
             : issue.kind === "draining"
               ? t("node.drainingLeft", node.movablePods ?? 0)

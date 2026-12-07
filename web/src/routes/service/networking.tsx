@@ -1273,8 +1273,8 @@ function Host({
   certificate?: Schemas.DomainCheck["certificate"]
 }) {
   const t = useT()
-  const issuing = route.https && certificate?.state === "issuing"
-  const failed = route.https && certificate?.state === "failed"
+  const issuing = route.https && certificate?.health === "progress"
+  const failed = route.https && certificate?.health === "fail"
   const Icon = issuing ? HourglassMediumIcon : route.https ? LockSimpleBoldIcon : GlobeIcon
   const tone = issuing
     ? "text-progress"

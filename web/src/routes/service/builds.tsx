@@ -63,6 +63,7 @@ import {
   type BuildRun,
   type Builds,
   type Built,
+  notReadyMessage,
 } from "@/model/builds"
 import { deployKeyPage, missingKeel, parseRepository } from "@/model/git-service"
 import { imageTag, isTask, type Service } from "@/model/service"
@@ -312,8 +313,7 @@ function Summary({
   const problem = buildProblem(build, latest)
   const branch = branchOf(build)
   const failedRun = !problem && latest?.phase === "Failed" ? latest : undefined
-  const failure =
-    problem?.message ?? (build.ready === "False" && !failedRun ? build.message : undefined)
+  const failure = problem?.message ?? (failedRun ? undefined : notReadyMessage(build))
   const refused = build.rejectedCredentials
   const waiting = build.awaitingUpload && !build.latestImage
   return (

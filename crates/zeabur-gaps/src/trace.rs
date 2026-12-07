@@ -48,10 +48,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
+use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
-    AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
-    DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
-    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    AddressKind, CertificateCheck, Diagnosis, DiagnosisGroup, DiagnosisKind, DnsState, DomainCheck,
+    DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message, ObjectReference,
+    RouteTrace, Service, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::fault;
@@ -286,7 +287,7 @@ fn domain_check(
         dns,
         resolved,
         certificate: certificate.cloned(),
-        setup: DomainSetup::of(dns, certificate.map(|c| c.state)),
+        setup: DomainSetup::of(dns, certificate.map(|c| c.health)),
         shared: is_sslip(host),
         read_as_address: reads_as_address(host),
     })
@@ -608,8 +609,10 @@ fn controller(input: &TraceInput<'_>, ingress: &Ingress) -> Hop {
 
 const fn not_checked() -> CertificateCheck {
     CertificateCheck {
-        state: CertificateState::NotChecked,
+        health: Health::Idle,
         name: None,
+        readiness: None,
+        conditions: Vec::new(),
         reason: None,
         message: None,
         not_after: None,
@@ -635,18 +638,9 @@ struct CertificateSpec {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct CertificateStatus {
-    conditions: Vec<Condition>,
+    #[serde(flatten)]
+    generic: GenericStatus,
     not_after: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Condition {
-    #[serde(rename = "type")]
-    type_: String,
-    status: String,
-    reason: String,
-    message: String,
 }
 
 /// The fields of a cert-manager ACME `Challenge` the trace reads.
@@ -676,7 +670,11 @@ fn read<T: Default + DeserializeOwned>(object: &Value) -> T {
 
 impl CertificateView {
     fn condition(&self, kind: &str) -> Option<&Condition> {
-        self.status.conditions.iter().find(|c| c.type_ == kind)
+        self.status
+            .generic
+            .conditions
+            .iter()
+            .find(|c| c.type_ == kind)
     }
 }
 
@@ -685,7 +683,12 @@ fn status(condition: Option<&Condition>) -> &str {
 }
 
 fn reason_and_message(condition: Option<&Condition>) -> (String, String) {
-    condition.map_or_else(Default::default, |c| (c.reason.clone(), c.message.clone()))
+    condition.map_or_else(Default::default, |c| {
+        (
+            c.reason.clone().unwrap_or_default(),
+            c.message.clone().unwrap_or_default(),
+        )
+    })
 }
 
 /// The ACME challenge cert-manager runs for `host`, if one is under way.
@@ -771,12 +774,15 @@ fn certificate(
             .not_after
             .as_deref()
             .and_then(|t| t.parse().ok());
-        let check = |state, reason: String, message: String| CertificateCheck {
-            state,
+        let readiness =
+            readiness::generic(&certificate.metadata, &certificate.status.generic).readiness;
+        let check = |health, reason: String, message: String| CertificateCheck {
+            health,
             name: Some(certificate_name.to_owned()),
+            readiness: Some(readiness),
+            conditions: certificate.status.generic.conditions.clone(),
             reason: (!reason.is_empty()).then_some(reason),
-            rate_limited: state == CertificateState::Failed
-                && CertificateCheck::says_rate_limited(&message),
+            rate_limited: health == Health::Fail && CertificateCheck::says_rate_limited(&message),
             message: (!message.is_empty()).then_some(message),
             not_after,
         };
@@ -793,7 +799,7 @@ fn certificate(
                 base(HopStatus::Ok, "ok")
                     .with("until", not_after.map_or_default(|t| t.to_string()))
                     .saw("True"),
-                check(CertificateState::Ready, String::new(), String::new()),
+                check(Health::Ok, String::new(), String::new()),
             )
         } else if issuing_now && challenge_failed {
             (
@@ -802,7 +808,7 @@ fn certificate(
                     .with("reason", &challenge_state)
                     .expected("True")
                     .saw(format!("{challenge_state}: {challenge_reason}")),
-                check(CertificateState::Failed, challenge_state, challenge_reason),
+                check(Health::Fail, challenge_state, challenge_reason),
             )
         } else if issuing_now {
             let (reason, message) = if challenged {
@@ -812,7 +818,7 @@ fn certificate(
             };
             (
                 base(HopStatus::Unknown, "issuing").with("certificate", certificate_name),
-                check(CertificateState::Issuing, reason, message),
+                check(Health::Progress, reason, message),
             )
         } else if status(ready) == "False" {
             let source = if status(issuing) == "False" {
@@ -827,12 +833,12 @@ fn certificate(
                     .with("reason", &reason)
                     .expected("True")
                     .saw(format!("False: {message}")),
-                check(CertificateState::Failed, reason, message),
+                check(Health::Fail, reason, message),
             )
         } else {
             (
                 base(HopStatus::Unknown, "pending").with("certificate", certificate_name),
-                check(CertificateState::Issuing, String::new(), String::new()),
+                check(Health::Progress, String::new(), String::new()),
             )
         };
         return Some((hop.evidence(origin.with_value(status(ready))), check));

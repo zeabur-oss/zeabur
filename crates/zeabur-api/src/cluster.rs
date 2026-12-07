@@ -89,6 +89,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject};
+use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
 
@@ -99,8 +100,8 @@ use crate::projects::events::{EventKey, event_key, event_view, last_seen, newest
 use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
-    CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, MetricsState,
-    NodeCondition, NodeList, NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
+    CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, MetricsState, NodeList,
+    NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
 };
 
 /// The most pods or events a cluster-wide read takes.
@@ -322,31 +323,21 @@ fn node_view(node: &Node) -> NodeView {
     let name = node.metadata.name.clone().unwrap_or_default();
     let status = node.status.as_ref();
     let conditions = status.and_then(|s| s.conditions.as_ref());
-    let ready = conditions
-        .and_then(|c| c.iter().find(|c| c.type_ == "Ready"))
-        .map_or_else(|| "Unknown".to_owned(), |c| c.status.clone());
-    // Ready must be True; the pressures and NetworkUnavailable must not be
-    // (https://kubernetes.io/docs/reference/node/node-status/).
-    let problems = conditions
-        .into_iter()
-        .flatten()
-        .filter(|c| {
-            if c.type_ == "Ready" {
-                c.status != "True"
-            } else {
-                matches!(
-                    c.type_.as_str(),
-                    "MemoryPressure" | "DiskPressure" | "PIDPressure" | "NetworkUnavailable"
-                ) && c.status == "True"
-            }
-        })
-        .map(|c| NodeCondition {
-            r#type: c.type_.clone(),
-            status: c.status.clone(),
-            reason: c.reason.clone(),
-            message: c.message.clone(),
-        })
-        .collect();
+    let generic = GenericStatus {
+        observed_generation: None,
+        conditions: conditions
+            .into_iter()
+            .flatten()
+            .map(|c| Condition {
+                type_: c.type_.clone(),
+                status: c.status.clone(),
+                reason: c.reason.clone(),
+                message: c.message.clone(),
+                last_transition_time: c.last_transition_time.as_ref().map(|t| t.0),
+            })
+            .collect(),
+    };
+    let readiness = readiness::generic(&node.metadata, &generic).readiness;
     let info = status.and_then(|s| s.node_info.as_ref());
     let field = |pick: fn(&zeabur_kube::k8s_openapi::api::core::v1::NodeSystemInfo) -> &String| {
         info.map_or_default(|i| pick(i).clone())
@@ -359,8 +350,8 @@ fn node_view(node: &Node) -> NodeView {
         origin: ObjectReference::complete("v1", "Node", None, &name),
         name,
         roles: roles(node.metadata.labels.as_ref()),
-        ready,
-        problems,
+        readiness,
+        conditions: generic.conditions,
         cordoned: spec.and_then(|s| s.unschedulable).unwrap_or(false),
         taints: spec
             .and_then(|s| s.taints.as_ref())
@@ -916,6 +907,36 @@ mod tests {
         ]);
         assert_eq!(roles(Some(&labels)), ["control-plane", "etcd"]);
         assert_eq!(roles(None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_nodes_readiness_follows_its_ready_condition_and_its_conditions_are_sent_as_written() {
+        use zeabur_model::readiness::{Reason, Status};
+        let cases = [
+            (
+                serde_json::json!([{"type": "Ready", "status": "True", "reason": "KubeletReady"}]),
+                (Status::Current, Reason::Ready),
+            ),
+            (
+                serde_json::json!([{"type": "Ready", "status": "Unknown", "reason": "NodeStatusUnknown",
+                    "message": "Kubelet stopped posting node status."}]),
+                (Status::InProgress, Reason::NotReady),
+            ),
+            (
+                serde_json::json!(null),
+                (Status::Current, Reason::NoReadyCondition),
+            ),
+        ];
+        for (conditions, readiness) in cases {
+            let node: Node = serde_json::from_value(serde_json::json!({
+                "metadata": {"name": "a"}, "status": {"conditions": conditions}
+            }))
+            .unwrap();
+            let view = node_view(&node);
+            assert_eq!((view.readiness.status, view.readiness.reason), readiness);
+            let written: Vec<Condition> = serde_json::from_value(conditions).unwrap_or_default();
+            assert_eq!(view.conditions, written);
+        }
     }
 
     #[test]

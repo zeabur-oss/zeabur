@@ -163,11 +163,19 @@ const buildDeletion = (build: Build, kept: readonly Build[]): Schemas.Change[] =
     : []),
 ]
 
+/** What the build's `Ready=False` condition says, when it says something. */
+export function notReadyMessage(build: Build): string | undefined {
+  return (
+    build.conditions.find((c) => c.type === "Ready" && c.status === "False")?.message ?? undefined
+  )
+}
+
 /** The first words that say why a build failed: its own message, then the run's, then the
  * resource's. */
 export function failureText(build: Build | undefined, run: BuildRun | undefined) {
   const problem = build ? buildProblem(build, run) : undefined
-  return [problem?.message, run?.message, run?.reason, build?.message, build?.reason].find(
+  const ready = build?.conditions?.find((c) => c.type === "Ready")
+  return [problem?.message, run?.message, run?.reason, ready?.message, ready?.reason].find(
     (text) => !!text,
   )
 }

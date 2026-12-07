@@ -36,4 +36,4 @@ export function memoryParts(node: NodeView): number[] | undefined {
 
 /** Whether the kubelet says the node is under memory pressure. */
 export const memoryPressure = (node: NodeView) =>
-  node.problems.some((p) => p.type === "MemoryPressure" && p.status === "True")
+  node.conditions.some((c) => c.type === "MemoryPressure" && c.status === "True")

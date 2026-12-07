@@ -175,6 +175,27 @@ export function writeAction({
   return "patch"
 }
 
+/** One line for each object a cluster plan writes, said by `line`. */
+export function ClusterWriteLines({
+  writes,
+  line,
+}: {
+  writes: Schemas.ClusterWrite[]
+  line: (write: Schemas.ClusterWrite) => string
+}) {
+  const t = useT()
+  if (writes.length === 0) return <p>{t("clusterBackups.plan.nothing")}</p>
+  return (
+    <ul className="flex flex-col gap-1">
+      {writes.map((w) => (
+        <li key={`${w.write.type}/${w.target.kind}/${w.target.namespace ?? ""}/${w.target.name}`}>
+          {line(w)}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Each object a plan writes, as a diff from what is there now. */
 export function PlanDiffs({ writes }: { writes: Schemas.ClusterWrite[] }) {
   const t = useT()

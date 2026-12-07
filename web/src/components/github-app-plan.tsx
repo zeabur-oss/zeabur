@@ -4,7 +4,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { applyGitHubApp, refreshGitHubApp, type GitHubAppPlanQuery } from "@/api/github-app"
-import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
+import { ClusterWriteLines, PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 
@@ -19,20 +19,6 @@ function writeLine({ target }: Schemas.ClusterWrite, t: ReturnType<typeof useT>)
   if (target.kind === "Secret") return t("githubApp.plan.secret")
   if (target.name === "github-app-installations") return t("githubApp.plan.grants")
   return t("githubApp.plan.project", target.namespace ?? "")
-}
-
-function WriteList({ writes }: { writes: Schemas.ClusterWrite[] }) {
-  const t = useT()
-  if (writes.length === 0) return <p>{t("clusterBackups.plan.nothing")}</p>
-  return (
-    <ul className="flex flex-col gap-1">
-      {writes.map((w) => (
-        <li key={[w.target.namespace, w.target.kind, w.target.name].join("/")}>
-          {writeLine(w, t)}
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 export function GitHubAppPlanDialog({
@@ -70,7 +56,7 @@ export function GitHubAppPlanDialog({
     >
       {(data) => (
         <>
-          <WriteList writes={data.writes} />
+          <ClusterWriteLines writes={data.writes} line={(w) => writeLine(w, t)} />
           {data.warnings.length > 0 ? (
             <Alert variant="warn">
               <WarningIcon aria-hidden="true" />

@@ -63,8 +63,8 @@ pub use reload::ConfigReload;
 pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
 pub use status::{AccessReview, Status, StatusCause, StatusDetails};
 pub use trace::{
-    AddressKind, CertificateCheck, CertificateState, DnsState, DomainCheck, DomainSetup, Hop,
-    HopStatus, HopStep, RouteTrace, is_sslip, reads_as_address,
+    AddressKind, CertificateCheck, DnsState, DomainCheck, DomainSetup, Hop, HopStatus, HopStep,
+    RouteTrace, is_sslip, reads_as_address,
 };
 pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{
