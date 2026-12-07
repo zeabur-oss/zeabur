@@ -45,6 +45,7 @@ mod reloader;
 mod rollout;
 mod s3_destinations;
 mod scenes;
+mod shared_variables;
 mod source_upload;
 mod storage;
 #[cfg(test)]

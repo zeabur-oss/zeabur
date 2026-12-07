@@ -6,8 +6,10 @@ import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { GateNote, GateTip, useGates } from "@/components/gate"
+import { Problem } from "@/components/problem"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
 import { useT } from "@/i18n"
@@ -23,7 +25,6 @@ const DataEditor = lazy(() =>
   import("@/components/data-editor").then((m) => ({ default: m.DataEditor })),
 )
 
-const SHARED_LABEL = "zeabur.com/shared-variables"
 const SHOWN = 20
 
 type Kind = "ConfigMap" | "Secret"
@@ -167,6 +168,7 @@ function AddDrawer({
   const [kind, setKind] = useState<Kind>("Secret")
   const [text, setText] = useState("")
   const [tried, setTried] = useState(false)
+  const [failure, setFailure] = useState<unknown>()
   const parsed = parseDotenv(text)
   const problems = {
     name: taken.has(`${kind}/${name}`) ? t("shared.taken", kind, name) : undefined,
@@ -181,20 +183,11 @@ function AddDrawer({
   const review = () => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
-    step.plan({
-      title: t("shared.planTitle", name),
-      changes: [
-        {
-          op: "create",
-          object: {
-            apiVersion: "v1",
-            kind,
-            metadata: { name, labels: { [SHARED_LABEL]: "true" } },
-            ...(kind === "Secret" ? { type: "Opaque", stringData: values } : { data: values }),
-          },
-        },
-      ],
-    })
+    setFailure(undefined)
+    void zeabur
+      .planSharedVariables(project, { name, kind, values })
+      .then(({ changes }) => step.plan({ title: t("shared.planTitle", name), changes }))
+      .catch(setFailure)
   }
   const shown = (message?: string) => (tried && message ? [message] : [])
   return (
@@ -206,6 +199,7 @@ function AddDrawer({
       footer={<ReviewFooter onCancel={onClose} onReview={review} />}
     >
       <ReviewForm onReview={review}>
+        {failure ? <Problem error={failure} /> : null}
         <FormField label={t("shared.name")} errors={shown(problems.name)}>
           <TrimmedInput
             size="sm"

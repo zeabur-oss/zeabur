@@ -4802,6 +4802,38 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/shared-variables/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The ConfigMap or Secret of a new group of shared variables, to plan as a new object
+        (`create`). Nothing is written.
+      operationId: planSharedVariables
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SharedVariablesForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/storage":
     get:
       tags:
@@ -21122,6 +21154,33 @@ components:
           description: |-
             The address links open at; `None` when neither the server's configuration nor the
             Identity Deployment (where it can be read) names it.
+    SharedKind:
+      type: string
+      description: The kind of object that keeps the values.
+      enum:
+      - ConfigMap
+      - Secret
+    SharedVariablesForm:
+      type: object
+      description: A new group of shared variables.
+      required:
+      - name
+      - kind
+      - values
+      properties:
+        kind:
+          $ref: "#/components/schemas/SharedKind"
+          description: How it keeps the values.
+        name:
+          type: string
+          description: The name of the ConfigMap or Secret.
+        values:
+          type: object
+          description: The variables, by name. At least one.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     ShellPhase:
       type: string
       description: How a node shell pod is doing.

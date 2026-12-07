@@ -11777,6 +11777,33 @@ export type SetupLinkRequest = {
 }
 
 /**
+ * The kind of object that keeps the values.
+ */
+export type SharedKind = (typeof SharedKind)[keyof typeof SharedKind]
+
+export const SharedKind = {
+  ConfigMap: "ConfigMap",
+  Secret: "Secret",
+} as const
+
+/**
+ * The variables, by name. At least one.
+ */
+export type SharedVariablesFormValues = { [key: string]: string }
+
+/**
+ * A new group of shared variables.
+ */
+export type SharedVariablesForm = {
+  /** How it keeps the values. */
+  kind: SharedKind
+  /** The name of the ConfigMap or Secret. */
+  name: string
+  /** The variables, by name. At least one. */
+  values: SharedVariablesFormValues
+}
+
+/**
  * How many teams share the cluster.
  */
 export type Teams = (typeof Teams)[keyof typeof Teams]
@@ -15864,6 +15891,27 @@ export const traceService = async (
   return zeaburFetch<ServiceTrace>(getTraceServiceUrl(project, kind, name), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanSharedVariablesUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/shared-variables/plan`
+}
+
+/**
+ * @summary The ConfigMap or Secret of a new group of shared variables, to plan as a new object
+(`create`). Nothing is written.
+ */
+export const planSharedVariables = async (
+  project: ProjectName,
+  sharedVariablesForm: SharedVariablesForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanSharedVariablesUrl(project), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(sharedVariablesForm),
   })
 }
 
