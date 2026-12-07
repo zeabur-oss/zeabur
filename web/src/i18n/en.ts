@@ -185,7 +185,7 @@ export const en = {
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
   "refused.listThese": "Listing these",
-  "unusable.line": "Some objects are not shown: Zeabur cannot read them.",
+  "unusable.line": "Zeabur cannot read some objects, so they are not shown.",
   // Status words
   "status.ready": "Ready",
   "status.rollingOut": "Rolling out",
@@ -2541,7 +2541,7 @@ export const en = {
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
   "clusterBackups.verdict.unknown":
-    "Can't tell how backups are doing: some of Velero's objects could not be read.",
+    "Some Velero objects could not be read, so Zeabur can't tell how backups are doing.",
   "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
   "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "clusterBackups.lastGood": "Last complete backup",
