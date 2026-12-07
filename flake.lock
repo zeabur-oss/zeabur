@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796512735,
-        "narHash": "sha256-jzFWCq92fxjF+NUm53DonhI8kkSnjQNEtc5Fy50j+fA=",
+        "lastModified": 1796623798,
+        "narHash": "sha256-Off7kD61Lqd3jaC6aLK5nrgEmoKMdXBzrfiq9NvDMF4=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "19bee73807767ef06c3a9b08a91ac6c5ccc251e4",
+        "rev": "58fd3d5a45ceea26dde64f855a93a833c9fc05aa",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.0",
+        "ref": "v0.7.2",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-2PExxyAPq+/okyt+f2qXx68IMwsyMoGbK9oTtFbI1zY=",
+        "narHash": "sha256-4Oz1qntpoG7m5mRr8EN7+HgGLPKXWtDL2JsHoVy0coI=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.2/api-v2.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.2/api-v2.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-k7eSPC+MvCJy47wD6LXt/ZvEjYce+tawKdyPI05kGHs=",
+        "narHash": "sha256-fLnW4sHfL6BRnIpVRVg4SSpS/WIW7JrblqAFdIRnxms=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.2/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.2/bundle.tar.gz"
       }
     },
     "fenix": {
@@ -184,11 +184,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796466421,
-        "narHash": "sha256-INKS/ZtvjXLYYer6IiYuZWTOlThOO5mYU5YprZkA4jc=",
+        "lastModified": 1796551691,
+        "narHash": "sha256-6bXEjVZ9ZLtXiCQEyTBYIllCpCq3DokJT1bHLCYoWbw=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "3c1261f35bbe790053bfd44c4878ff968f70842e",
+        "rev": "3634862b2b099c01fad1fad1be7896458f22a279",
         "type": "github"
       },
       "original": {
