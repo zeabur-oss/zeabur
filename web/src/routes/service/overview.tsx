@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
@@ -601,7 +601,7 @@ function Replicas({
   )
 }
 
-/** Each address with its state, worst first; Networking holds the rest and their records. */
+/** Each address with its state, worst first; the rest open in place. */
 function Addresses({
   project,
   service,
@@ -619,10 +619,12 @@ function Addresses({
 }) {
   const t = useT()
   const planner = usePlanner(project)
+  const [all, setAll] = useState(false)
   if (trace.isPending) return <LoadingRows label={t("common.loading")} rows={1} />
   if (trace.isError) return <Problem error={trace.error} />
   if (routes.length === 0) return null
-  const shown = routes.slice(0, ADDRESSES_SHOWN)
+  // Each line runs its own browser check, so the rest open here rather than elsewhere.
+  const shown = all ? routes : routes.slice(0, ADDRESSES_SHOWN)
   const more = routes.length - shown.length
   return (
     <div className="my-2 flex w-full flex-col gap-2">
@@ -666,7 +668,7 @@ function Addresses({
       </ul>
       {more > 0 ? (
         <span className="text-sm">
-          <More onClick={() => onTab("networking")}>{t("verdict.more", more)}</More>
+          <More onClick={() => setAll(true)}>{t("verdict.more", more)}</More>
         </span>
       ) : null}
       {planner.dialog}
