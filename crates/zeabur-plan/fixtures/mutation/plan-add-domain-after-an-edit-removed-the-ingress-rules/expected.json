@@ -1,0 +1,20 @@
+{
+  "objects": [
+    {
+      "target": {"kind": "Ingress", "name": "shop"},
+      "write": {
+        "type": "patch",
+        "operations": [
+          {"op": "test", "path": "/metadata/resourceVersion", "value": "9"},
+          {"op": "test", "path": "/spec/rules", "value": [{"host": "shop.example.test", "http": {"paths": [{"backend": {"service": {"name": "web", "port": {"number": 8080}}}, "path": "/", "pathType": "Prefix"}]}}]},
+          {"op": "remove", "path": "/spec/rules"},
+          {"op": "add", "path": "/spec/defaultBackend", "value": {"service": {"name": "web", "port": {"number": 8080}}}},
+          {"op": "add", "path": "/spec/rules", "value": [{"host": "www.example.test", "http": {"paths": [{"backend": {"service": {"name": "web", "port": {"number": 8080}}}, "path": "/", "pathType": "Prefix"}]}}]}
+        ]
+      }
+    }
+  ],
+  "warnings": [
+    {"type": "httpOnly", "hostname": "www.example.test", "reason": "noIssuer"}
+  ]
+}

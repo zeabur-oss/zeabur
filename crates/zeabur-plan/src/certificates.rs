@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 use zeabur_model::adapters::traefik;
 
 use crate::access::owner_of;
-use crate::change::{CertificateSource, ObjectName, RouteKind, RouteRef, Target, Warning};
+use crate::change::{CertificateSource, ObjectName, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::error_pages::errors_spec;
@@ -42,6 +42,7 @@ use crate::fields::Step;
 use crate::json::{add, meta_of, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
+use crate::route_backend::{Feature, backend, unsupported};
 use crate::rules::route_name;
 
 pub(crate) const CLUSTER_ISSUER: &str = "cert-manager.io/cluster-issuer";
@@ -349,13 +350,14 @@ impl Planner<'_> {
         source: &CertificateSource,
     ) -> Result<(), PlanError> {
         let hostname = hostname.to_ascii_lowercase();
-        if route.kind == RouteKind::HttpRoute {
-            return Err(error(
-                ErrorKind::Invalid,
-                "certificate_needs_ingress",
-                format!(
-                    "The certificate of HTTPRoute {} comes from its Gateway's listener, which \
-                     belongs to the cluster; change it on the Gateway.",
+        let writer = backend(route.kind);
+        if !writer.supports(Feature::ChosenCertificate) {
+            return Err(unsupported(
+                Feature::ChosenCertificate,
+                writer,
+                &format!(
+                    "the certificate of {} comes from its Gateway's listener, which belongs to \
+                     the cluster. Change it on the Gateway.",
                     route.name
                 ),
             ));

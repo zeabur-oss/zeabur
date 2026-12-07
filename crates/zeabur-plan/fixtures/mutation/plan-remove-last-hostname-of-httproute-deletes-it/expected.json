@@ -1,0 +1,12 @@
+{
+  "objects": [
+    {
+      "target": {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "name": "web", "plural": "httproutes"},
+      "write": {"type": "delete", "resourceVersion": "3"}
+    }
+  ],
+  "warnings": [
+    {"type": "routeDeleted", "route": {"kind": "HTTPRoute", "name": "web"}, "hostname": "old.example.test"}
+  ],
+  "impact": [{"kind": "Deployment", "name": "web"}]
+}

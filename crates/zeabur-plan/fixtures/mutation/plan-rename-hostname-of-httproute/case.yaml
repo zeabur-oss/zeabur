@@ -1,0 +1,9 @@
+description: "Renaming a hostname of an HTTPRoute replaces that entry after testing it; the certificate is the listener's, so no TLS warning."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: renameDomain
+        route: {kind: HTTPRoute, name: web}
+        from: old.example.test
+        to: new.example.test

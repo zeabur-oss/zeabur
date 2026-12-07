@@ -19,10 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::Engine as _;
 use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::core::v1::EnvVar;
-use k8s_openapi::api::networking::v1::{
-    HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
-    IngressServiceBackend, IngressSpec, IngressTLS, ServiceBackendPort,
-};
+use k8s_openapi::api::networking::v1::{Ingress, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
 use zeabur_graph::{Snapshot, Workload, workloads};
@@ -51,6 +48,7 @@ use crate::error_pages::shows_maintenance;
 use crate::fields::{Step, owners, reapplying_tool};
 use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
+use crate::route_backend::{Feature, NewHost, NewRoute, RouteBackend, backend, unsupported};
 use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
 };
@@ -1273,12 +1271,16 @@ impl<'a> Planner<'a> {
                 format!("{hostname:?} is not a hostname."),
             )
         })?;
-        if change.parent.is_some() && certificate.is_some() {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "parent_with_certificate",
-                "A domain on a Gateway gets its certificate from the Gateway's listener; choose a \
-                 certificate only for a domain on an Ingress.",
+        let gateway = backend(RouteKind::HttpRoute);
+        if change.parent.is_some()
+            && certificate.is_some()
+            && !gateway.supports(Feature::ChosenCertificate)
+        {
+            return Err(unsupported(
+                Feature::ChosenCertificate,
+                gateway,
+                "its certificate comes from the Gateway's listener. Choose a certificate only for \
+                 a domain on an Ingress.",
             ));
         }
         self.workload(reference)?;
@@ -1326,12 +1328,22 @@ impl<'a> Planner<'a> {
         }
         self.impact.insert(reference.clone());
         let names: BTreeSet<String> = endpoints.iter().map(|(n, _)| n.clone()).collect();
-        let port = port.unwrap_or(80);
+        let host = NewHost {
+            hostname: &hostname,
+            services: &names,
+            certificate,
+        };
+        let new = NewRoute {
+            name: &route_name(&reference.name, &hostname),
+            service: &service,
+            port: port.unwrap_or(80),
+            parent,
+        };
         if let Some(parent) = parent {
             if let Some(route) = self.joinable_http_route(&names, &hostname, Some(parent)) {
-                return self.join_http_route(route, &hostname);
+                return gateway.join(self, route.route_name(), route_json(route), &host);
             }
-            return self.new_route(reference, &hostname, (&service, port), Some(parent), None);
+            return self.new_route(gateway, &new, &host);
         }
         let joins = |i: &Ingress| match certificate {
             None => true,
@@ -1352,49 +1364,30 @@ impl<'a> Planner<'a> {
             .iter()
             .filter(|i| joins(i) && maintenance_of(i).is_none())
             .filter(|i| !self.deletes("Ingress", i.metadata.name.as_deref().unwrap_or_default()))
-            .find_map(|i| {
-                let backend = i
-                    .spec
+            .find(|i| {
+                i.spec
                     .iter()
                     .flat_map(|s| s.rules.iter().flatten())
                     .flat_map(|r| r.http.iter().flat_map(|h| h.paths.iter()))
-                    .find_map(|p| {
+                    .any(|p| {
                         p.backend
                             .service
                             .as_ref()
-                            .filter(|s| names.contains(&s.name))
-                            .map(|_| p.backend.clone())
-                    })?;
-                Some((i.clone(), backend))
-            });
-        if let Some((object, backend)) = ingress {
+                            .is_some_and(|s| names.contains(&s.name))
+                    })
+            })
+            .cloned();
+        if let Some(object) = ingress {
             let name = object.metadata.name.clone().unwrap_or_default();
-            Self::refuse_managed(&object.metadata, "Ingress", &name)?;
-            let json = to_json(&object)?;
-            let index = self.working(ingress_target(&name), json);
-            self.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
-            let rule = json!({"host": hostname, "http": {"paths": [{"path": "/", "pathType": "Prefix", "backend": backend}]}});
-            let has_rules = self
-                .objects
-                .get(index)
-                .and_then(|w| w.current.pointer("/spec/rules"))
-                .is_some();
-            let operation = if has_rules {
-                add("/spec/rules/-", rule)
-            } else {
-                add("/spec/rules", json!([rule]))
-            };
-            self.patch(index, vec![operation])?;
-            return self.secure(index, &name, &hostname, certificate);
+            return backend(RouteKind::Ingress).join(self, &name, to_json(&object)?, &host);
         }
-        // An HTTPRoute that already routes to the workload; a chosen certificate needs an
-        // Ingress.
-        if certificate.is_none()
+        // An HTTPRoute that already routes to the workload, when it can take the certificate.
+        if certificate.is_none_or(|_| gateway.supports(Feature::ChosenCertificate))
             && let Some(route) = self.joinable_http_route(&names, &hostname, None)
         {
-            return self.join_http_route(route, &hostname);
+            return gateway.join(self, route.route_name(), route_json(route), &host);
         }
-        self.new_route(reference, &hostname, (&service, port), None, certificate)
+        self.new_route(backend(RouteKind::Ingress), &new, &host)
     }
 
     /// The Gateway of a new domain's `HTTPRoute`; without one the domain joins or gets an Ingress.
@@ -1502,124 +1495,36 @@ impl<'a> Planner<'a> {
         })
     }
 
-    fn join_http_route(
-        &mut self,
-        route: &httproutes::HttpRoute,
-        hostname: &str,
-    ) -> Result<(), PlanError> {
-        let meta = &route.metadata;
-        let name = meta.name.clone().unwrap_or_default();
-        Self::refuse_managed(meta, "HTTPRoute", &name)?;
-        if route
-            .spec
-            .hostnames
-            .as_deref()
-            .unwrap_or_default()
-            .is_empty()
-        {
-            return Err(error(
-                ErrorKind::Invalid,
-                "route_matches_every_host",
-                format!(
-                    "HTTPRoute {name} lists no hostnames, so it already answers every host; adding one would narrow it."
-                ),
-            ));
-        }
-        let index = self.working(http_route_target(&name), route_json(route));
-        self.claim(
-            index,
-            &[Step::field("spec"), Step::field("hostnames")],
-            "hostnames",
-        )?;
-        self.patch(index, vec![add("/spec/hostnames/-", json!(hostname))])
-    }
-
-    /// A new route for `hostname` to `backend` (a Service and its port): an `HTTPRoute` on
-    /// `parent` when given, else an Ingress with the certificate chosen.
+    /// Makes route `new` for `host` with `backend`, unless its name is taken.
     fn new_route(
         &mut self,
-        reference: &WorkloadRef,
-        hostname: &str,
-        (service, port): (&str, i32),
-        parent: Option<&GatewayParent>,
-        certificate: Option<&CertificateSource>,
+        backend: &dyn RouteBackend,
+        new: &NewRoute<'_>,
+        host: &NewHost<'_>,
     ) -> Result<(), PlanError> {
-        let name = route_name(&reference.name, hostname);
         let taken = self
             .input
             .snapshot
             .ingresses
             .iter()
-            .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
+            .any(|i| i.metadata.name.as_deref() == Some(new.name))
             || self
                 .input
                 .http_routes
                 .iter()
-                .any(|r| r.route_name() == name);
+                .any(|r| r.route_name() == new.name);
         if taken {
             return Err(error(
                 ErrorKind::Conflict,
                 "route_name_taken",
-                format!("A route named {name} already exists."),
+                format!("A route named {} already exists.", new.name),
             ));
         }
-        let namespace = self.input.snapshot.namespace.clone();
-        if let Some(parent) = parent {
-            let mut parent_ref = json!({"name": parent.name, "namespace": parent.namespace});
-            if let (Some(fields), Some(section)) =
-                (parent_ref.as_object_mut(), &parent.section_name)
-            {
-                fields.insert("sectionName".to_owned(), json!(section));
-            }
-            let route = json!({
-                "apiVersion": format!("{GATEWAY_GROUP}/v1"),
-                "kind": "HTTPRoute",
-                "metadata": {"name": name, "namespace": namespace},
-                "spec": {
-                    "parentRefs": [parent_ref],
-                    "hostnames": [hostname],
-                    "rules": [{"backendRefs": [{"name": service, "port": port}]}],
-                },
-            });
-            return self.created(http_route_target(&name), &route);
-        }
-        let ingress = Ingress {
-            metadata: ObjectMeta {
-                name: Some(name.clone()),
-                namespace: Some(namespace),
-                ..ObjectMeta::default()
-            },
-            spec: Some(IngressSpec {
-                rules: Some(vec![IngressRule {
-                    host: Some(hostname.to_owned()),
-                    http: Some(HTTPIngressRuleValue {
-                        paths: vec![HTTPIngressPath {
-                            path: Some("/".to_owned()),
-                            path_type: "Prefix".to_owned(),
-                            backend: IngressBackend {
-                                service: Some(IngressServiceBackend {
-                                    name: service.to_owned(),
-                                    port: Some(ServiceBackendPort {
-                                        name: None,
-                                        number: Some(port),
-                                    }),
-                                }),
-                                resource: None,
-                            },
-                        }],
-                    }),
-                }]),
-                ..IngressSpec::default()
-            }),
-            ..Ingress::default()
-        };
-        self.created(ingress_target(&name), &ingress)?;
-        let index = self.objects.len() - 1;
-        self.secure(index, &name, hostname, certificate)
+        backend.create(self, new, host)
     }
 
     /// Lists `hostname` for HTTPS on Ingress `index`, with the certificate the person chose.
-    fn secure(
+    pub(crate) fn secure(
         &mut self,
         index: usize,
         ingress: &str,
@@ -1804,7 +1709,8 @@ impl<'a> Planner<'a> {
             ));
         }
         let index = self.route_index(route)?;
-        let (operations, tls_changed) = route.kind.rename_host(&self.current(index), from, &to)?;
+        let (operations, tls_changed) =
+            backend(route.kind).rename_host(&self.current(index), from, &to)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -1831,7 +1737,7 @@ impl<'a> Planner<'a> {
             return self.delete_route(route, hostname);
         }
         let index = self.route_index(route)?;
-        let operations = route.kind.remove_host(&self.current(index), hostname)?;
+        let operations = backend(route.kind).remove_host(&self.current(index), hostname)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -1850,7 +1756,7 @@ impl<'a> Planner<'a> {
             Some(working) => working.current.clone(),
             None => self.route(route)?.0,
         };
-        route.kind.is_last_host(&current, hostname)
+        backend(route.kind).is_last_host(&current, hostname)
     }
 
     /// Deletes `route`, whose last hostname is `hostname`. The garbage collector deletes the

@@ -1,0 +1,13 @@
+description: "A domain added after an edit in the same request removed the Ingress's rules starts a new rules list on the edited copy."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: edit
+        resource: {group: networking.k8s.io, version: v1, resource: ingresses}
+        name: shop
+        specOnly: true
+        yaml: '{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": {"name": "shop"}, "spec": {"rules": null, "defaultBackend": {"service": {"name": "web", "port": {"number": 8080}}}}}'
+      - op: addDomain
+        workload: {kind: Deployment, name: web}
+        hostname: www.example.test
