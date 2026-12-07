@@ -521,8 +521,6 @@ pub struct CapabilityList {
     pub items: Vec<zeabur_catalog::Capability>,
     /// How many capabilities exist.
     pub installed: usize,
-    /// How many missing capabilities the catalogue recommends.
-    pub recommended: usize,
 }
 
 /// CPU, memory and pods in plain units.

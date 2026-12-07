@@ -6860,8 +6860,8 @@ components:
           oneOf:
           - $ref: "#/components/schemas/ComponentRef"
             description: |-
-              For a missing capability, the component to install: one recommended on this cluster's
-              profile, else the first that runs here; `None` when it exists or none runs here.
+              For a missing capability, the component to install: the first in id order that runs
+              here; `None` when it exists or none runs here.
           - type: "null"
         installations:
           type: array
@@ -6871,13 +6871,6 @@ components:
         name:
           type: string
           description: The capability (`ingress`, `certificates`, …).
-        suggestion:
-          oneOf:
-          - $ref: "#/components/schemas/Suggestion"
-            description: |-
-              For a missing capability, whether the catalogue recommends installing it on a cluster of
-              this shape; `None` when it exists.
-          - type: "null"
     CapabilityList:
       type: object
       description: Which capabilities the cluster has.
@@ -6885,7 +6878,6 @@ components:
       - catalogueCommit
       - items
       - installed
-      - recommended
       properties:
         catalogueCommit:
           type: string
@@ -6899,10 +6891,6 @@ components:
           items:
             $ref: "#/components/schemas/Capability"
           description: "Each capability, sorted by name: existing (with evidence) or not (with what to install)."
-        recommended:
-          type: integer
-          description: How many missing capabilities the catalogue recommends.
-          minimum: 0
     CatalogView:
       type: object
       description: The catalog release Zeabur reads.
@@ -8898,21 +8886,11 @@ components:
       - homepage
       - license
       - summary
-      - defaults
       - distributions
       properties:
         capability:
           type: string
           description: The capability it provides (`ingress`), from `provides.capability`.
-        defaults:
-          type: object
-          description: |-
-            Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
-            `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
         displayName:
           type: string
           description: Human-readable name.
@@ -21397,13 +21375,6 @@ components:
           - string
           - "null"
           description: The memory request, in whole mebibytes (`64Mi`).
-    Suggestion:
-      type: string
-      description: How strongly the catalogue suggests a missing capability.
-      enum:
-      - recommended
-      - optional
-      - unsupported
     SystemUpgradeControllerPlan:
       type: object
       description: A Plan, reduced to what an upgrade overview needs.

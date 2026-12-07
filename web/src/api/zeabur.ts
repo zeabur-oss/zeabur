@@ -2743,12 +2743,6 @@ export const Unsupported = {
 } as const
 
 /**
- * Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
- * `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
- */
-export type ComponentDefaults = { [key: string]: string }
-
-/**
  * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
  * `en` is always there.
  */
@@ -2760,11 +2754,6 @@ export type ComponentSummary = { [key: string]: string }
 export type Component = {
   /** The capability it provides (`ingress`), from `provides.capability`. */
   capability: string
-  /**
-   * Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
-   * `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
-   */
-  defaults: ComponentDefaults
   /** Human-readable name. */
   displayName: string
   /** The distributions it supports (`k3s`, …). */
@@ -2865,17 +2854,6 @@ export type Installation = {
 }
 
 /**
- * How strongly the catalogue suggests a missing capability.
- */
-export type Suggestion = (typeof Suggestion)[keyof typeof Suggestion]
-
-export const Suggestion = {
-  recommended: "recommended",
-  optional: "optional",
-  unsupported: "unsupported",
-} as const
-
-/**
  * Whether a capability is present on the cluster, and on what evidence.
  */
 export type Capability = {
@@ -2893,7 +2871,6 @@ export type Capability = {
   installations: Installation[]
   /** The capability (`ingress`, `certificates`, …). */
   name: string
-  suggestion?: Suggestion | null
 }
 
 /**
@@ -2909,11 +2886,6 @@ export type CapabilityList = {
   installed: number
   /** Each capability, sorted by name: existing (with evidence) or not (with what to install). */
   items: Capability[]
-  /**
-   * How many missing capabilities the catalogue recommends.
-   * @minimum 0
-   */
-  recommended: number
 }
 
 /**

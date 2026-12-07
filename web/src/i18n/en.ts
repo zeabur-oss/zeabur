@@ -1302,8 +1302,6 @@ export const en = {
   "settings.filter": "Filter",
   "settings.searchComponents": "Search components",
   "settings.installed": "Installed",
-  "settings.recommended": "Recommended",
-  "settings.optional": "Optional",
   "settings.unsupported": "Not supported",
   "settings.installCommand": "Install",
   "settings.removeCommand": "Remove",

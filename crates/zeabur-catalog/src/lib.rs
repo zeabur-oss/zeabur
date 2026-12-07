@@ -45,9 +45,6 @@ pub struct Component {
     /// What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
     /// `en` is always there.
     pub summary: BTreeMap<String, String>,
-    /// Whether Zeabur suggests it, per cluster shape (`single-node`, `multi-node`):
-    /// `recommended` or `optional`. Zeabur decides this ([`RECOMMENDED`]); the catalog does not.
-    pub defaults: BTreeMap<String, String>,
     /// The distributions it supports (`k3s`, …).
     pub distributions: Vec<String>,
     /// The Kubernetes versions it supports, as a Helm chart's `kubeVersion` range.
@@ -89,34 +86,6 @@ fn tested_version(releases: &[Release], detection: &Detection) -> Option<String>
         })
 }
 
-/// The components Zeabur suggests, by cluster shape. Each other component is `optional`.
-pub const RECOMMENDED: [(&str, &[&str]); 2] = [
-    (
-        "single-node",
-        &[
-            "cert-manager",
-            "metrics-server",
-            "traefik",
-            "victoria-logs",
-            "victoria-metrics",
-        ],
-    ),
-    (
-        "multi-node",
-        &[
-            "blackbox-exporter",
-            "cert-manager",
-            "keda",
-            "longhorn",
-            "metrics-server",
-            "traefik",
-            "victoria-logs",
-            "victoria-metrics",
-            "victoria-metrics-operator",
-        ],
-    ),
-];
-
 /// The Kubernetes kind of a workload the catalogue detects a component by.
 const fn workload_kind(kind: WorkloadKind) -> Option<&'static str> {
     match kind {
@@ -151,17 +120,6 @@ pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
                     summary.insert("en".to_owned(), metadata.summary.trim().to_owned());
                     summary
                 },
-                defaults: RECOMMENDED
-                    .into_iter()
-                    .map(|(shape, ids)| {
-                        let mode = if ids.contains(&file.id.as_str()) {
-                            "recommended"
-                        } else {
-                            "optional"
-                        };
-                        (shape.to_owned(), mode.to_owned())
-                    })
-                    .collect(),
                 distributions: declaration
                     .distributions
                     .iter()
@@ -192,15 +150,12 @@ pub struct Capability {
     /// What was found, one line per match (`IngressClass controller
     /// traefik.io/ingress-controller`).
     pub evidence: Vec<String>,
-    /// For a missing capability, whether the catalogue recommends installing it on a cluster of
-    /// this shape; `None` when it exists.
-    pub suggestion: Option<Suggestion>,
     /// The catalogue's components for it: what to install when it is missing.
     pub components: Vec<Component>,
     /// The components found installed, with their versions and who manages them.
     pub installations: Vec<Installation>,
-    /// For a missing capability, the component to install: one recommended on this cluster's
-    /// profile, else the first that runs here; `None` when it exists or none runs here.
+    /// For a missing capability, the component to install: the first in id order that runs
+    /// here; `None` when it exists or none runs here.
     pub install: Option<ComponentRef>,
 }
 
@@ -233,28 +188,6 @@ pub fn component_ref(catalogue: &[Component], id: &str) -> Option<ComponentRef> 
         .map(ComponentRef::from)
 }
 
-/// How strongly the catalogue suggests a missing capability.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Suggestion {
-    /// Installed by default on clusters of this shape.
-    Recommended,
-    /// Available, but not installed by default (heavier or for specific needs).
-    Optional,
-    /// No component runs here: on the cluster's distribution and Kubernetes, and on its profile.
-    Unsupported,
-}
-
-/// The shape of a cluster: `single-node` for one node (or when nodes cannot be counted),
-/// `multi-node` otherwise.
-#[must_use]
-pub const fn profile(facts: &ClusterFacts) -> &'static str {
-    match facts.nodes {
-        Some(n) if n > 1 => "multi-node",
-        Some(_) | None => "single-node",
-    }
-}
-
 /// The distribution, as the catalogue names it, from kube-apiserver's version (`v1.36.5+k3s1`).
 #[must_use]
 pub fn distribution(facts: &ClusterFacts) -> Option<&'static str> {
@@ -269,58 +202,25 @@ pub fn distribution(facts: &ClusterFacts) -> Option<&'static str> {
     }
 }
 
-/// A component's `defaults` on a profile; a value Zeabur does not know counts as unsupported.
-fn default_on<'a>(component: &'a Component, profile: &str) -> &'a str {
-    component
-        .defaults
-        .get(profile)
-        .map(String::as_str)
-        .filter(|known| matches!(*known, "recommended" | "optional"))
-        .unwrap_or("unsupported")
-}
-
-/// The components of a capability that can run here: on the cluster's distribution, when the
-/// version names one the catalogue knows, on its Kubernetes, and not unsupported on its profile.
-fn supported<'a>(components: &'a [Component], facts: &ClusterFacts) -> Vec<&'a Component> {
-    let profile = profile(facts);
+/// The component to install for a missing capability: the first in id order that runs here, on
+/// the cluster's distribution (when the version names one the catalogue knows) and on its
+/// Kubernetes.
+fn install(components: &[Component], facts: &ClusterFacts) -> Option<ComponentRef> {
     let distribution = distribution(facts);
     components
         .iter()
         .filter(|c| {
             distribution.is_none_or(|d| c.distributions.iter().any(|x| x == d))
                 && kube_version::admits(&c.kube_version, &facts.version).unwrap_or(false)
-                && default_on(c, profile) != "unsupported"
         })
-        .collect()
-}
-
-/// How strongly the catalogue suggests a missing capability, and the component to install for
-/// it: a recommended one, else the first that runs here.
-fn suggestion(
-    components: &[Component],
-    facts: &ClusterFacts,
-) -> (Suggestion, Option<ComponentRef>) {
-    let profile = profile(facts);
-    let supported = supported(components, facts);
-    let recommended = supported
-        .iter()
-        .find(|c| default_on(c, profile) == "recommended");
-    let suggestion = match (recommended, supported.is_empty()) {
-        (Some(_), _) => Suggestion::Recommended,
-        (None, true) => Suggestion::Unsupported,
-        (None, false) => Suggestion::Optional,
-    };
-    let install = recommended
-        .or_else(|| supported.first())
-        .map(|c| ComponentRef::from(*c));
-    (suggestion, install)
+        .min_by(|a, b| a.id.cmp(&b.id))
+        .map(ComponentRef::from)
 }
 
 /// Each capability of the catalogue: existing (with the evidence) or not.
 ///
 /// Zeabur reports that an installation is there, without judging it against the catalogue's
-/// settings. A missing capability lists what could be installed, and whether the catalogue
-/// recommends it for a cluster of this shape or keeps it optional. A probe the person may not run
+/// settings. A missing capability lists what could be installed, and the one to install. A probe the person may not run
 /// finds nothing, so [`ClusterFacts::unreadable`] tells the interface to say so.
 #[must_use]
 pub fn detect(components: &[Component], facts: &ClusterFacts) -> Vec<Capability> {
@@ -332,7 +232,6 @@ pub fn detect(components: &[Component], facts: &ClusterFacts) -> Vec<Capability>
                 name: component.capability.clone(),
                 existing: false,
                 evidence: Vec::new(),
-                suggestion: None,
                 components: Vec::new(),
                 installations: Vec::new(),
                 install: None,
@@ -357,9 +256,7 @@ pub fn detect(components: &[Component], facts: &ClusterFacts) -> Vec<Capability>
     let mut capabilities: Vec<Capability> = capabilities.into_values().collect();
     for capability in &mut capabilities {
         if !capability.existing {
-            let (suggestion, install) = suggestion(&capability.components, facts);
-            capability.suggestion = Some(suggestion);
-            capability.install = install;
+            capability.install = install(&capability.components, facts);
         }
     }
     capabilities
@@ -553,21 +450,17 @@ mod tests {
             .find(|c| c.name == "certificates")
             .unwrap();
         assert!(!certificates.existing);
-        assert_eq!(certificates.suggestion, Some(Suggestion::Recommended));
         assert_eq!(certificates.components[0].id, "cert-manager");
-        assert_eq!(ingress.suggestion, None);
-        let backup = capabilities
-            .iter()
-            .find(|c| c.name == "volume-backup")
-            .unwrap();
-        assert_eq!(backup.suggestion, Some(Suggestion::Optional));
+        assert_eq!(install_of(&k3s_defaults(), "certificates").as_deref(), Some("cert-manager"));
+        assert_eq!(ingress.install, None);
     }
 
-    fn suggestion_of(facts: &ClusterFacts, capability: &str) -> Option<Suggestion> {
+    fn install_of(facts: &ClusterFacts, capability: &str) -> Option<String> {
         detect(&fixture(), facts)
             .into_iter()
             .find(|c| c.name == capability)
-            .and_then(|c| c.suggestion)
+            .and_then(|c| c.install)
+            .map(|c| c.id)
     }
 
     #[test]
@@ -578,19 +471,10 @@ mod tests {
             ..ClusterFacts::default()
         };
         assert_eq!(distribution(&facts), Some("kubesolo"));
-        assert_eq!(
-            suggestion_of(&facts, "node-updates"),
-            Some(Suggestion::Unsupported)
-        );
-        assert_eq!(
-            suggestion_of(&facts, "certificates"),
-            Some(Suggestion::Recommended)
-        );
+        assert_eq!(install_of(&facts, "node-updates"), None);
+        assert_eq!(install_of(&facts, "certificates").as_deref(), Some("cert-manager"));
         facts.version = "v1.36.5+k3s1".to_owned();
-        assert_ne!(
-            suggestion_of(&facts, "node-updates"),
-            Some(Suggestion::Unsupported)
-        );
+        assert!(install_of(&facts, "node-updates").is_some());
     }
 
     #[test]
@@ -602,24 +486,19 @@ mod tests {
         };
         assert_eq!(distribution(&facts), None);
         for capability in ["certificates", "node-updates"] {
-            assert_ne!(
-                suggestion_of(&facts, capability),
-                Some(Suggestion::Unsupported),
-                "{capability}"
-            );
+            assert!(install_of(&facts, capability).is_some(), "{capability}");
         }
     }
 
-    fn component(defaults: &str, kube_version: &str) -> Component {
+    fn component(id: &str, distributions: &[&str], kube_version: &str) -> Component {
         Component {
-            id: "cert-manager".to_owned(),
+            id: id.to_owned(),
             capability: "certificates".to_owned(),
-            display_name: "cert-manager".to_owned(),
+            display_name: id.to_owned(),
             homepage: String::new(),
             license: String::new(),
             summary: BTreeMap::new(),
-            defaults: BTreeMap::from([("single-node".to_owned(), defaults.to_owned())]),
-            distributions: vec!["k3s".to_owned()],
+            distributions: distributions.iter().map(|d| (*d).to_owned()).collect(),
             kube_version: kube_version.to_owned(),
             detection: Detection::default(),
             tested_version: None,
@@ -629,55 +508,26 @@ mod tests {
     }
 
     #[test]
-    fn a_component_outside_its_kube_version_or_with_an_unknown_default_is_not_suggested() {
+    fn a_missing_capability_installs_the_first_component_by_id_that_runs_here() {
         let facts = ClusterFacts {
             version: "v1.36.5+k3s1".to_owned(),
             nodes: Some(1),
             ..ClusterFacts::default()
         };
-        let one = |c: Component| suggestion(&[c], &facts).0;
+        let offered = |components: &[Component]| install(components, &facts).map(|c| c.id);
+        let b = component("b", &["k3s"], ">=1.34.0-0");
+        let a_too_new = component("a-too-new", &["k3s"], ">=1.37.0-0");
+        let a_rke2 = component("a-rke2", &["rke2"], ">=1.34.0-0");
+        let c = component("c", &["k3s"], ">=1.34.0-0");
         assert_eq!(
-            one(component("recommended", ">=1.34.0-0")),
-            Suggestion::Recommended
+            offered(&[c.clone(), b.clone()]).as_deref(),
+            Some("b")
         );
         assert_eq!(
-            one(component("optional", ">=1.34.0-0")),
-            Suggestion::Optional
+            offered(&[a_too_new.clone(), a_rke2.clone(), c]).as_deref(),
+            Some("c")
         );
-        assert_eq!(
-            one(component("recommended", ">=1.37.0-0")),
-            Suggestion::Unsupported
-        );
-        assert_eq!(
-            one(component("required", ">=1.34.0-0")),
-            Suggestion::Unsupported
-        );
-    }
-
-    #[test]
-    fn a_missing_capability_installs_a_recommended_component_that_runs_here() {
-        let facts = ClusterFacts {
-            version: "v1.36.5+k3s1".to_owned(),
-            nodes: Some(1),
-            ..ClusterFacts::default()
-        };
-        let named = |id: &str, defaults, kube_version| Component {
-            id: id.to_owned(),
-            ..component(defaults, kube_version)
-        };
-        let offered = |components: &[Component]| suggestion(components, &facts).1.map(|c| c.id);
-        let optional = named("optional", "optional", ">=1.34.0-0");
-        let recommended = named("recommended", "recommended", ">=1.34.0-0");
-        let too_new = named("too-new", "recommended", ">=1.37.0-0");
-        assert_eq!(
-            offered(&[optional.clone(), recommended]).as_deref(),
-            Some("recommended")
-        );
-        assert_eq!(
-            offered(&[too_new.clone(), optional]).as_deref(),
-            Some("optional")
-        );
-        assert_eq!(offered(&[too_new]), None);
+        assert_eq!(offered(&[a_too_new, a_rke2]), None);
     }
 
     #[test]
