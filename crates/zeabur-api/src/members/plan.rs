@@ -38,6 +38,9 @@ use crate::handlers::{AppState, Person};
 use crate::settings::{IdentitySettings, ServiceAddress};
 use crate::writes::{ClusterWrite, WriteTarget, yaml};
 
+/// The API group of a `TokenRequest`, the `serviceaccounts/token` subresource.
+const TOKEN_REQUEST_GROUP: &str = "authentication.k8s.io";
+
 /// A change to the members, as a person asks for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -128,10 +131,6 @@ pub struct MemberPlan {
     /// applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<SetupLinkView>,
-    /// For a new or renewed API token: the `TokenRequest` apply sends once the writes are made,
-    /// shown only; apply makes it from the change.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token_request: Option<ClusterWrite>,
     /// For an invitation: whether it makes a new member.
     pub new_member: bool,
 }
@@ -159,7 +158,6 @@ pub struct MemberApplied {
 struct Computed {
     writes: Vec<ClusterWrite>,
     link: Option<SetupLinkView>,
-    token_request: Option<ClusterWrite>,
     new_member: bool,
 }
 
@@ -516,7 +514,7 @@ async fn create_token(
     let mut computed = Computed::default();
     computed.create(account_target(name), plain(&account));
     token_access(cluster, registry, &mut computed, name, projects).await?;
-    computed.token_request = Some(token_request(name, seconds));
+    computed.writes.push(token_request(name, seconds));
     Ok(computed)
 }
 
@@ -543,22 +541,24 @@ async fn renew_token(
         Some(&shown),
     );
     Ok(Computed {
-        writes: vec![held],
-        token_request: Some(token_request(name, seconds)),
+        writes: vec![held, token_request(name, seconds)],
         ..Computed::default()
     })
 }
 
-/// The `TokenRequest` for the token `name`, as the plan shows it.
+/// The `TokenRequest` for the token `name`: apply sends it last and answers with the token.
 fn token_request(name: &str, seconds: i64) -> ClusterWrite {
     let target = WriteTarget {
-        api_version: "authentication.k8s.io/v1".to_owned(),
+        api_version: format!("{TOKEN_REQUEST_GROUP}/v1"),
         kind: "TokenRequest".to_owned(),
         plural: "serviceaccounts/token".to_owned(),
         namespace: api_token::NAMESPACE.to_owned(),
         name: name.to_owned(),
     };
-    let body = plain(api_token::token_request(seconds));
+    let mut request = api_token::token_request(seconds);
+    request.metadata.name = Some(name.to_owned());
+    request.metadata.namespace = Some(api_token::NAMESPACE.to_owned());
+    let body = plain(request);
     ClusterWrite::create(target, body.clone(), &body)
 }
 
@@ -634,7 +634,8 @@ async fn token_access(
 
 /// An invitation: the member made first when new, the `Invitation` with the hash of a token
 /// made now, then the member's earlier invitations deleted, so an older link stops working only
-/// once the new one exists.
+/// once the new one exists. The invitation's owner is the member's `User`, whose `uid` apply fills
+/// in.
 async fn invite(
     state: &AppState,
     cluster: &dyn Cluster,
@@ -663,7 +664,10 @@ async fn invite(
             .filter(|i| i.spec.user == username)
             .map(|i| (i.name().to_owned(), i.metadata.uid.clone()))
             .collect();
-        user.metadata
+        ObjectMeta {
+            uid: Some(FILLED_AT_APPLY.to_owned()),
+            ..user.metadata
+        }
     } else {
         computed.new_member = true;
         let user = new_user(namespace, username, display_name, admin);
@@ -843,7 +847,6 @@ pub(crate) async fn plan(
     Ok(Json(MemberPlan {
         writes: computed.writes,
         link: computed.link,
-        token_request: computed.token_request,
         new_member: computed.new_member,
     }))
 }
@@ -894,6 +897,14 @@ fn out_of_scope(
     } else if target.is(RBAC_GROUP, "rolebindings") {
         (target.name == holder.binding_name() || target.name == holder.registry_binding_name())
             && (creates || deletes)
+    } else if is_token_request(write) {
+        target.namespace == api_token::NAMESPACE
+            && target.name == name
+            && creates
+            && matches!(
+                change,
+                MemberChange::CreateToken { .. } | MemberChange::RenewToken { .. }
+            )
     } else {
         target.is("", "serviceaccounts")
             && target.namespace == api_token::NAMESPACE
@@ -911,7 +922,14 @@ fn out_of_scope(
     (!fits).then_some("a member plan does not make that write")
 }
 
-/// Whether `write` makes an invitation for `username`, owned by their `User`.
+fn is_token_request(write: &ClusterWrite) -> bool {
+    write
+        .target
+        .is(TOKEN_REQUEST_GROUP, "serviceaccounts/token")
+}
+
+/// Whether `write` makes an invitation for `username`, owned by their `User`, whose `uid` apply
+/// fills in.
 fn invites(write: &ClusterWrite, username: &str) -> bool {
     let Write::Create { body } = &write.write else {
         return false;
@@ -923,7 +941,8 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
         && owners.is_some_and(|owners| {
             matches!(owners.as_slice(), [owner]
                 if owner.get("kind").and_then(Value::as_str) == Some("User")
-                    && owner.get("name").and_then(Value::as_str) == Some(username))
+                    && owner.get("name").and_then(Value::as_str) == Some(username)
+                    && owner.get("uid").and_then(Value::as_str) == Some(FILLED_AT_APPLY))
         })
 }
 
@@ -1032,6 +1051,12 @@ pub(crate) async fn apply(
     let namespace = state.settings.identity.namespace.as_str();
     let MemberApply { change, writes } = apply;
     crate::writes::in_scope(&writes, |w| out_of_scope(namespace, &change, w))?;
+    let (requests, writes): (Vec<_>, Vec<_>) = writes.into_iter().partition(is_token_request);
+    let requested = match requests.as_slice() {
+        [] => None,
+        [request] => Some(requested_token(request)?),
+        [..] => return Err(bad("A member plan asks for one token at most.")),
+    };
     let person = cluster
         .whoami()
         .await
@@ -1049,7 +1074,15 @@ pub(crate) async fn apply(
     if let Some(Write::Create { body }) = later.first_mut().map(|w| &mut w.write) {
         let user = user_object(cluster, namespace, username_of(&change))
             .await?
-            .ok_or_else(|| bad("The new member could not be read back."))?;
+            .ok_or_else(|| {
+                ApiError::from(Problem::new(
+                    Kind::Conflict,
+                    format!(
+                        "{} is no longer a member. Plan the invitation again.",
+                        username_of(&change)
+                    ),
+                ))
+            })?;
         if let Some(uid) = body.pointer_mut("/metadata/ownerReferences/0/uid") {
             *uid = json!(user.metadata.uid);
         }
@@ -1063,21 +1096,9 @@ pub(crate) async fn apply(
     {
         used(zeabur_telemetry::Feature::MemberInvited);
     }
-    let issued = match &change {
-        MemberChange::CreateToken {
-            name,
-            expiration_seconds,
-            ..
-        }
-        | MemberChange::RenewToken {
-            name,
-            expiration_seconds,
-        } => Some(issue_token(cluster, name, *expiration_seconds).await?),
-        MemberChange::Invite { .. }
-        | MemberChange::Access { .. }
-        | MemberChange::Remove { .. }
-        | MemberChange::TokenAccess { .. }
-        | MemberChange::DeleteToken { .. } => None,
+    let issued = match requested {
+        Some((name, seconds)) => Some(issue_token(cluster, name, seconds).await?),
+        None => None,
     };
     Ok(Json(MemberApplied { issued }))
 }
@@ -1116,13 +1137,34 @@ async fn current_invitations(
     Ok(())
 }
 
+/// The ServiceAccount and lifetime a `TokenRequest` write asks for.
+fn requested_token(request: &ClusterWrite) -> Result<(&str, i64), ApiError> {
+    let Write::Create { body } = &request.write else {
+        return Err(bad("A token request must be a create."));
+    };
+    let seconds = body
+        .pointer("/spec/expirationSeconds")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| bad("A token request needs spec.expirationSeconds."))?;
+    api_token::check_seconds(seconds).map_err(tokens::refusal)?;
+    Ok((request.target.name.as_str(), seconds))
+}
+
 /// Requests a token for `name`, then records its expiry; a failed record does not hide the token.
+/// A ServiceAccount that is not a Zeabur API token belongs to someone else and gets none.
 async fn issue_token(
     cluster: &dyn Cluster,
     name: &str,
     seconds: i64,
 ) -> Result<IssuedTokenView, ApiError> {
     let namespace = api_token::NAMESPACE;
+    let managed = tokens::account(cluster, name).await?;
+    if managed.as_ref().and_then(api_token::read).is_none() {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!("ServiceAccount {name} in {namespace} is not a Zeabur API token."),
+        )));
+    }
     let token = cluster
         .request_token(namespace, name, seconds)
         .await

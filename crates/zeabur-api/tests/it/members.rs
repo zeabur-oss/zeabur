@@ -9,6 +9,7 @@ mod tests {
     use zeabur_api::settings::IdentitySettings;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
+    use zeabur_plan::FILLED_AT_APPLY;
     use zeabur_telemetry::Feature;
 
     use crate::common::send;
@@ -536,7 +537,7 @@ mod tests {
         assert_eq!(plan["newMember"], true);
         assert_eq!(
             plan["writes"][2]["write"]["body"]["metadata"]["ownerReferences"][0]["uid"],
-            zeabur_plan::FILLED_AT_APPLY,
+            FILLED_AT_APPLY,
             "a new member's uid is known only at apply"
         );
         assert_eq!(
@@ -902,6 +903,35 @@ mod tests {
             assert_eq!(status, StatusCode::CONFLICT, "{body}");
             assert_eq!(body["summary"]["key"], key);
         }
+        assert_eq!(writes(&cluster).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_invitation_of_a_member_removed_since_the_plan_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let invite = json!({"op": "invite", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let made = plan["writes"].as_array().unwrap()[0].clone();
+        assert_eq!(
+            made["write"]["body"]["metadata"]["ownerReferences"][0]["uid"],
+            FILLED_AT_APPLY
+        );
+        cluster.update(|s| {
+            s.dynamic.retain(|o| {
+                !(o.types.as_ref().is_some_and(|t| t.kind == "User")
+                    && o.metadata.name.as_deref() == Some("bob"))
+            });
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": invite, "writes": plan["writes"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(writes(&cluster).len(), 0);
     }
 

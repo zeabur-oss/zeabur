@@ -13961,13 +13961,6 @@ components:
         newMember:
           type: boolean
           description: "For an invitation: whether it makes a new member."
-        tokenRequest:
-          oneOf:
-          - $ref: "#/components/schemas/ClusterWrite"
-            description: |-
-              For a new or renewed API token: the `TokenRequest` apply sends once the writes are made,
-              shown only; apply makes it from the change.
-          - type: "null"
         writes:
           type: array
           items:

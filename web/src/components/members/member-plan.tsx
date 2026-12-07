@@ -57,9 +57,7 @@ export function MemberPlan({
     },
     onError: refreshMembers,
   })
-  const writes = plan.data?.writes ?? []
-  // A token request is sent after the writes; it is shown with them.
-  const shown = plan.data?.tokenRequest ? [...writes, plan.data.tokenRequest] : writes
+  const shown = plan.data?.writes ?? []
   const nothing = plan.data !== undefined && shown.length === 0
   const ready = plan.data && !plan.isFetching
   return (

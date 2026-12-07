@@ -8329,7 +8329,6 @@ export type MemberPlan = {
   link?: SetupLinkView | null
   /** For an invitation: whether it makes a new member. */
   newMember: boolean
-  tokenRequest?: ClusterWrite | null
   /** The writes, in order; send them back to `apply` unchanged. */
   writes: ClusterWrite[]
 }

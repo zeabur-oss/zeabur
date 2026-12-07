@@ -192,7 +192,10 @@ mod tests {
             .map(|w| w["target"]["kind"].as_str().unwrap())
             .collect();
         assert_eq!(planned.first(), Some(&"ServiceAccount"));
-        assert_eq!(plan["tokenRequest"]["target"]["kind"], "TokenRequest");
+        assert_eq!(
+            plan["writes"].as_array().unwrap().last().unwrap()["target"]["kind"],
+            "TokenRequest"
+        );
 
         assert_eq!(
             held(&cluster, "ci"),
@@ -348,6 +351,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_token_is_issued_only_for_a_reviewed_request_and_only_for_an_api_token() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let renew = json!({"op": "renewToken", "name": "default", "expirationSeconds": 3600});
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": renew, "writes": []})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body.get("issued"), None, "{body}");
+
+        let request = json!({
+            "target": {"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest",
+                       "plural": "serviceaccounts/token", "namespace": TOKENS, "name": "default"},
+            "write": {"type": "create", "body": {
+                "apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest",
+                "metadata": {"name": "default", "namespace": TOKENS},
+                "spec": {"expirationSeconds": 3600}}}
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": renew, "writes": [request]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(
+            cluster
+                .inspect(|s| s.issued_tokens.clone())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn renewing_issues_another_token_for_the_same_account_and_records_its_expiry() {
         let cluster = signed_in("zeabur:ada");
         let (status, ..) = change(&cluster, create("ci", &json!([]), 3600)).await;
@@ -359,7 +401,10 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(plan["tokenRequest"]["target"]["kind"], "TokenRequest");
+        assert_eq!(
+            plan["writes"].as_array().unwrap().last().unwrap()["target"]["kind"],
+            "TokenRequest"
+        );
         assert_eq!(applied["issued"]["expiresAt"], "2026-11-06T02:30:00Z");
         let asked = cluster.inspect(|s| s.issued_tokens.clone()).unwrap();
         assert_eq!(asked.last().unwrap(), &(format!("{TOKENS}/ci"), 7200));
