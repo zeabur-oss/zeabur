@@ -289,6 +289,40 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
     }
 
+    /// Given a create at an api version the cluster serves but discovery does not prefer, when its
+    /// plan is applied unchanged, then the write is sent at that version.
+    #[tokio::test]
+    async fn a_create_at_another_served_version_applies() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(zeabur_kube::ServedResource {
+                verbs: ["create", "get", "list", "patch"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ..zeabur_kube::ServedResource::readable(
+                    "example.com",
+                    "v1",
+                    "widgets",
+                    "Widget",
+                    true,
+                )
+            });
+        });
+        let app = app(&cluster);
+        let changes = json!({"changes": [{"op": "create", "object": {
+            "apiVersion": "example.com/v1beta1", "kind": "Widget", "metadata": {"name": "old"}}}]});
+        let planned = plan(&app, &changes).await;
+        let (status, applied) = post(
+            app,
+            "/api/v1/projects/shop/apply",
+            &apply_body(&changes["changes"], &planned),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        assert_eq!(writes[0].target.api_version, "example.com/v1beta1");
+    }
+
     /// Given reviewed writes altered to reach outside the project, when they are applied, then
     /// the first one outside is refused by its index and reason, and nothing is sent.
     #[tokio::test]
@@ -313,8 +347,8 @@ mod tests {
                 &env,
                 &planned,
                 "/writes/0/target/apiVersion",
-                json!("apps/v9"),
-                "the cluster does not serve that api version and plural",
+                json!("batch/v1"),
+                "the cluster does not serve that group and plural",
             ),
             (
                 &env,

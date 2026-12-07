@@ -619,8 +619,8 @@ async fn in_scope(
     Ok(())
 }
 
-/// Why `write` is outside `project`, if it is: the cluster does not serve its api version and
-/// plural as its kind, it is neither in the project's namespace nor the project's Namespace, or it
+/// Why `write` is outside `project`, if it is: the cluster does not serve its group and plural as
+/// its kind, it is neither in the project's namespace nor the project's Namespace, or it
 /// creates a body that names another object.
 fn out_of_scope(
     served: &[zeabur_kube::ServedResource],
@@ -628,15 +628,17 @@ fn out_of_scope(
     write: &ReviewedWrite,
 ) -> Option<&'static str> {
     let target = &write.target;
-    let (group, version) = target
+    // Discovery keeps one version of each resource, and a resource's kind and scope are the same
+    // at every version; kube-apiserver refuses a version it does not serve in the dry run.
+    let group = target
         .api_version
         .rsplit_once('/')
-        .unwrap_or(("", target.api_version.as_str()));
+        .map_or("", |(group, _)| group);
     let Some(resource) = served
         .iter()
-        .find(|r| r.group == group && r.version == version && r.resource == target.plural)
+        .find(|r| r.group == group && r.resource == target.plural)
     else {
-        return Some("the cluster does not serve that api version and plural");
+        return Some("the cluster does not serve that group and plural");
     };
     if resource.kind != target.kind {
         return Some("the plural is not of that kind");
