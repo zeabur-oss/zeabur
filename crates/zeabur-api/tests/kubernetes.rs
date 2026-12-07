@@ -1090,22 +1090,22 @@ mod tests {
         set_rules(read(&ns)).await;
         let namespace_uri = format!("/api/v1/projects/{ns}/namespace");
         // RBAC follows a Role's change within moments; wait for the answer wanted.
-        let can_change = |wanted: &'static str| {
+        let can_change = |wanted: bool| {
             let app = app.clone();
             let uri = namespace_uri.clone();
             async move {
                 for _ in 0..50 {
                     let (status, body) = call(&app, "GET", &uri).await;
                     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-                    if status == StatusCode::OK && body["canChange"] == wanted {
+                    if status == StatusCode::OK && body["canChange"]["allowed"] == wanted {
                         return body;
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 }
-                panic!("canChange never became {wanted}");
+                panic!("canChange.allowed never became {wanted}");
             }
         };
-        let namespace = can_change("denied").await;
+        let namespace = can_change(false).await;
         assert_eq!(namespace["adopted"], false);
 
         let (status, plan) = post(
@@ -1130,7 +1130,7 @@ mod tests {
         let mut patching = read(&ns);
         patching[0]["verbs"] = json!(["get", "patch"]);
         set_rules(patching).await;
-        can_change("allowed").await;
+        can_change(true).await;
         let before = namespace_labels(&admin, &ns).await;
         planned_and_applied(&app, &ns, json!([{"op": "adopt"}])).await;
         let mut expected = before.clone();
@@ -1455,8 +1455,12 @@ mod tests {
         let history = until(&app, &history_uri, 30, |h| h["state"] != "unavailable").await;
         assert_eq!(history["state"], "unreadable", "{history}");
         assert_eq!(
-            history["unreadable"][0]["resource"],
-            format!("services/proxy ({ns}/vm)")
+            (
+                &history["errors"][0]["details"]["kind"],
+                &history["errors"][0]["details"]["name"]
+            ),
+            (&json!("services/proxy"), &json!("vm")),
+            "{history}"
         );
 
         create(
