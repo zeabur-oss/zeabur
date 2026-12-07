@@ -11346,6 +11346,31 @@ export type Requirement = {
 }
 
 /**
+ * Where a restore writes the files.
+ */
+export type RestoreTarget =
+  | {
+      /** The new claim's name. */
+      name: string
+      type: "newClaim"
+    }
+  | {
+      type: "claim"
+      /** The workload that mounts the claim. */
+      workload: WorkloadRef
+    }
+
+/**
+ * A restore of one snapshot of a claim.
+ */
+export type RestoreForm = {
+  /** Where the files go. */
+  into: RestoreTarget
+  /** restic's ID of the snapshot: one of the claim's. */
+  snapshot: string
+}
+
+/**
  * One value of a revealed Secret.
  */
 export type SecretValue = {
@@ -12324,14 +12349,12 @@ export type VolumeRestores = {
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**
-   * The schedule of the claim's backups.
+   * The schedule of the claim's backups. Without one the claim cannot be restored.
    * @nullable
    */
   schedule?: string | null
   /** The snapshots of the claim, newest first. Only these times can be restored. */
   snapshots: VolumeSnapshot[]
-  /** A `Restore` with the backup's backend and Pod security, for a snapshot and a method. */
-  template?: unknown
 }
 
 /**
@@ -16008,8 +16031,8 @@ export const getGetVolumeRestoresUrl = (project: ProjectName, claim: string) => 
 }
 
 /**
- * @summary What `claim` can be restored from: the snapshots K8up lists for it, its restores, and the
-parts of a `Restore`, read as the person.
+ * @summary What `claim` can be restored from: the snapshots K8up lists for it and its restores, read as
+the person.
  */
 export const getVolumeRestores = async (
   project: ProjectName,
@@ -16019,6 +16042,29 @@ export const getVolumeRestores = async (
   return zeaburFetch<VolumeRestores>(getGetVolumeRestoresUrl(project, claim), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/restores/plan`
+}
+
+/**
+ * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
+claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
+which notes the replicas to start it again with. Nothing is written.
+ */
+export const planVolumeRestore = async (
+  project: ProjectName,
+  claim: string,
+  restoreForm: RestoreForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(restoreForm),
   })
 }
 
