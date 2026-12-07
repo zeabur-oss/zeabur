@@ -131,7 +131,7 @@ fn problem_tone(service: &Service, causes: &[&Diagnosis], now: Timestamp) -> Hea
 #[cfg(test)]
 mod tests {
     use zeabur_model::{
-        Classification, Fault, Message, Origin, Phase, PodSummary, Provenance, Replicas,
+        Classification, Fault, Message, Origin, Phase, PodCause, PodSummary, Provenance, Replicas,
         ServiceRole, ServiceStatus, StatusWord, WorkloadSummary,
     };
 
@@ -289,7 +289,7 @@ mod tests {
             health: Health::Fail,
             word: StatusWord::Failing,
             reason: Some("Error".to_owned()),
-            cause: StatusCause::of(Some("Error"), false),
+            cause: PodCause::of(Some("Error"), false),
         };
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../../../web/e2e/server/crashing.json")).unwrap();
