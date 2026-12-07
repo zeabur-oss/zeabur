@@ -145,11 +145,18 @@ function VariantA() {
   return (
     <div className="flex flex-col gap-5">
       <Totals />
+      <div className="flex flex-wrap items-center gap-x-3 type-meta text-muted-foreground md:hidden">
+        <span>記憶體</span>
+        <Legend />
+      </div>
       <div role="table" className="flex flex-col">
         <div className={cn(cols, "hidden pb-2 type-meta text-muted-foreground md:grid")}>
           <span>節點</span>
           <span>CPU</span>
-          <span>記憶體</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>記憶體</span>
+            <Legend />
+          </div>
           <span>磁碟</span>
           <span>副本</span>
           <span />
@@ -188,6 +195,19 @@ function VariantA() {
       </div>
       <p className="type-meta text-muted-foreground">磁碟：沒有指標儲存服務，所以不顯示。</p>
     </div>
+  )
+}
+
+function Legend() {
+  return (
+    <ul className="flex flex-wrap gap-x-2.5 gap-y-1">
+      {PARTS.map((part, i) => (
+        <li key={part} className="flex items-center gap-1">
+          <span className={cn("size-2 rounded-full", meterPartTone(i))} />
+          {part}
+        </li>
+      ))}
+    </ul>
   )
 }
 
