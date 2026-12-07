@@ -471,7 +471,7 @@ function PlanBody({ name, plan }: { name: string; plan: Schemas.ComponentPlan })
           </AlertDescription>
         </Alert>
       ) : null}
-      {isEmpty(fieldsOf(plan)) ? null : <InputsReview fields={fieldsOf(plan)} />}
+      <InputsReview secrets={plan.secrets} />
       {plan.warnings.map((warning) => (
         <Alert key={`${warning.type}/${warning.component}`} variant="warn" role="note">
           <AlertDescription>

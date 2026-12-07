@@ -1288,7 +1288,6 @@ export const zhTW: Messages = {
   "components.changeValues": "修改設定值",
   "components.releaseHint":
     "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
-  "components.value.catalog": "Catalog 的設定值",
   "components.value.set": "已設定",
   "components.value.kept": "沿用上次安裝的值",
   "components.value.generated": "由 Zeabur 隨機產生",

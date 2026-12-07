@@ -5,7 +5,6 @@ import { lazy, Suspense } from "react"
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { useT, type Translate } from "@/i18n"
-import { toYaml } from "@/lib/yaml-out"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
@@ -157,26 +156,15 @@ function hintOf(t: Translate, secret: Schemas.ComponentSecret) {
     .join(" ")
 }
 
-/** What the plan writes: each release's layer, and where each Secret key's value comes from. */
-export function InputsReview({ fields }: { fields: Fields }) {
+/** Where each Secret key's value comes from. The steps show each release's layer. */
+export function InputsReview({ secrets }: { secrets: Schemas.ComponentSecret[] }) {
   const t = useT()
+  if (secrets.length === 0) return null
   return (
     <section className="flex flex-col gap-2">
       <h3 className="type-meta font-medium text-muted-foreground">{t("components.values")}</h3>
       <dl className="flex flex-col gap-1 text-sm">
-        {fields.releases.map((release) => (
-          <div key={`${release.component}/${release.release}`} className="flex flex-wrap gap-x-4">
-            <dt className="font-mono break-all text-muted-foreground" translate="no">
-              {release.release}
-            </dt>
-            <dd className="min-w-0 break-all whitespace-pre-wrap" translate="no">
-              {Object.keys(release.layer).length > 0
-                ? toYaml([release.layer]).trimEnd()
-                : t("components.value.catalog")}
-            </dd>
-          </div>
-        ))}
-        {fields.secrets.map((secret) => (
+        {secrets.map((secret) => (
           <div key={`${secret.component}/${secret.key}`} className="flex flex-wrap gap-x-4">
             <dt className="font-mono break-all text-muted-foreground" translate="no">
               {secret.key}

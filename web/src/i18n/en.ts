@@ -1395,7 +1395,6 @@ export const en = {
   "components.changeValues": "Change values",
   "components.releaseHint":
     "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
-  "components.value.catalog": "The catalog's values",
   "components.value.set": "Set",
   "components.value.kept": "Kept from the last install",
   "components.value.generated": "Random, made by Zeabur",
