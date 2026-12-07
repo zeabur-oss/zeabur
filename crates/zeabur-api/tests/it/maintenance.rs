@@ -206,11 +206,11 @@ mod tests {
         );
         let (_, nodes) = send(&app, "GET", "/api/v1/cluster/nodes", None).await;
         assert!(
-            nodes["unreadable"]
+            nodes["errors"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|u| u["resource"] == "persistentvolumes"),
+                .any(|u| u["details"]["kind"] == "persistentvolumes"),
             "{nodes}"
         );
     }

@@ -648,7 +648,7 @@ async fn movable_pods(
     cluster: &dyn zeabur_kube::Cluster,
     nodes: &[Node],
     pods: Option<&zeabur_kube::ClusterPods>,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<BTreeMap<String, maintenance::NodePods>>, ApiError> {
     let Some(pods) = pods else {
         return Ok(None);
