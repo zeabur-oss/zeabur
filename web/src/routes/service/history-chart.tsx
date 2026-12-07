@@ -53,7 +53,7 @@ export default function HistoryChart({
   span: number
 }) {
   const t = useT()
-  const { locale } = useI18n()
+  const { locale, timeZone } = useI18n()
   const strokes = colours(series, gone)
   const rows = times.map((time, i) => {
     const row: Record<string, number | null> = { time }
@@ -72,8 +72,8 @@ export default function HistoryChart({
   const axisTime = new Intl.DateTimeFormat(
     locale,
     span > 86_400
-      ? { month: "numeric", day: "numeric" }
-      : { hour: "2-digit", minute: "2-digit", hour12: false },
+      ? { month: "numeric", day: "numeric", timeZone }
+      : { hour: "2-digit", minute: "2-digit", hour12: false, timeZone },
   )
   const fullTime = new Intl.DateTimeFormat(locale, {
     month: "short",
@@ -81,6 +81,7 @@ export default function HistoryChart({
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    timeZone,
   })
   const guideText = (g: Guide) =>
     `${g.kind === "max" ? t("usage.maxLine") : t("usage.reservedLine")} ${format(g.value)}`

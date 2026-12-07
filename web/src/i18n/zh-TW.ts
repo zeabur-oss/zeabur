@@ -1198,6 +1198,15 @@ export const zhTW: Messages = {
   "settings.language": "語言",
   "settings.languageHint": "來自叢集的訊息維持英文。",
   "settings.theme": "主題",
+  "settings.timeZone": "時區",
+  "settings.timeZoneBrowser": (zone) => `這台裝置（${zone}）`,
+  "settings.timeZoneHint": "kubectl 和大部分日誌都用 UTC 顯示時間。",
+  "settings.terminal": "從終端機連線到叢集",
+  "settings.terminalLead":
+    "有了用 Zeabur Identity 登入的 kubeconfig，就能以你自己的身分執行 kubectl、zeaburctl ui 和 zeaburctl up。想讓 Claude Code 或 Codex 這類 Coding Agent 幫你寫，把這段提示複製給它：",
+  "settings.terminalPrompt": (origin, page) =>
+    `照著 ${page} 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig。\nZeabur 開源版在 ${origin}。\n照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只把這些值複製進新的 kubeconfig，不要複製管理員的憑證。\n最後用新的 kubeconfig 執行 kubectl auth whoami。如果要我在瀏覽器登入，就等我登入，再顯示指令輸出。`,
+  "settings.terminalSteps": "手動設定終端機連線",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "元件",
   "settings.filter": "篩選",
@@ -3420,7 +3429,6 @@ export const zhTW: Messages = {
   // 帳號與成員（Zeabur Identity）
   "shell.account": "帳號",
   "shell.members": "成員",
-  "account.title": "帳號",
   "account.you": "你",
   "account.username": "使用者名稱",
   "account.role": "角色",

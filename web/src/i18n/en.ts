@@ -1297,6 +1297,15 @@ export const en = {
   "settings.preferences": "Preferences",
   "settings.languageHint": "Messages from the cluster stay in English.",
   "settings.theme": "Theme",
+  "settings.timeZone": "Time zone",
+  "settings.timeZoneBrowser": (zone: string) => `This device (${zone})`,
+  "settings.timeZoneHint": "kubectl and most logs print times in UTC.",
+  "settings.terminal": "Connect from a terminal",
+  "settings.terminalLead":
+    "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
+  "settings.terminalPrompt": (origin: string, page: string) =>
+    `Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account by following the section "Sign in with kubectl" of ${page}.\nZeabur OSS is at ${origin}.\nFind the CA certificate, the API address, and the issuer as the page says. If you read them with an admin kubeconfig or on the server, copy only these values into the new kubeconfig, never the admin credentials.\nThen run kubectl auth whoami with the new kubeconfig. If it asks me to sign in in my browser, wait until I do, then show me the command output.`,
+  "settings.terminalSteps": "Set up terminal access manually",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "Components",
   "settings.filter": "Filter",
@@ -3739,7 +3748,6 @@ export const en = {
     "To turn this on, first add a device-bound passkey to your account: one kept on a security key or this device.",
   "settings.adminAal3AddPasskey": "Add a passkey",
   // Account and members (Zeabur Identity)
-  "account.title": "Account",
   "account.you": "You",
   "account.username": "User name",
   "account.role": "Role",

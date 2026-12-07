@@ -1,11 +1,11 @@
-import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
-import { accountQuery } from "@/api/members"
-import { ensure, load } from "@/routes/load"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { rootRoute } from "@/routes/root"
 
+/** The account page is part of the settings page now. */
 export const route = createRoute({
   getParentRoute: () => rootRoute,
   path: "/account",
-  loader: () => load(ensure(accountQuery)),
-  component: lazyRouteComponent(() => import("@/routes/account"), "AccountPage"),
+  beforeLoad: ({ location }) => {
+    throw redirect({ to: "/settings", hash: location.hash, replace: true })
+  },
 })
