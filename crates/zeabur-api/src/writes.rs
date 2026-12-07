@@ -69,7 +69,7 @@ impl WriteTarget {
         self.group() == group && self.plural == plural
     }
 
-    fn object(&self) -> ObjectTarget {
+    pub(crate) fn object(&self) -> ObjectTarget {
         ObjectTarget {
             api_version: self.api_version.clone(),
             kind: self.kind.clone(),
@@ -218,7 +218,14 @@ pub(crate) async fn send(
     cluster: &dyn Cluster,
     requests: &[WriteRequest],
 ) -> Result<Vec<Written>, Refused> {
+    // An object deleted and made again, such as a binding whose role changes, cannot be tried
+    // before the deletion is real, so only each object's first write is tried.
+    let mut tried = std::collections::BTreeSet::new();
     for (index, request) in requests.iter().enumerate() {
+        let target = &request.target;
+        if !tried.insert((&target.plural, &target.namespace, &target.name)) {
+            continue;
+        }
         let dry = WriteRequest {
             dry_run: true,
             ..request.clone()

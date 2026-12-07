@@ -1,13 +1,12 @@
 //! Members' changes as plans: inviting someone, changing what a member may do and removing one are
-//! planned first and applied by a token, as a project's changes are (see `projects::writes`).
+//! planned first, then applied as the writes the plan returned (see [`crate::writes`]).
 //!
-//! The plan lists every object the change writes, in order. The token binds the change and the
-//! `resourceVersion` or `uid` of every object read. Apply refuses when any of them moved. An
-//! invitation's link is made only on apply, so its token is never in a plan.
+//! Each write carries the precondition of the object it read: a deletion its `uid`, a patch a
+//! `test` of its `uid` and `resourceVersion`, so an object changed since the plan is refused. An
+//! invitation's token is made at planning: its hash is in the `Invitation` write and its link in
+//! the plan, which works once the writes are applied.
 //!
 //! API tokens ([`super::tokens`]) are planned the same way.
-
-use std::collections::BTreeMap;
 
 use axum::extract::State;
 use serde::de::DeserializeOwned;
@@ -18,28 +17,25 @@ use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest};
-use zeabur_plan::api_token;
+use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
+use zeabur_plan::{FILLED_AT_APPLY, Write, api_token};
 
 use super::USER_PREFIX;
 use super::access::{self, Binding, Holder, ProjectGrant, RBAC_GROUP, Step};
-use super::directory::{IdentityKind, Named, request, setup_links};
+use super::directory::{IdentityKind, Named, setup_links};
 use super::handlers::{directory, issuer_of, you};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
-    INVITE_SECONDS, SetupLinkView, admin_patch, bad, is_username, issue, new_user, refuse,
-    user_object,
+    INVITE_SECONDS, SetupLinkView, admin_patch, bad, is_username, link, made_invitation, new_user,
+    refuse, user_object,
 };
 use crate::error::{ApiError, Problems, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, PlanKey, TokenError, token_problem};
 use crate::settings::{IdentitySettings, ServiceAddress};
-
-/// Sealed members' plans start with this, so a project's token never opens as one, nor the
-/// other way round.
-const PREFIX: &str = "m1.";
+use crate::writes::{ClusterWrite, WriteTarget, yaml};
 
 /// A change to the members, as a person asks for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -121,131 +117,49 @@ pub enum MemberChange {
     },
 }
 
-/// How a planned write changes its object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum MemberWriteAction {
-    /// A new object.
-    Create,
-    /// A JSON Patch that tests the `uid` and `resourceVersion` it was planned against.
-    Patch,
-    /// A `DELETE` that holds only while the object has the `uid` it was planned against.
-    Delete,
-}
-
-/// One object a member plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct MemberWrite {
-    /// `apiVersion`.
-    pub api_version: String,
-    /// The kind.
-    pub kind: String,
-    /// Its namespace; absent for a cluster-scoped object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
-    /// Its name; for the invitation, the prefix its random name starts with.
-    pub name: String,
-    /// The write.
-    pub action: MemberWriteAction,
-    /// The object as it is, YAML; absent when it is created or not shown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_yaml: Option<String>,
-    /// The object as it will be, YAML; absent when it is deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_yaml: Option<String>,
-}
-
-/// A member plan and the token that applies it.
+/// A member plan: the writes, and for an invitation its link.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MemberPlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
-    /// The writes, in order.
-    pub writes: Vec<MemberWrite>,
-    /// For an invitation: how long its link will work once made, in seconds.
+    /// The writes, in order; send them back to `apply` unchanged.
+    pub writes: Vec<ClusterWrite>,
+    /// For an invitation: the link. Only its hash is in the writes, and it works once they are
+    /// applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link_seconds: Option<i64>,
+    pub link: Option<SetupLinkView>,
+    /// For a new or renewed API token: the `TokenRequest` apply sends once the writes are made,
+    /// shown only; apply makes it from the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_request: Option<ClusterWrite>,
     /// For an invitation: whether it makes a new member.
     pub new_member: bool,
 }
 
-/// The token of a member plan to apply.
+/// A member plan to apply: the change and the writes its plan returned.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct MemberApplyRequest {
-    /// The token `plan` returned.
-    pub token: String,
+pub struct MemberApply {
+    /// The change that was planned.
+    pub change: MemberChange,
+    /// The writes `plan` returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// What an applied member plan made.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MemberApplied {
-    /// For an invitation: the link, shown once.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link: Option<SetupLinkView>,
     /// For a new or renewed API token: the token, shown once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issued: Option<IssuedTokenView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    change: MemberChange,
-    versions: BTreeMap<String, String>,
-    expires_at: i64,
-}
-
-/// One write, before it is sent. The bodies, patches and the objects shown in the plan are raw
-/// JSON: they are what the write sends and what the plan shows as YAML.
-#[derive(Debug, Clone)]
-enum Op {
-    Create {
-        target: ObjectTarget,
-        body: Value,
-    },
-    Patch {
-        target: ObjectTarget,
-        operations: Value,
-        before: Value,
-        after: Value,
-    },
-    Delete {
-        target: ObjectTarget,
-        uid: Option<String>,
-        /// Shown in the plan; `None` for objects whose contents are not shown (credentials).
-        before: Option<Value>,
-    },
-    /// The invitation, made last with a fresh token for the member as stored by then.
-    Invite,
-    /// A `TokenRequest` for an API token, then its expiry recorded on the ServiceAccount.
-    IssueToken {
-        name: String,
-        seconds: i64,
-        /// The namespace the kubeconfig starts in: the token's project when it has exactly one.
-        start: Option<String>,
-        /// The ServiceAccount as read or as it will be made, shown before the expiry is recorded.
-        account: Box<ServiceAccount>,
-    },
-}
-
-/// The writes a change needs and what they were computed against.
+/// The writes a change needs.
 #[derive(Debug, Clone, Default)]
 struct Computed {
-    ops: Vec<Op>,
-    versions: BTreeMap<String, String>,
-    link_seconds: Option<i64>,
+    writes: Vec<ClusterWrite>,
+    link: Option<SetupLinkView>,
+    token_request: Option<ClusterWrite>,
     new_member: bool,
-}
-
-fn key(target: &ObjectTarget) -> String {
-    format!("{}/{}/{}", target.kind, target.namespace, target.name)
 }
 
 /// The roles asked for, checked against the request and what the chart installed.
@@ -278,26 +192,28 @@ fn no_member(username: &str) -> ApiError {
 }
 
 impl Computed {
-    fn create(&mut self, target: ObjectTarget, body: Value) {
-        self.versions.entry(key(&target)).or_default();
-        self.ops.push(Op::Create { target, body });
+    fn create(&mut self, target: WriteTarget, body: Value) {
+        self.writes
+            .push(ClusterWrite::create(target, body.clone(), &body));
     }
 
-    fn delete(&mut self, target: ObjectTarget, uid: Option<String>, before: Option<Value>) {
-        self.versions
-            .insert(key(&target), uid.clone().unwrap_or_default());
-        self.ops.push(Op::Delete {
-            target,
-            uid,
-            before,
-        });
+    /// A deletion that holds only while the object has `uid`; `before` is shown, `None` for
+    /// objects whose contents are not shown (credentials).
+    fn delete(&mut self, target: WriteTarget, uid: Option<String>, before: Option<Value>) {
+        let mut write = ClusterWrite::delete(target, uid, None);
+        write.before_yaml = before.as_ref().and_then(yaml);
+        self.writes.push(write);
     }
 
     /// The baseline binding, created when it is not there yet.
     fn baseline(&mut self, holder: &Holder, held: Option<&ClusterRoleBinding>) {
         if held.is_none() {
             self.create(
-                ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
+                WriteTarget::of(
+                    &ResourceRef::of::<ClusterRoleBinding>(),
+                    "",
+                    &holder.binding_name(),
+                ),
                 plain(access::baseline_binding(holder)),
             );
         }
@@ -317,8 +233,11 @@ impl Computed {
             .into_iter()
             .partition(|step| matches!(step, Step::Delete(_)));
         let registry = registry.map(|registry| {
-            let target = ResourceRef::of::<RoleBinding>()
-                .target(&registry.namespace, &holder.registry_binding_name());
+            let target = WriteTarget::of(
+                &ResourceRef::of::<RoleBinding>(),
+                &registry.namespace,
+                &holder.registry_binding_name(),
+            );
             (registry, target)
         });
         if let Some((registry, target)) = &registry
@@ -334,13 +253,13 @@ impl Computed {
                         .role
                         .map(|role| plain(access::role_binding(&binding.project, holder, role)));
                     self.delete(
-                        ResourceRef::of::<RoleBinding>().target(&binding.project, &name),
+                        WriteTarget::of(&ResourceRef::of::<RoleBinding>(), &binding.project, &name),
                         binding.uid,
                         before,
                     );
                 }
                 Step::Create(grant) => self.create(
-                    ResourceRef::of::<RoleBinding>().target(&grant.project, &name),
+                    WriteTarget::of(&ResourceRef::of::<RoleBinding>(), &grant.project, &name),
                     plain(access::role_binding(&grant.project, holder, grant.role)),
                 ),
             }
@@ -361,24 +280,28 @@ impl Computed {
         let Some(operations) = admin_patch(user, admin) else {
             return;
         };
-        let target = super::writes::target(IdentityKind::User, namespace, user.name());
+        let target = identity_target(IdentityKind::User, namespace, user.name());
         let before = plain(user);
         let mut after = before.clone();
         if let Ok(patch) = json_patch::Patch::deserialize(&operations) {
             // A failed patch leaves `after` as it was.
             json_patch::patch(&mut after, &patch).unwrap_or_default();
         }
-        self.versions.insert(
-            key(&target),
-            user.metadata.resource_version.clone().unwrap_or_default(),
-        );
-        self.ops.push(Op::Patch {
+        let operations = match operations {
+            Value::Array(operations) => operations,
+            other => vec![other],
+        };
+        self.writes.push(ClusterWrite::new(
             target,
-            operations,
-            before,
-            after,
-        });
+            Write::Patch { operations },
+            Some(&before),
+            Some(&after),
+        ));
     }
+}
+
+fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarget {
+    WriteTarget::of(&kind.resource(), namespace, name)
 }
 
 /// A typed object as the plan holds it: a raw `Value`, as [`Op`] carries it.
@@ -494,6 +417,7 @@ async fn compute(
             invite(
                 identity,
                 cluster,
+                (state.clock)(),
                 registry,
                 username.trim(),
                 display_name.as_deref(),
@@ -529,12 +453,8 @@ async fn compute(
         }
         MemberChange::TokenAccess { name, projects } => {
             let projects = token_projects(identity, projects)?;
-            let account = tokens::existing(cluster, name).await?;
+            tokens::existing(cluster, name).await?;
             let mut computed = Computed::default();
-            computed.versions.insert(
-                key(&account_target(name)),
-                account.metadata.uid.unwrap_or_default(),
-            );
             token_access(cluster, registry, &mut computed, name, &projects).await?;
             Ok(computed)
         }
@@ -568,12 +488,7 @@ async fn create_token(
     let mut computed = Computed::default();
     computed.create(account_target(name), plain(&account));
     token_access(cluster, registry, &mut computed, name, projects).await?;
-    computed.ops.push(Op::IssueToken {
-        name: name.to_owned(),
-        seconds,
-        start: tokens::start_namespace(projects),
-        account: Box::new(account),
-    });
+    computed.token_request = Some(token_request(name, seconds));
     Ok(computed)
 }
 
@@ -583,28 +498,24 @@ async fn renew_token(
     seconds: i64,
 ) -> Result<Computed, ApiError> {
     api_token::check_seconds(seconds).map_err(tokens::refusal)?;
-    let account = tokens::existing(cluster, name).await?;
-    let mut computed = Computed::default();
-    let version = account
-        .metadata
-        .resource_version
-        .clone()
-        .unwrap_or_default();
-    computed
-        .versions
-        .insert(key(&account_target(name)), version);
-    let holder = Holder::token(name);
-    let start = access::bindings_for(cluster, &holder)
-        .await
-        .ok()
-        .and_then(|bindings| tokens::start_namespace(&access::grants_of(&bindings, &holder)));
-    computed.ops.push(Op::IssueToken {
+    tokens::existing(cluster, name).await?;
+    Ok(Computed {
+        token_request: Some(token_request(name, seconds)),
+        ..Computed::default()
+    })
+}
+
+/// The `TokenRequest` for the token `name`, as the plan shows it.
+fn token_request(name: &str, seconds: i64) -> ClusterWrite {
+    let target = WriteTarget {
+        api_version: "authentication.k8s.io/v1".to_owned(),
+        kind: "TokenRequest".to_owned(),
+        plural: "serviceaccounts/token".to_owned(),
+        namespace: api_token::NAMESPACE.to_owned(),
         name: name.to_owned(),
-        seconds,
-        start,
-        account: Box::new(account),
-    });
-    Ok(computed)
+    };
+    let body = plain(api_token::token_request(seconds));
+    ClusterWrite::create(target, body.clone(), &body)
 }
 
 async fn delete_token(
@@ -620,7 +531,11 @@ async fn delete_token(
     computed.bindings(&holder, &current, &[], registry.as_ref());
     if let Some(held) = baseline_of(cluster, &holder).await? {
         computed.delete(
-            ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
+            WriteTarget::of(
+                &ResourceRef::of::<ClusterRoleBinding>(),
+                "",
+                &holder.binding_name(),
+            ),
             held.metadata.uid.clone(),
             Some(plain(held)),
         );
@@ -633,14 +548,12 @@ async fn delete_token(
     Ok(computed)
 }
 
-fn account_target(name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: "ServiceAccount".to_owned(),
-        plural: "serviceaccounts".to_owned(),
-        namespace: api_token::NAMESPACE.to_owned(),
-        name: name.to_owned(),
-    }
+fn account_target(name: &str) -> WriteTarget {
+    WriteTarget::of(
+        &ResourceRef::of::<ServiceAccount>(),
+        api_token::NAMESPACE,
+        name,
+    )
 }
 
 /// A token's roles in projects. A token has no other rights, so it needs the chart's member roles.
@@ -675,9 +588,13 @@ async fn token_access(
     Ok(())
 }
 
+/// An invitation: the member made first when new, the `Invitation` with the hash of a token
+/// made now, then the member's earlier invitations deleted, so an older link stops working only
+/// once the new one exists.
 async fn invite(
     identity: &IdentitySettings,
     cluster: &dyn Cluster,
+    now: Timestamp,
     registry: Option<&str>,
     username: &str,
     display_name: Option<&str>,
@@ -690,30 +607,25 @@ async fn invite(
              most 63 characters."
         )));
     }
-    issuer_of(&setup_links(cluster, identity).await)?;
+    let issuer = issuer_of(&setup_links(cluster, identity).await)?;
     let namespace = identity.namespace.as_str();
     let mut computed = Computed::default();
-    let user_target = super::writes::target(IdentityKind::User, namespace, username);
-    if let Some(user) = user_object(cluster, namespace, username).await? {
-        let version = user.metadata.resource_version.clone().unwrap_or_default();
-        computed.versions.insert(key(&user_target), version);
+    let mut earlier = Vec::new();
+    let owner = if let Some(user) = user_object(cluster, namespace, username).await? {
         let directory = directory(cluster, namespace).await?;
-        for invitation in directory
+        earlier = directory
             .invitations
             .iter()
             .filter(|i| i.spec.user == username)
-        {
-            computed.delete(
-                super::writes::target(IdentityKind::Invitation, namespace, invitation.name()),
-                invitation.metadata.uid.clone(),
-                None,
-            );
-        }
+            .map(|i| (i.name().to_owned(), i.metadata.uid.clone()))
+            .collect();
+        user.metadata
     } else {
         computed.new_member = true;
+        let user = new_user(namespace, username, display_name, admin);
         computed.create(
-            user_target,
-            to_json(&new_user(namespace, username, display_name, admin))?,
+            identity_target(IdentityKind::User, namespace, username),
+            to_json(&user)?,
         );
         if identity.project_roles {
             let holder = Holder::member(username);
@@ -723,9 +635,31 @@ async fn invite(
             computed.baseline(&holder, held.as_ref());
             computed.bindings(&holder, &current, projects, registry.as_ref());
         }
+        ObjectMeta {
+            uid: Some(FILLED_AT_APPLY.to_owned()),
+            ..user.metadata
+        }
+    };
+    let made = made_invitation(namespace, &owner, now, INVITE_SECONDS)?;
+    computed.create(
+        identity_target(IdentityKind::Invitation, namespace, made.invitation.name()),
+        to_json(&made.invitation)?,
+    );
+    for (name, uid) in earlier {
+        computed.delete(
+            identity_target(IdentityKind::Invitation, namespace, &name),
+            uid,
+            None,
+        );
     }
-    computed.ops.push(Op::Invite);
-    computed.link_seconds = Some(INVITE_SECONDS);
+    computed.link = Some(SetupLinkView::new(
+        link(&issuer, &made.token),
+        username.to_owned(),
+        made.expires_at,
+        made.invitation.name().to_owned(),
+        computed.new_member,
+        false,
+    ));
     Ok(computed)
 }
 
@@ -794,7 +728,11 @@ async fn remove(
     computed.bindings(&holder, &current, &[], registry.as_ref());
     if let Some(held) = baseline_of(cluster, &holder).await? {
         computed.delete(
-            ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
+            WriteTarget::of(
+                &ResourceRef::of::<ClusterRoleBinding>(),
+                "",
+                &holder.binding_name(),
+            ),
             held.metadata.uid.clone(),
             Some(plain(held)),
         );
@@ -817,110 +755,18 @@ async fn remove(
     for (kind, metadata) in invitations.chain(credentials).chain(grants) {
         let name = metadata.name.as_deref().unwrap_or_default();
         computed.delete(
-            super::writes::target(kind, namespace, name),
+            identity_target(kind, namespace, name),
             metadata.uid.clone(),
             None,
         );
     }
     let before = user_object(cluster, namespace, username).await?.map(plain);
     computed.delete(
-        super::writes::target(IdentityKind::User, namespace, user.name()),
+        identity_target(IdentityKind::User, namespace, user.name()),
         user.metadata.uid.clone(),
         before,
     );
     Ok(computed)
-}
-
-/// The YAML view of a raw object the plan shows.
-fn yaml(object: &Value) -> Option<String> {
-    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
-}
-
-fn shown(target: &ObjectTarget, action: MemberWriteAction) -> MemberWrite {
-    MemberWrite {
-        api_version: target.api_version.clone(),
-        kind: target.kind.clone(),
-        namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
-        name: target.name.clone(),
-        action,
-        before_yaml: None,
-        after_yaml: None,
-    }
-}
-
-/// The writes as the plan shows them. The invitation's name and token hash are made at apply, and
-/// a token's expiry is the one kube-apiserver answers then.
-fn writes_of(computed: &Computed, namespace: &str, username: &str, now: i64) -> Vec<MemberWrite> {
-    let mut writes = Vec::new();
-    for op in &computed.ops {
-        let write = match op {
-            Op::Create { target, body } => MemberWrite {
-                after_yaml: yaml(body),
-                ..shown(target, MemberWriteAction::Create)
-            },
-            Op::Patch {
-                target,
-                before,
-                after,
-                ..
-            } => MemberWrite {
-                before_yaml: yaml(before),
-                after_yaml: yaml(after),
-                ..shown(target, MemberWriteAction::Patch)
-            },
-            Op::Delete { target, before, .. } => MemberWrite {
-                before_yaml: before.as_ref().and_then(yaml),
-                ..shown(target, MemberWriteAction::Delete)
-            },
-            Op::IssueToken {
-                name,
-                seconds,
-                account,
-                ..
-            } => {
-                let target = account_target(name);
-                writes.push(MemberWrite {
-                    api_version: "authentication.k8s.io/v1".to_owned(),
-                    kind: "TokenRequest".to_owned(),
-                    after_yaml: yaml(&plain(api_token::token_request(*seconds))),
-                    ..shown(&target, MemberWriteAction::Create)
-                });
-                let mut after = account.as_ref().clone();
-                if let Some(annotations) = after.metadata.annotations.as_mut() {
-                    annotations.insert(
-                        api_token::EXPIRES_AT_ANNOTATION.to_owned(),
-                        "<as kube-apiserver answers>".to_owned(),
-                    );
-                }
-                MemberWrite {
-                    before_yaml: yaml(&plain(account)),
-                    after_yaml: yaml(&plain(after)),
-                    ..shown(&target, MemberWriteAction::Patch)
-                }
-            }
-            Op::Invite => {
-                let target = super::writes::target(IdentityKind::Invitation, namespace, "inv-");
-                // A YAML view only: the invitation does not exist yet, so its token hash is a
-                // placeholder.
-                let body = json!({
-                    "apiVersion": target.api_version,
-                    "kind": "Invitation",
-                    "metadata": {"generateName": "inv-", "namespace": namespace},
-                    "spec": {
-                        "user": username,
-                        "tokenHash": "sha256:…",
-                        "expiresAt": now.saturating_add(computed.link_seconds.unwrap_or(INVITE_SECONDS)),
-                    },
-                });
-                MemberWrite {
-                    after_yaml: yaml(&body),
-                    ..shown(&target, MemberWriteAction::Create)
-                }
-            }
-        };
-        writes.push(write);
-    }
-    writes
 }
 
 fn username_of(change: &MemberChange) -> &str {
@@ -935,16 +781,20 @@ fn username_of(change: &MemberChange) -> &str {
     }
 }
 
-fn plan_key(state: &AppState) -> Result<std::sync::Arc<PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        ))
-    })
+/// Whose bindings a change writes.
+fn holder_of(change: &MemberChange) -> Holder {
+    match change {
+        MemberChange::Invite { .. } | MemberChange::Access { .. } | MemberChange::Remove { .. } => {
+            Holder::member(username_of(change))
+        }
+        MemberChange::CreateToken { .. }
+        | MemberChange::TokenAccess { .. }
+        | MemberChange::RenewToken { .. }
+        | MemberChange::DeleteToken { .. } => Holder::token(username_of(change)),
+    }
 }
 
-/// Works out the objects a change to the members writes, and a token to apply it; writes nothing.
+/// Works out the objects a change to the members writes; writes nothing.
 #[utoipa::path(post, path = "/api/v1/members/plan", tag = "members",
     operation_id = "planMemberChange", request_body = MemberChange,
     responses((status = 200, body = MemberPlan),
@@ -957,114 +807,120 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Json(change): Json<MemberChange>,
 ) -> Result<Json<MemberPlan>, ApiError> {
-    let sealing = plan_key(&state)?;
     let identity = cluster
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let computed = compute(&state, cluster.as_ref(), &identity.username, &change).await?;
-    let namespace = state.settings.identity.namespace.as_str();
-    let clock = (state.clock)();
-    let now = clock.as_second();
-    let writes = writes_of(&computed, namespace, username_of(&change), now);
-    let expires_at = token::expiry(clock)?;
-    let claims = Claims {
-        person: identity.username,
-        groups: identity.groups,
-        change,
-        versions: computed.versions,
-        expires_at: expires_at.as_second(),
-    };
-    let token = token::sign_as(&sealing, PREFIX, &claims).map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
-        ))
-    })?;
     Ok(Json(MemberPlan {
-        token,
-        expires_at,
-        writes,
-        link_seconds: computed.link_seconds,
+        writes: computed.writes,
+        link: computed.link,
+        token_request: computed.token_request,
         new_member: computed.new_member,
     }))
 }
 
-fn denied_of(target: &ObjectTarget, verb: &str) -> Denied {
-    let group = target
-        .api_version
-        .rsplit_once('/')
-        .map_or("", |(group, _)| group);
-    if group == super::GROUP {
-        let kind = match target.kind.as_str() {
-            "User" => IdentityKind::User,
-            "Credential" => IdentityKind::Credential,
-            "Grant" => IdentityKind::Grant,
-            _ => IdentityKind::Invitation,
-        };
-        let name = (verb != "create").then_some(target.name.as_str());
-        return request(verb, kind, &target.namespace, name);
+/// Why `write` is not one a plan of `change` makes, with Zeabur Identity in `namespace`.
+fn out_of_scope(
+    namespace: &str,
+    change: &MemberChange,
+    write: &ClusterWrite,
+) -> Option<&'static str> {
+    if write.fill.is_some() {
+        return Some("a member plan fills in no value");
     }
-    Denied::new(
-        verb,
-        group,
-        &target.plural,
-        target.namespace(),
-        (verb != "create").then_some(target.name.as_str()),
-    )
+    let target = &write.target;
+    let name = username_of(change);
+    let holder = holder_of(change);
+    let creates = matches!(write.write, Write::Create { .. });
+    let deletes = matches!(write.write, Write::Delete { .. });
+    let inviting = matches!(change, MemberChange::Invite { .. });
+    let fits = if target.group() == super::GROUP {
+        target.namespace == namespace
+            && match target.plural.as_str() {
+                "users" => {
+                    target.name == name
+                        && match change {
+                            MemberChange::Invite { .. } => creates,
+                            MemberChange::Access { .. } => {
+                                matches!(write.write, Write::Patch { .. })
+                            }
+                            MemberChange::Remove { .. } => deletes,
+                            _ => false,
+                        }
+                }
+                "invitations" => {
+                    (deletes && (inviting || matches!(change, MemberChange::Remove { .. })))
+                        || (creates && inviting && invites(write, name))
+                }
+                "credentials" | "grants" => {
+                    deletes && matches!(change, MemberChange::Remove { .. })
+                }
+                _ => false,
+            }
+    } else if target.is(RBAC_GROUP, "clusterrolebindings") {
+        target.name == holder.binding_name() && (creates || deletes)
+    } else if target.is(RBAC_GROUP, "rolebindings") {
+        (target.name == holder.binding_name() || target.name == holder.registry_binding_name())
+            && (creates || deletes)
+    } else if target.is("", "serviceaccounts") {
+        target.namespace == api_token::NAMESPACE
+            && target.name == name
+            && match change {
+                MemberChange::CreateToken { .. } => creates,
+                MemberChange::DeleteToken { .. } => deletes,
+                _ => false,
+            }
+    } else {
+        false
+    };
+    (!fits).then_some("a member plan does not make that write")
 }
 
-const fn op_target(op: &Op) -> Option<&ObjectTarget> {
-    match op {
-        Op::Create { target, .. } | Op::Patch { target, .. } | Op::Delete { target, .. } => {
-            Some(target)
-        }
-        Op::Invite | Op::IssueToken { .. } => None,
-    }
+/// Whether `write` makes an invitation for `username`, owned by their `User`.
+fn invites(write: &ClusterWrite, username: &str) -> bool {
+    let Write::Create { body } = &write.write else {
+        return false;
+    };
+    let owners = body
+        .pointer("/metadata/ownerReferences")
+        .and_then(Value::as_array);
+    body.pointer("/spec/user").and_then(Value::as_str) == Some(username)
+        && owners.is_some_and(|owners| {
+            matches!(owners.as_slice(), [owner]
+                if owner.get("kind").and_then(Value::as_str) == Some("User")
+                    && owner.get("name").and_then(Value::as_str) == Some(username))
+        })
 }
 
-/// Sends one write; a deletion of an object already gone is fine.
-async fn send(cluster: &dyn Cluster, op: &Op, dry_run: bool) -> Result<(), ApiError> {
-    let (target, body, verb) = match op {
-        Op::Create { target, body } => (target, WriteBody::Create(body.clone()), "create"),
-        Op::Patch {
-            target, operations, ..
-        } => (target, WriteBody::JsonPatch(operations.clone()), "patch"),
-        Op::Delete { target, uid, .. } => (
-            target,
-            WriteBody::Delete(Preconditions {
-                uid: uid.clone(),
-                resource_version: None,
-                grace_period_seconds: None,
-                foreground: false,
-            }),
-            "delete",
-        ),
-        Op::Invite | Op::IssueToken { .. } => return Ok(()),
+/// The `uid` of the owner `write` names first, as planned.
+fn owner_uid(write: &ClusterWrite) -> Option<&str> {
+    let Write::Create { body } = &write.write else {
+        return None;
     };
-    let write = WriteRequest {
-        target: target.clone(),
-        body,
-        dry_run,
-    };
-    match cluster.write(&write).await {
+    body.pointer("/metadata/ownerReferences/0/uid")
+        .and_then(Value::as_str)
+}
+
+/// Dry-runs `writes`, then writes them, as the person.
+async fn send(cluster: &dyn Cluster, writes: &[ClusterWrite]) -> Result<(), ApiError> {
+    let requests: Vec<WriteRequest> = writes
+        .iter()
+        .map(|w| crate::writes::request(&w.target.object(), &w.write))
+        .collect();
+    match crate::writes::send(cluster, &requests).await {
         Ok(_) => Ok(()),
-        Err(error) if verb == "delete" && error.code() == Some(404) => Ok(()),
-        Err(error) => {
-            let what = if target.namespace.is_empty() {
-                format!("{} {}", target.kind, target.name)
-            } else {
-                format!("{} {} in {}", target.kind, target.name, target.namespace)
-            };
-            Err(read_problem(error, &what, denied_of(target, verb)))
-        }
+        Err(refused) => Err(crate::writes::problem(cluster, &requests, refused).await),
     }
 }
 
-/// Carries out a member plan by its token: checks it, dry-runs every write, then writes, and
-/// makes the invitation's link last.
+/// Carries out a member plan: checks each write is one this change makes, dry-runs them, then
+/// writes; then issues an API token the change asks for.
+///
+/// A new member's `uid` is known only once they are made, so the writes from their invitation on
+/// are dry-run and written after them, with that `uid` filled in.
 #[utoipa::path(post, path = "/api/v1/members/apply", tag = "members",
-    operation_id = "applyMemberChange", request_body = MemberApplyRequest,
+    operation_id = "applyMemberChange", request_body = MemberApply,
     responses((status = 200, body = MemberApplied),
               Problems<400>,
               Problems<403>,
@@ -1073,103 +929,47 @@ async fn send(cluster: &dyn Cluster, op: &Op, dry_run: bool) -> Result<(), ApiEr
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Json(request): Json<MemberApplyRequest>,
+    Json(apply): Json<MemberApply>,
 ) -> Result<Json<MemberApplied>, ApiError> {
-    let sealing = plan_key(&state)?;
-    let claims: Claims = token::open_as(&sealing, PREFIX, &request.token).map_err(token_problem)?;
-    if (state.clock)().as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
-    }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Forbidden,
-            "Someone else made this plan, or you made it with other group memberships.",
-        )));
-    }
-    let computed = compute(&state, cluster.as_ref(), &claims.person, &claims.change).await?;
-    if computed.versions != claims.versions {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            "Someone changed this member after the plan was made.",
-        )));
-    }
-    // A binding whose role changes is deleted and created again; its creation cannot be tried
-    // before the deletion is real, so only each object's first write is tried.
-    let mut tried = std::collections::BTreeSet::new();
-    for op in &computed.ops {
-        if op_target(op).is_none_or(|target| tried.insert(key(target))) {
-            send(cluster.as_ref(), op, true).await?;
-        }
-    }
+    let cluster = cluster.as_ref();
     let namespace = state.settings.identity.namespace.as_str();
-    let mut link = None;
-    let mut token = None;
-    let mut ended = Vec::new();
-    let inviting = computed.ops.iter().any(|op| matches!(op, Op::Invite));
-    for op in &computed.ops {
-        if let Op::IssueToken {
-            name,
-            seconds,
-            start,
-            ..
-        } = op
-        {
-            token = Some(issue_token(cluster.as_ref(), name, *seconds, start.as_deref()).await?);
-            continue;
-        }
-        if !matches!(op, Op::Invite) {
-            // The earlier links end only once the new one exists.
-            let ends_link =
-                inviting && matches!(op, Op::Delete { target, .. } if target.kind == "Invitation");
-            if ends_link {
-                ended.push(op);
-            } else {
-                send(cluster.as_ref(), op, false).await?;
-            }
-            continue;
-        }
-        let username = username_of(&claims.change);
-        let issuer = issuer_of(&setup_links(cluster.as_ref(), &state.settings.identity).await)?;
-        let user = user_object(cluster.as_ref(), namespace, username)
+    let MemberApply { change, mut writes } = apply;
+    crate::writes::in_scope(&writes, |w| out_of_scope(namespace, &change, w))?;
+    let mut later = writes
+        .iter()
+        .position(|w| owner_uid(w) == Some(FILLED_AT_APPLY))
+        .map_or_else(Vec::new, |at| writes.split_off(at));
+    send(cluster, &writes).await?;
+    if let Some(Write::Create { body }) = later.first_mut().map(|w| &mut w.write) {
+        let user = user_object(cluster, namespace, username_of(&change))
             .await?
             .ok_or_else(|| bad("The new member could not be read back."))?;
-        let seconds = computed.link_seconds.unwrap_or(INVITE_SECONDS);
-        let (url, name, expires_at) = issue(
-            cluster.as_ref(),
-            namespace,
-            &issuer,
-            &user,
-            (state.clock)(),
-            seconds,
-        )
-        .await?;
-        link = Some(SetupLinkView::new(
-            url,
-            username.to_owned(),
-            expires_at,
-            name,
-            computed.new_member,
-            false,
-        ));
+        if let Some(uid) = body.pointer_mut("/metadata/ownerReferences/0/uid") {
+            *uid = json!(user.metadata.uid);
+        }
+        send(cluster, &later).await?;
     }
-    for op in ended {
-        send(cluster.as_ref(), op, false).await?;
-    }
+    let invited = writes.iter().chain(&later).any(|w| {
+        w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
+    });
     if let Some(used) = &state.used
-        && link.is_some()
+        && invited
     {
         used(zeabur_telemetry::Feature::MemberInvited);
     }
-    Ok(Json(MemberApplied {
-        link,
-        issued: token,
-    }))
+    let issued = match &change {
+        MemberChange::CreateToken {
+            name,
+            expiration_seconds,
+            ..
+        }
+        | MemberChange::RenewToken {
+            name,
+            expiration_seconds,
+        } => Some(issue_token(cluster, name, *expiration_seconds).await?),
+        _ => None,
+    };
+    Ok(Json(MemberApplied { issued }))
 }
 
 /// Requests a token for `name`, then records its expiry; a failed record does not hide the token.
@@ -1177,7 +977,6 @@ async fn issue_token(
     cluster: &dyn Cluster,
     name: &str,
     seconds: i64,
-    start: Option<&str>,
 ) -> Result<IssuedTokenView, ApiError> {
     let namespace = api_token::NAMESPACE;
     let token = cluster
@@ -1197,14 +996,19 @@ async fn issue_token(
             )
         })?;
     let record = WriteRequest {
-        target: account_target(name),
+        target: account_target(name).object(),
         body: WriteBody::JsonPatch(json!(api_token::expiry_patch(name, token.expires_at))),
         dry_run: false,
     };
     let recorded = cluster.write(&record).await.is_ok();
+    let holder = Holder::token(name);
+    let start = access::bindings_for(cluster, &holder)
+        .await
+        .ok()
+        .and_then(|bindings| tokens::start_namespace(&access::grants_of(&bindings, &holder)));
     let ca = tokens::root_ca(cluster).await;
     Ok(IssuedTokenView {
-        kubeconfig: tokens::kubeconfig(name, &token.token, ca.as_deref(), start)?,
+        kubeconfig: tokens::kubeconfig(name, &token.token, ca.as_deref(), start.as_deref())?,
         ca,
         name: name.to_owned(),
         namespace: namespace.to_owned(),
@@ -1237,14 +1041,16 @@ mod tests {
 
     fn listed(computed: &Computed) -> Vec<String> {
         computed
-            .ops
+            .writes
             .iter()
-            .map(|op| match op {
-                Op::Create { target, .. } => format!("create {}", key(target)),
-                Op::Patch { target, .. } => format!("patch {}", key(target)),
-                Op::Delete { target, .. } => format!("delete {}", key(target)),
-                Op::Invite => "invite".to_owned(),
-                Op::IssueToken { name, .. } => format!("token {name}"),
+            .map(|w| {
+                let verb = match w.write {
+                    Write::Create { .. } => "create",
+                    Write::Delete { .. } => "delete",
+                    _ => "patch",
+                };
+                let t = &w.target;
+                format!("{verb} {}/{}/{}", t.kind, t.namespace, t.name)
             })
             .collect()
     }
@@ -1273,12 +1079,11 @@ mod tests {
                 "create RoleBinding/shop/zeabur-member-bob",
             ]
         );
-        assert_eq!(
-            computed.versions["RoleBinding/shop/zeabur-member-bob"], "uid-shop",
-            "a binding replaced is pinned by the uid of the one deleted"
+        let writes = &computed.writes;
+        assert!(
+            matches!(&writes[1].write, Write::Delete { uid, .. } if uid.as_deref() == Some("uid-shop")),
+            "a binding replaced is deleted only while it is the one read"
         );
-        let writes = writes_of(&computed, "zeabur-identity", "bob", 0);
-        assert_eq!(writes[1].action, MemberWriteAction::Delete);
         assert!(
             writes[1]
                 .before_yaml
@@ -1293,7 +1098,7 @@ mod tests {
                 .unwrap()
                 .contains("zeabur-project-developer")
         );
-        assert_eq!(writes[0].namespace, None);
+        assert_eq!(writes[0].target.namespace, "");
     }
 
     fn registry(held: bool) -> Registry {
@@ -1319,10 +1124,10 @@ mod tests {
             listed(&computed)
                 .contains(&"create RoleBinding/zot/zeabur-registry-zeabur-member-bob".to_owned())
         );
-        let writes = writes_of(&computed, "zeabur-identity", "bob", 0);
-        let made = writes
+        let made = computed
+            .writes
             .iter()
-            .find(|w| w.namespace.as_deref() == Some("zot"))
+            .find(|w| w.target.namespace == "zot")
             .and_then(|w| w.after_yaml.as_deref())
             .unwrap();
         assert!(made.contains(access::REGISTRY_ROLE) && made.contains("zeabur:bob"));
@@ -1361,7 +1166,7 @@ mod tests {
     fn a_held_baseline_is_not_created_again() {
         let mut computed = Computed::default();
         computed.baseline(&Holder::member("bob"), Some(&ClusterRoleBinding::default()));
-        assert!(computed.ops.is_empty());
+        assert!(computed.writes.is_empty());
     }
 
     #[test]
@@ -1376,45 +1181,73 @@ mod tests {
         computed.patch_admin("ns", &user, true);
         computed.patch_admin("ns", &user, false);
         assert_eq!(listed(&computed), ["patch User/ns/bob"]);
-        assert_eq!(computed.versions["User/ns/bob"], "7");
-        let writes = writes_of(&computed, "ns", "bob", 0);
+        let writes = &computed.writes;
+        assert!(
+            matches!(&writes[0].write, Write::Patch { operations } if operations.contains(
+                &json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"})
+            )),
+            "the patch holds only while the User is the one read"
+        );
         let after = writes[0].after_yaml.as_deref().unwrap();
         assert!(after.contains("accountType: Admin"), "{after}");
         assert!(!writes[0].before_yaml.as_deref().unwrap().contains("Admin"));
     }
 
-    #[test]
-    fn an_invitation_shows_no_token_and_a_plan_token_opens_only_as_a_members_plan() {
-        let mut computed = Computed {
-            link_seconds: Some(INVITE_SECONDS),
-            ..Computed::default()
+    fn invitation_write(owner_uid: &str) -> ClusterWrite {
+        let owner = ObjectMeta {
+            name: Some("cy".to_owned()),
+            uid: Some(owner_uid.to_owned()),
+            ..ObjectMeta::default()
         };
-        computed.ops.push(Op::Invite);
-        let writes = writes_of(&computed, "zeabur-identity", "cy", 0);
-        assert_eq!(writes[0].kind, "Invitation");
-        assert!(
-            writes[0]
-                .after_yaml
-                .as_deref()
-                .unwrap()
-                .contains("sha256:…")
-        );
-        let key = PlanKey::random().unwrap();
-        let claims = Claims {
-            person: "zeabur:ada".to_owned(),
-            groups: Vec::new(),
-            change: MemberChange::Remove {
-                username: "bob".to_owned(),
-            },
-            versions: BTreeMap::new(),
-            expires_at: 10,
-        };
-        let sealed = token::sign_as(&key, PREFIX, &claims).unwrap();
+        let made = made_invitation("ns", &owner, Timestamp::UNIX_EPOCH, INVITE_SECONDS).unwrap();
+        let body = to_json(&made.invitation).unwrap();
         assert_eq!(
-            token::open_as::<Claims>(&key, PREFIX, &sealed).unwrap(),
-            claims
+            body["spec"]["tokenHash"],
+            zeabur_identity_api::token_hash(made.token.as_bytes()),
+            "the write carries the hash of the token the link holds"
         );
-        assert!(token::open_as::<Claims>(&key, "v2.", &sealed).is_err());
+        ClusterWrite::create(
+            identity_target(IdentityKind::Invitation, "ns", made.invitation.name()),
+            body.clone(),
+            &body,
+        )
+    }
+
+    #[test]
+    fn a_member_apply_takes_only_the_writes_its_change_makes() {
+        let invite = MemberChange::Invite {
+            username: "cy".to_owned(),
+            display_name: None,
+            admin: false,
+            projects: Vec::new(),
+        };
+        let remove = MemberChange::Remove {
+            username: "cy".to_owned(),
+        };
+        let invitation = invitation_write(FILLED_AT_APPLY);
+        assert_eq!(out_of_scope("ns", &invite, &invitation), None);
+        assert_eq!(owner_uid(&invitation), Some(FILLED_AT_APPLY));
+        assert!(
+            out_of_scope("ns", &remove, &invitation).is_some(),
+            "removing a member makes no invitation"
+        );
+        let mut moved = invitation.clone();
+        moved.target.namespace = "other".to_owned();
+        assert!(out_of_scope("ns", &invite, &moved).is_some());
+        let mut for_another = invitation.clone();
+        if let Write::Create { body } = &mut for_another.write {
+            body["spec"]["user"] = json!("bob");
+        }
+        assert!(out_of_scope("ns", &invite, &for_another).is_some());
+        let mut filled = invitation;
+        filled.fill = Some(zeabur_plan::Fill::DeployKey);
+        assert!(out_of_scope("ns", &invite, &filled).is_some());
+        let secret = ClusterWrite::delete(
+            WriteTarget::of(&ResourceRef::new("", "v1", "secrets", "Secret"), "ns", "cy"),
+            None,
+            None,
+        );
+        assert!(out_of_scope("ns", &remove, &secret).is_some());
     }
 
     #[test]
