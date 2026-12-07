@@ -72,6 +72,18 @@ export function OtherResources({
   )
 }
 
+/**
+ * The cells of one row. An object with no Table row, as when it was deleted between the two
+ * reads, shows its name and blank columns.
+ */
+export function rowCells(
+  item: Pick<Schemas.OtherResource, "object" | "cells">,
+  columns?: Schemas.TableColumnDefinition[],
+): (string | null)[] {
+  if (columns && item.cells.length > 0) return item.cells
+  return [item.object.name, ...Array<null>(Math.max((columns?.length ?? 1) - 1, 0)).fill(null)]
+}
+
 interface Group {
   key: string
   apiVersion: string
@@ -125,7 +137,7 @@ function KindTable({
         </thead>
         <tbody>
           {group.items.map((item) => {
-            const cells = columns ? item.cells : [item.object.name]
+            const cells = rowCells(item, columns)
             const open = kind
               ? () =>
                   onOpen(
