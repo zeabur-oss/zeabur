@@ -353,17 +353,24 @@ mod tests {
     #[tokio::test]
     async fn a_token_is_issued_only_for_a_reviewed_request_and_only_for_an_api_token() {
         let cluster = signed_in("zeabur:ada");
+        let (status, ..) = change(&cluster, create("ci", &json!([]), 3600)).await;
+        assert_eq!(status, StatusCode::OK);
+        let issued = cluster.inspect(|s| s.issued_tokens.len()).unwrap();
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let renew = json!({"op": "renewToken", "name": "default", "expirationSeconds": 3600});
         let (status, body) = send(
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"change": renew, "writes": []})),
+            Some(&json!({
+                "change": {"op": "renewToken", "name": "ci", "expirationSeconds": 3600},
+                "writes": []
+            })),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body.get("issued"), None, "{body}");
+
+        let renew = json!({"op": "renewToken", "name": "default", "expirationSeconds": 3600});
 
         let request = json!({
             "target": {"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest",
@@ -381,11 +388,11 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert_eq!(cluster.inspect(|s| s.issued_tokens.len()).unwrap(), 0);
+        assert_eq!(cluster.inspect(|s| s.issued_tokens.len()).unwrap(), issued);
     }
 
     #[tokio::test]
-    async fn a_delete_of_a_service_account_that_is_no_api_token_is_refused() {
+    async fn a_service_account_that_is_no_api_token_is_neither_deleted_nor_bound() {
         let cluster = signed_in("zeabur:ada");
         let app = TestApi::new(&cluster).with_settings(settings()).router();
         let delete = json!({
@@ -398,6 +405,28 @@ mod tests {
             "POST",
             "/api/v1/members/apply",
             Some(&json!({"change": {"op": "deleteToken", "name": "default"}, "writes": [delete]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let access = json!({"op": "tokenAccess", "name": "default", "projects": []});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&access)).await;
+        assert_ne!(status, StatusCode::OK, "{plan}");
+        let binding = json!({
+            "target": {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
+                       "plural": "clusterrolebindings", "namespace": "",
+                       "name": "zeabur-api-token-default"},
+            "write": {"type": "create", "body": {
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
+                "metadata": {"name": "zeabur-api-token-default"},
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
+                            "name": "zeabur-member"},
+                "subjects": [{"kind": "ServiceAccount", "name": "default", "namespace": TOKENS}]}}
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": access, "writes": [binding]})),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");

@@ -957,7 +957,7 @@ fn owner_uid(write: &ClusterWrite) -> Option<&str> {
 
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or
 /// grant is refused when the object, read now as the person, belongs to another member than
-/// `username`, and one of a ServiceAccount when it is not a Zeabur API token.
+/// `username`.
 async fn present(
     cluster: &dyn Cluster,
     username: &str,
@@ -996,22 +996,6 @@ async fn present(
         let Some(found) = found else {
             continue;
         };
-        if target.is("", "serviceaccounts")
-            && found
-                .metadata
-                .labels
-                .as_ref()
-                .and_then(|labels| labels.get(api_token::LABEL))
-                != Some(&target.name)
-        {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                format!(
-                    "ServiceAccount {} in {} is not a Zeabur API token.",
-                    target.name, target.namespace
-                ),
-            )));
-        }
         let member_owned = target.group() == super::GROUP
             && matches!(
                 target.plural.as_str(),
@@ -1078,8 +1062,16 @@ pub(crate) async fn apply(
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     own_change(&person.username, &change)?;
-    if matches!(change, MemberChange::Invite { .. }) {
-        current_invitations(cluster, namespace, username_of(&change), &writes).await?;
+    match &change {
+        MemberChange::Invite { .. } => {
+            current_invitations(cluster, namespace, username_of(&change), &writes).await?;
+        }
+        MemberChange::TokenAccess { name, .. }
+        | MemberChange::RenewToken { name, .. }
+        | MemberChange::DeleteToken { name } => api_token_account(cluster, name).await?,
+        MemberChange::Access { .. }
+        | MemberChange::Remove { .. }
+        | MemberChange::CreateToken { .. } => {}
     }
     let mut writes = present(cluster, username_of(&change), writes).await?;
     let mut later = writes
@@ -1153,6 +1145,23 @@ async fn current_invitations(
     Ok(())
 }
 
+/// Refuses a ServiceAccount that is not a Zeabur API token: it belongs to someone else.
+async fn api_token_account(cluster: &dyn Cluster, name: &str) -> Result<(), ApiError> {
+    let Some(account) = tokens::account(cluster, name).await? else {
+        return Err(tokens::no_token(name));
+    };
+    if api_token::read(&account).is_none() {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!(
+                "ServiceAccount {name} in {} is not a Zeabur API token.",
+                api_token::NAMESPACE
+            ),
+        )));
+    }
+    Ok(())
+}
+
 /// The ServiceAccount and lifetime a `TokenRequest` write asks for.
 fn requested_token(request: &ClusterWrite) -> Result<(&str, i64), ApiError> {
     let Write::Create { body } = &request.write else {
@@ -1174,13 +1183,7 @@ async fn issue_token(
     seconds: i64,
 ) -> Result<IssuedTokenView, ApiError> {
     let namespace = api_token::NAMESPACE;
-    let managed = tokens::account(cluster, name).await?;
-    if managed.as_ref().and_then(api_token::read).is_none() {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            format!("ServiceAccount {name} in {namespace} is not a Zeabur API token."),
-        )));
-    }
+    api_token_account(cluster, name).await?;
     let token = cluster
         .request_token(namespace, name, seconds)
         .await
