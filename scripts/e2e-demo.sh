@@ -10,16 +10,21 @@ ZEABUR_UI_DIST="$root/web/dist" cargo build --profile "$profile" --locked -p zea
 target="${CARGO_TARGET_DIR:-$root/target}/$profile"
 [[ "$profile" == dev ]] && target="${CARGO_TARGET_DIR:-$root/target}/debug"
 
-log="$(mktemp)"
-coproc demo {
-  ZEABUR_DEMO_SCENES=crashloop ZEABUR_DEMO_NOW="${ZEABUR_DEMO_NOW:-2026-10-26T09:00:00Z}" \
-    ZEABUR_DEMO_ADDR=127.0.0.1:0 "$target/examples/demo" 2>"$log"
-}
-trap 'kill "$demo_PID" 2>/dev/null || true; rm -f "$log"' EXIT
+out="$(mktemp -d)"
+ZEABUR_DEMO_SCENES=crashloop ZEABUR_DEMO_NOW="${ZEABUR_DEMO_NOW:-2026-10-26T09:00:00Z}" \
+  ZEABUR_DEMO_ADDR=127.0.0.1:0 "$target/examples/demo" >"$out/stdout" 2>"$out/stderr" &
+demo=$!
+trap 'kill "$demo" 2>/dev/null || true; rm -rf "$out"' EXIT
 # The demo prints the address it listens on as its first line.
-if ! read -r -t 60 line <&"${demo[0]}" || [[ "$line" != "listening on "* ]]; then
-  echo "error: the demo server did not start: ${line:-}" >&2
-  cat "$log" >&2
+for _ in $(seq 600); do
+  [[ -s "$out/stdout" ]] && break
+  kill -0 "$demo" 2>/dev/null || break
+  sleep 0.1
+done
+line="$(head -n 1 "$out/stdout")"
+if [[ "$line" != "listening on "* ]]; then
+  echo "error: the demo server did not start: $line" >&2
+  cat "$out/stderr" >&2
   exit 1
 fi
 
