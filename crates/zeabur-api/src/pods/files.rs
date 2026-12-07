@@ -110,6 +110,9 @@ pub struct FileMount {
     /// or Secret's key, or a folder of a claim. Absent when the whole volume is mounted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub_path: Option<String>,
+    /// What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
+    /// The container says so; `false` while its files are not reached (`reader`).
+    pub file: bool,
     /// When its files go away; absent when they stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lost: Option<FileLost>,
@@ -402,6 +405,7 @@ fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
                 object,
                 read_only: read_only || m.read_only == Some(true),
                 sub_path: m.sub_path.clone().or_else(|| m.sub_path_expr.clone()),
+                file: false,
                 lost: (kind == FileMountKind::EmptyDir).then_some(FileLost::Replaced),
             })
         })
@@ -418,6 +422,7 @@ fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
             .and_then(|s| s.read_only_root_filesystem)
             == Some(true),
         sub_path: None,
+        file: false,
         lost: Some(FileLost::Restart),
     });
     mounts
@@ -779,6 +784,26 @@ async fn reader(
     })
 }
 
+/// Marks the mounts whose mount point is a file, as the container `target` sees it.
+async fn mark_files(target: Target<'_>, mounts: &mut [FileMount]) -> Result<(), FileError> {
+    let (at, paths): (Vec<usize>, Vec<FilePath>) = mounts
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.kind != FileMountKind::Image)
+        .filter_map(|(i, m)| Some((i, FilePath::parse(&m.path)?)))
+        .unzip();
+    let stats = match files::stat_all(target, &paths, true).await {
+        Err(FileError::CommandNotFound(_)) => return Ok(()),
+        stats => stats?,
+    };
+    for (i, stat) in at.into_iter().zip(stats) {
+        if let Some(mount) = mounts.get_mut(i) {
+            mount.file = stat.is_some_and(|s| s.kind == EntryKind::File);
+        }
+    }
+    Ok(())
+}
+
 /// A container's mounts and how its files are reached.
 ///
 /// A container that is not running is no error: its mounts come from the pod's spec, so the
@@ -812,8 +837,25 @@ pub(crate) async fn get(
             reason: stopped.reason,
         },
     };
+    let mut mounts = mounts_of(&object, &container);
+    let runs_in = match reader.kind {
+        FileReaderKind::Container => Some(container.as_str()),
+        FileReaderKind::DebugContainer => reader.via.as_deref(),
+        FileReaderKind::None | FileReaderKind::NotRunning => None,
+    };
+    if let Some(runs_in) = runs_in {
+        let target = Target {
+            cluster: cluster.as_ref(),
+            namespace: &project,
+            pod: &pod,
+            container: runs_in,
+        };
+        mark_files(target, &mut mounts)
+            .await
+            .map_err(|e| file_problem(e, &pod, &project, runs_in, &FilePath::root()))?;
+    }
     Ok(Json(Files {
-        mounts: mounts_of(&object, &container),
+        mounts,
         pod,
         container,
         reader,

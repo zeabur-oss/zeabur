@@ -818,7 +818,13 @@ fn batches(paths: &[FilePath]) -> Vec<&[FilePath]> {
     out
 }
 
-async fn stat_all(
+/// What each of `paths` is, in order; `None` for one that does not exist. `follow` reads what a
+/// link points to instead of the link.
+///
+/// # Errors
+///
+/// When `stat` is missing, or the stream cannot be opened.
+pub async fn stat_all(
     target: Target<'_>,
     paths: &[FilePath],
     follow: bool,

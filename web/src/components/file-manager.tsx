@@ -539,7 +539,8 @@ export function Preview({
   )
 }
 
-function PreviewBody({
+/** A file's text or image, or why it is not shown. */
+export function PreviewBody({
   name,
   image,
   preview,

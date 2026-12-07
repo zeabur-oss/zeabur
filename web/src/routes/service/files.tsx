@@ -29,6 +29,7 @@ import {
   NameDialog,
   opener,
   Preview,
+  PreviewBody,
   putBytes,
   row,
   UploadDialog,
@@ -489,7 +490,7 @@ function Folders({ place, files }: { place: Place; files: Files }) {
           <MountTable files={files} onOpen={open} />
         </Card>
       ) : (
-        <Folder
+        <Opened
           place={place}
           files={files}
           path={path}
@@ -532,6 +533,67 @@ function Folders({ place, files }: { place: Place; files: Files }) {
           />
         </Suspense>
       ) : null}
+    </div>
+  )
+}
+
+/** A folder, or the file a mount is when what it mounts is one file. */
+function Opened(props: Parameters<typeof Folder>[0]) {
+  const mount = mountOf(props.files.mounts, props.path)
+  if (mount?.file && mount.path === props.path)
+    return (
+      <MountedFile
+        place={props.place}
+        files={props.files}
+        mount={mount}
+        onOpen={props.onOpen}
+        onDialog={props.onDialog}
+      />
+    )
+  return <Folder {...props} />
+}
+
+/** A mount that is one file: the file itself, read-only. A Secret's stays behind its reveal. */
+function MountedFile({
+  place,
+  files,
+  mount,
+  onOpen,
+  onDialog,
+}: {
+  place: Place
+  files: Files
+  mount: Mount
+  onOpen: (path: string | undefined) => void
+  onDialog: (dialog: Dialogs) => void
+}) {
+  const t = useT()
+  const name = nameOf(mount.path)
+  const secret = mount.kind === "secret"
+  const download = secret ? undefined : (
+    <Button
+      variant="outline"
+      size="sm"
+      render={<a href={contentUrl(place, mount.path)} download={name} />}
+    >
+      <DownloadSimpleIcon aria-hidden="true" data-icon="inline-start" />
+      {t("files.download")}
+    </Button>
+  )
+  return (
+    <Card variant="list">
+      <FolderHeader mounts={files.mounts} path={mount.path} onOpen={onOpen} actions={download} />
+      <MountNotice mount={mount} onDialog={onDialog} />
+      {secret ? null : <MountedText place={place} path={mount.path} />}
+    </Card>
+  )
+}
+
+function MountedText({ place, path }: { place: Place; path: string }) {
+  const preview = useQuery(previewQuery(place, path))
+  return (
+    <div className="p-4">
+      <PreviewBody name={nameOf(path)} preview={preview} />
     </div>
   )
 }

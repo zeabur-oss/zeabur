@@ -113,6 +113,16 @@ test("a Secret's files show their names only, and their contents stay behind the
   }
 })
 
+test("a ConfigMap key mounted as a file opens as that file", async ({ page }) => {
+  await openFiles(page, "keeper")
+  await openVolume(page, "/etc/nginx/nginx.conf")
+  await expect(panel(page).getByText("events {}")).toBeVisible()
+  await expect(
+    panel(page).getByRole("button", { name: "Edit keeper-config", exact: true }),
+  ).toBeVisible()
+  await expect(panel(page).getByText("Not a directory")).toHaveCount(0)
+})
+
 test("a crashing container shows what it mounts and opens the Secret behind it", async ({
   page,
 }) => {
