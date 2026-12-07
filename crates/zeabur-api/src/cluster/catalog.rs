@@ -726,7 +726,7 @@ mod tests {
         let catalog = catalog(&fake, None);
         let start = Instant::now();
         let first = catalog.current(start, second(0)).await;
-        assert_eq!(first.snapshot.unwrap().index.catalog.version, "0.7.0");
+        assert_eq!(first.snapshot.unwrap().index.catalog.version, "0.7.2");
         assert_eq!(fake.reads.lock().unwrap().len(), 2);
 
         catalog

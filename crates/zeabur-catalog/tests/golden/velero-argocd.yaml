@@ -10,7 +10,7 @@ metadata:
   name: velero
 ---
 # Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# cloud: Velero reads the bucket's credentials from this AWS-style credentials file.
+# cloud: Velero reads the bucket's credentials for the location in the settings from this AWS-style credentials file. Leave it empty when Zeabur's Backups page sets the location.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -30,16 +30,6 @@ stringData:
   ca.crt: "<ca.crt>"
 ---
 # Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# repository-password: Kopia encrypts file-system backups with this password. Without the Secret, Velero uses its built-in password, which is public.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: velero-repo-credentials
-  namespace: velero
-stringData:
-  repository-password: "<random: openssl rand -hex 64>"
----
-# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
 # key: The S3 server encrypts every backup object, Secrets included, with this SSE-C key. The AWS plugin needs exactly 32 bytes.
 apiVersion: v1
 kind: Secret
@@ -49,9 +39,6 @@ metadata:
 stringData:
   key: "<random: openssl rand -base64 24 | tr '+/' '-_' | tr -d '='>"
 ---
-# Set these values before install (Helm replaces a list as a whole):
-#   configuration.backupStorageLocation.0.bucket: needs a value
-#   configuration.backupStorageLocation.0.config.s3Url: needs a value
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -67,21 +54,8 @@ spec:
       releaseName: velero
       valuesObject:
         configuration:
-          backupStorageLocation:
-          - annotations:
-              helm.sh/resource-policy: keep
-            caCertRef:
-              key: ca.crt
-              name: velero-ca
-            config:
-              customerKeyEncryptionSecret: velero-backup-key/key
-              region: us-east-1
-              s3ForcePathStyle: "true"
-            default: true
-            name: default
-            provider: aws
+          backupStorageLocation: []
           defaultVolumesToFsBackup: false
-          uploaderType: kopia
         containerSecurityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -93,10 +67,10 @@ spec:
         deployNodeAgent: false
         image:
           repository: docker.io/velero/velero
-          tag: v1.18.4@sha256:c89fb5b6d1fd6afd368e0f483e6f5555fd62851a1eada8ac5c72482e674ca17b
+          tag: v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
         initContainers:
         - image: >-
-            velero/velero-plugin-for-aws:v1.14.4@sha256:c85a7fa803569e3128c33e4f5766f84ab156c8d171c9f1dd2715581d45ce98fa
+            velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
           name: velero-plugin-for-aws
           securityContext:
             allowPrivilegeEscalation: false
