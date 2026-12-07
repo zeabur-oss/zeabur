@@ -20347,6 +20347,7 @@ components:
       - origin
       - name
       - s3Name
+      - health
       properties:
         deletesContents:
           type:
@@ -20355,6 +20356,9 @@ components:
           description: |-
             Deleting the object deletes the bucket and its contents; absent when `spec.reclaimPolicy`
             does not read.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: What its status dot shows, from `phase`.
         message:
           type:
           - string

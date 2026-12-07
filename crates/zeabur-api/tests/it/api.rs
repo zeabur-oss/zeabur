@@ -2494,7 +2494,7 @@ mod tests {
 
     /// An object's readiness is kstatus in every schema: a `readiness` field is
     /// `ObjectReadiness`, no other schema is a readiness of its own, and conditions as written
-    /// come with the readiness or the phase they are read with.
+    /// come with the readiness or the phase they are read with, and no `ready` flag next to them.
     #[test]
     fn every_readiness_is_kstatus() {
         let schemas = described_schemas();
@@ -2521,6 +2521,11 @@ mod tests {
                 assert!(
                     fields.get("readiness").is_some() || fields.get("phase").is_some(),
                     "{name} sends conditions without a readiness or a phase"
+                );
+                let ready = fields.get("ready").map(|r| r["type"].to_string());
+                assert!(
+                    !ready.is_some_and(|t| t.contains("boolean") || t.contains("string")),
+                    "{name} sends a ready of its own next to its conditions"
                 );
             }
         }

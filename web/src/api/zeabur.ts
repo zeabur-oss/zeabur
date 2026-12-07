@@ -11040,6 +11040,8 @@ export type SeaweedBucket = {
    * @nullable
    */
   deletesContents?: boolean | null
+  /** What its status dot shows, from `phase`. */
+  health: Health
   /**
    * The message of a condition that is not true, when there is one.
    * @nullable
