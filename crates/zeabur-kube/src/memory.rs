@@ -25,10 +25,6 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-#[expect(
-    clippy::disallowed_types,
-    reason = "the cluster port carries objects of any kind as on the wire"
-)]
 use serde_json::{Value, json};
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
@@ -2143,6 +2139,11 @@ type OwnedField = (String, Vec<String>);
 /// the items of lists.
 ///
 /// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
+)]
 fn owned_elsewhere(current: &Value, body: &Value, manager: &str) -> Vec<OwnedField> {
     fn leaves(fields: &Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
         let Some(fields) = fields.as_object() else {
@@ -2223,6 +2224,11 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
 /// (`f:`) are recorded; a list is one field.
 ///
 /// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
+)]
 fn own(object: &mut Value, manager: &str, body: &Value) {
     /// The fields of `value`; a mapping is its fields, and an empty one has none.
     fn fields(value: &Value) -> Value {
@@ -2272,6 +2278,11 @@ fn own(object: &mut Value, manager: &str, body: &Value) {
 }
 
 /// Takes the `taken` fields from the managers that owned them, as a forced apply does.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
+)]
 fn release(object: &mut Value, taken: &[OwnedField]) {
     /// Removes `path` from `fields`, and a mapping it leaves empty; true when `fields` is empty
     /// after.

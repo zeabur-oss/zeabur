@@ -716,6 +716,7 @@ struct Placed {
 
 impl Placed {
     /// The deletion of `found`; an object already being deleted needs no second delete.
+    #[expect(clippy::disallowed_types, reason = "component objects of any kind")]
     fn deletion(target: ObjectTarget, found: Option<DynamicObject>) -> Self {
         let (uid, resource_version) = found
             .filter(|o| o.metadata.deletion_timestamp.is_none())
@@ -2129,6 +2130,10 @@ fn apply_body(field_manager: &'static str, body: Value, force: bool) -> WriteBod
 /// passes or fails for another reason, which the apply's own dry run reports.
 ///
 /// [k8s-conflict-error]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/conflict.go
+#[expect(
+    clippy::disallowed_types,
+    reason = "a conflict names a field path into an object of any kind"
+)]
 async fn conflicts(
     cluster: &dyn Cluster,
     target: &ObjectTarget,
@@ -2201,6 +2206,11 @@ fn conflict_manager(message: &str) -> Option<String> {
 /// longest name the mapping has wins. `None` when the path is not in the object.
 ///
 /// [smd-path]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/fieldpath/element.go
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a conflict names a field path into an object of any kind"
+)]
 fn field_value<'a>(object: &'a Value, field: &str) -> Option<&'a Value> {
     if field.is_empty() {
         return Some(object);
@@ -2251,6 +2261,10 @@ fn item_end(selector: &str) -> Option<usize> {
 }
 
 /// The keys of a list item's selector, `name="a",port=80`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a conflict names a field path into an object of any kind"
+)]
 fn split_keys(selector: &str) -> Option<Vec<(&str, Value)>> {
     let mut keys = Vec::new();
     let mut rest = selector;
