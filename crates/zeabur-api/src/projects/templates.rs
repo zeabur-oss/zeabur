@@ -488,11 +488,14 @@ mod tests {
         assert_ne!(made[0].1, FILLED_AT_APPLY);
         assert_ne!(made, again);
         let other = BTreeSet::from(["password".to_owned()]);
-        for (secret, keys) in [("miniflux-secrets", &other), ("old-secrets", &keys)] {
-            let problem = generated_values(&catalog, "miniflux", secret, keys)
+        for (case, name, keys) in [
+            ("other keys", "miniflux-secrets", &other),
+            ("another Secret", "old-secrets", &keys),
+        ] {
+            let problem = generated_values(&catalog, "miniflux", name, keys)
                 .unwrap_err()
                 .0;
-            assert_eq!(problem.kind, Kind::Conflict, "{secret}");
+            assert_eq!(problem.kind, Kind::Conflict, "{case}");
         }
     }
 
