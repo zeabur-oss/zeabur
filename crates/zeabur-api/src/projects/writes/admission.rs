@@ -167,12 +167,8 @@ async fn quota_exceeded(
             .with("used", used);
     }
     if evidence.is_empty() {
-        evidence.push(ObjectReference::complete(
-            "v1",
-            "ResourceQuota",
-            Some(namespace),
-            quota,
-        ));
+        evidence
+            .push(ObjectReference::complete("v1", "ResourceQuota", Some(namespace), quota).into());
     }
     let name = problem.summary.params.get("name").cloned();
     let mut refined = problem.refined(Kind::QuotaExceeded);

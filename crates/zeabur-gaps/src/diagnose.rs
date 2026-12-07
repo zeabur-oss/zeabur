@@ -61,8 +61,8 @@ use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind, Health,
-    Message, ObjectReference, PodSummary, Service, StatusWord, WorkloadKind,
+    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind,
+    Evidence, Health, Message, ObjectReference, PodSummary, Service, StatusWord, WorkloadKind,
 };
 
 use crate::event::Event;
@@ -337,7 +337,7 @@ struct Gathered {
     cause: Message,
     why: Message,
     fix: Message,
-    evidence: BTreeSet<ObjectReference>,
+    evidence: BTreeSet<Evidence>,
     last: Option<Timestamp>,
 }
 
@@ -348,7 +348,7 @@ impl Found {
         container: &str,
         pod: &str,
         (cause, why, fix): (Message, Message, Message),
-        evidence: Vec<ObjectReference>,
+        evidence: Vec<Evidence>,
         when: Option<Timestamp>,
     ) {
         let entry = self
@@ -517,8 +517,8 @@ fn image_pull(
     let fix =
         Message::new(&format!("diagnosis.imagePull.fix.{class}")).with("container", &status.name);
     let why = Message::new("diagnosis.imagePull.why").with("container", &status.name);
-    let mut evidence = vec![status_field(pod, status, "state.waiting")];
-    evidence.extend(pulls.iter().map(|e| e.origin.clone()));
+    let mut evidence: Vec<Evidence> = vec![status_field(pod, status, "state.waiting").into()];
+    evidence.extend(pulls.iter().map(|e| e.origin.clone().into()));
     let when = pulls.iter().filter_map(|e| e.last_seen).max();
     found.add(
         DiagnosisKind::ImagePull,
@@ -911,7 +911,7 @@ fn probe_failures(
             &container,
             &pod.name,
             (cause, why, fix),
-            vec![event.origin.clone()],
+            vec![event.origin.clone().into()],
             event.last_seen,
         );
     }
@@ -977,9 +977,9 @@ fn config_missing(
         message
     };
     let why = Message::new("diagnosis.configMissing.why").with("container", &status.name);
-    let mut evidence = vec![status_field(pod, status, "state.waiting")];
+    let mut evidence: Vec<Evidence> = vec![status_field(pod, status, "state.waiting").into()];
     if let Some((kind, name, _)) = missing {
-        evidence.push(ObjectReference::object(kind, name));
+        evidence.push(ObjectReference::object(kind, name).into());
     }
     found.add(
         DiagnosisKind::ConfigMissing,
@@ -1055,7 +1055,10 @@ fn volume_missing(
                 sentence("diagnosis.configMissing.why.volume"),
                 sentence("diagnosis.configMissing.fix.volume"),
             ),
-            vec![event.origin.clone(), ObjectReference::object(kind, name)],
+            vec![
+                event.origin.clone().into(),
+                ObjectReference::object(kind, name).into(),
+            ],
             event.last_seen,
         );
     }
@@ -1133,11 +1136,14 @@ fn unschedulable(found: &mut Found, service: &Service, pods: Vec<&Pod>) {
             "",
             pod_name,
             (cause, why, fix),
-            vec![ObjectReference::field(
-                "Pod",
-                pod_name,
-                "status.conditions[type=PodScheduled]".to_owned(),
-            )],
+            vec![
+                ObjectReference::field(
+                    "Pod",
+                    pod_name,
+                    "status.conditions[type=PodScheduled]".to_owned(),
+                )
+                .into(),
+            ],
             condition.last_transition_time.as_ref().map(|t| t.0),
         );
     }
@@ -1174,7 +1180,10 @@ fn quota_blocked(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
             "",
             "",
             (cause, why, fix),
-            vec![evidence, ObjectReference::object("ResourceQuota", quota)],
+            vec![
+                evidence.into(),
+                ObjectReference::object("ResourceQuota", quota).into(),
+            ],
             when,
         );
     };
@@ -1239,7 +1248,7 @@ fn runs_as_root(found: &mut Found, pod: &PodSummary, status: &ContainerStatusSum
             sentence("diagnosis.podSecurity.why.runAsNonRoot"),
             sentence(&format!("diagnosis.podSecurity.fix.{fix}")),
         ),
-        vec![status_field(pod, status, "state.waiting")],
+        vec![status_field(pod, status, "state.waiting").into()],
         None,
     );
 }
@@ -1280,7 +1289,7 @@ fn pod_security_refused(found: &mut Found, workload: Workload<'_>, events: &[&Ev
             "",
             "",
             (cause, why, fix),
-            vec![evidence],
+            vec![evidence.into()],
             when,
         );
     };
@@ -1388,9 +1397,9 @@ fn unexplained<'e, 's>(
     let mut fix = Message::new(&format!("diagnosis.unexplained.fix.{variant}"))
         .with("service", name)
         .with("stuck", stuck.to_string());
-    let mut evidence: Vec<ObjectReference> = affected
+    let mut evidence: Vec<Evidence> = affected
         .iter()
-        .map(|pod| ObjectReference::field("Pod", &pod.name, "status".to_owned()))
+        .map(|pod| ObjectReference::field("Pod", &pod.name, "status".to_owned()).into())
         .collect();
     let mut why = Message::new("diagnosis.unexplained.why.noEvent");
     let mut last_seen = None;
@@ -1418,13 +1427,13 @@ fn unexplained<'e, 's>(
             why = why
                 .with("event", &event.reason)
                 .with("note", truncate(&event.note));
-            evidence.push(event.origin.clone());
+            evidence.push(event.origin.clone().into());
         }
     } else if let Some(event) = newest {
         why = Message::new("diagnosis.unexplained.why.event")
             .with("event", &event.reason)
             .with("note", truncate(&event.note));
-        evidence.push(event.origin.clone());
+        evidence.push(event.origin.clone().into());
         last_seen = event.last_seen;
     }
     if let Some(container) = container {

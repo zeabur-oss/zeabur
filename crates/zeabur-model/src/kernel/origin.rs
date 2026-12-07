@@ -42,10 +42,28 @@ pub struct ObjectReference {
     /// The field inside the object, absent when the value is the object as a whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_path: Option<String>,
-    /// The value read at that field, as evidence names it (`4` at a quota's
-    /// `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
+}
+
+/// What a conclusion rests on: the object and field it read, and the value read there (`4` at a
+/// quota's `status.hard.requests.cpu`), when the value is what matters.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Evidence {
+    /// The object and field.
+    #[serde(flatten)]
+    pub object: ObjectReference,
+    /// The value read at that field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+}
+
+impl From<ObjectReference> for Evidence {
+    fn from(object: ObjectReference) -> Self {
+        Self {
+            object,
+            value: None,
+        }
+    }
 }
 
 impl ObjectReference {
@@ -60,7 +78,6 @@ impl ObjectReference {
             uid: None,
             resource_version: None,
             field_path: None,
-            value: None,
         }
     }
 
@@ -82,12 +99,12 @@ impl ObjectReference {
         }
     }
 
-    /// This origin with the value read at it.
+    /// The evidence of the value read at this reference.
     #[must_use]
-    pub fn with_value(self, value: impl Into<String>) -> Self {
-        Self {
+    pub fn with_value(self, value: impl Into<String>) -> Evidence {
+        Evidence {
+            object: self,
             value: Some(value.into()),
-            ..self
         }
     }
 

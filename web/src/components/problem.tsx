@@ -204,7 +204,7 @@ function Evidence({
   evidence,
   fields,
 }: {
-  evidence: Schemas.ObjectReference[]
+  evidence: Schemas.Evidence[]
   fields: Schemas.FieldCause[]
 }) {
   return (

@@ -504,12 +504,6 @@ export type ObjectReference = {
    * @nullable
    */
   uid?: string | null
-  /**
-   * The value read at that field, as evidence names it (`4` at a quota's
-   * `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
-   * @nullable
-   */
-  value?: string | null
 }
 
 /**
@@ -6210,6 +6204,18 @@ export type ProblemAt = {
 }
 
 /**
+ * What a conclusion rests on: the object and field it read, and the value read there (`4` at a
+ * quota's `status.hard.requests.cpu`), when the value is what matters.
+ */
+export type Evidence = ObjectReference & {
+  /**
+   * The value read at that field.
+   * @nullable
+   */
+  value?: string | null
+}
+
+/**
  * A field kube-apiserver, or an admission webhook, found invalid: one of the `causes` in its
  * `Status` details [api-conventions].
  *
@@ -6300,7 +6306,7 @@ export type Problem = {
   /** What happened, in plain language, for this occurrence. */
   detail: string
   /** The objects and fields it rests on. */
-  evidence?: ObjectReference[]
+  evidence?: Evidence[]
   /** The fields kube-apiserver found invalid, so a form can mark them. */
   fields?: FieldCause[]
   /** What to do about it. */
@@ -6463,7 +6469,7 @@ export type Diagnosis = {
    */
   container?: string
   /** The status fields and events it rests on. */
-  evidence: ObjectReference[]
+  evidence: Evidence[]
   /** Where the cause lies and who can remove it. */
   fault?: Fault
   /** What to do about it, in one sentence. */
@@ -7667,7 +7673,7 @@ export const HopStep = {
  */
 export type Hop = {
   /** The objects and fields it rests on. */
-  evidence?: ObjectReference[]
+  evidence?: Evidence[]
   /**
    * The value it should have, as Kubernetes or DNS writes it, when one is known.
    * @nullable
@@ -7791,7 +7797,7 @@ export type Incident = {
   /** The public domains it reaches, sorted. */
   domains: string[]
   /** The objects and fields it rests on. */
-  evidence: ObjectReference[]
+  evidence: Evidence[]
   /** Where it lies and who can fix it. */
   fault: Fault
   /** What to do, and who does it. */

@@ -4,7 +4,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::diagnosis::Message;
-use crate::source::ObjectReference;
+use crate::source::{Evidence, ObjectReference};
 
 /// What kind of address a trace follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ pub struct Hop {
     pub message: Message,
     /// The objects and fields it rests on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub evidence: Vec<ObjectReference>,
+    pub evidence: Vec<Evidence>,
 }
 
 /// The way to one address of a service.

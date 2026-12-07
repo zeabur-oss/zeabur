@@ -55,7 +55,7 @@ use utoipa::ToSchema;
 pub use zeabur_model::kernel::denied::Denied;
 
 use crate::message::Message;
-use crate::origin::ObjectReference;
+use crate::origin::{Evidence, ObjectReference};
 use crate::tool::Tool;
 
 /// The media type of a problem response.
@@ -473,7 +473,7 @@ pub struct Problem {
     pub fix_key: Option<Message>,
     /// The objects and fields it rests on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub evidence: Vec<ObjectReference>,
+    pub evidence: Vec<Evidence>,
     /// The fields kube-apiserver found invalid, so a form can mark them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldCause>,
@@ -666,7 +666,7 @@ impl Problem {
                 .with("name", name);
             problem
                 .evidence
-                .push(ObjectReference::object(object_kind, name));
+                .push(ObjectReference::object(object_kind, name).into());
         }
         problem.fields = details.causes;
         Self {

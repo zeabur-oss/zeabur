@@ -30,7 +30,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    DiagnosisKind, Endpoint, Health, HttpRouteExt, Message, ObjectReference, Service, WorkloadKind,
+    DiagnosisKind, Endpoint, Evidence, Health, HttpRouteExt, Message, ObjectReference, Service,
+    WorkloadKind,
 };
 
 use super::{Found, truncate};
@@ -239,7 +240,7 @@ pub(super) fn unreachable(
     }
     let name = workload.name();
     let ports = declared(workload);
-    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<ObjectReference>, when| {
+    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>, when| {
         let sentence = |part: &str| {
             params.iter().fold(
                 Message::new(&format!("diagnosis.unreachable.{part}.{cause}"))
@@ -268,7 +269,10 @@ pub(super) fn unreachable(
             add(
                 "noService",
                 &[("from", from.clone())],
-                senders.into_iter().map(|(_, origin)| origin).collect(),
+                senders
+                    .into_iter()
+                    .map(|(_, origin)| origin.into())
+                    .collect(),
                 None,
             );
         }
@@ -286,7 +290,7 @@ pub(super) fn unreachable(
                         ("targetPort", target),
                         ("ports", describe(&ports)),
                     ],
-                    vec![port.origin.clone()],
+                    vec![port.origin.clone().into()],
                     None,
                 );
             }
@@ -302,7 +306,7 @@ pub(super) fn unreachable(
         add(
             "noReadyEndpoints",
             &[("endpoint", service.endpoint_names.join(", "))],
-            endpoints.iter().map(|e| e.origin.clone()).collect(),
+            endpoints.iter().map(|e| e.origin.clone().into()).collect(),
             None,
         );
     }
@@ -315,12 +319,7 @@ pub(super) fn unreachable(
 /// An `HTTPRoute` to the service that a parent did not accept, or whose backends it did not
 /// resolve.
 fn refused_route(
-    add: &mut impl FnMut(
-        &str,
-        &[(&str, String)],
-        Vec<ObjectReference>,
-        Option<k8s_openapi::jiff::Timestamp>,
-    ),
+    add: &mut impl FnMut(&str, &[(&str, String)], Vec<Evidence>, Option<k8s_openapi::jiff::Timestamp>),
     route: &HttpRoute,
 ) {
     let route_name = route.metadata.name.as_deref().unwrap_or_default();
@@ -343,7 +342,7 @@ fn refused_route(
                 ("reason", condition.reason.clone().unwrap_or_default()),
             ],
             vec![if message.is_empty() {
-                origin
+                origin.into()
             } else {
                 origin.with_value(truncate(message))
             }],

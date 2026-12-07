@@ -50,8 +50,8 @@ use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::{
     AddressKind, CertificateCheck, CertificateState, Diagnosis, DiagnosisGroup, DiagnosisKind,
-    DnsState, DomainCheck, DomainSetup, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
-    ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
+    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::fault;
@@ -338,7 +338,7 @@ trait HopExt {
     fn with(self, name: &str, value: impl Into<String>) -> Self;
     fn expected(self, value: impl Into<String>) -> Self;
     fn saw(self, value: impl Into<String>) -> Self;
-    fn evidence(self, origin: ObjectReference) -> Self;
+    fn evidence(self, origin: impl Into<Evidence>) -> Self;
 }
 
 impl HopExt for Hop {
@@ -354,8 +354,8 @@ impl HopExt for Hop {
         self.saw = Some(value.into());
         self
     }
-    fn evidence(mut self, origin: ObjectReference) -> Self {
-        self.evidence.push(origin);
+    fn evidence(mut self, origin: impl Into<Evidence>) -> Self {
+        self.evidence.push(origin.into());
         self
     }
 }

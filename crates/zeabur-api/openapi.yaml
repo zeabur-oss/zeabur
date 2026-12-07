@@ -10661,7 +10661,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectReference"
+            $ref: "#/components/schemas/Evidence"
           description: The status fields and events it rests on.
         fault:
           $ref: "#/components/schemas/Fault"
@@ -11207,6 +11207,20 @@ components:
           - $ref: "#/components/schemas/WarningKind"
             description: What a `Warning` says went wrong; absent for a `Normal` event.
           - type: "null"
+    Evidence:
+      allOf:
+      - $ref: "#/components/schemas/ObjectReference"
+        description: The object and field.
+      - type: object
+        properties:
+          value:
+            type:
+            - string
+            - "null"
+            description: The value read at that field.
+      description: |-
+        What a conclusion rests on: the object and field it read, and the value read there (`4` at a
+        quota's `status.hard.requests.cpu`), when the value is what matters.
     EvidenceBundle:
       type: object
       description: A service's evidence, as Markdown.
@@ -12563,7 +12577,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectReference"
+            $ref: "#/components/schemas/Evidence"
           description: The objects and fields it rests on.
         expected:
           type:
@@ -12894,7 +12908,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectReference"
+            $ref: "#/components/schemas/Evidence"
           description: The objects and fields it rests on.
         fault:
           $ref: "#/components/schemas/Fault"
@@ -15635,13 +15649,6 @@ components:
           description: |-
             The object's `metadata.uid`, where the response names one object instance, such as an
             object an apply wrote.
-        value:
-          type:
-          - string
-          - "null"
-          description: |-
-            The value read at that field, as evidence names it (`4` at a quota's
-            `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
     ObjectSummary:
       type: object
       description: One object in a listing.
@@ -17672,7 +17679,7 @@ components:
         evidence:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectReference"
+            $ref: "#/components/schemas/Evidence"
           description: The objects and fields it rests on.
         fields:
           type: array
