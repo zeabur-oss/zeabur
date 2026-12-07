@@ -185,8 +185,8 @@ mod tests {
         modules.sort_unstable();
         assert_eq!(modules, ["cloudnative-pg", "k8up", "velero"]);
         assert!(
-            providers.iter().all(|p| p["state"] == "not-installed"
-                || (p["module"] == "cloudnative-pg" && p["state"] == "refused")),
+            providers.iter().all(|p| p["error"]["reason"] == "NotFound"
+                || (p["module"] == "cloudnative-pg" && p["error"]["reason"] == "Forbidden")),
             "{body}"
         );
 
